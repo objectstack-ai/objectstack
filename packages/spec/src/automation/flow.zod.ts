@@ -1287,9 +1287,10 @@ export const FlowSchema = lazySchema(() => strictObject(
   // [ADR-0138 D2b, the step] A sub-flow declared `system` and started from a
   // parent's `subflow` or `map` step is refused (`PERMISSION_DENIED`) for a
   // run that began for a guest, for a run that names no user and carries no
-  // system mark (`AutomationContext.startedBySystem`), and for a run acting
-  // for an AI service account (ADR-0151 D3). A run for a signed-in person,
-  // or one carrying the system mark, starts it
+  // system mark (`AutomationContext.startedBySystem`; a record-change run
+  // never carries it), for a run acting for an AI service account (ADR-0151
+  // D3), and for a run whose user's kind cannot be read. A run for a
+  // signed-in person, or one carrying the system mark, starts it
   // (`service-automation/src/child-flow-start-admission.ts`).
   runAs: z
     .enum(['system', 'user'])
@@ -1322,8 +1323,10 @@ export const FlowSchema = lazySchema(() => strictObject(
         "through an authenticated endpoint, the flow's signed inbound hook, or a public form. " +
         "A sub-flow declared system and started from a parent's subflow or map step is refused with " +
         'PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system ' +
-        'mark, and for a run acting for an AI service account; a run for a signed-in person or with the system ' +
-        "mark starts it. Declare the sub-flow user, or start the elevated work from an entry a person or a schedule reaches.",
+        'mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI ' +
+        "service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the " +
+        'system mark starts it. Declare the sub-flow user, or put the elevated steps in the entry flow itself ' +
+        '(a record-change flow declared system runs them), or start them from a schedule.',
     ),
 
   /**
@@ -1353,13 +1356,14 @@ export const FlowSchema = lazySchema(() => strictObject(
    * same `PERMISSION_DENIED` refusal and the child never starts. A run that
    * names a user is judged as that user, whatever else it carries. A run that
    * names no user starts it as the system principal does only when it carries
-   * the system mark (`AutomationContext.startedBySystem`), which only the
-   * server's own system producers set: a schedule, a time-relative sweep, a
-   * write the system principal made in its own name, and a door the system
-   * principal itself calls. Every other run that names no user (a signed
-   * inbound hook, a public form's submission, a flow run's own write) holds no
-   * capability there: a child that names any capability fails the step with
-   * the same refusal. Grants that cannot be read admit no capability.
+   * the system mark (`AutomationContext.startedBySystem`) and did not begin
+   * for a guest; only the server's own system producers set the mark: a
+   * schedule, a time-relative sweep, and a door the system principal itself
+   * calls. A record-change run never carries it, whatever wrote the record.
+   * Every other run that names no user (a signed inbound hook, every
+   * record-change run, a public form's submission) holds no capability there:
+   * a child that names any capability fails the step with the same refusal.
+   * Grants that cannot be read admit no capability.
    *
    * This is the platform's answer to "who may start an elevated `screen` /
    * `api` flow" — gate on it rather than on `current_user.positions` inside
@@ -1378,10 +1382,11 @@ export const FlowSchema = lazySchema(() => strictObject(
         'held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a ' +
         'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run that ' +
         'names a user is judged as that user; a run with no user starts it as the system principal only with the ' +
-        'system mark (startedBySystem), which only the server sets (a schedule, a time-relative sweep, a write the ' +
-        'system principal made in its own name, a door the system principal calls); every other run with no user ' +
-        '(a signed inbound hook, a public form submission, a flow run\'s own write) holds no capability, so a child ' +
-        'that names any capability fails the step with the same refusal. Grants that cannot be read admit no ' +
+        'system mark (startedBySystem) and only when it did not begin for a guest; only the server sets the mark ' +
+        '(a schedule, a time-relative sweep, a door the system principal calls), and a record-change run never ' +
+        'carries it, whatever wrote the record; every other run with no user (a signed inbound hook, every ' +
+        'record-change run, a public form submission) holds no capability, so a child that names any capability ' +
+        'fails the step with the same refusal. Grants that cannot be read admit no ' +
         'capability. Use this, not ' +
         'current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow.',
     ),

@@ -716,12 +716,11 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // this submission as a write with no user, like any other.
                 //
                 // `principalKind: 'guest'` names the submitter as the guest
-                // principal it is (ADR-0138), and objectql's hook session
-                // carries the kind, so every write this submission causes —
-                // a hook or cascade that elevates its caller's context
-                // included — reads as the guest's and never as the system's
-                // own write (the record-change trigger marks a run as a system
-                // start only for a write with no principal kind).
+                // principal it is (ADR-0138). The submission's own write has
+                // no hook session (above); the kind rides the execution
+                // context, so it reaches every context an app-authored hook
+                // or action body elevates from this one, and the organization
+                // wall judges such an elevated body as the guest entry.
                 const context: any = {
                     publicFormGrant: { object: match.object },
                     permissions: ['guest_portal'],

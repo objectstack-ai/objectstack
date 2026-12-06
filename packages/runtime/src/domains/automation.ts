@@ -262,8 +262,9 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // forwarded as before. Read by `runPrincipalKind` (`@objectstack/service-automation`).
     if (isAiServiceAccount(ec)) automationContext.principalKind = 'agent';
     // The system-start mark, read off the server-built execution context alone
-    // (`systemStartMark`): only the system principal with no user and no
-    // app-automation elevation. Never a request key.
+    // (`systemStartMark`): only the system principal with no user, no
+    // principal kind, no guest position, no flow run and no app-automation
+    // elevation. Never a request key.
     if (!userIdFromAuth) Object.assign(automationContext, systemStartMark(ec));
     // [#22450] The caller's language, already resolved (the request's
     // `Accept-Language` first, then the `localization` settings) — forwarded,

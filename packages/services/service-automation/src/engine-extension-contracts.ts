@@ -381,11 +381,13 @@ export interface FlowUserGrants {
  *  - **A dry run's admission** reads `systemPermissions` to judge the draft's
  *    `requiredPermissions` ({@link AutomationEngine.dryRun}).
  *  - **A `subflow` or `map` step's child start** reads the run's user's
- *    `systemPermissions` to judge the child flow's `requiredPermissions`
+ *    `systemPermissions` to judge the child flow's `requiredPermissions`, and
+ *    the user's `principalKind` to judge a child declared `runAs: 'system'`
  *    (`child-flow-start-admission.ts`). This read fails closed: unread grants
  *    — no resolver wired, one that throws or answers nothing — admit no
- *    declared capability, so an engine with no resolver wired refuses every
- *    child that names a capability for a run that names a user.
+ *    declared capability and start no child that runs as the system, so an
+ *    engine with no resolver wired refuses, for a run that names a user,
+ *    every child that names a capability or runs as the system.
  */
 export type FlowUserGrantsResolver = (
   userId: string,

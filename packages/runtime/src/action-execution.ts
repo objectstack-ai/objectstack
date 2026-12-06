@@ -3058,8 +3058,9 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         // `onBehalfOf`); an OAuth-delegated agent is forwarded as before.
         ...(isAiServiceAccount(ec) ? { principalKind: 'agent' as const } : {}),
         // The system-start mark, the trigger door's twin (`systemStartMark`):
-        // only the system principal with no user and no app-automation
-        // elevation. Never a request key.
+        // only the system principal with no user, no principal kind, no
+        // guest position, no flow run and no app-automation elevation. Never
+        // a request key.
         ...systemStartMark(ec),
         // [#22450] The caller's already-resolved language, the trigger door's
         // twin (`buildAutomationContext`): a refused run's message renders in
