@@ -617,3 +617,51 @@ describe('both server `t()` fill a bundle string the way the Console does', () =
     });
   }
 });
+
+describe('both providers hold one bundle per language, under its platform table tag', () => {
+  // Ruling F of #29349: `zh-Hans` is the write tag, `zh-CN` a read alias. A
+  // platform plugin still pushes `zh-CN`; a package written to the rule ships
+  // `zh-Hans`. Held as two bundles, a `zh-CN` reader got none of the
+  // package's strings. The route-level pin, with a real installed package
+  // copy, is `i18n-legacy-tag-reads-package-copy.test.ts` in the runtime.
+  const servers: Array<[string, () => II18nService]> = [
+    ['FileI18nAdapter', () => new FileI18nAdapter({ defaultLocale: 'en' })],
+    ['createMemoryI18n', () => createMemoryI18n() as unknown as II18nService],
+  ];
+
+  for (const [server, make] of servers) {
+    it(`${server}: every spelling of a language reads the static and authored strings of all of them`, () => {
+      const i18n = make();
+      i18n.loadTranslations('zh-CN', { objects: { sys_user: { label: '用户' } } });
+      i18n.loadTranslations('zh-Hans', { objects: { starter_company: { label: '公司' } } });
+      i18n.replaceAuthoredTranslations!({
+        'zh-CN': { objects: { starter_company: { fields: { name: { label: '公司名称' } } } } },
+        'zh-Hans': { messages: { saved: '已保存' } },
+      });
+
+      const canonical = i18n.getTranslations('zh-Hans');
+      expect(canonical).toEqual({
+        objects: {
+          sys_user: { label: '用户' },
+          starter_company: { label: '公司', fields: { name: { label: '公司名称' } } },
+        },
+        messages: { saved: '已保存' },
+      });
+      for (const alias of ['zh-CN', 'zh', 'zh-cn', 'zh-SG', 'zh-Hans-CN']) {
+        expect(i18n.getTranslations(alias), alias).toEqual(canonical);
+      }
+      expect(i18n.t('objects.starter_company.label', 'zh-CN')).toBe('公司');
+      expect(i18n.t('objects.sys_user.label', 'zh-Hans')).toBe('用户');
+      expect(i18n.getLocales()).toEqual(['zh-Hans']);
+    });
+
+    it(`${server}: a code the table does not know keeps its own bundle`, () => {
+      const i18n = make();
+      i18n.loadTranslations('fr-CA', { greeting: 'Allô' });
+      i18n.loadTranslations('fr', { greeting: 'Bonjour' });
+      expect(i18n.getTranslations('fr-CA')).toEqual({ greeting: 'Allô' });
+      expect(i18n.getTranslations('fr')).toEqual({ greeting: 'Bonjour' });
+      expect([...i18n.getLocales()].sort()).toEqual(['fr', 'fr-CA']);
+    });
+  }
+});

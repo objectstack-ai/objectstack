@@ -27,10 +27,10 @@ metadata:
 2. **Which language is which.** `defaultLocale` is what a user who has not chosen gets;
    `sourceLocale` (defaults to it) is the language inline labels are written in,
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
-   `supportedLocales` are BCP-47 codes (`ja-JP`); `fallbackLocale` serves a missing
-   translation. An app authored in English for Chinese users declares
-   `defaultLocale: 'zh-CN', sourceLocale: 'en'`.
-3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-CN`; CI:
+   locales are platform table tags (`zh-Hans`, `ja`; `zh-CN` is a read alias);
+   `fallbackLocale` serves a missing translation. An app authored in English for Chinese
+   users declares `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
+3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-Hans`; CI:
    `--strict --threshold=95`); `os validate` refuses a key naming nothing the metadata
    declares, except a platform app's (`translation-target-unknown`).
 
@@ -44,7 +44,7 @@ the stack; nothing loads a directory.
 import { defineStack, defineTranslationBundle } from '@objectstack/spec';
 import type { TranslationData } from '@objectstack/spec/system';
 
-const zhCN: TranslationData = {
+const zh: TranslationData = {
   objects: {
     task: {
       label: '任务',
@@ -55,10 +55,10 @@ const zhCN: TranslationData = {
   messages: { 'welcome.user': '欢迎，{{userName}}！' },
 };
 const en: TranslationData = { messages: { 'welcome.user': 'Welcome, {{userName}}!' } };
-export const TodoTranslations = defineTranslationBundle({ en, 'zh-CN': zhCN });
+export const TodoTranslations = defineTranslationBundle({ en, 'zh-Hans': zh });
 
 export default defineStack({
-  i18n: { defaultLocale: 'en', supportedLocales: ['en', 'zh-CN'], fallbackLocale: 'en' },
+  i18n: { defaultLocale: 'en', supportedLocales: ['en', 'zh-Hans'], fallbackLocale: 'en' },
   translations: [TodoTranslations],
 });
 ```
@@ -107,11 +107,11 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 ```
 
 - `apps.setup` and `apps.account` translate the platform apps a stock runtime serves.
-  `os validate` does not judge their `navigation.{id}` ids, which the deployment's plugins
-  supply, so read them from the served app.
+  Their `navigation.{id}` ids come from the deployment's plugins, unjudged by `os validate`:
+  read them from the served app.
 - `inlineTitle` (the grid a `master_detail` or `lookup` field draws on its parent's form) and
   `relatedListTitle` (its related list on the parent's record page) are keys of the CHILD
-  object, where the field lives. Untranslated, the authored text shows, never the child's
+  object. Untranslated, the authored text shows, never the child's
   plural label.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
@@ -133,7 +133,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 2. **Double braces only.** `t()` fills `{{variable}}`; a single-brace `{variable}` is left
    as written (a milestone `summary` keeps its `{field}` tokens). No ICU
    MessageFormat: pick the plural form in code before `t()`.
-3. **`os i18n extract --locales=ja-JP --out=./src/translations` writes `objects` /
+3. **`os i18n extract --locales=ja --out=./src/translations` writes `objects` /
    `globalActions` only** (`--objects-only` defaults on) while `os i18n check` asks for
    every group: pass `--no-objects-only` and author `messages` by hand.
 4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a
@@ -143,7 +143,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
    and pass `withSourceFallback` (`@objectstack/platform-objects/apps`) the `--source-hashes`
    companion 4th, or a leaf whose source moved serves the superseded fill under a green check.
    With `enSource = { objects: enObjects }`:
-   `defineTranslationBundle({ en: enSource, 'zh-CN': withSourceFallback({ objects: zhCNObjects }, enSource, undefined, zhCNGeneratedSourceHashes) })`.
+   `defineTranslationBundle({ en: enSource, 'zh-Hans': withSourceFallback({ objects: zhHansObjects }, enSource, undefined, zhHansGeneratedSourceHashes) })`.
    A plugin that owns its objects loads its bundle from its own `kernel:ready` hook,
    `i18n.loadTranslations(locale, data)`, not on the stack.
 6. **Text the server writes is in the organization's language, never the caller's**: a
@@ -158,6 +158,6 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 | Need | Open |
 |:-|:-|
 | A key or shape not above | `translation.zod.ts`: `.describe()` text, refusals |
-| `II18nService`; no adapter ships its optional `getFieldLabels`, `getCoverage`, `suggestTranslations` | `@objectstack/spec/contracts` |
+| `II18nService` (no adapter ships `getFieldLabels`, `getCoverage`, `suggestTranslations`) | `@objectstack/spec/contracts` |
 | Locale resolution and fallback | https://objectstack.ai/docs/protocol/kernel/i18n-standard |
 | What a key names; boot | **objectstack-data** (and hooks), **objectstack-ui** (and actions), **objectstack-automation**; **objectstack-platform** |
