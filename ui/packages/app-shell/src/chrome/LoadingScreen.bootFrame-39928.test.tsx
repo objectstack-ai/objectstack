@@ -36,8 +36,11 @@ function freshSlot() {
   delete (globalThis as unknown as Record<symbol, unknown>)[BOOT_PROGRESS_SLOT];
 }
 
+let clock = 0;
+/** `performance.now()` reads `ms`, and moves only when the test moves it. */
 function pageAgeIs(ms: number) {
-  vi.spyOn(performance, 'now').mockReturnValue(ms);
+  clock = ms;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
 }
 
 function bar(container: HTMLElement) {
@@ -109,6 +112,22 @@ describe('LoadingScreen cold-start frame (objectstack#39928)', () => {
     } finally {
       staticFrame.remove();
     }
+  });
+
+  it('keeps the clock when the screen is re-mounted under a new parent in the same commit', () => {
+    vi.useFakeTimers();
+    pageAgeIs(1_000);
+    const { container, rerender } = render(<section><LoadingScreen key="a" /></section>);
+    act(() => {
+      clock += BOOT_PROGRESS_REVEAL_MS;
+      vi.advanceTimersByTime(BOOT_PROGRESS_REVEAL_MS);
+    });
+    expect(bar(container)?.className).toContain('opacity-100');
+
+    // A new parent element: React mounts a new screen and unmounts the old one in one commit.
+    rerender(<article><LoadingScreen key="b" /></article>);
+    expect(container.querySelector('article')).not.toBeNull();
+    expect(bar(container)?.className, 'the re-mounted bar started a new clock').toContain('opacity-100');
   });
 
   it('control: a screen drawn later in the session starts its own clock, whatever the page age', () => {

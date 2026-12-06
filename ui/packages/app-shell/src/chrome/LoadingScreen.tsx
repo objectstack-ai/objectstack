@@ -171,14 +171,22 @@ function now(): number {
   return typeof performance === 'undefined' ? 0 : performance.now();
 }
 
+/** How many boot bars are mounted now: the boot frame's clock lives while one is. */
+let barsMounted = 0;
+
 /**
- * When this frame went up: the pre-React frame's first paint when that frame
- * is still on screen (React's first commit replaces it, so the bar keeps its
- * clock), else now. A frame drawn later in the session starts its own clock.
+ * When this frame went up. The boot's frame is one frame however many times
+ * it is drawn: the pre-React frame's first paint (`index.html` records it)
+ * while that frame is still on screen, which React's first commit replaces,
+ * and a bar's clock while another bar is still mounted, which a re-mount under
+ * a new parent replaces in the same commit. A frame drawn when neither is up
+ * (later in the session) starts its own clock.
  */
 function frameShownAt(slot: BootProgressSlot): number {
   const staticFrameUp = typeof document !== 'undefined' && document.getElementById('boot-splash') !== null;
-  return staticFrameUp && slot.shownAt !== undefined ? slot.shownAt : now();
+  if ((staticFrameUp || barsMounted > 0) && slot.shownAt !== undefined) return slot.shownAt;
+  slot.shownAt = now();
+  return slot.shownAt;
 }
 
 /** The bar: absent until the frame has been up {@link BOOT_PROGRESS_REVEAL_MS}, then the step reached. */
@@ -187,6 +195,12 @@ function BootProgressBar() {
   const step = useSyncExternalStore(slot.subscribe, () => slot.step, () => slot.step);
   const [revealAt] = useState(() => frameShownAt(slot) + BOOT_PROGRESS_REVEAL_MS);
   const [shown, setShown] = useState(() => now() >= revealAt);
+  useEffect(() => {
+    barsMounted += 1;
+    return () => {
+      barsMounted -= 1;
+    };
+  }, []);
   useEffect(() => {
     if (shown) return undefined;
     const timer = setTimeout(() => setShown(true), Math.max(0, revealAt - now()));
