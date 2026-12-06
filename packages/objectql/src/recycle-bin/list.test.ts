@@ -30,6 +30,10 @@ function makeDriver() {
     if (options?.tenantId !== undefined && 'organization_id' in row && row.organization_id !== options.tenantId) return false;
     for (const [k, v] of Object.entries(where ?? {})) {
       if (k.startsWith('$')) continue;
+      if (v !== null && typeof v === 'object' && Array.isArray((v as any).$in)) {
+        if (!(v as any).$in.includes(row[k])) return false;
+        continue;
+      }
       if ((row[k] ?? null) !== (v ?? null)) return false;
     }
     return true;
@@ -80,7 +84,26 @@ function makeDriver() {
       if (!row || !matches(row, undefined, options)) return false;
       return storeFor(o).delete(String(id));
     },
-    async count(o: string, ast: any, options: any) { return (await driver.find(o, ast, options)).length; },
+    async count(o: string, ast: any, options: any) {
+      driver.counts.push({ object: o, ast });
+      return Array.from(storeFor(o).values()).filter((r) => matches(r, ast?.where, options)).length;
+    },
+    counts: [] as Array<{ object: string; ast: any }>,
+    aggregates: [] as Array<{ object: string; ast: any }>,
+    /** A GROUP BY over equality keys with `count` measures; `delete driver.aggregate` serves the `count` fallback. */
+    async aggregate(o: string, ast: any, options: any) {
+      driver.aggregates.push({ object: o, ast });
+      const groups = new Map<string, Row>();
+      for (const r of Array.from(storeFor(o).values()).filter((row) => matches(row, ast?.where, options))) {
+        const keyRow: Row = {};
+        for (const g of ast?.groupBy ?? []) keyRow[g] = r[g];
+        const key = JSON.stringify(keyRow);
+        const group = groups.get(key) ?? { ...keyRow };
+        for (const a of ast?.aggregations ?? []) group[a.alias] = Number(group[a.alias] ?? 0) + 1;
+        groups.set(key, group);
+      }
+      return Array.from(groups.values());
+    },
   };
   return driver;
 }
@@ -347,5 +370,238 @@ describe('delete(…, { onRecycleBinEntry }) tells the entry the delete wrote (#
       .rejects.toThrow('store down');
     expect(told).toEqual([]);
     expect(driver.rowsOf('sys_recycle_bin')).toHaveLength(0);
+  });
+});
+
+/**
+ * [#39474] The overview across objects, within the ruling on #39409 item 1
+ * (option A of analysis 7397866372): "only objects whose bin the admin
+ * manages, unreadable objects omitted, field-level masking applied, no
+ * purge-all". Masking is the REST door's (`recycle-bin-routes.test.ts`); the
+ * absence of a purge-all door is pinned there too. Here: the object set is
+ * built from the grant before any read, and every read names only that set.
+ */
+describe('listRecycleBinOverview() (#39474)', () => {
+  /** Every `object_name` a bin read (find, aggregate or count) of this engine named. */
+  const namedObjects = (driver: any): string[] => {
+    const names = new Set<string>();
+    for (const { ast } of [...driver.finds, ...driver.aggregates, ...driver.counts]) {
+      const where = ast?.where?.object_name;
+      for (const n of Array.isArray(where?.$in) ? where.$in : [where]) names.add(String(n));
+    }
+    return [...names].sort();
+  };
+
+  it("answers the managed objects' entries newest first with per-object counts, in the caller's organization, dispatching nothing", async () => {
+    const { engine, driver, dispatches } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, modifyAllRecords: true },
+    }));
+
+    const page = await engine.listRecycleBinOverview(ORG1);
+
+    expect(page.entries.map((e) => [e.id, e.object])).toEqual([['e4', 'contact'], ['e2', 'account'], ['e3', 'account'], ['e1', 'account']]);
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }, { object: 'contact', count: 1 }]);
+    expect(page.hasMore).toBe(false);
+    expect(page.entries[1]).toEqual({
+      id: 'e2',
+      object: 'account',
+      recordId: 'a2',
+      recordCount: 1,
+      snapshot: { rows: [{ object: 'account', id: 'a2', values: { id: 'a2', name: 'n_a2' } }], clearedReferences: [] },
+      deletedBy: 'u_bob',
+      deletedAt: '2026-11-03T00:00:00.000Z',
+      retentionDays: 30,
+      purgeAfter: '2026-12-31T00:00:00.000Z',
+    });
+    expect(dispatches).toEqual([]);
+    // One GROUP BY for the counts, one page read for the entries.
+    expect(driver.aggregates).toHaveLength(1);
+    expect(driver.finds).toHaveLength(1);
+  });
+
+  it('omits an object whose bin the caller does not manage: no entry, no count, and no read names it', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, allowDelete: true, allowRestoreOwnDeleted: true },
+    }));
+
+    const page = await engine.listRecycleBinOverview(ORG1);
+
+    expect(page.entries.map((e) => e.object)).toEqual(['account', 'account', 'account']);
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
+    expect(namedObjects(driver)).toEqual(['account']);
+  });
+
+  it('omits an object the caller cannot read, though its manageRecycleBin bit is set', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: false, manageRecycleBin: true },
+    }));
+
+    const page = await engine.listRecycleBinOverview(ORG1);
+
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
+    expect(page.entries.some((e) => e.object === 'contact')).toBe(false);
+    expect(namedObjects(driver)).toEqual(['account']);
+  });
+
+  it("never reads another organization's entries: the counts and the page are both the caller's organization's", async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+
+    const page = await engine.listRecycleBinOverview(ORG1);
+
+    expect(page.entries.map((e) => e.id)).toEqual(['e2', 'e3', 'e1']);
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
+  });
+
+  it('refuses, 403, when no permission resolver answers, and reads nothing: never everything', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+
+    await expect(engine.listRecycleBinOverview(ORG1)).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403, httpStatus: 403 });
+    expect([...driver.finds, ...driver.aggregates, ...driver.counts]).toEqual([]);
+  });
+
+  it('refuses, 403, when the resolver throws, and reads nothing', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => { throw new Error('grants store down'); });
+
+    await expect(engine.listRecycleBinOverview(ORG1)).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect([...driver.finds, ...driver.aggregates, ...driver.counts]).toEqual([]);
+  });
+
+  it.each([
+    ['an empty map', {}],
+    ['grants without the manager bit', { account: { allowRead: true, allowDelete: true }, contact: { allowRead: true } }],
+    ["a '*' wildcard entry, which the per-object listing does not read either", { '*': { allowRead: true, modifyAllRecords: true } }],
+    ['a platform object', { sys_user: { allowRead: true, modifyAllRecords: true } }],
+    ['a map that is not an object', null],
+  ])('answers an empty overview, reading nothing, for %s', async (_label, permissions) => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => permissions);
+
+    await expect(engine.listRecycleBinOverview(ORG1)).resolves.toEqual({ counts: [], entries: [], hasMore: false });
+    expect([...driver.finds, ...driver.aggregates, ...driver.counts]).toEqual([]);
+  });
+
+  it('narrows by `admit`, which never widens: an object it refuses or throws on is left out of entries and counts', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, manageRecycleBin: true },
+    }));
+
+    const refused = await engine.listRecycleBinOverview({ ...ORG1, admit: (o) => o !== 'contact' });
+    expect(refused.counts).toEqual([{ object: 'account', count: 3 }]);
+    expect(refused.entries.every((e) => e.object === 'account')).toBe(true);
+
+    const thrown = await engine.listRecycleBinOverview({ ...ORG1, admit: (o) => { if (o === 'account') throw new Error('x'); return true; } });
+    expect(thrown.counts).toEqual([{ object: 'contact', count: 1 }]);
+    expect(thrown.entries.map((e) => e.id)).toEqual(['e4']);
+
+    const widened = await engine.listRecycleBinOverview({ ...ORG1, admit: () => true });
+    expect(widened.counts.map((c) => c.object)).toEqual(['account', 'contact']);
+    const admitted: string[] = [];
+    engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+    await engine.listRecycleBinOverview({ ...ORG1, admit: (o) => { admitted.push(o); return true; } });
+    expect(admitted).toEqual(['account']);
+  });
+
+  it('narrows the entries, never the counts, by `object`; an object outside the set answers no entry', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, manageRecycleBin: true },
+    }));
+
+    const contact = await engine.listRecycleBinOverview({ ...ORG1, object: 'contact' });
+    expect(contact.entries.map((e) => e.id)).toEqual(['e4']);
+    expect(contact.counts).toEqual([{ object: 'account', count: 3 }, { object: 'contact', count: 1 }]);
+
+    engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+    driver.finds.length = 0;
+    driver.aggregates.length = 0;
+    const outside = await engine.listRecycleBinOverview({ ...ORG1, object: 'contact' });
+    expect(outside).toEqual({ counts: [{ object: 'account', count: 3 }], entries: [], hasMore: false });
+    expect(driver.finds).toEqual([]);
+    expect(namedObjects(driver)).toEqual(['account']);
+  });
+
+  it('pages by `limit` and `offset` across objects, and says when more follow', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, manageRecycleBin: true },
+    }));
+
+    const first = await engine.listRecycleBinOverview({ ...ORG1, limit: 3 });
+    expect(first.entries.map((e) => e.id)).toEqual(['e4', 'e2', 'e3']);
+    expect(first.hasMore).toBe(true);
+    const second = await engine.listRecycleBinOverview({ ...ORG1, limit: 3, offset: 3 });
+    expect(second.entries.map((e) => e.id)).toEqual(['e1']);
+    expect(second.hasMore).toBe(false);
+  });
+
+  it('counts with one `count` per object when the driver has no `aggregate`, naming only the set', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    delete driver.aggregate;
+    engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+
+    const page = await engine.listRecycleBinOverview(ORG1);
+
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
+    expect(driver.counts.map((c: any) => c.ast.where)).toEqual([{ object_name: 'account' }]);
+  });
+
+  it('serves the system every registered object the bin takes, with no resolver asked', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    const resolver = vi.fn(async () => ({}));
+    engine.registerEffectiveObjectPermissionsResolver(resolver);
+
+    const page = await engine.listRecycleBinOverview(SYSTEM);
+
+    expect(resolver).not.toHaveBeenCalled();
+    expect(namedObjects(driver)).toEqual(['account', 'contact']);
+    expect(page.counts.map((c) => c.object)).toEqual(['account', 'contact']);
+  });
+
+  it('answers an empty overview for a caller the tenant wall denies, and when no bin is registered', async () => {
+    const walled = await makeEngine();
+    seed(walled.driver);
+    walled.engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+    await expect(walled.engine.listRecycleBinOverview({ context: { userId: 'u_alice' } }))
+      .resolves.toEqual({ counts: [], entries: [], hasMore: false });
+    expect([...walled.driver.finds, ...walled.driver.aggregates]).toEqual([]);
+
+    const noBin = await makeEngine({ withBin: false });
+    noBin.engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+    await expect(noBin.engine.listRecycleBinOverview(ORG1)).resolves.toEqual({ counts: [], entries: [], hasMore: false });
+  });
+
+  it.each([
+    ['limit', 0], ['limit', 201], ['offset', -1], ['object', ''], ['object', 7],
+  ])('refuses %s = %j, 400, before any permission is asked', async (param, value) => {
+    const { engine } = await makeEngine();
+    const resolver = vi.fn(async () => MANAGER);
+    engine.registerEffectiveObjectPermissionsResolver(resolver);
+    await expect(engine.listRecycleBinOverview({ ...ORG1, [param]: value } as any))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400, param });
+    expect(resolver).not.toHaveBeenCalled();
   });
 });
