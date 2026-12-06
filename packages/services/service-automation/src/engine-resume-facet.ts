@@ -34,6 +34,7 @@
  */
 
 import type { FlowParsed, ActionDescriptor, FlowRunSummary } from '@objectstack/spec/automation';
+import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
 import type {
     AutomationContext,
     AutomationResult,
@@ -270,6 +271,19 @@ export class ResumeFacet {
     /** The body of `AutomationEngine#hasSuspendedRun`; the method's docblock there is its contract. */
     static async hasSuspendedRun(this: Pick<ResumeHost, 'loadSuspendedRunStrict'>, runId: string): Promise<boolean> {
         return (await this.loadSuspendedRunStrict(runId)) !== null;
+    }
+
+    /**
+     * [ADR-0090 D10] The body of `AutomationEngine#suspendedRunDelegation`:
+     * the delegation the suspension behind `runId` carries, `{}` when it
+     * carries none, `null` when no run is suspended under that id, read for
+     * the doors that resume a run on a caller's request (a delegated agent
+     * resumes only a run that carries its own delegation). Reads the store
+     * strictly, as {@link hasSuspendedRun} does: an outage throws. See
+     * ./run-resume-delegation.ts.
+     */
+    static async suspendedRunDelegation(this: Pick<ResumeHost, 'loadSuspendedRunStrict'>, runId: string): Promise<SuspendedRunDelegation | null> {
+        return suspendedRunDelegation((id) => this.loadSuspendedRunStrict(id), runId);
     }
 
     /** The body of `AutomationEngine#unresumableSuspensionCause`; the method's docblock there is its contract. */
