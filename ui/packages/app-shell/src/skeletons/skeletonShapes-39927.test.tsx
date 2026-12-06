@@ -9,6 +9,12 @@
  * adds an animation, an opacity of its own or a translucent grey.
  */
 
+// The workbench home's loader case loads `services/builtinComponents.tsx`,
+// whose registrations reach `@objectstack/lint` behind a dynamic import (the
+// CEL authoring helpers): paid here, during collection, so no clocked case
+// pays that transform (`scripts/check-test-source-alias.mjs`, "The source
+// reach").
+import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
