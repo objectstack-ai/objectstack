@@ -348,13 +348,13 @@ describe('declared-rule backfill: writes made while it runs', () => {
         { context: { isSystem: true, tenantId: orgId(0) } } as never);
       await shutdown(kernel);
     }
-    // Pause the pass at its first read of the grants of a page of records,
-    // after that page's sweep, while the task is assigned.
+    // Pause the pass at its first read of the rule's grants (the read that
+    // follows a page's sweep), while the task is assigned.
     let paused = false;
     let resume!: () => void;
     const gate = new Promise<void>((resolve) => { resume = resolve; });
     const onFind = async (object: string, query: string) => {
-      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('$in')) return;
+      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('"recipient_id"')) return;
       paused = true;
       await gate;
     };
