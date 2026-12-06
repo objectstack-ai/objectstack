@@ -250,6 +250,7 @@ describe('the list ⋮ More favorites entry (objectstack#39945)', () => {
       <ObjectViewMoreMenu
         importShown={false}
         setShowImport={() => {}}
+        importDisabled={false}
         listFavorite={listFavorite}
         t={translate as never}
       />
