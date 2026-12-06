@@ -68,17 +68,18 @@ export const VERIFICATION_CODE_MAX_ATTEMPTS = 5;
 export const VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS = 60 * 60;
 
 /** The three refusals of a code redemption. */
-export const VERIFICATION_CODE_INVALID = 'VERIFICATION_CODE_INVALID' satisfies RegisteredErrorCode;
-export const VERIFICATION_CODE_EXPIRED = 'VERIFICATION_CODE_EXPIRED' satisfies RegisteredErrorCode;
-export const VERIFICATION_CODE_ATTEMPTS_EXHAUSTED =
-  'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED' satisfies RegisteredErrorCode;
+export const VERIFICATION_CODE_INVALID = 'VERIFICATION_CODE_INVALID';
+export const VERIFICATION_CODE_EXPIRED = 'VERIFICATION_CODE_EXPIRED';
+export const VERIFICATION_CODE_ATTEMPTS_EXHAUSTED = 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED';
 
 export type VerificationCodeRefusalCode =
   | typeof VERIFICATION_CODE_INVALID
   | typeof VERIFICATION_CODE_EXPIRED
   | typeof VERIFICATION_CODE_ATTEMPTS_EXHAUSTED;
 
-const REFUSALS: Record<VerificationCodeRefusalCode, { status: number; message: string }> = {
+// Keyed by the codes the error-code ledger registers: a refusal code missing
+// from the ledger leaves its key out of this type, and the table fails to compile.
+const REFUSALS: Record<VerificationCodeRefusalCode & RegisteredErrorCode, { status: number; message: string }> = {
   [VERIFICATION_CODE_INVALID]: { status: 400, message: 'The verification code is not correct.' },
   [VERIFICATION_CODE_EXPIRED]: { status: 400, message: 'The verification code has expired. Request a new one.' },
   [VERIFICATION_CODE_ATTEMPTS_EXHAUSTED]: {
