@@ -86,9 +86,8 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
   SystemRedirect: () => null,
   DefaultHomeLayout: passthrough,
   DefaultHomePage: stub('home-page'),
-  // objectstack#36732 — from 768 px up `/home` redirects into an app; the page
-  // these cases read is a phone's (and a desktop's with no product app), so
-  // they render at phone width.
+  // The Home page's phone layout; `/home` itself resolves at every width
+  // (objectstack#39872), and the resolver below stands in for that.
   usePhoneViewport: () => true,
   DefaultOrganizationsLayout: passthrough,
   DefaultOrganizationsPage: stub('organizations-page'),
@@ -120,7 +119,9 @@ vi.mock('../components/ProtectedRoute', () => ({ ProtectedRoute: passthrough }))
 // objectstack#29750: the catch-all reads `isAppListConclusive` from here.
 vi.mock('../components/RootLandingRedirect', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  RootLandingRedirect: stub('root-landing'),
+  // `/home` passes its page as `home`: the stand-in draws it, as the resolver
+  // does for a viewer the landing order names no app for (objectstack#39872).
+  RootLandingRedirect: ({ home }: { home?: ReactNode }) => (home === undefined ? <div data-testid="root-landing" /> : <>{home}</>),
 }));
 vi.mock('../components/SetupRoute', () => ({ SetupRoute: stub('setup-route') }));
 vi.mock('../components/FormPage', () => ({ FormPage: stub('form-page') }));

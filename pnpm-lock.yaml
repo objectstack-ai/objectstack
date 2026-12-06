@@ -605,6 +605,28 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.10)(happy-dom@21.0.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.5)(typescript@6.0.3))(vite@8.4.1(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15(patch_hash=4d1d35da1809be2a945519cb26890e48107810b9b66c6913a6a89abb5ad6a1e6))(yaml@2.9.1))
 
+  packages/apps/workbench:
+    dependencies:
+      '@objectstack/platform-objects':
+        specifier: workspace:*
+        version: link:../../platform-objects
+      '@objectstack/spec':
+        specifier: workspace:*
+        version: link:../../spec
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(patch_hash=3b8e24cc030bee95729ead29db742cd9f65872aad110b4c59c6c424a15373ed8)(@microsoft/api-extractor@7.58.2(@types/node@26.6.5))(@swc/core@1.15.33(@swc/helpers@0.5.23))(jiti@2.7.0)(postcss@8.5.32)(tsx@4.23.15(patch_hash=4d1d35da1809be2a945519cb26890e48107810b9b66c6913a6a89abb5ad6a1e6))(typescript@6.0.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.10)(happy-dom@21.0.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.5)(typescript@6.0.3))(vite@8.4.1(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15(patch_hash=4d1d35da1809be2a945519cb26890e48107810b9b66c6913a6a89abb5ad6a1e6))(yaml@2.9.1))
+
   packages/cli:
     dependencies:
       '@objectstack/account':
@@ -769,6 +791,9 @@ importers:
       '@objectstack/verify':
         specifier: workspace:*
         version: link:../verify
+      '@objectstack/workbench':
+        specifier: workspace:*
+        version: link:../apps/workbench
       '@oclif/core':
         specifier: ^5.1.12
         version: 5.1.12
@@ -2199,6 +2224,9 @@ importers:
       '@objectstack/types':
         specifier: workspace:*
         version: link:../../types
+      '@objectstack/workbench':
+        specifier: workspace:*
+        version: link:../../apps/workbench
     devDependencies:
       '@types/node':
         specifier: ^26.6.5
@@ -2606,6 +2634,9 @@ importers:
       '@objectstack/trigger-api':
         specifier: workspace:*
         version: link:../../triggers/trigger-api
+      '@objectstack/workbench':
+        specifier: workspace:*
+        version: link:../../apps/workbench
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

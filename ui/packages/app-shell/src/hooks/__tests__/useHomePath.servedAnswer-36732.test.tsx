@@ -92,4 +92,36 @@ describe('objectstack#36732 — the desktop Home target and a set-hidden app', (
     );
     await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/hr$/));
   });
+
+  it('objectstack#39872 — a workbench the member\'s sets hide is never the Home: the first app served', async () => {
+    state.apps = [
+      { name: 'setup', _packageId: 'com.objectstack.setup' },
+      { name: 'workbench', _packageId: 'com.objectstack.workbench' },
+      { name: 'sales' },
+    ];
+    state.lastApp = null;
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ apps: [{ name: 'setup' }, { name: 'sales' }] }), { status: 200 }));
+    render(
+      <LauncherAppsProvider endpoint={ENDPOINT} fetcher={fetcher as unknown as typeof fetch}>
+        <HomeProbe />
+      </LauncherAppsProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/sales$/));
+  });
+
+  it('objectstack#39872 — CONTROL: the same list with the workbench served lands on it', async () => {
+    state.apps = [
+      { name: 'setup', _packageId: 'com.objectstack.setup' },
+      { name: 'workbench', _packageId: 'com.objectstack.workbench' },
+      { name: 'sales' },
+    ];
+    state.lastApp = null;
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ apps: [{ name: 'setup' }, { name: 'workbench' }, { name: 'sales' }] }), { status: 200 }));
+    render(
+      <LauncherAppsProvider endpoint={ENDPOINT} fetcher={fetcher as unknown as typeof fetch}>
+        <HomeProbe />
+      </LauncherAppsProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/com\.objectstack\.workbench$/));
+  });
 });

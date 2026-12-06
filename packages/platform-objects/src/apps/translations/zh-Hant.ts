@@ -12,6 +12,16 @@ export const zhHant: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('zh-Hant'),
   apps: {
+    workbench: {
+      label: '工作台',
+      description: '日常工作：任務、備忘與審批',
+      navigation: {
+        nav_workbench_home: { label: '首頁' },
+        nav_workbench_tasks: { label: '任務' },
+        nav_workbench_notes: { label: '備忘' },
+        nav_workbench_approvals: { label: '審批' },
+      },
+    },
     account: {
       label: '帳戶',
       description: '個人安全與身分設定',

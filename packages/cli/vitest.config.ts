@@ -846,6 +846,16 @@ export default defineConfig({
     // is imported bare and has no subpath exports, but the anchored form is
     // what keeps that true when one is added.
     alias: [
+      // The Workbench app package (`@objectstack/workbench`), which the two
+      // platform-app pins (`serve-platform-app-names.pin.test.ts`,
+      // `adr-0048-app-split.test.ts`) start: the app it registers is their
+      // subject, so it resolves to SOURCE. Its one import,
+      // `@objectstack/platform-objects/apps`, stays where this package's ledger
+      // entry already resolves `@objectstack/platform-objects`.
+      {
+        find: /^@objectstack\/workbench$/,
+        replacement: path.resolve(__dirname, '../apps/workbench/src/index.ts'),
+      },
       {
         find: /^@objectstack\/service-cache$/,
         replacement: path.resolve(__dirname, '../services/service-cache/src/index.ts'),
