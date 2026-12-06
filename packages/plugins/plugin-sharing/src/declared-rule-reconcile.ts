@@ -22,11 +22,12 @@
  *
  * - The REVOKE half walks the rule's existing grants in keyset pages of
  *   {@link DECLARED_RULE_RECONCILE_PAGE}. It revokes the grants the rule no
- *   longer warrants and corrects their access level. It creates no grant, so
- *   it only ever narrows access.
+ *   longer warrants and lowers a level the rule now grants lower. It creates
+ *   no grant and raises no level, so it only ever narrows access.
  * - The GRANT half walks the rule's matched records in keyset pages of the same
- *   size. It writes the grants those records are owed, and revokes any grant on
- *   them that is no longer warranted (a recipient changed).
+ *   size. It writes the grants those records are owed (and raises a level),
+ *   and revokes any grant on them that is no longer warranted (a recipient
+ *   changed).
  *
  * Each matched record is attributed to the organization its tenant column
  * holds, the column the driver scopes a tenant read by
@@ -72,7 +73,7 @@
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { resolveTenantFieldName } from '@objectstack/objectql';
-import { normalizeStoredAccessLevel } from './access-level.js';
+import { ACCESS_LEVELS, normalizeStoredAccessLevel } from './access-level.js';
 
 /** Rows per page of every read. A page size, never a cap. */
 export const DECLARED_RULE_RECONCILE_PAGE = 1000;
@@ -145,6 +146,9 @@ interface Current extends Desired {
 
 /** How many failed organizations the failure line names. */
 const FAILED_ORGANIZATIONS_NAMED = 10;
+
+/** A level's place in the order of access, lowest first. */
+const rank = (level: unknown): number => ACCESS_LEVELS.indexOf(normalizeStoredAccessLevel(level));
 
 const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'];
 
@@ -318,7 +322,10 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     for (const [key, want] of desired) {
       const have = current.get(key);
       if (have) {
-        if (have.accessLevel !== first.access_level) workOf(want.organization).writes.push({ ...want, update: true });
+        // The revoke half only lowers a level; raising one is the grant half's.
+        const change = have.accessLevel !== first.access_level &&
+          (create || rank(first.access_level) < rank(have.accessLevel));
+        if (change) workOf(want.organization).writes.push({ ...want, update: true });
       } else if (create) {
         workOf(want.organization).writes.push({ ...want, update: false });
       }

@@ -456,6 +456,32 @@ describe('declared-rule backfill: a changed version', () => {
     }
   }, 120_000);
 
+  it('raises no level before the server listens: a wider version waits for the grant half', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    await withBackfilledBoot(file, { accessLevel: 'read' }, async () => undefined);
+    // Pause the grant half at its first sweep (the revoke half reads no sweep).
+    let paused = false;
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    const onFind = async (object: string, query: string) => {
+      if (paused || object !== TASK || !query.includes('assignee_id') || query.includes('$in')) return;
+      paused = true;
+      await gate;
+    };
+    const { kernel, ql, sharing } = await boot(file, { sharing: true, onFind });
+    try {
+      await expect.poll(() => paused, { timeout: 10_000 }).toBe(true);
+      expect(new Set((await ruleGrants(ql)).map((g) => g.access_level))).toEqual(new Set(['read']));
+      resume();
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
+      expect(new Set((await ruleGrants(ql)).map((g) => g.access_level))).toEqual(new Set(['edit']));
+    } finally {
+      resume();
+      await shutdown(kernel);
+    }
+  }, 120_000);
+
   it('removes the recorded version before a changed pass, so an interrupted one is run again after a rollback', async () => {
     const ORGANIZATIONS = 4;
     const file = await seed(ORGANIZATIONS);
@@ -513,9 +539,8 @@ describe('declared-rule backfill: markers follow the declarations', () => {
     // A stored row holding the declared rule's name in organization 1, written
     // past the authoring guards, the shape a pre-retirement copy has.
     await withBackfilledBoot(file, {}, async ({ kernel }) => {
-      const knex = (kernel.getService<any>('driver.default') as any).knex;
       const now = new Date().toISOString();
-      await knex('sys_sharing_rule').insert({
+      await kernel.getService<SqlDriver>('driver.default').create('sys_sharing_rule', {
         id: rowId, organization_id: orgId(1), name: RULE, label: 'Shadow', object_name: TASK,
         criteria_json: '{}', recipient_type: 'field', recipient_id: 'assignee_id', access_level: 'read',
         active: false, created_at: now, updated_at: now,
