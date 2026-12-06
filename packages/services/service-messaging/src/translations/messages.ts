@@ -26,6 +26,10 @@
  * `record.owner_changed` (holes `{{object}}`, the object's label in the
  * recipient's language, and `{{count}}`, two or more). Russian and Arabic word
  * the plural count-neutrally, as a tally after a colon, for the reason below.
+ * Beside them, the `recordOwnerChangedTopic…` entries: the name, description
+ * and variable descriptions core's `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`
+ * keys for the messaging service's topic registry, which renders them in the
+ * reader's language (`notification-topic-registry.ts`).
  *
  * ## Keeping the copy honest
  *
@@ -71,8 +75,9 @@ export const enMessages = {
     slackLinkRemovedBody: 'An administrator removed the link between your account and your Slack user in {{workspace}}. Notifications no longer reach you on Slack; you can connect again from your notification settings.',
     slackLinkProposalOutdated: 'Your email is no longer verified, or is not the email this Slack link was proposed for: ask for a new proposal. Nothing was changed.',
     // [#35402] The Change Owner notice's title, produced by `@objectstack/core`
-    // (`changeRecordOwner` / `changeRecordsOwner`), which loads no bundle of
-    // its own: the English is core's own literal, so the two cannot drift.
+    // (`changeRecordOwner` / `changeRecordsOwner`), and its topic's texts
+    // (#39650): core loads no bundle of its own, and the English is core's own
+    // literal, so the two cannot drift.
     ...CHANGE_OWNER_NOTIFICATION_TEXT,
 } as const satisfies Messages;
 
@@ -88,6 +93,11 @@ export const zhCNMessages: MessagingMessages = {
     slackLinkProposalOutdated: '您的邮箱已不再经过验证，或已不是提议此 Slack 关联时使用的邮箱：请重新获取提议。未作任何更改。',
     recordOwnerChangedTitle: '您现在是这条{{object}}记录的负责人',
     recordsOwnerChangedTitle: '您现在是 {{count}} 条{{object}}记录的负责人',
+    recordOwnerChangedTopicLabel: '记录移交给新负责人',
+    recordOwnerChangedTopicDescription: '有人使用“更改负责人”将一条或多条记录交给某人负责；新负责人会收到通知。',
+    recordOwnerChangedTopicTitleVariable: '通知标题：记录所属的对象，多条记录时还包括数量',
+    recordOwnerChangedTopicObjectVariable: '记录所属对象的 API 名称',
+    recordOwnerChangedTopicRecordIdsVariable: '移交的记录的 ID，以逗号分隔',
 };
 
 export const jaJPMessages: MessagingMessages = {
@@ -97,6 +107,11 @@ export const jaJPMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'メールアドレスが確認済みではなくなったか、この Slack 連携が提案されたときのメールアドレスではありません。新しい提案を取得してください。変更は行われていません。',
     recordOwnerChangedTitle: 'この{{object}}レコードの所有者になりました',
     recordsOwnerChangedTitle: '{{count}} 件の{{object}}レコードの所有者になりました',
+    recordOwnerChangedTopicLabel: 'レコードの所有者の変更',
+    recordOwnerChangedTopicDescription: '誰かが「所有者の変更」で 1 件以上のレコードの所有者を別の人に変更したとき、新しい所有者に通知されます。',
+    recordOwnerChangedTopicTitleVariable: '通知のタイトル（レコードのオブジェクトと、複数件の場合はその件数）',
+    recordOwnerChangedTopicObjectVariable: 'レコードのオブジェクトの API 名',
+    recordOwnerChangedTopicRecordIdsVariable: '引き渡されたレコードの ID（カンマ区切り）',
 };
 
 export const esESMessages: MessagingMessages = {
@@ -106,6 +121,11 @@ export const esESMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'Su correo electrónico ya no está verificado o no es el correo para el que se propuso este vínculo con Slack: solicite una nueva propuesta. No se ha cambiado nada.',
     recordOwnerChangedTitle: 'Ahora es el propietario de este registro de {{object}}',
     recordsOwnerChangedTitle: 'Ahora es el propietario de {{count}} registros de {{object}}',
+    recordOwnerChangedTopicLabel: 'Registro entregado a un nuevo propietario',
+    recordOwnerChangedTopicDescription: 'Alguien usó Cambiar propietario para hacer a una persona propietaria de uno o varios registros; se avisa al nuevo propietario.',
+    recordOwnerChangedTopicTitleVariable: 'El título del aviso: el objeto de los registros y, si son varios, cuántos',
+    recordOwnerChangedTopicObjectVariable: 'El nombre de API del objeto de los registros',
+    recordOwnerChangedTopicRecordIdsVariable: 'Los identificadores de los registros entregados, separados por comas',
 };
 
 export const zhHantMessages: MessagingMessages = {
@@ -115,6 +135,11 @@ export const zhHantMessages: MessagingMessages = {
     slackLinkProposalOutdated: '您的電子郵件已不再經過驗證，或已不是提議此 Slack 連結時使用的電子郵件：請重新取得提議。未進行任何變更。',
     recordOwnerChangedTitle: '您現在是這筆{{object}}記錄的負責人',
     recordsOwnerChangedTitle: '您現在是 {{count}} 筆{{object}}記錄的負責人',
+    recordOwnerChangedTopicLabel: '記錄移交給新負責人',
+    recordOwnerChangedTopicDescription: '有人使用「變更負責人」將一筆或多筆記錄交給某人負責；新負責人會收到通知。',
+    recordOwnerChangedTopicTitleVariable: '通知標題：記錄所屬的物件，多筆記錄時還包括數量',
+    recordOwnerChangedTopicObjectVariable: '記錄所屬物件的 API 名稱',
+    recordOwnerChangedTopicRecordIdsVariable: '移交的記錄的 ID，以逗號分隔',
 };
 
 export const arMessages: MessagingMessages = {
@@ -124,6 +149,11 @@ export const arMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'لم يعد بريدك الإلكتروني موثَّقًا، أو لم يعد البريد الذي اقتُرح له ربط Slack هذا: اطلب اقتراحًا جديدًا. لم يتم تغيير أي شيء.',
     recordOwnerChangedTitle: 'أصبحت الآن مالك هذا السجل ({{object}})',
     recordsOwnerChangedTitle: 'السجلات التي أصبحت مالكها ({{object}}): {{count}}',
+    recordOwnerChangedTopicLabel: 'تسليم سجل إلى مالك جديد',
+    recordOwnerChangedTopicDescription: 'استخدم أحدهم «تغيير المالك» لجعل شخص ما مالكًا لسجل واحد أو أكثر؛ ويتم إشعار المالك الجديد.',
+    recordOwnerChangedTopicTitleVariable: 'عنوان الإشعار: كائن السجلات، وعددها عندما تكون أكثر من سجل',
+    recordOwnerChangedTopicObjectVariable: 'اسم API لكائن السجلات',
+    recordOwnerChangedTopicRecordIdsVariable: 'معرّفات السجلات التي تم تسليمها، مفصولة بفواصل',
 };
 
 export const frMessages: MessagingMessages = {
@@ -133,6 +163,11 @@ export const frMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'Votre adresse e-mail n’est plus vérifiée, ou n’est pas celle pour laquelle ce lien Slack a été proposé : demandez une nouvelle proposition. Rien n’a été modifié.',
     recordOwnerChangedTitle: 'Vous êtes désormais propriétaire de cet enregistrement {{object}}',
     recordsOwnerChangedTitle: 'Vous êtes désormais propriétaire de {{count}} enregistrements {{object}}',
+    recordOwnerChangedTopicLabel: 'Enregistrement confié à un nouveau propriétaire',
+    recordOwnerChangedTopicDescription: 'Quelqu’un a utilisé Changer de propriétaire pour rendre une personne propriétaire d’un ou plusieurs enregistrements ; le nouveau propriétaire est prévenu.',
+    recordOwnerChangedTopicTitleVariable: 'Le titre de l’avis : l’objet des enregistrements et, s’il y en a plusieurs, leur nombre',
+    recordOwnerChangedTopicObjectVariable: 'Le nom d’API de l’objet des enregistrements',
+    recordOwnerChangedTopicRecordIdsVariable: 'Les identifiants des enregistrements confiés, séparés par des virgules',
 };
 
 export const ptBRMessages: MessagingMessages = {
@@ -142,6 +177,11 @@ export const ptBRMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'Seu e-mail não está mais verificado ou não é o e-mail para o qual este vínculo com o Slack foi proposto: solicite uma nova proposta. Nada foi alterado.',
     recordOwnerChangedTitle: 'Agora você é o proprietário deste registro de {{object}}',
     recordsOwnerChangedTitle: 'Agora você é o proprietário de {{count}} registros de {{object}}',
+    recordOwnerChangedTopicLabel: 'Registro entregue a um novo proprietário',
+    recordOwnerChangedTopicDescription: 'Alguém usou Alterar proprietário para tornar uma pessoa proprietária de um ou mais registros; o novo proprietário é avisado.',
+    recordOwnerChangedTopicTitleVariable: 'O título do aviso: o objeto dos registros e, quando são vários, quantos',
+    recordOwnerChangedTopicObjectVariable: 'O nome de API do objeto dos registros',
+    recordOwnerChangedTopicRecordIdsVariable: 'Os IDs dos registros entregues, separados por vírgulas',
 };
 
 export const ruMessages: MessagingMessages = {
@@ -151,6 +191,11 @@ export const ruMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'Ваш адрес электронной почты больше не подтверждён или это не тот адрес, для которого была предложена эта привязка к Slack: запросите новое предложение. Ничего не изменено.',
     recordOwnerChangedTitle: 'Теперь вы владелец этой записи ({{object}})',
     recordsOwnerChangedTitle: 'Записи, владельцем которых вы стали ({{object}}): {{count}}',
+    recordOwnerChangedTopicLabel: 'Запись передана новому владельцу',
+    recordOwnerChangedTopicDescription: 'Кто-то с помощью «Сменить владельца» сделал человека владельцем одной или нескольких записей; новый владелец получает уведомление.',
+    recordOwnerChangedTopicTitleVariable: 'Заголовок уведомления: объект записей и, если записей несколько, их количество',
+    recordOwnerChangedTopicObjectVariable: 'API-имя объекта записей',
+    recordOwnerChangedTopicRecordIdsVariable: 'Идентификаторы переданных записей через запятую',
 };
 
 export const deMessages: MessagingMessages = {
@@ -160,6 +205,11 @@ export const deMessages: MessagingMessages = {
     slackLinkProposalOutdated: 'Ihre E-Mail-Adresse ist nicht mehr bestätigt oder nicht die Adresse, für die diese Slack-Verknüpfung vorgeschlagen wurde: Fordern Sie einen neuen Vorschlag an. Es wurde nichts geändert.',
     recordOwnerChangedTitle: 'Sie sind jetzt Besitzer dieses Datensatzes vom Typ {{object}}',
     recordsOwnerChangedTitle: 'Sie sind jetzt Besitzer von {{count}} Datensätzen vom Typ {{object}}',
+    recordOwnerChangedTopicLabel: 'Datensatz an neuen Besitzer übergeben',
+    recordOwnerChangedTopicDescription: 'Jemand hat mit „Besitzer ändern“ eine Person zum Besitzer eines oder mehrerer Datensätze gemacht; der neue Besitzer wird benachrichtigt.',
+    recordOwnerChangedTopicTitleVariable: 'Der Titel der Benachrichtigung: das Objekt der Datensätze und bei mehreren deren Anzahl',
+    recordOwnerChangedTopicObjectVariable: 'Der API-Name des Objekts der Datensätze',
+    recordOwnerChangedTopicRecordIdsVariable: 'Die IDs der übergebenen Datensätze, durch Kommas getrennt',
 };
 
 export const koMessages: MessagingMessages = {
@@ -169,6 +219,11 @@ export const koMessages: MessagingMessages = {
     slackLinkProposalOutdated: '이메일이 더 이상 인증된 상태가 아니거나 이 Slack 연결이 제안된 이메일이 아닙니다. 새 제안을 요청하세요. 변경된 내용은 없습니다.',
     recordOwnerChangedTitle: '이제 이 {{object}} 레코드의 소유자입니다',
     recordsOwnerChangedTitle: '이제 {{count}}개의 {{object}} 레코드의 소유자입니다',
+    recordOwnerChangedTopicLabel: '새 소유자에게 넘겨진 레코드',
+    recordOwnerChangedTopicDescription: '누군가 소유자 변경으로 한 사람을 하나 이상의 레코드의 소유자로 지정했으며, 새 소유자에게 알림이 전송됩니다.',
+    recordOwnerChangedTopicTitleVariable: '알림 제목: 레코드의 개체와, 여러 개인 경우 그 개수',
+    recordOwnerChangedTopicObjectVariable: '레코드 개체의 API 이름',
+    recordOwnerChangedTopicRecordIdsVariable: '넘겨진 레코드의 ID(쉼표로 구분)',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */
