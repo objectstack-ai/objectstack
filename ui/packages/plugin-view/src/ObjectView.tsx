@@ -97,6 +97,7 @@ import type { HandleClickModifiers } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
+import { useFormSaveFeedback } from './formSaveFeedback';
 
 /**
  * The create / edit form, loaded the first time one opens (objectstack#37444).
@@ -1941,12 +1942,25 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     if (schema.objectName) notifyDataChanged({ objectName: schema.objectName });
   }, [schema.objectName]);
 
+  // The form's save names the record it wrote (`ux-conventions.write-feedback`).
+  const toastFormSave = useFormSaveFeedback({
+    dataSource,
+    objectName: schema.objectName,
+    objectDef: objectSchema,
+    mode: formMode,
+    isOpen: isFormOpen,
+    recordId: selectedRecord
+      ? ((selectedRecord.id || selectedRecord._id) as string | undefined)
+      : undefined,
+  });
+
   // Handle form submission
-  const handleFormSuccess = useCallback(() => {
+  const handleFormSuccess = useCallback((saved?: unknown) => {
+    toastFormSave(saved);
     setIsFormOpen(false);
     setSelectedRecord(null);
     announceOwnWrite();
-  }, [announceOwnWrite]);
+  }, [announceOwnWrite, toastFormSave]);
 
   // Handle form cancellation
   const handleFormCancel = useCallback(() => {
