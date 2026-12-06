@@ -27,10 +27,25 @@
  * `@object-ui/auth`, which plugin-detail deliberately does not pull in. The
  * side-effect registration is imported from the app-shell barrel
  * (`src/index.ts`), and this file is in the package's `sideEffects` array.
+ *
+ * The registration is eager and the panel lazy (objectstack#39937): it loads
+ * on the first node that draws it, so a page with no decision panel pays
+ * nothing for it on first load.
  */
 
+import * as React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { ApprovalDecisionRenderer } from './approval-decision/ApprovalDecisionPanel.js';
+
+const LazyApprovalDecision = React.lazy(() =>
+  import('./approval-decision/ApprovalDecisionPanel.js').then((m) => ({ default: m.ApprovalDecisionRenderer })),
+);
+
+/** `record:approval_decision`: the lazily loaded decision panel, nothing until it lands. */
+export const ApprovalDecisionRenderer: React.FC<Record<string, any>> = (props) => (
+  <React.Suspense fallback={null}>
+    <LazyApprovalDecision {...props} />
+  </React.Suspense>
+);
 
 ComponentRegistry.register('approval_decision', ApprovalDecisionRenderer, {
   namespace: 'record',
