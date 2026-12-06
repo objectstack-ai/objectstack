@@ -14,6 +14,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The source's dynamic import of the metadata package, paid at collection.
+import '@objectstack/metadata';
 
 import { dispatchFlowAction, loadActionSubjectRecord } from './action-execution.js';
 import { buildAutomationContext } from './domains/automation.js';
