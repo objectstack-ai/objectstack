@@ -2,14 +2,15 @@
 
 /**
  * A permission set's `tabPermissions[app] = 'default_on'` is its holders'
- * first-landing app (the maintainer's ruling on #39408 item 2, option D), and the desktop Home target follows it: the
- * last-used app, then the first served app the caller's MERGED map marks
- * `default_on`, then `isDefault`, then the first product app.
+ * first-landing app (the maintainer's ruling on #39408 item 2, option D), and the Home target follows it at every
+ * width (objectstack#39872): `isDefault`, then the first served app the
+ * caller's MERGED map marks `default_on`, then the last-used app, then the
+ * workbench, then the first product app.
  *
  * These run the REAL `MePermissionsProvider` (fed a `/auth/me/permissions`
  * body through `initialPermissions`), the REAL `LauncherAppsProvider` (fed a
  * `/me/apps` double) and the REAL hook, so what they pin is the wiring: the
- * merged map reaches `resolveDesktopHomePath` through the permission context.
+ * merged map reaches `resolveHomePath` through the permission context.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -80,7 +81,7 @@ function renderHome(tabPermissions?: Record<string, string>) {
 
 beforeEach(() => {
   state.apps = [
-    { name: 'showcase', isDefault: true },
+    { name: 'showcase' },
     { name: 'repairs' },
     { name: 'setup', _packageId: 'com.objectstack.setup' },
   ];
@@ -93,29 +94,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('useHomePath — a held default_on app is the desktop Home', () => {
-  it('names the default_on app, ahead of the isDefault app', async () => {
+describe('useHomePath — a held default_on app is the Home', () => {
+  it('names the default_on app, ahead of the last-used app', async () => {
+    state.lastApp = 'showcase';
     const fetcher = renderHome({ repairs: 'default_on', showcase: 'visible' });
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/repairs$/));
   });
 
-  it('the control: with no tabPermissions in the answer, isDefault decides as before', async () => {
+  it('the control: with no tabPermissions in the answer, the last-used app decides', async () => {
+    state.lastApp = 'showcase';
     const fetcher = renderHome(undefined);
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/showcase$/));
   });
 
-  it('the last-used app still wins', async () => {
-    state.lastApp = 'showcase';
+  it('the declared isDefault app still wins over default_on', async () => {
+    state.apps = [{ name: 'showcase', isDefault: true }, ...state.apps.slice(1)];
     const fetcher = renderHome({ repairs: 'default_on' });
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/showcase$/));
   });
 
-  it('a phone keeps its declared landing and does not read default_on', async () => {
+  it('a phone reads default_on too — one order at every width', async () => {
     state.phone = true;
-    renderHome({ repairs: 'default_on' });
-    expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/showcase$/);
+    state.lastApp = 'showcase';
+    const fetcher = renderHome({ repairs: 'default_on' });
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/repairs$/));
   });
 });

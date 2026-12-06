@@ -1,157 +1,156 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import {
-  resolveLandingPath,
-  resolvePhoneLandingPath,
-  resolveDesktopLandingPath,
-  isAppListConclusive,
-} from './RootLandingRedirect';
+import { resolveLandingPath, isAppListConclusive } from './RootLandingRedirect';
 
-describe('resolveLandingPath', () => {
-  it('routes to the App marked isDefault (isDefault now ROUTES, not just badges)', () => {
+const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
+const STUDIO = { name: 'studio', _packageId: 'com.objectstack.studio' };
+const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench' };
+const WB = '/apps/com.objectstack.workbench';
+
+// objectstack#39872 — one order at every width: the declared default, a held
+// set's default_on app, the last app, the workbench, the first product app,
+// then /home (the no-apps page). One describe per step.
+describe('resolveLandingPath — 1. the declared default (isDefault ROUTES, not just badges)', () => {
+  it('routes to the App marked isDefault', () => {
+    expect(resolveLandingPath([{ name: 'crm' }, { name: 'cloud_control', isDefault: true }, SETUP, WORKBENCH])).toBe(
+      '/apps/cloud_control',
+    );
+  });
+
+  it('beats default_on, the last app and the workbench', () => {
+    const apps = [{ name: 'crm' }, { name: 'ops' }, { name: 'portal', isDefault: true }, WORKBENCH];
+    expect(resolveLandingPath(apps, 'crm', { ops: 'default_on' })).toBe('/apps/portal');
+  });
+
+  it('takes the first declaration, reads `=== true` strictly, and ignores a nameless one', () => {
+    expect(resolveLandingPath([{ name: 'alpha', isDefault: true }, { name: 'beta', isDefault: true }])).toBe('/apps/alpha');
+    expect(resolveLandingPath([{ name: 'crm', isDefault: 'false' as unknown as boolean }, WORKBENCH])).toBe(WB);
+    expect(resolveLandingPath([{ isDefault: true }, WORKBENCH])).toBe(WB);
+  });
+
+  it('still lands in Setup when the deployment DECLARES it — a declared landing wins', () => {
+    expect(resolveLandingPath([{ ...SETUP, isDefault: true }, WORKBENCH])).toBe('/apps/com.objectstack.setup');
+  });
+
+  it('lands on the package id, never the name alias (objectstack-ai/objectstack#26183)', () => {
+    expect(resolveLandingPath([{ name: 'clm', _packageId: 'app.objectstack.hotclm', isDefault: true }, SETUP])).toBe(
+      '/apps/app.objectstack.hotclm',
+    );
+    // A package id the package's FIRST app answers to is not the second app's address.
     expect(
       resolveLandingPath([
-        { name: 'crm' },
-        { name: 'cloud_control', isDefault: true },
-        { name: 'setup' },
+        { name: 'crm', _packageId: 'com.acme.suite' },
+        { name: 'ops', _packageId: 'com.acme.suite', isDefault: true },
       ]),
-    ).toBe('/apps/cloud_control');
+    ).toBe('/apps/ops');
+  });
+});
+
+describe('resolveLandingPath — 2. a held permission set\'s default_on app (#39408 item 2, option D)', () => {
+  const APPS = [{ name: 'showcase' }, { name: 'repairs' }, SETUP, WORKBENCH];
+
+  it('beats the last app and the workbench', () => {
+    expect(resolveLandingPath(APPS, 'showcase', { repairs: 'default_on' })).toBe('/apps/repairs');
+    expect(resolveLandingPath(APPS, null, { repairs: 'default_on' })).toBe('/apps/repairs');
   });
 
-  it('prefers isDefault over the single-visible-app rule', () => {
+  it('only a `default_on` value counts, and an absent map skips the step', () => {
+    expect(resolveLandingPath(APPS, null, { repairs: 'visible' })).toBe(WB);
+    expect(resolveLandingPath(APPS, null, { repairs: 'default_off' })).toBe(WB);
+    expect(resolveLandingPath(APPS, null, {})).toBe(WB);
+    expect(resolveLandingPath(APPS, null, null)).toBe(WB);
+    expect(resolveLandingPath(APPS, null, undefined)).toBe(WB);
+  });
+
+  it('a hidden or switched-off default_on app is skipped', () => {
+    const apps = [{ name: 'repairs', hidden: true }, { name: 'off', active: false }, WORKBENCH];
+    expect(resolveLandingPath(apps, null, { repairs: 'default_on', off: 'default_on' })).toBe(WB);
+  });
+});
+
+describe('resolveLandingPath — 3. the last app (existing users keep landing where they worked)', () => {
+  const APPS = [SETUP, { name: 'crm', _packageId: 'com.acme.crm' }, { name: 'service' }, WORKBENCH];
+
+  it('beats the workbench, at its address segment', () => {
+    expect(resolveLandingPath(APPS, 'service')).toBe('/apps/service');
+    expect(resolveLandingPath(APPS, 'crm')).toBe('/apps/com.acme.crm');
+  });
+
+  it('a last-used Setup is still where the person was, and the workbench may be the last app', () => {
+    expect(resolveLandingPath(APPS, 'setup')).toBe('/apps/com.objectstack.setup');
+    expect(resolveLandingPath(APPS, 'workbench')).toBe(WB);
+  });
+
+  it('a last app that is gone, hidden or switched off is ignored', () => {
+    expect(resolveLandingPath(APPS, 'removed')).toBe(WB);
+    expect(resolveLandingPath([...APPS, { name: 'secret', hidden: true }], 'secret')).toBe(WB);
+    expect(resolveLandingPath([...APPS, { name: 'off', active: false }], 'off')).toBe(WB);
+  });
+});
+
+describe('resolveLandingPath — 4. the workbench (a new user\'s first sign-in)', () => {
+  it('a fresh environment lands on the workbench — never Setup, never the no-apps page', () => {
+    expect(resolveLandingPath([SETUP, WORKBENCH])).toBe(WB);
+    expect(resolveLandingPath([SETUP, STUDIO, WORKBENCH], null, {})).toBe(WB);
+  });
+
+  it('beats the first product app, wherever it is listed', () => {
+    expect(resolveLandingPath([{ name: 'crm' }, { name: 'ops' }, SETUP, WORKBENCH], null)).toBe(WB);
+  });
+
+  it('is matched by its package id, whatever its name', () => {
+    expect(resolveLandingPath([SETUP, { name: 'home_base', _packageId: 'com.objectstack.workbench' }])).toBe(WB);
+    // An app merely NAMED workbench is somebody's product app, not the platform's.
+    expect(resolveLandingPath([SETUP, { name: 'workbench' }, { name: 'crm' }])).toBe('/apps/workbench');
+  });
+});
+
+describe('resolveLandingPath — 5. the first product app (a hidden workbench, or none)', () => {
+  it('THE HIDDEN WORKBENCH: a member whose sets hide it (absent from /me/apps) lands in the first app they can see', () => {
+    const served = [SETUP, { name: 'sales' }, { name: 'crm' }]; // workbench withheld by a permission set
+    expect(resolveLandingPath(served, null)).toBe('/apps/sales');
+  });
+
+  it('a workbench record that is hidden or switched off is skipped the same way', () => {
+    expect(resolveLandingPath([{ ...WORKBENCH, hidden: true }, SETUP, { name: 'sales' }])).toBe('/apps/sales');
+    expect(resolveLandingPath([{ ...WORKBENCH, active: false }, SETUP, { name: 'sales' }])).toBe('/apps/sales');
+  });
+
+  it('skips the platform built-ins, hidden and switched-off apps (objectui#4048)', () => {
     expect(
-      resolveLandingPath([{ name: 'a', isDefault: true }, { name: 'b' }, { name: 'c' }]),
-    ).toBe('/apps/a');
+      resolveLandingPath([SETUP, STUDIO, { name: 'secret', hidden: true }, { name: 'off', active: false }, { name: 'sales' }]),
+    ).toBe('/apps/sales');
   });
 
-  it('lands directly in the single visible App when none is isDefault', () => {
-    expect(resolveLandingPath([{ name: 'only_app' }])).toBe('/apps/only_app');
-  });
-
-  it('ignores hidden/inactive Apps when counting "single visible"', () => {
-    expect(
-      resolveLandingPath([
-        { name: 'main' },
-        { name: 'secret', hidden: true },
-        { name: 'off', active: false },
-      ]),
-    ).toBe('/apps/main');
+  it('matches Setup by package id, and a package-less Setup by name', () => {
+    expect(resolveLandingPath([{ name: 'platform_admin', _packageId: 'com.objectstack.setup' }, { name: 'a' }])).toBe(
+      '/apps/a',
+    );
+    expect(resolveLandingPath([{ name: 'setup' }, { name: 'a' }])).toBe('/apps/a');
   });
 
   it('⛔ counts an UNPUBLISHED App as visible — `_unpublished` is a server gate, not a landing filter', () => {
-    // objectstack#6955 (#4829 A1). `hidden` and `_unpublished` split into two
-    // keys with two enforcement points: the REST metadata gate already
-    // withholds unpublished apps from everyone who should not see them, so an
-    // app that reaches this resolver is one the viewer is entitled to. Adding
-    // an `_unpublished !== true` clause above would flip this to '/apps/main' —
-    // silently landing a builder somewhere other than the app they are building.
-    //
-    // Declared as a const rather than inline so the extra key is not
-    // excess-property-checked against `LandingApp`: the resolver deliberately
-    // does not declare a field it must not read.
-    const apps = [{ name: 'main' }, { name: 'draft_app', _unpublished: true }];
-    expect(resolveLandingPath(apps)).toBe('/home');
+    // The REST metadata gate already withholds unpublished apps from everyone
+    // who should not see them, so an app that reaches this resolver is one the
+    // viewer is entitled to. Declared as a const so the extra key is not
+    // excess-property-checked against `LandingApp`.
+    const apps = [{ name: 'draft_app', _unpublished: true }, { name: 'main' }];
+    expect(resolveLandingPath(apps)).toBe('/apps/draft_app');
+  });
+});
+
+describe('resolveLandingPath — 6. /home, the no-apps page', () => {
+  it('only built-ins and no workbench: /home, never Setup\'s audit dashboard (objectui#4048)', () => {
+    expect(resolveLandingPath([SETUP])).toBe('/home');
+    expect(resolveLandingPath([SETUP, STUDIO], null)).toBe('/home');
+    expect(resolveLandingPath([{ ...WORKBENCH, hidden: true }, SETUP])).toBe('/home');
   });
 
-  it('falls back to /home for a multi-app deployment with no isDefault (legacy behavior)', () => {
-    expect(resolveLandingPath([{ name: 'a' }, { name: 'b' }])).toBe('/home');
-  });
-
-  // ── objectui#4048 — Setup is not a "one-app deployment" ──────────────
-  //
-  // A new builder arriving on a just-created environment (platform SSO, no
-  // explicit target) landed on Setup's System Overview — an audit/health
-  // dashboard reading all zeros, because a fresh environment HAS no audit
-  // history. The chain, measured end to end:
-  //
-  //   `/` → RootLandingRedirect → resolveLandingPath([setup])
-  //       → rule 2 "single visible app" → `/apps/setup`
-  //       → AppContent.resolveLandingRoute() → first nav item
-  //       → `dashboard/system_overview`
-  //
-  // Rule 2 is right — a one-app PRODUCT deployment shouldn't have to click
-  // through a one-tile launcher (#2027). Setup is not that app: it is the
-  // platform administration console shipped by @objectstack/platform-objects
-  // into every deployment, so "the only app I can see is Setup" means "this
-  // environment has no product apps yet", not "Setup is the product". Under
-  // ObjectUI ADR-0075 the environment layer's home is the environment's own
-  // responsibility, and `/home` — build-with-AI, start-from-a-template, Your
-  // apps — is that home.
-  describe('objectui#4048 — a Setup-only deployment lands on the env home', () => {
-    const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
-
-    it('THE FIX: Setup as the only visible app resolves /home, not the audit dashboard', () => {
-      expect(resolveLandingPath([SETUP])).toBe('/home');
-    });
-
-    it('matches Setup by package id even when it carries a different name', () => {
-      // ADR-0048 keys the app on its package id; the name is a per-tenant alias.
-      expect(resolveLandingPath([{ name: 'platform_admin', _packageId: 'com.objectstack.setup' }])).toBe(
-        '/home',
-      );
-    });
-
-    it('matches a package-less Setup by name — runtime/DB apps carry no _packageId', () => {
-      // Same fallback order `resolveSetupAppPath` uses, so the two resolvers
-      // cannot disagree about which app is Setup.
-      expect(resolveLandingPath([{ name: 'setup' }])).toBe('/home');
-    });
-
-    it('still lands in Setup when the deployment DECLARES it (ObjectUI ADR-0075 wins over the default)', () => {
-      // The declared landing is the escape hatch: an admin-console deployment
-      // that genuinely wants Setup as its first screen says so with
-      // `isDefault`, and rule 1 is deliberately untouched by this fix.
-      // On Setup's package id, its one address (objectstack-ai/objectstack#26183).
-      expect(resolveLandingPath([{ ...SETUP, isDefault: true }])).toBe('/apps/com.objectstack.setup');
-    });
-
-    it('CONTROL: a one-app PRODUCT deployment still lands in its app (#2027 rule 2 intact)', () => {
-      expect(resolveLandingPath([{ name: 'crm' }])).toBe('/apps/crm');
-    });
-
-    it('lands on the package id, never the name alias (objectstack-ai/objectstack#26183)', () => {
-      // The name alias left the whole session on `/apps/<name>/…` while the
-      // sidebar built every entry on the package id.
-      expect(resolveLandingPath([{ name: 'clm', _packageId: 'app.objectstack.hotclm' }])).toBe(
-        '/apps/app.objectstack.hotclm',
-      );
-      expect(
-        resolveLandingPath([{ name: 'clm', _packageId: 'app.objectstack.hotclm', isDefault: true }, SETUP]),
-      ).toBe('/apps/app.objectstack.hotclm');
-    });
-
-    it('CONTROL: Setup alongside a product app is unchanged — this fix only reads the SINGLE-app case', () => {
-      // Every real deployment ships Setup. Excluding it from the *count* would
-      // silently re-route `[crm, setup]` from /home into /apps/crm — a far
-      // bigger behavior change than this card asks for, and not this fix.
-      expect(resolveLandingPath([{ name: 'crm' }, SETUP])).toBe('/home');
-      expect(resolveLandingPath([{ name: 'crm' }, SETUP, { name: 'showcase' }])).toBe('/home');
-    });
-
-    it('CONTROL: a product app stays the landing when Setup is hidden/inactive beside it', () => {
-      expect(resolveLandingPath([{ name: 'crm' }, { ...SETUP, hidden: true }])).toBe('/apps/crm');
-    });
-
-    it('Studio alone is deliberately NOT redirected — the workbench IS a builder surface', () => {
-      // Scoped to Setup on purpose. Landing a builder in Studio is defensible
-      // (it is where you build); landing them on an all-zero audit dashboard is
-      // not. Widening this to every platform app is a separate judgment call
-      // that this card does not authorize.
-      expect(resolveLandingPath([{ name: 'studio', _packageId: 'com.objectstack.studio' }])).toBe(
-        '/apps/com.objectstack.studio',
-      );
-    });
-  });
-
-  it('falls back to /home when there are no apps', () => {
+  it('no apps at all', () => {
     expect(resolveLandingPath([])).toBe('/home');
     expect(resolveLandingPath(null)).toBe('/home');
     expect(resolveLandingPath(undefined)).toBe('/home');
-  });
-
-  it('ignores entries without a name', () => {
-    expect(resolveLandingPath([{ isDefault: true }, { name: 'real' }])).toBe('/apps/real');
   });
 });
 
@@ -188,104 +187,5 @@ describe('isAppListConclusive — is this list an answer, or an unknown?', () =>
     // states "absent means always ready". Reading `undefined` as inconclusive
     // would hang every such consumer on the loading fallback forever.
     expect(isAppListConclusive(undefined)).toBe(true);
-  });
-});
-
-// objectstack#35881, ruling 7045309332 (「上次用的优先」): on a phone the app the
-// person used last wins; the declared default applies only when there is no
-// record yet. One function, one test per order.
-describe('resolvePhoneLandingPath — the last app first, then the desktop order', () => {
-  const APPS = [
-    { name: 'crm', _packageId: 'com.acme.crm' },
-    { name: 'cloud_control', isDefault: true },
-    { name: 'service' },
-  ];
-
-  it('the last-used app beats the declared default', () => {
-    expect(resolvePhoneLandingPath(APPS, 'service')).toBe('/apps/service');
-  });
-
-  it('the last-used app lands at its address segment (its package id when it has one)', () => {
-    expect(resolvePhoneLandingPath(APPS, 'crm')).toBe('/apps/com.acme.crm');
-  });
-
-  it('no record yet: the declared default', () => {
-    expect(resolvePhoneLandingPath(APPS, null)).toBe('/apps/cloud_control');
-    expect(resolvePhoneLandingPath(APPS, undefined)).toBe('/apps/cloud_control');
-  });
-
-  it('no record and no default: the single visible app, else /home', () => {
-    expect(resolvePhoneLandingPath([{ name: 'only' }], null)).toBe('/apps/only');
-    expect(resolvePhoneLandingPath([{ name: 'a' }, { name: 'b' }], null)).toBe('/home');
-  });
-
-  it('a last app that is gone, hidden or switched off is ignored', () => {
-    expect(resolvePhoneLandingPath(APPS, 'removed')).toBe('/apps/cloud_control');
-    expect(
-      resolvePhoneLandingPath([...APPS, { name: 'secret', hidden: true }], 'secret'),
-    ).toBe('/apps/cloud_control');
-    expect(
-      resolvePhoneLandingPath([...APPS, { name: 'off', active: false }], 'off'),
-    ).toBe('/apps/cloud_control');
-  });
-
-  it('CONTROL — the phone\'s no-record order does not read the last app', () => {
-    expect(resolveLandingPath(APPS)).toBe('/apps/cloud_control');
-  });
-});
-
-// objectstack#36732 — from 768 px up the platform home page is retired: the
-// last-used app, then the declared default, then the first PRODUCT app; only a
-// viewer with no product app is left on /home (its no-apps empty state).
-describe('resolveDesktopLandingPath — the retired home page lands in an app', () => {
-  const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
-  const STUDIO = { name: 'studio', _packageId: 'com.objectstack.studio' };
-  const APPS = [
-    SETUP,
-    { name: 'crm', _packageId: 'com.acme.crm' },
-    { name: 'cloud_control', isDefault: true },
-    { name: 'service' },
-  ];
-
-  it('the last-used app beats the declared default', () => {
-    expect(resolveDesktopLandingPath(APPS, 'service')).toBe('/apps/service');
-    expect(resolveDesktopLandingPath(APPS, 'crm')).toBe('/apps/com.acme.crm');
-  });
-
-  it('a last-used Setup is still where the person was', () => {
-    expect(resolveDesktopLandingPath(APPS, 'setup')).toBe('/apps/com.objectstack.setup');
-  });
-
-  it('no record yet: the declared default', () => {
-    expect(resolveDesktopLandingPath(APPS, null)).toBe('/apps/cloud_control');
-  });
-
-  it('THE FIX: no record and no default — the first product app, not /home', () => {
-    expect(resolveDesktopLandingPath([SETUP, { name: 'a' }, { name: 'b' }], null)).toBe('/apps/a');
-  });
-
-  it('the first product app skips the platform built-ins, hidden and switched-off apps', () => {
-    expect(
-      resolveDesktopLandingPath(
-        [SETUP, STUDIO, { name: 'secret', hidden: true }, { name: 'off', active: false }, { name: 'sales' }],
-        null,
-      ),
-    ).toBe('/apps/sales');
-  });
-
-  it('only built-ins (a fresh environment, objectui#4048): /home, the no-apps empty state', () => {
-    expect(resolveDesktopLandingPath([SETUP, STUDIO], null)).toBe('/home');
-    expect(resolveDesktopLandingPath([{ name: 'setup' }], null)).toBe('/home');
-    expect(resolveDesktopLandingPath([], null)).toBe('/home');
-    expect(resolveDesktopLandingPath(undefined, null)).toBe('/home');
-  });
-
-  it('a last app that is gone, hidden or switched off is ignored', () => {
-    expect(resolveDesktopLandingPath(APPS, 'removed')).toBe('/apps/cloud_control');
-    expect(resolveDesktopLandingPath([{ name: 'secret', hidden: true }, { name: 'a' }], 'secret')).toBe('/apps/a');
-  });
-
-  it('CONTROL — the phone keeps its app list for several apps and no record', () => {
-    expect(resolvePhoneLandingPath([SETUP, { name: 'a' }, { name: 'b' }], null)).toBe('/home');
   });
 });

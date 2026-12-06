@@ -51,6 +51,8 @@ vi.mock('../useLauncherApps', async (importOriginal) => ({
 
 const { useHomePath } = await import('../useHomePath');
 
+const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench' };
+
 beforeEach(() => {
   metadata.apps = undefined;
   viewer.phone = false;
@@ -68,26 +70,41 @@ describe('useHomePath', () => {
     expect(renderHook(() => useHomePath()).result.current).toBe('/apps/cloud_control');
   });
 
-  it('a phone keeps its app list on an ordinary environment — unchanged', () => {
-    viewer.phone = true;
-    metadata.apps = [{ name: 'crm' }, { name: 'setup' }];
-    expect(renderHook(() => useHomePath()).result.current).toBe('/home');
-  });
-
-  it('a phone keeps the declared landing, whatever the last app', () => {
-    viewer.phone = true;
+  it('objectstack#39872 — the declared landing beats the last-used app', () => {
     viewer.lastApp = 'crm';
     metadata.apps = [{ name: 'crm' }, { name: 'cloud_control', isDefault: true }];
     expect(renderHook(() => useHomePath()).result.current).toBe('/apps/cloud_control');
   });
 
-  it('objectstack#36732 — a desktop goes to the last-used app, ahead of the declared default', () => {
+  it('objectstack#39872 — the last-used app beats the workbench', () => {
     viewer.lastApp = 'crm';
-    metadata.apps = [{ name: 'crm' }, { name: 'cloud_control', isDefault: true }];
+    metadata.apps = [{ name: 'crm' }, WORKBENCH];
     expect(renderHook(() => useHomePath()).result.current).toBe('/apps/crm');
   });
 
-  it('objectstack#36732 — a desktop with no record and no declaration goes to the first product app', () => {
+  it('objectstack#39872 — no record: the workbench', () => {
+    metadata.apps = [{ name: 'setup' }, { name: 'crm' }, WORKBENCH];
+    expect(renderHook(() => useHomePath()).result.current).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('objectstack#39872 — a phone answers the same order as a desktop', () => {
+    for (const phone of [false, true]) {
+      viewer.phone = phone;
+      viewer.lastApp = null;
+      metadata.apps = [{ name: 'crm' }, { name: 'setup' }, WORKBENCH];
+      expect(renderHook(() => useHomePath()).result.current).toBe('/apps/com.objectstack.workbench');
+      viewer.lastApp = 'crm';
+      expect(renderHook(() => useHomePath()).result.current).toBe('/apps/crm');
+    }
+  });
+
+  it('objectstack#39872 — a workbench a permission set hides is skipped: the first product app', () => {
+    viewer.hidden = ['workbench'];
+    metadata.apps = [{ name: 'setup' }, WORKBENCH, { name: 'sales' }];
+    expect(renderHook(() => useHomePath()).result.current).toBe('/apps/sales');
+  });
+
+  it('objectstack#36732 — no record, no declaration and no workbench: the first product app', () => {
     metadata.apps = [{ name: 'setup' }, { name: 'crm' }];
     expect(renderHook(() => useHomePath()).result.current).toBe('/apps/crm');
   });
@@ -125,11 +142,11 @@ describe('useHomePath', () => {
     expect(renderHook(() => useHomePath()).result.current).toBe('/home');
   });
 
-  it('objectstack#36732 — a phone does not wait on the /me/apps answer', () => {
+  it('objectstack#39872 — a phone with no held /me/apps answer names /home too', () => {
     viewer.settled = false;
     viewer.phone = true;
     metadata.apps = [{ name: 'crm' }, { name: 'cloud_control', isDefault: true }];
-    expect(renderHook(() => useHomePath()).result.current).toBe('/apps/cloud_control');
+    expect(renderHook(() => useHomePath()).result.current).toBe('/home');
   });
 
   it('objectstack#36732 — a desktop never goes to an app a permission set hides', () => {

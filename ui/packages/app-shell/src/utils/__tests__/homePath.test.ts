@@ -21,7 +21,8 @@
  * by `apps/console/src/components/landingHomeParity-7256.test.ts`.
  */
 import { describe, it, expect } from 'vitest';
-import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveDesktopHomePath } from '../homePath';
+import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveHomePath } from '../homePath';
+import { WORKBENCH_APP_PACKAGE_ID, isWorkbenchApp } from '../../console/workbenchApp';
 
 describe('resolveDeclaredHomePath', () => {
   it('answers the declared app root — cloud control plane, the card shape', () => {
@@ -98,28 +99,61 @@ describe('resolveDeclaredHomePath', () => {
   });
 });
 
-// objectstack#36732 — the desktop's Home, now the platform home page is retired.
-describe('resolveDesktopHomePath', () => {
+// objectstack#39872 — one landing order at every width: the declared default,
+// a held set's default_on app, the last app, the workbench, the first product
+// app, the no-apps page.
+describe('resolveHomePath', () => {
   const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
   const STUDIO = { name: 'studio', _packageId: 'com.objectstack.studio' };
+  const WORKBENCH = { name: 'workbench', _packageId: WORKBENCH_APP_PACKAGE_ID };
+  const CRM = { name: 'crm', _packageId: 'com.acme.crm' };
 
-  it('the last-used app first, then the declaration, then the first product app', () => {
-    const apps = [SETUP, { name: 'crm', _packageId: 'com.acme.crm' }, { name: 'ops', isDefault: true }];
-    expect(resolveDesktopHomePath(apps, 'crm')).toBe('/apps/com.acme.crm');
-    expect(resolveDesktopHomePath(apps, null)).toBe('/apps/ops');
-    expect(resolveDesktopHomePath([SETUP, STUDIO, { name: 'sales' }], null)).toBe('/apps/sales');
+  it('a new user with nothing earlier lands on the workbench, never Setup', () => {
+    expect(resolveHomePath([SETUP, STUDIO, WORKBENCH], null)).toBe('/apps/com.objectstack.workbench');
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], null)).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('the last app beats the workbench — existing users keep landing where they worked', () => {
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], 'crm')).toBe('/apps/com.acme.crm');
+    // …and the workbench may be the last app like any other.
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], 'workbench')).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('default_on beats the last app', () => {
+    const apps = [SETUP, CRM, { name: 'ops' }, WORKBENCH];
+    expect(resolveHomePath(apps, 'crm', { ops: 'default_on' })).toBe('/apps/ops');
+  });
+
+  it('the declared default beats default_on and the last app', () => {
+    const apps = [SETUP, CRM, { name: 'ops' }, { name: 'portal', isDefault: true }, WORKBENCH];
+    expect(resolveHomePath(apps, 'crm', { ops: 'default_on' })).toBe('/apps/portal');
+  });
+
+  it('a workbench the member\'s sets hide is absent from the served list: the first product app', () => {
+    const served = [SETUP, { name: 'sales' }, CRM]; // workbench hidden by a permission set
+    expect(resolveHomePath(served, null)).toBe('/apps/sales');
+  });
+
+  it('a hidden or switched-off workbench record is skipped too', () => {
+    expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, CRM], null)).toBe('/apps/com.acme.crm');
+    expect(resolveHomePath([{ ...WORKBENCH, active: false }, CRM], null)).toBe('/apps/com.acme.crm');
+  });
+
+  it('the workbench is a platform built-in, never "the first product app"', () => {
+    expect(isWorkbenchApp(WORKBENCH)).toBe(true);
+    expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, SETUP], null)).toBe(HOME_LAUNCHER_PATH);
   });
 
   it('a removed, hidden or switched-off last app is no answer', () => {
-    const apps = [{ name: 'a' }, { name: 'h', hidden: true }, { name: 'off', active: false }];
-    expect(resolveDesktopHomePath(apps, 'gone')).toBe('/apps/a');
-    expect(resolveDesktopHomePath(apps, 'h')).toBe('/apps/a');
-    expect(resolveDesktopHomePath(apps, 'off')).toBe('/apps/a');
+    const apps = [{ name: 'a' }, { name: 'h', hidden: true }, { name: 'off', active: false }, WORKBENCH];
+    expect(resolveHomePath(apps, 'gone')).toBe('/apps/com.objectstack.workbench');
+    expect(resolveHomePath(apps, 'h')).toBe('/apps/com.objectstack.workbench');
+    expect(resolveHomePath(apps, 'off')).toBe('/apps/com.objectstack.workbench');
   });
 
-  it('no product app: the no-apps page at the launcher path', () => {
-    expect(resolveDesktopHomePath([SETUP, STUDIO], null)).toBe(HOME_LAUNCHER_PATH);
-    expect(resolveDesktopHomePath([], null)).toBe(HOME_LAUNCHER_PATH);
-    expect(resolveDesktopHomePath(undefined, undefined)).toBe(HOME_LAUNCHER_PATH);
+  it('no workbench and no product app: the no-apps page at the launcher path', () => {
+    expect(resolveHomePath([SETUP, STUDIO], null)).toBe(HOME_LAUNCHER_PATH);
+    expect(resolveHomePath([], null)).toBe(HOME_LAUNCHER_PATH);
+    expect(resolveHomePath(undefined, undefined)).toBe(HOME_LAUNCHER_PATH);
   });
 });
