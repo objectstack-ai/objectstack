@@ -23,7 +23,7 @@ const typeHeader = (locale: string): unknown => {
 };
 
 const typeField = () =>
-  reportForm.sections.flatMap((s) => s.fields ?? []).find((f: any) => typeof f === 'object' && f.field === 'type') as
+  (reportForm.sections ?? []).flatMap((s) => s.fields ?? []).find((f: any) => typeof f === 'object' && f.field === 'type') as
     | { label?: string; helpText?: string }
     | undefined;
 
