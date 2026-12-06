@@ -3949,15 +3949,19 @@ const zh = {
         failed: '任务添加失败',
       },
     },
-    apps: {
-      title: '我的应用',
-    },
-    noApps: {
-      member: '管理员还没有安装应用',
+    dock: {
+      label: '应用',
+      allApps: '全部应用',
+      empty: '管理员还没有为你开通应用',
     },
     ask: {
       placeholder: '问问你的数据，或让 AI 帮你做事…',
       send: '提问',
+      suggestions: {
+        overdueTasks: '我有哪些任务已逾期？',
+        pendingApprovals: '有什么在等我审批？',
+        addField: '帮我给应用加个字段',
+      },
     },
   },
   home: {

@@ -3889,15 +3889,19 @@ const pt = {
         failed: 'Não foi possível adicionar a tarefa.',
       },
     },
-    apps: {
-      title: 'Meus aplicativos',
-    },
-    noApps: {
-      member: 'Seu administrador ainda não instalou nenhum aplicativo.',
+    dock: {
+      label: 'Aplicativos',
+      allApps: 'Todos os aplicativos',
+      empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
       send: 'Perguntar',
+      suggestions: {
+        overdueTasks: 'Quais das minhas tarefas estão atrasadas?',
+        pendingApprovals: 'O que está aguardando minha aprovação?',
+        addField: 'Ajude-me a adicionar um campo a um app',
+      },
     },
   },
   home: {
