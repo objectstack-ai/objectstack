@@ -922,6 +922,9 @@ export class MessagingServicePlugin implements Plugin {
             tenancy: kernel && typeof kernel.getServiceAsync === 'function'
                 ? () => kernel.getServiceAsync!<TenancyPostureSource>('tenancy')
                 : undefined,
+            // The door that resolves the caller's language (preference
+            // options) reads the organization's localization through it.
+            getSettings: () => optional<unknown>('settings'),
         };
         const optionSources = {
             knownChannels: () => service.getKnownChannels(),
