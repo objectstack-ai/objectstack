@@ -313,6 +313,7 @@ const FIELD = [
   'lookup-depends-on-param-computed-field-refused-on-tree',
   'lookup-filter-record-path-structured-refused',
   'master-detail-related-list-tab-by-default',
+  'body-table-currency-total-needs-sum-roll-up',
   'transfer-cascade-never-offered-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
   'cel-list-equality-refused',
