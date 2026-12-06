@@ -6726,6 +6726,7 @@ export class RestServer {
             enforceAuth: (...a) => this.enforceAuth(...a),
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
             resolveSecurityService: (...a) => this.resolveSecurityService(...a),
+            loadObjectItem: (...a) => this.loadObjectItem(...a),
         };
         registerRecycleBinEndpoints.call(host, basePath);
     }

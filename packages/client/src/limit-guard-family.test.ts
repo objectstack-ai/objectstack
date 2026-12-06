@@ -48,6 +48,8 @@ const EMITTERS: readonly Emitter[] = [
   { label: 'data.export', call: (c, limit) => c.data.export('task', { limit }) },
   // [#30237] The recycle-bin listing: sent as written, for the door to refuse.
   { label: 'recycleBin.list', call: (c, limit) => c.recycleBin.list('task', { limit }) },
+  // [#39474] The overview across objects: the same door family, the same rule.
+  { label: 'recycleBin.overview', call: (c, limit) => c.recycleBin.overview({ limit }) },
   { label: 'environment().meta.getHistory', call: (c, limit) => c.environment(ENV).meta.getHistory('object', 'task', { limit }) },
   { label: 'environment().data.listImportJobs', call: (c, limit) => c.environment(ENV).data.listImportJobs({ limit }) },
   { label: 'environment().automation.listRuns', call: (c, limit) => c.environment(ENV).automation.listRuns('my_flow', { limit }) },

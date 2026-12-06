@@ -413,3 +413,155 @@ describe('[#30237] the doors follow the object\'s API exposure: restore / purge 
     expect(engine.empty).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * [#39474] The overview across objects, within the ruling on #39409 item 1
+ * (option A of analysis 7397866372): "only objects whose bin the admin
+ * manages, unreadable objects omitted, field-level masking applied, no
+ * purge-all". The engine builds the managed set (objectql
+ * `recycle-bin/list.test.ts`); this door narrows it by each object's API
+ * exposure, masks every row by its own object, and adds no cross-object act.
+ */
+describe('[#39474] GET {data}/recycle-bin (the overview)', () => {
+  const CONTACT_ENTRY = {
+    ...ENTRY,
+    id: 'e2',
+    object: 'contact',
+    recordId: 'c9',
+    recordCount: 1,
+    snapshot: { rows: [{ object: 'contact', id: 'c9', values: { id: 'c9', name: 'Cy', phone: '777' } }], clearedReferences: [] },
+  };
+  /** An engine whose managed set is account + contact; it asks `admit` as the real one does, and narrows by `object`. */
+  function overviewEngine() {
+    const engine: any = mockEngine();
+    engine.listRecycleBinOverview = vi.fn(async (opts: any) => {
+      const set: string[] = [];
+      for (const o of ['account', 'contact']) if (!opts?.admit || (await opts.admit(o))) set.push(o);
+      const counts = set.map((object) => ({ object, count: object === 'account' ? 2 : 1 }));
+      const entries = [CONTACT_ENTRY, ENTRY].filter((e) => set.includes(e.object) && (opts?.object === undefined || e.object === opts.object));
+      return { counts, entries, hasMore: false };
+    });
+    return engine;
+  }
+  const overviewOf = (routes: any[]) => routes.find((r) => r.method === 'GET' && r.path === '/api/v1/data/recycle-bin')!;
+
+  it('is mounted ahead of the greedy GET {data}/:object, and is the only door on its path: no cross-object empty or purge', () => {
+    const { routes } = buildServer(overviewEngine());
+    const at = (method: string, path: string) => routes.findIndex((r) => r.method === method && r.path === path);
+    expect(at('GET', '/api/v1/data/recycle-bin')).toBeGreaterThanOrEqual(0);
+    expect(at('GET', '/api/v1/data/recycle-bin')).toBeLessThan(at('GET', '/api/v1/data/:object'));
+    expect(routes.filter((r) => r.path.startsWith('/api/v1/data/recycle-bin')).map((r) => `${r.method} ${r.path}`))
+      .toEqual(['GET /api/v1/data/recycle-bin']);
+  });
+
+  it("serves the managed objects' entries and counts as the caller, each row masked by its own object's queryable fields", async () => {
+    const engine = overviewEngine();
+    const security = {
+      getQueryableFields: vi.fn(async (object: string) => (object === 'account' ? ['id', 'name'] : ['id', 'name'])),
+    };
+    const { routes } = buildServer(engine, { security });
+    const res = await call(overviewOf(routes), { params: {}, query: { limit: '10', offset: '20' } });
+
+    expect(res.statusCode).toBe(200);
+    expect(engine.listRecycleBinOverview).toHaveBeenCalledWith(expect.objectContaining({ context: CALLER, limit: 10, offset: 20 }));
+    expect(engine.listRecycleBinOverview.mock.calls[0][0]).not.toHaveProperty('object');
+    expect(res.body.data.counts).toEqual([{ object: 'account', count: 2 }, { object: 'contact', count: 1 }]);
+    expect(res.body.data.hasMore).toBe(false);
+    expect(res.body.data.entries.map((e: any) => e.rows)).toEqual([
+      [{ object: 'contact', id: 'c9', values: { id: 'c9', name: 'Cy' } }],
+      [
+        { object: 'account', id: 'a1', values: { id: 'a1', name: 'Acme' } },
+        { object: 'contact', id: 'c1', values: { id: 'c1', name: 'Ann' } },
+      ],
+    ]);
+    expect(res.body.data.entries[0]).not.toHaveProperty('snapshot');
+    // One field answer per object, however many rows name it.
+    expect(security.getQueryableFields).toHaveBeenCalledTimes(2);
+  });
+
+  it('withholds every maskingRule field with only a read projection, and keeps only the id where no field answer comes', async () => {
+    const engine = overviewEngine();
+    const security = { getReadableFields: vi.fn(async (object: string) => (object === 'account' ? ['id', 'name', 'revenue', 'ssn'] : undefined)) };
+    const { routes } = buildServer(engine, { security });
+    const res = await call(overviewOf(routes), { params: {} });
+    const account = res.body.data.entries.find((e: any) => e.object === 'account');
+    expect(account.rows[0].values).toEqual({ id: 'a1', name: 'Acme', revenue: 900 });
+    expect(account.rows[1].values).toEqual({ id: 'c1' });
+  });
+
+  it("passes the `object` filter to the engine, which narrows the entries", async () => {
+    const engine = overviewEngine();
+    const { routes } = buildServer(engine);
+    const res = await call(overviewOf(routes), { params: {}, query: { object: 'contact' } });
+    expect(engine.listRecycleBinOverview).toHaveBeenCalledWith(expect.objectContaining({ object: 'contact' }));
+    expect(res.body.data.entries.map((e: any) => e.id)).toEqual(['e2']);
+  });
+
+  it.each<[string, Record<string, any>]>([
+    ['hidden from the API', { contact: { name: 'contact', enable: { apiEnabled: false } } }],
+    ["whose apiMethods leave out 'restore'", { contact: { name: 'contact', enable: { apiMethods: ['list', 'get'] } } }],
+  ])('omits an object %s, as the per-object listing refuses it: no entry and no count', async (_label, objects) => {
+    const engine = overviewEngine();
+    const { routes, list } = buildServer(engine, { objects });
+    const res = await call(overviewOf(routes), { params: {} });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.counts).toEqual([{ object: 'account', count: 2 }]);
+    expect(res.body.data.entries.map((e: any) => e.object)).toEqual(['account']);
+    // The control: the per-object door refuses that object.
+    const perObject = await call(list, { params: { object: 'contact' } });
+    expect([404, 405]).toContain(perObject.statusCode);
+  });
+
+  it.each<[Record<string, unknown>, string]>([
+    [{ entryId: 'e1' }, 'an unknown parameter'],
+    [{ object: ['account', 'contact'] }, 'a repeated parameter'],
+  ])('refuses %j (%s), 400, and lists nothing', async (query) => {
+    const engine = overviewEngine();
+    const { routes } = buildServer(engine);
+    const res = await call(overviewOf(routes), { params: {}, query });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(engine.listRecycleBinOverview).not.toHaveBeenCalled();
+  });
+
+  it.each<[Record<string, string>, string]>([
+    [{ object: '' }, 'object'],
+    [{ object: 'Account' }, 'object'],
+    [{ limit: '201' }, 'limit'],
+    [{ offset: '-1' }, 'offset'],
+  ])('refuses %j through its declaration, 400 naming the parameter, and lists nothing', async (query, param) => {
+    const engine = overviewEngine();
+    const { routes } = buildServer(engine);
+    const res = await call(overviewOf(routes), { params: {}, query });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(JSON.stringify(res.body.error)).toContain(`"field":"${param}"`);
+    expect(engine.listRecycleBinOverview).not.toHaveBeenCalled();
+  });
+
+  it("answers the engine's 403 when no permission resolver answers", async () => {
+    const engine = overviewEngine();
+    engine.listRecycleBinOverview.mockRejectedValueOnce(Object.assign(new Error('Listing the recycle bin across objects needs the recycle-bin manager permission, and it could not be read.'), {
+      code: 'PERMISSION_DENIED', status: 403, httpStatus: 403,
+    }));
+    const { routes } = buildServer(engine);
+    const res = await call(overviewOf(routes), { params: {} });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error).toMatchObject({ code: 'PERMISSION_DENIED' });
+  });
+
+  it('an anonymous caller is refused, 401, before anything is listed', async () => {
+    const engine = overviewEngine();
+    const { routes } = buildServer(engine, { caller: null });
+    const res = await call(overviewOf(routes), { params: {} });
+    expect(res.statusCode).toBe(401);
+    expect(engine.listRecycleBinOverview).not.toHaveBeenCalled();
+  });
+
+  it('answers 501 when the engine has no overview (an older engine) or no recycle bin', async () => {
+    const older = buildServer(mockEngine());
+    expect((await call(overviewOf(older.routes), { params: {} })).statusCode).toBe(501);
+    const none = buildServer({ find: vi.fn() });
+    expect((await call(overviewOf(none.routes), { params: {} })).statusCode).toBe(501);
+  });
+});

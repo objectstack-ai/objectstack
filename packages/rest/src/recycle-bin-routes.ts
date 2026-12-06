@@ -2,8 +2,9 @@
 
 /**
  * [#30237, ADR-0148] The recycle bin's REST doors, one object at a time,
- * under the data surface:
+ * under the data surface, and one read across objects (#39474):
  *
+ *   GET    {data}/recycle-bin                           overview (every managed object, newest first, with counts)
  *   GET    {data}/:object/recycle-bin                   list (newest first)
  *   DELETE {data}/:object/recycle-bin                   empty the object's bin
  *   POST   {data}/:object/recycle-bin/:entryId/restore  restore one entry
@@ -28,6 +29,22 @@
  * greedy `{data}/:object/:id`, so `rest-server.ts` registers this family
  * before the CRUD routes, as it does the data actions (`…/export`).
  *
+ * ## The overview across objects (#39474)
+ *
+ * `GET {data}/recycle-bin` is a read only, under the maintainer's ruling on
+ * #39409 item 1 (option A of analysis 7397866372): "only objects whose bin
+ * the admin manages, unreadable objects omitted, field-level masking applied,
+ * no purge-all". The engine builds the object set from the caller's
+ * `manageRecycleBin` grants before it reads (`ObjectQL.listRecycleBinOverview`);
+ * this door narrows that set by each object's API exposure (`restore`, as the
+ * per-object listing gates it), so the overview serves no object the
+ * per-object door would not; and it masks each snapshot row by the row's own
+ * object, as the listing does. Restore, purge and empty stay per object:
+ * there is no cross-object empty. `recycle-bin` is a literal beside the
+ * greedy `{data}/:object`, so it is registered with this family, before the
+ * CRUD routes; an object's machine name is snake_case, so no object is ever
+ * named `recycle-bin`.
+ *
  * ## API exposure
  *
  * Each door passes the object's `enable` gate (`enforceApiAccess`) as every
@@ -49,7 +66,15 @@
  */
 
 import { z } from 'zod';
-import { isSummaryRecomputeRefusal, sendError, sendOk, sendServerFault, staleSummaryAnswerLines, validationFailureDetails } from '@objectstack/types';
+import {
+    isSummaryRecomputeRefusal,
+    sendError,
+    sendOk,
+    sendServerFault,
+    staleSummaryAnswerLines,
+    validationFailure,
+    validationFailureDetails,
+} from '@objectstack/types';
 import { isAuthzStoreUnavailableError } from '@objectstack/core';
 import {
     classifiedRefusalAnswer,
@@ -61,7 +86,7 @@ import {
 import { logError } from './log.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
-import { readDeclaredQueryNumber, wiredEngineOrLoud, type RestServer } from './rest-server.js';
+import { apiAccessDenialFromEnable, readDeclaredQueryNumber, wiredEngineOrLoud, zodIssuesToFields, type RestServer } from './rest-server.js';
 
 /**
  * The `RestServer` members {@link registerRecycleBinEndpoints} reads — every
@@ -79,10 +104,14 @@ export interface RecycleBinRouteHost {
     enforceAuth: RestServer['enforceAuth'];
     enforceApiAccess: RestServer['enforceApiAccess'];
     resolveSecurityService: RestServer['resolveSecurityService'];
+    loadObjectItem: RestServer['loadObjectItem'];
 }
 
 /** The listing's closed query-parameter set (#7527): paging only. */
 export const RECYCLE_BIN_LIST_QUERY_PARAMS: readonly string[] = ['limit', 'offset'];
+
+/** The overview's closed query-parameter set (#39474): paging, and an optional object filter. */
+export const RECYCLE_BIN_OVERVIEW_QUERY_PARAMS: readonly string[] = ['limit', 'offset', 'object'];
 
 /** The restore, purge and empty doors take no query parameter. */
 export const RECYCLE_BIN_ACT_QUERY_PARAMS: readonly string[] = [];
@@ -90,21 +119,36 @@ export const RECYCLE_BIN_ACT_QUERY_PARAMS: readonly string[] = [];
 /** The keys a refusal of a bin act carries, forwarded to the caller as `details`. */
 const REFUSAL_DETAIL_KEYS = ['entryId', 'object', 'recordId', 'field', 'fieldLabel', 'parentObject', 'parentId', 'parentEntryId', 'param'] as const;
 
+/** One entry as the engine's listings answer it. */
+interface EngineListedEntry {
+    id: string;
+    object: string;
+    recordId: string;
+    recordCount: number;
+    snapshot?: { rows?: ReadonlyArray<{ object: string; id: string; values: Record<string, unknown> }> };
+    deletedBy?: string;
+    deletedAt?: string;
+    retentionDays?: number;
+    purgeAfter?: string;
+}
+
 /** What the doors call on the engine. */
 interface RecycleBinEngine {
     listRecycleBin(object: string, options?: { context?: unknown; limit?: number; offset?: number }): Promise<{
         object: string;
-        entries: ReadonlyArray<{
-            id: string;
-            object: string;
-            recordId: string;
-            recordCount: number;
-            snapshot?: { rows?: ReadonlyArray<{ object: string; id: string; values: Record<string, unknown> }> };
-            deletedBy?: string;
-            deletedAt?: string;
-            retentionDays?: number;
-            purgeAfter?: string;
-        }>;
+        entries: ReadonlyArray<EngineListedEntry>;
+        hasMore: boolean;
+    }>;
+    /** Absent on an engine older than #39474: the overview answers 501 there, the per-object doors stay served. */
+    listRecycleBinOverview?(options?: {
+        context?: unknown;
+        limit?: number;
+        offset?: number;
+        object?: string;
+        admit?: (object: string) => boolean | Promise<boolean>;
+    }): Promise<{
+        counts: ReadonlyArray<{ object: string; count: number }>;
+        entries: ReadonlyArray<EngineListedEntry>;
         hasMore: boolean;
     }>;
     restore(entryId: string, options?: { context?: unknown; object?: string }): Promise<unknown>;
@@ -125,6 +169,25 @@ const RECYCLE_BIN_LIST_PAGING: Readonly<Record<'limit' | 'offset', z.ZodType<num
     limit: z.number().int().min(1).max(200).optional(),
     offset: z.number().int().min(0).optional(),
 };
+
+/**
+ * [#39474] The overview's optional `object` filter: an object's machine name.
+ * Absent reads as no filter; anything else that is not a machine name
+ * (`?object=`, a value with a space or an upper-case letter) is refused `400
+ * VALIDATION_FAILED` naming the parameter, as the paging declarations refuse.
+ */
+const RECYCLE_BIN_OVERVIEW_OBJECT = z.string().regex(/^[a-z_][a-z0-9_]*$/, 'Expected an object machine name (snake_case)').optional();
+
+function readObjectFilter(queryParams: Record<string, unknown> | undefined): string | undefined {
+    const input = queryParams?.object;
+    const parsed = RECYCLE_BIN_OVERVIEW_OBJECT.safeParse(input);
+    if (parsed.success) return parsed.data;
+    const fields = zodIssuesToFields(
+        parsed.error.issues.map((issue) => ({ ...issue, path: ['object', ...issue.path] })),
+        { object: input },
+    );
+    throw validationFailure(`Invalid \`object\` query parameter: ${fields[0]?.message ?? 'not an object name'}`, fields);
+}
 
 /**
  * A restore's answer, read off the engine's report field by field: the entry,
@@ -237,6 +300,104 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
         }
     };
 
+    /**
+     * The entries as the listings serve them: each snapshot row keeps its
+     * `id` and only the values of the fields the caller may query on the
+     * ROW's own object (asked once per object per request); the references
+     * the delete cleared are not served.
+     */
+    const servedEntries = async (
+        environmentId: string | undefined,
+        req: any,
+        engine: RecycleBinEngine,
+        listed: ReadonlyArray<EngineListedEntry>,
+        context: unknown,
+    ) => {
+        const security = await this.resolveSecurityService(environmentId, req);
+        const served = new Map<string, ReadonlySet<string> | null | undefined>();
+        const entries = [];
+        for (const entry of listed) {
+            const rows = [];
+            for (const row of entry.snapshot?.rows ?? []) {
+                if (!served.has(row.object)) served.set(row.object, await servedFieldsOf(security, engine, row.object, context));
+                const fields = served.get(row.object);
+                const values: Record<string, unknown> = {};
+                for (const [name, value] of Object.entries(row.values ?? {})) {
+                    if (fields === null || fields?.has(name)) values[name] = value;
+                }
+                values.id = row.id;
+                rows.push({ object: row.object, id: row.id, values });
+            }
+            entries.push({
+                id: entry.id,
+                object: entry.object,
+                recordId: entry.recordId,
+                recordCount: entry.recordCount,
+                deletedBy: entry.deletedBy ?? null,
+                deletedAt: entry.deletedAt ?? null,
+                retentionDays: entry.retentionDays ?? null,
+                purgeAfter: entry.purgeAfter ?? null,
+                rows,
+            });
+        }
+        return entries;
+    };
+
+    /** The paging parameters of a listing, each read by its declaration. */
+    const readPaging = (req: any): { limit?: number; offset?: number } => {
+        const paging: { limit?: number; offset?: number } = {};
+        for (const param of ['limit', 'offset'] as const) {
+            const value = readDeclaredQueryNumber(req.query, param, RECYCLE_BIN_LIST_PAGING[param], { emptyIsAbsent: false });
+            if (value !== undefined) paging[param] = value;
+        }
+        return paging;
+    };
+
+    // [#39474] GET {data}/recycle-bin — one page across every object whose bin
+    // the caller manages, with each object's count. A literal beside the
+    // greedy `{data}/:object`: registered here, ahead of the CRUD routes.
+    this.routeManager.register({
+        method: 'GET',
+        path: `${basePath}${this.config.crud.dataPrefix}/recycle-bin`,
+        handler: async (req: any, res: any) => {
+            try {
+                const environmentId = isScoped ? req.params?.environmentId : undefined;
+                const p = await this.resolveProtocol(environmentId, req);
+                const context = await this.resolveExecCtx(environmentId, req);
+                if (this.enforceAuth(req, res, context)) return;
+                if (refuseUnknownQueryParams(req, res, RECYCLE_BIN_OVERVIEW_QUERY_PARAMS)) return;
+                if (refuseRepeatedQueryParams(req, res, RECYCLE_BIN_OVERVIEW_QUERY_PARAMS)) return;
+                const paging = readPaging(req);
+                const objectFilter = readObjectFilter(req.query);
+                const engine = await resolveEngine(environmentId, req);
+                if (!engine || typeof engine.listRecycleBinOverview !== 'function') return noBin(res);
+                // The per-object listing's exposure gate, asked per object of
+                // the engine's set: an object hidden from the API, or whose
+                // `apiMethods` leave out `restore`, is left out here too. An
+                // object with no metadata passes, as the gate passes it.
+                const admit = async (object: string): Promise<boolean> => {
+                    const obj = await this.loadObjectItem(p, environmentId, object);
+                    return !obj || !apiAccessDenialFromEnable(obj.enable, object, 'restore');
+                };
+                const page = await engine.listRecycleBinOverview({
+                    context,
+                    ...paging,
+                    ...(objectFilter !== undefined ? { object: objectFilter } : {}),
+                    admit,
+                });
+                const entries = await servedEntries(environmentId, req, engine, page.entries, context);
+                const counts = page.counts.map(({ object, count }) => ({ object, count }));
+                return sendOk(res, { counts, entries, hasMore: page.hasMore });
+            } catch (error) {
+                return answerThrown(res, error, 'Listing the recycle bin failed');
+            }
+        },
+        metadata: {
+            summary: 'List the recycle-bin entries of every object whose bin the caller manages, newest first, with per-object counts',
+            tags: ['data', 'recycle-bin'],
+        },
+    });
+
     // GET {data}/:object/recycle-bin — one page of the object's entries.
     this.routeManager.register({
         method: 'GET',
@@ -249,43 +410,13 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
                 if (this.enforceAuth(req, res, context)) return;
                 if (refuseUnknownQueryParams(req, res, RECYCLE_BIN_LIST_QUERY_PARAMS)) return;
                 if (refuseRepeatedQueryParams(req, res, RECYCLE_BIN_LIST_QUERY_PARAMS)) return;
-                const paging: { limit?: number; offset?: number } = {};
-                for (const param of ['limit', 'offset'] as const) {
-                    const value = readDeclaredQueryNumber(req.query, param, RECYCLE_BIN_LIST_PAGING[param], { emptyIsAbsent: false });
-                    if (value !== undefined) paging[param] = value;
-                }
+                const paging = readPaging(req);
                 if (await this.enforceApiAccess(req, res, p, environmentId, 'restore', context)) return;
                 const object = String(req.params.object);
                 const engine = await resolveEngine(environmentId, req);
                 if (!engine) return noBin(res);
                 const page = await engine.listRecycleBin(object, { context, ...paging });
-                const security = await this.resolveSecurityService(environmentId, req);
-                const served = new Map<string, ReadonlySet<string> | null | undefined>();
-                const entries = [];
-                for (const entry of page.entries) {
-                    const rows = [];
-                    for (const row of entry.snapshot?.rows ?? []) {
-                        if (!served.has(row.object)) served.set(row.object, await servedFieldsOf(security, engine, row.object, context));
-                        const fields = served.get(row.object);
-                        const values: Record<string, unknown> = {};
-                        for (const [name, value] of Object.entries(row.values ?? {})) {
-                            if (fields === null || fields?.has(name)) values[name] = value;
-                        }
-                        values.id = row.id;
-                        rows.push({ object: row.object, id: row.id, values });
-                    }
-                    entries.push({
-                        id: entry.id,
-                        object: entry.object,
-                        recordId: entry.recordId,
-                        recordCount: entry.recordCount,
-                        deletedBy: entry.deletedBy ?? null,
-                        deletedAt: entry.deletedAt ?? null,
-                        retentionDays: entry.retentionDays ?? null,
-                        purgeAfter: entry.purgeAfter ?? null,
-                        rows,
-                    });
-                }
+                const entries = await servedEntries(environmentId, req, engine, page.entries, context);
                 return sendOk(res, { object: page.object, entries, hasMore: page.hasMore });
             } catch (error) {
                 return answerThrown(res, error, 'Listing the recycle bin failed');
