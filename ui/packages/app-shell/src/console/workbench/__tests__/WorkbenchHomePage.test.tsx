@@ -35,6 +35,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     appLabel: (app: any) => String(app?.label ?? app?.name ?? ''),
     objectLabel: (o: any) => String(o?.label || o?.name || ''),
     objectPluralLabel: (o: any) => String(o?.label || o?.name || ''),
+    dashboardLabel: (d: any) => String(d?.label || d?.name || ''),
   }),
 }));
 
@@ -63,7 +64,8 @@ let appsFixture: any[] = [];
 vi.mock('../../../providers/MetadataProvider', () => ({
   useMetadata: () => ({ apps: appsFixture, loading: false }),
 }));
-vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: [] }) }));
+let recentFixture: any[] = [];
+vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: recentFixture }) }));
 vi.mock('../../../hooks/useHomeInbox', () => ({
   useHomeInbox: () => ({
     pendingApprovalsCount: 2,
@@ -106,6 +108,13 @@ import '../../../services/builtinComponents';
 const WORKBENCH = { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' };
 const SETUP = { name: 'setup', label: 'Setup', _packageId: 'com.objectstack.setup' };
 const CRM = { name: 'crm', label: 'CRM', _packageId: 'com.acme.crm' };
+const SALES_DASHBOARD = {
+  id: 'dashboard:sales',
+  type: 'dashboard',
+  label: 'Sales',
+  href: '/apps/com.acme.crm/dashboard/sales',
+  visitedAt: Date.now(),
+};
 
 beforeEach(() => {
   viewer.isAdmin = true;
@@ -114,6 +123,7 @@ beforeEach(() => {
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
   agentsFixture = [{ name: 'ask' }];
+  recentFixture = [SALES_DASHBOARD];
   navigate.mockReset();
 });
 
@@ -180,6 +190,13 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
   });
 
+  it('draws no 「Recently accessed」 strip until there is a recent item', () => {
+    recentFixture = [];
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
+    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-today', 'workbench-apps-rail']);
+  });
+
   it('lists the other apps in the rail, Setup last, without the workbench, then 「Add app」 for an admin', () => {
     render(<WorkbenchHomePage />);
     const rail = screen.getByTestId('workbench-apps-rail');
@@ -209,6 +226,9 @@ describe('WorkbenchHomePage', () => {
     expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
     expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('home-recent') + 1);
+    // The rail does not repeat the doors the main column expands.
+    expect(screen.queryByTestId('workbench-apps-rail-add')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-app-setup')).toBeInTheDocument();
   });
 
   it('tells a member on an environment with no product app, in text, that no app is installed yet', () => {

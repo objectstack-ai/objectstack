@@ -178,7 +178,7 @@ export function WorkColumn({
   children: React.ReactNode;
 }) {
   return (
-    <section className="min-w-0 overflow-hidden rounded-lg border bg-card" data-testid={testId}>
+    <section className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card" data-testid={testId}>
       <div className="flex h-10 items-center justify-between gap-2 px-3 max-sm:h-11">
         <h3 className="inline-flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className="truncate">{title}</span>
@@ -596,7 +596,7 @@ export function HomeContinue({
   return (
     <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recently Accessed' })} testId="home-recent">
       {items.length === 0 ? (
-        <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
+        <p className="flex h-10 items-center rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground">
           {t('home.continueEmpty', { defaultValue: 'Items you open will show up here.' })}
         </p>
       ) : (
@@ -661,9 +661,10 @@ export function HomeContinue({
  * `detail.activityAccessDenied` names "this record", and Home has none. Every
  * other failure keeps the generic copy.
  *
- * Laid out as Home's section ④ (objectui#12604): the heading above a card with
- * 12 px padding; each row the actor (13 px / 500), the verb and target muted,
- * and a 12 px line of time and object; "View all activity →" the last row.
+ * Laid out as Home's section ④ (objectui#12604): the heading above a card whose
+ * rows run edge to edge like the other Home cards (12 px side padding, a rule
+ * between rows); each row the actor (13 px / 500), the verb and target muted,
+ * and a 12 px line of time and object; "View all activity →" the last, 40 px row.
  */
 export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFeedReading; onViewAll: () => void; t: TFn }) {
   // The display locale, as `HomeActionCenter` above (objectui#10668).
@@ -672,11 +673,11 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
   const items = activity.value;
   return (
     <HomeSection title={t('sidebar.activityFeed', { defaultValue: 'Activity feed' })} testId="home-activity">
-      <div className="rounded-lg border border-border bg-card px-3 pb-2 pt-1">
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
         {/* Beside the list, not only in place of it, as on the action centre. */}
         {activity.status !== 'ready' && (
           <div
-            className="flex items-center gap-2 py-2 text-xs text-muted-foreground"
+            className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
             data-testid="home-activity-unanswered"
           >
             {activity.status === 'error' && activity.refused ? (
@@ -698,14 +699,14 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
         )}
         {items.length === 0 ? (
           activity.status === 'ready' && (
-            <p className="py-2 text-xs text-muted-foreground">
+            <p className="px-3 py-2 text-xs text-muted-foreground">
               {t('layout.activityFeed.empty', { defaultValue: 'No recent activity' })}
             </p>
           )
         ) : (
           <ul>
             {items.slice(0, 5).map((a) => (
-              <li key={a.id} className="border-b border-border py-2 text-sm leading-snug" data-testid="home-activity-row">
+              <li key={a.id} className="border-t border-border px-3 py-2 text-sm leading-snug first:border-t-0" data-testid="home-activity-row">
                 <span className="font-medium">{a.user}</span>{' '}
                 <span className="text-muted-foreground">{a.description}</span>
                 <div className="mt-0.5 text-xs text-muted-foreground">
@@ -715,15 +716,17 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
             ))}
           </ul>
         )}
-        <button
-          type="button"
-          onClick={onViewAll}
-          className="mt-1.5 inline-flex items-center gap-1 text-xs text-primary hover:underline max-sm:min-h-11"
-          data-testid="home-activity-view-all"
-        >
-          {t('layout.activityFeed.viewAll', { defaultValue: 'View all activity' })}
-          <ArrowRight className="h-3 w-3" />
-        </button>
+        <div className="border-t border-border px-3">
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="inline-flex h-10 items-center gap-1 text-xs text-primary hover:underline max-sm:min-h-11"
+            data-testid="home-activity-view-all"
+          >
+            {t('layout.activityFeed.viewAll', { defaultValue: 'View all activity' })}
+            <ArrowRight className="h-3 w-3" />
+          </button>
+        </div>
       </div>
     </HomeSection>
   );
