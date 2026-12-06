@@ -2982,8 +2982,12 @@ const MEMBERSHIP_REPORT_PATH = `apps/console/dist/${MEMBERSHIP_REPORT_FILE_NAME}
 const SUPPORTED_MEMBERSHIP_REPORT_VERSION = 2;
 
 /**
- * WHERE each budgeted group's declared packages must land — an EXACT claim,
- * ⛔ not a ratchet with headroom (objectui#9345).
+ * WHERE each budgeted group's declared packages must land — an EXACT claim
+ * over the first load and over every chunk this declaration or a carve-out
+ * names, ⛔ not a ratchet with headroom (objectui#9345). A module that left for
+ * any other LAZY chunk is named in the verdict and not counted, because it is
+ * not downloaded on first load (objectstack#39937; the rule is stated on
+ * {@link evaluatePerChunkMembership}).
  *
  * ## The hole this closes
  *
@@ -3048,8 +3052,10 @@ export const PER_CHUNK_MEMBERSHIP = Object.freeze({
  *
  * So the split is DECLARED, and held to the module: every module under the
  * subtree must land in the carve-out's chunk, every other module of the package
- * in the package's declared chunk, nowhere else, and each side must hold at
- * least one module. ⭐ That is what catches the failure the split was measured
+ * in the package's declared chunk, and each side must hold at least one module.
+ * Exact in the first load and in the named chunks; a module that left for an
+ * unnamed LAZY chunk is named in the verdict and not counted
+ * (objectstack#39937). ⭐ That is what catches the failure the split was measured
  * to produce on its first build: rolldown's default
  * `includeDependenciesRecursively` absorbed three shared `src/` neighbours into
  * `types-zod` along an import, the eager `plugin-grid` chunk then imported it
@@ -3116,7 +3122,7 @@ export function readMembershipReport(reportPath = MEMBERSHIP_REPORT_PATH) {
  * nothing. A check whose pass condition is an ABSENCE has to prove it looked.
  *
  * A declared package WITHOUT a carve-out is judged on the per-package counts
- * and must land wholly in its declared chunk. A package WITH one
+ * and must land wholly in its declared chunk, lazy landings aside (below). A package WITH one
  * ({@link PER_CHUNK_MEMBERSHIP_CARVE_OUTS}) is judged on the per-directory
  * counts: each module lands in the carve-out's chunk when its directory is
  * under the carved subtree and in the declared chunk otherwise — exactly, one
