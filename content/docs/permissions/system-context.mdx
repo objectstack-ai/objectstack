@@ -243,6 +243,8 @@ a reader tracing where elevation travels needs them.
 | 64 | `isSystem` | objectql | `ScopedContext.isSystem` getter — re-exposes the underlying execution context's flag |
 | 65 | `executionContextFromHook` | runtime | Rebuilds an `ExecutionContext` from a hook session, carrying the flag across |
 | 65b | `callerScopeOf` | runtime | Takes a script body's own elevation off its caller's envelope (the app-automation mark and the flag it came with), so `ctx.email.send` and `ctx.activity.append` read the record a body points at in the caller's scope. It removes the flag and grants nothing |
+| 65c | `systemStartMark` | runtime | Marks a flow run as a system start (`AutomationContext.startedBySystem`) when the system principal itself calls a door that starts a flow by name: no user, and not an app-automation body's elevated copy of a caller. It grants nothing at the door; a `subflow` or `map` step reads the mark to admit a run with no user as the system principal |
+| 65d | `systemWriteStart` | trigger-record-change | Marks a record-change run as a system start (`AutomationContext.startedBySystem`) only for a write the system principal made in its own name: the hook session carries the flag, and no user, no principal kind, no guest position and no provenance. An elevated copy of a caller's context does not qualify. It grants nothing to the write; a `subflow` or `map` step reads the mark |
 | 66 | `toolCallPrincipalOf` | mcp | Projects the host's resolved `ExecutionContext` into the frozen principal an installed MCP tool-call interceptor reads, carrying `isSystem: true` only for a system caller. It decides nothing: the tool still runs under its own context |
 
 ---
@@ -712,6 +714,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/runtime/src/domains/permission-set-clone.ts#handlePermissionSetCloneWrite` | 2 | 50 |
 | `packages/runtime/src/domains/security.ts#handleSecurityRequest` | 1 | 52 |
 | `packages/runtime/src/flow-start-admission.ts#flowStartRefusal` | 1 | 57 |
+| `packages/runtime/src/flow-start-admission.ts#systemStartMark` | 1 | 65c |
 | `packages/runtime/src/in-process-authoring.ts#inProcessAuthoringRegistryRequest` | 1 | 61c |
 | `packages/runtime/src/sandbox/body-doors.ts#callerScopeOf` | 1 | 65b |
 | `packages/runtime/src/sandbox/body-runner.ts#executionContextFromHook` | 1 | 65 |
@@ -737,6 +740,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/services/service-storage/src/file-reference-lifecycle.ts#referencingCallerOf` | 1 | 47f |
 | `packages/services/service-storage/src/record-file-access.ts#requireUserContext` | 1 | 47e |
 | `packages/services/service-storage/src/sys-file-storage-owned-columns.ts#installSysFileStorageOwnedColumnsGuard` | 1 | 47g |
+| `packages/triggers/trigger-record-change/src/record-change-trigger.ts#systemWriteStart` | 1 | 65d |
 
 {/* END GENERATED: system-context-census */}
 

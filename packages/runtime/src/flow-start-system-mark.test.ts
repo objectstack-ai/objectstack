@@ -10,6 +10,9 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { markAppAutomationElevation } from '@objectstack/core';
+// Paid during collection, not inside a case's clock: the dispatcher's reach
+// loads it lazily.
+import '@objectstack/metadata';
 
 import { HttpDispatcher } from './http-dispatcher.js';
 import { systemStartMark } from './flow-start-admission.js';

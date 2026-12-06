@@ -1146,8 +1146,8 @@ describe('a record-change run starts a gated or elevated child only as the princ
     await kernel.use(new RecordChangeTriggerPlugin());
     await kernel.bootstrap();
 
-    const objectql = kernel.getService('objectql') as any;
-    const data = kernel.getService('data') as any;
+    const objectql = kernel.getService<TestObjectQLEngine>('objectql');
+    const data = kernel.getService<IDataEngine>('data');
     const automation = kernel.getService<AutomationEngine>('automation');
 
     await attachSqlite(objectql);
@@ -1170,7 +1170,7 @@ describe('a record-change run starts a gated or elevated child only as the princ
     const starts = (flow: string) => execute.mock.calls.filter(([name]) => name === flow).length;
     /** Write one row as `context`, and answer how many times the record-change flow and its child started. */
     const write = async (context: Record<string, unknown>) => {
-      await data.insert(object, { status: 'new' }, { context });
+      await data.insert(object, { status: 'new' }, { context } as never);
       await sleep(200);
       return { fired: starts(`${object}_on_create`), childStarted: starts(child) };
     };
