@@ -146,6 +146,8 @@ async function boot(recipient: 'user' | 'field') {
 
   return {
     ql,
+    sharing,
+    driver,
     rules,
     rule,
     warn,
@@ -319,8 +321,16 @@ describe('the rule\'s grants are read page by page, every page', () => {
   it('revoking the rule\'s grants pages until a read comes back empty', async () => {
     const h = await boot('user');
     await h.seedGrants(DECLARED_RULE_RECONCILE_PAGE + 500);
+    // What is under test is the purge's paging, not the per-grant revoke: each
+    // revoke is a straight delete of the row, so the case stays fast.
+    const revoked: string[] = [];
+    vi.spyOn(h.sharing, 'revoke').mockImplementation((async (id: string) => {
+      revoked.push(id);
+      await h.driver.delete('sys_record_share', id);
+    }) as never);
 
     expect(await h.rules.revokeRuleGrants(h.rule.id)).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
+    expect(new Set(revoked).size).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
 
     expect(await h.grantIds()).toEqual([]);
   });
