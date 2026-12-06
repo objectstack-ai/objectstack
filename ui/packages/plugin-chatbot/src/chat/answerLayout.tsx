@@ -68,10 +68,7 @@ export function layoutAnswer(content: string, charts: ChatChart[] | undefined): 
   return blocks;
 }
 
-/**
- * objectstack#39749 — one chart's box: the column's width, at most 520px. A
- * width taken from the viewport is wider than the docked chat's column.
- */
+/** objectstack#39749 — one chart's box: its column's width, at most 520px. */
 export const CHAT_CHART_BOX_CLASS = 'w-full max-w-[520px] rounded-lg border bg-background p-3';
 
 /**
@@ -93,13 +90,11 @@ export function AnswerCharts({ charts }: { charts: ChatChart[] }) {
           // SDUI chart's ResponsiveContainer is `width:100%` — a
           // circular dependency. The bubble breaks it: one that carries a
           // chart (`data-answer-chart`) takes its column's full width
-          // (`MESSAGE_CONTENT_WITH_CHART_CLASS`), so this box is a DEFINITE
+          // (`MESSAGE_CONTENT_WITH_CHART_CLASS`), so this box has a DEFINITE
           // width — the column's, at most 520px — and recharts measures a
-          // stable, non-zero width. objectstack#39749: it used to be
-          // `min(520px, 80vw)`, sized to the viewport, so in the ~390px
-          // docked chat the box ran past the column and its last bars were
-          // clipped. Height comes from the ChartContainer itself
-          // (h-[350px] / min-h 280).
+          // stable, non-zero width. Never a width taken from the viewport:
+          // the docked chat's column is far narrower (objectstack#39749).
+          // Height comes from the ChartContainer itself (h-[350px] / min-h 280).
           className={CHAT_CHART_BOX_CLASS}
           data-answer-chart=""
           data-testid="chat-chart"

@@ -83,9 +83,8 @@ export function shouldRenderDetailedTool(tool: ChatbotEnhancedToolInvocation): b
 /**
  * objectstack#39750 — has every tool the turn called so far finished, answered
  * or failed, with none running or waiting on a person? The phase line then
- * reads completed (`ToolPhaseSummary`), yet a turn that is still streaming has
- * its answer to write: the model reads the results and writes for 5–15 s
- * before the first word arrives. A turn with no tools is not this state; the
+ * reads completed (`ToolPhaseSummary`), while a turn that is still streaming
+ * has its answer yet to write. A turn with no tools is not this state; the
  * empty-turn thinking dots cover it.
  */
 export function toolsSettled(tools: readonly ChatbotEnhancedToolInvocation[]): boolean {

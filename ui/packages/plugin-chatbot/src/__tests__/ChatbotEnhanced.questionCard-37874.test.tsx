@@ -256,8 +256,10 @@ describe('objectstack#39750 — a one-question card leaves no second button to c
         placeholder="Ask…"
       />,
     );
-    expect(screen.queryByTestId('question-card')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Stop response')).toBeInTheDocument();
+    // The composer is back in the card's place, and its Stop is the only
+    // button there: the card drew no Send for a second click to aim at.
+    expect(screen.getByTestId('composer-gate-composer')).toBeVisible();
+    expect(screen.getByLabelText('Stop response')).toBeVisible();
     expect(onStop).not.toHaveBeenCalled();
   });
 

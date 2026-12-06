@@ -946,8 +946,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                 // objectstack#39750 — the turn is still streaming, every tool it
                 // called has finished and nothing of its answer is drawn yet
                 // (no prose, chart, question or draft review): the model is
-                // writing. Without this the finished step line was the last
-                // thing on screen for 5–15 s and the reply looked ended.
+                // writing, and the turn says so under its finished step line.
                 const isWritingAnswer =
                   !isUser &&
                   Boolean(message.streaming) &&
