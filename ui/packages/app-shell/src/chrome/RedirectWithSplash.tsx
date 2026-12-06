@@ -53,9 +53,12 @@
  * keep that view, not cover it with a splash.
  */
 
+import { useEffect, useLayoutEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ConsoleBootFallback, RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 import { skeletonKindForTarget } from '../console/skeletonKindForPath.js';
+import { recordLastLandingKind } from '../console/lastLandingKind.js';
+import { BOOT_STEP, markBootProgress } from './LoadingScreen.js';
 
 export interface RedirectWithSplashProps {
   /** Where to go — the same value a bare `<Navigate to={…}>` would take. */
@@ -71,6 +74,12 @@ export interface RedirectWithSplashProps {
 }
 
 export function RedirectWithSplash({ to, replace, state }: RedirectWithSplashProps) {
+  // objectstack#39928 — the boot gate has decided where the boot goes: the
+  // splash's progress bar fills now, in the commit before the destination
+  // draws its frame, never on a timer.
+  useLayoutEffect(() => {
+    markBootProgress(BOOT_STEP.done);
+  }, []);
   return (
     <>
       {/* Order is not load-bearing — `<Navigate>` renders null — but the
@@ -103,10 +112,26 @@ export function RedirectWithSplash({ to, replace, state }: RedirectWithSplashPro
  * Not for a redirect above the chrome: those keep the splash or the boot
  * frame ({@link RedirectWithSplash}).
  */
-export function RedirectWithRouteSkeleton({ to, replace, state }: RedirectWithSplashProps) {
+export function RedirectWithRouteSkeleton({
+  to,
+  replace,
+  state,
+  recordsLanding = false,
+}: RedirectWithSplashProps & {
+  /**
+   * objectstack#39928 — this redirect is the app root's landing: keep the kind
+   * it draws (`recordLastLandingKind`), so the next load's app root draws it
+   * from its first frame.
+   */
+  recordsLanding?: boolean;
+}) {
+  const kind = skeletonKindForTarget(to);
+  useEffect(() => {
+    if (recordsLanding) recordLastLandingKind(kind);
+  }, [recordsLanding, kind]);
   return (
     <>
-      <RouteMetadataSkeleton kind={skeletonKindForTarget(to)} testId="route-redirect-skeleton" />
+      <RouteMetadataSkeleton kind={kind} testId="route-redirect-skeleton" />
       <Navigate to={to} replace={replace} state={state} />
     </>
   );
