@@ -3946,6 +3946,11 @@ const zhHant = {
     ask: {
       placeholder: '問問你的資料，或讓 AI 幫你做事…',
       send: '提問',
+      suggestions: {
+        overdueTasks: '我有哪些任務已逾期？',
+        pendingApprovals: '有什麼在等我審批？',
+        addField: '幫我給應用加個欄位',
+      },
     },
   },
   home: {

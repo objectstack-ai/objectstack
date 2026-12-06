@@ -4132,6 +4132,11 @@ const ar = {
     ask: {
       placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
       send: 'اسأل',
+      suggestions: {
+        overdueTasks: 'ما المهام المتأخرة لديّ؟',
+        pendingApprovals: 'ما الذي ينتظر موافقتي؟',
+        addField: 'ساعدني في إضافة حقل إلى تطبيق',
+      },
     },
   },
   home: {
