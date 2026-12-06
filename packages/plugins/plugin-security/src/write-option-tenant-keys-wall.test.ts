@@ -37,6 +37,19 @@
  * - controls with callers acting for nobody: a `group` caller naming a
  *   sister membership, and an app-automation elevation's insert naming its
  *   caller's sister membership.
+ *
+ * Pinned under `group`, on driver-sql, for each way an app-authored elevation
+ * runs a caller's envelope (an action body's mark, its scoped api, a hook's
+ * `runAs: 'system'` api, a system hook's mark), on behalf of the same
+ * delegator: the elevation is bounded by the delegator's organization reach as
+ * well as the caller's (ADR-0090 D10) — an insert landing in, or naming, a
+ * caller membership the delegator does not hold is refused; a predicate
+ * update or delete naming it is refused, and with no key matches no row
+ * outside the delegator's organizations; a by-id update of a row there is
+ * not found; a read sees the delegator's organizations only; an active
+ * organization the delegator is not a member of, and a delegator who does not
+ * exist, refuse. Controls: the same caller acting for nobody, and the OAuth
+ * agent arm (an agent acting for its own user), are unchanged.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -573,3 +586,201 @@ describe('controls: callers acting for nobody, `group`, driver-sql', () => {
     expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
   });
 });
+
+/** A row in the caller's sister membership, which the delegator does not hold. */
+const SISTER_ROW = { id: 'c1', name: 'sister', organization_id: SISTER_ORG };
+const SEEDED_WITH_SISTER = [...SEEDED, SISTER_ROW];
+
+/** The OAuth agent arm's envelope: an agent acting for the human it names as its user (`userId == onBehalfOf.userId`). */
+const AGENT_FOR_SELF_CTX = {
+  userId: DELEGATOR,
+  tenantId: OWN_ORG,
+  accessible_org_ids: [OWN_ORG],
+  positions: [],
+  permissions: [],
+  posture: 'MEMBER',
+  principalKind: 'agent',
+  onBehalfOf: { userId: DELEGATOR, principalKind: 'human' },
+};
+
+/** What an elevation's body reaches the data through, over one object. */
+interface ElevationDoor {
+  insert(data: Bag, options?: Bag): Promise<unknown>;
+  update(data: Bag, options: Bag): Promise<unknown>;
+  delete(options: Bag): Promise<unknown>;
+  find(query?: Bag): Promise<unknown>;
+}
+
+interface ScopedRepo {
+  insert(data: unknown): Promise<unknown>;
+  update(data: unknown, options?: unknown): Promise<unknown>;
+  delete(options?: unknown): Promise<unknown>;
+  find(query?: unknown): Promise<unknown>;
+}
+
+const directDoor = (b: Booted, context: object): ElevationDoor => ({
+  insert: (data, options = {}) => b.engine.insert('qa_note', data as never, { ...options, context } as never),
+  update: (data, options) => b.engine.update('qa_note', data as never, { ...options, context } as never),
+  delete: (options) => b.engine.delete('qa_note', { ...options, context } as never),
+  find: (query = {}) => b.engine.find('qa_note', { ...query, context } as never),
+});
+
+const scopedDoor = (repo: ScopedRepo): ElevationDoor => ({
+  insert: (data, options) => {
+    if (options) throw new Error('a scoped api insert takes no options: set the key from a hook');
+    return repo.insert(data);
+  },
+  update: (data, options) => repo.update(data, options),
+  delete: (options) => repo.delete(options),
+  find: (query = {}) => repo.find(query),
+});
+
+const scopedApi = (b: Booted, context: object) =>
+  b.engine.createContext(context as never) as unknown as {
+    object(name: string): ScopedRepo;
+    withRunAs(runAs: 'system', ref: { hook: string; object?: string }): { object(name: string): ScopedRepo };
+  };
+
+/** The ways an app-authored elevation runs a caller's envelope elevated. */
+const ELEVATION_ROUTES: Array<{ name: string; insertTakesOptions: boolean; open: (b: Booted, caller: object) => ElevationDoor }> = [
+  {
+    name: 'an action body (the action elevation mark)',
+    insertTakesOptions: true,
+    open: (b, caller) => directDoor(b, markAppAutomationElevation({ isSystem: true, ...caller }, 'action')),
+  },
+  {
+    name: 'an action body’s scoped api (createContext over the action elevation)',
+    insertTakesOptions: false,
+    open: (b, caller) => scopedDoor(scopedApi(b, markAppAutomationElevation({ isSystem: true, ...caller }, 'action')).object('qa_note')),
+  },
+  {
+    name: 'a hook’s `runAs: system` api (withRunAs)',
+    insertTakesOptions: false,
+    open: (b, caller) => scopedDoor(scopedApi(b, caller).withRunAs('system', { hook: 'qa_hook', object: 'qa_note' }).object('qa_note')),
+  },
+  {
+    name: 'a system hook (the hook elevation mark)',
+    insertTakesOptions: true,
+    open: (b, caller) => directDoor(b, markAppAutomationElevation({ isSystem: true, ...caller }, 'hook')),
+  },
+];
+
+/** Boot under `group` with the delegator stored, and a row in the caller's sister membership. */
+async function bootWithSisterRow(): Promise<Booted> {
+  const b = await boot(SQL_DRIVER, 'group', { identity: true });
+  await b.engine.insert('qa_note', SISTER_ROW as never, { context: SYS_CTX } as never);
+  expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+  return b;
+}
+
+const ids = (rows: unknown) => (rows as Array<{ id: string }>).map((r) => r.id).sort();
+const PREDICATE = { where: { name: { $ne: 'none' } }, multi: true };
+const rowsOutside = async (b: Booted, org: string) => (await b.table('qa_note')).filter((r) => r.organization_id !== org);
+
+for (const route of ELEVATION_ROUTES) {
+  describe(`on behalf of a delegator, ${route.name} is bounded by the delegator’s organization reach as well as the caller’s (ADR-0090 D10), \`group\`, driver-sql`, () => {
+    it('an insert whose landing key, set by a hook, names a caller membership the delegator does not hold is refused, and no row is stored', async () => {
+      const b = await bootWithSisterRow();
+      b.setHookOptions({ tenantId: SISTER_ORG });
+
+      expectRefused(await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new' })));
+      expect(b.hookRuns(), 'the hook ran and set the key').toBe(1);
+      expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+    });
+
+    if (route.insertTakesOptions) {
+      it('an insert passing that membership in its own options is refused, and no row is stored', async () => {
+        const b = await bootWithSisterRow();
+
+        expectRefused(await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new' }, { tenantId: SISTER_ORG })));
+        expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+      });
+    }
+
+    it('an insert whose row names that membership is refused, and no row is stored', async () => {
+      const b = await bootWithSisterRow();
+
+      expectRefused(await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new', organization_id: SISTER_ORG })));
+      expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+    });
+
+    it('a predicate update or delete whose options name that membership is refused, and no row is touched', async () => {
+      const b = await bootWithSisterRow();
+      const door = route.open(b, OBO_CTX);
+
+      expectRefused(await attempt(() => door.update({ name: 'changed' }, { ...PREDICATE, tenantId: SISTER_ORG })));
+      expectRefused(await attempt(() => door.delete({ ...PREDICATE, tenantId: SISTER_ORG })));
+      expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+    });
+
+    it('a predicate update with no options matches no row outside the delegator’s organizations', async () => {
+      const b = await bootWithSisterRow();
+
+      expectAdmitted(await attempt(() => route.open(b, OBO_CTX).update({ name: 'changed' }, PREDICATE)));
+      expect(await rowsOutside(b, OWN_ORG)).toEqual([SEEDED[1], SISTER_ROW]);
+    });
+
+    it('a predicate delete with no options matches no row outside the delegator’s organizations', async () => {
+      const b = await bootWithSisterRow();
+
+      expectAdmitted(await attempt(() => route.open(b, OBO_CTX).delete(PREDICATE)));
+      expect(await b.table('qa_note')).toEqual([SEEDED[1], SISTER_ROW]);
+    });
+
+    it('a by-id update of a row in that membership answers as a row that is not there', async () => {
+      const b = await bootWithSisterRow();
+
+      const outcome = await attempt(() => route.open(b, OBO_CTX).update({ id: 'c1', name: 'changed' }, {}));
+      expect(outcome.ok, 'expected the not-found answer').toBe(false);
+      expect([outcome.code, outcome.status]).toEqual(['RECORD_NOT_FOUND', 404]);
+      expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+    });
+
+    it('a read sees only rows the delegator’s organizations hold', async () => {
+      const b = await bootWithSisterRow();
+
+      const outcome = await attempt(() => route.open(b, OBO_CTX).find({}));
+      expectAdmitted(outcome);
+      expect(ids(outcome.value)).toEqual(['a1']);
+    });
+
+    it('an active organization the delegator is not a member of refuses the insert and the read', async () => {
+      const b = await bootWithSisterRow();
+      const door = route.open(b, { ...OBO_CTX, tenantId: SISTER_ORG });
+
+      expectRefused(await attempt(() => door.insert({ id: 'n1', name: 'new' })));
+      expectRefused(await attempt(() => door.find({})));
+      expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+    });
+
+    it('a delegator who does not exist refuses the operation', async () => {
+      const b = await bootWithSisterRow();
+
+      expectRefused(await attempt(() => route.open(b, { ...OBO_CTX, onBehalfOf: { userId: 'usr_nobody' } }).insert({ id: 'n1', name: 'new' })));
+      expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
+    });
+
+    it('control: the same caller acting for nobody may still land in, and read, its sister membership', async () => {
+      const b = await bootWithSisterRow();
+      b.setHookOptions({ tenantId: SISTER_ORG });
+      const door = route.open(b, GROUP_CTX);
+
+      expectAdmitted(await attempt(() => door.insert({ id: 'n1', name: 'sister' })));
+      expect((await b.table('qa_note')).find((r) => r.id === 'n1')).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
+      const read = await attempt(() => door.find({}));
+      expectAdmitted(read);
+      expect(ids(read.value)).toEqual(['a1', 'c1', 'n1']);
+    });
+
+    it('control: the OAuth agent arm (an agent acting for its own user) inserts in, and reads, the active organization as before', async () => {
+      const b = await bootWithSisterRow();
+      const door = route.open(b, AGENT_FOR_SELF_CTX);
+
+      expectAdmitted(await attempt(() => door.insert({ id: 'n1', name: 'agent' })));
+      expect((await b.table('qa_note')).find((r) => r.id === 'n1')).toEqual({ id: 'n1', name: 'agent', organization_id: OWN_ORG });
+      const read = await attempt(() => door.find({}));
+      expectAdmitted(read);
+      expect(ids(read.value)).toEqual(['a1', 'n1']);
+    });
+  });
+}
