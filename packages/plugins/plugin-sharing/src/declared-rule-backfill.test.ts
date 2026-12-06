@@ -67,6 +67,8 @@ interface BootOptions {
   condition?: string;
   /** Declare no sharing rule at all. */
   noRule?: boolean;
+  /** The tenancy posture (default `isolated`). */
+  posture?: 'isolated' | 'single';
   /** Called before every driver `find`, awaited: a test's fault or pause. */
   onFind?: (object: string, query: string) => Promise<void> | void;
   extra?: Plugin;
@@ -94,8 +96,9 @@ async function boot(file: string, opts: BootOptions): Promise<Booted> {
     name: 'test.bootfill.posture', type: 'standard', version: '1.0.0',
     dependencies: ['com.objectstack.engine.objectql'],
     async init(ctx: PluginContext) {
-      ctx.registerService('tenancy', { posture: 'isolated' });
-      ctx.getService<ObjectQL>('objectql').setTenancyPostureProvider(() => 'isolated');
+      const posture = opts.posture ?? 'isolated';
+      ctx.registerService('tenancy', { posture });
+      ctx.getService<ObjectQL>('objectql').setTenancyPostureProvider(() => posture);
     },
   } as Plugin);
   await kernel.use({
@@ -577,4 +580,33 @@ describe('declared-rule backfill: the version', () => {
     expect(declaredRuleVersion({ ...rule, recipientId: 'owner_id' })).not.toBe(version);
     expect(declaredRuleVersion({ ...rule, criteria: { assignee_id: null } })).not.toBe(version);
   });
+});
+
+describe('declared-rule backfill: a released stored row under a deployment-wide posture', () => {
+  it('reconciles the one deployment-wide projection when a stored row of the declared name is deleted', async () => {
+    const ORGANIZATIONS = 2;
+    const file = await seed(ORGANIZATIONS);
+    const rowId = 'srule_bootfill_single_shadow';
+    await withBackfilledBoot(file, { posture: 'single' }, async ({ kernel, ql }) => {
+      expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2);
+      const now = new Date().toISOString();
+      await kernel.getService<SqlDriver>('driver.default').create('sys_sharing_rule', {
+        id: rowId, organization_id: orgId(1), name: RULE, label: 'Shadow', object_name: TASK,
+        criteria_json: '{}', recipient_type: 'field', recipient_id: 'assignee_id', access_level: 'read',
+        active: false, created_at: now, updated_at: now,
+      });
+    });
+    // A changed version, served nowhere while the row holds the name.
+    await withBackfilledBoot(file, { posture: 'single', accessLevel: 'read' }, async ({ ql }) => {
+      await ql.delete('sys_sharing_rule', { where: { id: rowId }, multi: true, context: SYSTEM_CTX } as never);
+      // Served again, deployment-wide: every existing record is reconciled at once.
+      const grants = await ruleGrants(ql);
+      for (let i = 0; i < ORGANIZATIONS; i++) {
+        for (let k = 0; k < 2; k++) {
+          expect(grants.filter((g) => g.record_id === taskId(i, k)).map((g) => [g.recipient_id, g.access_level]))
+            .toEqual([[assigneeId(i), 'read']]);
+        }
+      }
+    });
+  }, 120_000);
 });

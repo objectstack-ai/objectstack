@@ -1406,6 +1406,9 @@ export class SharingRuleService implements ISharingRuleService {
     // [ADR-0131 D2] A declared rule under a wall, reported as the one rule it
     // is: one pass across every organization ({@link reconcileAcrossOrganizations}),
     // or, where that pass does not apply, one pass per organization's projection.
+    // Its `expandedUsers` is summed per page (`declared-rule-reconcile.ts`),
+    // an upper bound on the distinct users, as the per-projection sum below
+    // has always been across organizations.
     const across = await this.reconcileAcrossOrganizations(rules);
     if (across) {
       const { changedDuringPass: _changed, ...pass } = across;
@@ -1463,7 +1466,8 @@ export class SharingRuleService implements ISharingRuleService {
    * The declared-rule backfill's pass for the declared rule `name`
    * (`declared-rule-backfill.ts`): one half of it (`half`), across every
    * organization it is served in, page by page (`declared-rule-reconcile.ts`).
-   * `organization` narrows it to that organization's projection.
+   * `organization` narrows it to that organization's projection, or, when
+   * the rule is served deployment-wide, to the one projection that serves it.
    *
    * Where the paged pass does not apply (a deployment-wide projection, an
    * object with no tenant column), the whole per-projection pass runs with the
@@ -1482,7 +1486,10 @@ export class SharingRuleService implements ISharingRuleService {
     if (this.declaredScopes === null) return null;
     let projections = await this.declaredRules(SYSTEM_CTX, { name });
     if (options.organization !== undefined) {
-      projections = projections.filter((p) => p.organization_id === options.organization);
+      // The organization's own projection; under a deployment-wide posture
+      // there is none, and the one deployment-wide projection serves it.
+      const inOrganization = projections.filter((p) => p.organization_id === options.organization);
+      projections = inOrganization.length > 0 ? inOrganization : projections.filter(isDeploymentWideSharingRule);
     }
     if (projections.length === 0) return null;
     const half = options.half ?? 'both';

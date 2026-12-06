@@ -54,8 +54,12 @@
  *
  * The pass holds one page of records and their grants at a time, plus the
  * failed organizations and a bounded cache of rule-wide recipient expansions
- * ({@link EXPANSION_CACHE_LIMIT}). Nothing is capped: pages are read until a
- * short page.
+ * ({@link EXPANSION_CACHE_LIMIT}). A page is at most
+ * {@link DECLARED_RULE_RECONCILE_PAGE} records; its grants and its desired set
+ * are at most that many records times the recipients each is owed, which for
+ * a rule-wide recipient (a position, a group, a queue) is the size of that
+ * recipient's expansion in the record's organization. Nothing is capped:
+ * pages are read until a short page.
  *
  * ## Failures
  *
@@ -121,7 +125,11 @@ function stopIfAsked(port: DeclaredRuleReconcilePort): void {
 export interface DeclaredRuleReconcileResult {
   /** Records the grant half found matching on its fresh reads. */
   matchedRecords: number;
-  /** Recipients of those records, counted per page (an upper bound on distinct users). */
+  /**
+   * Recipients of those records, counted distinct within each page and summed
+   * across pages: an upper bound on the distinct users, kept that way so the
+   * pass holds no deployment-wide set of them.
+   */
   expandedUsers: number;
   grantsCreated: number;
   grantsUpdated: number;
