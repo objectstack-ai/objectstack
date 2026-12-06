@@ -41,6 +41,8 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 }));
 
 let agentsFixture: { name: string }[] = [{ name: 'ask' }];
+// Whether the runtime serves an agent that may build (the `build` agent).
+let buildCapable = false;
 const viewer = { isAdmin: true, canAuthor: true, approvalsReadable: true, notificationsReadable: true };
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -58,7 +60,7 @@ vi.mock('@object-ui/plugin-chatbot/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-chatbot/core')>()),
   useAgents: () => ({ agents: agentsFixture, isLoading: false }),
   isAskAgent: (name: string) => name === 'ask',
-  agentHasCapability: () => false,
+  agentHasCapability: () => buildCapable,
 }));
 
 let appsFixture: any[] = [];
@@ -67,9 +69,10 @@ vi.mock('../../../providers/MetadataProvider', () => ({
 }));
 let recentFixture: any[] = [];
 vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: recentFixture }) }));
+let approvalsWaiting = 2;
 vi.mock('../../../hooks/useHomeInbox', () => ({
   useHomeInbox: () => ({
-    pendingApprovalsCount: 2,
+    pendingApprovalsCount: approvalsWaiting,
     pendingApprovals: [
       { id: 'r1', processName: 'expense', processLabel: 'Expense', recordTitle: 'Taxi', createdAt: undefined },
     ],
@@ -149,6 +152,8 @@ beforeEach(() => {
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
   agentsFixture = [{ name: 'ask' }];
+  buildCapable = false;
+  approvalsWaiting = 2;
   recentFixture = [SALES_DASHBOARD];
   navigate.mockReset();
   openCommandPalette.mockReset();
@@ -438,5 +443,123 @@ describe('WorkbenchAskSlot: the ask-AI box under the greeting (objectstack#39878
     agentsFixture = [];
     render(<WorkbenchAskSlot />);
     expect(screen.getByTestId('workbench-ask-slot')).toBeEmptyDOMElement();
+  });
+});
+
+describe('WorkbenchAskSlot: suggested questions from the person\'s own state (objectstack#39878)', () => {
+  const OVERDUE = { id: 't1', title: 'Send quote', due_at: '2020-01-01T09:00:00Z' };
+  const LATER = { id: 't2', title: 'Plan offsite', due_at: '2999-01-01T09:00:00Z' };
+  const CRM_ASKING = {
+    ...CRM,
+    navigation: [
+      {
+        id: 'nav_ask',
+        type: 'component',
+        label: 'Ask',
+        componentRef: 'ai:chat',
+        params: { suggestions: ['Which deals close this month?'] },
+      },
+    ],
+  };
+
+  function renderInDrawerHost() {
+    const control: ChatDockControl = { expanded: false, fullWindow: false, toggle: vi.fn(), open: vi.fn() };
+    render(
+      <ChatDockControlProvider value={control}>
+        <WorkbenchAskSlot />
+      </ChatDockControlProvider>,
+    );
+    return control;
+  }
+  const chips = () =>
+    screen.queryAllByTestId('workbench-ask-suggestion').map((chip) => chip.getAttribute('data-kind'));
+
+  beforeEach(() => {
+    viewer.isAdmin = false;
+    approvalsWaiting = 0;
+  });
+
+  it('an overdue task assigned to the person makes the overdue chip appear', async () => {
+    taskFind.mockResolvedValue({ data: [OVERDUE], total: 1 });
+    renderInDrawerHost();
+    expect(await screen.findByTestId('workbench-ask-suggestion')).toHaveTextContent(
+      '«workbench.ask.suggestions.overdueTasks»',
+    );
+    expect(chips()).toEqual(['overdue_tasks']);
+    // Read with the task column's own filter: open tasks assigned to me.
+    expect(taskFind).toHaveBeenCalledWith('sys_task', expect.objectContaining({ $filter: expect.any(Array) }));
+  });
+
+  it('no overdue task and nothing waiting: no chip', async () => {
+    taskFind.mockResolvedValue({ data: [LATER], total: 1 });
+    renderInDrawerHost();
+    await vi.waitFor(() => expect(taskFind).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByTestId('workbench-ask-suggestions')).not.toBeInTheDocument();
+  });
+
+  it('a pending approval makes the approvals chip appear, and picking it asks it in the drawer', async () => {
+    approvalsWaiting = 1;
+    const control = renderInDrawerHost();
+    const chip = await screen.findByTestId('workbench-ask-suggestion');
+    expect(chips()).toEqual(['pending_approvals']);
+    fireEvent.click(chip);
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: '«workbench.ask.suggestions.pendingApprovals»' },
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('offers the questions an installed app declares on its `ai:chat` entry', async () => {
+    appsFixture = [SETUP, WORKBENCH, CRM_ASKING];
+    renderInDrawerHost();
+    expect(await screen.findByTestId('workbench-ask-suggestion')).toHaveTextContent('Which deals close this month?');
+    expect(chips()).toEqual(['app']);
+  });
+
+  it('offers an administrator who may build one building suggestion, which opens the build agent', async () => {
+    viewer.isAdmin = true;
+    buildCapable = true;
+    const control = renderInDrawerHost();
+    const chip = await screen.findByTestId('workbench-ask-suggestion');
+    expect(chips()).toEqual(['build']);
+    fireEvent.click(chip);
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'build', fresh: true },
+      { handoffPrompt: '«workbench.ask.suggestions.addField»' },
+    );
+  });
+
+  it('a member, or a runtime that serves no build agent, gets no building suggestion', () => {
+    buildCapable = true;
+    renderInDrawerHost();
+    expect(chips()).toEqual([]);
+    cleanup();
+    viewer.isAdmin = true;
+    buildCapable = false;
+    renderInDrawerHost();
+    expect(chips()).toEqual([]);
+  });
+
+  it('offers no chip on an environment with no product app, whatever is overdue or waiting', async () => {
+    appsFixture = [SETUP, WORKBENCH];
+    viewer.isAdmin = true;
+    buildCapable = true;
+    approvalsWaiting = 3;
+    taskFind.mockResolvedValue({ data: [OVERDUE], total: 1 });
+    renderInDrawerHost();
+    await vi.waitFor(() => expect(taskFind).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.getByTestId('workbench-ask-box')).toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-ask-suggestions')).not.toBeInTheDocument();
+  });
+
+  it('reads nothing behind the chips where the runtime serves no AI', () => {
+    agentsFixture = [];
+    approvalsWaiting = 3;
+    render(<WorkbenchAskSlot />);
+    expect(screen.getByTestId('workbench-ask-slot')).toBeEmptyDOMElement();
+    expect(taskFind).not.toHaveBeenCalled();
   });
 });
