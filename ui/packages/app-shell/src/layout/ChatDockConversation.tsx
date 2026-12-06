@@ -33,6 +33,7 @@ import {
   ambientAppPackage,
   sameDockTarget,
   type ChatDockConversationActions,
+  type ChatDockHandoff,
   type ChatDockPresentation,
   type ChatDockTarget,
   type ShownConversation,
@@ -144,6 +145,15 @@ export interface ChatDockConversationProps {
    * Absent → records open as pages.
    */
   recordReaderSide?: 'left' | 'right';
+  /**
+   * The host's held handoff (`ChatDockControl.open`'s second argument, a
+   * question asked outside the drawer, e.g. the workbench home's ask box):
+   * its prompt is sent once per `seq`, as the first message of the fresh
+   * thread it was opened with, once that thread is in view with no
+   * conversation yet. It is never sent into a thread that already exists.
+   * Absent → nothing is sent for the user.
+   */
+  handoff?: ChatDockHandoff;
 }
 
 /** The body reader around the chat when the host asks for one. */
@@ -210,6 +220,7 @@ export function ChatDockConversation({
   activeRecord,
   openLinksInNewTab,
   recordReaderSide,
+  handoff,
 }: ChatDockConversationProps) {
   const { agents, isLoading, error } = useAgents({ apiBase });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
@@ -367,6 +378,32 @@ export function ChatDockConversation({
     [focusOrigin],
   );
   const showHostStart = renderEmptyState !== undefined && forceNew && asked === null;
+
+  // The host's handoff: its prompt becomes the first message of the fresh
+  // thread it opened, exactly as if the user had typed it into that thread's
+  // composer (held in the stash, the conversation created, then replayed —
+  // `useDeferredFirstSend`). Taken only once the fresh thread is the one in
+  // view with no conversation yet: until the conversation hook re-renders,
+  // `paneConversationId` can still be the previous thread's, and the prompt
+  // must never land there. Each `seq` is sent at most once.
+  const sentHandoffSeqRef = React.useRef<number | undefined>(undefined);
+  const [handoffSignal, setHandoffSignal] = React.useState(0);
+  React.useEffect(() => {
+    if (!handoff || sentHandoffSeqRef.current === handoff.seq) return;
+    const content = handoff.state.handoffPrompt?.trim();
+    if (!content) {
+      sentHandoffSeqRef.current = handoff.seq;
+      return;
+    }
+    if (!forceNew || !scopeMatched || paneConversationId) return;
+    sentHandoffSeqRef.current = handoff.seq;
+    // A first message still held (asked again before the conversation was
+    // created) is joined, never replaced, as a second composer submit is.
+    const held = pendingFirstMessageRef.current;
+    pendingFirstMessageRef.current =
+      held && !held.targetAgentRoute ? { ...held, content: `${held.content}\n\n${content}` } : { content };
+    setHandoffSignal((n) => n + 1);
+  }, [handoff, forceNew, scopeMatched, paneConversationId]);
 
   // ── The drawer's own controls over its thread ───────────────────────────
   // The launcher in the pane opens targets through the host. Picking the agent the ambient thread already runs goes
@@ -527,6 +564,7 @@ export function ChatDockConversation({
             conversationFocus={conversationFocus}
             initialMessages={paneInitialMessages}
             pendingFirstMessageRef={pendingFirstMessageRef}
+            pendingSignal={handoffSignal}
             ensureConversation={ensureConversationForSend}
             conversationCreateError={createError}
             selectedModelId={selectedModelId}
