@@ -199,8 +199,10 @@ function expectInsideColumn(r: Reading) {
   // All seven categories are drawn inside what the reader can see.
   expect(r.firstBar.left).toBeGreaterThanOrEqual(r.bubble.left - 0.5);
   expect(r.lastBar.right, 'the last category is clipped').toBeLessThanOrEqual(r.bubble.right + 0.5);
-  // The box takes the room it has, up to the 520px it always had.
-  expect(r.box.width).toBeCloseTo(Math.min(520, r.bubble.width), 0);
+  // The box takes the message's whole width, up to the 520px it always had:
+  // a DEFINITE width, never the shrink-to-fit bubble's, which a
+  // ResponsiveContainer inside it would measure in a cycle.
+  expect(r.box.width, 'the chart box does not fill its message').toBeCloseTo(Math.min(520, r.message.width), 0);
 }
 
 test.describe('a chart in an AI chat answer stays inside the chat column (objectstack#39749)', () => {
