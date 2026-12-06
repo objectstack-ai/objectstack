@@ -45,6 +45,9 @@ vi.mock('better-auth/plugins/haveibeenpwned', () => ({
 import { betterAuth } from 'better-auth';
 import { runWithRequestState } from '@better-auth/core/context';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { ADMIN_FULL_ACCESS, ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
 import { AuthzStoreUnavailableError, resetCloudManagedForTesting } from '@objectstack/core';
 
