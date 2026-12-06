@@ -112,6 +112,8 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's source reaches `@objectstack/lint` lazily; its load is paid at collection.
+import '@objectstack/lint';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { UserStateAdaptersProvider } from '../../context/UserStateAdapters';

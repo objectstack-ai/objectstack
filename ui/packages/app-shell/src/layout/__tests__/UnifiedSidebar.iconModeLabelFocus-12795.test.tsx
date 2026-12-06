@@ -111,6 +111,8 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 }));
 
 import { SidebarProvider } from '@object-ui/components';
+// The sidebar's source reaches `@objectstack/lint` lazily; its load is paid at collection.
+import '@objectstack/lint';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
 const tailwind = await compile('@tailwind utilities;');
