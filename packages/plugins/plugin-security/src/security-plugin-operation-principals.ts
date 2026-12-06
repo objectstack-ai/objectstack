@@ -14,6 +14,11 @@
  * - `refuseGuestWithoutOrganization`, the located refusal the prologue raises
  *   for a guest acting in no organization, ahead of any set resolution
  *   (ADR-0138 D4).
+ * - `resolveVettedDelegator`, the prologue's delegator half — the delegator
+ *   resolved, and refused where it does not exist or does not back the
+ *   organization the operation runs in — split out of the prologue later with
+ *   its refusals unchanged, so the organization wall an app-authored elevation
+ *   meets asks the same ones (ADR-0090 D10).
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `SecurityPlugin` method of the same name as it stood, re-indented one level
@@ -69,7 +74,7 @@
 import type { SecurityPlugin } from './security-plugin.js';
 import { isGuestEnvelope, isPrincipalLessContext } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
-import { delegatedOrganizationRefusal, resolveDelegatorContext } from './explain-engine.js';
+import { delegatedOrganizationRefusal, resolveDelegatorContext, type DelegatorResolution } from './explain-engine.js';
 import { PermissionDeniedError } from './errors.js';
 // [ADR-0138 D4] The guest entry's organization step, and the located refusal
 // the CRUD gate raises where it refuses.
@@ -142,36 +147,59 @@ export async function resolveOperationPrincipals(
   let delegatorSets: PermissionSet[] | null = null;
   let delegatorContext: any = null;
   if (permissionSets.length > 0 && context?.onBehalfOf?.userId) {
-    const del = await resolveDelegatorContext(this.ql, context);
-    if (del.kind === 'missing') {
-      throw new PermissionDeniedError(
-        `[Security] Access denied: on-behalf-of principal names delegator ` +
-          `'${del.userId}', who does not exist — refusing to act (ADR-0090 D10 fail-closed)`,
-        { operation, object },
-      );
-    }
-    if (del.kind === 'resolved') {
-      const liveOrganization = delegatedOrganizationRefusal(context, del.context, this.tenancyPosture);
-      if (liveOrganization !== undefined) {
-        this.logger.warn?.(
-          `[Security] on-behalf-of ${operation} '${object}' REFUSED — the delegator is not a member of the ` +
-            `organization the request runs in (ADR-0090 D10, fail-closed)`,
-        );
-        throw new PermissionDeniedError(
-          `[Security] Access denied: on-behalf-of principal acts in organization '${liveOrganization}', which ` +
-            `delegator '${String(context.onBehalfOf.userId)}' is not a member of — refusing to act (ADR-0090 D10 fail-closed)`,
-          { operation, object },
-          `[ADR-0090 D10] A delegated operation is bounded by the delegator's scope: it runs in the live ` +
-            `principal's active organization, which the delegator's own current membership must back, under every ` +
-            `tenancy posture (ADR-0093 D8.1). Build the on-behalf-of context in an organization the delegator is a ` +
-            `member of. System contexts are unaffected.`,
-        );
-      }
-      delegatorContext = del.context;
-      delegatorSets = await this.resolvePermissionSetsForContext(delegatorContext);
-    }
+    delegatorContext = await resolveVettedDelegator.call(this, operation, object, context);
+    if (delegatorContext !== null) delegatorSets = await this.resolvePermissionSetsForContext(delegatorContext);
   }
   return { permissionSets, delegatorSets, delegatorContext };
+}
+
+/**
+ * [ADR-0090 D10] The delegator an on-behalf-of context acts for, vetted as the
+ * prologue vets it: its context, or `null` for a context that acts for nobody.
+ * A delegator who does not exist, or whose own membership does not back the
+ * organization the operation runs in, is refused here, for every verb
+ * (fail-closed). The one spelling of both refusals: the prologue above asks
+ * it, and so does the organization wall an app-authored elevation meets
+ * (`app-automation-organization-wall.ts`), which is bounded by the delegator
+ * as the plain door is. `resolve` is how the delegator is resolved: the
+ * prologue's own resolution where it is not given, and the wall's
+ * enforcement-side one (`app-automation-wall-delegator.ts`) for the wall; the
+ * refusals and the membership check are these, whichever resolves.
+ */
+export async function resolveVettedDelegator(
+  this: Pick<OperationPrincipalsHost, 'logger' | 'ql' | 'tenancyPosture'>,
+  operation: string,
+  object: string,
+  context: any,
+  resolve?: (context: any) => Promise<DelegatorResolution>,
+): Promise<any | null> {
+  if (!context?.onBehalfOf?.userId) return null;
+  const del = await (resolve ? resolve(context) : resolveDelegatorContext(this.ql, context));
+  if (del.kind === 'missing') {
+    throw new PermissionDeniedError(
+      `[Security] Access denied: on-behalf-of principal names delegator ` +
+        `'${del.userId}', who does not exist — refusing to act (ADR-0090 D10 fail-closed)`,
+      { operation, object },
+    );
+  }
+  if (del.kind !== 'resolved') return null;
+  const liveOrganization = delegatedOrganizationRefusal(context, del.context, this.tenancyPosture);
+  if (liveOrganization !== undefined) {
+    this.logger.warn?.(
+      `[Security] on-behalf-of ${operation} '${object}' REFUSED — the delegator is not a member of the ` +
+        `organization the request runs in (ADR-0090 D10, fail-closed)`,
+    );
+    throw new PermissionDeniedError(
+      `[Security] Access denied: on-behalf-of principal acts in organization '${liveOrganization}', which ` +
+        `delegator '${String(context.onBehalfOf.userId)}' is not a member of — refusing to act (ADR-0090 D10 fail-closed)`,
+      { operation, object },
+      `[ADR-0090 D10] A delegated operation is bounded by the delegator's scope: it runs in the live ` +
+        `principal's active organization, which the delegator's own current membership must back, under every ` +
+        `tenancy posture (ADR-0093 D8.1). Build the on-behalf-of context in an organization the delegator is a ` +
+        `member of. System contexts are unaffected.`,
+    );
+  }
+  return del.context;
 }
 
 /** The body of `SecurityPlugin#refuseGuestWithoutOrganization`; the method's docblock there is its contract. */
