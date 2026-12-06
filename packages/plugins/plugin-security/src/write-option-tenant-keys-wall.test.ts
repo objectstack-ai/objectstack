@@ -1040,7 +1040,8 @@ function countDriverCalls(b: Booted): () => number {
 const FOR_NOBODY_CALLS = 30;
 
 describe('the cost of an elevation acting for a delegator, `group`, driver-sql', () => {
-  it('over 10 × (by-id update + find), the OAuth agent arm pays one existence read and one grants resolution of its delegator per operation beyond the same caller acting for nobody', async () => {
+  /** 10 × (by-id update + find) through an action body for `caller`: the driver calls, and one delegator resolution's. */
+  const measure = async (callers: { forNobody: object; agent: object }) => {
     const b = await bootWithSisterRow();
     const calls = countDriverCalls(b);
     const tenTimes = async (caller: object): Promise<number> => {
@@ -1052,18 +1053,30 @@ describe('the cost of an elevation acting for a delegator, `group`, driver-sql',
       }
       return calls() - before;
     };
-    const { onBehalfOf: _actsFor, ...forNobody } = AGENT_FOR_SELF_CTX;
-
-    const control = await tenTimes(forNobody);
-    const oauth = await tenTimes(AGENT_FOR_SELF_CTX);
+    const control = await tenTimes(callers.forNobody);
+    const agent = await tenTimes(callers.agent);
     const before = calls();
     await readSysUserRow(b.engine, DELEGATOR);
     await resolveUserAuthzGrants(b.engine, DELEGATOR, { tenantId: OWN_ORG });
-    const oneResolution = calls() - before;
-    // eslint-disable-next-line no-console
-    console.log('COST', JSON.stringify({ control, oauth, oneResolution, extra: oauth - control }));
+    return { control, agent, oneResolution: calls() - before };
+  };
+  const withoutActingFor = (caller: Record<string, unknown>) => {
+    const { onBehalfOf: _actsFor, ...rest } = caller;
+    return rest;
+  };
+
+  it('over 10 × (by-id update + find), the OAuth agent arm pays one existence read and one grants resolution of its delegator per operation beyond the same caller acting for nobody', async () => {
+    const { control, agent, oneResolution } = await measure({ forNobody: withoutActingFor(AGENT_FOR_SELF_CTX), agent: AGENT_FOR_SELF_CTX });
 
     expect(control, 'the same caller acting for nobody').toBe(FOR_NOBODY_CALLS);
-    expect(oauth - control, 'one existence read and one grants resolution per operation').toBe(20 * oneResolution);
+    expect(agent - control, 'one existence read and one grants resolution per operation').toBe(20 * oneResolution);
+  });
+
+  it('where the envelope carries no permission sets, the agent’s own facts and its delegator’s are one grants resolution, not two', async () => {
+    const { permissions: _sets, posture: _rung, ...withoutDoorFacts } = AGENT_FOR_SELF_CTX;
+    const { control, agent, oneResolution } = await measure({ forNobody: withoutActingFor(withoutDoorFacts), agent: withoutDoorFacts });
+
+    expect(control, 'the same caller acting for nobody').toBe(FOR_NOBODY_CALLS);
+    expect(agent - control, 'one existence read and one grants resolution per operation').toBe(20 * oneResolution);
   });
 });
