@@ -332,6 +332,7 @@
     "Field (const)",
     "Field (type)",
     "FieldGroupCollapse (type)",
+    "FieldGroupColumns (type)",
     "FieldGroupMembership (interface)",
     "FieldGroupSection (interface)",
     "FieldGroupVisibleWhen (type)",
