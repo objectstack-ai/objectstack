@@ -175,3 +175,64 @@ describe('[ADR-0090 D10] a run a delegated agent started carries the delegation 
     });
 });
 
+
+describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a segment bounded as that delegation', () => {
+    const CEILING = ['mcp_agent_data_write'];
+    const BY_AGENT = { onBehalfOf: { userId: 'u_dan' }, performedBy: { clientId: 'client_dan' }, permissions: CEILING };
+    const decide = async (context: Record<string, unknown>, signal: Record<string, unknown>, grants: Record<string, unknown> = DECIDER_GRANTS) => {
+        const resolver = host(grants);
+        const h: any = { seedRunGrants: (flow: string, ctx: any, whose: any) => seedRunGrants.call(resolver, flow, ctx, whose), tenantCurrencyResolver: undefined };
+        const segment: any = await resolveDecisionSegmentContext.call(h, { flowName: 'leave', context } as any, { [RESUME_AUTHORITY_SERVICE]: true, ...signal } as any);
+        return { segment, resolver };
+    };
+    const MIA_RUN = { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', positions: ['org_member'], permissions: ['lead_reader'], posture: 'MEMBER', email: 'm@x.invalid', org_user_ids: ['u_mia'] };
+
+    it('the agent\'s decision runs the segment on the ceiling, as the agent for the decider, never on the decider\'s own grants', async () => {
+        const { segment } = await decide(MIA_RUN, { resumedBy: 'u_dan', ...BY_AGENT });
+        expect(segment).toMatchObject({ userId: 'u_dan', principalKind: 'agent', onBehalfOf: { userId: 'u_dan' }, performedBy: { clientId: 'client_dan' }, positions: [], permissions: CEILING });
+        expect(segment.posture).toBeUndefined();
+        expect(resolveRunDataContext(segment)).toMatchObject({ isSystem: false, userId: 'u_dan', principalKind: 'agent', onBehalfOf: { userId: 'u_dan' }, positions: [], permissions: CEILING });
+        // The decider's peers and email are still the delegator's, as the agent's own request carries them.
+        expect(segment.org_user_ids).toEqual(['u_dan']);
+    });
+
+    it('the agent\'s decision on a run its own person started is bounded too', async () => {
+        const { segment } = await decide({ ...MIA_RUN }, { resumedBy: 'u_mia', ...BY_AGENT, onBehalfOf: { userId: 'u_mia' } });
+        expect(segment).toMatchObject({ userId: 'u_mia', principalKind: 'agent', onBehalfOf: { userId: 'u_mia' }, positions: [], permissions: CEILING });
+        expect(segment.posture).toBeUndefined();
+    });
+
+    it('a delegation that names no ceiling runs the segment on an empty one', async () => {
+        const { segment } = await decide(MIA_RUN, { resumedBy: 'u_dan', onBehalfOf: { userId: 'u_dan' } });
+        expect(segment).toMatchObject({ principalKind: 'agent', positions: [], permissions: [] });
+        expect(segment.performedBy).toBeUndefined();
+    });
+
+    it('an elevated run keeps its elevation, and carries the delegation and the ceiling for the hooks its writes fire', async () => {
+        const { segment } = await decide({ ...MIA_RUN, runAs: 'system' }, { resumedBy: 'u_dan', ...BY_AGENT });
+        expect(resolveRunDataContext(segment)).toMatchObject({ isSystem: true, userId: 'u_dan', principalKind: 'agent', onBehalfOf: { userId: 'u_dan' }, positions: [], permissions: CEILING });
+    });
+
+    it('CONTROL: a decision the person makes herself keeps her own grants', async () => {
+        const { segment } = await decide(MIA_RUN, { resumedBy: 'u_dan' });
+        expect(segment).toMatchObject({ userId: 'u_dan', permissions: ['dan_set'] });
+        expect(segment.onBehalfOf).toBeUndefined();
+        expect(segment.principalKind).toBeUndefined();
+        const same = await decide(MIA_RUN, { resumedBy: 'u_mia' });
+        expect(same.segment).toBe(MIA_RUN);
+    });
+
+    it('CONTROL: an AI service account\'s decision runs on the account\'s own grants, as the agent it is, with no delegation', async () => {
+        const { segment } = await decide(MIA_RUN, { resumedBy: 'u_bot' }, ACCOUNT_GRANTS);
+        expect(segment).toMatchObject({ userId: 'u_bot', principalKind: 'agent', permissions: ['lead_reader'] });
+        expect(segment.onBehalfOf).toBeUndefined();
+    });
+
+    it('CONTROL: a delegation with no decider, or without the service marker, changes nothing', async () => {
+        const sla = await decide(MIA_RUN, { ...BY_AGENT });
+        expect(sla.segment).toBe(MIA_RUN);
+        const h: any = { seedRunGrants: vi.fn(), tenantCurrencyResolver: undefined };
+        const body = await resolveDecisionSegmentContext.call(h, { flowName: 'leave', context: MIA_RUN } as any, { resumedBy: 'u_dan', ...BY_AGENT } as any);
+        expect(body).toBe(MIA_RUN);
+    });
+});

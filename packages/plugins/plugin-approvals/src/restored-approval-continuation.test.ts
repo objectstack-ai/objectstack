@@ -1078,6 +1078,50 @@ describe('ruling A — a decision resumes the run as the person who decided', ()
     expect(out.resumed, JSON.stringify(out)).toBe(true);
     expect(seen.after_reject).toEqual({ userId: 'u1', permissions: ['deal_manager'], impersonatedBy: 'adm' });
   });
+
+  // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
+  // segment bounded as that delegation: the ceiling, read off the decision
+  // request's own context, never the decider's own grants.
+  const DELEGATED_DECIDER_CTX = {
+    ...DECIDER_CTX, principalKind: 'agent', onBehalfOf: { userId: 'u1', principalKind: 'human' },
+    performedBy: { clientId: 'client_u1' }, positions: [], permissions: ['mcp_agent_data_write'],
+  } as any;
+
+  it.each(['approve', 'reject'] as const)('%s through a delegated agent: the nodes after the decision run on the agent\'s ceiling', async (decision) => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.decide(req.id, { decision, actorId: 'u1', comment: decision }, DELEGATED_DECIDER_CTX);
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen[`after_${decision}`]).toEqual({ userId: 'u1', permissions: ['mcp_agent_data_write'] });
+  });
+
+  it('a stranded delegated decision is replayed bounded as the same delegation', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    rejectThrowsOnce = true;
+    const err = await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' }, DELEGATED_DECIDER_CTX)
+      .then(() => null, (e: Error) => e);
+    expect(err?.message).toMatch(/^RESUME_FAILED/);
+    const journal = JSON.parse((await rowOf(req.id)).node_config_json).__strandedContinuation;
+    expect(journal).toMatchObject({
+      decision: 'reject', resumedBy: 'u1', onBehalfOf: { userId: 'u1' }, performedBy: { clientId: 'client_u1' }, permissions: ['mcp_agent_data_write'],
+    });
+
+    expect((await automation.restoreConsumedSuspension(req.flow_run_id)).restored).toBe(true);
+    const out = await service.continueRestoredRun(req.id, { requestedBy: 'ops', reason: 'fixed the record' });
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_reject).toEqual({ userId: 'u1', permissions: ['mcp_agent_data_write'] });
+  });
+
+  it('CONTROL: a delegation named in the decision INPUT is not the session, and bounds nothing', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.decide(
+      req.id, { decision: 'approve', actorId: 'u1', comment: 'ok', onBehalfOf: { userId: 'u1' }, permissions: [] } as any, DECIDER_CTX,
+    );
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_approve).toEqual({ userId: 'u1', permissions: ['deal_manager'] });
+  });
 });
 
 /**

@@ -431,6 +431,8 @@ describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a s
   };
   const requestStatus = async (requestId: string) =>
     rowsOf(await ql.find('sys_approval_request', { where: { id: requestId }, context: SYS }))[0]?.status;
+  /** The decision is recorded, and the segment after it is refused: the approvals door's stranded-decision envelope. */
+  const SEGMENT_REFUSED = { code: 'RESUME_FAILED', status: 500 };
   const agentApproves = (token: string, target: DsTarget, recordId: string) =>
     callMcpTool(stack, token, 'run_action', { actionName: 'approve_through_agent', objectName: `dlgd_ask_${target}`, recordId });
 
@@ -475,6 +477,8 @@ describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a s
     const { recordId, requestId } = await ask('secret');
     const before = await count('dlgd_secret');
     const r = await agentApproves(writeAgent, 'secret', recordId);
+    expect(r.isError, r.raw).toBe(true);
+    expect(r.body.error, r.raw).toMatchObject(SEGMENT_REFUSED);
     expect(await requestStatus(requestId), r.raw).toBe('approved');
     expect(await count('dlgd_secret'), r.raw).toBe(before);
   });
@@ -482,6 +486,8 @@ describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a s
   it('the segment after the agent\'s decision is refused a write beyond the delegator\'s grants', async () => {
     const { recordId, requestId } = await ask('vault');
     const r = await agentApproves(writeAgent, 'vault', recordId);
+    expect(r.isError, r.raw).toBe(true);
+    expect(r.body.error, r.raw).toMatchObject(SEGMENT_REFUSED);
     expect(await requestStatus(requestId), r.raw).toBe('approved');
     expect(await count('dlgd_vault'), r.raw).toBe(0);
   });
