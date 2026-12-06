@@ -2549,8 +2549,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "One sentence on what this report shows, displayed under its name."
       },
       type: {
-        label: "Type",
-        helpText: "Report type: tabular, summary, matrix or joined."
+        label: "Report format",
+        helpText: "Report format: tabular, summary, matrix or joined."
       },
       dataset: {
         label: "Data Source",
