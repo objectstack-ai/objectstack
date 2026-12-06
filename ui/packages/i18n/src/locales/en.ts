@@ -4646,7 +4646,7 @@ const en = {
       systemSettingsDesc: 'Configure your system',
     },
     recentApps: {
-      title: 'Recently Accessed',
+      title: 'Recent',
       itemType: {
         object: 'Object',
         dashboard: 'Dashboard',

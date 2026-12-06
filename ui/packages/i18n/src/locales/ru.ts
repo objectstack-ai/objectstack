@@ -4085,7 +4085,7 @@ const ru = {
     appOpened: "{{time}}",
     open: "Открыть",
     recentApps: {
-      title: "Недавно открытые",
+      title: "Недавние",
       itemType: {
         object: "Объект",
         dashboard: "Панель",

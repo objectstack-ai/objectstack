@@ -3995,7 +3995,7 @@ const es = {
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abiertos recientemente",
+      title: "Reciente",
       itemType: {
         object: "Objeto",
         dashboard: "Panel",
