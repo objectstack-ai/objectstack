@@ -727,12 +727,13 @@
         observer.observe(document.documentElement, { childList: true, subtree: true });
       })();
     </script>
-  </head>
-  <body>
-    <div id="boot-splash" aria-hidden="true"></div>
     <!--
-      Draws the frame into `#boot-splash`, synchronously, before the parser
-      reaches anything else to paint. Everything it reads is local: the URL, the
+      Draws the frame into `#boot-splash` before any frame can paint it empty.
+      It sits in the head, ahead of the stylesheet links: an inline script after
+      a pending stylesheet waits for it, and measured in the body (after the
+      links) the browser painted one frame of the bare canvas, `#boot-splash`
+      still empty, a few ms before this ran. From here it runs during the parse
+      and draws in the microtask after the parser inserts the element. Everything it reads is local: the URL, the
       window's width, the theme above, and three browser-kept values (the
       cached deployment logo, the sidebar state the window starts in, which
       `primeConsoleSidebarOpen` reads too, and nothing about a person). It
@@ -740,339 +741,360 @@
     -->
     <script>
       (function drawBootFrame() {
-        var frame = document.getElementById('boot-splash');
-        if (!frame) return;
-
-        function read(key) {
-          try {
-            return localStorage.getItem(key);
-          } catch (_) {
-            return null; // storage blocked: every choice reads as "none kept"
-          }
-        }
-        function el(style, children, className) {
-          var node = document.createElement('div');
-          if (className) node.className = className;
-          if (style) Object.keys(style).forEach(function (name) { node.style[name] = style[name]; });
-          (children || []).forEach(function (child) { node.appendChild(child); });
-          return node;
-        }
-        /** One grey bar: the skeleton's `animate-pulse rounded-md bg-muted`. */
-        function k(width, height, extra) {
-          var style = { height: height };
-          if (width) style.width = width;
-          if (extra) Object.keys(extra).forEach(function (name) { style[name] = extra[name]; });
-          return el(style, null, 'bs-k');
-        }
-        function row(style, children) {
-          return el(Object.assign({ display: 'flex', alignItems: 'center' }, style), children);
-        }
-        function col(style, children, className) {
-          return el(Object.assign({ display: 'flex', flexDirection: 'column' }, style), children, className);
-        }
-        function times(n, make) {
-          var out = [];
-          for (var i = 0; i < n; i++) out.push(make(i));
-          return out;
-        }
-
-        // The path below the console's mount: the leftmost `/apps/APP` names the app route.
-        var path = location.pathname;
-        var appAt = path.search(/\/apps\/[^/]+(?:\/|$)/);
-        var width = window.innerWidth || document.documentElement.clientWidth || 0;
-        var phone = typeof matchMedia === 'function' ? matchMedia('(max-width: 767px)').matches : width < 768;
-
-        if (appAt < 0) return drawCold();
-        var appPath = path.slice(appAt);
-        var appSubPath = appPath.split('/').filter(Boolean).slice(2).join('/');
-        return drawWarm(slotKind(appSubPath, location.search));
-
-        /**
-         * `skeletonKindForPath` (`@object-ui/app-shell`): the route table, ranked
-         * as react-router's `matchRoutes` ranks it (static 10, dynamic 3, empty
-         * 1, a splat -2, ties to the earlier row), then the record-form query.
-         */
-        function slotKind(subPath, search) {
-          var ROUTES = [
-            ['/', 'home'],
-            ['metadata', 'grid'],
-            ['metadata/_diagnostics', 'grid'],
-            ['metadata/:type', 'grid'],
-            ['metadata/:type/new', 'detail'],
-            ['metadata/:type/:name', 'detail'],
-            ['metadata/:type/:name/history', 'grid'],
-            ['metadata/package/*', 'grid'],
-            [':objectName', 'grid'],
-            [':objectName/view/:viewId', 'grid'],
-            [':objectName/data', 'grid'],
-            [':objectName/new', 'detail'],
-            [':objectName/record/:recordId', 'detail'],
-            [':objectName/record/:recordId/page/:pageName', 'detail'],
-            [':objectName/record/:recordId/edit', 'detail'],
-            [':objectName/:maybeRecordId', 'detail'],
-            ['dashboard/:dashboardName', 'dashboard'],
-            ['page/:pageName', 'page'],
-            ['report/:reportName', 'grid'],
-            ['reports', 'grid'],
-            ['reports/new', 'page'],
-            ['component/:ns/:name/*', 'page'],
-            ['component/automation/packaged', 'grid'],
-            ['component/automation/packaged-actions', 'grid'],
-            ['component/metadata/directory', 'grid'],
-            ['component/metadata/resource/*', 'grid'],
-            ['search', 'grid'],
-            ['inbox', 'detail'],
-            ['inbox/:inboxTab', 'detail'],
-            ['create-app', 'page'],
-            ['edit-app/:editAppName', 'page'],
-            ['system/marketplace', 'page'],
-            ['system/marketplace/:packageId', 'page'],
-            ['docs/*', 'page'],
-            ['*', 'grid'],
-          ];
-          var segments = subPath.split('/').filter(Boolean);
-          function score(route) {
-            var parts = (route === '/' ? '/' : '/' + route).split('/');
-            var total = parts.length + (parts.indexOf('*') >= 0 ? -2 : 0);
-            parts.forEach(function (part) {
-              if (part === '*') return;
-              total += /^:[\w-]+$/.test(part) ? 3 : part === '' ? 1 : 10;
-            });
-            return total;
-          }
-          function matches(route) {
-            var parts = route.split('/').filter(Boolean);
-            for (var i = 0; i < parts.length; i++) {
-              if (parts[i] === '*') return true;
-              if (i >= segments.length) return false;
-              if (parts[i].charAt(0) === ':') continue;
-              if (parts[i].toLowerCase() !== segments[i].toLowerCase()) return false;
+        var found = document.getElementById('boot-splash');
+        if (found) {
+          draw(found);
+        } else if (!document.body) {
+          // Here in the head, before the stylesheet links: the parser inserts
+          // the element later, and this draws into it in the microtask after
+          // that insertion, so no frame is ever painted with it empty.
+          var observer = new MutationObserver(function () {
+            var inserted = document.getElementById('boot-splash');
+            if (inserted) {
+              observer.disconnect();
+              draw(inserted);
+            } else if (document.getElementById('root')) {
+              observer.disconnect(); // parsed past where it would be: no frame
             }
-            return parts.length === segments.length;
-          }
-          var ranked = ROUTES.map(function (entry, index) {
-            return { route: entry[0], kind: entry[1], score: score(entry[0]), index: index };
-          }).sort(function (a, b) {
-            return b.score - a.score || a.index - b.index;
           });
-          var kind = 'grid';
-          for (var r = 0; r < ranked.length; r++) {
-            if (matches(ranked[r].route)) {
-              kind = ranked[r].kind;
-              break;
-            }
-          }
-          if (kind === 'page' || kind === 'dashboard') return kind;
-          var query = new URLSearchParams(search);
-          return query.has('form') || query.has('formObject') ? 'detail' : kind;
+          observer.observe(document.documentElement, { childList: true, subtree: true });
         }
 
-        function drawCold() {
-          frame.setAttribute('data-frame', 'cold');
-          var mark;
-          var logoUrl = read('os:boot:logo-url');
-          if (logoUrl) {
-            mark = document.createElement('img');
-            mark.setAttribute('alt', '');
-            mark.src = logoUrl;
-          } else {
-            // The ObjectOS mark (`public/favicon.svg`, the sign-in page's mark).
-            mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            mark.setAttribute('viewBox', '0 0 44 44');
-            mark.setAttribute('fill', 'none');
-            mark.innerHTML =
-              '<rect width="44" height="44" rx="12" fill="#4F46E5"></rect>' +
-              '<g transform="translate(10 10)" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-              '<path d="M12 2 2 7l10 5 10-5-10-5Z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></g>';
-          }
-          mark.setAttribute('class', 'bs-mark');
-          var progress = el(null, [el(null, null, 'bs-fill')], 'bs-progress');
-          frame.appendChild(el(null, [mark, progress], 'bs-cold'));
-
-          // The progress slot `LoadingScreen` reads (`BOOT_PROGRESS_SLOT`), in
-          // the shape it creates when this script has not run.
-          var SLOT = Symbol.for('objectui.bootProgress');
-          var slot = globalThis[SLOT];
-          if (!slot) {
-            var listeners = [];
-            slot = {
-              step: 0,
-              mark: function (step) {
-                if (!(step > slot.step)) return;
-                slot.step = step;
-                listeners.slice().forEach(function (listener) { listener(); });
-              },
-              subscribe: function (listener) {
-                listeners.push(listener);
-                return function () {
-                  var at = listeners.indexOf(listener);
-                  if (at >= 0) listeners.splice(at, 1);
-                };
-              },
-            };
-            globalThis[SLOT] = slot;
-          }
-          // When this frame first paints: `LoadingScreen` reveals its bar 300 ms
-          // after it, as the CSS delay above does here.
-          requestAnimationFrame(function () {
-            if (slot.shownAt === undefined) slot.shownAt = performance.now();
-          });
-          var show = function () { progress.setAttribute('data-step', String(slot.step)); };
-          show();
-          slot.subscribe(show);
-          // The session read is this page load's first boot step; it is
-          // answered (signed in or not) when the early check settles.
-          var session = globalThis[Symbol.for('objectui.earlySessionCheck')];
-          if (session && session.body && typeof session.body.then === 'function') {
-            session.body.then(
-              function () { slot.mark(1); },
-              function () { slot.mark(1); },
-            );
-          }
-        }
-
-        function drawWarm(kind) {
-          frame.setAttribute('data-frame', 'warm');
-          frame.setAttribute('data-kind', kind);
-          // `ConsoleBootShell`: a phone draws the 48 px bar (a record page draws
-          // its own, so none), the desktop the sidebar in the state the window
-          // starts in (`startingSidebarOpen`): wide (1280 px and up) expanded
-          // unless the reader collapsed it, narrow collapsed unless they kept
-          // it open.
-          var layout;
-          if (phone) {
-            layout = /^\/apps\/[^/]+\/[^/]+\/record\/[^/]+(?:\/page\/[^/]+)?\/?$/.test(appPath) ? 'phone-bare' : 'phone';
-          } else if (width >= 1280) {
-            layout = read('os:console-sidebar:wide-open') === 'false' ? 'closed' : 'open';
-          } else {
-            var keepOpen = null;
+        function draw(frame) {
+          function read(key) {
             try {
-              keepOpen = JSON.parse(read('os:pref:console.sidebar.keepOpen') || 'null');
-            } catch (_) { /* an unreadable choice is no choice */ }
-            layout = keepOpen && keepOpen.v === 1 && keepOpen.value === 'on' ? 'open' : 'closed';
+              return localStorage.getItem(key);
+            } catch (_) {
+              return null; // storage blocked: every choice reads as "none kept"
+            }
           }
-          frame.setAttribute('data-layout', layout === 'phone-bare' ? 'phone' : layout);
-
-          if (layout === 'phone') {
-            var sm = width >= 640;
-            frame.appendChild(
-              el({ height: '48px', flex: 'none', display: 'flex', alignItems: 'center', padding: sm ? '0 16px' : '0 8px' }, [
-                row({ width: '100%', gap: '12px' }, [
-                  k('112px', '28px'),
-                  k('256px', '32px', { marginLeft: 'auto', display: sm ? 'block' : 'none' }),
-                  k('32px', '32px', { marginLeft: sm ? '0' : 'auto', borderRadius: '9999px' }),
-                ]),
-              ], 'bs-bar'),
-            );
-          } else if (layout === 'open') {
-            frame.appendChild(
-              col({ width: '256px', height: '100%', flex: 'none' }, [
-                col({ gap: '4px', padding: '8px 8px 4px' }, [
-                  row({ height: '32px', gap: '8px', padding: '0 6px' }, [
-                    k('20px', '20px'),
-                    k('96px', '16px'),
-                    k('28px', '28px', { marginLeft: 'auto' }),
-                  ]),
-                  row({ gap: '4px' }, [k(null, '32px', { flex: '1 1 0%' }), k('32px', '32px')]),
-                ]),
-                col({ flex: '1 1 0%', minHeight: '0', overflow: 'hidden', gap: '8px', paddingTop: '8px' }, [
-                  col({ padding: '8px' }, [
-                    col({ gap: '4px' }, ['72%', '58%', '80%', '64%', '50%', '68%'].map(function (w) {
-                      return row({ height: '32px', gap: '8px', padding: '0 8px' }, [k('16px', '16px'), k(w, '16px')]);
-                    })),
-                  ]),
-                ]),
-                col({ gap: '4px', padding: '8px', flex: 'none' }, [
-                  row({ height: '48px', gap: '8px', padding: '0 8px' }, [
-                    k('32px', '32px', { borderRadius: '14px' }),
-                    k('112px', '16px'),
-                  ]),
-                ], 'bs-foot'),
-              ], 'bs-side'),
-            );
+          function el(style, children, className) {
+            var node = document.createElement('div');
+            if (className) node.className = className;
+            if (style) Object.keys(style).forEach(function (name) { node.style[name] = style[name]; });
+            (children || []).forEach(function (child) { node.appendChild(child); });
+            return node;
+          }
+          /** One grey bar: the skeleton's `animate-pulse rounded-md bg-muted`. */
+          function k(width, height, extra) {
+            var style = { height: height };
+            if (width) style.width = width;
+            if (extra) Object.keys(extra).forEach(function (name) { style[name] = extra[name]; });
+            return el(style, null, 'bs-k');
+          }
+          function row(style, children) {
+            return el(Object.assign({ display: 'flex', alignItems: 'center' }, style), children);
+          }
+          function col(style, children, className) {
+            return el(Object.assign({ display: 'flex', flexDirection: 'column' }, style), children, className);
+          }
+          function times(n, make) {
+            var out = [];
+            for (var i = 0; i < n; i++) out.push(make(i));
+            return out;
           }
 
-          var main = el(
-            { flex: '1 1 0%', minWidth: '0', minHeight: '0', overflowX: 'hidden', overflowY: 'auto' },
-            [slot(kind)],
-            'bs-main',
-          );
-          frame.appendChild(main);
-        }
+          // The path below the console's mount: the leftmost `/apps/APP` names the app route.
+          var path = location.pathname;
+          var appAt = path.search(/\/apps\/[^/]+(?:\/|$)/);
+          var width = window.innerWidth || document.documentElement.clientWidth || 0;
+          var phone = typeof matchMedia === 'function' ? matchMedia('(max-width: 767px)').matches : width < 768;
 
-        /** `RouteMetadataSkeleton`'s shape for `kind`: `page` draws the detail one, `home` the grid one. */
-        function slot(kind) {
-          if (kind === 'dashboard') return dashboard();
-          if (kind === 'detail' || kind === 'page') return detail();
-          return grid();
-        }
-        function line(style, children, extraClass) {
-          return el(style, children, 'bs-line' + (extraClass ? ' ' + extraClass : ''));
-        }
-        // `SkeletonGrid`
-        function grid() {
-          var cells = function () {
-            return times(5, function (i) { return k(null, '16px', i === 0 ? { flex: '1 1 0%', maxWidth: '200px' } : { flex: '1 1 0%' }); });
-          };
-          return col({ gap: '16px', padding: '16px' }, [
-            row({ justifyContent: 'space-between' }, [
-              row({ gap: '8px' }, [k('192px', '36px'), k('96px', '36px')]),
-              row({ gap: '8px' }, [k('36px', '36px'), k('36px', '36px')]),
-            ]),
-            line({ borderWidth: '1px', borderRadius: '8px' }, [
-              line({ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px', borderBottomWidth: '1px' },
-                times(5, function () { return k(null, '16px', { flex: '1 1 0%' }); }), 'bs-thead'),
-            ].concat(times(8, function (i) {
-              return line({ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px', borderBottomWidth: i === 7 ? '0' : '1px' }, cells());
-            }))),
-            row({ justifyContent: 'space-between' }, [
-              k('160px', '16px'),
-              row({ gap: '8px' }, [k('32px', '32px'), k('32px', '32px'), k('32px', '32px')]),
-            ]),
-          ]);
-        }
-        // `SkeletonDetail`
-        function detail() {
-          return col({ gap: '24px', padding: width >= 640 ? '24px' : '16px' }, [
-            row({ justifyContent: 'space-between' }, [
-              row({ gap: '12px' }, [k('32px', '32px', { borderRadius: '4px' }), col({ gap: '8px' }, [k('192px', '24px'), k('128px', '16px')])]),
-              row({ gap: '8px' }, [k('80px', '36px'), k('80px', '36px')]),
-            ]),
-            k('96px', '20px'),
-            el({ display: 'grid', gridTemplateColumns: width >= 768 ? 'repeat(2, minmax(0, 1fr))' : 'repeat(1, minmax(0, 1fr))', gap: '16px' },
-              times(8, function () { return col({ gap: '8px' }, [k('96px', '16px'), k(null, '36px', { width: '100%' })]); })),
-            line({ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '16px', borderTopWidth: '1px' }, [
-              k('128px', '20px'),
-              col({ gap: '8px' }, times(3, function () {
-                return row({ gap: '12px', padding: '8px 0' }, [
-                  k('32px', '32px', { borderRadius: '9999px' }),
-                  col({ flex: '1 1 0%', gap: '4px' }, [k('160px', '16px'), k('96px', '12px')]),
-                ]);
-              })),
-            ]),
-          ]);
-        }
-        // `SkeletonDashboard`
-        function dashboard() {
-          var card = function (gap, children) {
-            return line({ display: 'flex', flexDirection: 'column', gap: gap, padding: '16px', borderWidth: '1px', borderRadius: '14px' }, children);
-          };
-          return col({ gap: '24px', padding: width >= 640 ? '24px' : '16px' }, [
-            col({ gap: '8px' }, [k('224px', '28px'), k('320px', '16px')]),
-            el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 768 ? 4 : 2) + ', minmax(0, 1fr))', gap: '16px' },
-              times(4, function () { return card('8px', [k('80px', '16px'), k('96px', '32px'), k('64px', '12px')]); })),
-            el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 1024 ? 3 : width >= 768 ? 2 : 1) + ', minmax(0, 1fr))', gap: '16px' },
-              times(6, function () {
-                return card('12px', [
-                  row({ justifyContent: 'space-between' }, [k('128px', '20px'), k('20px', '20px', { borderRadius: '9999px' })]),
-                  k(null, '160px', { width: '100%' }),
-                  row({ gap: '8px' }, [k('64px', '12px'), k('48px', '12px')]),
-                ]);
-              })),
-          ]);
+          if (appAt < 0) return drawCold();
+          var appPath = path.slice(appAt);
+          var appSubPath = appPath.split('/').filter(Boolean).slice(2).join('/');
+          return drawWarm(slotKind(appSubPath, location.search));
+
+          /**
+           * `skeletonKindForPath` (`@object-ui/app-shell`): the route table, ranked
+           * as react-router's `matchRoutes` ranks it (static 10, dynamic 3, empty
+           * 1, a splat -2, ties to the earlier row), then the record-form query.
+           */
+          function slotKind(subPath, search) {
+            var ROUTES = [
+              ['/', 'home'],
+              ['metadata', 'grid'],
+              ['metadata/_diagnostics', 'grid'],
+              ['metadata/:type', 'grid'],
+              ['metadata/:type/new', 'detail'],
+              ['metadata/:type/:name', 'detail'],
+              ['metadata/:type/:name/history', 'grid'],
+              ['metadata/package/*', 'grid'],
+              [':objectName', 'grid'],
+              [':objectName/view/:viewId', 'grid'],
+              [':objectName/data', 'grid'],
+              [':objectName/new', 'detail'],
+              [':objectName/record/:recordId', 'detail'],
+              [':objectName/record/:recordId/page/:pageName', 'detail'],
+              [':objectName/record/:recordId/edit', 'detail'],
+              [':objectName/:maybeRecordId', 'detail'],
+              ['dashboard/:dashboardName', 'dashboard'],
+              ['page/:pageName', 'page'],
+              ['report/:reportName', 'grid'],
+              ['reports', 'grid'],
+              ['reports/new', 'page'],
+              ['component/:ns/:name/*', 'page'],
+              ['component/automation/packaged', 'grid'],
+              ['component/automation/packaged-actions', 'grid'],
+              ['component/metadata/directory', 'grid'],
+              ['component/metadata/resource/*', 'grid'],
+              ['search', 'grid'],
+              ['inbox', 'detail'],
+              ['inbox/:inboxTab', 'detail'],
+              ['create-app', 'page'],
+              ['edit-app/:editAppName', 'page'],
+              ['system/marketplace', 'page'],
+              ['system/marketplace/:packageId', 'page'],
+              ['docs/*', 'page'],
+              ['*', 'grid'],
+            ];
+            var segments = subPath.split('/').filter(Boolean);
+            function score(route) {
+              var parts = (route === '/' ? '/' : '/' + route).split('/');
+              var total = parts.length + (parts.indexOf('*') >= 0 ? -2 : 0);
+              parts.forEach(function (part) {
+                if (part === '*') return;
+                total += /^:[\w-]+$/.test(part) ? 3 : part === '' ? 1 : 10;
+              });
+              return total;
+            }
+            function matches(route) {
+              var parts = route.split('/').filter(Boolean);
+              for (var i = 0; i < parts.length; i++) {
+                if (parts[i] === '*') return true;
+                if (i >= segments.length) return false;
+                if (parts[i].charAt(0) === ':') continue;
+                if (parts[i].toLowerCase() !== segments[i].toLowerCase()) return false;
+              }
+              return parts.length === segments.length;
+            }
+            var ranked = ROUTES.map(function (entry, index) {
+              return { route: entry[0], kind: entry[1], score: score(entry[0]), index: index };
+            }).sort(function (a, b) {
+              return b.score - a.score || a.index - b.index;
+            });
+            var kind = 'grid';
+            for (var r = 0; r < ranked.length; r++) {
+              if (matches(ranked[r].route)) {
+                kind = ranked[r].kind;
+                break;
+              }
+            }
+            if (kind === 'page' || kind === 'dashboard') return kind;
+            var query = new URLSearchParams(search);
+            return query.has('form') || query.has('formObject') ? 'detail' : kind;
+          }
+
+          function drawCold() {
+            frame.setAttribute('data-frame', 'cold');
+            var mark;
+            var logoUrl = read('os:boot:logo-url');
+            if (logoUrl) {
+              mark = document.createElement('img');
+              mark.setAttribute('alt', '');
+              mark.src = logoUrl;
+            } else {
+              // The ObjectOS mark (`public/favicon.svg`, the sign-in page's mark).
+              mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+              mark.setAttribute('viewBox', '0 0 44 44');
+              mark.setAttribute('fill', 'none');
+              mark.innerHTML =
+                '<rect width="44" height="44" rx="12" fill="#4F46E5"></rect>' +
+                '<g transform="translate(10 10)" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                '<path d="M12 2 2 7l10 5 10-5-10-5Z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></g>';
+            }
+            mark.setAttribute('class', 'bs-mark');
+            var progress = el(null, [el(null, null, 'bs-fill')], 'bs-progress');
+            frame.appendChild(el(null, [mark, progress], 'bs-cold'));
+
+            // The progress slot `LoadingScreen` reads (`BOOT_PROGRESS_SLOT`), in
+            // the shape it creates when this script has not run.
+            var SLOT = Symbol.for('objectui.bootProgress');
+            var slot = globalThis[SLOT];
+            if (!slot) {
+              var listeners = [];
+              slot = {
+                step: 0,
+                mark: function (step) {
+                  if (!(step > slot.step)) return;
+                  slot.step = step;
+                  listeners.slice().forEach(function (listener) { listener(); });
+                },
+                subscribe: function (listener) {
+                  listeners.push(listener);
+                  return function () {
+                    var at = listeners.indexOf(listener);
+                    if (at >= 0) listeners.splice(at, 1);
+                  };
+                },
+              };
+              globalThis[SLOT] = slot;
+            }
+            // When this frame first paints: `LoadingScreen` reveals its bar 300 ms
+            // after it, as the CSS delay above does here.
+            requestAnimationFrame(function () {
+              if (slot.shownAt === undefined) slot.shownAt = performance.now();
+            });
+            var show = function () { progress.setAttribute('data-step', String(slot.step)); };
+            show();
+            slot.subscribe(show);
+            // The session read is this page load's first boot step; it is
+            // answered (signed in or not) when the early check settles.
+            var session = globalThis[Symbol.for('objectui.earlySessionCheck')];
+            if (session && session.body && typeof session.body.then === 'function') {
+              session.body.then(
+                function () { slot.mark(1); },
+                function () { slot.mark(1); },
+              );
+            }
+          }
+
+          function drawWarm(kind) {
+            frame.setAttribute('data-frame', 'warm');
+            frame.setAttribute('data-kind', kind);
+            // `ConsoleBootShell`: a phone draws the 48 px bar (a record page draws
+            // its own, so none), the desktop the sidebar in the state the window
+            // starts in (`startingSidebarOpen`): wide (1280 px and up) expanded
+            // unless the reader collapsed it, narrow collapsed unless they kept
+            // it open.
+            var layout;
+            if (phone) {
+              layout = /^\/apps\/[^/]+\/[^/]+\/record\/[^/]+(?:\/page\/[^/]+)?\/?$/.test(appPath) ? 'phone-bare' : 'phone';
+            } else if (width >= 1280) {
+              layout = read('os:console-sidebar:wide-open') === 'false' ? 'closed' : 'open';
+            } else {
+              var keepOpen = null;
+              try {
+                keepOpen = JSON.parse(read('os:pref:console.sidebar.keepOpen') || 'null');
+              } catch (_) { /* an unreadable choice is no choice */ }
+              layout = keepOpen && keepOpen.v === 1 && keepOpen.value === 'on' ? 'open' : 'closed';
+            }
+            frame.setAttribute('data-layout', layout === 'phone-bare' ? 'phone' : layout);
+
+            if (layout === 'phone') {
+              var sm = width >= 640;
+              frame.appendChild(
+                el({ height: '48px', flex: 'none', display: 'flex', alignItems: 'center', padding: sm ? '0 16px' : '0 8px' }, [
+                  row({ width: '100%', gap: '12px' }, [
+                    k('112px', '28px'),
+                    k('256px', '32px', { marginLeft: 'auto', display: sm ? 'block' : 'none' }),
+                    k('32px', '32px', { marginLeft: sm ? '0' : 'auto', borderRadius: '9999px' }),
+                  ]),
+                ], 'bs-bar'),
+              );
+            } else if (layout === 'open') {
+              frame.appendChild(
+                col({ width: '256px', height: '100%', flex: 'none' }, [
+                  col({ gap: '4px', padding: '8px 8px 4px' }, [
+                    row({ height: '32px', gap: '8px', padding: '0 6px' }, [
+                      k('20px', '20px'),
+                      k('96px', '16px'),
+                      k('28px', '28px', { marginLeft: 'auto' }),
+                    ]),
+                    row({ gap: '4px' }, [k(null, '32px', { flex: '1 1 0%' }), k('32px', '32px')]),
+                  ]),
+                  col({ flex: '1 1 0%', minHeight: '0', overflow: 'hidden', gap: '8px', paddingTop: '8px' }, [
+                    col({ padding: '8px' }, [
+                      col({ gap: '4px' }, ['72%', '58%', '80%', '64%', '50%', '68%'].map(function (w) {
+                        return row({ height: '32px', gap: '8px', padding: '0 8px' }, [k('16px', '16px'), k(w, '16px')]);
+                      })),
+                    ]),
+                  ]),
+                  col({ gap: '4px', padding: '8px', flex: 'none' }, [
+                    row({ height: '48px', gap: '8px', padding: '0 8px' }, [
+                      k('32px', '32px', { borderRadius: '14px' }),
+                      k('112px', '16px'),
+                    ]),
+                  ], 'bs-foot'),
+                ], 'bs-side'),
+              );
+            }
+
+            var main = el(
+              { flex: '1 1 0%', minWidth: '0', minHeight: '0', overflowX: 'hidden', overflowY: 'auto' },
+              [slot(kind)],
+              'bs-main',
+            );
+            frame.appendChild(main);
+          }
+
+          /** `RouteMetadataSkeleton`'s shape for `kind`: `page` draws the detail one, `home` the grid one. */
+          function slot(kind) {
+            if (kind === 'dashboard') return dashboard();
+            if (kind === 'detail' || kind === 'page') return detail();
+            return grid();
+          }
+          function line(style, children, extraClass) {
+            return el(style, children, 'bs-line' + (extraClass ? ' ' + extraClass : ''));
+          }
+          // `SkeletonGrid`
+          function grid() {
+            var cells = function () {
+              return times(5, function (i) { return k(null, '16px', i === 0 ? { flex: '1 1 0%', maxWidth: '200px' } : { flex: '1 1 0%' }); });
+            };
+            return col({ gap: '16px', padding: '16px' }, [
+              row({ justifyContent: 'space-between' }, [
+                row({ gap: '8px' }, [k('192px', '36px'), k('96px', '36px')]),
+                row({ gap: '8px' }, [k('36px', '36px'), k('36px', '36px')]),
+              ]),
+              line({ borderWidth: '1px', borderRadius: '8px' }, [
+                line({ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px', borderBottomWidth: '1px' },
+                  times(5, function () { return k(null, '16px', { flex: '1 1 0%' }); }), 'bs-thead'),
+              ].concat(times(8, function (i) {
+                return line({ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px', borderBottomWidth: i === 7 ? '0' : '1px' }, cells());
+              }))),
+              row({ justifyContent: 'space-between' }, [
+                k('160px', '16px'),
+                row({ gap: '8px' }, [k('32px', '32px'), k('32px', '32px'), k('32px', '32px')]),
+              ]),
+            ]);
+          }
+          // `SkeletonDetail`
+          function detail() {
+            return col({ gap: '24px', padding: width >= 640 ? '24px' : '16px' }, [
+              row({ justifyContent: 'space-between' }, [
+                row({ gap: '12px' }, [k('32px', '32px', { borderRadius: '4px' }), col({ gap: '8px' }, [k('192px', '24px'), k('128px', '16px')])]),
+                row({ gap: '8px' }, [k('80px', '36px'), k('80px', '36px')]),
+              ]),
+              k('96px', '20px'),
+              el({ display: 'grid', gridTemplateColumns: width >= 768 ? 'repeat(2, minmax(0, 1fr))' : 'repeat(1, minmax(0, 1fr))', gap: '16px' },
+                times(8, function () { return col({ gap: '8px' }, [k('96px', '16px'), k(null, '36px', { width: '100%' })]); })),
+              line({ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '16px', borderTopWidth: '1px' }, [
+                k('128px', '20px'),
+                col({ gap: '8px' }, times(3, function () {
+                  return row({ gap: '12px', padding: '8px 0' }, [
+                    k('32px', '32px', { borderRadius: '9999px' }),
+                    col({ flex: '1 1 0%', gap: '4px' }, [k('160px', '16px'), k('96px', '12px')]),
+                  ]);
+                })),
+              ]),
+            ]);
+          }
+          // `SkeletonDashboard`
+          function dashboard() {
+            var card = function (gap, children) {
+              return line({ display: 'flex', flexDirection: 'column', gap: gap, padding: '16px', borderWidth: '1px', borderRadius: '14px' }, children);
+            };
+            return col({ gap: '24px', padding: width >= 640 ? '24px' : '16px' }, [
+              col({ gap: '8px' }, [k('224px', '28px'), k('320px', '16px')]),
+              el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 768 ? 4 : 2) + ', minmax(0, 1fr))', gap: '16px' },
+                times(4, function () { return card('8px', [k('80px', '16px'), k('96px', '32px'), k('64px', '12px')]); })),
+              el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 1024 ? 3 : width >= 768 ? 2 : 1) + ', minmax(0, 1fr))', gap: '16px' },
+                times(6, function () {
+                  return card('12px', [
+                    row({ justifyContent: 'space-between' }, [k('128px', '20px'), k('20px', '20px', { borderRadius: '9999px' })]),
+                    k(null, '160px', { width: '100%' }),
+                    row({ gap: '8px' }, [k('64px', '12px'), k('48px', '12px')]),
+                  ]);
+                })),
+            ]);
+          }
         }
       })();
     </script>
+  </head>
+  <body>
+    <div id="boot-splash" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
