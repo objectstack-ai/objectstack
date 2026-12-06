@@ -31,6 +31,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { appAutomationElevationOf } from '@objectstack/core';
 
 import { defineForm, defineStack, defineView } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
@@ -97,6 +98,35 @@ const guestBranch = async (ctx: HookCtx) => {
   });
   if (ctx.event === 'beforeInsert') {
     ctx.input.origin = !ctx.user?.id && ctx.session?.isSystem !== true ? 'web' : 'internal';
+  }
+};
+
+/** What an app-authored elevated hook's own read was handed: its elevation, its user and its principal kind. */
+interface ElevatedReadSeen {
+  subject: unknown;
+  elevation: unknown;
+  userId: unknown;
+  principalKind: unknown;
+}
+const elevatedReadSaw: ElevatedReadSeen[] = [];
+/** The subject the elevated hook reads for; every other write leaves it idle. */
+const ELEVATED_READ_PREFIX = 'elevated-read-';
+let pendingElevatedSubject: unknown;
+
+/**
+ * An app-authored hook declared `runAs: 'system'`: its api is elevated for
+ * the write's caller. It reads the ledger once, for the marked subject only.
+ */
+const elevatedReader = async (ctx: HookCtx & { api?: { object(name: string): { find(q?: unknown): Promise<unknown> } } }) => {
+  const subject = ctx.input?.subject;
+  if (typeof subject !== 'string' || !subject.startsWith(ELEVATED_READ_PREFIX)) return;
+  pendingElevatedSubject = subject;
+  try {
+    await ctx.api?.object(LEDGER).find({});
+  } catch {
+    // The read's answer is not what is pinned: the context it was handed is.
+  } finally {
+    pendingElevatedSubject = undefined;
   }
 };
 
@@ -195,7 +225,10 @@ const fixtureStack = defineStack({
   objects: [Request, Ledger],
   views: [RequestViews],
   forms: [IntakeForm, StaffForm],
-  hooks: [{ name: 'pfd_guest_branch', object: REQUEST, events: ['beforeInsert', 'afterInsert'], handler: guestBranch }],
+  hooks: [
+    { name: 'pfd_guest_branch', object: REQUEST, events: ['beforeInsert', 'afterInsert'], handler: guestBranch },
+    { name: 'pfd_elevated_reader', object: REQUEST, events: ['afterInsert'], runAs: 'system', handler: elevatedReader },
+  ],
   flows: [onCreate],
   permissions: [memberSet],
 } as never);
@@ -221,6 +254,23 @@ beforeAll(async () => {
       await next();
     },
     { object: REQUEST },
+  );
+  // What the elevated hook's ledger read was handed, read where the engine
+  // hands it on: the context object itself, its elevation mark included.
+  ql.registerMiddleware(
+    async (op: OperationContext, next) => {
+      if (pendingElevatedSubject !== undefined && op.operation === 'find') {
+        const c = op.context as { userId?: unknown; principalKind?: unknown } | undefined;
+        elevatedReadSaw.push({
+          subject: pendingElevatedSubject,
+          elevation: appAutomationElevationOf(c),
+          userId: c?.userId,
+          principalKind: c?.principalKind,
+        });
+      }
+      await next();
+    },
+    { object: LEDGER },
   );
 }, BOOT_TIMEOUT);
 
@@ -282,6 +332,24 @@ describe('item 4 — the anonymous public-form door on a booted stack', () => {
       anonymous: true,
       principalKind: 'guest',
     });
+  });
+
+  it('an elevated hook under a public form submission is judged as the guest entry', async () => {
+    const subject = uniq(ELEVATED_READ_PREFIX.slice(0, -1));
+    const res = await submit(PUBLIC_SLUG, { subject });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+
+    // The organization wall judges an app-authored elevation by its caller,
+    // and names the guest entry as that caller where the elevated context has
+    // no user and the guest principal kind (plugin-security's
+    // `appAutomationWallCaller`, its own pins in
+    // `app-automation-organization-wall.test.ts`). The hook's read carries
+    // exactly that: the hook elevation, no user, the guest kind.
+    const seen = elevatedReadSaw.filter((r) => r.subject === subject);
+    expect(seen.length, 'the elevated hook read the ledger').toBeGreaterThanOrEqual(1);
+    for (const read of seen) {
+      expect(read).toEqual({ subject, elevation: 'hook', userId: undefined, principalKind: 'guest' });
+    }
   });
 
   it("the bound hook sees a guest, so the app's guest branch runs; a person's write is the control", async () => {
