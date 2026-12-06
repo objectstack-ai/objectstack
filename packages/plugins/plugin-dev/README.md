@@ -71,7 +71,7 @@ plugins: [
 | Realtime | `@objectstack/service-realtime` | `realtime` service (in-memory adapter) |
 | I18n | `@objectstack/service-i18n` | Auto-registered when the stack declares translations |
 
-Every part is loaded via dynamic import and skipped with a log line when its package is not installed, and each can be disabled via `options.services`. One exception: once Auth has mounted, Security is required — a security plugin that cannot be imported, constructed or initialized refuses `init()` with the plugin's own error instead of being skipped.
+Every part is loaded via dynamic import and skipped with a log line when its package is not installed, and each can be disabled via `options.services`. One exception: once Auth has mounted, Security is required — a security plugin that cannot be imported, constructed, initialized or started refuses the boot with the plugin's own error instead of being skipped.
 
 ## Empty slots stay empty
 

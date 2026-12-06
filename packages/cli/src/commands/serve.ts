@@ -4573,10 +4573,11 @@ export default class Serve extends Command {
       // other two compositions that reach the same state.
       let authPluginMounted = false;
       let authPluginLoadFailure: string | undefined;
-      // The paired SecurityPlugin's import / construction / registration
-      // failure, recorded by its own `catch` below and refused after the
-      // AuthPlugin refusals — in every posture, since the pair is composed
-      // only once AuthPlugin has mounted.
+      // The paired SecurityPlugin: whether it reached the kernel, and — when
+      // its own `catch` below fired — what it reported. The invariant is
+      // refused after the AuthPlugin refusals, in every posture: AuthPlugin
+      // mounted ⇒ SecurityPlugin mounted.
+      let securityPluginMounted = false;
       let securityPluginLoadFailure: string | undefined;
       if (!hasAuthPlugin && tierEnabled('auth')) {
         try {
@@ -4955,6 +4956,7 @@ export default class Serve extends Command {
               // `serve-verify-security-parity.contract.test.ts` fails if either
               // side open-codes its way back out.
               await kernel.use(new SecurityPlugin(appSecurityPluginOptions(config)));
+              securityPluginMounted = true;
               trackPlugin('Security');
             } catch (securityErr) {
               const securityCode = (securityErr as { code?: unknown } | null)?.code;
@@ -5277,13 +5279,13 @@ export default class Serve extends Command {
       // stack that authenticates callers does not serve without the plugin
       // that enforces their permissions — refused here, while nothing has
       // started, in every posture, naming the plugin's own words.
-      if (securityPluginLoadFailure !== undefined) {
+      if (authPluginMounted && !securityPluginMounted) {
         throw new Error(
           'This stack enables auth, so SecurityPlugin (@objectstack/plugin-security) is composed with '
           + 'AuthPlugin to enforce permissions, row-level security and field masking — but it could not be '
           + 'imported, constructed or registered. A stack that authenticates callers does not boot without '
           + 'permission enforcement.\n'
-          + `The SecurityPlugin error: ${securityPluginLoadFailure}\n`
+          + `The SecurityPlugin error: ${securityPluginLoadFailure ?? 'none was reported; the boot never reached its registration'}\n`
           + 'Fix what the error names: a configuration it refuses (for example a permission set declared in '
           + 'the stack) is corrected in the stack config; a missing or broken install is repaired by '
           + "reinstalling the deployment's dependencies (@objectstack/plugin-security is a dependency of "

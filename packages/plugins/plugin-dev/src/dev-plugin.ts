@@ -485,6 +485,15 @@ export class DevPlugin implements Plugin {
   private childPlugins: Plugin[] = [];
 
   /**
+   * The SecurityPlugin this stack composed while its AuthPlugin was mounted —
+   * the one child whose `init()` or `start()` failing refuses the boot rather
+   * than being logged: callers can authenticate, so permission enforcement is
+   * required. `undefined` when no security plugin was composed, or when auth
+   * did not mount (its failure then stays best-effort, like any other child).
+   */
+  private requiredSecurityPlugin: Plugin | undefined;
+
+  /**
    * Set when {@link assertNotProduction} was overridden by
    * `OS_ALLOW_DEV_PLUGIN`. Carried from `init()` to `start()` so the ready
    * banner carries the same brand as the boot log (#3900).
@@ -791,9 +800,7 @@ export class DevPlugin implements Plugin {
     // an absent service), but "the organization wall failed to come up" is the
     // one failure in it that ADR-0093 D5 forbids booting through.
     let organizationsPlugin: Plugin | undefined;
-    // The SecurityPlugin, once constructed — held for the same reason: with
-    // auth mounted, its `init()` failing is not best-effort either.
-    let securityPlugin: Plugin | undefined;
+    this.requiredSecurityPlugin = undefined;
 
     // 5. Security Plugin (RBAC, RLS, field-level masking)
     // OrganizationsPlugin (when multi-org; `@objectstack/organizations`, ADR-0105
@@ -915,8 +922,9 @@ export class DevPlugin implements Plugin {
       // `false`, where this branch is never entered.
       try {
         const { SecurityPlugin } = await import('@objectstack/plugin-security') as any;
-        securityPlugin = new SecurityPlugin();
-        this.childPlugins.push(securityPlugin!);
+        const securityPlugin: Plugin = new SecurityPlugin();
+        this.childPlugins.push(securityPlugin);
+        if (authMounted) this.requiredSecurityPlugin = securityPlugin;
         ctx.logger.info(`  ✔ Security plugin enabled (RBAC, RLS, field masking; multiTenant=${multiTenant})`);
       } catch (err) {
         if (authMounted) throw securityPluginRefusal('could not be imported or constructed', err);
@@ -1053,7 +1061,7 @@ export class DevPlugin implements Plugin {
             + 'ABSENT multi-org runtime, not a present one that declined.',
           );
         }
-        if (securityPlugin !== undefined && plugin === securityPlugin && authMounted) {
+        if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
           throw securityPluginRefusal('failed to initialize', err);
         }
         ctx.logger.error(`Failed to init child plugin ${plugin.name}: ${err.message}`);
@@ -1087,6 +1095,12 @@ export class DevPlugin implements Plugin {
         try {
           await plugin.start(ctx);
         } catch (err: any) {
+          // With auth mounted, the security plugin failing to start is not
+          // best-effort: it is started before the HTTP server, so refusing
+          // here stops the boot before the listener opens.
+          if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
+            throw securityPluginRefusal('failed to start', err);
+          }
           ctx.logger.error(`Failed to start child plugin ${plugin.name}: ${err.message}`);
         }
       }

@@ -13,12 +13,13 @@
 // by classes whose behaviour each case picks; every other optional dependency
 // is genuinely absent, as in `dev-plugin.test.ts` (#3060).
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DevPlugin } from './dev-plugin';
 
 const security = vi.hoisted(() => ({
-  mode: 'healthy' as 'healthy' | 'construct-throws' | 'absent' | 'init-throws',
+  mode: 'healthy' as 'healthy' | 'construct-throws' | 'absent' | 'init-throws' | 'start-throws',
   inits: 0,
+  constructed: 0,
 }));
 
 vi.mock('@objectstack/plugin-auth', () => ({
@@ -33,6 +34,7 @@ vi.mock('@objectstack/plugin-security', () => ({
   SecurityPlugin: class {
     name = 'com.objectstack.security';
     constructor() {
+      security.constructed += 1;
       if (security.mode === 'construct-throws') {
         throw Object.assign(new Error('SECURITY_BASELINE_REFUSED: the baseline names an agent ceiling set'), {
           code: 'SECURITY_BASELINE_REFUSED',
@@ -50,7 +52,9 @@ vi.mock('@objectstack/plugin-security', () => ({
       security.inits += 1;
       if (security.mode === 'init-throws') throw new Error('SECURITY_INIT_FAILED: permission catalog unreadable');
     }
-    async start() {}
+    async start() {
+      if (security.mode === 'start-throws') throw new Error('SECURITY_START_FAILED: enforcement hooks could not be bound');
+    }
   },
 }));
 vi.mock('@objectstack/objectql', () => { throw Object.assign(new Error("Cannot find package '@objectstack/objectql'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
@@ -90,6 +94,14 @@ describe('DevPlugin — with AuthPlugin mounted, SecurityPlugin is required', ()
   beforeEach(() => {
     security.mode = 'healthy';
     security.inits = 0;
+    security.constructed = 0;
+  });
+
+  // `start()` writes the seed-admin toggle into the environment; keep it local.
+  const OLD_SEED_ADMIN = process.env.OS_SEED_ADMIN;
+  afterEach(() => {
+    if (OLD_SEED_ADMIN === undefined) delete process.env.OS_SEED_ADMIN;
+    else process.env.OS_SEED_ADMIN = OLD_SEED_ADMIN;
   });
 
   it('refuses init when SecurityPlugin refuses to be constructed, naming the plugin and its error', async () => {
@@ -117,6 +129,17 @@ describe('DevPlugin — with AuthPlugin mounted, SecurityPlugin is required', ()
     expect(ctx.logger.error).not.toHaveBeenCalledWith(expect.stringContaining('Failed to init child plugin com.objectstack.security'));
   });
 
+  it('refuses start when SecurityPlugin fails to start, instead of logging and booting on', async () => {
+    security.mode = 'start-throws';
+    const ctx = mockCtx();
+    const plugin = new DevPlugin({ seedAdminUser: false });
+    await plugin.init(ctx);
+    const start = plugin.start(ctx);
+    await expect(start).rejects.toThrow(`${REFUSAL} failed to start`);
+    await expect(start).rejects.toThrow('SECURITY_START_FAILED');
+    expect(ctx.logger.error).not.toHaveBeenCalledWith(expect.stringContaining('Failed to start child plugin com.objectstack.security'));
+  });
+
   it('control: a healthy SecurityPlugin boots, constructed and initialized', async () => {
     const ctx = mockCtx();
     await expect(new DevPlugin({ seedAdminUser: false }).init(ctx)).resolves.toBeUndefined();
@@ -132,5 +155,24 @@ describe('DevPlugin — with AuthPlugin mounted, SecurityPlugin is required', ()
     ).resolves.toBeUndefined();
     const errors: string[] = ctx.logger.error.mock.calls.map((c: unknown[]) => String(c[0]));
     expect(errors.some((l) => l.includes('@objectstack/plugin-security IS installed but failed'))).toBe(true);
+  });
+
+  it('control: with auth not mounted, a SecurityPlugin start failure stays best-effort', async () => {
+    security.mode = 'start-throws';
+    const ctx = mockCtx();
+    const plugin = new DevPlugin({ seedAdminUser: false, services: { auth: false } });
+    await plugin.init(ctx);
+    await expect(plugin.start(ctx)).resolves.toBeUndefined();
+    expect(ctx.logger.error).toHaveBeenCalledWith(expect.stringContaining('Failed to start child plugin com.objectstack.security'));
+  });
+
+  it('control: services.security false with auth mounted composes no security plugin and boots unchanged', async () => {
+    security.mode = 'construct-throws';
+    const ctx = mockCtx();
+    const plugin = new DevPlugin({ seedAdminUser: false, services: { security: false } });
+    await expect(plugin.init(ctx)).resolves.toBeUndefined();
+    await expect(plugin.start(ctx)).resolves.toBeUndefined();
+    expect(security.constructed).toBe(0);
+    expect(infoLines(ctx).some((l) => l.includes('✔ Auth plugin enabled'))).toBe(true);
   });
 });
