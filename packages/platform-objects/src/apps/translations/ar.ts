@@ -269,7 +269,7 @@ export const ar: TranslationData = {
     },
     connect_agent: {
       label: 'ربط مساعد ذكاء اصطناعي',
-      subtitle: 'امنح أي عميل ذكاء اصطناعي يدعم MCP وصولًا محكومًا إلى هذا النظام — كل استدعاء يُنفَّذ بأذونات المستدعي نفسه وأمانه على مستوى الصف.',
+      subtitle: 'ابحث عن البيانات وأنجز المهام في هذا النظام مباشرةً من Claude وDoubao ومساعدي الذكاء الاصطناعي الآخرين.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

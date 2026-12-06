@@ -257,8 +257,7 @@ export const jaJP: TranslationData = {
     },
     connect_agent: {
       label: 'AI アシスタントを接続',
-      subtitle:
-        'Claude や Doubao などの AI アシスタントからこのシステムを使えます。アシスタントは常にあなたとして動作し、あなたの権限で許された範囲だけを参照・変更します。',
+      subtitle: 'Claude や Doubao などの AI アシスタントから、このシステムのデータを調べたり用事を済ませたりできます。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

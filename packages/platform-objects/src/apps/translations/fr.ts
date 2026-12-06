@@ -271,9 +271,7 @@ export const fr: TranslationData = {
     },
     connect_agent: {
       label: 'Connecter un assistant IA',
-      subtitle:
-        'Travaillez dans ce système depuis Claude, Doubao et d’autres assistants IA. '
-        + 'Chacun agit en votre nom : il ne voit et ne modifie que ce que vos propres autorisations permettent.',
+      subtitle: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.
