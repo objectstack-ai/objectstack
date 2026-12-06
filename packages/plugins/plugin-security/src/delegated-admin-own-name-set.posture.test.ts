@@ -112,7 +112,13 @@ afterEach(async () => {
  */
 async function boot(
   posture: Posture,
-  opts: { defaultOrganization?: boolean; positions?: Array<Record<string, unknown>>; permissions?: Array<Record<string, unknown>> } = {},
+  opts: {
+    defaultOrganization?: boolean;
+    positions?: Array<Record<string, unknown>>;
+    permissions?: Array<Record<string, unknown>>;
+    /** The platform baseline the plugin composes: the shipped `member_default` unless a pin says otherwise (see {@link NO_BASELINE}). */
+    baseline?: string | null;
+  } = {},
 ) {
   const positions: Array<Record<string, unknown>> = [...POSITIONS, ...(opts.positions ?? [])];
   const permissions: Array<Record<string, unknown>> = [...PERMISSIONS, ...(opts.permissions ?? [])];
@@ -169,7 +175,7 @@ async function boot(
       return services[name];
     },
   };
-  const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
+  const plugin = new SecurityPlugin({ fallbackPermissionSet: opts.baseline === undefined ? 'member_default' : opts.baseline });
   await plugin.init(ctx);
   await plugin.start(ctx);
   vi.spyOn((engine as any).logger, 'warn').mockImplementation(() => undefined);
@@ -191,6 +197,20 @@ async function boot(
   const security = (ctx.registerService as any).mock.calls.find(([name]: [string]) => name === 'security')?.[1];
   return { engine, plugin, security };
 }
+
+/**
+ * [#38515 — ruling 7252551540, letter D] The shipped baseline (`member_default`)
+ * now reads every business unit of the caller's organization, for every
+ * internal member. A delegate holds it too, so through it the delegate reads
+ * beyond its scope and the delegated read (ruling 6663849489) is not what
+ * answers. The pins that measure the delegated read ITSELF, and its control of
+ * a caller holding no scope, therefore boot with no platform baseline composed
+ * (`fallbackPermissionSet: null`): the deployment in which the delegated scope
+ * is a delegate's only read of the table. What the shipped baseline answers is
+ * pinned in its own describe below, and in
+ * `default-permission-sets.business-unit.integration.test.ts`.
+ */
+const NO_BASELINE = { baseline: null } as const;
 
 async function outcome(run: () => Promise<unknown>): Promise<{ status: number; code?: string; message?: string }> {
   try {
@@ -316,7 +336,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #29029] a delegate reads t
   for (const posture of POSTURES) {
     describe(`posture '${posture}'`, () => {
       it('the delegate reads exactly the units its scope covers: the scope root and its subtree, not the unit above it', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         expect(await unitsRead(h, NARROW)).toEqual(['bu_east', 'bu_east_field']);
         const above = await h.engine.findOne('sys_business_unit', { where: { id: 'bu_hq' }, context: NARROW });
         expect(above ?? null).toBeNull();
@@ -330,14 +350,14 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #29029] a delegate reads t
       });
 
       it('a unit outside the scope is a unit the delegate cannot read: a reference to it answers reference_not_found, and one inside is admitted', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         expect(await noteNaming(h, NARROW, 'bu_hq')).toEqual({ status: 400, code: 'VALIDATION_FAILED', fields: ['unit:reference_not_found'] });
         expect(await noteNaming(h, NARROW, 'bu_east_field')).toEqual({ status: 200 });
         expect(await storedNotes(h)).toEqual(['bu_east_field']);
       });
 
       it('CONTROL: a caller holding no scope still reads no unit, and cannot name one', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         expect(await unitsRead(h, WRITER)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect(await noteNaming(h, WRITER, 'bu_east')).toEqual({ status: 400, code: 'VALIDATION_FAILED', fields: ['unit:reference_not_found'] });
         expect(await storedNotes(h)).toEqual([]);
@@ -347,6 +367,37 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #29029] a delegate reads t
         const h = await boot(posture);
         expect(await unitsRead(h, ORG_ADMIN)).toEqual(['bu_east', 'bu_east_field', 'bu_hq']);
         expect(await noteNaming(h, ORG_ADMIN, 'bu_hq')).toEqual({ status: 200 });
+      });
+    });
+  }
+});
+
+describe('[#38515, ruling 7252551540 letter D] with the shipped baseline every internal member reads every unit of its organization, and a delegate still administers only its scope — three postures', () => {
+  const WRITER = delegateCtx('u_writer', 'note_writer');
+  const ALL_A = ['bu_east', 'bu_east_field', 'bu_hq'];
+
+  for (const posture of POSTURES) {
+    describe(`posture '${posture}'`, () => {
+      it('a member holding no scope reads and names every unit of its organization', async () => {
+        const h = await boot(posture);
+        expect(await unitsRead(h, WRITER)).toEqual(ALL_A);
+        expect(await noteNaming(h, WRITER, 'bu_hq')).toEqual({ status: 200 });
+        expect(await storedNotes(h)).toEqual(['bu_hq']);
+      });
+
+      it('the delegate reads every unit of its organization too, the unit above its scope included', async () => {
+        const h = await boot(posture);
+        expect(await unitsRead(h, NARROW)).toEqual(ALL_A);
+        expect(await h.plugin.canReadObject('sys_business_unit', NARROW)).toBe(true);
+      });
+
+      it('reading is not administering: the delegate still assigns inside its scope and is refused above it', async () => {
+        const h = await boot(posture);
+        expect(await assign(h, NARROW, 'field_rep')).toEqual({ status: 200 });
+        const above = await outcome(() => h.engine.insert('sys_user_position',
+          { user_id: 'u_target', position: 'field_clerk', business_unit_id: 'bu_hq' }, { context: NARROW } as any));
+        expect([above.status, above.code], above.message).toEqual([403, 'DELEGATION_SCOPE_VIOLATION']);
+        expect(await storedPositions(h)).toEqual(['field_rep']);
       });
     });
   }
@@ -384,7 +435,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
   for (const posture of POSTURES) {
     describe(`posture '${posture}'`, () => {
       it('canReadObject admits the delegate, and getReadFilter scopes a bypassing door to exactly the units the read door returns', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         const door = await unitsRead(h, NARROW);
         expect(door).toEqual(['bu_east', 'bu_east_field']);
         expect(await h.plugin.canReadObject('sys_business_unit', NARROW)).toBe(true);
@@ -400,7 +451,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
       });
 
       it('security/explain of one unit: the units the scope covers are visible, the unit above it is not — asked by the delegate and by its organization administrator', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         await h.engine.insert('sys_user_permission_set',
           { id: 'ups_delegate', user_id: 'u_delegate', permission_set: 'east_admin', organization_id: ORG_A }, { context: { isSystem: true, tenantId: ORG_A } });
         for (const [asker, request] of [
@@ -418,7 +469,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
       });
 
       it('aggregate is the read door too: inside the scope it counts the covered units, outside it counts none, and the field guard still refuses an unreadable field', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         expect(await unitAggregate(h, NARROW, { groupBy: ['name'] })).toEqual(['east:1', 'east_field:1']);
         expect(await unitAggregate(h, NARROW, { where: { id: 'bu_hq' }, groupBy: ['name'] })).toEqual([]);
         expect(await unitAggregate(h, NARROW, { groupBy: ['external_ref'] }))
@@ -429,7 +480,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
       });
 
       it('CONTROL: a caller holding no scope is still refused by the door, canReadObject and explain alike', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         expect(await unitsRead(h, WRITER)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect(await h.plugin.canReadObject('sys_business_unit', WRITER)).toBe(false);
         const d: any = await h.plugin.explainAccessForCaller({ object: 'sys_business_unit', operation: 'read' }, WRITER);
@@ -438,7 +489,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
       });
 
       it('a context naming no organization holds nothing: the door, canReadObject, getReadFilter and explain answer its delegated read as they answer a caller holding no scope', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         // A context that names no organization holds nothing.
         const noOrganization: any = { userId: 'u_delegate', positions: [], permissions: ['east_admin'] };
         expect(await unitsRead(h, noOrganization)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
@@ -555,7 +606,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489] a delegated business-unit 
       });
 
       it('the read door returns no unit to a context naming no organization: it refuses the read, as for a caller holding no scope', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         await linkOtherOrganization(h);
         // A context that names no organization holds nothing: its scope admits
         // no read, so the read is refused as it is for a caller holding no
