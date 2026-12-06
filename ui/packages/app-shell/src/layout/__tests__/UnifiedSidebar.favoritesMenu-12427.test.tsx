@@ -353,7 +353,9 @@ describe('UnifiedSidebar: Object settings opens the Studio surface the app bar o
     seed([OTHER_APP_FAVORITE]);
     renderSidebar();
     await tick();
-    expect(await openMenu('Quotes')).toEqual(['Remove from favorites', 'Open in new tab', 'Copy link', 'Object settings']);
+    // objectstack#39945 — starred in Sales, seen in CRM: the first entry names
+    // the owning app instead of offering a toggle.
+    expect(await openMenu('Quotes')).toEqual(['Starred in Sales', 'Open in new tab', 'Copy link', 'Object settings']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Object settings' }));
     await waitFor(() =>
       expect(screen.getByTestId('where')).toHaveTextContent('/studio/com.acme.sales/metadata/object/sales_quote'),
@@ -507,5 +509,47 @@ describe('UnifiedSidebar: no Favorites while the design mode is on (objectstack#
     expect(editorParts().length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText('leave design'));
     expect(editorParts()).toHaveLength(0);
+  });
+});
+
+describe('UnifiedSidebar: a favorite starred in another app (objectstack#39945)', () => {
+  it('its ⋯ reads 「Starred in X」, whose submenu opens it in X or removes it', async () => {
+    seed([OTHER_APP_FAVORITE, RECORD_FAVORITE]);
+    renderSidebar();
+    await tick();
+    await openMenu('Quotes');
+    const entry = screen.getByTestId('sidebar-item-menu-favorite');
+    expect(entry).toHaveAttribute('data-favorite-elsewhere');
+    fireEvent.keyDown(entry, { key: 'ArrowRight' });
+    fireEvent.click(entry);
+    expect(await screen.findByTestId('favorite-elsewhere-open')).toHaveTextContent('Open in Sales');
+    fireEvent.click(screen.getByTestId('favorite-elsewhere-open'));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(OTHER_APP_FAVORITE.href));
+    // Opening it moves nothing: the one stored favorite keeps its address.
+    const stored = JSON.parse(localStorage.getItem(STORE_KEY) ?? '[]') as FavoriteItem[];
+    expect(stored.map((f) => [f.id, f.href])).toEqual([
+      [OTHER_APP_FAVORITE.id, OTHER_APP_FAVORITE.href],
+      [RECORD_FAVORITE.id, RECORD_FAVORITE.href],
+    ]);
+  });
+
+  it('取消收藏 from the submenu removes the one favorite', async () => {
+    seed([OTHER_APP_FAVORITE, RECORD_FAVORITE]);
+    renderSidebar();
+    await tick();
+    await openMenu('Quotes');
+    const entry = screen.getByTestId('sidebar-item-menu-favorite');
+    fireEvent.keyDown(entry, { key: 'ArrowRight' });
+    fireEvent.click(entry);
+    fireEvent.click(await screen.findByTestId('favorite-elsewhere-remove'));
+    await waitFor(() => expect(favoriteLabels()).toEqual(['Acme']));
+  });
+
+  it('CONTROL: a favorite starred in this app keeps the plain Remove toggle', async () => {
+    seed([OTHER_APP_FAVORITE, RECORD_FAVORITE]);
+    renderSidebar();
+    await tick();
+    expect((await openMenu('Acme'))[0]).toBe('Remove from favorites');
+    expect(screen.getByTestId('sidebar-item-menu-favorite')).not.toHaveAttribute('data-favorite-elsewhere');
   });
 });

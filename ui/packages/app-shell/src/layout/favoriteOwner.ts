@@ -26,7 +26,9 @@
  * @module
  */
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import type { FavoriteItem } from '../context/FavoritesProvider.js';
 import { useFavorites } from '../hooks/useFavorites.js';
 import { useServedAppLabel, type ServedAppSource } from '../hooks/useServedAppLabel.js';
@@ -112,5 +114,33 @@ export function useFavoriteElsewhere(
       return { appLabel: label, href: star.href, remove: () => removeFavorite(id) };
     },
     [favorites, removeFavorite, apps, appLabel, currentSegment],
+  );
+}
+
+/**
+ * The record-header star's reading (`RecordContext.favoriteElsewhere`) of
+ * the favorite `id` seen in the app at `currentSegment`: the owning app's
+ * name, 「在 X 中打开」 (the stored address, behind the unsaved-edits guard)
+ * and 「取消收藏」; `null` when it is not starred or is starred here.
+ */
+export function useRecordFavoriteElsewhere(
+  currentSegment: string | null | undefined,
+  id: string | null | undefined,
+): { appLabel: string; onOpen: () => void; onRemove: () => void } | null {
+  const navigate = useNavigate();
+  const { removeFavorite } = useFavorites();
+  const elsewhere = useFavoriteElsewhere(currentSegment)(id ?? '');
+  const appLabel = id ? elsewhere?.appLabel : undefined;
+  const href = id ? elsewhere?.href : undefined;
+  return useMemo(
+    () =>
+      id && appLabel !== undefined && href !== undefined
+        ? {
+            appLabel,
+            onOpen: () => confirmUnsavedLeave(() => navigate(href)),
+            onRemove: () => removeFavorite(id),
+          }
+        : null,
+    [id, appLabel, href, navigate, removeFavorite],
   );
 }

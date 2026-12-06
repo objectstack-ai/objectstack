@@ -10,8 +10,14 @@
  *   「取消收藏」; it never toggles, so it never adds a second favorite nor
  *   moves the one there is. Starred here, the ☆ toggles as before;
  * - the ⋯ menus' favorites entry (`FavoriteMenuItem`, and
- *   `useObjectListFavorite` which feeds the list's ⋮): starred elsewhere, the
- *   entry reads 「已收藏于 X」 with the two choices as a submenu.
+ *   `useObjectListFavorite` which feeds the list's ⋮ More,
+ *   `ObjectViewMoreMenu`): starred elsewhere, the entry reads 「已收藏于 X」
+ *   with the two choices as a submenu;
+ * - the record header star's reading (`useRecordFavoriteElsewhere`, which
+ *   `RecordDetailView` hands to the record context; the star itself is pinned
+ *   in `@object-ui/components`' page-header harness);
+ * - the ⌘K palette's Current page favorite row (`PaletteCurrentPageGroup`):
+ *   starred elsewhere, it offers 「在 X 中打开」 and 「取消收藏」 as two rows.
  *
  * Harness: the real hooks and components, the real router; the favorites
  * store, the metadata app list and the navigation gates are stand-ins, and the
@@ -56,14 +62,20 @@ vi.mock('../../hooks/useFavorites', () => ({
     removeFavorite: store.removeFavorite,
   }),
 }));
+vi.mock('../../hooks/useRecentItemLabel', () => ({
+  useRecentItemLabel: () => (item: { label: string }) => item.label,
+}));
 vi.mock('../../hooks/useNavPins', () => ({
   useNavPins: () => ({ isPinned: () => false, togglePin: vi.fn() }),
 }));
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@object-ui/components';
+import { Command, CommandList, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@object-ui/components';
 import { useListViewFavorites } from '../listViewFavorites';
 import { FavoriteMenuItem, useObjectListFavorite } from '../SidebarItemMenu';
+import { useRecordFavoriteElsewhere } from '../favoriteOwner';
 import { ObjectViewSwitcherMenu } from '../../views/objectViewSwitcherMenu';
+import { ObjectViewMoreMenu } from '../../views/objectViewPageHeader';
+import { PaletteCurrentPageGroup } from '../../chrome/PaletteCurrentPage';
 
 const VIEW_HREF = '/apps/com.acme.crm/crm_lead/view/hot';
 const starViewIn = (href: string) => {
@@ -222,5 +234,117 @@ describe('the ⋯ menus’ favorites entry (objectstack#39945)', () => {
     const entry = await screen.findByTestId('menu-favorite');
     expect(entry).toHaveTextContent('Remove from favorites');
     expect(entry).not.toHaveAttribute('data-favorite-elsewhere');
+  });
+});
+
+const RECORD_ID = 'record:crm_lead:L1';
+const RECORD_HREF = '/apps/com.acme.crm/crm_lead/record/L1';
+const starRecordIn = (href: string) => {
+  store.favorites = [{ id: RECORD_ID, label: 'Ada', href, type: 'record', favoritedAt: '2026-12-06T00:00:00Z' }];
+};
+
+describe('the list ⋮ More favorites entry (objectstack#39945)', () => {
+  function More({ appSegment }: { appSegment: string }) {
+    const listFavorite = useObjectListFavorite({ appSegment, objectName: 'crm_lead', label: 'Leads' });
+    return (
+      <ObjectViewMoreMenu
+        importShown={false}
+        setShowImport={() => {}}
+        listFavorite={listFavorite}
+        t={translate as never}
+      />
+    );
+  }
+
+  it('starred in another app: the entry reads 「Starred in X」, not a toggle', async () => {
+    store.favorites = [{ id: 'object:crm_lead', label: 'Leads', href: '/apps/com.acme.crm/crm_lead', type: 'object', favoritedAt: '2026-12-06T00:00:00Z' }];
+    mount(<More appSegment="sales" />);
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+    const entry = await screen.findByTestId('object-view-favorite');
+    expect(entry).toHaveTextContent('Starred in CRM');
+    expect(entry).toHaveAttribute('data-favorite-elsewhere');
+    fireEvent.click(entry);
+    expect(store.toggleFavorite).not.toHaveBeenCalled();
+  });
+});
+
+describe('the record header star’s reading (objectstack#39945)', () => {
+  const read = (segment: string, at = `/apps/${segment}/crm_lead/record/L1`) =>
+    renderHook(() => useRecordFavoriteElsewhere(segment, RECORD_ID), {
+      wrapper: ({ children }) => (
+        <MemoryRouter initialEntries={[at]}>
+          <Routes>
+            <Route path="*" element={<>{children}<Where /></>} />
+          </Routes>
+        </MemoryRouter>
+      ),
+    });
+
+  it('starred in another app: names it, opens its stored address, removes the one favorite', async () => {
+    starRecordIn(RECORD_HREF);
+    const { result } = read('sales');
+    expect(result.current?.appLabel).toBe('CRM');
+    result.current!.onRemove();
+    expect(store.removeFavorite).toHaveBeenCalledWith(RECORD_ID);
+    expect(store.toggleFavorite).not.toHaveBeenCalled();
+    result.current!.onOpen();
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(RECORD_HREF));
+  });
+
+  it('starred here, not starred, or owned by no app: no reading, the star toggles', () => {
+    starRecordIn(RECORD_HREF);
+    expect(read('crm').result.current).toBeNull();
+    cleanup();
+    store.favorites = [];
+    expect(read('sales').result.current).toBeNull();
+    cleanup();
+    starRecordIn('/apps/retired_app/crm_lead/record/L1');
+    expect(read('sales').result.current).toBeNull();
+  });
+});
+
+describe('the ⌘K palette’s Current page favorite row (objectstack#39945)', () => {
+  function Palette({ run = (command: () => void) => command() }: { run?: (command: () => void) => void }) {
+    return (
+      <Command>
+        <CommandList>
+          <PaletteCurrentPageGroup
+            page={{ kind: 'record', appSegment: 'sales', objectName: 'crm_lead', recordId: 'L1' }}
+            objectDef={{ name: 'crm_lead', label: 'Lead', pluralLabel: 'Leads' }}
+            run={run}
+          />
+        </CommandList>
+      </Command>
+    );
+  }
+
+  it('starred in another app: Open in X and Remove, never a toggle', async () => {
+    starRecordIn(RECORD_HREF);
+    mount(<Palette />, '/apps/sales/crm_lead/record/L1');
+    expect(screen.getByTestId('palette-current-page-favorite-owner')).toHaveTextContent('Starred in CRM');
+    const open = screen.getByTestId('palette-current-page-favorite-open');
+    expect(open).toHaveTextContent('Open in CRM');
+    fireEvent.click(open);
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(RECORD_HREF));
+    expect(store.toggleFavorite).not.toHaveBeenCalled();
+  });
+
+  it('its Remove row removes the one favorite by its id', () => {
+    starRecordIn(RECORD_HREF);
+    mount(<Palette />, '/apps/sales/crm_lead/record/L1');
+    const remove = screen.getByTestId('palette-current-page-favorite');
+    expect(remove).toHaveTextContent('Remove from favorites');
+    fireEvent.click(remove);
+    expect(store.removeFavorite).toHaveBeenCalledWith(RECORD_ID);
+    expect(store.toggleFavorite).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: starred here, one toggle row and no Open in X', () => {
+    starRecordIn('/apps/sales/crm_lead/record/L1');
+    mount(<Palette />, '/apps/sales/crm_lead/record/L1');
+    expect(screen.queryByTestId('palette-current-page-favorite-open')).toBeNull();
+    fireEvent.click(screen.getByTestId('palette-current-page-favorite'));
+    expect(store.toggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: RECORD_ID }));
+    expect(store.removeFavorite).not.toHaveBeenCalled();
   });
 });
