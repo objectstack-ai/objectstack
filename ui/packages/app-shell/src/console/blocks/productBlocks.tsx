@@ -260,7 +260,7 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
               name={avatar.name}
               src={avatar.src}
               letters={firstLetterOf(avatar.name)}
-              className="size-12 rounded-full"
+              className="h-12 w-12 rounded-full"
               textClassName="text-xl font-semibold"
               testId="hero-avatar"
             />
@@ -708,7 +708,7 @@ export function AvatarStackBlock({ schema, className }: BlockRendererProps) {
     <div
       role="group"
       aria-label={label || undefined}
-      className={cn('flex items-center -space-x-2', className)}
+      className={cn('flex items-center -space-x-1.5', className)}
       data-testid="avatar-stack-block"
     >
       {avatars.slice(0, shown).map((avatar, index) => (
@@ -717,8 +717,8 @@ export function AvatarStackBlock({ schema, className }: BlockRendererProps) {
           name={avatar.name}
           src={avatar.src}
           letters={getPersonInitials(avatar.name)}
-          className="size-8 rounded-full ring-2 ring-background"
-          textClassName="text-xs font-semibold"
+          className="h-8 w-8 rounded-full ring-2 ring-background"
+          textClassName="text-[11px] font-semibold"
           testId={`avatar-stack-avatar-${index}`}
         />
       ))}
