@@ -100,7 +100,15 @@ const AUTHORING_DOOR_SOURCE = path.resolve(HERE, '../../../../../packages/runtim
 /** `export const OPEN_AUTHORING_<KIND>_TOOL_NAMES = ['a', 'b'] as const;` → `['a', 'b']`. */
 function doorToolNames(src: string, kind: 'READ' | 'WRITE'): string[] {
   const decl = new RegExp(`^export const OPEN_AUTHORING_${kind}_TOOL_NAMES = \\[([^\\]]*)\\] as const;$`, 'm').exec(src);
-  return decl ? [...decl[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]) : [];
+  if (!decl) return [];
+  // Every quoted entry, whatever characters a legal tool name holds; the count
+  // of entries is held to the count of names read, so none is dropped.
+  const names = [...decl[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const entries = decl[1].split(',').filter((entry) => entry.trim() !== '');
+  if (names.length !== entries.length) {
+    throw new Error(`OPEN_AUTHORING_${kind}_TOOL_NAMES: ${entries.length} entries, ${names.length} read as names`);
+  }
+  return names;
 }
 
 const AUTHORING_DOOR_TOOLS: readonly string[] = (() => {
