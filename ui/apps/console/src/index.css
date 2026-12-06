@@ -356,36 +356,24 @@
   }
 }
 
-/* Brand-tinted active state for sidebar nav buttons (P1.1).
- * Layered outside @layer base so it wins over Shadcn's default tokenized classes
- * without modifying any file under packages/components/src/ui (no-touch zone). */
-[data-sidebar="menu-button"][data-active="true"] {
-  background-color: hsl(var(--primary) / 0.10);
-  color: hsl(var(--primary));
-  font-weight: 500;
-  position: relative;
-}
-[data-sidebar="menu-button"][data-active="true"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  height: 1.25rem;
-  width: 2px;
-  border-radius: 0 9999px 9999px 0;
-  background-color: hsl(var(--primary));
-  transform: translateY(-50%);
-}
+/* Selected sidebar nav button: a neutral gray background, nothing else
+ * (objectstack#39915). Layered outside @layer base so it wins over Shadcn's
+ * default tokenized classes without modifying any file under
+ * packages/components/src/ui (no-touch zone). The row keeps the ordinary text
+ * colour and its icon tile keeps its own colour; no brand tint, no leading bar.
+ * The gray is a step deeper than the hover gray (`--sidebar-accent`), so a
+ * hovered row never reads as the selected one, and the selected row does not
+ * change on hover. Focus-visible keeps SidebarMenuButton's ring. The same rule
+ * ships in packages/components/src/index.css. */
+[data-sidebar="menu-button"][data-active="true"],
 [data-sidebar="menu-button"][data-active="true"]:hover {
-  background-color: hsl(var(--primary) / 0.14);
-  color: hsl(var(--primary));
+  background-color: hsl(var(--sidebar-foreground) / 0.08);
+  color: hsl(var(--sidebar-accent-foreground));
+  font-weight: 500;
 }
-.dark [data-sidebar="menu-button"][data-active="true"] {
-  background-color: hsl(var(--primary) / 0.18);
-  color: hsl(var(--primary));
-}
+.dark [data-sidebar="menu-button"][data-active="true"],
 .dark [data-sidebar="menu-button"][data-active="true"]:hover {
-  background-color: hsl(var(--primary) / 0.24);
+  background-color: hsl(var(--sidebar-foreground) / 0.12);
 }
 
 /* ============================================================
