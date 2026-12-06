@@ -462,7 +462,8 @@ describe('the collaboration topics the registry describes', () => {
     rig = await boot();
     for (const locale of Object.keys(AuditTranslations)) {
       const messages = (AuditTranslations as Record<string, any>)[locale].messages as Record<string, string>;
-      const rendered = rig.topics.render(rig.i18n, locale);
+      // The messaging service registers topics of its own beside these two.
+      const rendered = rig.topics.render(rig.i18n, locale).filter((t) => t.topic.startsWith('collab.'));
       expect(rendered.map((t) => t.topic)).toEqual(['collab.mention', 'collab.reply']);
       for (const d of COLLAB_NOTIFICATION_TOPICS) {
         const id = (key: string) => key.replace(/^messages\./, '');
