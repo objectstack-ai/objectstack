@@ -11,8 +11,14 @@
  * package's own catalog in each of its 11 languages.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { createMemoryI18n } from '@objectstack/core';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SysSecret } from '@objectstack/platform-objects';
+import type { CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { ChannelAccount, ChannelUserLink } from './objects/index.js';
 import { NotificationTopicRegistry } from './notification-topic-registry.js';
 import type { EmitInput } from './messaging-service.js';
 import {
@@ -27,50 +33,50 @@ import { interpolate } from './template-renderer.js';
 import { MessagingTranslations } from './translations/index.js';
 import { messagingMessages } from './translations/messages.js';
 
-const silent = { warn() {} };
+const silent: any = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, child() { return silent; } };
+const SYSTEM = { context: { isSystem: true } as ExecutionContext };
 
-type Row = Record<string, unknown>;
-
-/** The rows `where` names: equality on each member, `$gt` on a string. */
-function matches(row: Row, where: Row = {}): boolean {
-    return Object.entries(where).every(([field, want]) =>
-        want && typeof want === 'object' && '$gt' in (want as Row)
-            ? String(row[field]) > String((want as Row).$gt)
-            : row[field] === want);
-}
-
-/** The slice of the data engine the store's removals read and write, over in-memory tables. */
-function memoryEngine(tables: Record<string, Row[]>) {
-    const table = (object: string) => (tables[object] ??= []);
+/** Reversible test crypto, for the install's token the account row requires. */
+function plainCrypto(): ICryptoProvider {
+    let n = 0;
     return {
-        async findOne(object: string, q: { where?: Row }) {
-            return table(object).find((r) => matches(r, q.where));
+        async encrypt(plain: string): Promise<CryptoHandle> {
+            return { id: `sec_${++n}`, kmsKeyId: 'local', alg: 'test', version: 1, ciphertext: Buffer.from(plain).toString('base64') };
         },
-        async find(object: string, q: { where?: Row; limit?: number }) {
-            const rows = table(object).filter((r) => matches(r, q.where)).sort((a, b) => String(a.id).localeCompare(String(b.id)));
-            return q.limit ? rows.slice(0, q.limit) : rows;
-        },
-        async delete(object: string, q: { where?: Row }) {
-            const before = table(object).length;
-            tables[object] = table(object).filter((r) => !matches(r, q.where));
-            return before - tables[object]!.length;
-        },
+        async decrypt(handle: CryptoHandle): Promise<string> { return Buffer.from(handle.ciphertext, 'base64').toString(); },
+        async rotateKey(handle: CryptoHandle): Promise<CryptoHandle> { return handle; },
+        digest: (plain: string) => `d:${plain.length}`,
+        async keyedDigest(plain: string) { return `k:${plain.length}`; },
     };
 }
 
-function boot() {
-    const tables: Record<string, Row[]> = {
-        [CHANNEL_ACCOUNT_OBJECT]: [
-            { id: 'acc_1', organization_id: 'org_a', channel_id: SLACK_CHANNEL_ID, display_name: 'Acme', external_id: 'T1', status: 'active' },
-        ],
-        [CHANNEL_USER_LINK_OBJECT]: [
-            { id: 'l_ada', account_id: 'acc_1', user_id: 'u_ada', state: 'confirmed', external_user_id: 'UADA' },
-            { id: 'l_bob', account_id: 'acc_1', user_id: 'u_bob', state: 'confirmed', external_user_id: 'UBOB' },
-        ],
-    };
+let engine: ObjectQL | undefined;
+afterEach(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+    engine = undefined;
+});
+
+/** The store over a real engine: one Slack install of `org_a`, two confirmed links to it. */
+async function boot() {
+    const ql = new ObjectQL({ logger: silent });
+    ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+    await ql.init();
+    for (const def of [SysSecret, ChannelAccount, ChannelUserLink]) ql.registry.registerObject(def as any, '@objectstack/service-messaging');
+    await ql.syncSchemas();
+    ql.setTenancyPostureProvider(() => 'single');
+    ql.setCryptoProvider(plainCrypto());
+    engine = ql;
+    await ql.insert(CHANNEL_ACCOUNT_OBJECT, {
+        id: 'acc_1', organization_id: 'org_a', channel_id: SLACK_CHANNEL_ID, display_name: 'Acme', external_id: 'T1', bot_token: 'xoxb-acme', status: 'active',
+    }, SYSTEM);
+    for (const [id, user] of [['l_ada', 'u_ada'], ['l_bob', 'u_bob']]) {
+        await ql.insert(CHANNEL_USER_LINK_OBJECT, {
+            id, organization_id: 'org_a', account_id: 'acc_1', user_id: user, state: 'confirmed', external_user_id: `U_${user}`,
+        }, SYSTEM);
+    }
     const sent: EmitInput[] = [];
     const store = new SlackLinkStore({
-        getData: () => memoryEngine(tables) as never,
+        getData: () => ql as never,
         getSlack: () => undefined,
         notify: async (input) => { sent.push(input); },
         logger: silent,
@@ -82,7 +88,7 @@ const declared = () => (SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR.variables ?? []).map
 
 describe('the Slack link removal topic the registry describes', () => {
     it('declares exactly the payload members both removal paths send, and each renders to the value sent', async () => {
-        const { store, sent } = boot();
+        const { store, sent } = await boot();
         expect(await store.removeByAdmin('org_a', 'l_ada', 'u_admin')).toBe(true);
         expect(await store.uninstall('org_a', 'u_admin')).toBe(true);
         // One notice for the link removed alone, one for the link the uninstall removed.

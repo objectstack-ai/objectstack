@@ -67,7 +67,7 @@ const topicText = (id: MessagingMessageId) => ({ key: `messages.${id}`, fallback
  * texts are this package's own catalog entries (`translations/messages.ts`).
  * The variables are the payload members `removeLink` sends under the topic,
  * on both of its paths (one link removed, and every link of an uninstalled
- * workspace): `slack-link-notification-topic.test.ts` holds the two equal.
+ * workspace): `slack-link-notification-topic.integration.test.ts` holds the two equal.
  */
 export const SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR: NotificationTopicDescriptor = {
     topic: SLACK_LINK_REMOVED_TOPIC,
