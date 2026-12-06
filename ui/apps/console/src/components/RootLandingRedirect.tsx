@@ -29,7 +29,6 @@ import {
   RedirectWithSplash,
   SETUP_APP_PACKAGE_ID,
   SETUP_APP_NAME,
-  WORKBENCH_APP_PACKAGE_ID,
   isPlatformBuiltinApp,
   useLastApp,
   useLauncherApps,
@@ -92,6 +91,13 @@ function isProductApp(app: LandingApp): boolean {
   return !isPlatformSetupApp(app) && !isPlatformBuiltinApp(app);
 }
 
+/**
+ * The workbench's package id, its address. By package id alone, as app-shell's
+ * `resolveHomePath` matches it: an app merely NAMED `workbench` is somebody's
+ * product app.
+ */
+const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
+
 /** An app this viewer can see: not switched off, not hidden. */
 function isVisible(app: LandingApp): boolean {
   return app.active !== false && app.hidden !== true;
@@ -151,7 +157,7 @@ export function resolveLandingPath(
   if (defaultOn) return to(defaultOn);
   const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
   if (last) return to(last);
-  const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_APP_PACKAGE_ID);
+  const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_PACKAGE_ID);
   if (workbench) return to(workbench);
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   if (first) return to(first);

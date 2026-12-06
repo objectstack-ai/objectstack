@@ -43,7 +43,13 @@
 import { appAddressSegment } from './appRoute.js';
 import { isPlatformBuiltinApp } from './platformApp.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/setupApp.js';
-import { isWorkbenchApp } from '../console/workbenchApp.js';
+
+/**
+ * The workbench's package id (ADR-0048: one app per package, and its address).
+ * Matched by package id alone: the workbench is code-delivered and always
+ * carries one, so an app merely NAMED `workbench` is somebody's product app.
+ */
+const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
 
 /**
  * The retired workspace launcher's address. It resolves the landing order like
@@ -125,7 +131,7 @@ export type MergedTabPermissions = Readonly<Record<string, string>>;
  *      that set's holders' first-landing app), in the list's order;
  *   3. else the app this person last had open, while it is still an active,
  *      visible app (existing users keep landing where they worked);
- *   4. else the workbench (`com.objectstack.workbench`, `isWorkbenchApp`), while the list
+ *   4. else the workbench (`com.objectstack.workbench`), while the list
  *      carries it visible — new users, and anyone with no last app;
  *   5. else the first visible PRODUCT app — the landing of a member whose
  *      permission sets hide the workbench, and of a server that ships none;
@@ -159,7 +165,7 @@ export function resolveHomePath(
   if (defaultOn) return `/apps/${appAddressSegment(apps, defaultOn)}`;
   const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
   if (last) return `/apps/${appAddressSegment(apps, last)}`;
-  const workbench = list.find((a) => isVisible(a) && isWorkbenchApp(a));
+  const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_PACKAGE_ID);
   if (workbench) return `/apps/${appAddressSegment(apps, workbench)}`;
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   return first ? `/apps/${appAddressSegment(apps, first)}` : HOME_LAUNCHER_PATH;

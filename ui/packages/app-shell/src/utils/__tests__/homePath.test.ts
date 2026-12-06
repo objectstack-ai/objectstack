@@ -22,7 +22,6 @@
  */
 import { describe, it, expect } from 'vitest';
 import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveHomePath } from '../homePath';
-import { WORKBENCH_APP_PACKAGE_ID, isWorkbenchApp } from '../../console/workbenchApp';
 
 describe('resolveDeclaredHomePath', () => {
   it('answers the declared app root — cloud control plane, the card shape', () => {
@@ -105,7 +104,7 @@ describe('resolveDeclaredHomePath', () => {
 describe('resolveHomePath', () => {
   const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
   const STUDIO = { name: 'studio', _packageId: 'com.objectstack.studio' };
-  const WORKBENCH = { name: 'workbench', _packageId: WORKBENCH_APP_PACKAGE_ID };
+  const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench' };
   const CRM = { name: 'crm', _packageId: 'com.acme.crm' };
 
   it('a new user with nothing earlier lands on the workbench, never Setup', () => {
@@ -140,8 +139,14 @@ describe('resolveHomePath', () => {
   });
 
   it('the workbench is a platform built-in, never "the first product app"', () => {
-    expect(isWorkbenchApp(WORKBENCH)).toBe(true);
     expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, SETUP], null)).toBe(HOME_LAUNCHER_PATH);
+  });
+
+  it('is matched by package id: an app merely NAMED workbench is a product app', () => {
+    expect(resolveHomePath([SETUP, { name: 'workbench' }, CRM], null)).toBe('/apps/workbench');
+    expect(resolveHomePath([SETUP, { name: 'home_base', _packageId: 'com.objectstack.workbench' }], null)).toBe(
+      '/apps/com.objectstack.workbench',
+    );
   });
 
   it('a removed, hidden or switched-off last app is no answer', () => {

@@ -85,10 +85,6 @@ export {
   LoadingFallback,
 } from './console/ConsoleShell.js';
 
-// objectstack#39871 — the built-in workbench's identity, read by the landing
-// order and the app switcher.
-export { WORKBENCH_APP_PACKAGE_ID, isWorkbenchApp } from './console/workbenchApp.js';
-
 // objectstack#36739 — what a host draws at the bottom of an app's sidebar (the
 // console's 「Get started n/m」 pill), and after the app's menu on a phone.
 export {
