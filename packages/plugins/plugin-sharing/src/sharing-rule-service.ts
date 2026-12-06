@@ -63,6 +63,7 @@ import {
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
 import {
   DeclaredRuleReconcileStopped,
+  isConfirmedCriteriaRefusal,
   keysetPages,
   readEveryKeysetPage,
   reconcileDeclaredRuleAcrossOrganizations,
@@ -136,19 +137,6 @@ function usersNamedBy(raw: unknown): string[] {
  * `master_detail` whose `reference` is `sys_user` (the same pair
  * `defaultValue: 'current_user'` is accepted on, `data/field.zod.ts`).
  */
-/**
- * The engine's declared client errors for a query it can never run: a filter
- * it refuses (`INVALID_FILTER`) or a field the object lacks (`INVALID_FIELD`).
- * A criteria read that fails with one of these is a verdict on the criteria,
- * not an outage; every other failure is read as an outage.
- */
-const CRITERIA_REFUSAL_CODES: ReadonlySet<string> = new Set(['INVALID_FILTER', 'INVALID_FIELD']);
-
-function isCriteriaRefusal(err: unknown): err is { code: string; message?: unknown } {
-  const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && CRITERIA_REFUSAL_CODES.has(code);
-}
-
 function fieldHoldsUsers(def: unknown): boolean {
   if (!def || typeof def !== 'object') return false;
   const d = def as { type?: unknown; reference?: unknown };
@@ -1470,6 +1458,7 @@ export class SharingRuleService implements ISharingRuleService {
       grant: (rule, recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId),
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
       warn: (message, meta) => this.logger?.warn?.(message, meta),
+      reportCriteriaRefused: (rule, err) => this.reportCriteriaRefusedOnce(rule, (err ?? {}) as { code?: unknown; message?: unknown }),
       shouldStop,
     }, projections, { half });
     if (!pass) return null;
@@ -2214,8 +2203,9 @@ export class SharingRuleService implements ISharingRuleService {
    *
    * One cause is not a failed read but a verdict on the criteria: the engine
    * refuses the query itself with a declared client error, `INVALID_FILTER` or
-   * `INVALID_FIELD` ({@link isCriteriaRefusal}), so no later pass can read it
-   * either. That rule matches nothing: the answer is no rows, so its existing
+   * `INVALID_FIELD` with status 400, confirmed by a field the criteria names
+   * that the object does not register ({@link isConfirmedCriteriaRefusal}), so
+   * no later pass can read it either. That rule matches nothing: the answer is no rows, so its existing
    * grants are revoked, said once per rule at `error` with the remedy. It is
    * the verdict {@link matchRecord} gives the per-record half on the same
    * refusal. Every other failure (an outage, a timeout, an unknown error)
@@ -2236,7 +2226,8 @@ export class SharingRuleService implements ISharingRuleService {
         fields,
       );
     } catch (err: any) {
-      if (isCriteriaRefusal(err)) {
+      const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
+      if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) {
         this.reportCriteriaRefusedOnce(rule, err);
         return [];
       }

@@ -46,7 +46,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
-import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
+import { DECLARED_RULE_RECONCILE_PAGE, reconcileDeclaredRuleAcrossOrganizations } from './declared-rule-reconcile.js';
 
 const OBJECT = 'os39851_deal';
 const ORG = 'org_39851';
@@ -355,15 +355,35 @@ describe('a criteria the engine refuses with a declared client error matches not
     expect(reported[0][1]).toMatchObject({ rule: h.rule.name, code: expect.stringMatching(/^INVALID_(FIELD|FILTER)$/) });
   });
 
-  it('an INVALID_FILTER refusal: the per-user membership pass revokes the user\'s grants', async () => {
-    const h = await boot('user');
+  it('the per-user membership pass revokes the user\'s grants on the same refusal', async () => {
+    const h = await boot('user', { ghost_column: 'won' });
     await h.seedGrants(GRANTED);
-    h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }));
 
     const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
 
     expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED });
     expect(await h.granted()).toEqual([]);
+  });
+
+  it('a refusal code on criteria whose fields the object registers is not confirmed: nothing is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }));
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/the filter is refused/);
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+    expect(h.error).not.toHaveBeenCalled();
+  });
+
+  it('a refusal code without the client-error status is not confirmed either: nothing is revoked', async () => {
+    const h = await boot('user', { ghost_column: 'won' });
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FIELD', status: 500 }));
+
+    await expect(h.rules.reconcileRuleForUser(h.rule, RECIPIENT)).rejects.toThrow(/the filter is refused/);
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
   });
 
   it('any other coded failure is an outage: nothing is revoked', async () => {
@@ -375,6 +395,75 @@ describe('a criteria the engine refuses with a declared client error matches not
 
     expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
     expect(h.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('the declared-rule pass across organizations splits a criteria read failure the same way', () => {
+  const ORG_B = 'org_39851_b';
+  const GRANTED = 20;
+
+  /** One declared rule served in two organizations, run through the paged pass over the real engine. */
+  async function acrossOrganizations(criteria: Record<string, unknown>, fault?: () => Error) {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    const projection = (organization: string) => ({
+      ...h.rule,
+      id: 'srule_39851_declared',
+      name: 'os39851_declared',
+      criteria,
+      organization_id: organization,
+    });
+    await h.driver.bulkCreate('sys_record_share', Array.from({ length: GRANTED }, (_, i) => ({
+      id: `shr_39851_d_${String(i).padStart(3, '0')}`,
+      organization_id: i % 2 === 0 ? ORG : ORG_B,
+      object_name: OBJECT,
+      record_id: matchingIds[i],
+      recipient_type: 'user',
+      recipient_id: RECIPIENT,
+      access_level: 'read',
+      source: 'rule',
+      source_id: 'srule_39851_declared',
+    })));
+    if (fault) h.failCriteriaRead(1, fault);
+    const reported = vi.fn();
+    const revoked: string[] = [];
+    const run = () => reconcileDeclaredRuleAcrossOrganizations({
+      find: (object, options) => h.ql.find(object, { ...options, context: SYSTEM } as never),
+      getSchema: (object) => h.ql.getSchema(object),
+      isInert: () => false,
+      recipientsOnRow: () => [],
+      expandRecipient: async () => [RECIPIENT],
+      grant: async () => 'granted',
+      revoke: async (id) => { revoked.push(id); await h.driver.delete('sys_record_share', id); },
+      warn: () => {},
+      reportCriteriaRefused: reported,
+    }, [projection(ORG), projection(ORG_B)] as never);
+    const left = async () =>
+      ((await h.driver.find('sys_record_share', { where: { source_id: 'srule_39851_declared' } } as never)) as unknown[]).length;
+    return { run, reported, revoked, left };
+  }
+
+  it('a criteria naming a field the object lacks: every grant of the rule is revoked, in both organizations', async () => {
+    const t = await acrossOrganizations({ ghost_column: 'won' });
+
+    const pass = await t.run();
+
+    expect(pass).toMatchObject({ grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await t.left()).toBe(0);
+    expect(t.reported).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unconfirmed refusal code rejects the pass and revokes nothing', async () => {
+    const t = await acrossOrganizations(
+      { stage: 'won' },
+      () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }),
+    );
+
+    await expect(t.run()).rejects.toThrow(/the filter is refused/);
+
+    expect(t.revoked).toEqual([]);
+    expect(await t.left()).toBe(GRANTED);
+    expect(t.reported).not.toHaveBeenCalled();
   });
 });
 

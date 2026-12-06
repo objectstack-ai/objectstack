@@ -107,6 +107,8 @@ export interface DeclaredRuleReconcilePort {
   grant(rule: SharingRuleRow, recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
   revoke(grantId: string): Promise<void>;
   warn(message: string, meta: Record<string, unknown>): void;
+  /** A confirmed criteria refusal ({@link isConfirmedCriteriaRefusal}): the rule matches nothing, said once per rule. */
+  reportCriteriaRefused?(rule: SharingRuleRow, err: unknown): void;
   /** Asked between pages and between organizations; `true` ends the pass with {@link DeclaredRuleReconcileStopped}. */
   shouldStop?(): boolean;
 }
@@ -243,6 +245,55 @@ export async function readEveryKeysetPage(
   return out;
 }
 
+/** The engine's declared client errors for a query it can never run. */
+const CRITERIA_REFUSAL_CODES: ReadonlySet<string> = new Set(['INVALID_FILTER', 'INVALID_FIELD']);
+
+/** Columns every object carries whether or not its field map declares them. */
+const ALWAYS_PRESENT_COLUMNS: ReadonlySet<string> = new Set(['id', 'created_at', 'updated_at']);
+
+/** The field names a filter names, operators and combinators walked, a dotted path by its first segment. */
+function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(filter)) {
+    for (const member of filter) filterFieldNames(member, out);
+    return out;
+  }
+  if (!filter || typeof filter !== 'object') return out;
+  for (const [key, value] of Object.entries(filter as Record<string, unknown>)) {
+    if (key.startsWith('$')) filterFieldNames(value, out);
+    else out.add(key.split('.')[0]);
+  }
+  return out;
+}
+
+/**
+ * [ruling 7454950364] Is this criteria-read failure a verdict that the criteria
+ * can never be read, rather than an outage? Only when BOTH hold:
+ *
+ * - the error is a declared client error: code `INVALID_FILTER` or
+ *   `INVALID_FIELD` with status 400;
+ * - the service can confirm it for itself: a field the criteria or the read's
+ *   projection names is not among the object's registered fields.
+ *
+ * Anything short of that (another code or status, no schema to check, every
+ * named field registered) is read as an outage, and the caller revokes nothing.
+ */
+export function isConfirmedCriteriaRefusal(
+  err: unknown,
+  schema: unknown,
+  criteria: unknown,
+  fields: readonly string[],
+): boolean {
+  const e = err as { code?: unknown; status?: unknown; httpStatus?: unknown; statusCode?: unknown } | null;
+  if (typeof e?.code !== 'string' || !CRITERIA_REFUSAL_CODES.has(e.code)) return false;
+  if ((e.status ?? e.httpStatus ?? e.statusCode) !== 400) return false;
+  const declared = (schema as { fields?: unknown } | null | undefined)?.fields;
+  if (!declared || typeof declared !== 'object') return false;
+  for (const name of [...filterFieldNames(criteria), ...fields]) {
+    if (!ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name)) return true;
+  }
+  return false;
+}
+
 function organizationOf(row: Record<string, unknown>, column: string): string | undefined {
   const value = row[column];
   return typeof value === 'string' && value !== '' ? value : undefined;
@@ -253,7 +304,7 @@ const keyOf = (organization: string, recordId: string, recipientId: string): str
 
 /** A read failed: said once, then rethrown. Never read as "matches nothing". */
 class DeclaredRuleReadFailed extends Error {
-  constructor(readonly readError: unknown) {
+  constructor(readonly readError: unknown, readonly object?: string) {
     super((readError as any)?.message ?? String(readError));
     this.name = 'DeclaredRuleReadFailed';
   }
@@ -284,7 +335,8 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     skipped: 0, changedDuringPass: 0,
   };
   // An inactive or inert projection is owed nothing: every grant it holds goes.
-  const grantsOwed = first.active && !port.isInert(first);
+  // `let`: a confirmed criteria refusal makes the rule owed nothing mid-pass.
+  let grantsOwed = first.active && !port.isInert(first);
   const fieldRule = first.recipient_type === 'field';
   const recordFields = fieldRule ? ['id', tenantColumn, first.recipient_id] : ['id', tenantColumn];
   const criteria = (first.criteria ?? {}) as Record<string, unknown>;
@@ -324,7 +376,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
       return await readEveryKeysetPage(port, object, filter, fields, atMost);
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped) throw err;
-      throw new DeclaredRuleReadFailed(err);
+      throw new DeclaredRuleReadFailed(err, object);
     }
   }
 
@@ -432,42 +484,61 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   const signature = (row: Record<string, unknown>): string =>
     `${String(row[tenantColumn!] ?? '')}::${fieldRule ? JSON.stringify(row[first.recipient_id] ?? null) : ''}`;
 
-  try {
-    if (half !== 'grant') {
-      // The revoke half: every grant the rule holds, page by page.
-      try {
-        for await (const page of keysetPages(port, 'sys_record_share', grantScope, ['id', 'record_id', 'organization_id'])) {
-          const ids = new Set<string>();
-          for (const row of page) {
-            if (served(organizationOf(row, 'organization_id')) && row.record_id != null) ids.add(String(row.record_id));
-          }
-          await settlePage([...ids], false);
+  async function revokeHalf(): Promise<void> {
+    // Every grant the rule holds, page by page.
+    try {
+      for await (const page of keysetPages(port, 'sys_record_share', grantScope, ['id', 'record_id', 'organization_id'])) {
+        const ids = new Set<string>();
+        for (const row of page) {
+          if (served(organizationOf(row, 'organization_id')) && row.record_id != null) ids.add(String(row.record_id));
         }
-      } catch (err) {
-        if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
-        throw new DeclaredRuleReadFailed(err);
+        await settlePage([...ids], false);
       }
+    } catch (err) {
+      if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
+      throw new DeclaredRuleReadFailed(err, 'sys_record_share');
     }
-    if (half !== 'revoke' && grantsOwed) {
-      // The grant half: every record the rule matches, page by page.
-      try {
-        for await (const page of keysetPages(port, first.object_name, sweepFilter, recordFields)) {
-          const snapshot = new Map<string, string>();
-          for (const row of page) {
-            if (served(organizationOf(row, tenantColumn)) && row.id != null && String(row.id) !== '') {
-              snapshot.set(String(row.id), signature(row));
-            }
+  }
+
+  async function grantHalf(): Promise<void> {
+    // Every record the rule matches, page by page.
+    try {
+      for await (const page of keysetPages(port, first.object_name, sweepFilter, recordFields)) {
+        const snapshot = new Map<string, string>();
+        for (const row of page) {
+          if (served(organizationOf(row, tenantColumn!)) && row.id != null && String(row.id) !== '') {
+            snapshot.set(String(row.id), signature(row));
           }
-          if (snapshot.size === 0) continue;
-          const fresh = await settlePage([...snapshot.keys()], true);
-          result.matchedRecords += fresh.length;
-          const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
-          for (const [id, was] of snapshot) if (now.get(id) !== was) result.changedDuringPass += 1;
         }
-      } catch (err) {
-        if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
-        throw new DeclaredRuleReadFailed(err);
+        if (snapshot.size === 0) continue;
+        const fresh = await settlePage([...snapshot.keys()], true);
+        result.matchedRecords += fresh.length;
+        const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
+        for (const [id, was] of snapshot) if (now.get(id) !== was) result.changedDuringPass += 1;
       }
+    } catch (err) {
+      if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
+      throw new DeclaredRuleReadFailed(err, first.object_name);
+    }
+  }
+
+  try {
+    try {
+      if (half !== 'grant') await revokeHalf();
+      if (half !== 'revoke' && grantsOwed) await grantHalf();
+    } catch (err) {
+      // [ruling 7454950364] A read of the rule's object that the engine refuses
+      // with a declared client error, confirmed against the object's registered
+      // fields, is a verdict on the criteria, not an outage: the rule matches
+      // nothing, so every grant it holds is revoked, whichever half was asked
+      // for. Any other read failure falls through and revokes nothing more.
+      if (
+        !(err instanceof DeclaredRuleReadFailed) || err.object !== first.object_name || !grantsOwed ||
+        !isConfirmedCriteriaRefusal(err.readError, port.getSchema?.(first.object_name), criteria, recordFields)
+      ) throw err;
+      port.reportCriteriaRefused?.(first, err.readError);
+      grantsOwed = false;
+      await revokeHalf();
     }
   } catch (err) {
     if (err instanceof DeclaredRuleReadFailed) {
