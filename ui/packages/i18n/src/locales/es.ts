@@ -400,6 +400,16 @@ const es = {
       notInList: "{{value}} (no está en la lista)",
       useTyped: "Usar «{{value}}»",
     },
+    notificationTopicVariables: {
+      declared: "Valores que envía este tema",
+      none: "Este tema no envía valores propios.",
+      alwaysToo: "Toda plantilla también puede usar",
+      generic: "Valores que cualquier plantilla puede usar",
+      genericTitle: "El título propio de la notificación",
+      genericBody: "El texto propio de la notificación",
+      genericTopic: "El tema con el que se envió",
+      genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
+    },
     quietHours: {
       timeZone: "Zona horaria",
       start: "Inicio",

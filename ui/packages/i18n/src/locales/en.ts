@@ -573,6 +573,16 @@ const en = {
       notInList: '{{value}} (not in the list)',
       useTyped: 'Use "{{value}}"',
     },
+    notificationTopicVariables: {
+      declared: 'Values this topic sends',
+      none: 'This topic sends no values of its own.',
+      alwaysToo: 'Every template can also use',
+      generic: 'Values any template can use',
+      genericTitle: "The notification's own title",
+      genericBody: "The notification's own text",
+      genericTopic: 'The topic it was sent under',
+      genericPayload: 'Any other value its topic sends, by its key',
+    },
     quietHours: {
       timeZone: 'Time zone',
       start: 'Start',

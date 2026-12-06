@@ -413,6 +413,16 @@ const ar = {
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
     },
+    notificationTopicVariables: {
+      declared: "القيم التي يرسلها هذا الموضوع",
+      none: "لا يرسل هذا الموضوع أي قيم خاصة به.",
+      alwaysToo: "يمكن لكل قالب أيضًا استخدام",
+      generic: "القيم التي يمكن لأي قالب استخدامها",
+      genericTitle: "عنوان الإشعار نفسه",
+      genericBody: "نص الإشعار نفسه",
+      genericTopic: "الموضوع الذي أُرسل تحته",
+      genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
+    },
     quietHours: {
       timeZone: "المنطقة الزمنية",
       start: "البداية",
