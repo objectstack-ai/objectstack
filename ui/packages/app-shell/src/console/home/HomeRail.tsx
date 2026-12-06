@@ -27,10 +27,10 @@ import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { getIcon } from '../../utils/getIcon.js';
 
-type TFn = (key: string, opts?: any) => string;
+export type TFn = (key: string, opts?: any) => string;
 
 /** Rows a My-work column lists — a preview; its pill carries the total. */
-const MY_WORK_ROWS = 3;
+export const MY_WORK_ROWS = 3;
 
 /** The section's count pills: 18 px, 11 px / 600 (objectui#12602). */
 function CountPill({ count, primary, testId }: { count: number; primary?: boolean; testId?: string }) {
@@ -52,7 +52,7 @@ function CountPill({ count, primary, testId }: { count: number; primary?: boolea
  * 24 px icon tile, the one-line title with an ellipsis, and a 12 px muted time
  * at the right.
  */
-function WorkRow({
+export function WorkRow({
   icon: Icon,
   tileClass,
   label,
@@ -132,7 +132,7 @@ function ColumnNotice({
  * message with no title cannot be listed, and the column must not call the
  * inbox empty while the bell badges it.
  */
-function ColumnBody({
+export function ColumnBody({
   rows,
   total,
   status,
@@ -160,7 +160,7 @@ function ColumnBody({
 }
 
 /** A My-work column: an 8 px-radius card with a 40 px header and its rows. */
-function WorkColumn({
+export function WorkColumn({
   title,
   count,
   primaryPill,
@@ -341,9 +341,6 @@ export function HomeActionCenter({
   onOpenNotification: (n: HomeNotification) => void;
   t: TFn;
 }) {
-  // Relative times read the DISPLAY locale, never the UI language
-  // (objectui#10668), as the Marketplace's and Studio home's already do.
-  const displayLocale = useDisplayLocale();
   if (!pendingApprovalsReadable && !notificationsReadable && !draftsRow) return null;
   // "How much needs you" — the bell's badge, the same two addends.
   const total =
@@ -371,65 +368,135 @@ export function HomeActionCenter({
       {columns > 0 && (
         <div className={cn('grid grid-cols-1 gap-3', columns === 2 && 'md:grid-cols-2')}>
           {pendingApprovalsReadable && (
-            <WorkColumn
-              title={t('home.myWork.approvals', { defaultValue: 'Awaiting approval' })}
-              count={pendingApprovalsCount}
-              primaryPill
-              onViewAll={onOpenApprovals}
+            <HomeApprovalsColumn
+              pendingApprovals={pendingApprovals}
+              pendingApprovalsCount={pendingApprovalsCount}
+              pendingApprovalsStatus={pendingApprovalsStatus}
+              onOpenApprovals={onOpenApprovals}
+              onOpenApproval={onOpenApproval}
               t={t}
-              testId="home-my-work-approvals"
-            >
-              <ColumnBody
-                rows={pendingApprovals.slice(0, MY_WORK_ROWS).map((r) => (
-                  <WorkRow
-                    key={r.id}
-                    icon={Check}
-                    tileClass="bg-primary/10 text-primary"
-                    label={approvalTitle(r)}
-                    meta={r.createdAt ? timeAgo(r.createdAt, displayLocale) : undefined}
-                    onClick={() => onOpenApproval(r)}
-                    testId="home-my-work-approval-row"
-                  />
-                ))}
-                total={pendingApprovalsCount}
-                status={pendingApprovalsStatus}
-                empty={t('home.myWork.approvalsEmpty', { defaultValue: 'Nothing waiting for your approval' })}
-                t={t}
-                testId="home-my-work-approvals-notice"
-              />
-            </WorkColumn>
+            />
           )}
           {notificationsReadable && (
-            <WorkColumn
-              title={t('home.myWork.notifications', { defaultValue: 'Notifications' })}
-              count={unreadTopicCount}
-              onViewAll={onOpenInbox}
+            <HomeNotificationsColumn
+              notifications={notifications}
+              unreadTopicCount={unreadTopicCount}
+              notificationsStatus={notificationsStatus}
+              onOpenInbox={onOpenInbox}
+              onOpenNotification={onOpenNotification}
               t={t}
-              testId="home-my-work-notifications"
-            >
-              <ColumnBody
-                rows={notifications.slice(0, MY_WORK_ROWS).map((n) => (
-                  <WorkRow
-                    key={n.id}
-                    icon={Bell}
-                    tileClass="bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
-                    label={n.title}
-                    meta={n.createdAt ? timeAgo(n.createdAt, displayLocale) : undefined}
-                    onClick={() => onOpenNotification(n)}
-                    testId="home-my-work-notification-row"
-                  />
-                ))}
-                total={unreadTopicCount}
-                status={notificationsStatus}
-                empty={t('home.myWork.notificationsEmpty', { defaultValue: 'No unread notifications' })}
-                t={t}
-                testId="home-my-work-notifications-notice"
-              />
-            </WorkColumn>
+            />
           )}
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The approvals column of "My work": the first requests waiting on the user,
+ * its pill the bell's approvals addend. Drawn by the caller only for a
+ * caller who has an approvals inbox to read (`pendingApprovalsReadable`).
+ * Shared by `HomeActionCenter` and the workbench home's today section.
+ */
+export function HomeApprovalsColumn({
+  pendingApprovals,
+  pendingApprovalsCount,
+  pendingApprovalsStatus,
+  onOpenApprovals,
+  onOpenApproval,
+  t,
+}: {
+  pendingApprovals: PendingApprovalRequest[];
+  pendingApprovalsCount: number;
+  pendingApprovalsStatus: HomeInboxStatus;
+  onOpenApprovals: () => void;
+  onOpenApproval: (request: PendingApprovalRequest) => void;
+  t: TFn;
+}) {
+  // Relative times read the DISPLAY locale, never the UI language
+  // (objectui#10668), as the Marketplace's and Studio home's already do.
+  const displayLocale = useDisplayLocale();
+  return (
+    <WorkColumn
+      title={t('home.myWork.approvals', { defaultValue: 'Awaiting approval' })}
+      count={pendingApprovalsCount}
+      primaryPill
+      onViewAll={onOpenApprovals}
+      t={t}
+      testId="home-my-work-approvals"
+    >
+      <ColumnBody
+        rows={pendingApprovals.slice(0, MY_WORK_ROWS).map((r) => (
+          <WorkRow
+            key={r.id}
+            icon={Check}
+            tileClass="bg-primary/10 text-primary"
+            label={approvalTitle(r)}
+            meta={r.createdAt ? timeAgo(r.createdAt, displayLocale) : undefined}
+            onClick={() => onOpenApproval(r)}
+            testId="home-my-work-approval-row"
+          />
+        ))}
+        total={pendingApprovalsCount}
+        status={pendingApprovalsStatus}
+        empty={t('home.myWork.approvalsEmpty', { defaultValue: 'Nothing waiting for your approval' })}
+        t={t}
+        testId="home-my-work-approvals-notice"
+      />
+    </WorkColumn>
+  );
+}
+
+/**
+ * The notifications column of "My work": the newest unread rows, its pill
+ * the bell's unread-topic count (#4329). Drawn by the caller only for a caller
+ * who may read the inbox (`notificationsReadable`). Shared by
+ * `HomeActionCenter` and the workbench home's today section.
+ */
+export function HomeNotificationsColumn({
+  notifications,
+  unreadTopicCount,
+  notificationsStatus,
+  onOpenInbox,
+  onOpenNotification,
+  t,
+}: {
+  notifications: HomeNotification[];
+  unreadTopicCount: number;
+  notificationsStatus: HomeInboxStatus;
+  onOpenInbox: () => void;
+  onOpenNotification: (n: HomeNotification) => void;
+  t: TFn;
+}) {
+  const displayLocale = useDisplayLocale();
+  return (
+    <WorkColumn
+      title={t('home.myWork.notifications', { defaultValue: 'Notifications' })}
+      count={unreadTopicCount}
+      onViewAll={onOpenInbox}
+      t={t}
+      testId="home-my-work-notifications"
+    >
+      <ColumnBody
+        rows={notifications.slice(0, MY_WORK_ROWS).map((n) => (
+          <WorkRow
+            key={n.id}
+            icon={Bell}
+            tileClass="bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+            label={n.title}
+            meta={n.createdAt ? timeAgo(n.createdAt, displayLocale) : undefined}
+            onClick={() => onOpenNotification(n)}
+            testId="home-my-work-notification-row"
+          />
+        ))}
+        total={unreadTopicCount}
+        status={notificationsStatus}
+        empty={t('home.myWork.notificationsEmpty', { defaultValue: 'No unread notifications' })}
+        t={t}
+        testId="home-my-work-notifications-notice"
+      />
+    </WorkColumn>
   );
 }
 

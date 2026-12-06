@@ -4509,6 +4509,24 @@ const en = {
       tooltip: 'This platform is in preview — features may change.',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Today',
+    },
+    tasks: {
+      title: 'My tasks',
+      open: 'Open the tasks assigned to you',
+    },
+    apps: {
+      title: 'My apps',
+    },
+    noApps: {
+      member: 'Your administrator hasn\'t installed any apps yet.',
+    },
+  },
   home: {
     nav: 'Home',
     yourApps: 'Your apps',

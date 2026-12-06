@@ -4109,6 +4109,24 @@ const ar = {
     openAppInStudio: "عرض {{app}} في App Studio",
     viewInStudio: "عرض في App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'اليوم',
+    },
+    tasks: {
+      title: 'مهامي',
+      open: 'افتح المهام المسندة إليك',
+    },
+    apps: {
+      title: 'تطبيقاتي',
+    },
+    noApps: {
+      member: 'لم يثبّت المسؤول أي تطبيقات بعد.',
+    },
+  },
   home: {
     build: {
       noCapability: "إنشاء التطبيقات غير متاح في هذا النظام — فهو يتطلب إذن «إدارة البيانات الوصفية» الذي لا يملكه حسابك.",

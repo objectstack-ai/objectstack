@@ -3923,6 +3923,24 @@ const zh = {
       tooltip: '本平台处于预览版，功能可能调整。',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: '我的任务',
+      open: '打开分配给我的任务',
+    },
+    apps: {
+      title: '我的应用',
+    },
+    noApps: {
+      member: '管理员还没有安装应用',
+    },
+  },
   home: {
     nav: '首页',
     yourApps: '我的应用',

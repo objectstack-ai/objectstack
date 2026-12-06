@@ -3955,6 +3955,24 @@ const ru = {
     openAppInStudio: "Открыть {{app}} в App Studio",
     viewInStudio: "Открыть в App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Сегодня',
+    },
+    tasks: {
+      title: 'Мои задачи',
+      open: 'Открыть назначенные вам задачи',
+    },
+    apps: {
+      title: 'Мои приложения',
+    },
+    noApps: {
+      member: 'Администратор ещё не установил ни одного приложения.',
+    },
+  },
   home: {
     build: {
       noCapability: "Создание приложений недоступно в этой системе — для этого нужно разрешение «Управление метаданными», которого нет у вашей учётной записи.",
