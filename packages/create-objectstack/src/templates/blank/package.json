@@ -13,6 +13,7 @@
     "deploy": "objectstack deploy",
     "validate": "objectstack validate",
     "lint": "objectstack lint",
+    "i18n:check": "objectstack i18n check --strict",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
