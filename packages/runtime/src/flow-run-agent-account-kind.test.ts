@@ -96,6 +96,14 @@ describe('[ADR-0090 D10] a run an OAuth-delegated agent starts carries the deleg
         expect(await viaAction(empty)).toMatchObject({ permissions: [], positions: [], principalKind: 'agent' });
     });
 
+    it('both doors forward the agent\'s OAuth client beside the delegation, so only that agent resumes the run', async () => {
+        const withClient = { ...DELEGATED, performedBy: { clientId: 'client_a' } };
+        expect(viaTrigger(withClient)).toMatchObject({ ...DELEGATION, performedBy: { clientId: 'client_a' } });
+        expect(await viaAction(withClient)).toMatchObject({ ...DELEGATION, performedBy: { clientId: 'client_a' } });
+        // A person's and an account's runs carry no client.
+        expect('performedBy' in viaTrigger({ ...PERSON, performedBy: { clientId: 'client_a' } })).toBe(false);
+    });
+
     it('the body cannot name a delegation: an `onBehalfOf` param stays a flow param', () => {
         const ctx = buildAutomationContext({ onBehalfOf: { userId: 'u_other' }, params: {} }, { request: {}, executionContext: PERSON } as any) as any;
         expect('onBehalfOf' in ctx).toBe(false);

@@ -309,6 +309,23 @@ describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that de
     }
   });
 
+  describe('a resume door reads what a paused run carries (suspendedRunDelegation)', () => {
+    it('a run the agent started names its delegator and its client; the person\'s own run names none; an unknown id is null', async () => {
+      const agents = await run('dlg_paused_note', { ...delegated(WRITE), performedBy: { clientId: 'client_a' } });
+      const own = await run('dlg_paused_note', person());
+      expect([agents.status, own.status]).toEqual(['paused', 'paused']);
+      expect(await automation.suspendedRunDelegation(agents.runId!)).toEqual({
+        onBehalfOf: { userId: 'usr_mia', principalKind: 'human' }, clientId: 'client_a',
+      });
+      expect(await automation.suspendedRunDelegation(own.runId!)).toEqual({});
+      expect(await automation.suspendedRunDelegation('run_unknown')).toBeNull();
+      // Read-only: both runs are still parked and resume as before.
+      expect((await automation.resume(agents.runId!, {} as never)).success).toBe(true);
+      expect((await automation.resume(own.runId!, {} as never)).success).toBe(true);
+      expect(await automation.suspendedRunDelegation(own.runId!)).toBeNull();
+    });
+  });
+
   describe('runAs:\'system\': the elevated run carries the delegation', () => {
     it('its writes name the delegation, and a runAs:\'user\' hook they fire is bounded as the agent is', async () => {
       const before = hookReads.length;

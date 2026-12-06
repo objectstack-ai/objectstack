@@ -87,6 +87,8 @@ interface Options {
     withoutGetRun?: boolean;
     /** What `resume` answers. */
     result?: unknown;
+    /** [ADR-0090 D10] What `suspendedRunDelegation` answers; omitted, the service has no such member. */
+    delegation?: unknown;
 }
 
 /**
@@ -119,6 +121,7 @@ function makeDispatcher(
         getFlow: async (name: string) => ({ name, nodes: [] }),
     };
     if (!options.withoutGetRun) automation.getRun = getRun;
+    if ('delegation' in options) automation.suspendedRunDelegation = async () => options.delegation;
 
     const services: Record<string, unknown> = { automation };
     if (security === 'partial') {
@@ -440,6 +443,55 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
                     });
                 }
             }
+        }
+    });
+});
+
+describe('[ADR-0090 D10] the resume door — a delegated agent resumes only a run that carries its own delegation', () => {
+    /** An OAuth-delegated agent (client `client_a`) acting for u1, the run's starter. */
+    const AGENT = (clientId = 'client_a'): HttpProtocolContext =>
+        ({
+            request: {},
+            executionContext: {
+                userId: 'u1', principalKind: 'agent', onBehalfOf: { userId: 'u1', principalKind: 'human' },
+                performedBy: { clientId }, permissions: ['agent_ceiling'], positions: [],
+            },
+        } as unknown as HttpProtocolContext);
+    const OWN = { onBehalfOf: { userId: 'u1', principalKind: 'human' }, clientId: 'client_a' };
+
+    for (const [what, delegation, security] of [
+        ['a run the person started herself', {}, 'refusing'],
+        ['a run the person started herself, even with the run-state grant', {}, 'granting'],
+        ['a run another agent client started for her', { ...OWN, clientId: 'client_b' }, 'refusing'],
+        ['a run carrying a delegation for a different delegator', { ...OWN, onBehalfOf: { userId: 'u2', principalKind: 'human' } }, 'granting'],
+        ['a run that is no longer suspended', null, 'refusing'],
+    ] as const) {
+        it(`${what}: refused PERMISSION_DENIED / 403, and resume is NOT called`, async () => {
+            const h = makeDispatcher(security, { delegation });
+            const { response } = await resumeAs(h, AGENT());
+            expect([codeOf(response), statusOf(response)]).toEqual(['PERMISSION_DENIED', 403]);
+            expect(h.resume).not.toHaveBeenCalled();
+        });
+    }
+
+    it('a service that cannot say what the run carries: the delegated caller is refused', async () => {
+        const h = makeDispatcher('granting');
+        const { response } = await resumeAs(h, AGENT());
+        expect([codeOf(response), statusOf(response)]).toEqual(['PERMISSION_DENIED', 403]);
+        expect(h.resume).not.toHaveBeenCalled();
+    });
+
+    it('the run the same agent started for the same person: admitted, resume called', async () => {
+        const h = makeDispatcher('refusing', { delegation: OWN });
+        await resumeAs(h, AGENT());
+        expect(h.resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('CONTROL: the person resumes her own run, and a system context resumes, with no delegation read', async () => {
+        for (const ctx of [STARTER(), SYSTEM_CTX()]) {
+            const h = makeDispatcher('refusing', { delegation: OWN });
+            await resumeAs(h, ctx);
+            expect(h.resume).toHaveBeenCalledTimes(1);
         }
     });
 });
