@@ -25,6 +25,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
+import { carryDelegatedChildEnding, decidingSignalOf } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -441,17 +442,20 @@ async function deciderSegmentContext(
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
     const context = run.context;
-    const decider = signal[RESUME_AUTHORITY_SERVICE] === true ? signal.resumedBy : undefined;
-    if (typeof decider !== 'string' || decider === '') return context;
+    // [ADR-0090 D10] The owning service's decision, or the delegation a
+    // child's ending act carried up to this parent (`run-parent-delegation.ts`).
+    const decided = decidingSignalOf(signal, context);
+    const decider = decided?.resumedBy;
+    if (!decided || typeof decider !== 'string' || decider === '') return context;
     // The decider's segment names exactly the DECISION's impersonating
     // administrator: the one the owning service read off the decision
     // request's session, honoured only beside the decider it vouches for.
     // The stamp of the write that STARTED the run is never carried over:
     // whoever was at the keyboard then did not make this decision.
-    const impersonatedBy = decisionImpersonatorOf(signal);
+    const impersonatedBy = decisionImpersonatorOf(decided);
     // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
     // segment bounded as that delegation (`run-decision-delegation.ts`).
-    const delegation = decisionDelegationOf(signal);
+    const delegation = decisionDelegationOf(decided);
     if (context?.userId === decider) {
         if (context.impersonatedBy === impersonatedBy && !delegation) return context;
         const same: AutomationContext = { ...context };
@@ -1767,7 +1771,8 @@ export async function resumeInternal(
                 // Child completed — continue below with its output as the
                 // resume signal (replaces the caller's signal, which the
                 // child already consumed).
-                signal = this.buildSubflowResumeSignal(childRun.context, childRes.output);
+                // [ADR-0090 D10] Carrying the delegation the child's ending act ran as.
+                signal = carryDelegatedChildEnding(this.buildSubflowResumeSignal(childRun.context, childRes.output), signal, childRun.context);
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events, onto the same step.
@@ -2234,7 +2239,7 @@ export async function resumeInternal(
             // `summary`.
             const droppedFields = dropEventsOf(steps);
             if (!skipBubble) {
-                await this.bubbleToParent(run, output, summary, undefined, droppedFields);
+                await this.bubbleToParent(run, output, summary, undefined, droppedFields, context);
             }
 
             // Surface the flow's friendly completion message so a screen-flow
@@ -2311,6 +2316,8 @@ export async function resumeInternal(
                         (refused.output ?? {}) as Record<string, unknown>,
                         refused.summary,
                         { message: err.message },
+                        undefined,
+                        context,
                     );
                 }
                 return refused;

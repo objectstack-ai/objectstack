@@ -35,6 +35,7 @@
 
 import type { FlowParsed, ActionDescriptor, FlowRunSummary } from '@objectstack/spec/automation';
 import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
+import { carryChildEndingDelegation } from './run-parent-delegation.js';
 import type {
     AutomationContext,
     AutomationResult,
@@ -547,6 +548,12 @@ export class ResumeFacet {
          * carries), credited to the parent's awaiting step beside `summary`.
          */
         droppedFields?: readonly DroppedFieldsEvent[],
+        /**
+         * [ADR-0090 D10] The context this child's ending segment ran on: a
+         * child ended through a delegation wakes its parent bounded as that
+         * delegation (`./run-parent-delegation.ts`).
+         */
+        endingContext?: AutomationContext,
     ): Promise<void> {
         const ctx = run.context as Record<string, unknown> | undefined;
         const parentRunId = ctx?.$parentRunId;
@@ -561,6 +568,7 @@ export class ResumeFacet {
                 // the one writer allowed to set them (#3853 follow-up).
                 ? engineBuilt({ variables: { [`${mapNode}.$mapItemOutput`]: output ?? null, [`${mapNode}.$mapItemDone`]: true } })
                 : this.buildSubflowResumeSignal(run.context, output);
+            carryChildEndingDelegation(sig, endingContext ?? run.context);
             const parentRes = await this.resumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
             if (!parentRes.success) {
                 // #6499 — `parentRes.error` is the envelope field that carries
