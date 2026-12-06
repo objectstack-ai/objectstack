@@ -73,7 +73,7 @@ export function GroupColumnsControl({
       aria-label={t('engine.studio.designer.group.columnsLabel', locale)}
       title={t('engine.studio.designer.group.columnsHint', locale)}
       data-testid={testId}
-      className="mr-1 inline-flex h-7 items-center rounded-md border p-0.5"
+      className="mx-1 inline-flex h-7 items-center rounded-md border p-0.5"
     >
       {GROUP_COLUMNS_CHOICES.map((choice) => {
         const pressed = choice.value === value;

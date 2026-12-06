@@ -747,17 +747,6 @@ function Section({
           })}
         </span>
         <div className="ml-auto flex items-center gap-0.5">
-          {isDeclared && !readOnly && !relatedTable && onColumns && (
-            // #39711 — the group's column count on the record page. A group
-            // placing a related table draws no fields, and the parse refuses
-            // `columns` on it, so it has no control.
-            <GroupColumnsControl
-              value={declaredColumns}
-              onChange={onColumns}
-              locale={locale}
-              testId={`form-designer-group-columns-${unCid(containerId)}`}
-            />
-          )}
           {isDeclared && !readOnly && (
             <>
               {/* A boundary arrow says why it is off, on hover, focus and
@@ -806,6 +795,18 @@ function Section({
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </>
+          )}
+          {isDeclared && !readOnly && !relatedTable && onColumns && (
+            // #39711 — the group's column count on the record page, after the
+            // group's own move and delete buttons in Tab order. A group placing
+            // a related table draws no fields, and the parse refuses `columns`
+            // on it, so it has no control.
+            <GroupColumnsControl
+              value={declaredColumns}
+              onChange={onColumns}
+              locale={locale}
+              testId={`form-designer-group-columns-${unCid(containerId)}`}
+            />
           )}
           {isDeclared && onSelect && (
             // The section settings trigger: opens ObjectGroupInspector.

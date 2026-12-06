@@ -62,13 +62,17 @@ function inLang(lang: Lang, node: React.ReactElement): React.ReactElement {
 
 function renderDesigner(
   fields: Array<Record<string, unknown>>,
-  { lang = 'en', selectedField }: { lang?: Lang; selectedField?: string } = {},
+  {
+    lang = 'en',
+    selectedField,
+    fieldGroups,
+  }: { lang?: Lang; selectedField?: string; fieldGroups?: Array<Record<string, unknown>> } = {},
 ) {
   render(
     inLang(
       lang,
       <ObjectFormDesigner
-        draft={{ name: 'crm_deal', fields }}
+        draft={{ name: 'crm_deal', fields, ...(fieldGroups ? { fieldGroups } : {}) }}
         systemFieldNames={new Set()}
         onChange={() => {}}
         onSelectField={() => {}}
@@ -122,7 +126,11 @@ describe('form designer field card type tag (objectui#13148)', () => {
 
   it('every catalog type reads its own row, and its span still keys on the spec id', () => {
     const ids = Object.keys(FIELD_TYPE_META) as FieldTypeId[];
-    renderDesigner(ids.map((id) => ({ name: `f_${id}`, type: id, label: `Field ${id}` })));
+    // In a two-column group (#39711): the canvas draws an undeclared group in
+    // one column, where no card spans.
+    renderDesigner(ids.map((id) => ({ name: `f_${id}`, type: id, label: `Field ${id}`, group: 'all' })), {
+      fieldGroups: [{ key: 'all', label: 'All', columns: 2 }],
+    });
     for (const id of ids) {
       const name = t(`engine.fieldType.${id}`, 'en-US');
       expect(name, `no en-US row for ${id}`).not.toBe(`engine.fieldType.${id}`);
