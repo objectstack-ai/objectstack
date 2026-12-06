@@ -17,9 +17,11 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * chart's ResponsiveContainer is `width:100%`, a cycle), but taken from the
  * viewport. Now a bubble that carries a chart takes its column's full width
  * and the box fills it, up to 520px. This spec measures, in Chromium, the box
- * and its last bar inside the bubble and the column at the dock's narrow and
- * wide widths, on a phone and on the full-page chat; the full page keeps the
- * 520px it had.
+ * and its last bar inside the bubble and the column at the dock's narrowest
+ * width (`DOCK_MIN_WIDTH`), its default width, the card's measured 419px and
+ * its widest width at 1280px and 1920px viewports (the viewport less
+ * `DOCK_CONTENT_MIN_WIDTH`, as `clampDockWidth` caps it), on a phone and on
+ * the full-page chat; the full page keeps the 520px it had.
  *
  * A Playwright spec and not a vitest test for the reason
  * `record-header-title-width.spec.ts` gives: jsdom has no layout engine, so a
@@ -27,7 +29,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * pinned beside the component in
  * `packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.chartOrder-13492.test.tsx`.
  *
- * REAL, read out of the sources at run time: the chat root's size-container
+ * REAL, read out of the sources at run time: the dock's width bounds
+ * (`DOCK_MIN_WIDTH`, `DOCK_DEFAULT_WIDTH`, `DOCK_CONTENT_MIN_WIDTH` in
+ * `chatDockState.ts`), the chat root's size-container
  * class, the plain surface's gutter and assistant width and its centred column
  * (`ChatbotEnhanced.tsx`), the conversation and its content
  * (`elements/conversation.tsx`), the message and its bubble
@@ -50,6 +54,22 @@ const FILES = {
   message: `${CHATBOT}/elements/message.tsx`,
   conversation: `${CHATBOT}/elements/conversation.tsx`,
 } as const;
+const DOCK_STATE = 'packages/app-shell/src/layout/chatDockState.ts';
+const dockSrc = readFileSync(path.join(REPO_ROOT, DOCK_STATE), 'utf8');
+/** One numeric constant out of `chatDockState.ts`; a missing one throws. */
+function dockConstant(name: string): number {
+  const m = dockSrc.match(new RegExp(`export const ${name} = (\\d+);`));
+  if (!m) throw new Error(`${DOCK_STATE}: no numeric \`${name}\` — the dock widths this spec measures are unknown.`);
+  return Number(m[1]);
+}
+const DOCK = {
+  min: dockConstant('DOCK_MIN_WIDTH'),
+  default: dockConstant('DOCK_DEFAULT_WIDTH'),
+  contentMin: dockConstant('DOCK_CONTENT_MIN_WIDTH'),
+};
+/** The widest rail `clampDockWidth` allows at a viewport: the main content keeps its minimum. */
+const widestDock = (viewport: number) => Math.max(DOCK.min, viewport - DOCK.contentMin);
+
 const SRC = Object.fromEntries(
   Object.entries(FILES).map(([key, rel]) => [key, readFileSync(path.join(REPO_ROOT, rel), 'utf8')]),
 ) as Record<keyof typeof FILES, string>;
@@ -215,9 +235,17 @@ test.describe('a chart in an AI chat answer stays inside the chat column (object
     expect(r.lastBar.right, 'the last bar was not clipped under the old width').toBeGreaterThan(r.bubble.right + 0.5);
   });
 
-  for (const width of [360, 419, 480, 560]) {
-    test(`a ${width}px dock at a 1280px viewport keeps the chart and all seven bars inside the column`, async ({ page }) => {
-      expectInsideColumn(await readChart(page, { viewport: 1280, width }));
+  // The rail is `border-l` and border-box (`ChatDock.tsx`), so the chat inside
+  // a rail of width W is W - 1 px wide. The card's 419px is the chat's own width.
+  for (const [label, viewport, chat] of [
+    [`the narrowest dock (${DOCK.min}px rail)`, 1280, DOCK.min - 1],
+    [`the default dock (${DOCK.default}px rail)`, 1280, DOCK.default - 1],
+    ["the card's dock (419px chat)", 1280, 419],
+    [`the widest dock (${widestDock(1280)}px rail)`, 1280, widestDock(1280) - 1],
+    [`the widest dock (${widestDock(1920)}px rail)`, 1920, widestDock(1920) - 1],
+  ] as const) {
+    test(`${label} at a ${viewport}px viewport keeps the chart and all seven bars inside the column`, async ({ page }) => {
+      expectInsideColumn(await readChart(page, { viewport, width: chat }));
     });
   }
 
