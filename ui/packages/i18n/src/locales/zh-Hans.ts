@@ -4490,7 +4490,9 @@ const zh = {
       colObject: "对象",
       overviewEmpty: "你所管理的回收站中没有已删除的记录。",
       overviewLoadFailed: "无法读取回收站。",
-      entryCount: "已删除记录：{{count}}",
+      entryCount: "{{count}} 条已删除记录",
+      entryCount_one: "{{count}} 条已删除记录",
+      entryCount_other: "{{count}} 条已删除记录",
     },
   },
   objectActions: {

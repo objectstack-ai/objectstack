@@ -4140,7 +4140,9 @@ const de = {
       colObject: "Objekt",
       overviewEmpty: "In den Papierkörben, die Sie verwalten, liegen keine gelöschten Datensätze.",
       overviewLoadFailed: "Der Papierkorb konnte nicht gelesen werden.",
-      entryCount: "Gelöschte Datensätze: {{count}}",
+      entryCount: "{{count}} gelöschte Datensätze",
+      entryCount_one: "{{count}} gelöschter Datensatz",
+      entryCount_other: "{{count}} gelöschte Datensätze",
     },
   },
   objectActions: {

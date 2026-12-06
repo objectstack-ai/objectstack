@@ -16,6 +16,10 @@
  *   next one and appends it.
  * - Restore is a restore, never a create; a refusal says why, by label.
  * - Empty asks first, then reports how many it removed.
+ * - objectstack#39474 — with the SDK's `recycleBin.overview`, the page opens on
+ *   every managed object's entries, newest first, with an Object column and
+ *   each object's count beside it in the list; a restore there is under the
+ *   entry's own object, and there is no empty across objects.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -330,5 +334,109 @@ describe.each(['en', 'zh'] as const)('Setup → Recycle bin: restore and empty i
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(doors.empty).not.toHaveBeenCalled();
     expect(screen.getAllByTestId('recycle-bin-entry')).toHaveLength(2);
+  });
+});
+
+describe('Setup → Recycle bin: the overview across objects (objectstack#39474)', () => {
+  const pack = PACKS.en;
+  const noteEntry = entry(7, {
+    object: 'crm_note',
+    recordId: 'n_7',
+    deletedAt: '2026-11-09T10:00:00.000Z',
+    rows: [{ object: 'crm_note', id: 'n_7', values: { id: 'n_7' } }],
+  });
+  let overviewError: unknown = null;
+  const overview = vi.fn(async (opts?: { limit?: number; offset?: number }) => {
+    if (overviewError) throw overviewError;
+    const all = [noteEntry, ...bin];
+    const offset = opts?.offset ?? 0;
+    const limit = opts?.limit ?? 50;
+    const counts = [
+      { object: 'crm_lead', count: bin.length },
+      { object: 'crm_note', count: 1 },
+    ].filter((c) => c.count > 0);
+    return { counts, entries: all.slice(offset, offset + limit), hasMore: offset + limit < all.length };
+  });
+
+  beforeEach(() => {
+    overviewError = null;
+    overview.mockClear();
+    (doors as Record<string, unknown>).overview = overview;
+  });
+  afterEach(() => {
+    delete (doors as Record<string, unknown>).overview;
+  });
+
+  it("opens on every managed object's entries, newest first, naming each object, with each count beside it in the list", async () => {
+    renderPage('en', MANAGER);
+    const rows = await screen.findAllByTestId('recycle-bin-overview-entry');
+    expect(rows).toHaveLength(3);
+    expect(overview).toHaveBeenCalledWith({ limit: 50, offset: 0 });
+    expect(doors.list).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: pack.recycleBin.page.allTitle })).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Note')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Lead 1')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Lead')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: pack.recycleBin.page.objectsList });
+    await waitFor(() => expect(within(list).getAllByTestId('recycle-bin-object-count')).toHaveLength(2));
+    expect(within(within(list).getByRole('button', { name: /Lead/ })).getByTestId('recycle-bin-object-count'))
+      .toHaveAttribute('aria-label', fill(pack.recycleBin.page.entryCount, { count: 2 }));
+    expect(within(within(list).getByRole('button', { name: /Note/ })).getByTestId('recycle-bin-object-count')).toHaveTextContent('1');
+  });
+
+  it('offers no empty across objects', async () => {
+    renderPage('en', MANAGER);
+    await screen.findAllByTestId('recycle-bin-overview-entry');
+    expect(screen.queryByTestId('recycle-bin-empty-action')).toBeNull();
+    expect(screen.queryByRole('button', { name: pack.recycleBin.page.emptyAction })).toBeNull();
+  });
+
+  it("restores an entry under its own object, drops its row, and moves that object's count", async () => {
+    renderPage('en', MANAGER);
+    const rows = await screen.findAllByTestId('recycle-bin-overview-entry');
+    fireEvent.click(within(rows[1]).getByRole('button', { name: pack.recycleBin.page.restore }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(adapter.restoreRecycleBinEntry).toHaveBeenCalledWith('crm_lead', 'rb_1');
+    expect(adapter.create).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getAllByTestId('recycle-bin-overview-entry')).toHaveLength(2));
+    const list = screen.getByRole('list', { name: pack.recycleBin.page.objectsList });
+    expect(within(within(list).getByRole('button', { name: /Lead/ })).getByTestId('recycle-bin-object-count')).toHaveTextContent('1');
+  });
+
+  it('picking an object reads its own bin, and the counts with one smallest overview page', async () => {
+    renderPage('en', MANAGER, '?object=crm_lead');
+    expect(await screen.findAllByTestId('recycle-bin-entry')).toHaveLength(2);
+    expect(doors.list).toHaveBeenCalledWith('crm_lead', { limit: 50, offset: 0 });
+    await waitFor(() => expect(overview).toHaveBeenCalledWith({ limit: 1 }));
+    expect(screen.queryByTestId('recycle-bin-overview')).toBeNull();
+    const list = screen.getByRole('list', { name: pack.recycleBin.page.objectsList });
+    await waitFor(() => expect(within(list).getAllByTestId('recycle-bin-object-count')).toHaveLength(2));
+  });
+
+  it('an empty overview says so', async () => {
+    bin = [];
+    overview.mockImplementationOnce(async () => ({ counts: [], entries: [], hasMore: false }));
+    renderPage('en', MANAGER);
+    expect(await screen.findByTestId('recycle-bin-overview-empty')).toHaveTextContent(pack.recycleBin.page.overviewEmpty);
+  });
+
+  it('a failed overview says so, with a retry', async () => {
+    overviewError = Object.assign(new Error('raw'), { code: 'NOT_IMPLEMENTED', httpStatus: 501 });
+    renderPage('en', MANAGER);
+    const alert = await screen.findByTestId('recycle-bin-overview-load-failed');
+    expect(alert).toHaveTextContent(pack.recycleBin.page.overviewLoadFailed);
+    expect(alert).toHaveTextContent(pack.recycleBin.refusal.notAvailable);
+    overviewError = null;
+    fireEvent.click(within(alert).getByRole('button'));
+    expect(await screen.findAllByTestId('recycle-bin-overview-entry')).toHaveLength(3);
+  });
+
+  it('Load more reads the next overview page at offset 50 and appends it', async () => {
+    bin = Array.from({ length: 60 }, (_, i) => entry(i + 1));
+    renderPage('en', MANAGER);
+    expect(await screen.findAllByTestId('recycle-bin-overview-entry')).toHaveLength(50);
+    fireEvent.click(screen.getByRole('button', { name: pack.recycleBin.page.loadMore }));
+    await waitFor(() => expect(screen.getAllByTestId('recycle-bin-overview-entry')).toHaveLength(61));
+    expect(overview).toHaveBeenLastCalledWith({ limit: 50, offset: 50 });
   });
 });

@@ -4228,7 +4228,10 @@ const es = {
       colObject: "Objeto",
       overviewEmpty: "No hay registros eliminados en las papeleras que administra.",
       overviewLoadFailed: "No se pudo leer la papelera.",
-      entryCount: "Registros eliminados: {{count}}",
+      entryCount: "{{count}} registros eliminados",
+      entryCount_one: "{{count}} registro eliminado",
+      entryCount_many: "{{count}} de registros eliminados",
+      entryCount_other: "{{count}} registros eliminados",
     },
   },
   objectActions: {

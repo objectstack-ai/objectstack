@@ -4223,7 +4223,10 @@ const pt = {
       colObject: "Objeto",
       overviewEmpty: "Não há registros excluídos nas lixeiras que você gerencia.",
       overviewLoadFailed: "Não foi possível ler a lixeira.",
-      entryCount: "Registros excluídos: {{count}}",
+      entryCount: "{{count}} registros excluídos",
+      entryCount_one: "{{count}} registro excluído",
+      entryCount_many: "{{count}} de registros excluídos",
+      entryCount_other: "{{count}} registros excluídos",
     },
   },
   objectActions: {

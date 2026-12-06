@@ -5126,7 +5126,9 @@ const en = {
       colObject: "Object",
       overviewEmpty: "No deleted records are in the recycle bins you manage.",
       overviewLoadFailed: "Could not read the recycle bin.",
-      entryCount: "Deleted records: {{count}}",
+      entryCount: "{{count}} deleted records",
+      entryCount_one: "{{count}} deleted record",
+      entryCount_other: "{{count}} deleted records",
     },
   },
   objectActions: {

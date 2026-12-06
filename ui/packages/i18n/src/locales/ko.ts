@@ -4139,7 +4139,9 @@ const ko = {
       colObject: "개체",
       overviewEmpty: "관리하는 휴지통에 삭제된 레코드가 없습니다.",
       overviewLoadFailed: "휴지통을 읽을 수 없습니다.",
-      entryCount: "삭제된 레코드: {{count}}",
+      entryCount: "삭제된 레코드 {{count}}개",
+      entryCount_one: "삭제된 레코드 {{count}}개",
+      entryCount_other: "삭제된 레코드 {{count}}개",
     },
   },
   objectActions: {

@@ -4142,7 +4142,9 @@ const ja = {
       colObject: "オブジェクト",
       overviewEmpty: "管理しているごみ箱に削除済みのレコードはありません。",
       overviewLoadFailed: "ごみ箱を読み込めませんでした。",
-      entryCount: "削除済みレコード: {{count}}",
+      entryCount: "削除済みレコード {{count}} 件",
+      entryCount_one: "削除済みレコード {{count}} 件",
+      entryCount_other: "削除済みレコード {{count}} 件",
     },
   },
   objectActions: {

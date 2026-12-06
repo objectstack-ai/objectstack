@@ -4490,7 +4490,9 @@ const zhHant = {
       colObject: "物件",
       overviewEmpty: "你所管理的回收站中沒有已刪除的記錄。",
       overviewLoadFailed: "無法讀取回收站。",
-      entryCount: "已刪除記錄：{{count}}",
+      entryCount: "{{count}} 條已刪除記錄",
+      entryCount_one: "{{count}} 條已刪除記錄",
+      entryCount_other: "{{count}} 條已刪除記錄",
     },
   },
   objectActions: {

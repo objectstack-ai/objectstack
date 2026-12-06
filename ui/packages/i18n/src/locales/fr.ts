@@ -4224,7 +4224,10 @@ const fr = {
       colObject: "Objet",
       overviewEmpty: "Aucun enregistrement supprimé dans les corbeilles que vous gérez.",
       overviewLoadFailed: "Impossible de lire la corbeille.",
-      entryCount: "Enregistrements supprimés : {{count}}",
+      entryCount: "{{count}} enregistrements supprimés",
+      entryCount_one: "{{count}} enregistrement supprimé",
+      entryCount_many: "{{count}} d’enregistrements supprimés",
+      entryCount_other: "{{count}} enregistrements supprimés",
     },
   },
   objectActions: {

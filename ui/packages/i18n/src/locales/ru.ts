@@ -4325,7 +4325,11 @@ const ru = {
       colObject: "Объект",
       overviewEmpty: "В корзинах, которыми вы управляете, нет удалённых записей.",
       overviewLoadFailed: "Не удалось прочитать корзину.",
-      entryCount: "Удалённые записи: {{count}}",
+      entryCount: "Удалённых записей: {{count}}",
+      entryCount_one: "Удалённых записей: {{count}}",
+      entryCount_few: "Удалённых записей: {{count}}",
+      entryCount_many: "Удалённых записей: {{count}}",
+      entryCount_other: "Удалённых записей: {{count}}",
     },
   },
   objectActions: {

@@ -4491,6 +4491,12 @@ const ar = {
       overviewEmpty: "لا توجد سجلات محذوفة في سلال المحذوفات التي تديرها.",
       overviewLoadFailed: "تعذّرت قراءة سلة المحذوفات.",
       entryCount: "السجلات المحذوفة: {{count}}",
+      entryCount_zero: "السجلات المحذوفة: {{count}}",
+      entryCount_one: "السجلات المحذوفة: {{count}}",
+      entryCount_two: "السجلات المحذوفة: {{count}}",
+      entryCount_few: "السجلات المحذوفة: {{count}}",
+      entryCount_many: "السجلات المحذوفة: {{count}}",
+      entryCount_other: "السجلات المحذوفة: {{count}}",
     },
   },
   objectActions: {
