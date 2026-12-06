@@ -1,0 +1,269 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A sharing rule's whole-rule pass sees EVERY record it matches, and a read
+ * that does not answer in full revokes nothing.
+ *
+ * ## The defect
+ *
+ * `SharingRuleService.findMatchingRows`, the criteria read behind every
+ * whole-rule pass (`evaluateRule`, the object re-grant, the per-user
+ * membership pass), was one engine read capped at 5,000 rows. Its answer is
+ * diffed against the rule's materialised grants, so a rule matching more than
+ * 5,000 records in one organization had the grants on the rest revoked, or
+ * never written, with no warning. A read that failed was answered as "matches
+ * nothing" outside the declared-rule backfill, which revoked every grant.
+ *
+ * ## What is pinned
+ *
+ * - every one of more than 5,000 matching records keeps its grant (none is
+ *   revoked) and every one that lacks a grant gets it, for a rule-wide
+ *   recipient and for a `field` recipient (the criteria read's two callers),
+ *   and for the per-user membership pass;
+ * - the read is paged: more than one page, none of them larger than the
+ *   declared-rule reconcile's page;
+ * - a page that fails part-way rejects the pass, revokes nothing and says so.
+ *
+ * ## Why more than 5,000 rows, on a real driver
+ *
+ * The cap under test was 5,000 rows, so only a fixture past it can tell the
+ * paged read from the capped one; the page size (shared with the declared-rule
+ * reconcile, which has no smaller seam) then gives six pages. The seeding goes
+ * through the driver's `bulkCreate`, and each case asserts on a pass that
+ * writes only the grants past the old cap, which keeps the file fast. A real
+ * `SqlDriver` behind a real `ObjectQL` answers the keyset read (`$gt` on
+ * `id`, ordered by `id`) the way production does, which a fake would have to
+ * imitate.
+ */
+
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+
+import { SharingService } from './sharing-service.js';
+import { SharingRuleService } from './sharing-rule-service.js';
+import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
+
+const OBJECT = 'os39851_deal';
+const ORG = 'org_39851';
+const RECIPIENT = 'usr_39851_team';
+const OWNER = 'usr_39851_owner';
+/** Past the old 5,000-row cap, and more than one page. */
+const MATCHES = 5_250;
+/** Records the rule's criteria do not match, in the same organization. */
+const NON_MATCHES = 40;
+const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
+
+const DEAL_FIELDS: Record<string, Record<string, unknown>> = {
+  id: { type: 'text', name: 'id', label: 'Id', primary: true },
+  stage: { type: 'text', name: 'stage', label: 'Stage' },
+  owner_id: { type: 'lookup', name: 'owner_id', label: 'Owner', reference: 'sys_user' },
+  organization_id: { type: 'text', name: 'organization_id', label: 'Org' },
+};
+
+const SHARE_FIELDS: Record<string, Record<string, unknown>> = Object.fromEntries(
+  ['organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id',
+    'reason', 'granted_by']
+    .map((name) => [name, { type: 'text', name, label: name }]),
+);
+SHARE_FIELDS.id = { type: 'text', name: 'id', label: 'Id', primary: true };
+
+const RULE_FIELDS: Record<string, Record<string, unknown>> = Object.fromEntries(
+  ['organization_id', 'name', 'label', 'description', 'object_name', 'criteria_json', 'recipient_type', 'recipient_id',
+    'access_level', 'managed_by']
+    .map((name) => [name, { type: 'text', name, label: name }]),
+);
+RULE_FIELDS.id = { type: 'text', name: 'id', label: 'Id', primary: true };
+RULE_FIELDS.active = { type: 'boolean', name: 'active', label: 'Active' };
+RULE_FIELDS.customized = { type: 'boolean', name: 'customized', label: 'Customized' };
+
+const dealId = (i: number) => `deal_${String(i).padStart(5, '0')}`;
+const matchingIds = Array.from({ length: MATCHES }, (_, i) => dealId(i));
+
+const open: SqlDriver[] = [];
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (open.length) await open.pop()?.disconnect?.();
+});
+
+async function bulk(driver: SqlDriver, object: string, rows: Record<string, unknown>[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 200) await driver.bulkCreate(object, rows.slice(i, i + 200));
+}
+
+async function boot(recipient: 'user' | 'field') {
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  open.push(driver);
+  const ql = new ObjectQL();
+  ql.registerDriver(driver as never, true);
+  await ql.init();
+  ql.setTenancyPostureProvider(() => 'isolated');
+  ql.registerObject({ name: OBJECT, label: 'Deal', sharingModel: 'private', fields: DEAL_FIELDS } as never);
+  ql.registerObject({ name: 'sys_record_share', label: 'Record Share', isSystem: true, fields: SHARE_FIELDS } as never);
+  ql.registerObject({ name: 'sys_sharing_rule', label: 'Sharing Rule', isSystem: true, fields: RULE_FIELDS } as never);
+  await driver.initObjects([
+    { name: OBJECT, fields: DEAL_FIELDS } as never,
+    { name: 'sys_record_share', fields: SHARE_FIELDS } as never,
+    { name: 'sys_sharing_rule', fields: RULE_FIELDS } as never,
+  ]);
+
+  // Matching and non-matching rows interleaved in id order, so a page
+  // boundary never coincides with the criteria's boundary.
+  const deals: Record<string, unknown>[] = matchingIds.map((id) => ({ id, stage: 'won', owner_id: OWNER, organization_id: ORG }));
+  for (let i = 0; i < NON_MATCHES; i++) {
+    deals.push({ id: `${dealId(i * 131)}_lost`, stage: 'lost', owner_id: OWNER, organization_id: ORG });
+  }
+  await bulk(driver, OBJECT, deals);
+
+  const now = '2026-01-01T00:00:00Z';
+  const ruleId = `srule_39851_${recipient}`;
+  await driver.create('sys_sharing_rule', {
+    id: ruleId,
+    organization_id: ORG,
+    name: `os39851_${recipient}`,
+    label: 'Won deals',
+    object_name: OBJECT,
+    criteria_json: JSON.stringify({ stage: 'won' }),
+    recipient_type: recipient,
+    recipient_id: recipient === 'user' ? RECIPIENT : 'owner_id',
+    access_level: 'read',
+    active: true,
+    managed_by: 'admin',
+    customized: false,
+    created_at: now,
+    updated_at: now,
+  } as never);
+
+  const warn = vi.fn();
+  const sharing = new SharingService({ engine: ql as never });
+  const rules = new SharingRuleService({ engine: ql as never, sharing, logger: { warn, info: vi.fn(), error: vi.fn() } as never });
+  const rule = (await rules.getRule(ruleId, SYSTEM))!;
+  const grantee = recipient === 'user' ? RECIPIENT : OWNER;
+
+  return {
+    ql,
+    rules,
+    rule,
+    warn,
+    /** Grants of the rule already materialised, on the first `count` matching records. */
+    seedGrants: (count: number) =>
+      bulk(driver, 'sys_record_share', matchingIds.slice(0, count).map((recordId, i) => ({
+        id: `shr_39851_${i}`,
+        organization_id: ORG,
+        object_name: OBJECT,
+        record_id: recordId,
+        recipient_type: 'user',
+        recipient_id: grantee,
+        access_level: 'read',
+        source: 'rule',
+        source_id: ruleId,
+        created_at: now,
+      }))),
+    /** The records holding a grant of the rule for its recipient, sorted. */
+    granted: async (): Promise<string[]> => {
+      const rows = (await driver.find('sys_record_share', { where: { source_id: ruleId, recipient_id: grantee } } as never)) as any[];
+      return rows.map((r) => String(r.record_id)).sort();
+    },
+    /** Every engine read of the rule's object, as its `limit`. */
+    traceCriteriaReads: () => {
+      const limits: unknown[] = [];
+      const find = ql.find.bind(ql);
+      vi.spyOn(ql, 'find').mockImplementation((async (object: string, options: any) => {
+        if (object === OBJECT) limits.push(options?.limit);
+        return find(object, options);
+      }) as never);
+      return limits;
+    },
+    /** The `n`th read of the rule's object (1-based) fails with a driver error. */
+    failCriteriaRead: (n: number) => {
+      let reads = 0;
+      const find = ql.find.bind(ql);
+      vi.spyOn(ql, 'find').mockImplementation((async (object: string, options: any) => {
+        if (object === OBJECT && ++reads === n) throw new Error('SQLITE_IOERR: disk I/O error');
+        return find(object, options);
+      }) as never);
+    },
+  };
+}
+
+describe('a sharing rule matching more than 5,000 records in one organization', () => {
+  it('evaluateRule keeps the grant on every matching record: none past 5,000 is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 0, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+    // Paged: more than one page, none of them over the reconcile's page size.
+    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.every((limit) => limit === DECLARED_RULE_RECONCILE_PAGE)).toBe(true);
+  });
+
+  it('evaluateRule grants every matching record past 5,000 that holds no grant yet', async () => {
+    const h = await boot('user');
+    await h.seedGrants(5_000);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('a `field` rule reads every matching row too: its owner keeps every grant and gains the missing ones', async () => {
+    const h = await boot('field');
+    await h.seedGrants(5_000);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('the per-user membership pass keeps the user\'s grant on every matching record', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+
+    const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 0, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+});
+
+describe('a criteria read that fails part-way revokes nothing', () => {
+  it('evaluateRule rejects with the read error, every grant stays, and the failure is reported', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    h.failCriteriaRead(3);
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+    const reported = h.warn.mock.calls.find(([message]) => /criteria read failed/.test(String(message)));
+    expect(reported?.[0]).toMatch(/revoked nothing/);
+    expect(reported?.[1]).toMatchObject({ rule: h.rule.name, error: expect.stringContaining('SQLITE_IOERR') });
+  });
+
+  it('the per-user membership pass rejects too, and the user keeps every grant', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    h.failCriteriaRead(2);
+
+    await expect(h.rules.reconcileRuleForUser(h.rule, RECIPIENT)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('a first read that fails is never "matches nothing": no grant is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    h.failCriteriaRead(1);
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+});
