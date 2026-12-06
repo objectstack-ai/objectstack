@@ -241,8 +241,9 @@ export async function backfillRuleGrants(
   const start = Date.now();
   let reconciled = 0;
   // [ADR-0131 D2] A declared rule under a wall is listed once per organization,
-  // every projection under its one id, and `evaluateRule(id)` already passes
-  // over all of them — so each id is evaluated once.
+  // every projection under its one id, and `evaluateRule(id)` reconciles all of
+  // them in one pass across the organizations — so each id is evaluated once,
+  // and the pass's query count grows with pages of rows, not organizations.
   const evaluated = new Set<string>();
   for (const rule of rules) {
     const key = (rule.id ?? rule.name) as string;
@@ -260,7 +261,9 @@ export async function backfillRuleGrants(
   }
   if (rules.length > 0) {
     logger?.info?.('SharingServicePlugin: boot rule backfill done', {
-      rules: rules.length,
+      // Distinct rules; `projections` counts a declared rule once per organization it is served in.
+      rules: evaluated.size,
+      projections: rules.length,
       reconciled,
       ms: Date.now() - start,
     });

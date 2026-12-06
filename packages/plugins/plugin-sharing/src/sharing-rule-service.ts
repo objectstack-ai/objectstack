@@ -61,6 +61,7 @@ import {
   reportRefusedDeclaration,
 } from './package-scoped-declarations.js';
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
+import { reconcileDeclaredRuleAcrossOrganizations } from './declared-rule-reconcile.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -1254,6 +1255,7 @@ export class SharingRuleService implements ISharingRuleService {
       await this.purgeGrants({ source: 'rule', source_id: name });
       return;
     }
+    if (served.length > 1 && (await this.reconcileAcrossOrganizations(served))) return;
     for (const projection of served) await this.evaluateResolvedRule(projection);
   }
 
@@ -1388,8 +1390,11 @@ export class SharingRuleService implements ISharingRuleService {
     const rules = await this.resolveRules(idOrName, context);
     if (rules.length === 0) throw new Error('RULE_NOT_FOUND');
     if (rules.length === 1) return this.evaluateResolvedRule(rules[0]);
-    // [ADR-0131 D2] A declared rule under a wall: one pass per organization's
-    // projection, reported as the one rule it is.
+    // [ADR-0131 D2] A declared rule under a wall, reported as the one rule it
+    // is: one pass across every organization ({@link reconcileAcrossOrganizations}),
+    // or, where that pass does not apply, one pass per organization's projection.
+    const across = await this.reconcileAcrossOrganizations(rules);
+    if (across) return across;
     const total: SharingRuleReconcilePassResult = {
       ruleId: rules[0].id, matchedRecords: 0, expandedUsers: 0,
       grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
@@ -1405,6 +1410,31 @@ export class SharingRuleService implements ISharingRuleService {
       if (pass.note) total.note = pass.note;
     }
     return total;
+  }
+
+  /**
+   * A declared rule's projections reconciled in ONE pass across every
+   * organization (`declared-rule-reconcile.ts`): queries that grow with pages
+   * of rows, never with organizations, and one organization's failure kept
+   * inside it. `null` when that pass does not apply, and the caller runs one
+   * pass per projection.
+   */
+  private async reconcileAcrossOrganizations(
+    projections: SharingRuleRow[],
+  ): Promise<SharingRuleReconcilePassResult | null> {
+    const pass = await reconcileDeclaredRuleAcrossOrganizations({
+      find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
+      getSchema: typeof this.engine.getSchema === 'function' ? (object) => this.engine.getSchema!(object) : undefined,
+      isInert: (rule) => this.isInertMatchAll(rule),
+      recipientsOnRow: (rule, row) => this.recipientsNamedOnRecord(rule, row),
+      expandRecipient: (rule) => this.expandRecipient(rule),
+      grant: (rule, recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId),
+      revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
+      warn: (message, meta) => this.logger?.warn?.(message, meta),
+    }, projections);
+    if (!pass) return null;
+    const { skipped, ...counts } = pass;
+    return this.withInternalHalfNote(projections[0], { ruleId: projections[0].id, ...counts }, skipped);
   }
 
   /** One rule's whole pass, the rule already resolved. */
