@@ -63,7 +63,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TEMPLATES } from '../src/commands/init.js';
@@ -76,6 +76,7 @@ const CLI = resolve(HERE, '../bin/run-dev.js');
 // reconstructs these reads by SOURCE SCAN.
 const ON_RAMP_BIN = resolve(HERE, '../../..', 'packages/create-objectstack/bin/create-objectstack.js');
 const BLANK_OBJECTS = resolve(HERE, '../../create-objectstack/src/templates/blank/src/objects');
+const BLANK_TRANSLATIONS = resolve(HERE, '../../create-objectstack/src/templates/blank/src/translations');
 
 /** Three scaffolds and about twenty-five cold starts, sequential. */
 const RUN_TIMEOUT_MS = 900_000;
@@ -106,6 +107,12 @@ const GROUP_LINE = /^[ \t]*group: '[a-z_][a-z0-9_]*',\r?\n/gm;
  * un-places the fields whichever way the starter wrote them.
  */
 const FIELD_GROUP_FIELDS = /, fields: \[[^\]\n]*\]/g;
+/**
+ * An object's `_views` block in a translation bundle file, as the blank
+ * starter writes one: the label of each of its list views, in one language.
+ * The block closes on a `},` line at its own indentation.
+ */
+const VIEWS_TRANSLATION_BLOCK = /^([ \t]*)_views: \{\r?\n[\s\S]*?^\1\},\r?\n/gm;
 /** A views-barrel line wiring one view file, as `os g view` appends it. */
 const VIEW_EXPORT = /^export \{ default as \w+ \} from '\.\/[\w.-]+';$/;
 /** Whether an object source places any field in a group (non-global: `test` keeps no state). */
@@ -169,7 +176,12 @@ interface Leg {
   steps: { args: string[]; run: Run }[];
   gates: Record<Gate, GateRun>;
   /** The stripped object sources and what the gates said about them; `null` until it ran. */
-  control: { stripped: string; gates: Record<Gate, GateRun> } | null;
+  control: {
+    stripped: string;
+    /** Translation files whose `_views` blocks the control dropped with the starter's views. */
+    droppedViewLabels: number;
+    gates: Record<Gate, GateRun>;
+  } | null;
 }
 
 interface Starter {
@@ -235,6 +247,8 @@ beforeAll(async () => {
     // [#32152] The views the starter itself ships (the blank starter's list of
     // its sample object), read before any waker appends its own export line.
     const viewsBarrel = join(dir, 'src', 'views', 'index.ts');
+    const translationsDir = join(dir, 'src', 'translations');
+    let droppedViewLabels = 0;
     const starterViewExports = readFileSync(viewsBarrel, 'utf8').split('\n').filter((l) => VIEW_EXPORT.test(l));
     for (const args of WAKER_STEPS) steps.push({ args, run: await os(args, dir) });
     leg.gates = await gatesIn(dir);
@@ -263,8 +277,26 @@ beforeAll(async () => {
         viewsBarrel,
         before.split('\n').filter((l) => !starterViewExports.includes(l)).join('\n'),
       );
+      // A starter that ships translations (the blank starter: one file per
+      // platform language) labels those views in every language under the
+      // object's `_views`. With the views unwired those keys translate views
+      // the stack no longer has, which both gates refuse
+      // (`translation-target-unknown`, an error), so the control would exit 1
+      // for a reason that is not the rule it measures. Drop the `_views`
+      // blocks with the views; every other key stays.
+      if (existsSync(translationsDir)) {
+        for (const file of readdirSync(translationsDir).filter((f) => f.endsWith('.translation.ts'))) {
+          const path = join(translationsDir, file);
+          const text = readFileSync(path, 'utf8');
+          const after = text.replace(VIEWS_TRANSLATION_BLOCK, '');
+          if (after !== text) {
+            writeFileSync(path, after);
+            droppedViewLabels++;
+          }
+        }
+      }
     }
-    leg.control = { stripped, gates: await gatesIn(dir) };
+    leg.control = { stripped, droppedViewLabels, gates: await gatesIn(dir) };
   }
 }, RUN_TIMEOUT_MS);
 
@@ -302,6 +334,17 @@ describe('[#21370] every starter, then `os g dashboard`, `os g view`, `os g flow
 describe('[#21370] CONTROL — the starter with its `group` placements stripped warns again', () => {
   it('the starters the defect was measured on have a control', () => {
     expect(CONTROLLED.map((s) => s.name)).toEqual(expect.arrayContaining(['npm create objectstack', 'os init -t app']));
+  });
+
+  it('the blank starter\'s control drops the `_views` labels of the views it unwires, in every language file that has them', () => {
+    const control = legs['npm create objectstack'].control;
+    expect(control).not.toBeNull();
+    // Every language file of the blank starter that labels a view, and no other.
+    const labelling = readdirSync(BLANK_TRANSLATIONS)
+      .filter((f) => f.endsWith('.translation.ts'))
+      .filter((f) => /^\s+_views: \{$/m.test(readFileSync(join(BLANK_TRANSLATIONS, f), 'utf8')));
+    expect(labelling.length).toBeGreaterThan(1);
+    expect(control!.droppedViewLabels).toBe(labelling.length);
   });
 
   it.each(CONTROLLED.flatMap((s) => GATES.map((gate) => [s.name, gate] as const)))(

@@ -1,0 +1,656 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A sharing rule's whole-rule pass sees EVERY record it matches, and a read
+ * that does not answer in full revokes nothing.
+ *
+ * ## The defect
+ *
+ * `SharingRuleService.findMatchingRows`, the criteria read behind every
+ * whole-rule pass (`evaluateRule`, the object re-grant, the per-user
+ * membership pass), was one engine read capped at 5,000 rows. Its answer is
+ * diffed against the rule's materialised grants, so a rule matching more than
+ * 5,000 records in one organization had the grants on the rest revoked, or
+ * never written, with no warning. A read that failed was answered as "matches
+ * nothing" outside the declared-rule backfill, which revoked every grant.
+ *
+ * ## What is pinned
+ *
+ * - every one of more than 5,000 matching records keeps its grant (none is
+ *   revoked) and every one that lacks a grant gets it, for a rule-wide
+ *   recipient and for a `field` recipient (the criteria read's two callers),
+ *   and for the per-user membership pass;
+ * - the read is paged: more than one page, none of them larger than the
+ *   declared-rule reconcile's page;
+ * - a page an `afterFind` hook shortens does not end the read;
+ * - the grant read and purge page through every grant, so a rule with many
+ *   grants is reconciled in full;
+ * - a page that fails part-way rejects the pass, revokes nothing and says so.
+ *
+ * ## Why more than 5,000 rows, on a real driver
+ *
+ * The cap under test was 5,000 rows, so only a fixture past it can tell the
+ * paged read from the capped one; the page size (shared with the declared-rule
+ * reconcile, which has no smaller seam) then gives six pages. The seeding goes
+ * through the driver's `bulkCreate`, and each case asserts on a pass that
+ * writes only the grants past the old cap, which keeps the file fast. A real
+ * `SqlDriver` behind a real `ObjectQL` answers the keyset read (`$gt` on
+ * `id`, ordered by `id`) the way production does, which a fake would have to
+ * imitate.
+ */
+
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+
+import { SharingService } from './sharing-service.js';
+import { SharingRuleService } from './sharing-rule-service.js';
+import {
+  DECLARED_RULE_RECONCILE_PAGE,
+  isConfirmedCriteriaRefusal,
+  reconcileDeclaredRuleAcrossOrganizations,
+} from './declared-rule-reconcile.js';
+
+const OBJECT = 'os39851_deal';
+const ORG = 'org_39851';
+const RECIPIENT = 'usr_39851_team';
+const OWNER = 'usr_39851_owner';
+/** Past the old 5,000-row cap, and more than one page. */
+const MATCHES = 5_250;
+/** Records the rule's criteria do not match, in the same organization. */
+const NON_MATCHES = 40;
+const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
+
+const DEAL_FIELDS: Record<string, Record<string, unknown>> = {
+  id: { type: 'text', name: 'id', label: 'Id', primary: true },
+  stage: { type: 'text', name: 'stage', label: 'Stage' },
+  amount: { type: 'number', name: 'amount', label: 'Amount' },
+  owner_id: { type: 'lookup', name: 'owner_id', label: 'Owner', reference: 'sys_user' },
+  organization_id: { type: 'text', name: 'organization_id', label: 'Org' },
+};
+
+const SHARE_FIELDS: Record<string, Record<string, unknown>> = Object.fromEntries(
+  ['organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id',
+    'reason', 'granted_by']
+    .map((name) => [name, { type: 'text', name, label: name }]),
+);
+SHARE_FIELDS.id = { type: 'text', name: 'id', label: 'Id', primary: true };
+
+const RULE_FIELDS: Record<string, Record<string, unknown>> = Object.fromEntries(
+  ['organization_id', 'name', 'label', 'description', 'object_name', 'criteria_json', 'recipient_type', 'recipient_id',
+    'access_level', 'managed_by']
+    .map((name) => [name, { type: 'text', name, label: name }]),
+);
+RULE_FIELDS.id = { type: 'text', name: 'id', label: 'Id', primary: true };
+RULE_FIELDS.active = { type: 'boolean', name: 'active', label: 'Active' };
+RULE_FIELDS.customized = { type: 'boolean', name: 'customized', label: 'Customized' };
+
+const dealId = (i: number) => `deal_${String(i).padStart(5, '0')}`;
+const matchingIds = Array.from({ length: MATCHES }, (_, i) => dealId(i));
+
+const open: SqlDriver[] = [];
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (open.length) await open.pop()?.disconnect?.();
+});
+
+async function bulk(driver: SqlDriver, object: string, rows: Record<string, unknown>[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 200) await driver.bulkCreate(object, rows.slice(i, i + 200));
+}
+
+async function boot(
+  recipient: 'user' | 'field',
+  criteria: Record<string, unknown> = { stage: 'won' },
+  dealFields: Record<string, Record<string, unknown>> = DEAL_FIELDS,
+) {
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  open.push(driver);
+  const ql = new ObjectQL();
+  ql.registerDriver(driver as never, true);
+  await ql.init();
+  ql.setTenancyPostureProvider(() => 'isolated');
+  ql.registerObject({ name: OBJECT, label: 'Deal', sharingModel: 'private', fields: dealFields } as never);
+  ql.registerObject({ name: 'sys_record_share', label: 'Record Share', isSystem: true, fields: SHARE_FIELDS } as never);
+  ql.registerObject({ name: 'sys_sharing_rule', label: 'Sharing Rule', isSystem: true, fields: RULE_FIELDS } as never);
+  await driver.initObjects([
+    { name: OBJECT, fields: dealFields } as never,
+    { name: 'sys_record_share', fields: SHARE_FIELDS } as never,
+    { name: 'sys_sharing_rule', fields: RULE_FIELDS } as never,
+  ]);
+
+  // Matching and non-matching rows interleaved in id order, so a page
+  // boundary never coincides with the criteria's boundary.
+  const deals: Record<string, unknown>[] = matchingIds.map((id) => ({ id, stage: 'won', owner_id: OWNER, organization_id: ORG }));
+  for (let i = 0; i < NON_MATCHES; i++) {
+    deals.push({ id: `${dealId(i * 131)}_lost`, stage: 'lost', owner_id: OWNER, organization_id: ORG });
+  }
+  await bulk(driver, OBJECT, deals);
+
+  const now = '2026-01-01T00:00:00Z';
+  const ruleId = `srule_39851_${recipient}`;
+  await driver.create('sys_sharing_rule', {
+    id: ruleId,
+    organization_id: ORG,
+    name: `os39851_${recipient}`,
+    label: 'Won deals',
+    object_name: OBJECT,
+    criteria_json: JSON.stringify(criteria),
+    recipient_type: recipient,
+    recipient_id: recipient === 'user' ? RECIPIENT : 'owner_id',
+    access_level: 'read',
+    active: true,
+    managed_by: 'admin',
+    customized: false,
+    created_at: now,
+    updated_at: now,
+  } as never);
+
+  const warn = vi.fn();
+  const error = vi.fn();
+  const sharing = new SharingService({ engine: ql as never });
+  const rules = new SharingRuleService({ engine: ql as never, sharing, logger: { warn, info: vi.fn(), error } as never });
+  const rule = (await rules.getRule(ruleId, SYSTEM))!;
+  const grantee = recipient === 'user' ? RECIPIENT : OWNER;
+
+  return {
+    ql,
+    sharing,
+    driver,
+    rules,
+    rule,
+    warn,
+    error,
+    /** Grants of the rule already materialised, on the first `count` matching records. */
+    seedGrants: (count: number) =>
+      bulk(driver, 'sys_record_share', matchingIds.slice(0, count).map((recordId, i) => ({
+        id: `shr_39851_${i}`,
+        organization_id: ORG,
+        object_name: OBJECT,
+        record_id: recordId,
+        recipient_type: 'user',
+        recipient_id: grantee,
+        access_level: 'read',
+        source: 'rule',
+        source_id: ruleId,
+        created_at: now,
+      }))),
+    /** One more grant of the rule; its id sorts after every grant {@link seedGrants} writes. */
+    seedGrant: (key: string, recordId: string, recipientId: string) =>
+      driver.create('sys_record_share', {
+        id: `shr_39851_z_${key}`,
+        organization_id: ORG,
+        object_name: OBJECT,
+        record_id: recordId,
+        recipient_type: 'user',
+        recipient_id: recipientId,
+        access_level: 'read',
+        source: 'rule',
+        source_id: ruleId,
+        created_at: now,
+      } as never),
+    /** The ids of every grant of the rule, whoever holds it. */
+    grantIds: async (): Promise<string[]> => {
+      const rows = (await driver.find('sys_record_share', { where: { source_id: ruleId } } as never)) as any[];
+      return rows.map((r) => String(r.id)).sort();
+    },
+    /** The records holding a grant of the rule for its recipient, sorted. */
+    granted: async (): Promise<string[]> => {
+      const rows = (await driver.find('sys_record_share', { where: { source_id: ruleId, recipient_id: grantee } } as never)) as any[];
+      return rows.map((r) => String(r.record_id)).sort();
+    },
+    /** Every engine read of the rule's object, as its `limit`. */
+    traceCriteriaReads: () => {
+      const limits: unknown[] = [];
+      const find = ql.find.bind(ql);
+      vi.spyOn(ql, 'find').mockImplementation((async (object: string, options: any) => {
+        if (object === OBJECT) limits.push(options?.limit);
+        return find(object, options);
+      }) as never);
+      return limits;
+    },
+    /** The `n`th read of the rule's object (1-based) fails with a driver error, or with `fault`. */
+    failCriteriaRead: (n: number, fault: () => Error = () => new Error('SQLITE_IOERR: disk I/O error')) => {
+      let reads = 0;
+      const find = ql.find.bind(ql);
+      vi.spyOn(ql, 'find').mockImplementation((async (object: string, options: any) => {
+        if (object === OBJECT && ++reads === n) throw fault();
+        return find(object, options);
+      }) as never);
+    },
+  };
+}
+
+describe('a sharing rule matching more than 5,000 records in one organization', () => {
+  it('evaluateRule keeps the grant on every matching record: none past 5,000 is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 0, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+    // Paged: more than one page, none of them over the reconcile's page size.
+    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.every((limit) => limit === DECLARED_RULE_RECONCILE_PAGE)).toBe(true);
+  });
+
+  it('evaluateRule grants every matching record past 5,000 that holds no grant yet', async () => {
+    const h = await boot('user');
+    await h.seedGrants(5_000);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('a `field` rule reads every matching row too: its owner keeps every grant and gains the missing ones', async () => {
+    const h = await boot('field');
+    await h.seedGrants(5_000);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('the per-user membership pass keeps the user\'s grant on every matching record', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+
+    const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 0, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+});
+
+describe('a page an `afterFind` hook shortens is not the last page', () => {
+  it('evaluateRule keeps reading past it: only the record the hook hides loses its grant', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    // An app-authored hook that hides one record on every read of the object,
+    // system reads included: the first page of the criteria read comes back
+    // one row short of the page size although five more pages follow it.
+    const hidden = dealId(10);
+    h.ql.registerHook('afterFind', (async (ctx: any) => {
+      ctx.result = (ctx.result as Array<Record<string, unknown>>).filter((row) => row.id !== hidden);
+    }) as never, { object: OBJECT });
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES - 1, grantsRevoked: 1, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds.filter((id) => id !== hidden));
+    // Six pages of rows and the empty read that ends the read.
+    expect(reads.length).toBe(Math.ceil(MATCHES / DECLARED_RULE_RECONCILE_PAGE) + 1);
+  });
+});
+
+describe('the rule\'s grants are read page by page, every page', () => {
+  // More grants than one page, and the grant under test sorts after all of
+  // them, so it is on the last page of the grant read.
+  const NOT_MATCHING = `${dealId(0)}_lost`;
+
+  it('evaluateRule reconciles every page of the rule\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    await h.seedGrant('last', NOT_MATCHING, RECIPIENT);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 1, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('the per-user membership pass reconciles every page of the user\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    await h.seedGrant('last', NOT_MATCHING, RECIPIENT);
+
+    const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 1, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('the recipient-axis pass reads every page of the rule\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    const former = 'usr_39851_former';
+    await h.seedGrant('last', dealId(1), former);
+
+    expect(await h.rules.revokeRuleGrantsForRetiredRecipients(h.rule)).toBe(1);
+
+    expect((await h.grantIds()).some((id) => id === 'shr_39851_z_last')).toBe(false);
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('revoking the rule\'s grants pages until a read comes back empty', async () => {
+    const h = await boot('user');
+    await h.seedGrants(DECLARED_RULE_RECONCILE_PAGE + 500);
+    // What is under test is the purge's paging, not the per-grant revoke: each
+    // revoke is a straight delete of the row, so the case stays fast.
+    const revoked: string[] = [];
+    vi.spyOn(h.sharing, 'revoke').mockImplementation((async (id: string) => {
+      revoked.push(id);
+      await h.driver.delete('sys_record_share', id);
+    }) as never);
+
+    expect(await h.rules.revokeRuleGrants(h.rule.id)).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
+    expect(new Set(revoked).size).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
+
+    expect(await h.grantIds()).toEqual([]);
+  });
+});
+
+describe('a criteria the engine refuses with a declared client error matches nothing', () => {
+  const GRANTED = 30;
+
+  it('a criteria naming a field the object lacks: evaluateRule revokes the rule\'s grants and reports it once', async () => {
+    const h = await boot('user', { ghost_column: 'won' });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+    await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    const reported = h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)));
+    expect(reported).toHaveLength(1);
+    expect(reported[0][1]).toMatchObject({ rule: h.rule.name, code: expect.stringMatching(/^INVALID_(FIELD|FILTER)$/) });
+  });
+
+  it('a criteria whose comparand the field\'s declared type cannot hold: evaluateRule revokes the rule\'s grants', async () => {
+    const h = await boot('user', { amount: 'not a number' });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    expect(h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)))).toHaveLength(1);
+  });
+
+  it('a criteria aiming a text operator at a number field: evaluateRule revokes the rule\'s grants', async () => {
+    const h = await boot('user', { amount: { $startsWith: '1' } });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    expect(h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)))).toHaveLength(1);
+  });
+
+  it('a criteria filtering on a formula field: evaluateRule revokes the rule\'s grants', async () => {
+    const fields = { ...DEAL_FIELDS, doubled: { type: 'formula', name: 'doubled', label: 'Doubled', expression: 'amount * 2', returnType: 'number' } };
+    const h = await boot('user', { $or: [{ stage: 'won' }, { doubled: { $gt: 10 } }] }, fields);
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    const reported = h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)));
+    expect(reported).toHaveLength(1);
+    expect(reported[0][1]).toMatchObject({ rule: h.rule.name, code: 'INVALID_FIELD' });
+  });
+
+  it('a criteria only the driver refuses is not confirmed: evaluateRule rejects and nothing is revoked', async () => {
+    const h = await boot('user', { stage: { $regexx: 'won' } });
+    await h.seedGrants(GRANTED);
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+    expect(h.error).not.toHaveBeenCalled();
+  });
+
+  it('the per-user membership pass revokes the user\'s grants on the same refusal', async () => {
+    const h = await boot('user', { ghost_column: 'won' });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED });
+    expect(await h.granted()).toEqual([]);
+  });
+
+  it('a refusal code on criteria whose fields the object registers is not confirmed: nothing is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }));
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/the filter is refused/);
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+    expect(h.error).not.toHaveBeenCalled();
+  });
+
+  it('a refusal code without the client-error status is not confirmed either: nothing is revoked', async () => {
+    const h = await boot('user', { ghost_column: 'won' });
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FIELD', status: 500 }));
+
+    await expect(h.rules.reconcileRuleForUser(h.rule, RECIPIENT)).rejects.toThrow(/the filter is refused/);
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+  });
+
+  it('any other coded failure is an outage: nothing is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('statement timeout'), { code: 'ETIMEDOUT', status: 503 }));
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/statement timeout/);
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+    expect(h.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('the declared-rule pass across organizations splits a criteria read failure the same way', () => {
+  const ORG_B = 'org_39851_b';
+  const GRANTED = 20;
+
+  /** One declared rule served in two organizations, run through the paged pass over the real engine. */
+  async function acrossOrganizations(criteria: Record<string, unknown>, fault?: () => Error) {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    const projection = (organization: string) => ({
+      ...h.rule,
+      id: 'srule_39851_declared',
+      name: 'os39851_declared',
+      criteria,
+      organization_id: organization,
+    });
+    await h.driver.bulkCreate('sys_record_share', Array.from({ length: GRANTED }, (_, i) => ({
+      id: `shr_39851_d_${String(i).padStart(3, '0')}`,
+      organization_id: i % 2 === 0 ? ORG : ORG_B,
+      object_name: OBJECT,
+      record_id: matchingIds[i],
+      recipient_type: 'user',
+      recipient_id: RECIPIENT,
+      access_level: 'read',
+      source: 'rule',
+      source_id: 'srule_39851_declared',
+    })));
+    if (fault) h.failCriteriaRead(1, fault);
+    const reported = vi.fn();
+    const revoked: string[] = [];
+    const run = () => reconcileDeclaredRuleAcrossOrganizations({
+      find: (object, options) => h.ql.find(object, { ...options, context: SYSTEM } as never),
+      getSchema: (object) => h.ql.getSchema(object),
+      isInert: () => false,
+      recipientsOnRow: () => [],
+      expandRecipient: async () => [RECIPIENT],
+      grant: async () => 'granted',
+      revoke: async (id) => { revoked.push(id); await h.driver.delete('sys_record_share', id); },
+      warn: () => {},
+      reportCriteriaRefused: reported,
+    }, [projection(ORG), projection(ORG_B)] as never);
+    const left = async () =>
+      ((await h.driver.find('sys_record_share', { where: { source_id: 'srule_39851_declared' } } as never)) as unknown[]).length;
+    return { run, reported, revoked, left };
+  }
+
+  it('a criteria naming a field the object lacks: every grant of the rule is revoked, in both organizations', async () => {
+    const t = await acrossOrganizations({ ghost_column: 'won' });
+
+    const pass = await t.run();
+
+    expect(pass).toMatchObject({ grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await t.left()).toBe(0);
+    expect(t.reported).toHaveBeenCalledTimes(1);
+  });
+
+  it('a criteria whose comparand the field\'s declared type cannot hold: every grant is revoked, in both organizations', async () => {
+    const t = await acrossOrganizations({ $or: [{ stage: 'won' }, { amount: { $in: [1, 'not a number'] } }] });
+
+    const pass = await t.run();
+
+    expect(pass).toMatchObject({ grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await t.left()).toBe(0);
+    expect(t.reported).toHaveBeenCalledTimes(1);
+  });
+
+  it('a criteria with a dotted path past a relationship: every grant is revoked, in both organizations', async () => {
+    const t = await acrossOrganizations({ $or: [{ stage: 'won' }, { 'owner_id.name': 'x' }] });
+
+    const pass = await t.run();
+
+    expect(pass).toMatchObject({ grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await t.left()).toBe(0);
+    expect(t.reported).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unconfirmed refusal code rejects the pass and revokes nothing', async () => {
+    const t = await acrossOrganizations(
+      { stage: 'won' },
+      () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }),
+    );
+
+    await expect(t.run()).rejects.toThrow(/the filter is refused/);
+
+    expect(t.revoked).toEqual([]);
+    expect(await t.left()).toBe(GRANTED);
+    expect(t.reported).not.toHaveBeenCalled();
+  });
+});
+
+describe('a criteria read that fails part-way revokes nothing', () => {
+  it('evaluateRule rejects with the read error, every grant stays, and the failure is reported', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    h.failCriteriaRead(3);
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+    const reported = h.warn.mock.calls.find(([message]) => /criteria read failed/.test(String(message)));
+    expect(reported?.[0]).toMatch(/revoked nothing/);
+    expect(reported?.[1]).toMatchObject({ rule: h.rule.name, error: expect.stringContaining('SQLITE_IOERR') });
+  });
+
+  it('the per-user membership pass rejects too, and the user keeps every grant', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    h.failCriteriaRead(2);
+
+    await expect(h.rules.reconcileRuleForUser(h.rule, RECIPIENT)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('a first read that fails is never "matches nothing": no grant is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    h.failCriteriaRead(1);
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+});
+
+describe('the confirmation predicate reads names only where a condition names a field', () => {
+  const refused = Object.assign(new Error('refused'), { code: 'INVALID_FILTER', status: 400 });
+  const schema = { fields: DEAL_FIELDS };
+
+  it('a key inside an operator\'s comparand is not read as a field name', () => {
+    expect(isConfirmedCriteriaRefusal(refused, schema, { stage: 'won', $where: { not_a_field: 1 } }, [])).toBe(false);
+    expect(isConfirmedCriteriaRefusal(refused, schema, { stage: { $eq: { $field: 'not_a_field' } } }, [])).toBe(false);
+  });
+
+  it('a field named under a combinator is still read', () => {
+    expect(isConfirmedCriteriaRefusal(refused, schema, { $and: [{ stage: 'won' }, { $or: [{ ghost_column: 1 }] }] }, [])).toBe(true);
+    expect(isConfirmedCriteriaRefusal(refused, schema, { $not: { ghost_column: 1 } }, [])).toBe(true);
+  });
+
+  it('an empty field map confirms nothing, the same as no field map', () => {
+    expect(isConfirmedCriteriaRefusal(refused, { fields: {} }, { ghost_column: 'won' }, [])).toBe(false);
+    expect(isConfirmedCriteriaRefusal(refused, undefined, { ghost_column: 'won' }, [])).toBe(false);
+    expect(isConfirmedCriteriaRefusal(refused, schema, { ghost_column: 'won' }, [])).toBe(true);
+  });
+});
+
+describe('the service confirms a refusal only where the engine refuses the same criteria', () => {
+  const FIELDS: Record<string, Record<string, unknown>> = {
+    ...DEAL_FIELDS,
+    closed: { type: 'boolean', name: 'closed', label: 'Closed' },
+    close_date: { type: 'date', name: 'close_date', label: 'Close date' },
+    doubled: { type: 'formula', name: 'doubled', label: 'Doubled', expression: 'amount * 2', returnType: 'number' },
+  };
+  const refused = Object.assign(new Error('refused'), { code: 'INVALID_FILTER', status: 400 });
+
+  // confirms: the service's verdict. judge: the engine's no-execution verdict
+  // (judgeFilter). runs: whether the engine's read answers rather than refuses.
+  const TABLE: Array<{ name: string; criteria: Record<string, unknown>; confirms: boolean; judge: boolean; runs: boolean }> = [
+    { name: 'a non-numeric string against a number field', criteria: { amount: 'abc' }, confirms: true, judge: false, runs: false },
+    { name: 'a non-numeric list member against a number field', criteria: { amount: { $in: [1, 'abc'] } }, confirms: true, judge: false, runs: false },
+    { name: 'a non-boolean string against a boolean field', criteria: { closed: 'yes' }, confirms: true, judge: false, runs: false },
+    { name: 'a plain object where a scalar comparand belongs', criteria: { amount: { $gt: { a: 1 } } }, confirms: true, judge: false, runs: false },
+    { name: 'a non-list comparand for a list operator', criteria: { stage: { $in: 'won' } }, confirms: true, judge: false, runs: false },
+    { name: 'a refused comparand under a combinator', criteria: { $or: [{ stage: 'won' }, { $not: { amount: 'abc' } }] }, confirms: true, judge: false, runs: false },
+    // A temporal comparand: the engine refuses it before execution, but no pure spec check judges it.
+    { name: 'a date field compared with a non-date', criteria: { close_date: { $gt: 'not-a-date' } }, confirms: false, judge: false, runs: false },
+    // The dotted-head check: flipped from unconfirmed once the re-check applies it.
+    { name: 'a dotted path past a relationship', criteria: { 'owner_id.nope': 'x' }, confirms: true, judge: false, runs: false },
+    // The text-operator declared-type check.
+    { name: 'a text operator against a number field', criteria: { $and: [{ stage: 'won' }, { amount: { $contains: '1' } }] }, confirms: true, judge: false, runs: false },
+    // The virtual-field check: an undotted filter on a field with no stored column.
+    { name: 'a filter on a formula field', criteria: { $or: [{ stage: 'won' }, { doubled: { $gt: 10 } }] }, confirms: true, judge: false, runs: false },
+    { name: 'an operator outside the protocol', criteria: { stage: { $regexx: 'w' } }, confirms: false, judge: true, runs: false },
+    { name: 'a bare field reference', criteria: { stage: { $field: 'owner_id' } }, confirms: false, judge: true, runs: false },
+    { name: 'a numeric string against a number field', criteria: { amount: '12' }, confirms: false, judge: true, runs: true },
+    { name: 'a field reference as a comparand', criteria: { stage: { $eq: { $field: 'owner_id' } } }, confirms: false, judge: true, runs: true },
+    { name: 'a plain criteria', criteria: { stage: 'won', closed: true }, confirms: false, judge: true, runs: true },
+  ];
+
+  it.each(TABLE)('$name', async ({ criteria, confirms, judge, runs }) => {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    open.push(driver);
+    const ql = new ObjectQL();
+    ql.registerDriver(driver as never, true);
+    await ql.init();
+    ql.registerObject({ name: OBJECT, label: 'Deal', fields: FIELDS } as never);
+    await driver.initObjects([{ name: OBJECT, fields: FIELDS } as never]);
+
+    const confirmed = isConfirmedCriteriaRefusal(refused, ql.getSchema(OBJECT), criteria, ['id']);
+    const judged = ql.judgeFilter(OBJECT, criteria as never, { context: SYSTEM });
+    const read = await ql.find(OBJECT, { where: criteria, fields: ['id'], context: SYSTEM } as never).then(
+      () => null,
+      (err: { code?: string; status?: number }) => ({ code: err.code, status: err.status }),
+    );
+
+    expect({ confirms: confirmed, judge: judged.ok, runs: read === null }).toEqual({ confirms, judge, runs });
+    // Never confirmed where the engine answers, and every confirmation is the
+    // engine's own pre-execution refusal, with the envelope the read raises.
+    if (confirmed) expect(judged).toMatchObject({ ok: false, code: read?.code, status: 400 });
+    if (!runs) expect(read).toMatchObject({ code: expect.stringMatching(/^INVALID_(FILTER|FIELD)$/), status: 400 });
+  });
+});
