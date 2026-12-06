@@ -15,7 +15,9 @@
  *
  *  - the REAL `AuditPlugin` (the comment object, its access hooks, the
  *    resolution stamp, and the doors it mounts on the kernel's HTTP server);
- *  - the REAL `SecurityPlugin` with the shipped permission sets;
+ *  - the REAL `SecurityPlugin` with the shipped permission sets, beside the
+ *    REAL `SharingServicePlugin` it boots with (an external reads the rows
+ *    it owns, so its threads are on board records it owns);
  *  - the REAL caller resolution, over the identity rows seeded below and an
  *    auth service whose session read names the user the request names.
  *
@@ -33,6 +35,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const COMMENT = 'sys_comment';
@@ -154,7 +157,7 @@ function objectsPlugin(): Plugin {
     name,
     label,
     // Org-wide readable: this fixture's subject is the permission-set grants, not
-    // row sharing, and a private object boots only with a sharing service.
+    // row sharing.
     sharingModel: 'public_read',
     fields: { name: { type: 'text', label: 'Name' } },
   });
@@ -285,6 +288,7 @@ describe('the comment doors — a member resolves any thread they can read, and 
         fallbackPermissionSet: APP_EVERYONE_SET.name,
       }),
     );
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
 
@@ -387,9 +391,15 @@ describe('the comment doors — a member resolves any thread they can read, and 
       expect((await rowById(id))?.is_resolved ?? false).toBe(false);
     });
 
+    /** A thread on a board record `owner` owns: the rows an external reads are the ones it owns. */
+    const threadOwnedBy = async (owner: string): Promise<string> => {
+      const board = await ql.insert(OPEN, { name: `${owner}'s board`, owner_id: owner }, { context: SYS });
+      return `${OPEN}:${board.id}`;
+    };
+
     it('takes the same gate as posting: an external who reads the thread and may not post is 403, and still reads it', async () => {
       expect(as[DAVE].positions).toContain('org_external');
-      const id = await commentAs(BOB, boardThread, 'a question the portal can read');
+      const id = await commentAs(BOB, await threadOwnedBy(DAVE), 'a question the portal can read');
       const seen = await ql.findOne(COMMENT, { where: { id }, context: as[DAVE] });
       expect(seen).toMatchObject({ id, body: 'a question the portal can read' });
       const answer = await resolve(id, DAVE);
@@ -401,10 +411,21 @@ describe('the comment doors — a member resolves any thread they can read, and 
 
     it('an external who reads the thread and may post into it resolves it, as the ruling reads', async () => {
       expect(as[ERIN].positions).toContain('org_external');
-      const id = await commentAs(BOB, boardThread, 'a question the portal may answer');
+      const id = await commentAs(BOB, await threadOwnedBy(ERIN), 'a question the portal may answer');
       const answer = await resolve(id, ERIN);
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
       expect(answer.body?.data).toMatchObject({ id, is_resolved: true, resolved_by: ERIN });
+    });
+
+    it('an external reads the rows it owns: a thread on a record it does not own answers as an unknown id — 404 RECORD_NOT_FOUND — and stays', async () => {
+      const id = await commentAs(BOB, boardThread, 'a question between members');
+      expect(await ql.findOne(COMMENT, { where: { id }, context: as[ERIN] })).toBeNull();
+      const answer = await resolve(id, ERIN);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(404);
+      expect(answer.body?.error?.code).toBe('RECORD_NOT_FOUND');
+      expect(await rowById(id)).toMatchObject({ is_resolved: false, resolved_by: null });
+      // Control: a member reads it.
+      expect(await ql.findOne(COMMENT, { where: { id }, context: as[ALICE] })).toMatchObject({ id });
     });
   });
 

@@ -70,6 +70,7 @@
     "@objectstack/formula": "workspace:*",
     "@objectstack/objectql": "workspace:*",
     "@objectstack/plugin-security": "workspace:*",
+    "@objectstack/plugin-sharing": "workspace:*",
     "@objectstack/service-cache": "workspace:*",
     "@objectstack/service-cluster": "workspace:*",
     "@objectstack/service-cluster-redis": "workspace:*",

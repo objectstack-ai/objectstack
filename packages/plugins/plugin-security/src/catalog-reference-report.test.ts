@@ -164,6 +164,9 @@ async function boot(opts: { posture?: 'single' | 'isolated' } = {}): Promise<Boo
       for (const ps of m.permissions ?? []) (engine as any).registry.registerItem('permission', structuredClone(ps), 'name', m.id);
     }) },
     objectql: engine,
+    // The kernel this stands in for composes SecurityPlugin, so it carries an
+    // enforcing sharing service (the sharing floor reads only this flag).
+    sharing: { byIdWriteGateInstalled: true },
     metadata,
     protocol,
     ...(walled ? { 'org-scoping': { name: 'com.objectstack.org-scoping' }, tenancy: { posture } } : {}),
@@ -631,8 +634,8 @@ describe('[ADR-0131 D3/D4] SecurityPlugin runs the report at kernel:bootstrapped
     ]);
 
     const handlers = b.hooks.get('kernel:bootstrapped') ?? [];
-    // The sharing floor (a kernel serving a private object boots only with an
-    // enforcing sharing service), the platform baseline seam's window close (it
+    // The sharing floor (a kernel that composes SecurityPlugin boots only with
+    // an enforcing sharing service), the platform baseline seam's window close (it
     // re-derives the everyone anchor only when a set joined after the
     // derivation began — none here), then this report, last. The grant-name
     // backfill that ran ahead of it is retired (ADR-0131 D10).

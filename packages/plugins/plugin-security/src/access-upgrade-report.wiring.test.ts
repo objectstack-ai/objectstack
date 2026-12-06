@@ -113,6 +113,9 @@ async function boot(
       for (const ps of m.permissions ?? []) (engine as any).registry.registerItem('permission', structuredClone(ps), 'name', m.id);
     }) },
     objectql: engine,
+    // The kernel this stands in for composes SecurityPlugin, so it carries an
+    // enforcing sharing service (the sharing floor reads only this flag).
+    sharing: { byIdWriteGateInstalled: true },
     metadata,
     protocol,
     messaging: { emit, ...messagingMembers },

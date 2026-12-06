@@ -1388,7 +1388,11 @@ export const CEILINGS = new Map([
   // `sharing`, rewritten in place: 9025 -> 9008 bytes (8998 -> 8981 priced), 8 over the 9 KB
   // target, -> 2246 tokens, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8981 / 4)
-  ['skills/objectstack-platform/SKILL.md', 2246],
+  // 2246 -> 2240 (the sharing floor re-keyed): the same note now says `auth` (it composes the
+  // security plugin) needs `sharing`, whatever the objects, rewritten in place: 9008 -> 8985
+  // bytes (8981 -> 8958 priced), -> 2240 tokens, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8958 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2240],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:
