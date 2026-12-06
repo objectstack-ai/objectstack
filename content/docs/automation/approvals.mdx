@@ -1011,7 +1011,9 @@ asked by an agent acting for a user (an MCP client, or an AI-exposed `api`
 action it runs), runs as that delegation or is refused. After an `approve`,
 `reject`, `recall` or `resubmit` the agent asks for, the flow's next steps run on
 the agent's consented scope intersected with the user's own permissions, as the
-agent's own request does; a step beyond either is refused. A `revise` (send back)
+agent's own request does; a step beyond either is refused. When the approval
+sits in a `subflow` child or a `map` item and that verb ends it, the parent run's
+next steps are bounded the same way, up the chain. A `revise` (send back)
 an agent asks for is refused `403 PERMISSION_DENIED` before anything is
 recorded: its steps would not run as the approver it acts for. The approver sends
 the request back herself. The same verbs
