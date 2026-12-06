@@ -1,6 +1,7 @@
 ---
 '@objectstack/plugin-security': patch
 '@objectstack/plugin-dev': patch
+'@objectstack/plugin-auth': patch
 '@objectstack/skills': patch
 ---
 
@@ -28,4 +29,4 @@ What a kernel that mounts the sharing service for the first time now does, for A
 - A by-id write to a row the caller cannot read answers `RECORD_NOT_FOUND` (404), as on every kernel that mounts the sharing service. It is still a refusal.
 - The sharing service registers its own objects, so the first boot creates their tables.
 
-`DevPlugin` (`@objectstack/plugin-dev`) composes `SharingServicePlugin` beside `SecurityPlugin`, so a dev stack boots as before and record sharing is enforced in it. The `objectstack-platform` skill states the rule.
+`DevPlugin` (`@objectstack/plugin-dev`) composes `SharingServicePlugin` beside `SecurityPlugin`, so a dev stack boots as before and record sharing is enforced in it. The identity-objects kit example in `@objectstack/plugin-auth` mounts it beside `SecurityPlugin`, and the `objectstack-platform` skill states the rule.
