@@ -3800,11 +3800,10 @@ const ko = {
       overdue: '기한 지남 · {{when}}',
       untitled: '제목 없는 작업',
     },
-    apps: {
-      title: '내 앱',
-    },
-    noApps: {
-      member: '관리자가 아직 앱을 설치하지 않았습니다.',
+    dock: {
+      label: '앱',
+      allApps: '모든 앱',
+      empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
     ask: {
       placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',

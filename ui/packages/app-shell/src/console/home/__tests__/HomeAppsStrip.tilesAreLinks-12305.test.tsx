@@ -66,7 +66,6 @@ function renderStrip(
       <HomeAppsStrip
         apps={apps}
         routeApps={apps}
-        favorites={[]}
         onBrowseMarketplace={() => {}}
         isAdmin={false}
         {...props}
