@@ -1338,7 +1338,11 @@ export const FlowSchema = lazySchema(() => strictObject(
    * capability, whatever the parent's `runAs`, or the step fails with the
    * same `PERMISSION_DENIED` refusal and the child never starts. A run that
    * names no user and carries no caller's grants (a schedule, a write that
-   * carried no user) starts it as the system principal does.
+   * carried no user) starts it as the system principal does. A run that names
+   * no user but carries the positions or permission sets a door forwarded for
+   * its caller (the guest principal behind an anonymous endpoint included)
+   * holds no capability there: a child that names any capability fails the
+   * step with the same refusal.
    *
    * This is the platform's answer to "who may start an elevated `screen` /
    * `api` flow" — gate on it rather than on `current_user.positions` inside
@@ -1356,7 +1360,9 @@ export const FlowSchema = lazySchema(() => strictObject(
         "needs both. A child flow started from a parent's subflow step, or from a map step for an item, is " +
         'held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a ' +
         'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run with ' +
-        'no user and no caller grants (a schedule, a write with no user) starts it as the system principal. Use this, not ' +
+        'no user and no caller grants (a schedule, a write with no user) starts it as the system principal; a run with ' +
+        'no user but with the grants a door forwarded for its caller (the guest principal included) holds no ' +
+        'capability, so a child that names any capability fails the step with the same refusal. Use this, not ' +
         'current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow.',
     ),
 
