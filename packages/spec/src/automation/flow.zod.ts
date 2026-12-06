@@ -1334,7 +1334,9 @@ export const FlowSchema = lazySchema(() => strictObject(
    *
    * A child flow started from a parent's `subflow` step, or from a `map` step
    * for one of its items, admits the acting user against this list too, with
-   * the same capability check: the user the run acts for must hold every named
+   * the same capability check (#33684 comment 7450613672, which supersedes the
+   * subflow pass-through clause of 6377848497; the rest of 6377848497 still
+   * stands for the entry doors): the user the run acts for must hold every named
    * capability, whatever the parent's `runAs`, or the step fails with the
    * same `PERMISSION_DENIED` refusal and the child never starts. A run that
    * names no user and carries no caller's grants (a schedule, a write that

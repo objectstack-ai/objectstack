@@ -3,13 +3,15 @@
 /**
  * Who may START a child flow from a running flow's `subflow` or `map` step —
  * the flow's own `requiredPermissions`, asked of the acting user, with the
- * check every door that starts a flow by name asks.
+ * same capability check.
  *
  * ## The rule
  *
  * A child flow started from a parent's `subflow` step, or from a `map` step
  * for one of its items, admits the acting user against the child's
- * `requiredPermissions` (ruling record 6377848497, letter A; `FlowSchema`'s
+ * `requiredPermissions` (#33684 comment 7450613672, which supersedes the
+ * subflow pass-through clause of ruling record 6377848497, letter A; the rest
+ * of 6377848497 still stands for the entry doors; `FlowSchema`'s
  * `requiredPermissions` text): the acting user must hold EVERY capability the
  * child names, or the step fails and the child never starts. The check is
  * `requiredPermissionsStartRefusal` (`@objectstack/core`'s

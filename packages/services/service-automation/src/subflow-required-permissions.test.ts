@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// A flow's `requiredPermissions` says who may START it (ruling record
-// 6377848497, letter A). At a door that starts a flow by name the check is the
-// runtime's `flowStartRefusal` (its pins: the runtime's
-// `flow-start-required-permissions.test.ts`). A child flow started from a
-// parent's `subflow` step, or from a `map` step for one of its items, admits
-// the acting user against the child's `requiredPermissions` with the same rule
-// (`@objectstack/core`'s `requiredPermissionsStartRefusal`), on the real
-// engine here (`child-flow-start-admission.ts`).
+// A flow's `requiredPermissions` says who may START it. At a door that starts
+// a flow by name the check is the runtime's `flowStartRefusal` (ruling record
+// 6377848497, letter A, which still stands for the entry doors; its pins: the
+// runtime's `flow-start-required-permissions.test.ts`). A child flow started
+// from a parent's `subflow` step, or from a `map` step for one of its items,
+// admits the acting user against the child's `requiredPermissions` with the
+// same rule (#33684 comment 7450613672, which supersedes 6377848497's subflow
+// pass-through clause; `@objectstack/core`'s `requiredPermissionsStartRefusal`),
+// on the real engine here (`child-flow-start-admission.ts`).
 
 import { describe, it, expect, vi } from 'vitest';
 import { requiredPermissionsRefusal } from '@objectstack/core';
