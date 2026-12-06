@@ -348,7 +348,7 @@ function declaredTypeRefused(declared: Record<string, unknown>, node: unknown, d
 }
 
 /**
- * [ruling 7454950364, route b] Does the service's own re-check refuse the
+ * [ruling 7457114750, extending 7454950364] Does the service's own re-check refuse the
  * criteria? The pure checks `@objectstack/spec/data` declares for a filter,
  * the same ones the engine runs on every `where` before any driver call: the
  * comparand-shape face, the comparand-type face, and the number and boolean
