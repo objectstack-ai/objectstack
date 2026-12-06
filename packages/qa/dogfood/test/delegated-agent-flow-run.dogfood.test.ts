@@ -284,7 +284,7 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
     it('a run the member started herself: the agent is refused PERMISSION_DENIED / 403, the run stays paused, and she resumes it', async () => {
       const started = await stack.apiAs(memberSession, 'POST', `/actions/dlgf_note/run_dlgf_ask_make_note/${noteId}`, {});
       const sj: any = await started.json();
-      const runId = String(sj?.data?.result?.runId ?? sj?.result?.runId);
+      const runId = String(sj?.data?.runId);
       expect(await runStatus(runId), JSON.stringify(sj)).toBe('paused');
       const before = await count('dlgf_note');
 
