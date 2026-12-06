@@ -3618,7 +3618,8 @@ const pt = {
     default: "Minha organização",
     switch: "Trocar de organização",
     createTitle: "Criar uma organização",
-    createDescription: "Uma organização é um espaço compartilhado para colaboração da equipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Uma organização é o espaço compartilhado da sua equipe. Ao criá-la, o ambiente dela também é preparado, onde ficam os apps e os dados da equipe.",
     createButton: "Criar organização",
     nameLabel: "Nome da organização",
     namePlaceholder: "p.ex., Acme Inc",

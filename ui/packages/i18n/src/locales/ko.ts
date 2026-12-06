@@ -3543,7 +3543,8 @@ const ko = {
     default: "내 조직",
     switch: "조직 전환",
     createTitle: "조직 만들기",
-    createDescription: "조직은 팀이 협업할 수 있는 공유 공간입니다.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "조직은 팀이 함께 쓰는 공간입니다. 조직을 만들면 팀의 앱과 데이터가 있는 환경도 함께 준비됩니다.",
     createButton: "조직 생성",
     nameLabel: "조직 이름",
     namePlaceholder: "예: Acme Inc",

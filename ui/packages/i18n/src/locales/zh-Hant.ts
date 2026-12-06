@@ -3679,7 +3679,8 @@ const zhHant = {
     default: '我的組織',
     switch: '切換組織',
     createTitle: '建立組織',
-    createDescription: '組織是團隊協作的共享空間。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '組織是團隊共用的空間。建立後會同時為它建好環境，團隊的應用和資料都在環境裡。',
     createButton: '建立組織',
     nameLabel: '組織名稱',
     namePlaceholder: '例如：極客科技',

@@ -3679,7 +3679,8 @@ const zh = {
     default: '我的组织',
     switch: '切换组织',
     createTitle: '创建组织',
-    createDescription: '组织是团队协作的共享空间。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '组织是团队共用的空间。创建后会同时为它建好环境，团队的应用和数据都在环境里。',
     createButton: '创建组织',
     nameLabel: '组织名称',
     namePlaceholder: '例如：极客科技',

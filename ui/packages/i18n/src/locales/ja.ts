@@ -3545,7 +3545,8 @@ const ja = {
     default: "マイ組織",
     switch: "組織を切り替え",
     createTitle: "組織の作成",
-    createDescription: "組織はチームで協力するための共有スペースです。",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "組織はチームの共有スペースです。作成すると、チームのアプリとデータを置く環境も同時に用意されます。",
     createButton: "組織を作成",
     nameLabel: "組織名",
     namePlaceholder: "例: Acme Inc",

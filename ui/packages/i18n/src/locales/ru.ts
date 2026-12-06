@@ -3708,7 +3708,8 @@ const ru = {
     default: "Моя организация",
     switch: "Переключить организацию",
     createTitle: "Создать организацию",
-    createDescription: "Организация — это общее место для совместной работы вашей команды.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Организация — общее пространство вашей команды. При её создании также готовится её среда, в которой хранятся приложения и данные команды.",
     createButton: "Создать организацию",
     nameLabel: "Название организации",
     namePlaceholder: "например, Acme Inc",

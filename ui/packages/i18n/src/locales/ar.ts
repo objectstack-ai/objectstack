@@ -3858,7 +3858,8 @@ const ar = {
     default: "مؤسستي",
     switch: "تبديل المؤسسة",
     createTitle: "إنشاء مؤسسة",
-    createDescription: "المؤسسة مكان مشترك يتعاون فيه فريقك.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "المؤسسة هي المساحة المشتركة لفريقك. عند إنشائها تُجهَّز أيضًا بيئتها التي تضم تطبيقات فريقك وبياناته.",
     createButton: "إنشاء مؤسسة",
     nameLabel: "اسم المؤسسة",
     namePlaceholder: "مثلاً، Acme Inc",

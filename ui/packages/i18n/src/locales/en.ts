@@ -4265,7 +4265,8 @@ const en = {
     default: 'My Organization',
     switch: 'Switch organization',
     createTitle: 'Create an organization',
-    createDescription: 'An organization is a shared space for your team to collaborate.',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its environment, where your team\'s apps and data live.',
     createButton: 'Create organization',
     nameLabel: 'Organization name',
     namePlaceholder: 'e.g., Acme Inc',
