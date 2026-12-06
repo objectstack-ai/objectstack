@@ -7,6 +7,8 @@
  * the pill is the read's total; a row opens the task record and 「View all」
  * the `assigned_to_me` list. "Nothing assigned" only once the read answered;
  * a failed read says so; a caller who may not read `sys_task` is asked nothing.
+ * A caller who may create `sys_task` gets the quick-add row, and an empty list
+ * invites them to use it (`workbench.tasks.emptyInvite`).
  *
  * `t` echoes the KEY, so an assertion on «workbench.tasks.empty» fails if the
  * copy is ever hardcoded.
@@ -155,11 +157,11 @@ describe('WorkbenchTaskColumn', () => {
     render(<WorkbenchTaskColumn appSegment="workbench" />);
     const notice = await screen.findByTestId('workbench-tasks-notice');
     expect(notice).toHaveAttribute('data-status', 'loading');
-    expect(notice).not.toHaveTextContent('«workbench.tasks.empty»');
+    expect(notice).not.toHaveTextContent('«workbench.tasks.empty');
 
     await act(async () => answer({ data: [], total: 0 }));
     expect(screen.getByTestId('workbench-tasks-notice')).toHaveAttribute('data-status', 'ready');
-    expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.empty»');
+    expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.emptyInvite»');
     expect(screen.queryByTestId('workbench-tasks-count')).not.toBeInTheDocument();
   });
 
@@ -169,7 +171,7 @@ describe('WorkbenchTaskColumn', () => {
     await waitFor(() =>
       expect(screen.getByTestId('workbench-tasks-notice')).toHaveAttribute('data-status', 'error'),
     );
-    expect(screen.getByTestId('workbench-tasks-notice')).not.toHaveTextContent('«workbench.tasks.empty»');
+    expect(screen.getByTestId('workbench-tasks-notice')).not.toHaveTextContent('«workbench.tasks.empty');
   });
 
   it('asks nothing for a caller who may not read sys_task, and keeps the line that opens the list', () => {
@@ -188,7 +190,7 @@ describe('WorkbenchTaskColumn', () => {
 
     find.mockResolvedValueOnce({ data: [], total: 0 });
     act(() => notifyDataChanged({ objectName: 'sys_task', recordId: 't1' }));
-    await waitFor(() => expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.empty»'));
+    await waitFor(() => expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.emptyInvite»'));
     expect(find).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('workbench-task-row')).not.toBeInTheDocument();
   });
