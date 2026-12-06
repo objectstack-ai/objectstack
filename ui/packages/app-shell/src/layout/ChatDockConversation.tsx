@@ -402,6 +402,9 @@ export function ChatDockConversation({
     const held = pendingFirstMessageRef.current;
     pendingFirstMessageRef.current =
       held && !held.targetAgentRoute ? { ...held, content: `${held.content}\n\n${content}` } : { content };
+    // The pane's replay keys on this signal: a ref written here re-runs no
+    // effect of its own, and the pane's effects ran before this one.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setHandoffSignal((n) => n + 1);
   }, [handoff, forceNew, scopeMatched, paneConversationId]);
 
