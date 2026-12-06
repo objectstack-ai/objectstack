@@ -2466,6 +2466,7 @@ const ko = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: '추천 질문',
       discussing: "보는 중: {{target}}",
+      scopeAllApps: "범위: 모든 앱",
       focus: {
         pinned: "질문 대상: {{target}}",
         remove: "이 레코드에 대한 질문 중지",

@@ -2466,6 +2466,7 @@ const de = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Vorgeschlagene Fragen',
       discussing: "Angezeigt: {{target}}",
+      scopeAllApps: "Bereich: alle Apps",
       focus: {
         pinned: "Fragen zu: {{target}}",
         remove: "Nicht mehr zu diesem Datensatz fragen",

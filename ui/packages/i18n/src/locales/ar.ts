@@ -2746,6 +2746,7 @@ const ar = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'أسئلة مقترحة',
       discussing: "قيد العرض: {{target}}",
+      scopeAllApps: "النطاق: كل التطبيقات",
       focus: {
         pinned: "السؤال عن: {{target}}",
         remove: "التوقف عن السؤال عن هذا السجل",

@@ -3263,6 +3263,7 @@ const en = {
       hideChats: 'Hide chats',
       showChats: 'Show chats',
       discussing: 'Viewing: {{target}}',
+      scopeAllApps: 'Scope: all apps',
       // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
         pinned: 'Asking about: {{target}}',
