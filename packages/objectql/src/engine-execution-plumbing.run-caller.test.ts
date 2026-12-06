@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { markRunCaller, runCallerOf } from '@objectstack/core';
+import { markRunCaller, markRunOrigin, runCallerOf, runOriginOf } from '@objectstack/core';
 import { buildSession } from './engine-execution-plumbing.js';
 
 describe('the hook session of a decided segment of a run that began for no caller', () => {
@@ -22,5 +22,24 @@ describe('the hook session of a decided segment of a run that began for no calle
   it('control: a segment that names its run’s caller, and an unmarked write, carry no mark', () => {
     expect(runCallerOf(buildSession(markRunCaller({ userId: 'u_decider', isSystem: true }, 'u_alice') as any))).toBeUndefined();
     expect(runCallerOf(buildSession({ userId: 'u_alice' } as any))).toBeUndefined();
+  });
+});
+
+describe("the hook session of a marked flow run's write carries the run's origin", () => {
+  it('a write of a run marked as a system start carries the system mark', () => {
+    const session = buildSession(markRunOrigin({ isSystem: true, actor: 'svc:flow:sweep', positions: [], flowRunId: 'run_1' }, 'system') as any);
+    expect(runOriginOf(session)).toBe('system');
+  });
+
+  it('carries the origin beside the run-caller mark when the write carries both', () => {
+    const marked = markRunOrigin(markRunCaller({ userId: 'u_decider', isSystem: true }, null), 'system');
+    const session = buildSession(marked as any);
+    expect(runOriginOf(session)).toBe('system');
+    expect(runCallerOf(session)).toBeNull();
+  });
+
+  it('control: an elevated write with no mark carries none — elevation is not the system mark', () => {
+    expect(runOriginOf(buildSession({ isSystem: true, actor: 'svc:flow:x', positions: [] } as any))).toBeUndefined();
+    expect(runOriginOf(buildSession({ userId: 'u_alice' } as any))).toBeUndefined();
   });
 });
