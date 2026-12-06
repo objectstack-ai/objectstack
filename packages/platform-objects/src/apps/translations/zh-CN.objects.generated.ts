@@ -4854,6 +4854,72 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "添加该词条的原因，留给下一位管理员。"
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "预览切词",
+        params: {
+          question: {
+            label: "问题",
+            helpText: "按用户的问法输入一个问题，按知识检索的方式切词。"
+          },
+          knowledge_source: {
+            label: "知识源",
+            helpText: "包内知识源为 NAMESPACE-NAME，否则为裸名称。填写后，该知识源自己的词条生效，并在其中统计每个词命中的段落数。"
+          }
+        },
+        resultDialog: {
+          title: "问题的切词",
+          acknowledge: "完成",
+          fields: {
+            source: "知识源",
+            terms: "检索词",
+            stopWords: "作为停用词去掉",
+            passages: "知识源中的段落数",
+            stopWordCandidates: "建议作为停用词",
+            note: "备注"
+          },
+          columns: {
+            terms: {
+              term: "词",
+              passages: "命中段落数"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "加为停用词",
+        params: {
+          question: {
+            label: "问题",
+            helpText: "你预览过的问题，按「预览切词」时的输入填写。"
+          },
+          knowledge_source: {
+            label: "知识源",
+            helpText: "你预览该问题时所选的知识源。停用词只对该知识源生效。"
+          },
+          term: {
+            label: "词",
+            helpText: "预览建议作为停用词的一个词：该知识源一半以上的段落都含有它。"
+          }
+        },
+        resultDialog: {
+          title: "加为停用词",
+          acknowledge: "完成",
+          fields: {
+            message: "结果",
+            terms: "检索词",
+            stopWords: "作为停用词去掉",
+            note: "备注"
+          },
+          columns: {
+            terms: {
+              term: "词",
+              passages: "命中段落数"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "词条首尾不能有空格。"

@@ -4854,6 +4854,72 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Pourquoi le terme a été ajouté, pour le prochain administrateur."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Aperçu des termes",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "Une question telle qu'un utilisateur la poserait, découpée comme la recherche de connaissances la découpe."
+          },
+          knowledge_source: {
+            label: "Source de connaissances",
+            helpText: "NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon. Indiquée, ses propres termes de recherche s'appliquent et les passages de chaque terme y sont comptés."
+          }
+        },
+        resultDialog: {
+          title: "Termes de la question",
+          acknowledge: "Terminé",
+          fields: {
+            source: "Source de connaissances",
+            terms: "Termes",
+            stopWords: "Retirés comme mots vides",
+            passages: "Passages dans la source",
+            stopWordCandidates: "Proposés comme mots vides",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Terme",
+              passages: "Passages trouvés"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Ajouter comme mot vide",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "La question prévisualisée, telle que saisie dans Aperçu des termes."
+          },
+          knowledge_source: {
+            label: "Source de connaissances",
+            helpText: "La source de connaissances dans laquelle vous l'avez prévisualisée. Le mot vide ne s'applique qu'à cette source."
+          },
+          term: {
+            label: "Terme",
+            helpText: "Un terme que l'aperçu a proposé comme mot vide : plus de la moitié des passages de la source le contiennent."
+          }
+        },
+        resultDialog: {
+          title: "Ajouter comme mot vide",
+          acknowledge: "Terminé",
+          fields: {
+            message: "Résultat",
+            terms: "Termes",
+            stopWords: "Retirés comme mots vides",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Terme",
+              passages: "Passages trouvés"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Un terme ne peut pas commencer ni se terminer par une espace."

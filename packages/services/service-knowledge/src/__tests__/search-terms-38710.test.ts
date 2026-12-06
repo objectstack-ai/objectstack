@@ -31,8 +31,21 @@ import {
   SEARCH_TERMS_TTL_MS,
   bindSearchTermHooks,
 } from '../knowledge-search-terms.js';
+import { SEARCH_TERM_PREVIEW_ACTION, holdsMostPassages, registerTermPreviewAction, termPreviewActionHandler } from '../knowledge-term-preview.js';
+import {
+  SEARCH_TERM_ADD_STOP_WORD_ACTION,
+  registerStopWordAddAction,
+  stopWordAddActionHandler,
+  termKeyOf,
+} from '../knowledge-stop-word-add.js';
+import { appAutomationElevationOf, keywordTerms, markAppAutomationElevation } from '@objectstack/core';
+import { keyOf } from '@objectstack/service-segmenter';
+import { SysSearchTerm } from '@objectstack/platform-objects/system';
 
 const SYSTEM = { positions: [], permissions: [], isSystem: true };
+/** The preview's caller: an administrator holds `manage_platform_settings`; a member holds none. */
+const ADMIN = { userId: 'u_admin', positions: [], permissions: [], systemPermissions: ['manage_platform_settings'], isSystem: false };
+const MEMBER = { userId: 'u_member', positions: [], permissions: [], systemPermissions: [], isSystem: false };
 const OBJECT = 'sys_search_term';
 const QUESTION = '我在集团干了 12 年了，一年有几天年假？';
 const WINDOWS = ['我在集', '在集团', '集团干', '团干了', '一年有', '年有几', '有几天', '几天年', '天年假'];
@@ -243,5 +256,285 @@ describe('knowledge search terms across replicas', () => {
       channel: SEARCH_TERM_CHANGE_CLUSTER_CHANNEL,
       payload: { originNode: 'node-a', at: expect.any(String) },
     });
+  });
+});
+
+describe('the term preview (Setup → Search Terms → Preview Terms): the one cut search makes, its stop words, and the passages each term matches', () => {
+  let st: Stack;
+  beforeEach(async () => {
+    st = await stack();
+  });
+
+  /** A replica whose adapter counts, recording what it is handed. */
+  function counting(sources: KnowledgeSource[], answer: (terms: readonly string[]) => Promise<{ passages: number; matches: number[] }>) {
+    const one = replica(st, sources);
+    const asked: Array<{ ctx: unknown; terms: readonly string[] }> = [];
+    one.rec.adapter.countKeywordMatches = vi.fn(async (ctx, terms) => {
+      asked.push({ ctx, terms });
+      return answer(terms);
+    });
+    bindSearchTermHooks(st.engine as never, one.svc);
+    return { ...one, asked };
+  }
+
+  it('shows the terms search hands the adapter, the stop words dropped, and each term counted in the source named', async () => {
+    const one = counting([source('handbook'), source('contracts')], async (terms) => ({ passages: 120, matches: terms.map((_, i) => i * 10) }));
+    await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook' });
+    await write(st, { term: '几天年假', kind: 'word' });
+
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    const searched = await one.terms(QUESTION, 'handbook');
+    expect(preview.cutBy).toBe('segmenter');
+    expect(preview.source).toBe('handbook');
+    expect(preview.terms.map((t) => t.term)).toEqual(searched);
+    expect(preview.stopWords).toEqual(expect.arrayContaining(['我', '集团']));
+    expect(preview.stopWords).not.toContain('几天年假');
+    // Counted by the source's own adapter, handed exactly the cut, with the source as the service hands it.
+    expect(one.asked).toHaveLength(1);
+    expect(one.asked[0]!.terms).toEqual(searched);
+    expect(one.asked[0]!.ctx).toMatchObject({ source: { name: 'handbook' }, index: { fingerprint: expect.any(String) } });
+    expect(preview.passages).toBe(120);
+    expect(preview.terms.map((t) => t.passages)).toEqual(searched!.map((_, i) => i * 10));
+    // The declared dialog reads exactly these keys: a renamed key would draw an empty dialog.
+    const dialog = (SysSearchTerm.actions ?? []).find((a) => a.name === SEARCH_TERM_PREVIEW_ACTION)?.resultDialog;
+    // `note` and the offered stop words are present only when there is something to say (pinned below).
+    for (const field of dialog?.fields ?? []) {
+      if (field.path !== 'note' && field.path !== 'stopWordCandidates') expect(preview, field.path).toHaveProperty(field.path);
+    }
+    const columns = dialog?.fields?.find((f) => f.path === 'terms')?.columns ?? [];
+    expect(columns).toHaveLength(2);
+    for (const column of columns) expect(preview.terms[1], column.path).toHaveProperty(column.path);
+  });
+
+  it('with no source named: the unscoped words alone, and nothing counted', async () => {
+    const one = counting([source('handbook')], async () => ({ passages: 1, matches: [] }));
+    await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook' });
+    const preview = await one.svc.previewTerms(QUESTION, { executionContext: ADMIN });
+    expect(preview.source).toBeUndefined();
+    expect(preview.terms.map((t) => t.term)).toContain('集团');
+    expect(one.asked).toHaveLength(0);
+    expect(preview.passages).toBeUndefined();
+    for (const term of preview.terms) expect(term.passages).toBeUndefined();
+    expect(preview.note).toEqual(expect.any(String));
+  });
+
+  it('without a segmenter: the cut each store makes (keywordTerms of core), its stop words not reported', async () => {
+    const one = replica(st, [source('handbook')], { segmenter: false });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(preview.cutBy).toBe('store');
+    expect(preview.terms.map((t) => t.term)).toEqual(keywordTerms(QUESTION));
+    expect(preview.stopWords).toBeUndefined();
+  });
+
+  it('a count the store refuses leaves the terms uncounted and says why, never 0', async () => {
+    const one = counting([source('handbook')], async () => {
+      throw Object.assign(new Error('The index of this source must be rebuilt.'), { code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409 });
+    });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(preview.terms.length).toBeGreaterThan(0);
+    for (const term of preview.terms) expect(term.passages).toBeUndefined();
+    expect(preview.passages).toBeUndefined();
+    expect(preview.note).toEqual(expect.any(String));
+  });
+
+  it('refuses an empty question and a source nothing registers with the ADR-0112 envelope', async () => {
+    const one = replica(st, [source('handbook')]);
+    const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+    expect(await refusal(one.svc.previewTerms('  ', { executionContext: ADMIN }))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(await refusal(one.svc.previewTerms(QUESTION, { source: 'hand_book', executionContext: ADMIN }))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+  });
+
+  it('is the handler of sys_search_term.preview_terms: the dialog params in (beside the door\'s recordId and objectName), the preview out', async () => {
+    const one = replica(st, [source('handbook')]);
+    const registered: Array<[string, string, (ctx: unknown) => Promise<unknown>, string | undefined]> = [];
+    registerTermPreviewAction({ registerAction: (o, n, h, p) => { registered.push([o, n, h as never, p]); } }, one.svc, 'com.objectstack.service.knowledge');
+    expect(registered.map(([o, n, , p]) => [o, n, p])).toEqual([[OBJECT, SEARCH_TERM_PREVIEW_ACTION, 'com.objectstack.service.knowledge']]);
+    const handler = registered[0]![2];
+    const door = { recordId: undefined, objectName: OBJECT };
+    // The action door hands every body the caller's context elevated (`buildActionExecutionContext`, runtime).
+    const executionContext = { ...ADMIN, isSystem: true };
+    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: 'handbook' }, executionContext }))
+      .toEqual(await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN }));
+    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: '' }, executionContext }))
+      .toEqual(await one.svc.previewTerms(QUESTION, { executionContext: ADMIN }));
+    const refused = await handler({ params: { ...door }, executionContext }).then(() => null, (e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+  });
+
+  // The passage counts are not filtered by record permissions (`IKnowledgeAdapter.countKeywordMatches`):
+  // the service itself answers only an administrator or the system, whatever door reached it.
+  it('refuses, at the service, a caller that neither is the system nor holds manage_platform_settings, before the store is asked', async () => {
+    const one = counting([source('handbook')], async (terms) => ({ passages: 9, matches: terms.map(() => 1) }));
+    const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+    for (const executionContext of [undefined, MEMBER, { ...MEMBER, systemPermissions: ['setup.access'] }]) {
+      const refused = await refusal(one.svc.previewTerms(QUESTION, { source: 'handbook', ...(executionContext ? { executionContext } : {}) }));
+      expect(refused, JSON.stringify(executionContext)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      // Refused before the question or the source is read: the refusal names no registered source.
+      expect(await refusal(one.svc.previewTerms(QUESTION, { source: 'hand_book', ...(executionContext ? { executionContext } : {}) })))
+        .toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    expect(one.asked).toHaveLength(0);
+    expect((await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: SYSTEM })).passages).toBe(9);
+    expect((await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN })).passages).toBe(9);
+  });
+
+  it("the action's handler judges the caller by its own capabilities, never by the door's elevation", async () => {
+    const one = counting([source('handbook')], async (terms) => ({ passages: 9, matches: terms.map(() => 1) }));
+    const handler = termPreviewActionHandler(one.svc);
+    const params = { recordId: undefined, objectName: OBJECT, question: QUESTION, knowledge_source: 'handbook' };
+    // A member reaching the handler past the door (another engine caller, a body's `execute`) carries the
+    // elevation the door gives every body, `isSystem: true`, and still holds no capability.
+    for (const executionContext of [undefined, { ...MEMBER, isSystem: true }]) {
+      const refused = await handler({ params, ...(executionContext ? { executionContext } : {}) }).then(() => null, (e: unknown) => e);
+      expect(refused, JSON.stringify(executionContext)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    expect(one.asked).toHaveLength(0);
+    expect(await handler({ params, executionContext: { ...ADMIN, isSystem: true } })).toMatchObject({ passages: 9 });
+  });
+});
+
+describe('stop words offered by the term preview, and Add as Stop Word: one entry, the administrator\'s own write', () => {
+  let st: Stack;
+  beforeEach(async () => {
+    st = await stack();
+  });
+
+  /** The passages of the source, and how many hold each term (0 for any other). */
+  function counting(passages: number, held: Record<string, number>, sources: KnowledgeSource[] = [source('handbook')]) {
+    const one = replica(st, sources);
+    const asked: Array<readonly string[]> = [];
+    one.rec.adapter.countKeywordMatches = vi.fn(async (_ctx, terms) => {
+      asked.push(terms);
+      return { passages, matches: terms.map((t: string) => held[t] ?? 0) };
+    });
+    bindSearchTermHooks(st.engine as never, one.svc);
+    return { ...one, asked, add: stopWordAddActionHandler(one.svc, st.engine as never) };
+  }
+  /** The action door hands every body the caller's context elevated, and marked as an action's (`buildActionExecutionContext`, runtime). */
+  const door = (caller: Record<string, unknown>) => markAppAutomationElevation({ ...caller, isSystem: true }, 'action');
+  const params = (extra: Record<string, unknown> = {}) => ({
+    recordId: undefined, objectName: OBJECT, question: QUESTION, knowledge_source: 'handbook', term: '集团', ...extra,
+  });
+  const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+  const rowsOf = (term: string) =>
+    st.engine.find(OBJECT, { where: { term }, context: SYSTEM } as never) as Promise<Array<Record<string, unknown>>>;
+
+  it('offers a term held by MORE than half of the passages, strictly: exactly half is not offered, half plus one is', async () => {
+    expect(holdsMostPassages(5, 10)).toBe(false);
+    expect(holdsMostPassages(6, 10)).toBe(true);
+    expect(holdsMostPassages(5, 11)).toBe(false);
+    expect(holdsMostPassages(6, 11)).toBe(true);
+    expect(holdsMostPassages(0, 0)).toBe(false);
+
+    const half = counting(10, { 集团: 5, 年假: 1 });
+    const atHalf = await half.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(atHalf.terms.find((t) => t.term === '集团')?.passages).toBe(5);
+    expect(atHalf.stopWordCandidates).toBeUndefined();
+    expect(atHalf.note).toContain('No term is held by more than half');
+
+    const over = counting(10, { 集团: 6, 年假: 1 });
+    const overHalf = await over.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(overHalf.stopWordCandidates).toEqual(['集团']);
+    // The declared dialog reads the key the answer carries.
+    const dialog = (SysSearchTerm.actions ?? []).find((a) => a.name === SEARCH_TERM_PREVIEW_ACTION)?.resultDialog;
+    expect(dialog?.fields?.find((f) => f.path === 'stopWordCandidates')).toMatchObject({ format: 'code-list' });
+  });
+
+  it('offers none, and says so, when the passages are not counted, no source is named, or no segmenter cuts', async () => {
+    // A store with no counting member: "Not counted", and no stop word offered.
+    const uncounted = replica(st, [source('handbook')]);
+    bindSearchTermHooks(st.engine as never, uncounted.svc);
+    const notCounted = await uncounted.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(notCounted.passages).toBeUndefined();
+    expect(notCounted.stopWordCandidates).toBeUndefined();
+    expect(notCounted.note).toContain('Not counted');
+    expect(notCounted.note).toContain('No stop word is offered: the passages were not counted.');
+    // ... and Add as Stop Word refuses, writing nothing.
+    const refused = await refusal(stopWordAddActionHandler(uncounted.svc, st.engine as never)({ params: params(), executionContext: door(ADMIN) }));
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'term' })] });
+    expect(await rowsOf('集团')).toHaveLength(0);
+
+    const one = counting(10, { 集团: 9 });
+    expect((await one.svc.previewTerms(QUESTION, { executionContext: ADMIN })).stopWordCandidates).toBeUndefined();
+    const noSegmenter = replica(st, [source('handbook')], { segmenter: false });
+    noSegmenter.rec.adapter.countKeywordMatches = vi.fn(async (_ctx, terms) => ({ passages: 10, matches: terms.map(() => 9) }));
+    const storeCut = await noSegmenter.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(storeCut.passages).toBe(10);
+    expect(storeCut.stopWordCandidates).toBeUndefined();
+    expect(storeCut.note).toContain('No stop word is offered');
+  });
+
+  it('writes ONE enabled stop word scoped to the source, as the caller, and answers the question cut again', async () => {
+    const one = counting(10, { 集团: 6 });
+    const insert = vi.spyOn(st.engine, 'insert');
+    const answer = await one.add({ params: params(), executionContext: door(ADMIN) });
+    expect(answer.outcome).toBe('added');
+    const rows = await rowsOf('集团');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ term: '集团', kind: 'stop_word', purpose: 'knowledge', knowledge_source: 'handbook', term_key: '集团' });
+    expect(Boolean(rows[0]!.enabled)).toBe(true);
+    // The caller's own context: its identity and capabilities, never the door's elevation or its mark.
+    expect(insert).toHaveBeenCalledTimes(1);
+    const written = (insert.mock.calls[0]![2] as { context: Record<string, unknown> }).context;
+    expect(written).toMatchObject({ userId: 'u_admin', systemPermissions: ['manage_platform_settings'], isSystem: false });
+    expect(appAutomationElevationOf(written)).toBeUndefined();
+    // Cut again after the write: the term is now dropped as a stop word.
+    expect(answer.stopWords).toContain('集团');
+    expect(answer.terms.map((t) => t.term)).not.toContain('集团');
+    // The declared dialog reads the keys the answer carries.
+    const dialog = (SysSearchTerm.actions ?? []).find((a) => a.name === SEARCH_TERM_ADD_STOP_WORD_ACTION)?.resultDialog;
+    for (const field of dialog?.fields ?? []) if (field.path !== 'note') expect(answer, field.path).toHaveProperty(field.path);
+  });
+
+  it('answers that the entry already exists, for the same term key and source, and writes no second row', async () => {
+    const one = counting(10, { 集团: 6 });
+    // A disabled stop word of the same term for the source: the term is still cut, and still over the bar.
+    await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook', enabled: false });
+    expect((await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN })).stopWordCandidates).toEqual(['集团']);
+    const exists = await one.add({ params: params(), executionContext: door(ADMIN) });
+    expect(exists.outcome).toBe('exists');
+    expect(exists.message).toContain('already has an entry');
+    expect(await rowsOf('集团')).toHaveLength(1);
+
+    // Added once, the second click answers the same, whatever spelling of the term it names.
+    const other = counting(10, { 集团: 6 }, [source('handbook'), source('contracts')]);
+    const first = await other.add({ params: params({ knowledge_source: 'contracts' }), executionContext: door(ADMIN) });
+    expect(first.outcome).toBe('added');
+    const second = await other.add({ params: params({ knowledge_source: 'contracts', term: ' 集团 ' }), executionContext: door(ADMIN) });
+    expect(second.outcome).toBe('exists');
+    const scoped = (await rowsOf('集团')).map((r) => r.knowledge_source).sort();
+    expect(scoped).toEqual(['contracts', 'handbook']);
+  });
+
+  it('refuses a caller without manage_platform_settings, whatever door elevation it carries, before anything is read or written', async () => {
+    const one = counting(10, { 集团: 6 });
+    for (const executionContext of [undefined, door(MEMBER), door({ ...MEMBER, systemPermissions: ['setup.access'] })]) {
+      const refused = await refusal(one.add({ params: params(), ...(executionContext ? { executionContext } : {}) }));
+      expect(refused, JSON.stringify(executionContext)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    expect(one.asked).toHaveLength(0);
+    expect(await rowsOf('集团')).toHaveLength(0);
+  });
+
+  it('refuses a term the preview does not offer, and a missing source or term, with the ADR-0112 envelope', async () => {
+    const one = counting(10, { 集团: 5 });
+    const atHalf = await refusal(one.add({ params: params(), executionContext: door(ADMIN) }));
+    expect(atHalf).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'term' })] });
+    expect((atHalf as Error).message).toContain('held by 5 of the 10 passages');
+    const notATerm = await refusal(one.add({ params: params({ term: '合同' }), executionContext: door(ADMIN) }));
+    expect(notATerm).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    const noSource = await refusal(one.add({ params: params({ knowledge_source: '' }), executionContext: door(ADMIN) }));
+    expect(noSource).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'knowledge_source' })] });
+    const noTerm = await refusal(one.add({ params: params({ term: ' ' }), executionContext: door(ADMIN) }));
+    expect(noTerm).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'term' })] });
+    expect(await rowsOf('集团')).toHaveLength(0);
+  });
+
+  it('compares a term by the key sys_search_term stores, and is registered beside the preview by the knowledge plugin', () => {
+    for (const term of ['集团', 'ＯＡ审批', '  Straße ', 'ΣΊΣΥΦΟΣ', 'ｗｏｒｋ ｏｒｄｅｒ']) expect(termKeyOf(term), term).toBe(keyOf(term));
+    const registered: Array<[string, string, string | undefined]> = [];
+    const one = replica(st, [source('handbook')]);
+    registerStopWordAddAction({ registerAction: (o, n, _h, p) => { registered.push([o, n, p]); } }, one.svc, st.engine as never, 'com.objectstack.service.knowledge');
+    expect(registered).toEqual([[OBJECT, SEARCH_TERM_ADD_STOP_WORD_ACTION, 'com.objectstack.service.knowledge']]);
   });
 });

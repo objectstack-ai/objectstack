@@ -111,3 +111,7 @@ export {
   bindSearchTermHooks,
 } from './knowledge-search-terms.js';
 export type { ClusterSearchTermChangePayload } from './knowledge-search-terms.js';
+export { SEARCH_TERM_PREVIEW_ACTION, registerTermPreviewAction } from './knowledge-term-preview.js';
+export type { KnowledgeTermPreview, KnowledgeTermPreviewOptions, KnowledgeTermPreviewTerm } from './knowledge-term-preview.js';
+export { SEARCH_TERM_ADD_STOP_WORD_ACTION, registerStopWordAddAction } from './knowledge-stop-word-add.js';
+export type { StopWordAddAnswer } from './knowledge-stop-word-add.js';

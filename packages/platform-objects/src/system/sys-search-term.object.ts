@@ -210,6 +210,125 @@ export const SysSearchTerm = ObjectSchema.create({
     },
   ],
 
+  actions: [
+    {
+      // [#38710 step 3] The administrator's split preview: a question's terms,
+      // cut by the one cut search makes, the stop words dropped, and the
+      // passages each term matches in a named source. The handler is the
+      // knowledge service's (`knowledge-term-preview.ts`), registered under
+      // `target` by its plugin; it reads and writes nothing. The door enforces
+      // `requiredPermissions` (ADR-0066 D4). Human-only: no `ai` block.
+      name: 'preview_terms',
+      label: 'Preview Terms',
+      icon: 'search',
+      variant: 'secondary',
+      locations: ['list'],
+      type: 'script',
+      target: 'preview_terms',
+      requiredPermissions: ['manage_platform_settings'],
+      params: [
+        {
+          name: 'question',
+          type: 'textarea',
+          label: 'Question',
+          required: true,
+          helpText: 'A question as a user would ask it, cut the way knowledge search cuts it.',
+        },
+        {
+          name: 'knowledge_source',
+          type: 'text',
+          label: 'Knowledge Source',
+          required: false,
+          helpText:
+            "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there.",
+        },
+      ],
+      resultDialog: {
+        title: 'Terms of the Question',
+        acknowledge: 'Done',
+        // A field the answer leaves out (no source named, nothing counted, no
+        // stop word reported) is skipped; `note` says why.
+        fields: [
+          { path: 'source', label: 'Knowledge Source', format: 'text' },
+          {
+            path: 'terms',
+            label: 'Terms',
+            format: 'table',
+            columns: [
+              { path: 'term', label: 'Term' },
+              { path: 'passages', label: 'Passages Matched', format: 'text' },
+            ],
+          },
+          { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
+          { path: 'passages', label: 'Passages in the Source', format: 'text' },
+          // [#38710 step 3] The terms more than half of the source's passages
+          // hold, offered as stop words; Add as Stop Word below writes one.
+          { path: 'stopWordCandidates', label: 'Offered as Stop Words', format: 'code-list' },
+          { path: 'note', label: 'Note', format: 'text' },
+        ],
+      },
+    },
+    {
+      // [#38710 step 3] One stop word the preview offers, written as an
+      // enabled entry scoped to the source: the maintainer's ruling, a hint
+      // while a question is tried, nothing written unless the administrator
+      // asks. The handler (`knowledge-stop-word-add.ts`) previews the question
+      // again, adds the term only when that preview offers it, answers an
+      // entry the source already has without writing a second, and writes
+      // under the caller's own context. Human-only: no `ai` block.
+      name: 'add_stop_word',
+      label: 'Add as Stop Word',
+      icon: 'ban',
+      variant: 'secondary',
+      locations: ['list'],
+      type: 'script',
+      target: 'add_stop_word',
+      requiredPermissions: ['manage_platform_settings'],
+      refreshAfter: true,
+      params: [
+        {
+          name: 'question',
+          type: 'textarea',
+          label: 'Question',
+          required: true,
+          helpText: 'The question you previewed, as Preview Terms was given it.',
+        },
+        {
+          name: 'knowledge_source',
+          type: 'text',
+          label: 'Knowledge Source',
+          required: true,
+          helpText: 'The knowledge source you previewed it in. The stop word applies to that source only.',
+        },
+        {
+          name: 'term',
+          type: 'text',
+          label: 'Term',
+          required: true,
+          helpText: 'One term the preview offered as a stop word: more than half of the passages of the source hold it.',
+        },
+      ],
+      resultDialog: {
+        title: 'Add as Stop Word',
+        acknowledge: 'Done',
+        fields: [
+          { path: 'message', label: 'Result', format: 'text' },
+          {
+            path: 'terms',
+            label: 'Terms',
+            format: 'table',
+            columns: [
+              { path: 'term', label: 'Term' },
+              { path: 'passages', label: 'Passages Matched', format: 'text' },
+            ],
+          },
+          { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
+          { path: 'note', label: 'Note', format: 'text' },
+        ],
+      },
+    },
+  ],
+
   enable: {
     trackHistory: true,
     searchable: false,

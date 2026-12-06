@@ -298,6 +298,17 @@ export interface AdapterListDocumentsPage {
 }
 
 /**
+ * What `IKnowledgeAdapter.countKeywordMatches` answers (ADR-0161, the second
+ * dated note of 2026-12-05 under K8).
+ */
+export interface AdapterKeywordCounts {
+  /** The passages of the source's active generation. */
+  passages: number;
+  /** For each term handed, in its order, the passages of that generation its keyword leg matches. */
+  matches: number[];
+}
+
+/**
  * What an adapter declares it accepts beyond whole documents (ADR-0161 K8,
  * item 5). A method that is absent is the capability signal for everything
  * else; this covers what a method cannot say.
@@ -499,6 +510,27 @@ export interface IKnowledgeAdapter {
    * what it holds, and the service says so once in its log, naming the source.
    */
   dropSource?(ctx: AdapterContext): Promise<void>;
+
+  /**
+   * Count, for each of `terms`, the passages of `ctx.source`'s active
+   * generation (the one `search` reads) that the keyword leg matches for that
+   * term alone, by the operator its `search` matches the term with; and the
+   * passages of that generation (ADR-0161, the second dated note of 2026-12-05
+   * under K8). Read by the knowledge service's term preview, so an
+   * administrator sees how common each term of a question is.
+   *
+   * Every passage of the generation counts: no organization filter, no record
+   * scope, and no passage text is answered. The counts are NOT filtered by
+   * record permissions, so they are for the administrator's preview alone:
+   * the knowledge service answers them only to a system context or a caller
+   * holding `manage_platform_settings`, and no end-user door reads this member.
+   * `ctx.index` is not compared: matching a word reads no vector. A source the adapter holds nothing for
+   * answers `passages: 0` and a 0 for each term.
+   *
+   * Absent: the adapter does not count (it has no keyword leg, or does not
+   * implement it), and the preview says the terms are not counted, never 0.
+   */
+  countKeywordMatches?(ctx: AdapterContext, terms: readonly string[]): Promise<AdapterKeywordCounts>;
 
   /**
    * Optional liveness probe. When implemented, used by the service's

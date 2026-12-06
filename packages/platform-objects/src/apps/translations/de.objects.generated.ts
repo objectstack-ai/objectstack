@@ -4854,6 +4854,72 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Warum der Begriff hinzugefügt wurde, für den nächsten Administrator."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Vorschau der Begriffe",
+        params: {
+          question: {
+            label: "Frage",
+            helpText: "Eine Frage, wie ein Benutzer sie stellen würde, zerlegt wie die Wissenssuche sie zerlegt."
+          },
+          knowledge_source: {
+            label: "Wissensquelle",
+            helpText: "NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Angegeben, gelten ihre eigenen Suchbegriffe, und die Passagen jedes Begriffs werden dort gezählt."
+          }
+        },
+        resultDialog: {
+          title: "Begriffe der Frage",
+          acknowledge: "Fertig",
+          fields: {
+            source: "Wissensquelle",
+            terms: "Begriffe",
+            stopWords: "Als Stoppwörter entfernt",
+            passages: "Passagen in der Quelle",
+            stopWordCandidates: "Als Stoppwörter angeboten",
+            note: "Notiz"
+          },
+          columns: {
+            terms: {
+              term: "Begriff",
+              passages: "Passende Passagen"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Als Stoppwort hinzufügen",
+        params: {
+          question: {
+            label: "Frage",
+            helpText: "Die Frage, die Sie in der Vorschau geprüft haben, so wie Sie sie dort eingegeben haben."
+          },
+          knowledge_source: {
+            label: "Wissensquelle",
+            helpText: "Die Wissensquelle, in der Sie die Frage geprüft haben. Das Stoppwort gilt nur für diese Quelle."
+          },
+          term: {
+            label: "Begriff",
+            helpText: "Ein Begriff, den die Vorschau als Stoppwort angeboten hat: Mehr als die Hälfte der Passagen der Quelle enthält ihn."
+          }
+        },
+        resultDialog: {
+          title: "Als Stoppwort hinzufügen",
+          acknowledge: "Fertig",
+          fields: {
+            message: "Ergebnis",
+            terms: "Begriffe",
+            stopWords: "Als Stoppwörter entfernt",
+            note: "Notiz"
+          },
+          columns: {
+            terms: {
+              term: "Begriff",
+              passages: "Passende Passagen"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Ein Begriff darf nicht mit einem Leerzeichen beginnen oder enden."

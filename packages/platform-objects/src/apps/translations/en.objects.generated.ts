@@ -4854,6 +4854,72 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "Why the term was added, for the next administrator."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Preview Terms",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "A question as a user would ask it, cut the way knowledge search cuts it."
+          },
+          knowledge_source: {
+            label: "Knowledge Source",
+            helpText: "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there."
+          }
+        },
+        resultDialog: {
+          title: "Terms of the Question",
+          acknowledge: "Done",
+          fields: {
+            source: "Knowledge Source",
+            terms: "Terms",
+            stopWords: "Dropped as Stop Words",
+            passages: "Passages in the Source",
+            stopWordCandidates: "Offered as Stop Words",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Term",
+              passages: "Passages Matched"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Add as Stop Word",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "The question you previewed, as Preview Terms was given it."
+          },
+          knowledge_source: {
+            label: "Knowledge Source",
+            helpText: "The knowledge source you previewed it in. The stop word applies to that source only."
+          },
+          term: {
+            label: "Term",
+            helpText: "One term the preview offered as a stop word: more than half of the passages of the source hold it."
+          }
+        },
+        resultDialog: {
+          title: "Add as Stop Word",
+          acknowledge: "Done",
+          fields: {
+            message: "Result",
+            terms: "Terms",
+            stopWords: "Dropped as Stop Words",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Term",
+              passages: "Passages Matched"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "A term cannot start or end with a space."

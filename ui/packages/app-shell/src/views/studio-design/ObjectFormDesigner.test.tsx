@@ -457,7 +457,7 @@ describe('ObjectFormDesigner — a legacy `fields[].group` object converts on it
     expect(before).toEqual([
       ['Basic', ['Name', 'Account']],
       ['Money', ['Fee']],
-      [t('engine.studio.designer.ungrouped', 'en'), ['Terms']],
+      ['Other', ['Terms']],
     ]);
 
     const money = screen.getByDisplayValue('Money');
@@ -480,7 +480,7 @@ describe('ObjectFormDesigner — a legacy `fields[].group` object converts on it
     expect(canvas(container)).toEqual([
       ['Basic', ['Name', 'Account']],
       ['Pricing', ['Fee']],
-      [t('engine.studio.designer.ungrouped', 'en'), ['Terms']],
+      ['Other', ['Terms']],
     ]);
   });
 

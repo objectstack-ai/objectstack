@@ -147,7 +147,8 @@ import { t } from '../metadata-admin/i18n';
 
 const FORM = t('engine.studio.data.tab.form', 'en');
 const SECTION_NAME = t('engine.studio.designer.group.nameLabel', 'en');
-const UNGROUPED = t('engine.studio.designer.ungrouped', 'en');
+// objectstack#39710 — the record page's name for the ungrouped bucket.
+const UNGROUPED = 'Other';
 const NEW_GROUP = t('engine.studio.designer.newGroup', 'en');
 
 beforeEach(() => {

@@ -2458,7 +2458,7 @@ const zh = {
       sourceBadgeModified: '已修改',
       defaultValueHint: '默认：{{value}}',
       envLockBadge: '环境变量锁定',
-      envLockBadgeTitle: '由环境变量固定，无法在界面中编辑。',
+      envLockBadgeTitle: '此值已由平台管理员固定，无法在这里修改。',
       savedBeneathPin: '此处还保存着一个值。环境变量的值仍然生效；移除该变量后，保存的值会重新生效。',
       clearSaved: '清除保存的值',
       clearSavedConfirm: '此处保存的值将被清除，移除环境变量后不会再恢复。环境变量的值仍然生效。',

@@ -4854,6 +4854,72 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Por qué se añadió el término, para el próximo administrador."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Vista previa de términos",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "Una pregunta tal como la haría un usuario, dividida como la divide la búsqueda de conocimiento."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más. Si se indica, se aplican sus propios términos de búsqueda y se cuentan allí los pasajes de cada término."
+          }
+        },
+        resultDialog: {
+          title: "Términos de la pregunta",
+          acknowledge: "Hecho",
+          fields: {
+            source: "Fuente de conocimiento",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
+            passages: "Pasajes en la fuente",
+            stopWordCandidates: "Propuestas como palabras vacías",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Añadir como palabra vacía",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "La pregunta que previsualizó, tal como la escribió en Vista previa de términos."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "La fuente de conocimiento en la que la previsualizó. La palabra vacía se aplica solo a esa fuente."
+          },
+          term: {
+            label: "Término",
+            helpText: "Un término que la vista previa propuso como palabra vacía: más de la mitad de los pasajes de la fuente lo contienen."
+          }
+        },
+        resultDialog: {
+          title: "Añadir como palabra vacía",
+          acknowledge: "Hecho",
+          fields: {
+            message: "Resultado",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Un término no puede empezar ni terminar con un espacio."

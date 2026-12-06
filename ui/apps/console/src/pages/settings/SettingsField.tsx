@@ -324,7 +324,7 @@ function FieldHeader({
             : t('console.settingsView.deprecatedBadge')}
         </Badge>
       ) : null}
-      {resolved?.locked ? <EnvLockBadge reason={resolved.lockedReason} /> : null}
+      {resolved?.locked ? <EnvLockBadge reason={resolved.lockedReason} source={resolved.source} /> : null}
       {badge ? <InheritanceBadge badge={badge} labels={labels} /> : null}
       {defaultText !== null ? (
         <span className="text-[11px] text-muted-foreground">
