@@ -391,6 +391,16 @@ const de = {
       notInList: "{{value}} (nicht in der Liste)",
       useTyped: "„{{value}}“ verwenden",
     },
+    notificationTopicVariables: {
+      declared: "Werte, die dieses Thema sendet",
+      none: "Dieses Thema sendet keine eigenen Werte.",
+      alwaysToo: "Jede Vorlage kann außerdem verwenden",
+      generic: "Werte, die jede Vorlage verwenden kann",
+      genericTitle: "Der eigene Titel der Benachrichtigung",
+      genericBody: "Der eigene Text der Benachrichtigung",
+      genericTopic: "Das Thema, unter dem sie gesendet wurde",
+      genericPayload: "Jeder andere Wert, den das Thema sendet, über seinen Schlüssel",
+    },
     quietHours: {
       timeZone: "Zeitzone",
       start: "Beginn",
@@ -3799,12 +3809,23 @@ const de = {
       empty: 'Dir sind noch keine Aufgaben zugewiesen',
       overdue: 'Überfällig · {{when}}',
       untitled: 'Aufgabe ohne Titel',
+      emptyInvite: 'Noch nichts auf deiner Liste. Füge unten deine erste Aufgabe hinzu.',
+      quickAdd: {
+        open: 'Aufgabe hinzufügen',
+        titleLabel: 'Aufgabentitel',
+        titlePlaceholder: 'Was ist zu tun?',
+        due: 'Fällig',
+        assignee: 'Zuständig',
+        submit: 'Aufgabe hinzufügen',
+        added: 'Aufgabe hinzugefügt.',
+        addedElsewhere: 'Aufgabe hinzugefügt. Sie ist jemand anderem zugewiesen und wird daher hier nicht angezeigt.',
+        failed: 'Die Aufgabe konnte nicht hinzugefügt werden.',
+      },
     },
-    apps: {
-      title: 'Meine Apps',
-    },
-    noApps: {
-      member: 'Ihr Administrator hat noch keine Apps installiert.',
+    dock: {
+      label: 'Apps',
+      allApps: 'Alle Apps',
+      empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
     ask: {
       placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',
