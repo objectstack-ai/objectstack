@@ -4875,6 +4875,40 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             terms: "Begriffe",
             stopWords: "Als Stoppwörter entfernt",
             passages: "Passagen in der Quelle",
+            stopWordCandidates: "Als Stoppwörter angeboten",
+            note: "Notiz"
+          },
+          columns: {
+            terms: {
+              term: "Begriff",
+              passages: "Passende Passagen"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Als Stoppwort hinzufügen",
+        params: {
+          question: {
+            label: "Frage",
+            helpText: "Die Frage, die Sie in der Vorschau geprüft haben, so wie Sie sie dort eingegeben haben."
+          },
+          knowledge_source: {
+            label: "Wissensquelle",
+            helpText: "Die Wissensquelle, in der Sie die Frage geprüft haben. Das Stoppwort gilt nur für diese Quelle."
+          },
+          term: {
+            label: "Begriff",
+            helpText: "Ein Begriff, den die Vorschau als Stoppwort angeboten hat: Mehr als die Hälfte der Passagen der Quelle enthält ihn."
+          }
+        },
+        resultDialog: {
+          title: "Als Stoppwort hinzufügen",
+          acknowledge: "Fertig",
+          fields: {
+            message: "Ergebnis",
+            terms: "Begriffe",
+            stopWords: "Als Stoppwörter entfernt",
             note: "Notiz"
           },
           columns: {

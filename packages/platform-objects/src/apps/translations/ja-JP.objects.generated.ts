@@ -4875,6 +4875,40 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             terms: "検索語",
             stopWords: "ストップワードとして除外",
             passages: "ソース内のパッセージ数",
+            stopWordCandidates: "ストップワード候補",
+            note: "メモ"
+          },
+          columns: {
+            terms: {
+              term: "語",
+              passages: "一致したパッセージ数"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "ストップワードに追加",
+        params: {
+          question: {
+            label: "質問",
+            helpText: "プレビューした質問を、「語の分割をプレビュー」に入力したとおりに入力します。"
+          },
+          knowledge_source: {
+            label: "ナレッジソース",
+            helpText: "その質問をプレビューしたナレッジソース。ストップワードはこのソースにのみ適用されます。"
+          },
+          term: {
+            label: "語",
+            helpText: "プレビューでストップワードとして提案された語の1つ。ソースのパッセージの半数を超えるものに含まれています。"
+          }
+        },
+        resultDialog: {
+          title: "ストップワードに追加",
+          acknowledge: "完了",
+          fields: {
+            message: "結果",
+            terms: "検索語",
+            stopWords: "ストップワードとして除外",
             note: "メモ"
           },
           columns: {

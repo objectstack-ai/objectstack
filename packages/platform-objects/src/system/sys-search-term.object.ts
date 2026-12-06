@@ -261,6 +261,68 @@ export const SysSearchTerm = ObjectSchema.create({
           },
           { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
           { path: 'passages', label: 'Passages in the Source', format: 'text' },
+          // [#38710 step 3] The terms more than half of the source's passages
+          // hold, offered as stop words; Add as Stop Word below writes one.
+          { path: 'stopWordCandidates', label: 'Offered as Stop Words', format: 'code-list' },
+          { path: 'note', label: 'Note', format: 'text' },
+        ],
+      },
+    },
+    {
+      // [#38710 step 3] One stop word the preview offers, written as an
+      // enabled entry scoped to the source: the maintainer's ruling, a hint
+      // while a question is tried, nothing written unless the administrator
+      // asks. The handler (`knowledge-stop-word-add.ts`) previews the question
+      // again, adds the term only when that preview offers it, answers an
+      // entry the source already has without writing a second, and writes
+      // under the caller's own context. Human-only: no `ai` block.
+      name: 'add_stop_word',
+      label: 'Add as Stop Word',
+      icon: 'ban',
+      variant: 'secondary',
+      locations: ['list'],
+      type: 'script',
+      target: 'add_stop_word',
+      requiredPermissions: ['manage_platform_settings'],
+      refreshAfter: true,
+      params: [
+        {
+          name: 'question',
+          type: 'textarea',
+          label: 'Question',
+          required: true,
+          helpText: 'The question you previewed, as Preview Terms was given it.',
+        },
+        {
+          name: 'knowledge_source',
+          type: 'text',
+          label: 'Knowledge Source',
+          required: true,
+          helpText: 'The knowledge source you previewed it in. The stop word applies to that source only.',
+        },
+        {
+          name: 'term',
+          type: 'text',
+          label: 'Term',
+          required: true,
+          helpText: 'One term the preview offered as a stop word: more than half of the passages of the source hold it.',
+        },
+      ],
+      resultDialog: {
+        title: 'Add as Stop Word',
+        acknowledge: 'Done',
+        fields: [
+          { path: 'message', label: 'Result', format: 'text' },
+          {
+            path: 'terms',
+            label: 'Terms',
+            format: 'table',
+            columns: [
+              { path: 'term', label: 'Term' },
+              { path: 'passages', label: 'Passages Matched', format: 'text' },
+            ],
+          },
+          { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
           { path: 'note', label: 'Note', format: 'text' },
         ],
       },

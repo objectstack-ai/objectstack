@@ -4875,6 +4875,40 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             terms: "Términos",
             stopWords: "Descartadas como palabras vacías",
             passages: "Pasajes en la fuente",
+            stopWordCandidates: "Propuestas como palabras vacías",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Añadir como palabra vacía",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "La pregunta que previsualizó, tal como la escribió en Vista previa de términos."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "La fuente de conocimiento en la que la previsualizó. La palabra vacía se aplica solo a esa fuente."
+          },
+          term: {
+            label: "Término",
+            helpText: "Un término que la vista previa propuso como palabra vacía: más de la mitad de los pasajes de la fuente lo contienen."
+          }
+        },
+        resultDialog: {
+          title: "Añadir como palabra vacía",
+          acknowledge: "Hecho",
+          fields: {
+            message: "Resultado",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
             note: "Nota"
           },
           columns: {

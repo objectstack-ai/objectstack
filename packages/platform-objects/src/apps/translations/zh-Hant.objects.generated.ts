@@ -4875,6 +4875,40 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             terms: "檢索詞",
             stopWords: "作為停用詞去掉",
             passages: "知識來源中的段落數",
+            stopWordCandidates: "建議作為停用詞",
+            note: "備註"
+          },
+          columns: {
+            terms: {
+              term: "詞",
+              passages: "命中段落數"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "加為停用詞",
+        params: {
+          question: {
+            label: "問題",
+            helpText: "你預覽過的問題，按「預覽切詞」時的輸入填寫。"
+          },
+          knowledge_source: {
+            label: "知識來源",
+            helpText: "你預覽該問題時所選的知識來源。停用詞只對該知識來源生效。"
+          },
+          term: {
+            label: "詞",
+            helpText: "預覽建議作為停用詞的一個詞：該知識來源一半以上的段落都含有它。"
+          }
+        },
+        resultDialog: {
+          title: "加為停用詞",
+          acknowledge: "完成",
+          fields: {
+            message: "結果",
+            terms: "檢索詞",
+            stopWords: "作為停用詞去掉",
             note: "備註"
           },
           columns: {

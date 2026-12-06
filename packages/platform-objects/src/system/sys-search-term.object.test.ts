@@ -146,3 +146,38 @@ describe('sys_search_term — Preview Terms, the administrator\'s split preview'
     expect(fields.find((f) => f.path === 'stopWords')).toMatchObject({ format: 'code-list' });
   });
 });
+
+describe('sys_search_term — Add as Stop Word, one stop word the preview offers', () => {
+  const actions = (SysSearchTerm.actions ?? []) as Array<Record<string, any>>;
+  const action = actions.find((a) => a.name === 'add_stop_word');
+
+  it('the preview draws the terms it offers as stop words as a list', () => {
+    const preview = actions.find((a) => a.name === 'preview_terms');
+    const fields = preview!.resultDialog.fields as Array<Record<string, any>>;
+    expect(fields.find((f) => f.path === 'stopWordCandidates')).toMatchObject({ format: 'code-list' });
+  });
+
+  it('is a list-toolbar script action, gated at the action door on the capability that guards the object', () => {
+    expect(action).toBeDefined();
+    expect(action).toMatchObject({
+      type: 'script',
+      target: 'add_stop_word',
+      locations: ['list'],
+      requiredPermissions: ['manage_platform_settings'],
+      refreshAfter: true,
+    });
+    // The administrator's click only: no AI tool is exposed.
+    expect(action!.ai).toBeUndefined();
+  });
+
+  it('asks the question, the source and the term, all required: a stop word is added to one source', () => {
+    const params = action!.params as Array<Record<string, any>>;
+    expect(params.map((p) => [p.name, p.required === true])).toEqual([['question', true], ['knowledge_source', true], ['term', true]]);
+  });
+
+  it('draws what was done, and the question cut again', () => {
+    const fields = action!.resultDialog.fields as Array<Record<string, any>>;
+    expect(fields.map((f) => f.path)).toEqual(['message', 'terms', 'stopWords', 'note']);
+    expect(fields.find((f) => f.path === 'terms')!.columns.map((c: any) => c.path)).toEqual(['term', 'passages']);
+  });
+});

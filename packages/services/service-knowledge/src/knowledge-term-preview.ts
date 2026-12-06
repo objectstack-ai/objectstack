@@ -15,6 +15,13 @@
  *   matches with (`IKnowledgeAdapter.countKeywordMatches`, ADR-0161, the
  *   second dated note of 2026-12-05 under K8).
  *
+ * - when a source is named and its passages are counted, the terms more than
+ *   half of them hold, offered as stop words (`stopWordCandidates`; the ruling
+ *   on objectstack#38710, step 3: a hint while a question is tried, no
+ *   whole-source list). The bar is the card's "most passages", strictly more
+ *   than half, and no setting. Nothing is written here: the administrator
+ *   adds one with the sibling action, `knowledge-stop-word-add.ts`.
+ *
  * What cannot be answered is said in `note`, never answered as empty or 0:
  * no segmenter (each store then cuts the question itself, by `keywordTerms`
  * of `@objectstack/core`), a segmenter that does not report its stop words,
@@ -91,8 +98,25 @@ export interface KnowledgeTermPreview {
   stopWords?: string[];
   /** The passages the named source holds; absent: not counted. */
   passages?: number;
+  /**
+   * The terms more than half of the named source's passages hold
+   * ({@link holdsMostPassages}), offered as stop words of that source, in the
+   * order of `terms`. Absent: none is offered, and `note` says why (none over
+   * the bar, not counted, no source named, no segmenter, or a source searched
+   * by vectors alone, where a stop word changes no search).
+   */
+  stopWordCandidates?: string[];
   /** Why something above is absent, in sentences; absent when nothing is. */
   note?: string;
+}
+
+/**
+ * The bar a term is offered as a stop word at: strictly more than half of the
+ * source's passages hold it (`matches * 2 > passages`), so exactly half is not
+ * offered, and a source of no passages offers none.
+ */
+export function holdsMostPassages(matches: number, passages: number): boolean {
+  return Number.isFinite(matches) && Number.isFinite(passages) && passages > 0 && matches * 2 > passages;
 }
 
 type PreviewHost = Pick<KnowledgeServiceHost, 'adapterFor' | 'held' | 'options' | 'planIndex' | 'registry' | 'searchTerms'>;
@@ -161,29 +185,70 @@ export async function previewTerms(
     ...(cut?.stopWords === undefined ? {} : { stopWords: [...cut.stopWords] }),
   };
   if (entry === undefined) {
-    notes.push("Name a knowledge source to count the passages each term matches there, and to apply that source's own search terms.");
+    notes.push(
+      "Name a knowledge source to count the passages each term matches there, to be offered as stop words the terms most of them hold, and to apply that source's own search terms.",
+    );
   } else {
-    const counted = await countFor.call(this, entry, terms, notes);
+    const { counts: counted, keywordSearched } = await countFor.call(this, entry, terms, notes);
     if (counted !== undefined) {
       preview.passages = counted.passages;
       preview.terms = terms.map((term, i) => ({ term, passages: counted.matches[i] }));
     }
+    const offered = offerStopWords(entry.face, cut !== undefined, keywordSearched, counted, terms, notes);
+    if (offered.length > 0) preview.stopWordCandidates = offered;
   }
   if (notes.length > 0) preview.note = notes.join(' ');
   return preview;
 }
 
-/** The named source's counts, or `undefined` with the reason pushed onto `notes`. */
+/**
+ * The terms offered as stop words of the source `face`, with the reason none
+ * is pushed onto `notes`. Offered only where a stop word would change a
+ * search: the service's own cut applies the entries (no segmenter, no entry
+ * applies), and the source is searched by keyword.
+ */
+function offerStopWords(
+  face: string,
+  segmenterCut: boolean,
+  keywordSearched: boolean,
+  counted: AdapterKeywordCounts | undefined,
+  terms: readonly string[],
+  notes: string[],
+): string[] {
+  if (!segmenterCut || !keywordSearched || counted === undefined) {
+    notes.push('No stop word is offered: ' + (
+      !segmenterCut
+        ? 'with no segmenter, no search term applies.'
+        : !keywordSearched
+          ? 'a stop word changes no search of this source.'
+          : 'the passages were not counted.'
+    ));
+    return [];
+  }
+  const offered = terms.filter((_, i) => holdsMostPassages(counted.matches[i] ?? 0, counted.passages));
+  notes.push(
+    offered.length === 0
+      ? `No term is held by more than half of the passages of '${face}', so none is offered as a stop word.`
+      : `Offered as stop words: the terms more than half of the passages of '${face}' hold. ` +
+          'Add one with Add as Stop Word; this covers only the questions previewed.',
+  );
+  return offered;
+}
+
+/**
+ * The named source's counts (`counts`, absent with the reason pushed onto
+ * `notes`), and whether its searches run a keyword leg at all.
+ */
 async function countFor(
   this: PreviewHost,
   entry: KnowledgeSourceEntry,
   terms: readonly string[],
   notes: string[],
-): Promise<AdapterKeywordCounts | undefined> {
+): Promise<{ counts?: AdapterKeywordCounts; keywordSearched: boolean }> {
   // A held service calls no store (ADR-0161 K8, the dated note on item 12).
   if (this.held) {
     notes.push(`Not counted: ${heldSourcesText(this.held)}`);
-    return undefined;
+    return { keywordSearched: true };
   }
   const source = entry.handed;
   let adapter;
@@ -191,15 +256,16 @@ async function countFor(
     adapter = this.adapterFor(source);
   } catch (err) {
     notes.push(`Not counted: ${codedRefusalOf(err)?.message ?? `the store of '${entry.face}' could not be resolved.`}`);
-    return undefined;
+    return { keywordSearched: true };
   }
   const retrieval = resolveRetrievalMode(source, adapter);
-  if (!retrieval.refused && retrieval.mode === 'vector') {
+  const keywordSearched = retrieval.refused || retrieval.mode !== 'vector';
+  if (!keywordSearched) {
     notes.push(`'${entry.face}' is searched by vectors alone, so its searches match none of these terms.`);
   }
   if (typeof adapter.countKeywordMatches !== 'function') {
     notes.push(`Not counted: the store '${adapter.id}' does not count keyword matches.`);
-    return undefined;
+    return { keywordSearched };
   }
   try {
     const plan = await this.planIndex(source, adapter);
@@ -207,14 +273,14 @@ async function countFor(
     if (counts.matches.length !== terms.length) {
       throw new Error(`answered ${counts.matches.length} counts for ${terms.length} terms`);
     }
-    return counts;
+    return { counts, keywordSearched };
   } catch (err) {
     const coded = codedRefusalOf(err);
     this.options.logger?.warn?.(
       `[knowledge] the store '${adapter.id}' did not count the terms of a preview of '${entry.face}': ${operatorText(err)}`,
     );
     notes.push(`Not counted: ${coded?.message ?? `the store '${adapter.id}' failed; the server log names why.`}`);
-    return undefined;
+    return { keywordSearched };
   }
 }
 

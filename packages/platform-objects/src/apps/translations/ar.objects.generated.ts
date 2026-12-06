@@ -4875,6 +4875,40 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             terms: "المصطلحات",
             stopWords: "محذوفة ككلمات توقف",
             passages: "المقاطع في المصدر",
+            stopWordCandidates: "مقترحة ككلمات توقف",
+            note: "ملاحظة"
+          },
+          columns: {
+            terms: {
+              term: "المصطلح",
+              passages: "المقاطع المطابقة"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "إضافة ككلمة توقف",
+        params: {
+          question: {
+            label: "السؤال",
+            helpText: "السؤال الذي عاينته، كما أدخلته في معاينة المصطلحات."
+          },
+          knowledge_source: {
+            label: "مصدر المعرفة",
+            helpText: "مصدر المعرفة الذي عاينت السؤال فيه. تنطبق كلمة التوقف على هذا المصدر فقط."
+          },
+          term: {
+            label: "المصطلح",
+            helpText: "مصطلح اقترحته المعاينة ككلمة توقف: يحتويه أكثر من نصف مقاطع المصدر."
+          }
+        },
+        resultDialog: {
+          title: "إضافة ككلمة توقف",
+          acknowledge: "تم",
+          fields: {
+            message: "النتيجة",
+            terms: "المصطلحات",
+            stopWords: "محذوفة ككلمات توقف",
             note: "ملاحظة"
           },
           columns: {
