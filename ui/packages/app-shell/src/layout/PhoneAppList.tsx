@@ -55,7 +55,7 @@ export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListPro
   // The workbench, when the viewer is offered it, is the list's first row from
   // inside any other app: the way back to it, above 「Current app」. Inside the
   // workbench it is the current app, checked, as any app is.
-  const workbench = launcherApps.find((app: any) => isWorkbenchApp(app));
+  const workbench = launcherApps.find((app) => isWorkbenchApp(app));
   const ordered = [
     ...launcherApps.filter((app: any) => !isSetupApp(app) && app !== workbench),
     ...launcherApps.filter((app: any) => isSetupApp(app) && app !== workbench),
