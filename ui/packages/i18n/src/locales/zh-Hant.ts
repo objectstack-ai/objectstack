@@ -3932,13 +3932,13 @@ const zhHant = {
     },
     tasks: {
       title: '我的任務',
-      open: '開啟指派給我的任務',
+      open: '開啟分配給我的任務',
     },
     apps: {
-      title: '我的應用程式',
+      title: '我的應用',
     },
     noApps: {
-      member: '管理員還沒有安裝應用程式',
+      member: '管理員還沒有安裝應用',
     },
   },
   home: {
