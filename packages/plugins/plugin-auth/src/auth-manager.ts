@@ -2110,6 +2110,7 @@ export class AuthManager {
       getDataEngine: (...a) => this.getDataEngine(...a),
       getEmailService: (...a) => this.getEmailService(...a),
       getAuthContext: (...a) => this.getAuthContext(...a),
+      betterAuthEndpointPath: (...a) => this.betterAuthEndpointPath(...a),
       hasExistingUserFor: (...a) => this.hasExistingUserFor(...a),
       get idpLocale() { return readIdpLocale(); },
       implicitLinkRequiresLocalEmailVerified: (...a) => this.implicitLinkRequiresLocalEmailVerified(...a),

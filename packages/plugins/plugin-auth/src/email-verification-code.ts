@@ -8,9 +8,10 @@
  * A sign-up's verification mail carries the link AND a 6-digit code. The code
  * is the link's short alias: it is issued in the same send, with the same
  * expiry, and it is redeemed by handing the server the address and the code,
- * `GET /verify-email?email=ADDRESS&code=NNNNNN`. The request seam
- * (`handleRequest`) swaps a correct code for the link's own token before the
- * vendor sees the request, so the code is redeemed AT the link's door, through
+ * `GET /verify-email?email=ADDRESS&code=NNNNNN`. A vendor plugin's
+ * `onRequest` ({@link verificationCodeDoor}) swaps a correct code for the
+ * link's own token before the request is routed, so the code is redeemed AT
+ * the link's door, through
  * every gate the link meets: the lock, the second factor, a credential change
  * that ends links issued before it, the sign-in audit, and the deployment's
  * `autoSignInAfterVerification`. A correct code signs the person in exactly
@@ -20,7 +21,9 @@
  * ## What bounds a guess
  *
  * A code is one in a million where the link is a signed token, so guesses are
- * capped per ADDRESS, not per request or per code:
+ * rate-limited per client address ({@link VERIFICATION_CODE_DOOR_RATE_LIMIT},
+ * by the vendor's own limiter, which runs before the door) and capped per
+ * ADDRESS, not per request or per code:
  *
  *  - each wrong guess is counted on the stored row, under the vendor's atomic
  *    consume (`consumeVerificationValue`), so concurrent guesses do not each
@@ -308,4 +311,48 @@ export async function verificationCodeRequest(
   const kept = [...url.searchParams].filter(([key]) => key !== 'code' && key !== 'email');
   url.search = new URLSearchParams([...kept, ['token', redeemed.token]]).toString();
   return new Request(url.toString(), request);
+}
+
+/**
+ * The rate limit on {@link VERIFY_EMAIL_CODE_DOOR_PATH}, per client address:
+ * at most `max` requests in `window` seconds. A deployment's own
+ * `rateLimit.customRules['/verify-email']` still wins over it.
+ */
+export const VERIFICATION_CODE_DOOR_RATE_LIMIT = { window: 60, max: 10 } as const;
+
+/** The part of better-auth's plugin shape the code door uses. */
+export interface VerificationCodeDoorPlugin {
+  id: string;
+  rateLimit: Array<{ pathMatcher: (path: string) => boolean; window: number; max: number }>;
+  onRequest: (
+    request: Request,
+    ctx: { internalAdapter: VerificationStore },
+  ) => Promise<{ request: Request } | { response: Response } | undefined>;
+}
+
+/**
+ * The code's door, as a better-auth plugin. The vendor's router runs its rate
+ * limiter BEFORE any plugin's `onRequest`, so every code request, a refused one
+ * included, is counted against the client address
+ * ({@link VERIFICATION_CODE_DOOR_RATE_LIMIT}) before a code is read. Then
+ * {@link verificationCodeRequest} answers the refusal, or hands the router the
+ * same request carrying the link's token, which it routes to `/verify-email`
+ * and its hooks as it routes the link.
+ */
+export function verificationCodeDoor(deps: {
+  endpointPath: (request: Request) => string | undefined;
+  seal: () => Promise<VerificationCodeSeal>;
+}): VerificationCodeDoorPlugin {
+  return {
+    id: 'objectstack-email-verification-code',
+    rateLimit: [{ pathMatcher: (path) => path === VERIFY_EMAIL_CODE_DOOR_PATH, ...VERIFICATION_CODE_DOOR_RATE_LIMIT }],
+    async onRequest(request, ctx) {
+      const answer = await verificationCodeRequest(request, deps.endpointPath(request), {
+        store: async () => ctx.internalAdapter,
+        seal: deps.seal,
+      });
+      if (answer instanceof Response) return { response: answer };
+      return answer ? { request: answer } : undefined;
+    },
+  };
 }

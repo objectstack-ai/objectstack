@@ -439,11 +439,13 @@ describe('AuthManager', () => {
 
       // [#28367] The agent forward view rides right after bearer(), on every instance.
       // [#34257] The one-step invitation door rides right after organization().
+      // [#39868] The email-verification code's door rides last, on every instance.
       expect(capturedConfig.plugins.map((p: any) => p.id)).toEqual([
         'bearer',
         'objectstack-agent-forward-identity-view',
         'organization',
         'invitation-mailbox-proof',
+        'objectstack-email-verification-code',
       ]);
     });
 
@@ -1641,9 +1643,9 @@ describe('AuthManager', () => {
       await manager.getAuthInstance();
       warnSpy.mockRestore();
 
-      expect(capturedConfig.plugins).toHaveLength(6);
+      expect(capturedConfig.plugins).toHaveLength(7);
       expect(capturedConfig.plugins.map((p: any) => p.id).sort()).toEqual(
-        ['bearer', 'invitation-mailbox-proof', 'magic-link', 'objectstack-agent-forward-identity-view', 'organization', 'two-factor'],
+        ['bearer', 'invitation-mailbox-proof', 'magic-link', 'objectstack-agent-forward-identity-view', 'objectstack-email-verification-code', 'organization', 'two-factor'],
       );
     });
   });

@@ -17,6 +17,7 @@ import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import {
   VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS,
+  VERIFICATION_CODE_DOOR_RATE_LIMIT,
   VERIFICATION_CODE_MAX_ATTEMPTS,
   isEmailChangeToken,
   issueVerificationCode,
@@ -43,13 +44,15 @@ const cookieHeader = (res: Response): string =>
     .map((c) => c.split(';')[0])
     .join('; ');
 
-const arrange = async () => {
+const arrange = async (opts: { rateLimit?: boolean } = {}) => {
   const engine: any = createMemoryEngine();
   const mails: any[] = [];
   const manager = new AuthManager({
     secret: SECRET,
     baseUrl: ORIGIN,
     dataEngine: engine,
+    // The vendor limiter is off outside production unless a deployment turns it on.
+    ...(opts.rateLimit ? { rateLimit: { enabled: true } } : {}),
     emailVerification: { autoSignInAfterVerification: true, sendOnSignUp: true },
     emailService: {
       async sendTemplate(input: any) {
@@ -197,6 +200,22 @@ describe('the verification mail carries a 6-digit code beside the link', () => {
 });
 
 describe('guessing is capped per address', () => {
+  it(`code requests are rate-limited per client address (${VERIFICATION_CODE_DOOR_RATE_LIMIT.max} a minute), before a code is read`, async () => {
+    const rig = await arrange({ rateLimit: true });
+    const mail = await rig.signUp('rita@example.com');
+    // Spread across addresses, so no address's own cap is what stops them.
+    for (let i = 0; i < VERIFICATION_CODE_DOOR_RATE_LIMIT.max; i++) {
+      const res = await rig.redeem(`nobody-${i}@example.com`, '123456');
+      expect(res.status).toBe(400);
+      expect(await errorCode(res)).toBe('VERIFICATION_CODE_INVALID');
+    }
+    const limited = await rig.redeem('rita@example.com', mail.data.verificationCode);
+    expect(limited.status).toBe(429);
+    expect(rig.userRow('rita@example.com').email_verified).toBeFalsy();
+    // Refused before the code was read: the row is untouched, no guess counted.
+    expect(JSON.parse(rig.codeRow('rita@example.com').value).a).toBe(0);
+  });
+
   it(`${VERIFICATION_CODE_MAX_ATTEMPTS} wrong guesses end the code: the right one is then refused too, and the link still verifies`, async () => {
     const rig = await arrange();
     const mail = await rig.signUp('mallory@example.com');

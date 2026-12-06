@@ -82,7 +82,7 @@ import { withSystemReadContext } from './objectql-adapter.js';
 import { refuseSsoAccountOutsideProvenDomain, refuseSsoAccountWithoutAddress } from './sso-account-at-proven-domain.js';
 import { refuseSamlAccountKeyContradiction } from './sso-saml-account-key.js';
 import { stageSsoSignInProvider } from './sso-session-provider.js';
-import { isEmailChangeToken, issueVerificationCode, vendorSeal } from './email-verification-code.js';
+import { isEmailChangeToken, issueVerificationCode, vendorSeal, verificationCodeDoor } from './email-verification-code.js';
 import { acceptEachTotpCodeOnce } from './totp-code-single-use.js';
 
 /** The path better-auth declares for the email sign-up endpoint. */
@@ -163,6 +163,7 @@ export interface AuthInstanceHost {
   getDataEngine: AuthManager['getDataEngine'];
   getEmailService: AuthManager['getEmailService'];
   getAuthContext: AuthManager['getAuthContext'];
+  betterAuthEndpointPath: AuthManager['betterAuthEndpointPath'];
   hasExistingUserFor: AuthManager['hasExistingUserFor'];
   readonly idpLocale: AuthManager['idpLocale'];
   implicitLinkRequiresLocalEmailVerified: AuthManager['implicitLinkRequiresLocalEmailVerified'];
@@ -207,6 +208,13 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
   // §5.2): a before-hook on its `/two-factor/verify-totp`, appended to the
   // plugin object in place. See `totp-code-single-use.ts`.
   const plugins = await acceptEachTotpCodeOnce(await this.buildPluginList());
+  // The 6-digit code beside the email-verification link is the link's short
+  // alias, redeemed at the link's own door, behind the vendor's rate limiter
+  // (`email-verification-code.ts`).
+  plugins.push(verificationCodeDoor({
+    endpointPath: (request) => this.betterAuthEndpointPath(request),
+    seal: () => vendorSeal(this.resolveAuthSecret()),
+  }));
   // ADR-0069 D2: the verifier refuses a locked account by better-auth's own
   // wrong-password path; the WebContainer hasher, when there is one, is the
   // pair it wraps (`sign-in-lockout-refusal.ts`).

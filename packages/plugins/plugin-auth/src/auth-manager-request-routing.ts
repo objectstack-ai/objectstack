@@ -65,7 +65,6 @@ import {
 import { ORGANIZATION_DELETE_PATH } from './organization-delete.js';
 import { clientAddressStateEntries } from './request-client-address.js';
 import { SESSION_ERASURE_PATHS } from './session-tombstone.js';
-import { vendorSeal, verificationCodeRequest, type VerificationStore } from './email-verification-code.js';
 import { ADMIN_REMOVE_USER_PATH, answerRemovalEnded, runWithRemovalTally } from './removed-account-registrations.js';
 import { envelopeVendorAdminRefusal } from './vendor-admin-refusal-envelope.js';
 import { OAUTH_REVOKE_PATH } from './mcp-token-revocation.js';
@@ -198,19 +197,6 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
       // a silent wrong identity.
     }
   }
-
-  // The 6-digit code beside the email-verification link is the link's short
-  // alias (`email-verification-code.ts`): a `GET /verify-email` naming an
-  // address and a code is answered its refusal here, or goes on as the same
-  // request carrying the link's own token, so the vendor door, and every gate
-  // on it, judges it exactly as it judges the link. The REQUEST seam, like the
-  // impersonation exit above: every before-hook then reads the token.
-  const codeRedemption = await verificationCodeRequest(request, this.betterAuthEndpointPath(request), {
-    store: async () => ((await (auth as any).$context) as { internalAdapter: VerificationStore }).internalAdapter,
-    seal: () => vendorSeal(this.resolveAuthSecret()),
-  });
-  if (codeRedemption instanceof Response) return codeRedemption;
-  if (codeRedemption) request = codeRedemption;
 
   // better-auth's HTTP entrypoint (`createBetterAuth.handler`) wraps execution
   // in `runWithAdapter` but NOT `runWithRequestState`. Endpoints that read
