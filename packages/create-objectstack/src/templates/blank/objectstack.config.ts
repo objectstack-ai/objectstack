@@ -9,8 +9,8 @@ import * as skills from './src/skills';
 import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
-import * as translations from './src/translations';
 import { articles } from './src/data';
+import { translationBundle } from './src/translations';
 import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source';
 
 // Every value a barrel exports, as the list a stack key takes: typed by what
@@ -100,15 +100,20 @@ export default defineStack({
   // source is held, and nothing is indexed or sent anywhere.
   knowledgeSources: [ArticlesKnowledge],
 
-  // Every language the platform ships (src/translations/ holds one file per
-  // language), written out: the Console's language menu offers only the
-  // languages listed here. To ship fewer, see "Languages" in README.md.
-  // `zh-Hans` is the tag for Simplified Chinese; `zh-CN` is only read as an
-  // alias of it.
+  // Every language the platform ships, written out: the Console's language
+  // menu offers only the languages listed here. `en` is the source language,
+  // the one your objects' own labels are written in. `zh-Hans` is the tag for
+  // Simplified Chinese; `zh-CN` is only read as an alias of it. To ship
+  // fewer, see "Languages" in README.md.
   i18n: {
     defaultLocale: 'en',
     supportedLocales: ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko'],
     fallbackLocale: 'en',
   },
-  translations: exportsOf(translations),
+
+  // The translations (src/translations/, one file per language), listed by
+  // name like the sample rows: `objectstack generate` writes the source
+  // language only, so a label it adds is untranslated until you add it to
+  // each language's file — `pnpm i18n:check` lists what is missing.
+  translations: [translationBundle],
 });

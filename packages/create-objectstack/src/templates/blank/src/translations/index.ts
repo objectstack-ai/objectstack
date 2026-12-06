@@ -1,6 +1,6 @@
 // The translations in this directory: one file per language, put into one
-// bundle below. objectstack.config.ts hands every export of this file to the
-// stack, and lists the same languages in its `i18n` block — the Console's
+// bundle below. objectstack.config.ts lists the bundle by name in
+// `translations`, and the same languages in its `i18n` block — the Console's
 // language menu offers only the languages listed there.
 //
 // To ship fewer languages, delete a language's file, its import and its entry
