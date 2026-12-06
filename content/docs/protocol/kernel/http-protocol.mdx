@@ -824,7 +824,7 @@ Each listed entry carries `id`, `recordId`, `recordCount`, `deletedBy`, `deleted
 `retentionDays`, `purgeAfter` and `rows`: every record the entry holds, with only the
 fields you may see on its object (a field you see masked is left out). An entry addressed
 under an object it does not belong to answers `404 RECORD_NOT_FOUND`. An overview entry also
-carries `object`, and its `rows` are masked by that object's fields. The overview has no
+carries `object`, and each of its `rows` is masked by its own object's fields. The overview has no
 empty: restore, purge and empty stay per object.
 
 A restore that cannot write the entry back answers `409` with the reason and writes
