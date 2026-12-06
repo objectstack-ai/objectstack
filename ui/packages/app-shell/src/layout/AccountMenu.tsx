@@ -1,30 +1,33 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * AccountMenu — the signed-in person's menu: who they are, Profile, the
- * organization entries their deployment offers, the hidden apps, theme,
- * language and inbox announcements, the platform stage, and Log out.
+ * AccountMenu — the signed-in person's menu: who they are, the rows the
+ * Account app declares for it, the hidden apps, theme, language and inbox
+ * announcements, the platform stage, and Log out.
  *
  * One menu, two triggers (objectstack#36112): the phone top bar's avatar
  * (`trigger="avatar"`), and from 768 px up the row at the foot of the app
  * sidebar, the avatar with the person's name (`trigger="sidebar"`), where the
  * desktop draws no top bar.
  *
- * A host adds its own entries through {@link AccountMenuSlotProvider}
- * (objectstack#39042): the console's is the administrator's 「Initial setup」
- * item, which reopens the first-run checklist once its sidebar entry has
- * stood aside. The host decides who sees an entry and what it does; the menu
- * only gives it a place, so the shell names no product feature here
- * (ADR-0060).
+ * The menu's rows are metadata (objectstack#39901): the Account app's
+ * `grp_account_menu` and its `grp_account_ai_assistant`, read as served and
+ * gated through the same member gates the sidebar draws with, so a package
+ * adds a row through `navigationContributions` and no menu extension point
+ * exists (ruling 6937513776). Sections and reserved ids: `accountMenuNav.ts`.
+ * The menu mounts its own expression scope over the served `features` and the
+ * person, so a row's predicate answers the same on every route, Home included.
  *
- * The one platform door the menu draws itself is 「Setup」 (objectstack#39062):
- * a member who holds `setup.access` reaches the Setup app from here as well as
- * from the app switcher. Who lands where at sign-in is not this menu's rule.
+ * Shell code, which no metadata can add or take away: the identity header,
+ * the built-in organization switcher (off on a cloud-managed environment),
+ * the host's entries through {@link AccountMenuSlotProvider} (the console's
+ * 「Initial setup」, objectstack#39042), the hidden apps, the preferences and
+ * Log out.
  *
  * @module
  */
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -43,20 +46,24 @@ import {
   SidebarMenuButton,
   cn,
 } from '@object-ui/components';
-import { LogOut, Plus, Bot, User, Building2, ChevronsUpDown, Settings } from 'lucide-react';
+import { LogOut, ChevronsUpDown, ArrowUpRight } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth, getUserInitials } from '@object-ui/auth';
-import { usePermissions } from '@object-ui/permissions';
+import { resolveHref, resolveNavItemIcon, resolveNavItemLabel, resolveNavKindIcon } from '@object-ui/layout';
+import type { NavigationItem } from '@object-ui/types';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { appAddressSegment } from '../utils/appRoute.js';
-import { connectAssistantPath } from '../console/connect/connectAssistantPath.js';
 import { getIcon } from '../utils/getIcon.js';
-import { orgMenuEntries, useOrgMenuPosture } from '../hooks/useOrgMenuPosture.js';
+import { offersOrganizationSwitcher, readOrgMenuPosture, useServedFeatures } from '../hooks/useOrgMenuPosture.js';
+import { navEntriesShownToMember, useNavMemberGates } from '../hooks/useNavMemberGates.js';
+import { useNavActionDispatch } from '../hooks/useNavActionDispatch.js';
+import { ExpressionProvider } from '../providers/ExpressionProvider.js';
+import { buildExpressionUser } from '../providers/expressionUser.js';
+import { accountMenuSections, type AccountMenuSections } from './accountMenuNav.js';
 import { postureHasOrgWall } from '../hooks/useTenancyPosture.js';
 import { getPlatformStage, getProductName } from '../runtime-config.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
-import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { ModeToggle } from './ModeToggle.js';
 import { WorkspaceSwitcherMenu } from './WorkspaceSwitcher.js';
 import { LocaleSwitcher } from './LocaleSwitcher.js';
@@ -64,8 +71,8 @@ import { NotificationPreferencesMenu } from './NotificationPreferencesMenu.js';
 import { PreviewBadge } from './PreviewBadge.js';
 
 /**
- * Draws the host's entries in the account menu, after Profile and the
- * assistant entry: `DropdownMenuItem`s, or nothing. The menu closes when an
+ * Draws the host's entries in the account menu, after Account Settings and
+ * the assistant entry: `DropdownMenuItem`s, or nothing. The menu closes when an
  * entry is chosen, so an entry that opens something keeps that state outside
  * the menu.
  */
@@ -88,45 +95,129 @@ export interface AccountMenuProps {
   trigger: 'avatar' | 'sidebar';
 }
 
+/** No `data` / `app` for the menu's scope: one object for every render. */
+const NO_SCOPE_INPUT: Record<string, unknown> = {};
+/** A target that leaves the console: a scheme-qualified address. */
+const ABSOLUTE_HREF = /^[a-z][a-z0-9+.-]*:/i;
+
+type ServedApp = Record<string, any>;
+
 export function AccountMenu({ trigger }: AccountMenuProps) {
+  const { user } = useAuth();
+  const { apps: metadataApps } = useMetadata();
+  const features = useServedFeatures();
+  // The person, as every console scope binds them, keyed on the session user.
+  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const accountApp = useMemo(
+    () => ((metadataApps ?? []) as ServedApp[]).find((a) => a?.name === 'account' && a.active !== false),
+    [metadataApps],
+  );
+  // The menu's own predicate scope: the frame it sits in may bind no
+  // `features` (Home binds none), and a row's predicate names them.
+  return (
+    <ExpressionProvider
+      user={expressionUser}
+      app={accountApp ?? NO_SCOPE_INPUT}
+      data={NO_SCOPE_INPUT}
+      features={features ?? NO_SCOPE_INPUT}
+    >
+      <AccountMenuView
+        trigger={trigger}
+        accountApp={accountApp}
+        features={features}
+      />
+    </ExpressionProvider>
+  );
+}
+
+interface AccountMenuViewProps extends AccountMenuProps {
+  accountApp: ServedApp | undefined;
+  features: ReturnType<typeof useServedFeatures>;
+}
+
+function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps) {
   const navigate = useNavigate();
   // The menu's entries navigate from a button, which no page's link guard
   // sees, so each departure asks first while a page holds unsaved edits.
   const leaveTo = (to: string) => confirmUnsavedLeave(() => navigate(to));
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const hostEntries = useAccountMenuSlot();
   const { apps: metadataApps } = useMetadata();
-  const { user, signOut, isAuthEnabled, organizations, activeOrganization, isOrganizationsLoading } = useAuth();
-  const orgList = organizations ?? [];
-  const hasOrgSection = isOrganizationsLoading || orgList.length > 0 || !!activeOrganization;
-  // The organization entries follow the served deployment signals
-  // (objectstack-ai/objectstack#34591): none on a single-tenant deployment, no
-  // create entry on a cloud-managed one, and the switcher only at two or more
-  // memberships. Until the config resolves, the spec's absent readings keep
-  // the entries drawn; the server still enforces.
-  const orgMenuPosture = useOrgMenuPosture();
-  const orgMenu = orgMenuEntries({
-    posture: orgMenuPosture,
-    hasOrgSection,
-    membershipCount: orgList.length,
+  const { user, signOut, isAuthEnabled, organizations, activeOrganization } = useAuth();
+  const orgPosture = readOrgMenuPosture(features ?? undefined);
+  // The built-in switcher: a multi-organization deployment the cloud does not
+  // manage, at two or more memberships.
+  const showsSwitcher = offersOrganizationSwitcher({
+    posture: orgPosture,
+    membershipCount: (organizations ?? []).length,
   });
-  // Connect an AI Assistant: drawn only while the served Account app carries
-  // the page (`@objectstack/mcp` contributes the entry exactly when it
-  // registers the page), so a deployment with MCP off shows no dead item.
-  const connectAssistantHref = connectAssistantPath(metadataApps);
-  // Setup (objectstack#39062): drawn for a member whose capability set holds
-  // `setup.access`, the Setup app's entry capability, read from the same
-  // source as every other Setup gate in the shell. No answer holds nothing.
-  const setupAccess = holdsSetupAccess(usePermissions().systemPermissions);
+
+  // The rows the Account app declares for this menu, as this member is shown
+  // them. Drawn once the served `features` are in: before, a row whose
+  // predicate names a flag would be withheld and then appear.
+  const gates = useNavMemberGates(accountApp ?? NO_SCOPE_INPUT);
+  const sections: AccountMenuSections = accountMenuSections(
+    features !== undefined && Array.isArray(accountApp?.navigation)
+      ? navEntriesShownToMember(accountApp.navigation as NavigationItem[], gates)
+      : undefined,
+  );
+  const accountPackageId =
+    typeof accountApp?._packageId === 'string' && accountApp._packageId ? (accountApp._packageId as string) : undefined;
+  const dispatchNavAction = useNavActionDispatch(accountPackageId);
+  const basePath = accountApp ? `/apps/${appAddressSegment(metadataApps, accountApp)}` : '/apps/account';
+  const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null };
+
   // The platform stage rides here once the desktop has no top bar to carry it.
   const stage = getPlatformStage();
   const showsStage = trigger === 'sidebar' && (stage === 'preview' || stage === 'beta');
   // On a walled deployment the sidebar row names the active organization
   // under the person's name, read-only, as the top bar's indicator did.
   const walledOrganization =
-    activeOrganization && postureHasOrgWall(orgMenuPosture.tenancyPosture) ? activeOrganization.name : undefined;
+    activeOrganization && postureHasOrgWall(orgPosture.tenancyPosture) ? activeOrganization.name : undefined;
   const accountLabel = t('user.accountMenu', { defaultValue: 'Account menu' });
+
+  /** One metadata row: its icon and label, opening its target as the sidebar would. */
+  const navRow = (item: NavigationItem) => {
+    const Icon = getIcon(resolveNavKindIcon(item) ?? resolveNavItemIcon(item));
+    const label = resolveNavItemLabel(item, t, undefined, language);
+    let open: () => void;
+    let leaves = false;
+    if (item.type === 'action') {
+      open = () => dispatchNavAction(item);
+    } else {
+      const { href, external } = resolveHref(item, basePath, templateContext);
+      leaves = external || ABSOLUTE_HREF.test(href);
+      open = external
+        ? () => window.open(href, '_blank', 'noopener,noreferrer')
+        : leaves
+          ? () => confirmUnsavedLeave(() => window.location.assign(href))
+          : () => leaveTo(href);
+    }
+    return (
+      <DropdownMenuItem
+        key={item.id}
+        onClick={open}
+        className="cursor-pointer"
+        data-testid={`account-menu-item-${item.id}`}
+      >
+        <Icon className="mr-2 h-4 w-4" />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {leaves && <ArrowUpRight className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+      </DropdownMenuItem>
+    );
+  };
+
+  // Hidden apps (App.hidden === true) surface here instead of in the App
+  // Switcher; the Account app is the menu itself, so it is not listed. Each
+  // links to the app's one address (`appAddressSegment`), never its bare
+  // package id, which would open the package's first app instead.
+  const hiddenApps = ((metadataApps ?? []) as ServedApp[]).filter(
+    (a) => a.active !== false && a.hidden === true && a.name !== 'account',
+  );
+  const hasOrganizationSection = sections.organization.length > 0 || showsSwitcher;
+  const hasAccountSection =
+    sections.account.length > 0 || sections.assistant.length > 0 || hiddenApps.length > 0 || !!hostEntries;
 
   const avatar = (size: 'sm' | 'md') => (
     <Avatar className={cn(size === 'sm' ? 'h-7 w-7' : 'h-8 w-8', 'rounded-full shrink-0')}>
@@ -199,136 +290,47 @@ export function AccountMenu({ trigger }: AccountMenuProps) {
           </div>
         </DropdownMenuLabel>
 
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          {/*
-           * Profile — land directly on the Account app's profile_card
-           * component. We link to the explicit component route rather than
-           * `/apps/account` because the bare app path does not reliably
-           * resolve to the first (component-type) nav item, leaving the
-           * avatar menu's account entry dead. Entering at the component
-           * route still mounts the Account app shell (Inbox / Security /
-           * Developer remain reachable from its sidebar).
-           */}
-          <DropdownMenuItem
-            onClick={() => leaveTo('/apps/account/component/account/profile_card')}
-            className="cursor-pointer"
-          >
-            <User className="mr-2 h-4 w-4" />
-            {t('user.profile', { defaultValue: 'Profile' })}
-          </DropdownMenuItem>
-          {connectAssistantHref && (
-            <DropdownMenuItem
-              onClick={() => leaveTo(connectAssistantHref)}
-              className="cursor-pointer"
-              data-testid="header-connect-ai-assistant"
-            >
-              <Bot className="mr-2 h-4 w-4" />
-              {t('user.connectAiAssistant', { defaultValue: 'Connect an AI Assistant' })}
-            </DropdownMenuItem>
-          )}
-          {hostEntries?.()}
-          {setupAccess && (
-            <DropdownMenuItem
-              onClick={() => leaveTo('/apps/setup')}
-              className="cursor-pointer"
-              data-testid="account-menu-setup"
-            >
-              <Settings className="mr-2 h-4 w-4" />
-              {t('user.setup', { defaultValue: 'Setup' })}
-            </DropdownMenuItem>
-          )}
-          {/*
-           * Organization entries, by deployment posture (`orgMenuEntries`,
-           * objectstack-ai/objectstack#34591, ruling 6937513776).
-           *
-           * Single-tenant (`multiOrgEnabled` off): none. Member management
-           * for the one organization is Setup → Organization (ruling
-           * 6384629949), so dropping these closes no door.
-           *
-           * Multi-organization: "My Organizations" → `?manage=1`, which
-           * OrganizationsPage reads as "came here to MANAGE" — a member of
-           * one organization is deep-linked to its members page, since the
-           * picker auto-skips at one organization (objectstack#8096: this
-           * entry is that member's door, as the switcher is not offered at
-           * one membership). Then the switcher, at two or more memberships,
-           * and "Create organization" unless the cloud manages this
-           * environment (organizations are created on the cloud there).
-           *
-           * On a walled posture the active organization's name also rides
-           * under "My Organizations", beside the entries that act on it; the
-           * bar names it read-only (`CurrentOrganizationIndicator`).
-           */}
-          {orgMenu.myOrganizations && (
-            <DropdownMenuItem
-              onClick={() => leaveTo('/organizations?manage=1')}
-              className="cursor-pointer"
-              data-testid="header-my-organizations"
-            >
-              <Building2 className="mr-2 h-4 w-4" />
-              <span className="grid min-w-0 flex-1 leading-tight">
-                <span>{t('organizations.mine', { defaultValue: 'My Organizations' })}</span>
-                {activeOrganization && postureHasOrgWall(orgMenuPosture.tenancyPosture) && (
-                  <span
-                    className="truncate text-xs text-muted-foreground"
-                    data-testid="header-my-organizations-current"
+        {/* Organization: the declared rows, then the built-in switcher. */}
+        {hasOrganizationSection && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup data-testid="account-menu-organization">
+              {sections.organization.map(navRow)}
+              {showsSwitcher && <WorkspaceSwitcherMenu isGroupPosture={orgPosture.tenancyPosture === 'group'} />}
+            </DropdownMenuGroup>
+          </>
+        )}
+
+        {/* Account: the declared rows, Connect an AI Assistant, the host's entries, the hidden apps. */}
+        {hasAccountSection && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup data-testid="account-menu-account">
+              {sections.account.map(navRow)}
+              {sections.assistant.map(navRow)}
+              {hostEntries?.()}
+              {hiddenApps.map((app) => {
+                const AppIcon = getIcon(app.icon);
+                return (
+                  <DropdownMenuItem
+                    key={`hidden_app_${app.name}`}
+                    onClick={() => leaveTo(`/apps/${appAddressSegment(metadataApps, app)}`)}
+                    className="cursor-pointer"
                   >
-                    {activeOrganization.name}
-                  </span>
-                )}
-              </span>
-            </DropdownMenuItem>
-          )}
-          {orgMenu.switchOrganization && (
-            <WorkspaceSwitcherMenu isGroupPosture={orgMenuPosture.tenancyPosture === 'group'} />
-          )}
-          {orgMenu.createOrganization && (
-            <DropdownMenuItem
-              onClick={() => leaveTo('/organizations?create=1')}
-              className="cursor-pointer"
-              data-testid="header-create-workspace"
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              {t('organizations.create', { defaultValue: 'Create organization' })}
-            </DropdownMenuItem>
-          )}
-          {/*
-           * Hidden apps (App.hidden === true) surface here instead
-           * of in the App Switcher. This is the standard pattern for
-           * personal-settings-style apps that would feel out of place
-           * next to business apps — Personal Settings, etc. The `account`
-           * app is represented by the explicit Profile link above, so it
-           * is filtered out here to avoid a duplicate (dead) entry.
-           *
-           * Each entry links to the app's one address (`appAddressSegment`),
-           * never its bare package id: a hidden app that shares its package
-           * with the package's first app is reached by its name alone, and
-           * the package id would open that first app instead.
-           */}
-          {(metadataApps || [])
-            .filter((a: any) => a.active !== false && a.hidden === true && a.name !== 'account')
-            .map((app: any) => {
-              const AppIcon = getIcon(app.icon);
-              const label = appLabel(app);
-              return (
-                <DropdownMenuItem
-                  key={`hidden_app_${app.name}`}
-                  onClick={() => leaveTo(`/apps/${appAddressSegment(metadataApps, app)}`)}
-                  className="cursor-pointer"
-                >
-                  <AppIcon className="mr-2 h-4 w-4" />
-                  {label}
-                </DropdownMenuItem>
-              );
-            })}
-        </DropdownMenuGroup>
+                    <AppIcon className="mr-2 h-4 w-4" />
+                    {appLabel(app)}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuGroup>
+          </>
+        )}
 
         {/*
-         * UX P0-2: theme + locale switchers used to be standalone
-         * top-bar buttons. They're rarely-used preferences so they live
-         * under the avatar dropdown now, freeing top-bar real estate.
-         * Each is rendered as a non-interactive label + the existing
-         * control so the dropdown handles outside-click / esc cleanly.
+         * Theme, language and the inbox announcement switches: browser-local
+         * preferences a person sets once. The desktop switch is the ONLY path
+         * to `Notification.requestPermission()` in this console, so it stays
+         * behind a deliberate gesture (objectui#7011).
          */}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground uppercase tracking-wide px-2">
@@ -346,15 +348,15 @@ export function AccountMenu({ trigger }: AccountMenuProps) {
           </span>
           <LocaleSwitcher />
         </div>
-        {/*
-         * objectui#7011 — the two inbox announcement switches. They belong
-         * beside theme and language for the same reason those moved here:
-         * browser-local preferences a user sets once. The desktop switch is
-         * also the ONLY path to `Notification.requestPermission()` in this
-         * console, and keeping it behind a deliberate gesture is what stops
-         * a load-time prompt from spending that channel permanently.
-         */}
         <NotificationPreferencesMenu />
+
+        {/* Administration: the declared rows (Setup). */}
+        {sections.admin.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup data-testid="account-menu-admin">{sections.admin.map(navRow)}</DropdownMenuGroup>
+          </>
+        )}
 
         {isAuthEnabled && (
           <>
