@@ -23,8 +23,9 @@ interface LoadingScreenProps {
 // THE COLD-START FRAME (objectstack#39928). The product's mark, centred, 40 px:
 // the deployment's `branding.logoUrl` when one is configured, else the
 // ObjectOS mark. Nothing is written under it. 18 px below it a short progress
-// bar (100 x 3 px, round ends, a faint track) that shows only once the page is
-// 300 ms old, so a fast boot never draws it, and that moves only when a real
+// bar (100 x 3 px, round ends, a faint track) that shows only once the frame
+// has been on screen 300 ms (the pre-React frame's clock carries over), so a
+// fast boot never draws it, and that moves only when a real
 // boot step lands (`BOOT_STEP`): the session read, the organization wave, and
 // the gate that decides where the boot goes, which fills it in the commit
 // before the destination draws. No step is invented on a timer. The
@@ -127,6 +128,8 @@ export const BOOT_STEP = {
 
 interface BootProgressSlot {
   step: number;
+  /** When the pre-React frame first painted (`performance.now()`), set by `index.html`. */
+  shownAt?: number;
   mark: (step: number) => void;
   subscribe: (listener: () => void) => () => void;
 }
@@ -161,23 +164,34 @@ export function markBootProgress(step: number): void {
 /** The bar's fill at each step: literal classes, so Tailwind finds them. */
 const PROGRESS_FILL = ['w-[12%]', 'w-[40%]', 'w-[72%]', 'w-full'] as const;
 
-/** The page age, in ms from navigation start, before which the bar is not drawn. */
+/** How long the frame is on screen, in ms, before the bar is drawn. */
 export const BOOT_PROGRESS_REVEAL_MS = 300;
 
-function pageAge(): number {
-  return typeof performance === 'undefined' ? Number.POSITIVE_INFINITY : performance.now();
+function now(): number {
+  return typeof performance === 'undefined' ? 0 : performance.now();
 }
 
-/** The bar: absent until the page is {@link BOOT_PROGRESS_REVEAL_MS} old, then the step reached. */
+/**
+ * When this frame went up: the pre-React frame's first paint when that frame
+ * is still on screen (React's first commit replaces it, so the bar keeps its
+ * clock), else now. A frame drawn later in the session starts its own clock.
+ */
+function frameShownAt(slot: BootProgressSlot): number {
+  const staticFrameUp = typeof document !== 'undefined' && document.getElementById('boot-splash') !== null;
+  return staticFrameUp && slot.shownAt !== undefined ? slot.shownAt : now();
+}
+
+/** The bar: absent until the frame has been up {@link BOOT_PROGRESS_REVEAL_MS}, then the step reached. */
 function BootProgressBar() {
   const slot = bootProgressSlot();
   const step = useSyncExternalStore(slot.subscribe, () => slot.step, () => slot.step);
-  const [shown, setShown] = useState(() => pageAge() >= BOOT_PROGRESS_REVEAL_MS);
+  const [revealAt] = useState(() => frameShownAt(slot) + BOOT_PROGRESS_REVEAL_MS);
+  const [shown, setShown] = useState(() => now() >= revealAt);
   useEffect(() => {
     if (shown) return undefined;
-    const timer = setTimeout(() => setShown(true), Math.max(0, BOOT_PROGRESS_REVEAL_MS - pageAge()));
+    const timer = setTimeout(() => setShown(true), Math.max(0, revealAt - now()));
     return () => clearTimeout(timer);
-  }, [shown]);
+  }, [shown, revealAt]);
   const fill = PROGRESS_FILL[Math.min(Math.max(step, 0), PROGRESS_FILL.length - 1)];
   return (
     <div

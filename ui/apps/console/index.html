@@ -472,7 +472,9 @@
         deployment's `branding.logoUrl` when the last load's runtime config
         named one (cached under `os:boot:logo-url` by the branding script above,
         a deployment value, never a person's), else the ObjectOS mark. No text.
-        The bar shows only once the page is 300 ms old and moves only on real
+        The bar shows only once the frame has been up 300 ms (the CSS delay runs
+        from the frame's first render; `shownAt` hands that clock to React) and
+        moves only on real
         boot steps, through the progress slot `LoadingScreen` reads
         (`Symbol.for('objectui.bootProgress')`): here, the session read
         answering. `LoadingScreen` (`@object-ui/app-shell`) draws the same
@@ -485,7 +487,8 @@
         person on this browser must not see the last one's. The slot's kind is
         `skeletonKindForPath`'s answer, its route table and react-router's
         ranking spelled again below because a classic script cannot import;
-        `src/__tests__/bootFrame.test.ts` holds the two equal over every route.
+        `app-shell/src/console/__tests__/bootFrame-39928.test.tsx` holds the
+        two equal over every route.
         `e2e/console-boot-frame-geometry.spec.ts` holds the frame's sidebar, top
         bar and slot boxes equal to React's first frame in the production build.
 
@@ -909,6 +912,11 @@
             };
             globalThis[SLOT] = slot;
           }
+          // When this frame first paints: `LoadingScreen` reveals its bar 300 ms
+          // after it, as the CSS delay above does here.
+          requestAnimationFrame(function () {
+            if (slot.shownAt === undefined) slot.shownAt = performance.now();
+          });
           var show = function () { progress.setAttribute('data-step', String(slot.step)); };
           show();
           slot.subscribe(show);
