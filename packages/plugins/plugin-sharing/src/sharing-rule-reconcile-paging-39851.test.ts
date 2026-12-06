@@ -22,6 +22,9 @@
  *   and for the per-user membership pass;
  * - the read is paged: more than one page, none of them larger than the
  *   declared-rule reconcile's page;
+ * - a page an `afterFind` hook shortens does not end the read;
+ * - the grant read and purge page through every grant, so a rule with many
+ *   grants is reconciled in full;
  * - a page that fails part-way rejects the pass, revokes nothing and says so.
  *
  * ## Why more than 5,000 rows, on a real driver
@@ -160,6 +163,25 @@ async function boot(recipient: 'user' | 'field') {
         source_id: ruleId,
         created_at: now,
       }))),
+    /** One more grant of the rule; its id sorts after every grant {@link seedGrants} writes. */
+    seedGrant: (key: string, recordId: string, recipientId: string) =>
+      driver.create('sys_record_share', {
+        id: `shr_39851_z_${key}`,
+        organization_id: ORG,
+        object_name: OBJECT,
+        record_id: recordId,
+        recipient_type: 'user',
+        recipient_id: recipientId,
+        access_level: 'read',
+        source: 'rule',
+        source_id: ruleId,
+        created_at: now,
+      } as never),
+    /** The ids of every grant of the rule, whoever holds it. */
+    grantIds: async (): Promise<string[]> => {
+      const rows = (await driver.find('sys_record_share', { where: { source_id: ruleId } } as never)) as any[];
+      return rows.map((r) => String(r.id)).sort();
+    },
     /** The records holding a grant of the rule for its recipient, sorted. */
     granted: async (): Promise<string[]> => {
       const rows = (await driver.find('sys_record_share', { where: { source_id: ruleId, recipient_id: grantee } } as never)) as any[];
@@ -252,6 +274,55 @@ describe('a page an `afterFind` hook shortens is not the last page', () => {
     expect(await h.granted()).toEqual(matchingIds.filter((id) => id !== hidden));
     // Six pages of rows and the empty read that ends the read.
     expect(reads.length).toBe(Math.ceil(MATCHES / DECLARED_RULE_RECONCILE_PAGE) + 1);
+  });
+});
+
+describe('the rule\'s grants are read page by page, every page', () => {
+  // More grants than one page, and the grant under test sorts after all of
+  // them, so it is on the last page of the grant read.
+  const NOT_MATCHING = `${dealId(0)}_lost`;
+
+  it('evaluateRule reconciles every page of the rule\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    await h.seedGrant('last', NOT_MATCHING, RECIPIENT);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 1, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('the per-user membership pass reconciles every page of the user\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    await h.seedGrant('last', NOT_MATCHING, RECIPIENT);
+
+    const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 1, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('the recipient-axis pass reads every page of the rule\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    const former = 'usr_39851_former';
+    await h.seedGrant('last', dealId(1), former);
+
+    expect(await h.rules.revokeRuleGrantsForRetiredRecipients(h.rule)).toBe(1);
+
+    expect((await h.grantIds()).some((id) => id === 'shr_39851_z_last')).toBe(false);
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('revoking the rule\'s grants pages until a read comes back empty', async () => {
+    const h = await boot('user');
+    await h.seedGrants(DECLARED_RULE_RECONCILE_PAGE + 500);
+
+    expect(await h.rules.revokeRuleGrants(h.rule.id)).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
+
+    expect(await h.grantIds()).toEqual([]);
   });
 });
 

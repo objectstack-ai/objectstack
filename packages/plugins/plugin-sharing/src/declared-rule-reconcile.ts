@@ -185,7 +185,7 @@ export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'shouldSto
  * cursor it was read after, cannot be continued and is refused: answering the
  * rows read so far would be a silent cap.
  */
-async function* keysetPages(
+export async function* keysetPages(
   port: KeysetReadPort,
   object: string,
   filter: Record<string, unknown>,

@@ -63,9 +63,11 @@ import {
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
 import {
   DeclaredRuleReconcileStopped,
+  keysetPages,
   readEveryKeysetPage,
   reconcileDeclaredRuleAcrossOrganizations,
   type DeclaredRuleReconcileHalf,
+  type KeysetReadPort,
 } from './declared-rule-reconcile.js';
 
 /**
@@ -1859,14 +1861,9 @@ export class SharingRuleService implements ISharingRuleService {
     // hands a `field` rule in; this guard is what makes that a contract rather
     // than a coincidence, and `field-recipient.test.ts` pins both halves.
     if (rule.recipient_type === 'field') return 0;
-    const existing = await this.engine.find('sys_record_share', {
-      where: ruleGrantScope(rule),
-      fields: ['id', 'recipient_id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const existing = await this.readRuleGrants(ruleGrantScope(rule), ['id', 'recipient_id']);
     const granted = new Set<string>();
-    for (const row of (existing ?? [])) {
+    for (const row of existing) {
       const rid = (row as any).recipient_id;
       if (rid != null && rid !== '') granted.add(String(rid));
     }
@@ -1943,14 +1940,9 @@ export class SharingRuleService implements ISharingRuleService {
     if (!rule?.id || !userId || rule.recipient_type === 'field') return pass;
 
     const scope = { ...ruleGrantScope(rule), recipient_id: userId };
-    const existing = await this.engine.find('sys_record_share', {
-      where: scope,
-      fields: ['id', 'record_id', 'access_level'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const existing = await this.readRuleGrants(scope, ['id', 'record_id', 'access_level']);
     const held = new Map<string, any>();
-    for (const row of (existing ?? [])) held.set(String((row as any).record_id), row);
+    for (const row of existing) held.set(String(row.record_id), row);
 
     if (!(await this.ruleReachesUser(rule, userId, {}))) {
       for (const [, row] of held.entries()) {
@@ -2823,15 +2815,10 @@ export class SharingRuleService implements ISharingRuleService {
    * continues.
    */
   private async reconcile(rule: SharingRuleRow, desiredSet: DesiredGrantSet): Promise<SharingRuleReconcilePassResult> {
-    const existing = await this.engine.find('sys_record_share', {
-      where: ruleGrantScope(rule),
-      fields: ['id', 'record_id', 'recipient_id', 'access_level'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const existing = await this.readRuleGrants(ruleGrantScope(rule), ['id', 'record_id', 'recipient_id', 'access_level']);
     const desired = desiredSet.desired;
     const existingMap = new Map<string, any>();
-    for (const row of (existing ?? [])) existingMap.set(`${row.record_id}::${row.recipient_id}`, row);
+    for (const row of existing) existingMap.set(`${row.record_id}::${row.recipient_id}`, row);
 
     let created = 0;
     let updated = 0;
@@ -2944,19 +2931,32 @@ export class SharingRuleService implements ISharingRuleService {
     }, skipped);
   }
 
-  /** Revoke every grant `scope` names ({@link ruleGrantScope}), one row at a time through the sharing service. */
+  /**
+   * Revoke every grant `scope` names ({@link ruleGrantScope}), one row at a time through the sharing service,
+   * page by page in `id` order until a read comes back empty ({@link keysetPages}).
+   */
   private async purgeGrants(scope: Record<string, unknown>): Promise<number> {
-    const existing = await this.engine.find('sys_record_share', {
-      where: scope,
-      fields: ['id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
     let revoked = 0;
-    for (const row of (existing ?? [])) {
-      await this.sharing.revoke((row as any).id, SYSTEM_CTX);
-      revoked += 1;
+    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', scope, ['id'])) {
+      for (const row of page) {
+        await this.sharing.revoke(String(row.id), SYSTEM_CTX);
+        revoked += 1;
+      }
     }
     return revoked;
+  }
+
+  /** Elevated reads with no tenant, for the keyset reads of `sys_record_share`. */
+  private systemReadPort(): KeysetReadPort {
+    return { find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }) };
+  }
+
+  /**
+   * Every grant `scope` names, read in `id` order page by page until a read comes back empty
+   * ({@link readEveryKeysetPage}), all or nothing: a page that fails rejects the read before
+   * the caller diffs or revokes anything. `fields` must name `id`.
+   */
+  private readRuleGrants(scope: Record<string, unknown>, fields: string[]): Promise<Record<string, unknown>[]> {
+    return readEveryKeysetPage(this.systemReadPort(), 'sys_record_share', scope, fields);
   }
 }
