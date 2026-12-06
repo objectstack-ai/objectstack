@@ -45,6 +45,7 @@ async function mount(opts: {
     const routes = new Map<string, Handler>();
     const rawApp = { get: (p: string, h: Handler) => routes.set(`GET ${p}`, h), post: (p: string, h: Handler) => routes.set(`POST ${p}`, h) };
     const heldUnmanagedCopyOf = vi.fn(async (source: string) => (source === COPY.sourcePackageId ? COPY : null));
+    const getOrCreate = vi.fn(async (_environmentId: string) => envKernel);
     const door = opts.door === null ? undefined : opts.door ?? { install: vi.fn(), heldUnmanagedCopyOf };
     const envKernel = {
         getServiceAsync: async (name: string) => {
@@ -55,7 +56,7 @@ async function mount(opts: {
     };
     const services: Record<string, any> = opts.singleEnvironment
         ? { auth: sessionAuth('user-1'), ...(door ? { 'marketplace-install-local': door } : {}) }
-        : { 'env-registry': { resolveByHostname: async () => ({ environmentId: ENV }) }, 'kernel-manager': { getOrCreate: async () => envKernel } };
+        : { 'env-registry': { resolveByHostname: async () => ({ environmentId: ENV }) }, 'kernel-manager': { getOrCreate } };
     const hooks = new Map<string, (...a: any[]) => any>();
     const ctx = {
         hook: (event: string, h: (...a: any[]) => any) => hooks.set(event, h),
@@ -83,15 +84,18 @@ async function mount(opts: {
         };
         return routes.get(ROUTE)!(c);
     };
-    return { drive, fetchSpy, heldUnmanagedCopyOf, logger: ctx.logger };
+    return { drive, fetchSpy, heldUnmanagedCopyOf, getOrCreate, logger: ctx.logger };
 }
 
 describe('[#39881] GET /installation answers an unmanaged copy the environment holds', () => {
     it('answers installed as a copy, read by the manifest id the listing sends, when the control plane holds no installation', async () => {
-        const { drive, fetchSpy, heldUnmanagedCopyOf } = await mount();
+        const { drive, fetchSpy, heldUnmanagedCopyOf, getOrCreate } = await mount();
         const res = await drive('?package_id=pkg_rec_1&manifest_id=com.example.starter');
         expect(fetchSpy).toHaveBeenCalledTimes(1);
         expect(heldUnmanagedCopyOf).toHaveBeenCalledWith('com.example.starter');
+        // The door asked is the kernel of the environment the host resolved, never another.
+        expect(getOrCreate.mock.calls.map((call) => call[0])).toContain(ENV);
+        expect(getOrCreate.mock.calls.every((call) => call[0] === ENV)).toBe(true);
         expect(res.status).toBe(200);
         expect(res.payload).toEqual({
             success: true,

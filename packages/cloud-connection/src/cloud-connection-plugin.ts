@@ -1676,8 +1676,11 @@ export class CloudConnectionPlugin implements Plugin {
                 return c.json(body, answer.status as any);
             };
 
-            // GET /installation?package_id=… — same-origin installed-state
-            // probe. Always returns 200 with `{ installed: boolean, … }`;
+            // GET /installation?package_id=…[&manifest_id=…] — same-origin
+            // installed-state probe. Always returns 200 with `{ installed: boolean, … }`;
+            // [#39881] with no managed installation, an unmanaged copy the
+            // environment's install-local door holds, read by `manifest_id`
+            // (else `package_id`), answers `installMode: 'unmanaged'` + `copy`;
             // failures to reach the control plane degrade to
             // `{ installed: false }` so the marketplace page renders (worst
             // case it offers an install the control plane upserts idempotently).

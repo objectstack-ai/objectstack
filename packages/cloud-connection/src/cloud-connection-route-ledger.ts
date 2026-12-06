@@ -167,7 +167,9 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
         note:
             'single-package installed-state probe, read by the Console marketplace to decide whether to offer Install or '
             + 'Open. Same posture as its siblings: a same-origin proxy over a credentialed control-plane read, consumed by '
-            + 'the Console rather than by any SDK method.',
+            + 'the Console rather than by any SDK method. Query: `package_id`, and the optional `manifest_id` the Console '
+            + 'sends beside it; with no managed installation the environment\'s own install-local door is asked for an '
+            + 'unmanaged copy of that manifest (`installMode: \'unmanaged\'` + `copy`).',
     },
     {
         route: 'GET /api/v1/cloud-connection/install-namespace',
