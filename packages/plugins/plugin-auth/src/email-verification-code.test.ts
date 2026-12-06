@@ -255,6 +255,25 @@ describe('guessing is capped per address', () => {
     expect(res.status).toBe(429);
     expect(rig.userRow('eve@example.com').email_verified).toBeFalsy();
   });
+
+  it('asking again after the code is ended keeps it ended, so a later resend still buys no new guesses', async () => {
+    const rig = await arrange();
+    const first = await rig.signUp('fay@example.com');
+    for (let i = 0; i < VERIFICATION_CODE_MAX_ATTEMPTS; i++) {
+      await rig.redeem('fay@example.com', wrongOf(String(Number(first.data.verificationCode) + i)));
+    }
+    // One more request after the code was ended reads the row and must put it back.
+    const again = await rig.redeem('fay@example.com', first.data.verificationCode);
+    expect(again.status).toBe(429);
+    expect(await errorCode(again)).toBe('VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
+    expect(rig.codeRow('fay@example.com')).toBeTruthy();
+
+    const second = await rig.resend('fay@example.com');
+    const res = await rig.redeem('fay@example.com', second.data.verificationCode);
+    expect(res.status).toBe(429);
+    expect(await errorCode(res)).toBe('VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
+    expect(rig.userRow('fay@example.com').email_verified).toBeFalsy();
+  });
 });
 
 // ── The store rule on its own, with a clock ───────────────────────────────
