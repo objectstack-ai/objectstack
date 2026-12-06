@@ -69,7 +69,7 @@ async function boot(): Promise<ObjectQL> {
     await ql.syncSchemas();
     ql.setTenancyPostureProvider(() => 'single');
     for (const id of ['u_manager', 'u_next']) await ql.insert('sys_user', { id, name: id, banned: false }, SYSTEM);
-    for (const id of ['l1', 'l2', 'l3']) await ql.insert('lead', { id, name: id, owner_id: 'u_manager' }, SYSTEM);
+    for (const id of ['l1', 'l2', 'l3']) await ql.insert('lead', { id, name: id, owner_id: 'u_manager', organization_id: 'org_1' }, SYSTEM);
     engine = ql;
     return ql;
 }
