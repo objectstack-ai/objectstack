@@ -699,7 +699,7 @@ describe('AuditPlugin — the collaboration notification topics', () => {
     return logs;
   }
 
-  it('registers collab.mention and collab.reply with a label and a description', async () => {
+  it('registers collab.mention and collab.reply with a label, a description and their variables', async () => {
     const messaging = new MessagingService({ logger: { debug() {}, info() {}, warn() {}, error() {} } as any });
     const logs = await bootWith(messaging);
     expect(messaging.notificationTopics.ids()).toEqual(['collab.mention', 'collab.reply']);
@@ -709,6 +709,7 @@ describe('AuditPlugin — the collaboration notification topics', () => {
         topic: d.topic,
         label: d.label.fallback,
         description: d.description.fallback,
+        variables: d.variables.map((v) => ({ name: v.name, description: v.description.fallback })),
       });
     }
     expect(logs.warn.filter((m) => m.includes('notification topics'))).toEqual([]);
