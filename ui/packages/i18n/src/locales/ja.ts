@@ -2478,6 +2478,7 @@ const ja = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'おすすめの質問',
       discussing: "表示中: {{target}}",
+      scopeAllApps: "範囲: すべてのアプリ",
       focus: {
         pinned: "質問対象: {{target}}",
         remove: "このレコードについての質問をやめる",

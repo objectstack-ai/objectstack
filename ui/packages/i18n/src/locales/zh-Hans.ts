@@ -2791,6 +2791,7 @@ const zh = {
       hideChats: '隐藏对话列表',
       showChats: '显示对话列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '范围：全部应用',
       focus: {
         pinned: '正在问：{{target}}',
         remove: '不再问这条记录',

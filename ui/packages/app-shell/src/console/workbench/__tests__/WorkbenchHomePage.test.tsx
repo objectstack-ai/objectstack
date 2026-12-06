@@ -122,7 +122,8 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
-import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { WorkbenchAskSlot, WORKBENCH_ASK_ACCEPTED_FILE_TYPES } from '../WorkbenchAskSlot';
+import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES } from '@object-ui/plugin-chatbot';
 import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
@@ -561,5 +562,90 @@ describe('WorkbenchAskSlot: suggested questions from the person\'s own state (ob
     render(<WorkbenchAskSlot />);
     expect(screen.getByTestId('workbench-ask-slot')).toBeEmptyDOMElement();
     expect(taskFind).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkbenchAskSlot: files attached in the box go with the question (objectstack#39878)', () => {
+  const sheet = new File(['a,b'], 'deals.csv', { type: 'text/csv' });
+  const photo = new File(['png'], 'receipt.png', { type: 'image/png' });
+
+  function renderInDrawerHost() {
+    const control: ChatDockControl = { expanded: false, fullWindow: false, toggle: vi.fn(), open: vi.fn() };
+    render(
+      <ChatDockControlProvider value={control}>
+        <WorkbenchAskSlot />
+      </ChatDockControlProvider>,
+    );
+    return control;
+  }
+  const input = () => screen.getByTestId('workbench-ask-input') as HTMLTextAreaElement;
+  const attach = (...files: File[]) =>
+    fireEvent.change(screen.getByTestId('workbench-ask-file-input'), { target: { files } });
+  const attached = () => screen.queryAllByTestId('workbench-ask-attachment').map((el) => el.textContent);
+
+  beforeEach(() => {
+    approvalsWaiting = 0;
+    viewer.isAdmin = false;
+  });
+
+  it("offers the drawer composer's files: its accept list, several at a time, behind a named attach button", () => {
+    renderInDrawerHost();
+    expect(WORKBENCH_ASK_ACCEPTED_FILE_TYPES).toBe(CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
+    const picker = screen.getByTestId('workbench-ask-file-input');
+    expect(picker).toHaveAttribute('accept', CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
+    expect(picker).toHaveAttribute('multiple');
+    expect(screen.getByTestId('workbench-ask-attach')).toHaveAccessibleName('«chatbot.composer.addAttachment»');
+    const opened = vi.spyOn(picker, 'click');
+    fireEvent.click(screen.getByTestId('workbench-ask-attach'));
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the attached files, each removable, and sends the rest with the question', () => {
+    const control = renderInDrawerHost();
+    attach(sheet);
+    attach(photo);
+    expect(attached()).toEqual(['deals.csv', 'receipt.png']);
+    fireEvent.click(screen.getAllByTestId('workbench-ask-attachment-remove')[0]);
+    expect(attached()).toEqual(['receipt.png']);
+    fireEvent.change(input(), { target: { value: 'What does this receipt say?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: 'What does this receipt say?', files: [photo] },
+    );
+    // They left with the question: the box is empty again.
+    expect(attached()).toEqual([]);
+    expect(input().value).toBe('');
+  });
+
+  it('files alone send nothing: the box asks a question', () => {
+    const control = renderInDrawerHost();
+    attach(sheet);
+    expect(screen.getByTestId('workbench-ask-send')).toBeDisabled();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).not.toHaveBeenCalled();
+    expect(attached()).toEqual(['deals.csv']);
+  });
+
+  it('a suggested question takes the attached files with it', async () => {
+    approvalsWaiting = 1;
+    const control = renderInDrawerHost();
+    attach(sheet);
+    fireEvent.click(await screen.findByTestId('workbench-ask-suggestion'));
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: '«workbench.ask.suggestions.pendingApprovals»', files: [sheet] },
+    );
+    expect(attached()).toEqual([]);
+  });
+
+  it('under a layout with no drawer, the files ride navigation state with the question', () => {
+    render(<WorkbenchAskSlot />);
+    attach(sheet);
+    fireEvent.change(input(), { target: { value: 'Import this?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(navigate).toHaveBeenCalledWith('/ai/ask?new=1', {
+      state: { handoffPrompt: 'Import this?', files: [sheet] },
+    });
   });
 });
