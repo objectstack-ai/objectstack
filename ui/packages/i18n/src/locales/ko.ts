@@ -3809,6 +3809,11 @@ const ko = {
     ask: {
       placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
       send: '질문하기',
+      suggestions: {
+        overdueTasks: '기한이 지난 내 작업은?',
+        pendingApprovals: '내 승인을 기다리는 항목은?',
+        addField: '앱에 필드 추가 도와줘',
+      },
     },
   },
   home: {

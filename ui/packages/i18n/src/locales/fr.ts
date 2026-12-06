@@ -3887,6 +3887,11 @@ const fr = {
     ask: {
       placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
       send: 'Demander',
+      suggestions: {
+        overdueTasks: 'Lesquelles de mes tâches sont en retard ?',
+        pendingApprovals: 'Qu’est-ce qui attend mon approbation ?',
+        addField: 'Aide-moi à ajouter un champ à une application',
+      },
     },
   },
   home: {
