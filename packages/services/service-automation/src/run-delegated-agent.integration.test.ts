@@ -42,6 +42,7 @@ import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { MCP_AGENT_PERMISSION_SET_READ, MCP_AGENT_PERMISSION_SET_RESTRICTED, MCP_AGENT_PERMISSION_SET_WRITE } from '@objectstack/spec/ai';
+import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
 
@@ -97,6 +98,14 @@ const FLOWS = [
   line('dlg_sub_sys', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_sys_create' } }]),
   line('dlg_sub_note', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_create_note' } }]),
   line('dlg_map_note', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_create_note', collection: [1], iteratorVariable: 'item' } }]),
+  // A child that waits on a decision, and a parent that writes after it ends.
+  line('dlg_wait_child', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }]),
+  line('dlg_wait_child_twice', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }, { id: 'hold2', type: 'dlg_pause', label: 'Hold again' }]),
+  line('dlg_bubble_sub', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child' } }, create('after', 'dlg_note')]),
+  line('dlg_bubble_map', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_wait_child', collection: [1], iteratorVariable: 'item' } }, create('after', 'dlg_note')]),
+  line('dlg_bubble_sub_twice', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child_twice' } }, create('after', 'dlg_note')]),
+  line('dlg_bubble_mid', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child' } }]),
+  line('dlg_bubble_nested', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_bubble_mid' } }, create('after', 'dlg_note')]),
 ];
 
 describe('[ADR-0090 D10] a flow run a delegated agent starts at a launch door runs as that delegation', () => {
@@ -356,5 +365,147 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts at a launch door ru
       expect(hookReads.slice(before)).toHaveLength(1);
       expect(Array.isArray(hookReads[before]), JSON.stringify(hookReads[before])).toBe(true);
     });
+  });
+});
+
+describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent bounded as that delegation', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let automation: AutomationEngine;
+  let orgA = '';
+  const seen: Array<{ object: string; operation: string; context: Record<string, any> }> = [];
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'fatal' } });
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await kernel.use({
+      name: 'test.driver.sqlite', type: 'standard', version: '1.0.0',
+      async init(ctx: PluginContext) { ctx.registerService('driver.default', driver); },
+    });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
+    await kernel.use(createIdentityObjectsPlugin());
+    await kernel.use(new SecurityPlugin({
+      defaultPermissionSets: [...securityDefaultPermissionSets, memberProfile, openReader, noteEditor],
+      fallbackPermissionSet: 'dlg_member',
+    }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+
+    ql = kernel.getService<ObjectQL>('objectql');
+    automation = kernel.getService<AutomationEngine>('automation');
+    automation.registerNodeExecutor({ type: 'dlg_pause', descriptor: PAUSE, async execute() { return { success: true, suspend: true }; } });
+    for (const flow of FLOWS) automation.registerFlow(flow.name, flow as never);
+    for (const o of [openObject, secretObject, noteObject]) ql.registry.registerObject(o as any, 'delegation-test', 'delegation-test');
+    await ql.syncSchemas();
+
+    const orgs = await ql.find('sys_organization', { context: SYS });
+    orgA = String(orgs[0].id);
+    await ql.insert('sys_user', { id: 'usr_mia', name: 'Mia', email: 'mia@example.test' }, { context: SYS });
+    await ql.insert('sys_member', { id: 'mem_mia', user_id: 'usr_mia', organization_id: orgA, role: 'member' }, { context: SYS });
+    for (const [id, set] of [['ups_open', 'dlg_open_reader'], ['ups_note', 'dlg_note_editor']]) {
+      await ql.insert('sys_user_permission_set', { id, user_id: 'usr_mia', permission_set: set, organization_id: orgA }, { context: SYS });
+    }
+    ql.registerMiddleware(async (opCtx: any, next: any) => {
+      if (String(opCtx.object).startsWith('dlg_')) seen.push({ object: opCtx.object, operation: opCtx.operation, context: { ...(opCtx.context ?? {}) } });
+      return next();
+    });
+  }, 30_000);
+
+  afterAll(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  /** Mia herself starts the parent (a record change or her own request): run setup resolves her grants. */
+  const person = () => ({ userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA] });
+  const rowCount = async (object: string) => (await ql.find(object, { context: SYS })).length;
+  const READ = [MCP_AGENT_PERMISSION_SET_READ];
+  const WRITE = [MCP_AGENT_PERMISSION_SET_WRITE];
+  /** The owning service's decision, made by Mia through her agent with `ceiling`. */
+  const throughAgent = (ceiling: string[]) => ({
+    [RESUME_AUTHORITY_SERVICE]: true, resumedBy: 'usr_mia',
+    onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_mia' }, permissions: ceiling,
+  });
+  /** The owning service's decision, made by Mia herself. */
+  const inPerson = () => ({ [RESUME_AUTHORITY_SERVICE]: true, resumedBy: 'usr_mia' });
+
+  /** Start `flow` as Mia and return the id of the child run parked under it (`childFlow`). */
+  async function parkedChild(flow: string, childFlow = 'dlg_wait_child'): Promise<{ parentId: string; childId: string }> {
+    const res = await automation.execute(flow, person() as never);
+    expect(res.status, JSON.stringify(res)).toBe('paused');
+    const child = automation.listSuspendedRuns().filter((r) => r.flowName === childFlow).pop();
+    expect(child, `a ${childFlow} child is parked`).toBeDefined();
+    return { parentId: res.runId!, childId: child!.runId };
+  }
+  /** The parent's write after its child ended: whether it landed, and the context it carried. */
+  async function parentWrite(resume: () => Promise<unknown>) {
+    const before = await rowCount('dlg_note');
+    const mark = seen.length;
+    await resume();
+    const landed = (await rowCount('dlg_note')) - before;
+    const op = seen.slice(mark).reverse().find((s) => s.object === 'dlg_note' && s.operation === 'insert' && s.context.userId);
+    return { landed, context: op?.context };
+  }
+
+  for (const [kind, flow] of [['subflow', 'dlg_bubble_sub'], ['map', 'dlg_bubble_map']] as const) {
+    describe(`a ${kind} parent`, () => {
+      it('a delegated decision ending the child: the parent\'s write beyond the agent\'s ceiling is refused', async () => {
+        const { childId } = await parkedChild(flow);
+        const out = await parentWrite(() => automation.resume(childId, throughAgent(READ) as never));
+        expect(out.landed).toBe(0);
+      });
+
+      it('POSITIVE: the parent\'s write within the ceiling and the person\'s grants lands, bounded as the delegation', async () => {
+        const { childId } = await parkedChild(flow);
+        const out = await parentWrite(() => automation.resume(childId, throughAgent(WRITE) as never));
+        expect(out.landed).toBe(1);
+        expect(out.context).toMatchObject({
+          userId: 'usr_mia', principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, positions: [], permissions: WRITE,
+        });
+      });
+
+      it('CONTROL: a decision the person makes herself wakes the parent on her own grants, as before', async () => {
+        const { childId } = await parkedChild(flow);
+        const out = await parentWrite(() => automation.resume(childId, inPerson() as never));
+        expect(out.landed).toBe(1);
+        expect(out.context?.onBehalfOf).toBeUndefined();
+        expect(out.context?.principalKind).toBeUndefined();
+        expect(out.context?.permissions).toEqual(expect.arrayContaining(['dlg_note_editor']));
+      });
+
+      it('CONTROL: a child the system resumes wakes the parent on the person\'s own grants, as before', async () => {
+        const { childId } = await parkedChild(flow);
+        const out = await parentWrite(() => automation.resume(childId, {} as never));
+        expect(out.landed).toBe(1);
+        expect(out.context?.onBehalfOf).toBeUndefined();
+      });
+    });
+  }
+
+  it('a delegated decision whose segment ends the child after a later pause: the parent stays bounded', async () => {
+    const { childId } = await parkedChild('dlg_bubble_sub_twice', 'dlg_wait_child_twice');
+    const paused = await automation.resume(childId, throughAgent(READ) as never);
+    expect(paused.status, JSON.stringify(paused)).toBe('paused');
+    const out = await parentWrite(() => automation.resume(childId, {} as never));
+    expect(out.landed).toBe(0);
+  });
+
+  it('two levels up: the grandparent\'s write beyond the agent\'s ceiling is refused', async () => {
+    const { childId } = await parkedChild('dlg_bubble_nested');
+    const out = await parentWrite(() => automation.resume(childId, throughAgent(READ) as never));
+    expect(out.landed).toBe(0);
+  });
+
+  it('POSITIVE: two levels up, the grandparent\'s write within the ceiling lands, bounded as the delegation', async () => {
+    const { childId } = await parkedChild('dlg_bubble_nested');
+    const out = await parentWrite(() => automation.resume(childId, throughAgent(WRITE) as never));
+    expect(out.landed).toBe(1);
+    expect(out.context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE });
+  });
+
+  it('a delegated decision sent to the parent\'s id and carried down to the child: the parent stays bounded', async () => {
+    const { parentId } = await parkedChild('dlg_bubble_sub');
+    const out = await parentWrite(() => automation.resume(parentId, throughAgent(READ) as never));
+    expect(out.landed).toBe(0);
   });
 });
