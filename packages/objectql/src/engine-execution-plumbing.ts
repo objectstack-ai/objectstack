@@ -39,7 +39,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { markRunCaller, runCallerOf } from '@objectstack/core';
+import { markRunCaller, markRunOrigin, runCallerOf, runOriginOf } from '@objectstack/core';
 import type { HookContext } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
@@ -116,8 +116,14 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
   // the run-caller mark (`@objectstack/core`) says the run has no caller. The
   // mark rides the session so a run this write starts (the record-change
   // trigger) begins for no caller too; nothing else reads it here.
-  if (runCallerOf(execCtx) === null) return markRunCaller(session as object, null) as HookContext['session'];
-  return session;
+  const withCaller = runCallerOf(execCtx) === null ? markRunCaller(session as object, null) : (session as object);
+  // The run-origin mark (`RUN_ORIGIN`, @objectstack/core) of a flow run's
+  // write rides the session the same way, so a run this write starts (the
+  // record-change trigger) begins with the origin of the run that wrote it. A
+  // write that carries no mark gives the session none: absence is never read
+  // as the system.
+  const origin = runOriginOf(execCtx);
+  return (origin === undefined ? withCaller : markRunOrigin(withCaller, origin)) as HookContext['session'];
 }
 
 /**

@@ -19,7 +19,7 @@ import {
     type ScheduledWorkTriggerOptions,
 } from './schedule-trigger.js';
 import type { ScheduledRunOwnership } from '@objectstack/types';
-import { isFederatedObject, wallClockToUtcMs } from '@objectstack/core';
+import { isFederatedObject, markRunOrigin, wallClockToUtcMs } from '@objectstack/core';
 // [#18378] The ONE resolver for "which organization does this record BELONG
 // to" — the WALL question (`tenancy.enabled: false` ⇒ nothing, then a declared
 // `tenancy.tenantField`, then the kernel's `organization_id`), shared with the
@@ -780,7 +780,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // the record-change trigger).
                     params: record,
                 };
-                await callback(ctx);
+                // A sweep is the system's own start: the positive system mark
+                // (`RUN_ORIGIN`, @objectstack/core).
+                await callback(markRunOrigin(ctx, 'system'));
                 launched++;
             } catch (err) {
                 failed++;

@@ -660,6 +660,20 @@ export {
 // organization wall.
 export { RUN_CALLER, markRunCaller, runCallerOf } from './run-caller.js';
 
+// The mark a flow run carries naming the principal class that started a run
+// which names no user (the system, or a signed inbound hook). Set by the
+// time triggers, the hook trigger and in-process system callers; carried by
+// service-automation and objectql; read at a subflow or map step's start.
+export {
+  RUN_ORIGIN,
+  RUN_ORIGINS,
+  isRunOrigin,
+  markRunOrigin,
+  runOriginOf,
+  isSystemRunOrigin,
+  type RunOrigin,
+} from './run-origin.js';
+
 // #28881 — the mark a flow run's system elevation carries so its record writes
 // keep the write-time reference check. Set by service-automation, read by
 // objectql.

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { timingSafeEqual } from 'node:crypto';
-import { HTTP_SIGNATURE_TOLERANCE_SECONDS, inboundHookRefusal, verifyHttpSignature } from '@objectstack/core';
+import { HTTP_SIGNATURE_TOLERANCE_SECONDS, inboundHookRefusal, markRunOrigin, verifyHttpSignature } from '@objectstack/core';
 import type { HttpSignatureVerdict } from '@objectstack/core';
 import { apiTriggerVerifierOf } from '@objectstack/spec/automation';
 import type { ApiTriggerSignature } from '@objectstack/spec/automation';
@@ -411,14 +411,18 @@ export class ApiTrigger implements FlowTrigger {
         } else {
             void q.subscribe<{ payload: Record<string, unknown> }>(queue, async (message) => {
                 const payload = (message?.data as any)?.payload ?? {};
-                await hook.callback({
+                // Only a post that passed the hook's signature check is
+                // enqueued, so the run is a signed inbound hook's: its own
+                // principal class (`RUN_ORIGIN`, @objectstack/core), never the
+                // system's.
+                await hook.callback(markRunOrigin({
                     // The webhook body IS the trigger record: `$record`, `record.*`,
                     // and bare field references all resolve, matching how
                     // record-change flows are authored.
                     record: payload,
                     params: { ...payload },
                     event: 'api',
-                } as AutomationContext);
+                } as AutomationContext, 'signed_hook'));
             }).catch((err: any) => {
                 this.logger.warn(`[trigger-api] subscribe failed for '${queue}': ${err?.message ?? err}`);
             });
