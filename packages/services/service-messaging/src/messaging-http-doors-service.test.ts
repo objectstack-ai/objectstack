@@ -18,6 +18,9 @@ import { describe, it, expect, vi } from 'vitest';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 import { MessagingServicePlugin, MESSAGING_HTTP_DOORS_SERVICE, type MessagingHttpDoors } from './messaging-service-plugin.js';
 import { MESSAGING_ROUTE_LEDGER } from './messaging-route-ledger.js';
+import { createMemoryI18n } from '@objectstack/core';
+import { PREFERENCE_OPTIONS_ROUTE } from './preference-options-routes.js';
+import type { MessagingService } from './messaging-service.js';
 
 function kernelWithoutHttpServer(http?: IHttpServer) {
     const services = new Map<string, unknown>();
@@ -99,5 +102,67 @@ describe('MESSAGING_HTTP_DOORS_SERVICE (cloud#5490)', () => {
         }
         expect([...own.keys].sort()).toEqual(MESSAGING_ROUTE_LEDGER.map((e) => e.route).sort());
         expect(warnings.some((w) => w.includes('no HTTP server is registered'))).toBe(false);
+    });
+});
+
+describe("the plugin's wiring hands the settings service to the preference options door", () => {
+    it('with no Accept-Language, the localization locale the settings service answers decides the topic texts', async () => {
+        const { ctx, services } = kernelWithoutHttpServer();
+        // The caller's session, its membership, and an empty stored-topic read.
+        services.set('auth', {
+            api: {
+                getSession: async (input: { headers: Headers }) =>
+                    input.headers.get('authorization') === 'Bearer alice'
+                        ? { user: { id: 'usr_alice', email: 'alice@example.test' }, session: { id: 'ses_alice', userId: 'usr_alice', activeOrganizationId: 'org_a' } }
+                        : null,
+            },
+        });
+        const engine = {
+            find: async (object: string, q: any = {}) =>
+                object === 'sys_member' && q?.where?.user_id === 'usr_alice'
+                    ? [{ id: 'mem_alice', user_id: 'usr_alice', organization_id: 'org_a', role: 'member' }]
+                    : [],
+            aggregate: async () => [],
+        };
+        services.set('objectql', engine);
+        services.set('data', engine);
+        const i18n = createMemoryI18n();
+        const texts = (label: string) => ({ messaging: { topics: { approval_approved: { label } } } });
+        i18n.loadTranslations('en', texts('Request approved'));
+        i18n.loadTranslations('zh-CN', texts('申请已批准'));
+        services.set('i18n', i18n);
+        services.set('settings', {
+            get: vi.fn(async (namespace: string, key: string) =>
+                (namespace === 'localization' && key === 'locale' ? { value: 'zh-CN' } : undefined)),
+        });
+
+        await new MessagingServicePlugin().init(ctx);
+        (services.get('messaging') as MessagingService).registerNotificationTopics([{
+            topic: 'approval.approved',
+            label: { key: 'messaging.topics.approval_approved.label', fallback: 'Request approved' },
+            description: { fallback: 'An approval request was approved.' },
+        }]);
+        const handlers = new Map<string, (req: unknown, res: unknown) => Promise<void>>();
+        const http = {
+            ...collector(),
+            get: vi.fn((path: string, handler: (req: unknown, res: unknown) => Promise<void>) => { handlers.set(path, handler); }),
+        } as unknown as IHttpServer;
+        (services.get(MESSAGING_HTTP_DOORS_SERVICE) as MessagingHttpDoors).mount(http);
+
+        const answer: { status: number; body: any } = { status: 0, body: undefined };
+        const res = {
+            status: (code: number) => { answer.status = code; return res; },
+            json: (body: unknown) => { answer.body = body; },
+            header: () => res,
+            send: () => undefined,
+        };
+        await handlers.get(PREFERENCE_OPTIONS_ROUTE)!(
+            { params: {}, query: {}, headers: { authorization: 'Bearer alice' }, method: 'GET', path: PREFERENCE_OPTIONS_ROUTE },
+            res,
+        );
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        const approved = (answer.body.data.topics as Array<{ value: string; label?: string }>)
+            .find((t) => t.value === 'approval.approved');
+        expect(approved).toMatchObject({ label: '申请已批准' });
     });
 });
