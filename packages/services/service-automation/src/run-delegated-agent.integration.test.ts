@@ -1,0 +1,316 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0090 D10] A flow run started by an OAuth-delegated agent runs as that
+ * delegation: every data operation of the run is bounded by the agent's scope
+ * ceiling AND by the delegator's own grants, as the agent's direct request is.
+ *
+ * The start context is the one both launch doors hand the engine for a
+ * delegated agent (`flowRunPrincipal`, `@objectstack/runtime`, pinned at the
+ * doors by `flow-run-agent-account-kind.test.ts`): the person as `userId`, the
+ * agent kind, the delegator, no positions and the scope ceiling as the grants.
+ *
+ * Directions decided before running:
+ *  - delegator may only read an object: the run's update of it is refused;
+ *  - delegator holds no grant on an object: the run's create and read of it
+ *    are refused;
+ *  - a read-only or actions-only ceiling: the run's write to an object the
+ *    delegator may write is refused;
+ *  - POSITIVE: a write-ceiling agent writes, through the run, an object the
+ *    delegator may write, and edits the delegator's own row of it;
+ *  - CONTROL: the delegator starting the same flows is answered as before,
+ *    and an AI service account's run carries its own grants and no delegation;
+ *  - the delegation survives a pause and its resume, and reaches `subflow`
+ *    and `map` child runs;
+ *  - `runAs: 'system'`: the elevated run's writes name the delegation, and a
+ *    `runAs: 'user'` hook those writes fire is bounded as the agent is.
+ *
+ * The real stack: ObjectKernel, ObjectQLPlugin, driver-sql on better-sqlite3
+ * `:memory:`, the identity objects, the real SecurityPlugin and
+ * SharingServicePlugin, and the real AutomationEngine with its CRUD nodes.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ObjectKernel, type PluginContext } from '@objectstack/core';
+import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
+import { MCP_AGENT_PERMISSION_SET_READ, MCP_AGENT_PERMISSION_SET_RESTRICTED, MCP_AGENT_PERMISSION_SET_WRITE } from '@objectstack/spec/ai';
+import { AutomationServicePlugin } from './plugin.js';
+import type { AutomationEngine } from './engine.js';
+
+const SYS = { isSystem: true } as const;
+const silentLogger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+const text = (name: string) => ({ name, label: name, type: 'text' as const });
+
+/** The delegator may read it and nothing more. */
+const openObject = { name: 'dlg_open', label: 'Open', sharingModel: 'public_read_write', fields: { title: text('title') } };
+/** The delegator holds no grant on it. */
+const secretObject = { name: 'dlg_secret', label: 'Secret', sharingModel: 'public_read_write', fields: { title: text('title') } };
+/** The delegator may read, create and edit it. */
+const noteObject = { name: 'dlg_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text('title') } };
+
+const memberProfile = PermissionSetSchema.parse({ name: 'dlg_member', label: 'Delegation: member profile', objects: {} });
+const openReader = PermissionSetSchema.parse({ name: 'dlg_open_reader', label: 'Delegation: open reader', objects: { dlg_open: { allowRead: true } } });
+const noteEditor = PermissionSetSchema.parse({
+  name: 'dlg_note_editor', label: 'Delegation: note editor',
+  objects: { dlg_note: { allowRead: true, allowCreate: true, allowEdit: true } },
+});
+
+const PAUSE = defineActionDescriptor({ type: 'dlg_pause', version: '1.0.0', name: 'Pause', supportsPause: true, resumeAuthority: 'any' });
+
+type Node = Record<string, unknown>;
+const start: Node = { id: 'start', type: 'start', label: 'Start' };
+const end: Node = { id: 'end', type: 'end', label: 'End' };
+const create = (id: string, objectName: string): Node => ({ id, type: 'create_record', label: id, config: { objectName, fields: { title: id } } });
+const read = (id: string, objectName: string): Node => ({ id, type: 'get_record', label: id, config: { objectName, filter: { id: 'secret_1' }, outputVariable: 'found' } });
+const updateOpen: Node = { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlg_open', filter: { id: 'open_1' }, fields: { title: 'changed' } } };
+const updateOwnNote: Node = { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlg_note', filter: { id: 'note_own' }, fields: { title: 'edited by run' } } };
+
+/** start → nodes… → end, in a line. */
+function line(name: string, nodes: Node[], runAs: 'user' | 'system' = 'user') {
+  const all = [start, ...nodes, end];
+  return {
+    name, label: name, type: 'autolaunched', runAs,
+    nodes: all,
+    edges: all.slice(1).map((n, i) => ({ id: `e${i}`, source: String(all[i].id), target: String(n.id) })),
+  };
+}
+
+const FLOWS = [
+  line('dlg_update_open', [updateOpen]),
+  line('dlg_create_secret', [create('mk', 'dlg_secret')]),
+  line('dlg_read_secret', [read('rd', 'dlg_secret')]),
+  line('dlg_create_note', [create('mk', 'dlg_note')]),
+  line('dlg_edit_own_note', [updateOwnNote]),
+  line('dlg_paused', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }, create('after', 'dlg_secret')]),
+  line('dlg_paused_note', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }, create('after', 'dlg_note')]),
+  line('dlg_sub', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_create_secret' } }]),
+  line('dlg_map', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_create_secret', collection: [1], iteratorVariable: 'item' } }]),
+  line('dlg_sys_create', [create('mk', 'dlg_secret')], 'system'),
+];
+
+describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that delegation', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let automation: AutomationEngine;
+  let orgA = '';
+  /** The context each operation on a `dlg_*` object carried past the security middleware (a refused one never arrives). */
+  const seen: Array<{ object: string; operation: string; context: Record<string, any> }> = [];
+  /** What the `runAs: 'user'` hook on `dlg_secret` inserts read of `dlg_note`, per firing. */
+  const hookReads: unknown[] = [];
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'fatal' } });
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await kernel.use({
+      name: 'test.driver.sqlite', type: 'standard', version: '1.0.0',
+      async init(ctx: PluginContext) { ctx.registerService('driver.default', driver); },
+    });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
+    await kernel.use(createIdentityObjectsPlugin());
+    await kernel.use(new SecurityPlugin({
+      defaultPermissionSets: [...securityDefaultPermissionSets, memberProfile, openReader, noteEditor],
+      fallbackPermissionSet: 'dlg_member',
+    }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+
+    ql = kernel.getService<ObjectQL>('objectql');
+    automation = kernel.getService<AutomationEngine>('automation');
+    automation.registerNodeExecutor({ type: 'dlg_pause', descriptor: PAUSE, async execute() { return { success: true, suspend: true }; } });
+    for (const flow of FLOWS) automation.registerFlow(flow.name, flow as never);
+    for (const o of [openObject, secretObject, noteObject]) ql.registry.registerObject(o as any, 'delegation-test', 'delegation-test');
+    await ql.syncSchemas();
+
+    const orgs = await ql.find('sys_organization', { context: SYS });
+    orgA = String(orgs[0].id);
+    const inOrg = { isSystem: true, tenantId: orgA } as const;
+    await ql.insert('sys_user', { id: 'usr_mia', name: 'Mia', email: 'mia@example.test' }, { context: SYS });
+    await ql.insert('sys_member', { id: 'mem_mia', user_id: 'usr_mia', organization_id: orgA, role: 'member' }, { context: SYS });
+    for (const [id, set] of [['ups_open', 'dlg_open_reader'], ['ups_note', 'dlg_note_editor']]) {
+      await ql.insert('sys_user_permission_set', { id, user_id: 'usr_mia', permission_set: set, organization_id: orgA }, { context: SYS });
+    }
+    await ql.insert('dlg_open', { id: 'open_1', title: 'Open', owner_id: 'usr_mia' }, { context: inOrg });
+    await ql.insert('dlg_secret', { id: 'secret_1', title: 'Secret', owner_id: 'usr_mia' }, { context: inOrg });
+    await ql.insert('dlg_note', { id: 'note_own', title: 'Own', owner_id: 'usr_mia' }, { context: inOrg });
+
+    ql.registerMiddleware(async (opCtx: any, next: any) => {
+      if (String(opCtx.object).startsWith('dlg_')) seen.push({ object: opCtx.object, operation: opCtx.operation, context: { ...(opCtx.context ?? {}) } });
+      return next();
+    });
+    bindHooksToEngine(ql, [
+      {
+        name: 'dlg_read_as_user', object: 'dlg_secret', events: ['afterInsert'], priority: 100, runAs: 'user',
+        handler: async (ctx: any) => {
+          try {
+            hookReads.push((await ctx.api.object('dlg_note').find({ fields: ['id'] })).map((r: any) => r.id));
+          } catch (e: any) {
+            hookReads.push({ code: e?.code, status: e?.statusCode ?? e?.status });
+          }
+        },
+      } as any,
+    ], { packageId: 'app:test', logger: silentLogger });
+  }, 30_000);
+
+  afterAll(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  /** The start context a launch door hands the engine for an agent with `ceiling`, acting for Mia. */
+  const delegated = (ceiling: string[]) => ({
+    userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA],
+    principalKind: 'agent', onBehalfOf: { userId: 'usr_mia', principalKind: 'human' },
+    positions: [], permissions: ceiling,
+  });
+  /** The start context a launch door hands the engine for Mia herself (no grants forwarded: run setup resolves hers). */
+  const person = () => ({ userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA] });
+  const run = (flow: string, context: Record<string, unknown>) => automation.execute(flow, context as never);
+  const rowCount = async (object: string) => (await ql.find(object, { context: SYS })).length;
+  /** The last operation on `object` a run made (the test's own system reads name no user). */
+  const lastOn = (object: string) => [...seen].reverse().find((s) => s.object === object && s.context.userId)!;
+
+  const WRITE = [MCP_AGENT_PERMISSION_SET_WRITE];
+  /** A run refused by the security plugin: the refusal's code, whether the run itself or a child step met it. */
+  const expectDenied = (res: any) => {
+    expect(res.success, JSON.stringify(res)).toBe(false);
+    expect(res.innerRefusal?.code ?? res.code, JSON.stringify(res)).toBe('PERMISSION_DENIED');
+  };
+
+  describe('the delegator intersection holds inside a runAs:\'user\' run', () => {
+    it('an update of an object the delegator may only read is refused', async () => {
+      const res = await run('dlg_update_open', delegated(WRITE));
+      expectDenied(res);
+      expect((await ql.find('dlg_open', { where: { id: 'open_1' }, context: SYS }))[0].title).toBe('Open');
+    });
+
+    it('a create on an object the delegator holds no grant on is refused', async () => {
+      const before = await rowCount('dlg_secret');
+      const res = await run('dlg_create_secret', delegated(WRITE));
+      expectDenied(res);
+      expect(await rowCount('dlg_secret')).toBe(before);
+    });
+
+    it('a read of an object the delegator holds no grant on is refused', async () => {
+      const res = await run('dlg_read_secret', delegated(WRITE));
+      expectDenied(res);
+    });
+
+    it('each operation carries the agent kind, the delegator and the ceiling, never the person\'s grants', async () => {
+      await run('dlg_create_note', delegated(WRITE));
+      expect(lastOn('dlg_note').context).toMatchObject({
+        isSystem: false, userId: 'usr_mia', principalKind: 'agent',
+        onBehalfOf: { userId: 'usr_mia' }, positions: [], permissions: WRITE,
+      });
+    });
+  });
+
+  describe('the agent ceiling holds inside a runAs:\'user\' run', () => {
+    for (const [label, ceiling] of [['read-only', [MCP_AGENT_PERMISSION_SET_READ]], ['actions-only', [MCP_AGENT_PERMISSION_SET_RESTRICTED]]] as const) {
+      it(`a ${label} agent's write to an object the delegator may write is refused`, async () => {
+        const before = await rowCount('dlg_note');
+        const res = await run('dlg_create_note', delegated([...ceiling]));
+        expectDenied(res);
+        expect(await rowCount('dlg_note')).toBe(before);
+      });
+    }
+
+    it('an agent whose door forwarded no ceiling runs on an empty one, never on the person\'s grants', async () => {
+      const before = await rowCount('dlg_note');
+      const { permissions: _drop, positions: _none, ...noCeiling } = delegated(WRITE);
+      const res = await run('dlg_create_note', noCeiling);
+      expectDenied(res);
+      expect(await rowCount('dlg_note')).toBe(before);
+    });
+  });
+
+  describe('POSITIVE and CONTROLS', () => {
+    it('POSITIVE: a write-ceiling agent writes, through the run, an object the delegator may write', async () => {
+      const before = await rowCount('dlg_note');
+      const res = await run('dlg_create_note', delegated(WRITE));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await rowCount('dlg_note')).toBe(before + 1);
+    });
+
+    it('POSITIVE: a write-ceiling agent edits, through the run, the delegator\'s own row', async () => {
+      const res = await run('dlg_edit_own_note', delegated(WRITE));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect((await ql.find('dlg_note', { where: { id: 'note_own' }, context: SYS }))[0].title).toBe('edited by run');
+      expect(lastOn('dlg_note').context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE });
+    });
+
+    it('CONTROL: an AI service account\'s run carries its forwarded grants and its kind, and no delegation', async () => {
+      const before = await rowCount('dlg_note');
+      const account = { userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA], principalKind: 'agent', positions: [], permissions: ['dlg_note_editor'] };
+      const res = await run('dlg_create_note', account);
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await rowCount('dlg_note')).toBe(before + 1);
+      const ctx = lastOn('dlg_note').context;
+      expect(ctx).toMatchObject({ principalKind: 'agent', permissions: ['dlg_note_editor'] });
+      expect(ctx.onBehalfOf).toBeUndefined();
+    });
+
+    it('CONTROL: the delegator starting the same flows is answered as before', async () => {
+      expectDenied(await run('dlg_update_open', person()));
+      expectDenied(await run('dlg_create_secret', person()));
+      expect((await run('dlg_create_note', person())).success).toBe(true);
+      const ctx = lastOn('dlg_note').context;
+      expect(ctx.principalKind).toBeUndefined();
+      expect(ctx.onBehalfOf).toBeUndefined();
+      expect(ctx.permissions).toEqual(expect.arrayContaining(['dlg_open_reader', 'dlg_note_editor']));
+    });
+  });
+
+  describe('the delegation survives a pause and reaches child runs', () => {
+    it('a resumed run keeps the delegation: the post-resume create on an ungranted object is refused', async () => {
+      const before = await rowCount('dlg_secret');
+      const paused = await run('dlg_paused', delegated(WRITE));
+      expect(paused.status, JSON.stringify(paused)).toBe('paused');
+      const res = await automation.resume(paused.runId!, {} as never);
+      expectDenied(res);
+      expect(await rowCount('dlg_secret')).toBe(before);
+    });
+
+    it('POSITIVE: a resumed run still writes what the delegation admits, as the delegation', async () => {
+      const paused = await run('dlg_paused_note', delegated(WRITE));
+      expect(paused.status, JSON.stringify(paused)).toBe('paused');
+      const res = await automation.resume(paused.runId!, {} as never);
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(lastOn('dlg_note').context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE });
+    });
+
+    for (const flow of ['dlg_sub', 'dlg_map']) {
+      it(`a ${flow === 'dlg_sub' ? 'subflow' : 'map'} child run keeps the delegation: its create on an ungranted object is refused`, async () => {
+        const before = await rowCount('dlg_secret');
+        const res = await run(flow, delegated(WRITE));
+        expectDenied(res);
+        expect(await rowCount('dlg_secret')).toBe(before);
+      });
+    }
+  });
+
+  describe('runAs:\'system\': the elevated run carries the delegation', () => {
+    it('its writes name the delegation, and a runAs:\'user\' hook they fire is bounded as the agent is', async () => {
+      const before = hookReads.length;
+      const res = await run('dlg_sys_create', delegated([MCP_AGENT_PERMISSION_SET_RESTRICTED]));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(lastOn('dlg_secret').context).toMatchObject({ isSystem: true, userId: 'usr_mia', principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' } });
+      // An actions-only agent reads no note, though the delegator may.
+      expect(hookReads.slice(before)).toEqual([{ code: 'PERMISSION_DENIED', status: 403 }]);
+    });
+
+    it('CONTROL: the delegator\'s own elevated run fires the hook on her own grants, as before', async () => {
+      const before = hookReads.length;
+      const res = await run('dlg_sys_create', person());
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(lastOn('dlg_secret').context.onBehalfOf).toBeUndefined();
+      expect(hookReads.slice(before)).toHaveLength(1);
+      expect(Array.isArray(hookReads[before]), JSON.stringify(hookReads[before])).toBe(true);
+    });
+  });
+});

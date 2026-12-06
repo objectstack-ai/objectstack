@@ -22,7 +22,7 @@ import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
-import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
+import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
@@ -237,6 +237,23 @@ export async function seedRunGrants(
     runContext: AutomationContext,
     whose: 'triggering' | 'deciding',
 ): Promise<void> {
+    // [ADR-0090 D10] A run an OAuth-delegated agent started runs as that
+    // delegation: the agent principal, on the scope ceiling its launch door
+    // forwarded, intersected with the delegator's grants by the security
+    // plugin. The person's own grants are never resolved in the ceiling's
+    // place, on either arm: a delegated run that carries no ceiling runs on an
+    // empty one (the agent floor), never on the person's whole reach. The peer
+    // list, membership set and email below are the delegator's, as the agent's
+    // own request carries them.
+    if (runOnBehalfOf(runContext)) {
+        (runContext as SeededRunContext).principalKind = 'agent';
+        if (!Array.isArray(runContext.permissions)) {
+            runContext.positions = [];
+            runContext.permissions = [];
+            delete (runContext as SeededRunContext).permissionSetAddresses;
+            delete (runContext as SeededRunContext).posture;
+        }
+    }
     const needsGrants = !Array.isArray(runContext.permissions);
     const needsPeers = runOrgUserIds(runContext) === undefined;
     // [ADR-0093 D8.1, as amended] The membership set, by the peer list's rule:
@@ -455,6 +472,8 @@ async function deciderSegmentContext(
     // [ADR-0151 D3] The trigger user's kind is theirs too: a decider is
     // resolved afresh, and only an account is an agent.
     delete switched.principalKind;
+    // [ADR-0090 D10] So is a delegation: the decider acts for themselves.
+    delete switched.onBehalfOf;
     // The impersonating administrator belonged to the write that STARTED the
     // run: the segment the decider owns names only the administrator, if any,
     // who made THIS decision while impersonating the decider.

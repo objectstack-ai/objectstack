@@ -13,8 +13,10 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-import { seedRunGrants } from './run-resume.js';
-import { resolveRunDataContext, runPrincipalKind } from './runtime-identity.js';
+import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+
+import { resolveDecisionSegmentContext, seedRunGrants } from './run-resume.js';
+import { resolveRunDataContext, runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
 
 const host = (grants: Record<string, unknown>) => ({
     userGrantsResolver: vi.fn(async () => grants as any),
@@ -22,6 +24,7 @@ const host = (grants: Record<string, unknown>) => ({
 });
 
 const ACCOUNT_GRANTS = { positions: ['org_member'], permissions: ['lead_reader'], org_user_ids: ['u_bot'], posture: 'MEMBER', principalKind: 'agent' };
+const DECIDER_GRANTS = { positions: ['org_member'], permissions: ['dan_set'], org_user_ids: ['u_dan'], posture: 'MEMBER' };
 const PERSON_GRANTS = { positions: ['org_member', 'everyone'], permissions: ['lead_reader'], org_user_ids: ['u_mia'], posture: 'MEMBER' };
 
 describe('[ADR-0151 D3] an AI service account\'s run is an agent principal on every write', () => {
@@ -114,3 +117,61 @@ describe('[ADR-0151 Non-goals] an elevated run an AI service account started car
         }
     });
 });
+
+/**
+ * [ADR-0090 D10] A run an OAuth-delegated agent started runs as that
+ * delegation: the agent kind, the delegator and the agent's scope ceiling,
+ * on both arms. Run setup never resolves the person's own grants in the
+ * ceiling's place, and a decision that moves the run to a decider drops the
+ * delegation with the rest of the trigger's facts. The AI service account's
+ * run (above) carries no delegation.
+ */
+describe('[ADR-0090 D10] a run a delegated agent started carries the delegation on every write', () => {
+    const DELEGATION = { principalKind: 'agent', onBehalfOf: { userId: 'u_mia', principalKind: 'human' } };
+
+    it('a door-forwarded ceiling is kept, and every operation carries the kind and the delegator', async () => {
+        const run: any = { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', positions: [], permissions: ['mcp_agent_data_read'], ...DELEGATION };
+        await seedRunGrants.call(host(PERSON_GRANTS), 'lead_triage', run, 'triggering');
+        expect(resolveRunDataContext(run)).toMatchObject({
+            isSystem: false, userId: 'u_mia', positions: [], permissions: ['mcp_agent_data_read'], ...DELEGATION, org_user_ids: ['u_mia'],
+        });
+    });
+
+    it('a delegation with no ceiling runs on an empty one: the person\'s grants are never seeded in its place', async () => {
+        const run: any = { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', onBehalfOf: { userId: 'u_mia' } };
+        await seedRunGrants.call(host(PERSON_GRANTS), 'lead_triage', run, 'triggering');
+        expect(resolveRunDataContext(run)).toMatchObject({ positions: [], permissions: [], ...DELEGATION });
+        expect(run.posture).toBeUndefined();
+    });
+
+    it('a delegation is an agent whatever kind the context names', () => {
+        expect(runPrincipalKind({ onBehalfOf: { userId: 'u_mia' } } as any)).toBe('agent');
+        expect(runOnBehalfOf({ onBehalfOf: { userId: 'u_mia', principalKind: 'agent' } } as any)).toEqual({ userId: 'u_mia', principalKind: 'human' });
+        for (const onBehalfOf of [undefined, null, {}, { userId: '' }, { userId: 1 }]) {
+            expect(runOnBehalfOf({ onBehalfOf } as any)).toBeUndefined();
+        }
+    });
+
+    it('an elevated run carries the delegation and the ceiling, so a hook its writes fire is bounded as the agent is', async () => {
+        const run: any = { userId: 'u_mia', tenantId: 'org_1', runAs: 'system', positions: [], permissions: ['mcp_agent_restricted'], ...DELEGATION };
+        await seedRunGrants.call(host(PERSON_GRANTS), 'bank_verify', run, 'triggering');
+        expect(resolveRunDataContext(run)).toMatchObject({ isSystem: true, userId: 'u_mia', positions: [], permissions: ['mcp_agent_restricted'], ...DELEGATION });
+    });
+
+    it('a decision that moves the run to a decider drops the delegation: the decider acts for themselves', async () => {
+        const run: any = { flowName: 'lead_triage', context: { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', positions: [], permissions: ['mcp_agent_data_write'], ...DELEGATION } };
+        const h: any = { seedRunGrants: (flow: string, ctx: any, whose: any) => seedRunGrants.call(host(DECIDER_GRANTS), flow, ctx, whose), tenantCurrencyResolver: undefined };
+        const segment: any = await resolveDecisionSegmentContext.call(h, run, { resumedBy: 'u_dan', [RESUME_AUTHORITY_SERVICE]: true } as any);
+        expect(segment.userId).toBe('u_dan');
+        expect(segment.onBehalfOf).toBeUndefined();
+        expect(segment.principalKind).toBeUndefined();
+        expect(segment.permissions).toEqual(['dan_set']);
+    });
+
+    it('CONTROL: an AI service account\'s run carries no delegation', async () => {
+        const run: any = { userId: 'u_bot', tenantId: 'org_1', runAs: 'user' };
+        await seedRunGrants.call(host(ACCOUNT_GRANTS), 'lead_triage', run, 'triggering');
+        expect('onBehalfOf' in (resolveRunDataContext(run) as object)).toBe(false);
+    });
+});
+
