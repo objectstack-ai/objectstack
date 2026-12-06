@@ -2,8 +2,7 @@
 
 /**
  * A write's tenant options never reach past the caller's organization wall
- * (ADR-0095 D1) — the plain door's half of the rule the app-automation
- * elevation's wall already holds (`app-automation-organization-wall.ts`).
+ * (ADR-0095 D1).
  *
  * ## The rule
  *

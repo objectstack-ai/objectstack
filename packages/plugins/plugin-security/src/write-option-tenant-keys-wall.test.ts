@@ -30,9 +30,10 @@
  * - on behalf of a delegator who is a member of the active organization only:
  *   an insert's landing keys, for one row and for several, hook-set or passed
  *   in-process, and a predicate update's and delete's keys are held to the
- *   delegator's verdict too, also for an exempt platform operator acting for
- *   that delegator. Controls: an on-behalf-of insert into the active
- *   organization, and an on-behalf-of by-id delete that sets no key;
+ *   delegator's verdict too, also, on an insert, for an exempt platform
+ *   operator acting for that delegator. Controls: an on-behalf-of insert
+ *   into the active organization, and an on-behalf-of by-id delete that sets
+ *   no key;
  * - controls with callers acting for nobody: a `group` caller naming a
  *   sister membership, and an app-automation elevation's insert naming its
  *   caller's sister membership.
