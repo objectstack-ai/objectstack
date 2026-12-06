@@ -100,18 +100,22 @@ async function bulk(driver: SqlDriver, object: string, rows: Record<string, unkn
   for (let i = 0; i < rows.length; i += 200) await driver.bulkCreate(object, rows.slice(i, i + 200));
 }
 
-async function boot(recipient: 'user' | 'field', criteria: Record<string, unknown> = { stage: 'won' }) {
+async function boot(
+  recipient: 'user' | 'field',
+  criteria: Record<string, unknown> = { stage: 'won' },
+  dealFields: Record<string, Record<string, unknown>> = DEAL_FIELDS,
+) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
   const ql = new ObjectQL();
   ql.registerDriver(driver as never, true);
   await ql.init();
   ql.setTenancyPostureProvider(() => 'isolated');
-  ql.registerObject({ name: OBJECT, label: 'Deal', sharingModel: 'private', fields: DEAL_FIELDS } as never);
+  ql.registerObject({ name: OBJECT, label: 'Deal', sharingModel: 'private', fields: dealFields } as never);
   ql.registerObject({ name: 'sys_record_share', label: 'Record Share', isSystem: true, fields: SHARE_FIELDS } as never);
   ql.registerObject({ name: 'sys_sharing_rule', label: 'Sharing Rule', isSystem: true, fields: RULE_FIELDS } as never);
   await driver.initObjects([
-    { name: OBJECT, fields: DEAL_FIELDS } as never,
+    { name: OBJECT, fields: dealFields } as never,
     { name: 'sys_record_share', fields: SHARE_FIELDS } as never,
     { name: 'sys_sharing_rule', fields: RULE_FIELDS } as never,
   ]);
@@ -382,6 +386,20 @@ describe('a criteria the engine refuses with a declared client error matches not
     expect(h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)))).toHaveLength(1);
   });
 
+  it('a criteria filtering on a formula field: evaluateRule revokes the rule\'s grants', async () => {
+    const fields = { ...DEAL_FIELDS, doubled: { type: 'formula', name: 'doubled', label: 'Doubled', expression: 'amount * 2', returnType: 'number' } };
+    const h = await boot('user', { $or: [{ stage: 'won' }, { doubled: { $gt: 10 } }] }, fields);
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    const reported = h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)));
+    expect(reported).toHaveLength(1);
+    expect(reported[0][1]).toMatchObject({ rule: h.rule.name, code: 'INVALID_FIELD' });
+  });
+
   it('a criteria only the driver refuses is not confirmed: evaluateRule rejects and nothing is revoked', async () => {
     const h = await boot('user', { stage: { $regexx: 'won' } });
     await h.seedGrants(GRANTED);
@@ -585,6 +603,7 @@ describe('the service confirms a refusal only where the engine refuses the same 
     ...DEAL_FIELDS,
     closed: { type: 'boolean', name: 'closed', label: 'Closed' },
     close_date: { type: 'date', name: 'close_date', label: 'Close date' },
+    doubled: { type: 'formula', name: 'doubled', label: 'Doubled', expression: 'amount * 2', returnType: 'number' },
   };
   const refused = Object.assign(new Error('refused'), { code: 'INVALID_FILTER', status: 400 });
 
@@ -603,6 +622,8 @@ describe('the service confirms a refusal only where the engine refuses the same 
     { name: 'a dotted path past a relationship', criteria: { 'owner_id.nope': 'x' }, confirms: true, judge: false, runs: false },
     // The text-operator declared-type check.
     { name: 'a text operator against a number field', criteria: { $and: [{ stage: 'won' }, { amount: { $contains: '1' } }] }, confirms: true, judge: false, runs: false },
+    // The virtual-field check: an undotted filter on a field with no stored column.
+    { name: 'a filter on a formula field', criteria: { $or: [{ stage: 'won' }, { doubled: { $gt: 10 } }] }, confirms: true, judge: false, runs: false },
     { name: 'an operator outside the protocol', criteria: { stage: { $regexx: 'w' } }, confirms: false, judge: true, runs: false },
     { name: 'a bare field reference', criteria: { stage: { $field: 'owner_id' } }, confirms: false, judge: true, runs: false },
     { name: 'a numeric string against a number field', criteria: { amount: '12' }, confirms: false, judge: true, runs: true },

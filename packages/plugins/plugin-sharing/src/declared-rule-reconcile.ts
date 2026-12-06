@@ -85,6 +85,7 @@ import {
   booleanComparandFieldVerdict,
   classifyDottedFilterHead,
   isTextFilterOperator,
+  isVirtualSearchField,
   normalizeFilterComparandTypes,
   numberComparandDoorVerdict,
   numberComparandFieldVerdict,
@@ -405,14 +406,40 @@ function dottedHeadRefused(declared: Record<string, unknown>, node: unknown, dep
 }
 
 /**
+ * The virtual-field check over a condition: an undotted key naming a field
+ * the spec's `isVirtualSearchField` judges virtual (computed on read, with no
+ * stored column for a filter to reach). It is the engine's second verdict on
+ * the field names, after the dotted-head one: a dotted key is that check's
+ * alone, never this one's. `$and` / `$or` / `$not` are descended, an array or
+ * a single condition alike; any other `$` key is skipped, and a field key's
+ * value is not descended into.
+ */
+function virtualFieldRefused(declared: Record<string, unknown>, node: unknown, depth = 0): boolean {
+  if (depth > 32 || !isConditionNode(node)) return false;
+  for (const key of Object.keys(node)) {
+    if (key.startsWith('$')) {
+      if (key !== '$and' && key !== '$or' && key !== '$not') continue;
+      const value = node[key];
+      const arms: unknown[] = Array.isArray(value) ? value : [value];
+      if (arms.some((arm) => virtualFieldRefused(declared, arm, depth + 1))) return true;
+    } else if (!key.includes('.') && Object.prototype.hasOwnProperty.call(declared, key)) {
+      const def = declared[key];
+      if (isConditionNode(def) && isVirtualSearchField(def as { type?: string })) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * [ruling 7457114750, extending 7454950364] Does the service's own re-check refuse the
  * criteria? The pure checks `@objectstack/spec/data` declares for a filter,
  * the same ones the engine runs on every `where` before any driver call: the
  * comparand-shape face, the comparand-type face, the dotted-head
- * classification, the text-operator declared-type verdict, and the number and
- * boolean declared-type verdicts against the registered field map. Each is a
- * function of the criteria and the field map alone, so no outage can make one
- * refuse.
+ * classification, the virtual-field check (an undotted filter on a field with
+ * no stored column), the text-operator declared-type verdict, and the number
+ * and boolean declared-type verdicts against the registered field map. Each is
+ * a function of the criteria and the field map alone, so no outage can make
+ * one refuse.
  *
  * Not among them, and so never confirmed here: a refusal only a driver gives
  * (an operator outside the protocol, a bare field reference), and a temporal
@@ -425,6 +452,7 @@ function criteriaRefusedBySpec(criteria: unknown, declared: Record<string, unkno
     specCheckRefuses(() => assertListComparandShapes(criteria)) ||
     specCheckRefuses(() => normalizeFilterComparandTypes(criteria)) ||
     dottedHeadRefused(declared, criteria) ||
+    virtualFieldRefused(declared, criteria) ||
     textOperatorRefused(declared, criteria) ||
     declaredTypeRefused(declared, criteria)
   );
