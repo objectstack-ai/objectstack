@@ -617,7 +617,7 @@
       "title": "An invalid authored shape is rejected at save with a LOCATED error and is not persisted",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["admin"],
@@ -635,7 +635,7 @@
         "attempt PUT /api/v1/meta/object/qa_invalid_probe?mode=draft with a field MISSING its type; capture the status and full error body",
         "attempt PUT /api/v1/meta/view/qa_invalid_views?mode=draft with `type`/`columns` at the CONTAINER level (the flat-list-view mistake) BESIDE a container key (e.g. `list: {…}`), so the body is container-shaped and the container's guidance answers; capture the guidance error. Bind the body's `object` to an object that holds NO stored view container (a fresh scratch object): against one that already has a container, the container name-collision check answers 400 VALIDATION_ERROR naming the other owner first and masks the guidance (protocol.ts viewContainerNameCollisionRefusal; QA run #26715 met it). A body of `type`/`columns` alone is judged as an inline view config instead and refused as naming no `object`/`viewKind` — the same 'Wrap it: defineView({ list: … })' remedy, different first sentence (packages/spec/src/ui/view.zod.ts INLINE_VIEW_OBJECT_REQUIRED / INLINE_VIEW_KIND_REQUIRED)",
         "after each rejection, GET the name back and record what the store holds",
-        "drive one invalid shape through the browser door that reaches the server gate — the metadata editor's Source tab on Studio's All metadata item page (/_console/studio/~all/metadata/object/NAME; the Setup URL it was reached by, /_console/apps/setup/metadata/object/NAME, redirects there since #28818, ADR-0146 D1), whose autosave PUTs it — and capture the surfaced error. The Data pillar's object designer holds an incomplete shape client-side and never sends it ('Not saved yet: …'), so it does not exercise the 422 — it must locate the offending field, not say a generic 'save failed'",
+        "drive one invalid shape through the browser door that reaches the server gate — the metadata editor's Source tab on Studio's All metadata item page (/_console/studio/~all/metadata/object/NAME; the Setup URL it was reached by, /_console/apps/setup/metadata/object/NAME, redirects there since #28818, ADR-0146 D1), whose Save (data-testid resource-save) PUTs it — and capture the surfaced error. The package leg's object designer holds an incomplete shape client-side and never sends it ('Not ready to save: …'), so it does not exercise the 422 — it must locate the offending field, not say a generic 'save failed'",
         "author the CORRECTED shapes (field with a type; views wrapped under list:) and confirm both save 200 — the gate rejects the shape, not the name",
         "dashboard-kind stray keys are deep-covered by dashboards.strict-widget-rejects-stray-keys — cite a pass there rather than re-enumerating the 11 legacy keys here"
       ],
@@ -700,6 +700,12 @@
           "date": "2026-11-04",
           "change": "History only, from QA run #29893 (W5-STUDIO, at 589049b0): r6's 'not yet driven live at this URL' is closed. The run drove it live: /_console/apps/setup/metadata/object/NAME redirected to /_console/studio/~all/metadata/object/NAME, the Source tab's autosave PUT reached the server and the 422 banner rendered. No field changed. Read at base f68b47ca",
           "ref": "#29906"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-06",
+          "change": "re-pointed at the new Studio shell (ADR-0084 as amended; card #36910): steps[3]'s generic editor saves on Save (it autosaved before #36902), and the object designer is named as the package leg's designer, with its held line as it reads today. Wording only; no clause changed and the step was not re-driven.",
+          "ref": "#PENDING-36910"
         }
       ]
     },
@@ -5255,7 +5261,7 @@
     },
     {
       "id": "studio-authoring.package-customization-counts-and-marks",
-      "title": "Setup → Packages says 'n customized, m switched off' in each read-only base's detail, and the All metadata lists mark the pair's items 'Customized' or 'Added' with an 'only customizations' filter — every number read from GET /packages/:id/customizations",
+      "title": "Setup → Packages says 'n customized, m switched off' in each read-only base's detail, and the package's Studio lists say 'Modified' or 'New' of the pair's items in their Source column, with a 'Modified and new' filter — every number read from GET /packages/:id/customizations",
       "since": "v18",
       "status": "active",
       "revision": 5,
@@ -5279,7 +5285,7 @@
         "GET /api/v1/packages/com.example.showcase/customizations and record counts.overrides, counts.extensions and counts.switchedOff and the listed items",
         "open /_console/apps/setup/component/developer/packages?face=admin, open the showcase row's detail and read its customizations section (data-testid pkg-detail-customizations-summary, data-state read), its rows (pkg-detail-customization, data-mode changed / added / arranged / switchedOff) and its Customize in Studio link (pkg-detail-customize)",
         "open /_console/studio/com.example.showcase/metadata: read the directory total (directory-customizations-total) and the per-type tile counts",
-        "open the dashboard list of that area: read the mark on the overridden dashboard and on the pair's added item (customization-mark), then switch on the 'only customizations' filter (metadata-only-customizations) and read what remains",
+        "open the dashboard list of that area (/_console/studio/com.example.showcase/metadata/dashboard): read the Source badge (data-testid metadata-row-source, its data-source-kind and title) on the overridden dashboard and on the pair's added item, then choose 'Modified and new' in the Source filter (data-testid metadata-source-filter) and read what remains",
         "control: open an authored (writable) package's detail on the same page and a writable package's All metadata area with the network panel recording — the detail draws no customizations section and asks nothing, and the area's read of the writable package draws no line, no mark and no filter; and GET /api/v1/packages/com.example.showcase.custom/customizations"
       ],
       "acceptance": [
@@ -5290,9 +5296,9 @@
           "evidence": "the served read + the detail DOM read"
         },
         {
-          "clause": "the All metadata area marks the pair's items — an override 'Customized', an item the pair adds 'Added' — and the 'only customizations' filter leaves exactly those; the directory's total and tiles match the served read",
+          "clause": "the package's Studio list says where the pair's items come from in its Source column — an override 'Modified', an item the pair adds 'New', the base's own items 'System-shipped' — and the Source filter's 'Modified and new' leaves exactly the first two; the directory's total and tiles match the served read",
           "oracle": "dom",
-          "verify": "step 3's total equals overrides + extensions; step 4's marks sit on exactly the items step 1 lists (customizationMarkOf: an override served under the base or the pair is customized, any other item of the pair is added, the base's own items carry nothing); the filter hides every unmarked row",
+          "verify": "step 3's total equals overrides + extensions; step 4's badges sit on exactly the items step 1 lists and on the pair's other items (customizationMarkOf: an override served under the base or the pair is customized, any other item of the pair is added, the base's own items carry nothing; studioSourceKind, ui/packages/app-shell/src/views/metadata-admin/studioListSource.ts, reads customized as 'Modified' and added as 'New', and the badge's title is the mark's sentence, e.g. 'Added to ObjectStack Showcase by its customization package com.example.showcase.custom'); 'Modified and new' hides every 'System-shipped' row. The Studio list draws no customization-mark and no 'only customizations' button (metadata-only-customizations): its Source column and filter say the same thing once (#37918)",
           "evidence": "the directory and list DOM reads beside step 1"
         },
         {
@@ -5348,7 +5354,7 @@
         {
           "revision": 5,
           "date": "2026-12-06",
-          "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the pair's entry URL lands on the base's Overview (Measured on the showcase at 54f3450e: /studio/com.example.showcase.custom → /studio/com.example.showcase/overview), where it landed on the Data pillar; a switched-off flow's row opens the flow's own page (read from source). No clause changed.",
+          "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the pair's entry URL lands on the base's Overview (Measured on the showcase at 54f3450e: /studio/com.example.showcase.custom → /studio/com.example.showcase/overview), where it landed on the Data pillar; a switched-off flow's row opens the flow's own page (read from source). No clause changed. the marks' place moved (#37918 decision 7): the Studio list says 'Modified' / 'New' / 'System-shipped' in its Source column and narrows with the Source filter, and no longer draws customization-mark or the 'only customizations' button, so steps[3], acceptance[1] and the title name the badge and the filter. Measured on the showcase at 54f3450e on the Flow list of the read-only base: a pair's added flow reads 'New' (data-source-kind new) titled 'Added to ObjectStack Showcase by its customization package com.example.showcase.custom', the base's 33 flows read 'System-shipped', the filter offers 'All sources (34)', 'Modified and new (1)', 'System-shipped (33)', no customization-mark and no metadata-only-customizations is drawn, and GET /api/v1/packages/com.example.showcase/customizations counts no added item (its counts are overrides, extensions, arrangements and switched-off, as acceptance[0] and the total read them). The 'Modified' badge on an override is read from studioSourceKind, not re-driven.",
           "ref": "#PENDING-36910"
         }
       ]
