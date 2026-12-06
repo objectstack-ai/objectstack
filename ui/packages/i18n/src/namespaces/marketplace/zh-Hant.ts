@@ -43,6 +43,7 @@ const zhHant = {
       detail: {
         homepage: '主頁',
         installedV: '已安裝 · v{{version}}',
+        installedAsCopy: '已安裝（副本：{{base}}）',
         upToDate: '已是最新版本',
         about: '簡介',
         noReadme: '未提供 README。',
@@ -199,7 +200,7 @@ const zhHant = {
           atMost: "最多 {{count}}",
           byLanguage: "取決於安裝時使用的語言",
           sampleNote: "示例記錄隨應用一起載入，安裝後可在本頁清除。",
-          suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 崗位）。在你接受之前不會授予任何權限。",
+          suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。在你接受之前不會授予任何權限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',
           sampleLanguage: '示例資料語言',
@@ -252,7 +253,7 @@ const zhHant = {
         },
       },
       // ADR-0090 D5/D9 — 安裝時建議：包宣告 isDefault 的權限集建議繫結到
-      // everyone/guest 崗位，由管理員在此確認，服務端絕不自動繫結。
+      // everyone/guest 職位，由管理員在此確認，服務端絕不自動繫結。
       objectExtensions: {
         title: "會修改已有物件",
         intro: "安裝會修改本環境中以下已有的物件：",
@@ -270,16 +271,16 @@ const zhHant = {
         acknowledge: "我瞭解此軟體包會修改平台物件。",
       },
       suggestedBindings: {
-        promptEveryone: '此應用建議將「{{set}}」授予所有已登入使用者（Everyone 崗位）。',
-        promptGuest: '此應用建議將「{{set}}」授予未登入訪客（Guest 崗位）。',
+        promptEveryone: '此應用建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。',
+        promptGuest: '此應用建議將「{{set}}」授予未登入訪客（Guest 職位）。',
         confirm: '授予',
         confirming: '授予中…',
         dismiss: '忽略',
         confirmedToast: '「{{set}}」已授予 {{anchor}}。',
         dismissedToast: '已忽略「{{set}}」的建議。',
-        guestUnsupported: '此處無法授予：Guest 崗位的權限集不由已接受的建議派生。',
-        acceptedState: '「{{set}}」已為所有已登入使用者（Everyone 崗位）接受。',
-        notInForceState: '「{{set}}」已接受，但尚未生效：本次請求未改變 Everyone 崗位。原因見伺服器日誌。',
+        guestUnsupported: '此處無法授予：Guest 職位的權限集不由已接受的建議派生。',
+        acceptedState: '「{{set}}」已為所有已登入使用者（Everyone 職位）接受。',
+        notInForceState: '「{{set}}」已接受，但尚未生效：本次請求未改變 Everyone 職位。原因見伺服器日誌。',
         dismissedState: '「{{set}}」未授予：該建議已被忽略或撤銷。',
         revoke: '撤銷',
         revoking: '撤銷中…',
