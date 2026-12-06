@@ -2991,7 +2991,7 @@ export const FieldSchema = lazySchema(() => {
    * P`record.status != 'draft'`.
    *
    * A predicate that cannot be evaluated (a syntax error, a missing operand)
-   * fails CLOSED — the field is locked — because no server judges this key
+   * fails CLOSED — the field is locked — because the engine does not judge this key
    * (ADR-0137 D2); the edit dialog also refuses to submit, as it does for a
    * faulted `visibleWhen`. `objectstack validate` checks the predicate.
    *
