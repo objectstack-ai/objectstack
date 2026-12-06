@@ -44,6 +44,7 @@ export const zhCN: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: '连接 AI 助手' },
+        nav_authorized_assistants: { label: '已授权的 AI 助手' },
       },
     },
     setup: {
@@ -264,6 +265,10 @@ export const zhCN: TranslationData = {
     connect_agent: {
       label: '连接 AI 助手',
       subtitle: '在 Claude、豆包等 AI 助手里使用本系统。助手始终以你的身份操作：只能查看和修改你有权限的内容。',
+    },
+    authorized_assistants: {
+      label: '已授权的 AI 助手',
+      subtitle: '你授权以你的身份操作的 AI 助手。撤销后，它就不能再访问本系统。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

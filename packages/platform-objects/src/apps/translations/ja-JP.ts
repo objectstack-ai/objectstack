@@ -44,6 +44,7 @@ export const jaJP: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI アシスタントを接続' },
+        nav_authorized_assistants: { label: '承認済みの AI アシスタント' },
       },
     },
     setup: {
@@ -259,6 +260,10 @@ export const jaJP: TranslationData = {
       label: 'AI アシスタントを接続',
       subtitle:
         'Claude や Doubao などの AI アシスタントからこのシステムを使えます。アシスタントは常にあなたとして動作し、あなたの権限で許された範囲だけを参照・変更します。',
+    },
+    authorized_assistants: {
+      label: '承認済みの AI アシスタント',
+      subtitle: 'あなたとして操作することを許可した AI アシスタントです。取り消すと、このシステムにアクセスできなくなります。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

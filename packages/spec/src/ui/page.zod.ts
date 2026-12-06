@@ -1384,6 +1384,7 @@ export const PRINT_REFUSED_PAGE_COMPONENT_TYPES: ReadonlyMap<string, string> = n
   ['global:notifications', 'is shell chrome, not document content'],
   ['cloud-connection:panel', 'is a console administration widget, not document content'],
   ['mcp:connect-agent', 'is a console administration widget, not document content'],
+  ['auth:authorized-assistants', 'is a console account widget, not document content'],
   ['ai:suggestion', 'is an AI suggestion generated for each viewer, not document content'],
 ]);
 

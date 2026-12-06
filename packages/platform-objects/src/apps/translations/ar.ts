@@ -44,6 +44,7 @@ export const ar: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'ربط مساعد ذكاء اصطناعي' },
+        nav_authorized_assistants: { label: 'مساعدو الذكاء الاصطناعي المصرّح لهم' },
       },
     },
     setup: {
@@ -270,6 +271,10 @@ export const ar: TranslationData = {
     connect_agent: {
       label: 'ربط مساعد ذكاء اصطناعي',
       subtitle: 'امنح أي عميل ذكاء اصطناعي يدعم MCP وصولًا محكومًا إلى هذا النظام — كل استدعاء يُنفَّذ بأذونات المستدعي نفسه وأمانه على مستوى الصف.',
+    },
+    authorized_assistants: {
+      label: 'مساعدو الذكاء الاصطناعي المصرّح لهم',
+      subtitle: 'مساعدو الذكاء الاصطناعي الذين سمحت لهم بالتصرف باسمك. اسحب الإذن من أحدهم ولن يتمكن بعد ذلك من الوصول إلى هذا النظام.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

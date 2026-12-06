@@ -44,6 +44,7 @@ export const ko: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI 어시스턴트 연결' },
+        nav_authorized_assistants: { label: '승인된 AI 어시스턴트' },
       },
     },
     setup: {
@@ -273,6 +274,10 @@ export const ko: TranslationData = {
       subtitle:
         'Claude, Doubao 및 기타 AI 어시스턴트에서 이 시스템으로 작업하세요. '
         + '각 어시스턴트는 사용자를 대신해 동작하며, 사용자 본인의 권한이 허용하는 것만 보고 변경합니다.',
+    },
+    authorized_assistants: {
+      label: '승인된 AI 어시스턴트',
+      subtitle: '나로서 작업하도록 허용한 AI 어시스턴트입니다. 철회하면 더 이상 이 시스템에 접근할 수 없습니다.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

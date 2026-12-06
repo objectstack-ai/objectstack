@@ -44,6 +44,7 @@ export const ru: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Подключить ИИ-ассистента' },
+        nav_authorized_assistants: { label: 'Разрешённые ИИ-ассистенты' },
       },
     },
     setup: {
@@ -274,6 +275,10 @@ export const ru: TranslationData = {
       subtitle:
         'Работайте с этой системой из Claude, Doubao и других ИИ-ассистентов. '
         + 'Каждый действует от вашего имени: он видит и изменяет только то, что разрешают ваши собственные разрешения.',
+    },
+    authorized_assistants: {
+      label: 'Разрешённые ИИ-ассистенты',
+      subtitle: 'ИИ-ассистенты, которым вы разрешили действовать от вашего имени. Отзовите доступ, и ассистент больше не сможет обращаться к этой системе.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.
