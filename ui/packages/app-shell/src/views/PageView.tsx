@@ -50,6 +50,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useBundledItem } from '../providers/bundledReads.js';
+import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 import { PageRecordScope, useExpressionContext } from '../providers/ExpressionProvider.js';
 import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPresence.js';
 import { appStudioRoutePath } from '../utils/appRoute.js';
@@ -411,12 +412,11 @@ export function PageView() {
     // race where the app's home page is the first thing rendered. Show a
     // loading state until the `page` type is actually resolved, then trust the
     // not-found. (getTypeStatus absent = hand-rolled context = always ready.)
+    // objectstack#39926 — that state draws the route slot's page skeleton,
+    // the one the slot drew while the route's reads were out, so the slot
+    // keeps one shape from its first skeleton frame to the page.
     if (bundledPage.state === 'pending' || (pageRead && !pageRead.settled)) {
-      return (
-        <div className="h-full flex items-center justify-center p-8" data-testid="page-loading">
-          <Spinner className="h-5 w-5 text-muted-foreground" />
-        </div>
-      );
+      return <RouteMetadataSkeleton kind="page" testId="page-loading" />;
     }
     return (
       <div className="h-full flex items-center justify-center p-8">
