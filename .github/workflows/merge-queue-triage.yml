@@ -140,6 +140,59 @@ name: Merge Queue Triage
 # person or seat performs the one re-queue. The harness enforces that: an
 # enqueue call is an unmodelled API and fails the battery.
 #
+# ## Every comment names the pull head and a class (limb ④, ruling record 7465337021)
+#
+# A `failure` comment used to name no head and no package, so a reader could
+# not tell "this pull broke something" from "a suite this pull never touched
+# timed out at a head that has not moved". Every triage comment now carries ONE
+# class marker on a line of its own, in the no-runner marker's shape:
+#
+#     <!-- merge-queue-CLASS|pr=N|head=SHA40|run=RUNID -->
+#
+#   CLASS = infra:no-runner  limb ③, unchanged: that marker IS this class marker
+#                            (byte-identical to before), so it is not doubled.
+#           unrelated        every red job is accounted for by the record AND
+#                            no changed file of the pull lies under any failing
+#                            job's package directory.
+#           failure          everything else.
+#
+# One regex reads all three (and only these three):
+#
+#     ^<!-- merge-queue-(infra:no-runner|unrelated|failure)\|pr=(\d+)\|head=([0-9a-f]{40})\|run=(\d+) -->$
+#
+# `head` is the pull's head as `pulls.get` answers at triage time (the queue ref
+# names the BASE the build stacked on, not the head), the same read limb ③'s
+# budget keys on. When that read fails, NO class marker is written: a marker
+# never names a head nobody read, and a reader that finds none must read the
+# comment as a plain red.
+#
+# How `unrelated` is decided, from the job RECORD and never from log text:
+#
+#   * a failing job's package is the directory in turbo's own check-run
+#     annotation, `command (DIR) … exited (N)` — the record channel limb ③
+#     already reads, one request per failing non-aggregate job (at most 16;
+#     more ⇒ not unrelated). The job's name (`Test Core (7/12)`) and its step
+#     names carry no package, so they are not used. DIR is taken relative to
+#     the runner's `…/REPO/REPO` checkout; the workspace root itself ('', a root
+#     task such as `test:repo`) contains every file, so it is never unrelated.
+#   * every other red job must be accounted for: a `Verify … results`
+#     aggregate whose own shard family has a placed member, a no-runner job,
+#     or a cancelled job whose check run carries the platform's fail-fast
+#     annotation ("The strategy configuration was canceled because …").
+#   * the pull's side is `pulls.listFiles`, both `filename` and a rename's
+#     `previous_filename`, accepted only when the count equals the pull's
+#     `changed_files` (GitHub stops listing at 3,000).
+#
+# Any job the record cannot place, any read that fails, any truncation ⇒
+# `failure`, and the comment says which. The direction is the safe one: a
+# wrongly-`failure` red costs a review round, a wrongly-`unrelated` one would
+# wave a pull's own defect through as weather.
+#
+# ⚠️ `unrelated` is a statement about DIRECTORIES, not a dependency analysis: a
+# failing package that depends on a package the pull changed still reads
+# `unrelated`. The comment says so in words. Nothing here re-queues, labels or
+# decides anything; the marker is for readers (`scripts/pm/bounce-reading.mjs`).
+#
 # Fires on conclusion == failure ONLY. 'cancelled' is the queue evicting an
 # entry because something AHEAD of it failed (or a manual cancel) — it says
 # nothing about this PR, so it gets no comment (the same run-lifecycle
@@ -149,9 +202,10 @@ name: Merge Queue Triage
 # workflow_run executes in the DEFAULT branch's context: this file must be on
 # main before it fires, it never checks out or runs PR code, and it holds the
 # minimum permissions (actions: read for logs, pull-requests: write for the
-# comment and the PR head limb ③ keys its budget on, issues: write for the
-# anchor issue limb ② files and refreshes, checks: read for the "not acquired
-# by Runner" annotation limb ③ consults).
+# comment, the PR head limb ③ keys its budget on and limb ④'s marker names,
+# and the file list limb ④ compares, issues: write for the anchor issue limb
+# ② files and refreshes, checks: read for the "not acquired by Runner"
+# annotation limb ③ consults and the turbo annotation limb ④ reads).
 #
 # Delivery is retried, never assumed (#9424). A transient GitHub API failure used
 # to kill this job outright — github-script hands any throw from the script to
@@ -337,7 +391,12 @@ jobs:
             const noRunnerByRecord = (j) => j.conclusion === 'cancelled'
               && String(j.runner_name ?? '') === ''
               && (j.steps ?? []).length === 0;
+            // The platform's own record of a matrix fail-fast: a sibling shard
+            // cancelled BECAUSE another member of its matrix failed. Limb ④
+            // reads it; limb ③'s verdict does not change on it.
+            const FAIL_FAST_ANNOTATION = /^The strategy configuration was canceled because /;
             const noRunner = [];
+            const failFast = [];
             const annotationRefusals = [];
             for (const j of redJobs.filter((x) => x.conclusion === 'cancelled')) {
               if (noRunnerByRecord(j)) { noRunner.push({ job: j, via: 'record' }); continue; }
@@ -348,6 +407,9 @@ jobs:
                 });
                 if ((res.data ?? []).some((a) => NO_RUNNER_ANNOTATION.test(String(a?.message ?? '')))) {
                   noRunner.push({ job: j, via: 'annotation' });
+                } else if ((res.data ?? []).some((a) => FAIL_FAST_ANNOTATION.test(String(a?.message ?? '')))) {
+                  // Read here, decided nowhere in this limb: limb ④ asks it.
+                  failFast.push(j);
                 }
               } catch (error) {
                 annotationRefusals.push(`${j.name}（${describe(error)}）`);
@@ -382,18 +444,25 @@ jobs:
             // on, not the PR's head). Every way of not knowing — head
             // unreadable, comments unreadable — is `unknown`, never `once`:
             // a second automatic chance is the thing this must not invent.
+            //
+            // The head is read ONCE, for EVERY class: limb ④'s class marker
+            // names it on every comment (see the header), not only on an
+            // infra:no-runner one. `changed_files` is kept beside it so limb ④
+            // can tell a whole file listing from a truncated one.
             const NO_RUNNER_MARK = /<!-- merge-queue-infra:no-runner\|pr=(\d+)\|head=([0-9a-f]{40})\|run=(\d+) -->/g;
             let prHead = null;
+            let prChangedFiles = null;
+            let headRefusal = null;
+            try {
+              const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+              const sha = String(pr.data?.head?.sha ?? '');
+              if (/^[0-9a-f]{40}$/.test(sha)) prHead = sha;
+              if (Number.isInteger(pr.data?.changed_files)) prChangedFiles = pr.data.changed_files;
+            } catch (error) {
+              headRefusal = describe(error);
+            }
             let requeue = null;
             if (infraOnly) {
-              let headRefusal = null;
-              try {
-                const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
-                const sha = String(pr.data?.head?.sha ?? '');
-                if (/^[0-9a-f]{40}$/.test(sha)) prHead = sha;
-              } catch (error) {
-                headRefusal = describe(error);
-              }
               if (!prHead) {
                 requeue = { verdict: 'unknown', why: `读不到 PR 当前的 head sha（${headRefusal ?? 'head.sha 缺失'}）` };
               } else if (prComments === null) {
@@ -410,6 +479,106 @@ jobs:
                   : { verdict: 'person', priorRuns: [...priorRuns] };
               }
             }
+
+            // ── Limb ④: is every failing job's package outside this pull? ──
+            //
+            // Ruling record 7465337021 (A). Keyed on the job RECORD, never on
+            // log text — the same channel limb ③ reads: a failing job's
+            // package is the directory in turbo's own check-run annotation
+            // (`command (DIR) … exited (N)`), and the pull's side is its file
+            // list. `unrelated` needs EVERY red job accounted for; any job the
+            // record cannot place keeps the existing class. See the header.
+            const TURBO_TASK_FAILED = /^command \((\/[^)]*)\) .* exited \(\d+\)$/;
+            const MAX_PACKAGE_JOBS = 16;
+            const workspaceDir = (abs) => {
+              // The runner checks out into …/<repo>/<repo>; what follows is the
+              // package directory, '' for the workspace root. Anything else
+              // is unplaceable, never guessed.
+              const root = `/${repo}/${repo}`;
+              const at = abs.indexOf(root);
+              if (at < 0) return null;
+              const rest = abs.slice(at + root.length).replace(/\/+$/, '');
+              if (rest === '') return '';
+              return rest.startsWith('/') ? rest.slice(1) : null;
+            };
+            const unrelatedLimb = { verdict: false, why: null, packages: [], failFast: [] };
+            if (!infraOnly) {
+              const isAggregate = (j) => {
+                const failedSteps = (j.steps ?? []).filter((s) => s.conclusion === 'failure');
+                return j.conclusion === 'failure'
+                  && failedSteps.length > 0
+                  && failedSteps.every((s) => AGGREGATE_STEP.test(s.name));
+              };
+              const packageJobs = redJobs.filter((j) => j.conclusion === 'failure' && !isAggregate(j));
+              const placed = [];
+              const unplaced = [];
+              if (packageJobs.length > MAX_PACKAGE_JOBS) {
+                unplaced.push(`${packageJobs.length} 个失败 job，超过逐个读注解的上限 ${MAX_PACKAGE_JOBS}`);
+              } else {
+                for (const j of packageJobs) {
+                  const checkRunId = Number(String(j.check_run_url ?? '').split('/').pop()) || j.id;
+                  try {
+                    const res = await github.rest.checks.listAnnotations({
+                      owner, repo, check_run_id: checkRunId, per_page: 100,
+                    });
+                    const dirs = [];
+                    let unplaceable = false;
+                    for (const a of res.data ?? []) {
+                      const mm = TURBO_TASK_FAILED.exec(String(a?.message ?? '').trim());
+                      if (!mm) continue;
+                      const dir = workspaceDir(mm[1]);
+                      if (dir === null) unplaceable = true;
+                      else if (!dirs.includes(dir)) dirs.push(dir);
+                    }
+                    if (unplaceable || dirs.length === 0) unplaced.push(`${j.name}（无可读的 turbo 包注解）`);
+                    else placed.push({ job: j, dirs });
+                  } catch (error) {
+                    unplaced.push(`${j.name}（注解读不到：${describe(error)}）`);
+                  }
+                }
+              }
+              const placedNames = placed.map((p) => p.job.name);
+              const accounted = (j) => placed.some((p) => p.job === j)
+                || noRunner.some((x) => x.job === j)
+                || (j.conclusion === 'cancelled' && failFast.includes(j))
+                || (isAggregate(j) && placedNames.some((n) => n.startsWith(`${j.name} (`)));
+              const stray = redJobs.filter((j) => !accounted(j) && !packageJobs.includes(j));
+              const dirs = [...new Set(placed.flatMap((p) => p.dirs))];
+              unrelatedLimb.packages = placed;
+              unrelatedLimb.failFast = failFast.map((j) => j.name);
+              if (unplaced.length > 0) {
+                unrelatedLimb.why = `失败 job 的包读不出来：${unplaced.join('、')}`;
+              } else if (placed.length === 0) {
+                unrelatedLimb.why = '没有能定位到包的失败 job';
+              } else if (stray.length > 0) {
+                unrelatedLimb.why = `有包注解解释不了的红：${stray.map((j) => `${j.name} · ${j.conclusion}`).join('、')}`;
+              } else if (!prHead) {
+                unrelatedLimb.why = `读不到 PR 当前的 head sha（${headRefusal ?? 'head.sha 缺失'}）`;
+              } else {
+                let files = null;
+                try {
+                  const listed = await github.paginate(github.rest.pulls.listFiles, {
+                    owner, repo, pull_number: prNumber, per_page: 100,
+                  });
+                  if (prChangedFiles !== null && listed.length === prChangedFiles) files = listed;
+                  else unrelatedLimb.why = `本 PR 的文件列表不完整（列出 ${listed.length} 个，PR 记录 ${prChangedFiles ?? '未知'} 个）`;
+                } catch (error) {
+                  unrelatedLimb.why = `读不到本 PR 的文件列表（${describe(error)}）`;
+                }
+                if (files) {
+                  // A rename touches BOTH paths. The workspace root ('') holds
+                  // every file, so a root task's red is never unrelated.
+                  const paths = files.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean).map(String);
+                  const touched = dirs.filter((d) => d === '' || paths.some((p) => p === d || p.startsWith(`${d}/`)));
+                  if (touched.length > 0) {
+                    unrelatedLimb.why = `本 PR 改动触及失败的包：${touched.map((d) => `\`${d || '(workspace root)'}\``).join('、')}`;
+                  } else {
+                    unrelatedLimb.verdict = true;
+                  }
+                }
+              }
+            }
+            const triageClass = infraOnly ? 'infra:no-runner' : (unrelatedLimb.verdict ? 'unrelated' : 'failure');
 
             // ── Log harvest ────────────────────────────────────────────────
             //
@@ -1036,8 +1205,23 @@ jobs:
               } else {
                 classLines.push(`- ⚠️ **重排判定：无法确认**（${requeue.why}）⇒ 按「交给人」处理，不要据此重排。`);
               }
+            } else if (unrelatedLimb.verdict) {
+              const where = (p) => `${p.dirs.map((d) => `\`${d}\``).join('、')}（${p.job.name}）`;
+              classLines.push(
+                '**分类：`unrelated`** —— 每个失败 job 的包都不在本 PR 改动的文件之下。',
+                '判据读的是 job 记录，不是日志：失败 job 的 check run 上 turbo 的 `command (…) exited (…)` 注解给出包目录，与本 PR 的文件列表比对。',
+                '',
+                `- 失败的包：${unrelatedLimb.packages.map(where).join('；')}`,
+              );
+              if (unrelatedLimb.failFast.length > 0) {
+                classLines.push(`- 因同矩阵 fail-fast 被取消（平台注解记录）：${nameList(unrelatedLimb.failFast)}`);
+              }
+              classLines.push('- ⚠️ 这不是依赖分析：失败的包若依赖本 PR 改动的包，这次红仍可能是本 PR 造成的 —— 照下面的日志分诊（超时 vs 断言）。');
             } else {
               classLines.push('**分类：`failure`** —— 按下面的日志分诊。');
+              if (unrelatedLimb.why) {
+                classLines.push('', `- 不判 \`unrelated\`：${unrelatedLimb.why}。`);
+              }
               if (noRunner.length > 0) {
                 classLines.push(
                   '',
@@ -1051,6 +1235,13 @@ jobs:
             }
             const noRunnerMarker = infraOnly && prHead
               ? `<!-- merge-queue-infra:no-runner|pr=${prNumber}|head=${prHead}|run=${run.id} -->`
+              : null;
+            // Limb ④'s class marker, in the no-runner marker's own shape. An
+            // infra:no-runner comment already carries that marker, and it IS
+            // its class marker, so the two other classes get theirs here and
+            // no comment carries two. No head read ⇒ no marker (see header).
+            const classMarker = !infraOnly && prHead
+              ? `<!-- merge-queue-${triageClass}|pr=${prNumber}|head=${prHead}|run=${run.id} -->`
               : null;
 
             // The sighting markers this comment contributes to the 24 h ledger.
@@ -1093,6 +1284,7 @@ jobs:
               marker,
               ...sightingMarkers,
               ...(noRunnerMarker ? [noRunnerMarker] : []),
+              ...(classMarker ? [classMarker] : []),
               '---',
               '_Generated by [Claude Code](https://claude.ai/code) · merge-queue-triage workflow (#4859)_',
             ].join('\n');
