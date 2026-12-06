@@ -46,7 +46,7 @@ export function WorkbenchAppsRail({ launcherApps, routeApps }: WorkbenchAppsRail
   const apps = workbenchRailApps(launcherApps);
   if (apps.length === 0 && !mayAddApp) return null;
   return (
-    <aside data-testid="workbench-apps-rail" aria-labelledby="workbench-apps-rail-title" className="min-w-0">
+    <aside data-testid="workbench-apps-rail" aria-labelledby="workbench-apps-rail-title" className="min-w-0 xl:w-[248px]">
       <h2 id="workbench-apps-rail-title" className="mb-2 text-sm font-medium tracking-tight">
         {t('workbench.apps.title', { defaultValue: 'My apps' })}
       </h2>
