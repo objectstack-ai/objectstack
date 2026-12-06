@@ -402,7 +402,7 @@
           "revision": 5,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the Access pillar is gone; 'Explain access' is on a permission set's page header. Measured on the showcase at 54f3450e: the button (access-explain) is drawn on /studio/com.example.showcase/metadata/permission/showcase_contributor. The panel's layered result was not re-driven. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -517,7 +517,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "citation re-pointed (card #36910): layoutWritable is declared in studio-design/DataPillar.tsx since the Studio surface was split into its pillar files; StudioDesignSurface.tsx no longer holds it. No clause or step changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2506,7 +2506,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the package-scoped door this step names was 'Studio's Access pillar'; it is a package's Studio page for the set. Measured on the showcase at 54f3450e: that page's Save sends PUT /api/v1/meta/permission/S?mode=draft&package=PKG&surface=studio and then POST /api/v1/meta/permission/S/publish?package=PKG. The cross-package leg the step drives was not re-driven. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },

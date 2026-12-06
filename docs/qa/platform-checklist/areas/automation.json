@@ -355,7 +355,7 @@
           "revision": 9,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the pillar address and the retired org scope this step named (FOLLOW-UPS §20). Measured on the showcase at 54f3450e: a flow's page is /studio/PKG/metadata/flow/NAME and carries the Runs tab; /studio/~org and /studio/~org/automations land on /studio/~all/metadata/flow?source=loose. The run's step nesting was not re-driven. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -788,7 +788,7 @@
           "revision": 17,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the copy's place. Measured on the showcase at 54f3450e: New similar from a base flow's ⋯ menu sends POST /api/v1/automation/NAME/clone with {name, label} and lands on /studio/com.example.showcase.custom/metadata/flow/COPY; the base's Flow list lists the copy with the Source badge 'New' and its row opens the pair's address; opened under the base's address the copy shows the chip 'In com.example.showcase.custom'. The palette itself was not re-driven. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ],
       "enumSource": {
@@ -1065,7 +1065,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the fixture named the retired package-less door and Studio's retired org scope (FOLLOW-UPS §20). Measured on the showcase at 54f3450e: POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND, PUT /api/v1/meta/flow/NAME naming no package answers 422, and /studio/~org lands on the Loose list. Only this fixture line changed: a step that still creates its probe through the retired door waits on FOLLOW-UPS §21's re-measure. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2383,7 +2383,7 @@
           "revision": 15,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the reachability half of acceptance[6] and the retired org scope (FOLLOW-UPS §20). Measured on the showcase at 54f3450e, in one process: POST /api/v1/automation/showcase_budget_approval/clone with {name, label} answers 200; the copy is listed on /studio/com.example.showcase/metadata/flow with the Source badge 'New', titled 'Added to ObjectStack Showcase by its customization package com.example.showcase.custom' (the rail and its 'Added' mark are gone: the Studio list says it in its Source column, #37918), beside 33 'System-shipped' rows; its row opens /studio/com.example.showcase.custom/metadata/flow/NAME; the base's address for the copy keeps the chip 'In com.example.showcase.custom'; /studio/~org/automations lands on /studio/~all/metadata/flow?source=loose. The clause's two halves are unchanged in what they require (the copy outlives the process and is reachable from the base in Studio); only where Studio shows it changed. The cold-restart half was not re-driven.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2595,7 +2595,7 @@
           "revision": 17,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): every place this item named in the two pillars. Measured on the showcase at 54f3450e: the flows bookmark with ?package=com.example.showcase goes /studio/com.example.showcase/automations?package=… → /studio/com.example.showcase/metadata/flow?package=…, and without one to /studio/~all/metadata/flow; the actions bookmark with the package goes /studio/com.example.showcase/data?package=… → /studio/com.example.showcase/metadata/object?package=…, and without one to Setup → Packages; the read-only package's Flow list shows its flows as 'System-shipped' and a pair's copy as 'New' (Source filter: All sources, Modified and new, System-shipped); an open flow's auto-ledger-switch reads 'Switched on for this deployment' and a click sends POST /api/v1/automation/NAME/toggle and no /meta write; New similar from the header's ⋯ menu sends POST /api/v1/automation/NAME/clone with {name, label} and lands on /studio/com.example.showcase.custom/metadata/flow/COPY. acceptance[6]'s landing strip measured ABSENT there: no auto-new-similar-strip, no notice and no toast in the five seconds after the landing (the copy's navigation state is lost when the address gains ?package=). The clause and its verify still require the strip and the door's notice; the gap is reported by this card's report, not written out of the item. Not re-driven: the actions half (action-ledger-switch on the Actions tab; ?tab=actions is read from objectDesignerTabs.ts), the dialog's refusals, the admin's 409 strip and the member posture. The header's ⋯ menu no longer carries the test id auto-item-more, so steps[5] names the menu without it.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3170,7 +3170,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the flow's address and the Save that replaced the autosave and the separate publish (#36511, #36902). Measured on the showcase at 54f3450e on showcase_budget_approval: Customize sends nothing; a node-label edit sends nothing and shows Save and Cancel; Save sends POST …/ensure-customization 200, PUT /api/v1/meta/flow/showcase_budget_approval?mode=draft&package=com.example.showcase.custom&surface=studio 200 and POST …/publish?package=com.example.showcase.custom 200, and toasts 'Saved, live now: Project Budget Approval'; the header then draws studio-override-chip 'Overrides ObjectStack Showcase' beside auto-ledger-switch, the address staying on the base; Restore package original from the chip's popover confirms in studio-restore-original-dialog and sends the two DELETEs at the pair (the draft, then the item), both 200, toasting that the flow is back to the package's version, with Customize offered again; New similar lands on /studio/com.example.showcase.custom/metadata/flow/COPY. Not re-driven: the run legs (steps 0, 4, 5, 6 and the post-restore run) and the live-override copy of step 9. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },

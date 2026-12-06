@@ -621,7 +621,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the env-wide scratch flow and the ~org address this step named are gone (FOLLOW-UPS §20, §21). Measured on the showcase at 54f3450e: POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND; /studio/~org and /studio/~org/automations land on /studio/~all/metadata/flow?source=loose; a flow's page is /studio/PKG/metadata/flow/NAME, and Customize on a read-only base's flow makes its inspector editable; /apps/setup/metadata/flow/NAME lands on /studio/~all/metadata/flow/NAME, the generic item page. The picker itself was not re-driven, and fixtures.knownGaps[0] still tells the env-wide door's history: its re-measure is FOLLOW-UPS §21's. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },

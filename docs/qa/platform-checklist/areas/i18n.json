@@ -182,7 +182,7 @@
           "revision": 10,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the Data pillar's records grid is the object designer's Records tab, on the object's own address. Measured on the showcase at 54f3450e: /studio/PKG/metadata/object/OBJ opens the designer on Records. The date cell's faces were not re-driven. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },

@@ -213,7 +213,7 @@
           "revision": 19,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the three Studio rows. Studio's object designer no longer autosaves: the item header's Save writes the draft and publishes it (#36511, #36902), so variants[8] presses Save and reads its toast; the top bar's Publish is gone, so variants[9] publishes from the package's Overview → Pending tab; variants[10]'s per-package address opens the object designer, not a pillar. Measured on the showcase at 54f3450e: a field-label edit sends nothing until Save, which sends PUT …?mode=draft&package=PKG&surface=studio then POST …/publish and toasts 'Saved, live now: LABEL'; 'Publish all' on the Pending tab sends POST /api/v1/packages/PKG/publish-drafts and toasts 'Published 2 items in this package'. The discard row was not re-driven. The two verifies name the save status without the retired top bar and cite the files that raise the two toasts; what a row must show to pass is unchanged.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -339,7 +339,7 @@
           "revision": 9,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): variants[1]'s control is gone: Studio has no top-bar Publish since #36902. Measured on the showcase at 54f3450e: /studio/com.example.showcase/overview → Pending draws the 'What publishing will change' panel with no publish button and no disabled control. The row is kept as 'not offered' rather than dropped, so a run that finds a disabled publish control scores it. fieldRailReasonId's citation follows it to studio-design/DataPillar.tsx. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },

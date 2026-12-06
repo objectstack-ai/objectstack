@@ -108,7 +108,7 @@
           "revision": 18,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[8] said the console hides New object on the read-only package; since ADR-0146 D3 it is offered and creates in the base's customization pair (measured on the showcase at 54f3450e: the created object opens on /studio/com.example.showcase.custom/…), so the reason the probe is forged is restated. The probe and its expected refusals are unchanged. knownGaps[0] names where the pending-changes panel is mounted today.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -253,7 +253,7 @@
           "revision": 15,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the object is created from the Object list's New Object dialog (fields Object name and Identifier, the 'Saved as …' preview, confirm Create, which drafts and publishes at once) and opens on its own address; the save model changed under the item and the steps follow it — the object designer does not autosave; the item header's Save (studio-save, drawn while an edit is unsaved) writes the draft and publishes it in one stroke (PUT …?mode=draft, then POST …/publish; measured on the showcase at 54f3450e), so there is no Publish button or review sheet on this path. steps[4] and [5] no longer wait for an autosave, press Publish or open a review sheet. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -458,7 +458,7 @@
           "revision": 18,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[4] said the draft autosaves and is then published through the editor's draft/publish chrome; since #36902 the editor saves on Save and Save publishes. Measured on the showcase at 54f3450e on a writable package's record page (Kind full): adding a Card sent nothing, Save turned available, no Publish button was drawn, and Save sent PUT …?mode=draft (200) then POST …/publish (200); the live read carried the card and the draft read answered 404. steps[0]: the cross-package create form no longer saves package-less; its Save asks which package (measured: the 'Which package should this Page go in?' dialog, nothing written before a choice). No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -608,7 +608,7 @@
           "revision": 16,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the Changes button and its sheet are gone; the package's pending count is the pill on the left menu's Overview entry and on the Overview's Pending tab, whose 'Publish all' releases the package's drafts together, and an item with a pending draft carries its own chip, line, Publish and Discard draft. steps[2] and acceptance[6] name them, and the 're-measure on the first run' note is resolved. Measured on the showcase at 54f3450e with an API-written dashboard draft in a writable package: the item page drew 'Unpublished draft · 3 pending' (three changed keys, not the package's count) with Publish and Discard draft; the menu pill and the Pending tab read 2; 'Publish all' sent POST /api/v1/packages/PKG/publish-drafts (200), the toast read 'Published 2 items in this package', and the pill and the tab count cleared. The cross-tab refresh half of the clause was not re-driven.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -705,7 +705,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended; card #36910): steps[3]'s generic editor saves on Save (it autosaved before #36902), and the object designer is named as the package leg's designer, with its held line as it reads today. Wording only; no clause changed and the step was not re-driven.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -994,7 +994,7 @@
           "revision": 12,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the set opens on its own page and the tab is quoted by today's label. ⚠ NOT re-authored here: steps[4] and acceptance[4] still describe the Studio package door as one that 'autosaves and has no Save button' and read its held state off perm-autosave-held, per the seat ruling under #27482. Since #36905 that door saves by the item header's Save (saveByTopBar, PermissionMatrixEditor.tsx), so the ruled reading for the formula-field probe (first save goes out, its re-read brings the verdict) has to be re-measured, and re-ruled if the Save-and-publish stroke changed it. Left as it stands and listed in FOLLOW-UPS.md.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -1155,7 +1155,7 @@
           "revision": 13,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): a package's set opens on its own page instead of the Access pillar. Addresses only; no clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -1552,7 +1552,7 @@
           "revision": 10,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended; the Automations pillar and its rail went with #36903): the flow is opened from the package's Flow list on its own full-screen address, New is the list's New Flow, and the citations name the files that hold the symbols today (StudioDesignSurface.tsx no longer does). The save model changed under the item and the text follows it: a flow has no autosave any more, an edit is written by the header's Save, and a locked packaged flow is given no Save at all — so the first clause now reads 'nothing is saved against the base' instead of 'autosave never fires'. Measured on the showcase at 54f3450e (card #36910): GET /api/v1/packages reports com.example.showcase writable:false; New Flow on the base sent POST …/ensure-customization, PUT …/meta/flow/qa_lock_probe?mode=draft&package=com.example.showcase.custom (200) and its publish (200), landed on /studio/com.example.showcase.custom/metadata/flow/qa_lock_probe, the pair's live read 200 and its draft read 404 NO_DRAFT (step 3 read ?state=draft before); the packaged flow's header shows Customize, no Save/Cancel, and auto-ledger-switch reading 'Switched on for this deployment' (was 'On for this deployment'); a click sent POST /api/v1/automation/showcase_urgent_task_alert/toggle (200) and no /meta write, and again on the flip back; with a node selected all 17 inspector controls are disabled; the two forged PUTs answered 403 ITEM_LOCKED (package named) and 403 NOT_OVERRIDABLE (none), top-level code; the base read stayed byte-identical.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2003,7 +2003,7 @@
           "revision": 9,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the package leg opens the object designer on the object's own address; the save model changed under the item and the steps follow it — the object designer does not autosave; the item header's Save (studio-save, drawn while an edit is unsaved) writes the draft and publishes it in one stroke (PUT …?mode=draft, then POST …/publish; measured on the showcase at 54f3450e), so there is no Publish button or review sheet on this path. The cross-package editor of steps[3] saves by its own Save (resource-save) too. acceptance[5] reads 'Save' where it read 'autosave'; what it requires of the PUT is unchanged. Not re-driven in this round.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2458,7 +2458,7 @@
           "revision": 13,
           "date": "2026-12-06",
           "change": "the item follows the App Studio shell (ADR-0084 as amended; epic #37424): the pillars, their rails, the top bar's home button and the Studio landing are gone, so the departures are now the left menu, the item header's ‹ › and ×, ⌘K, the package switcher, the back button and a reload, and the title, steps and acceptance name pages instead of pillars. The Interfaces legs (a held widget, a navigation rename) leave the item: that pillar retired with #36502 and both are edited in the running app's design mode; steps[5] drives the generic item page in their place. Pages save on Save alone (#36511, #36902), so steps[6] drops the 1.5 s autosave window and steps[7] and acceptance[2] read the Save's PUT and publish. The held line's text is the one shipped today (engine.studio.held.lineExplicit). Measured on the showcase at 54f3450e for the object designer (held picklist: menu entry, Overview, ×, ›, ⌘K, package switcher, back button each asked once, reload raised beforeunload, Save while held sent nothing), the permission matrix (unsaved tick: menu entry, ×, back button, ⌘K asked, reload raised beforeunload, a clean page asked nothing, Leave left the drafts read unchanged) and the permission set create page; the flow leg and the Lookup leg were not re-measured and keep their clauses. source[0] names the files the guard lives in since the move-only split of StudioDesignSurface.tsx (#36893, #37553); source[3] drops the deleted heldWidgetLeave pin. Card #36910.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2561,7 +2561,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "re-authored for the new Studio shell and its save model (ADR-0084 as amended; #36511; card #36910). The pillars' Publish button and its 'Publish all' review sheet are gone from the authoring path: the item header's Save writes the draft and publishes it, so the gesture that meets a held edit is Save, and the refusal the author reads is engine.studio.save.held. The title and the three clauses now say Save where they said Publish; what they require is unchanged — the refusal names the held clause, nothing is written, and the finished edit goes. The Publish refusal (engine.studio.held.publish, studioSurfacePublish.ts) still exists behind the Pending changes drawer and is kept as steps[4], driven only when the run has a pending draft the author did not write. The Interfaces (dashboard widget) leg is dropped: #36502 retired that pillar, and its jsdom ref StudioDesignSurface.heldWidgetPublish-11910.test.tsx no longer exists. Measured on the showcase at 54f3450e for the object leg: with a Picklist field holding no option, Save sent nothing and the toast read 'Not saved: the field “…” needs at least one option. Your changes are kept on the page.'; once an option was given, Save sent the PUT and the publish and the toast read 'Saved, live now: …'. The flow leg and steps[4] were not re-driven in this round.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2660,7 +2660,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "rewritten for the new Studio shell (ADR-0084 as amended, ADR-0146 D1): the Automations pillar and its rail are gone (#36903), so the item now drives the Flow list page and the New automation dialog. Dropped with the UI they described: the grouping-by-object step and clause, the legend step and clause (auto-rail-legend, trigger glyphs, status dots), and the schedule-flow fixture the legend's grey dot needed; run status is studio-authoring.flow-status-matches-runtime's. Measured on the showcase at 54f3450e (card #36910): the list's columns are Name / Type / Description; a mixed-case label fragment and a machine-name fragment each filter the rows, a no-match query reads 'No matches for \"…\"', clearing restores the list; a record preset pressed Create without an object shows 'Choose the object it watches.' and sends no write; a created flow lands on its page reading 'Switched off / Off by default · review before enabling', its LIVE read carries status obsolete and the Start node's config.objectName + triggerType record-after-create, and the draft read answers 404 NO_DRAFT (the create now saves and publishes in one stroke), so steps[3] and acceptance[1] read the live item instead of ?state=draft. The jsdom ref AutomationsPillar.railSearch-11794.test.tsx no longer exists and is replaced.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2778,7 +2778,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the flow opens on its own page and is saved by the item header's Save, which writes the draft and publishes it in one stroke; there is no autosave, no Publish button and no 'Publish all' sheet on this path. steps[0] to [4] and the five clauses follow: the edges are read live after Save, the invalid condition is judged before it is saved, and the refusal is the Save's own publish (publishSavedItem, studioSaveBar.tsx: a refused publish takes back the draft the Save wrote). The server half of acceptance[3] is kept as an API read. Reworded from source at 54f3450e; the edge legs were not re-driven in this round, so the refusal's exact body and code are for the first run to record.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2866,7 +2866,7 @@
           "revision": 6,
           "date": "2026-12-06",
           "change": "retired. The package-less Studio scope this item drove was removed by #38150 and its fixture's door by #38174: every /studio/~org address lands on the Loose list of flows (measured: /studio/~org, /studio/~org/automations, /studio/~org/data), and the fixture's PUT naming no package answers 422. The item's text is left as it last ran. Card #36910.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -2994,7 +2994,7 @@
           "revision": 9,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended; card #36910): the Automations rail and its per-flow dot are gone (#36903), so the status this item reads is the flow page's header, opened from the package's Flow list; every 'rail dot' reading is dropped and the clauses keep the header. The switch changed with the save model: it saves and publishes the flip at once (toast 'Switched on, live now' / 'Switched off, live now'; it read 'Switched on — publish to apply'), so steps[1] and [5] no longer publish and acceptance[2] reads 'switched on / switched off' where it read 'enabled and published / disabled and published'. Measured on the showcase at 54f3450e for the record leg: header 'Switched off' with _status { enabled: false, bound: false }; the switch sent PUT …?mode=draft and POST …/publish, the header read 'Switched on' and _status { enabled: true, bound: true, status: active }; a record created then produced one completed run; switched off again, a second record produced none. The schedule legs (the two boots) were not re-driven in this round. The jsdom refs FlowStatusDot.test.tsx and StudioDesignSurface.railUnboundReason-11281.test.tsx no longer exist and are dropped.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3112,7 +3112,7 @@
           "revision": 6,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the object opens on its own address; the save model changed under the item and the steps follow it — the object designer does not autosave; the item header's Save (studio-save, drawn while an edit is unsaved) writes the draft and publishes it in one stroke (PUT …?mode=draft, then POST …/publish; measured on the showcase at 54f3450e), so there is no Publish button or review sheet on this path. No clause changed; the Validations tab itself was not re-driven in this round.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3226,7 +3226,7 @@
           "revision": 8,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the object opens on its own address; a hook is saved by the item header's Save, not by an autosave (#36511), so steps[0] to [2], acceptance[0].verify and acceptance[2] read 'Save' where they read 'autosave', and the rename line is quoted as it reads today (engine.studio.hooks.renameHeld). Read from source at 54f3450e and from the walk's measurement that a hook edit sends nothing until Save; the three steps were not re-driven end to end in this round. The jsdom ref ObjectHooksPanel.autosave-11787.test.tsx no longer exists and is replaced by ObjectHooksPanel.saveCancel-36511.test.tsx.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3349,7 +3349,7 @@
           "revision": 6,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the object opens on its own address; the save model changed under the item and the steps follow it — the object designer does not autosave; the item header's Save (studio-save, drawn while an edit is unsaved) writes the draft and publishes it in one stroke (PUT …?mode=draft, then POST …/publish; measured on the showcase at 54f3450e), so there is no Publish button or review sheet on this path. The two clauses read 'Save' where they read 'autosave'; what they require of the saved body is unchanged. The Actions tab itself was not re-driven in this round.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3442,7 +3442,7 @@
           "revision": 5,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the tab is the object designer's, on the object's own address. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3551,7 +3551,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[0] names the object's own address and the tab's current name. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -3646,7 +3646,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): Studio no longer autosaves these editors: the item header's Save writes the draft and publishes it in one stroke (#36511, #36902, #36905), so steps[1] presses Save, steps[2] reads the live item instead of a second draft read, and the two clauses say Save where they said autosave. What they require is unchanged: the PUT carries every API-written key and the saved item keeps them. Reworded from source and from the walk's measurement of the save model; the six variants were not re-driven in this round.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -4358,7 +4358,7 @@
           "revision": 11,
           "date": "2026-12-06",
           "change": "rewritten for the new Studio shell (ADR-0084 as amended; the Access pillar and its New dialog retired with #36905): the sets are found on the Permission Set list, New opens the create page, a set opens on its own full-screen page, and New similar moved into that page's ⋯ menu. The save model changed under the item: a create saves and publishes in one stroke, so acceptance[0] reads the live set (it read ?state=draft), and the draft-held leg of acceptance[1] now seeds its draft through the API. Measured on the showcase at 54f3450e (card #36910). Passing as written: the empty state; the derived name; the create's PUT + publish and the 404 NO_DRAFT after it; label, identifier and no-match search; on the read-only base the mark, 96 of 96 matrix checkboxes disabled and no Save, New opening on /studio/com.example.showcase.custom/metadata/permission/new with ensure-customization 200 then PUT + publish into the pair; the forged writes 403 ITEM_LOCKED and 422 WRITABLE_PACKAGE_REQUIRED with the base byte-identical; New similar posting exactly { name, label }, the copy opening on the pair with 8 object grants, and the repeat's 409 kept in the dialog. FAILING today, kept as the contract: acceptance[1]'s published leg — the create page saved over a published set of the same name (PUT 200, publish 200, no notice; the set's grant was gone from the live read), where the retired dialog refused; its draft leg is refused (409 METADATA_CONFLICT, nothing written) but in the door's wire sentence. Reported from the card as a finding; the clause is not weakened to match.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -4482,7 +4482,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the set opens on its own full-screen page (#36905) and the three facet tabs are quoted by today's labels (System features, Record scope rules, Menu visibility; test ids perm-tab-capabilities / rls / tabs), measured on the showcase at 54f3450e. The page saves by the item header's Save, which publishes, so the steps press Save where they waited for an autosave and published, and the clauses read the saved set where they read the draft. What the runtime must honour is unchanged. The three facet legs were not re-driven end to end in this round.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -4601,7 +4601,7 @@
           "revision": 7,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the org-wide defaults panel is the Default sharing page on its own address (/studio/PKG/owd), and the suggestion strip is drawn on a permission set's page (StudioPermissionSetPage.tsx mounts SuggestedBindingsPanel). Addresses and place names only; the OWD page's Save was measured in the walk to send nothing before Save. The suggestion legs were not re-driven in this round. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -4996,7 +4996,7 @@
           "revision": 5,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the pillar segments are gone, so the probe opens the package's Object list address and a bogus section. Measured on the showcase at 54f3450e: /studio/com.example.nosuch lands on …/overview and /studio/com.example.nosuch/metadata/object stays, both drawing the Package not found state with 'Open the package list' and no menu; /studio/PKG/bogus_pillar keeps its address and reads 'This page does not exist.' under the package's menu. Its sentence still lists the retired sections ('pick Data, Automations, Interfaces, Access or All metadata above', engine.studio.notFound.pillar), which is reported from the card as stale copy and is not this clause's FAIL.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -5255,7 +5255,7 @@
           "revision": 3,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[0] names the object's own address and the tab's current name. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -5355,7 +5355,7 @@
           "revision": 5,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the pair's entry URL lands on the base's Overview (Measured on the showcase at 54f3450e: /studio/com.example.showcase.custom → /studio/com.example.showcase/overview), where it landed on the Data pillar; a switched-off flow's row opens the flow's own page (read from source). No clause changed. the marks' place moved (#37918 decision 7): the Studio list says 'Modified' / 'New' / 'System-shipped' in its Source column and narrows with the Source filter, and no longer draws customization-mark or the 'only customizations' button, so steps[3], acceptance[1] and the title name the badge and the filter. Measured on the showcase at 54f3450e on the Flow list of the read-only base: a pair's added flow reads 'New' (data-source-kind new) titled 'Added to ObjectStack Showcase by its customization package com.example.showcase.custom', the base's 33 flows read 'System-shipped', the filter offers 'All sources (34)', 'Modified and new (1)', 'System-shipped (33)', no customization-mark and no metadata-only-customizations is drawn, and GET /api/v1/packages/com.example.showcase/customizations counts no added item (its counts are overrides, extensions, arrangements and switched-off, as acceptance[0] and the total read them). The 'Modified' badge on an override is read from studioSourceKind, not re-driven.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
@@ -5444,7 +5444,7 @@
           "revision": 3,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[0] names the object's own address and the tab's current name. No clause changed.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },

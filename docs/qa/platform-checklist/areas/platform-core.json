@@ -4346,7 +4346,7 @@
           "revision": 3,
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the landings the pillars' retirement and #37565 moved. Measured on the showcase at 54f3450e, chains typed with the canonical app segment: …/metadata → /apps/setup/component/security/access-directory → /apps/com.objectstack.setup/component/security/access-directory (Setup's access directory, access-directory-page); …/metadata/object → /studio/~all/metadata/object; …/metadata/object/showcase_task?package=com.example.showcase → /studio/com.example.showcase/metadata/object/showcase_task?package=com.example.showcase in one hop, with studio-object-designer drawn there (revision 2 followed it with a second hop to the Data pillar, which no longer exists); …/metadata/position?scope=environment → …/component/security/access-directory/position?scope=environment; …/component/automation/packaged → /studio/~all/metadata/flow; the same with ?package=com.example.showcase → /studio/com.example.showcase/automations?package=… → /studio/com.example.showcase/metadata/flow?package=…; the datasource URLs stay in Setup. acceptance[0] and [1] gain the access-directory landing as the designed exception (it is Setup's own page again, not a metadata editor), acceptance[3] names the Flow list, negative[0] excepts the access directory, the title follows. The two-hop chains (the short app segment on the access-directory target, the retired pillar address on the bookmark) are recorded in the verifies as observed and reported as a product finding by this card's report.",
-          "ref": "#PENDING-36910"
+          "ref": "#40018"
         }
       ]
     },
