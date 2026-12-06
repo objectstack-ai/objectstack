@@ -43,13 +43,10 @@
 import { appAddressSegment } from './appRoute.js';
 import { isPlatformBuiltinApp } from './platformApp.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/setupApp.js';
-
-/**
- * The workbench's package id (ADR-0048: one app per package, and its address).
- * Matched by package id alone: the workbench is code-delivered and always
- * carries one, so an app merely NAMED `workbench` is somebody's product app.
- */
-const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
+// The workbench is matched by its package id alone (ADR-0048: one app per
+// package, and its address): it is code-delivered and always carries one, so an
+// app merely NAMED `workbench` is somebody's product app.
+import { WORKBENCH_APP_PACKAGE_ID } from '../console/workbenchApp.js';
 
 /**
  * The retired workspace launcher's address. It resolves the landing order like
@@ -165,7 +162,7 @@ export function resolveHomePath(
   if (defaultOn) return `/apps/${appAddressSegment(apps, defaultOn)}`;
   const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
   if (last) return `/apps/${appAddressSegment(apps, last)}`;
-  const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_PACKAGE_ID);
+  const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_APP_PACKAGE_ID);
   if (workbench) return `/apps/${appAddressSegment(apps, workbench)}`;
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   return first ? `/apps/${appAddressSegment(apps, first)}` : HOME_LAUNCHER_PATH;
