@@ -83,6 +83,7 @@ import { LocalizedSidebarTrigger } from './LocalizedSidebarTrigger.js';
 import { SidebarAppMenu, SidebarDocsPortalMenu } from './SidebarAppMenu.js';
 import { InboxBell } from './InboxBell.js';
 import { AccountMenu } from './AccountMenu.js';
+import { withoutAccountMenuGroup } from './accountMenuNav.js';
 import { useCommandPalette, useCommandPaletteProviderMounted } from '../context/CommandPaletteProvider.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import {
@@ -457,8 +458,10 @@ export function UnifiedSidebar({
     const navigation = withoutUnreadableObjectEntries(area.navigation, can);
     return navigation === area.navigation ? area : { ...area, navigation };
   });
+  // The Account app's `grp_account_menu` is the account menu's rows, never
+  // this sidebar's (objectstack#39901).
   const readableAppNavigation: NavigationItem[] | undefined = activeApp?.navigation
-    ? withoutUnreadableObjectEntries(activeApp.navigation, can)
+    ? withoutUnreadableObjectEntries(withoutAccountMenuGroup(activeApp.navigation as NavigationItem[]), can)
     : activeApp?.navigation;
   // A `doc` entry the member may not read is not drawn (objectui#10188) —
   // defence in depth behind the server's app read, which already drops it
