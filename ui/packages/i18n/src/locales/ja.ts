@@ -3811,6 +3811,11 @@ const ja = {
     ask: {
       placeholder: 'データについて質問したり、AI に作業を頼んだり…',
       send: '質問する',
+      suggestions: {
+        overdueTasks: '期限切れのタスクはどれ？',
+        pendingApprovals: '承認待ちのものは？',
+        addField: 'アプリに項目を追加したい',
+      },
     },
   },
   home: {

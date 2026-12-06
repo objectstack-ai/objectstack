@@ -486,8 +486,11 @@ describe('#15072 site 2 — `evaluateRule`, the whole-rule pass (background re-g
   it('the pass reads the recipient column ALONGSIDE the id on the matched rows — one criteria read, no per-record round trip', async () => {
     await h.rules.evaluateRule(RULE, SYS);
     const criteriaReads = h.engine._finds.filter((f) => f.object === OBJECT);
-    expect(criteriaReads).toHaveLength(1);
-    expect(criteriaReads[0].fields).toEqual(['id', 'assignees']);
+    // One page of rows, then the empty read that ends the keyset read (it
+    // pages until an empty page, never a short one); both project the
+    // recipient column, and neither is a per-record round trip.
+    expect(criteriaReads).toHaveLength(2);
+    expect(criteriaReads.map((f) => f.fields)).toEqual([['id', 'assignees'], ['id', 'assignees']]);
   });
 
   it('an INACTIVE field rule purges its grants on the whole-rule pass (#4433 holds for the new kind)', async () => {
