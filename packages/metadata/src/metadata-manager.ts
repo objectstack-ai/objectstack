@@ -60,8 +60,11 @@ import {
 // each direction — see `gateAnonymousElevatedFlowsForPublish`.
 import {
   anonymousElevatedFlowPairs,
-  anonymousEndpointElevatedFlowMessage,
-  elevatedFlowAnonymousEndpointsMessage,
+  anonymousFlowChainGaps,
+  anonymousEndpointFlowChainMessage,
+  anonymousEndpointFlowChainGapMessage,
+  flowOnAnonymousChainMessage,
+  flowOnAnonymousChainGapMessage,
   type AnonymousFlowDoorCandidate,
   type ElevatedFlowCandidate,
 } from '@objectstack/spec/api';
@@ -3475,6 +3478,14 @@ export class MetadataManager implements IMetadataService {
    *
    * Not governed by `options.validate`, like the endpoint gates: a security
    * refusal with an opt-out flag is no refusal.
+   *
+   * The judge follows the call chain (the maintainer's ruling on D2b): an
+   * anonymous endpoint cannot reach a `runAs: 'system'` flow through `subflow`
+   * or `map` steps at any depth either. A package endpoint is refused for
+   * every such chain; a package flow is refused when it lies anywhere on the
+   * chain of an outside anonymous endpoint (as the elevated end or as a link),
+   * because its publish is the edit that completes the chain. A step naming a
+   * flow the index does not hold is refused too: the chain cannot be shown.
    */
   private async gateAnonymousElevatedFlowsForPublish(
     packageItems: Array<{ type: string; name: string; data: any }>,
@@ -3496,31 +3507,53 @@ export class MetadataManager implements IMetadataService {
     const flows = bodies(await this.listForIndex(MetadataManager.FLOW_METADATA_TYPE)) as ElevatedFlowCandidate[];
 
     const errors: Array<{ type: string; name: string; message: string }> = [];
-    /** flow name → the outside endpoints that name it, for the flow-direction message. */
-    const outsideEndpointsByFlow = new Map<string, Set<string>>();
-    const reportedEndpoints = new Set<string>();
-    for (const pair of anonymousElevatedFlowPairs(endpoints, flows)) {
-      if (packageEndpointNames.has(pair.endpoint)) {
-        const key = `${pair.endpoint} -> ${pair.flow}`;
-        if (reportedEndpoints.has(key)) continue;
-        reportedEndpoints.add(key);
+    /**
+     * [ADR-0138 D2b, the call chain] Every refused chain — an elevated flow the
+     * endpoint's target reaches through `subflow` / `map` steps, or a step
+     * naming a flow the index does not hold (refused: fail closed) — keyed by
+     * what it is about, so one chain is reported once at each item.
+     */
+    type Chain = { endpoint: string; via: string[]; missing?: string };
+    const chains: Chain[] = [
+      ...anonymousElevatedFlowPairs(endpoints, flows).map((pair) => ({ endpoint: pair.endpoint, via: pair.via })),
+      ...anonymousFlowChainGaps(endpoints, flows)
+        .map((gap) => ({ endpoint: gap.endpoint, via: gap.via, missing: gap.missing })),
+    ];
+    /** chain key + package flow → the outside endpoints whose chain it lies on. */
+    const outside = new Map<string, { flow: string; chain: Chain; endpoints: Set<string> }>();
+    const reported = new Set<string>();
+    for (const chain of chains) {
+      const chainKey = `${chain.via.join(' -> ')}${chain.missing === undefined ? '' : ` -> ?${chain.missing}`}`;
+      if (packageEndpointNames.has(chain.endpoint)) {
+        const key = `${chain.endpoint} :: ${chainKey}`;
+        if (reported.has(key)) continue;
+        reported.add(key);
         errors.push({
           type: MetadataManager.ENDPOINT_METADATA_TYPE,
-          name: pair.endpoint,
-          message: anonymousEndpointElevatedFlowMessage(pair.endpoint, pair.flow),
+          name: chain.endpoint,
+          message: chain.missing === undefined
+            ? anonymousEndpointFlowChainMessage(chain.endpoint, chain.via)
+            : anonymousEndpointFlowChainGapMessage(chain.endpoint, chain.via, chain.missing),
         });
         continue;
       }
-      if (!packageFlowNames.has(pair.flow)) continue;
-      const named = outsideEndpointsByFlow.get(pair.flow) ?? new Set<string>();
-      named.add(pair.endpoint);
-      outsideEndpointsByFlow.set(pair.flow, named);
+      // An endpoint outside the package: every package flow on the chain is
+      // an item whose publish completes it, so each is refused at the flow.
+      for (const flow of new Set(chain.via)) {
+        if (!packageFlowNames.has(flow)) continue;
+        const key = `${flow} :: ${chainKey}`;
+        const entry = outside.get(key) ?? { flow, chain, endpoints: new Set<string>() };
+        entry.endpoints.add(chain.endpoint);
+        outside.set(key, entry);
+      }
     }
-    for (const [flow, named] of outsideEndpointsByFlow) {
+    for (const { flow, chain, endpoints: named } of outside.values()) {
       errors.push({
         type: MetadataManager.FLOW_METADATA_TYPE,
         name: flow,
-        message: elevatedFlowAnonymousEndpointsMessage(flow, [...named]),
+        message: chain.missing === undefined
+          ? flowOnAnonymousChainMessage(flow, [...named], chain.via)
+          : flowOnAnonymousChainGapMessage(flow, [...named], chain.via, chain.missing),
       });
     }
     return errors;

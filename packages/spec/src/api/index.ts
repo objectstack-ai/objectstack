@@ -28,20 +28,28 @@ export * from './endpoint.zod';
 // [ADR-0138 D2b] …and the cross-item judge beside them: the anonymous flow
 // endpoint × `runAs: 'system'` flow pair. The stack parse holds both items; the
 // metadata layer's package publish and the metadata protocol's flow publish each
-// hold one and read the other, so all three call this one judge.
+// hold one and read the other, so all three call this one judge. It follows the
+// target's `subflow` / `map` steps at any depth, and refuses a step it cannot
+// resolve (`anonymousFlowChainGaps`).
 export {
     validateApiEndpointDeclarations,
     identityFreeEndpointGateFailure,
     anonymousFlowDoorTarget,
     anonymousElevatedFlowPairs,
+    anonymousFlowChainGaps,
     anonymousEndpointElevatedFlowMessage,
+    anonymousEndpointFlowChainMessage,
+    anonymousEndpointFlowChainGapMessage,
     elevatedFlowAnonymousEndpointsMessage,
+    flowOnAnonymousChainMessage,
+    flowOnAnonymousChainGapMessage,
     validateAnonymousElevatedFlows,
     type EndpointGateIssue,
     type EndpointGateIdentity,
     type AnonymousFlowDoorCandidate,
     type ElevatedFlowCandidate,
     type AnonymousElevatedFlowPair,
+    type AnonymousFlowChainGap,
 } from './endpoint-publish-gate';
 export * from './discovery.zod';
 export * from './events.zod';

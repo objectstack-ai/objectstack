@@ -56,8 +56,12 @@ import { overlaySchemaDeclaredKey, specValidationFindings } from './protocol.js'
 // `anonymousElevatedFlowRefusal`.
 import {
     anonymousElevatedFlowPairs,
-    elevatedFlowAnonymousEndpointsMessage,
+    anonymousFlowChainGaps,
+    anonymousFlowDoorTarget,
+    flowOnAnonymousChainGapMessage,
+    flowOnAnonymousChainMessage,
     type AnonymousFlowDoorCandidate,
+    type ElevatedFlowCandidate,
 } from '@objectstack/spec/api';
 import { resolveItemLock, withItemLockFamily } from './item-lock.js';
 import type { ItemAddress } from './item-lock.js';
@@ -857,35 +861,76 @@ export async function anonymousElevatedFlowRefusal(
 ): Promise<(Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] }) | undefined> {
     if (singularType !== 'flow') return undefined;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
-    if ((item as { runAs?: unknown }).runAs !== 'system') return undefined;
 
-    const endpoints: unknown[] = [];
     const registry = this.engine.registry;
-    if (typeof registry?.listItems === 'function') {
-        endpoints.push(...registry.listItems('api'));
-    }
     const metadataService = this.getServicesRegistry?.()?.get('metadata');
-    if (metadataService && typeof metadataService.list === 'function') {
-        const listed = await metadataService.list('api');
-        if (Array.isArray(listed)) endpoints.push(...listed);
-    }
+    /**
+     * Both homes a declared item has on a real boot; a read that fails
+     * propagates. A disabled package's flows are read too: such a flow is held,
+     * and runs again once its package is enabled, so it is a link of the chain
+     * and not a step that names nothing.
+     */
+    const readDeclared = async (type: string): Promise<unknown[]> => {
+        const items: unknown[] = [];
+        if (typeof registry?.listItems === 'function') {
+            items.push(...(type === 'flow'
+                ? registry.listItems(type, undefined, { includeDisabledPackages: true })
+                : registry.listItems(type)));
+        }
+        if (metadataService && typeof metadataService.list === 'function') {
+            const listed = await metadataService.list(type);
+            if (Array.isArray(listed)) items.push(...listed);
+        }
+        return items;
+    };
 
-    const pairs = anonymousElevatedFlowPairs(
-        endpoints as AnonymousFlowDoorCandidate[],
-        [{ name, runAs: 'system' }],
-    );
-    if (pairs.length === 0) return undefined;
+    const endpoints = await readDeclared('api') as AnonymousFlowDoorCandidate[];
+    if (!endpoints.some((endpoint) => anonymousFlowDoorTarget(endpoint) !== undefined)) return undefined;
 
-    const names = [...new Set(pairs.map((pair) => pair.endpoint))];
-    const err = new Error(elevatedFlowAnonymousEndpointsMessage(name, names)) as Error & {
+    // [ADR-0138 D2b, the call chain] The flows the chain can pass through, as
+    // declared, with every copy of the published flow replaced by the body
+    // being published: the chain is judged as it will stand after this write.
+    const nameOf = (flow: unknown): unknown => (flow !== null && typeof flow === 'object' ? (flow as { name?: unknown }).name : undefined);
+    const flows: ElevatedFlowCandidate[] = [
+        ...(await readDeclared('flow')).filter((flow) => nameOf(flow) !== name) as ElevatedFlowCandidate[],
+        { ...(item as Record<string, unknown>), name },
+    ];
+
+    // Only the chains this flow lies on are this publish's to refuse: as the
+    // elevated end, as a link, or as the flow whose step cannot be resolved.
+    const pairs = anonymousElevatedFlowPairs(endpoints, flows).filter((pair) => pair.via.includes(name));
+    const gaps = anonymousFlowChainGaps(endpoints, flows).filter((gap) => gap.via.includes(name));
+    const first = pairs[0] ?? gaps[0];
+    if (first === undefined) return undefined;
+
+    const sameChain = (via: readonly string[]) => via.length === first.via.length && via.every((n, i) => n === first.via[i]);
+    const missing = pairs[0] === undefined ? gaps[0]!.missing : undefined;
+    const names = [...new Set(
+        (missing === undefined ? pairs : gaps.filter((gap) => gap.missing === missing))
+            .filter((finding) => sameChain(finding.via))
+            .map((finding) => finding.endpoint),
+    )];
+    const message = missing === undefined
+        ? flowOnAnonymousChainMessage(name, names, first.via)
+        : flowOnAnonymousChainGapMessage(name, names, first.via, missing);
+    const elevatedHere = missing === undefined && first.via[first.via.length - 1] === name;
+    const err = new Error(message) as Error & {
         code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[];
     };
     err.code = 'INVALID_METADATA';
     err.status = 422;
     err.issues = [{
-        path: 'runAs',
-        message: `An anonymous endpoint (\`authRequired: false\`) triggers this flow: ${names.map((n) => `'${n}'`).join(', ')}. `
-            + "No anonymous door may start a `runAs: 'system'` flow (ADR-0138 D2b).",
+        path: elevatedHere ? 'runAs' : 'nodes',
+        message: elevatedHere
+            ? `An anonymous endpoint (\`authRequired: false\`) reaches this flow: ${names.map((n) => `'${n}'`).join(', ')}. `
+                + "No anonymous endpoint may reach a `runAs: 'system'` flow, directly or through subflow or map steps "
+                + '(ADR-0138 D2b).'
+            : `This flow lies on the chain of the anonymous endpoint (\`authRequired: false\`) `
+                + `${names.map((n) => `'${n}'`).join(', ')}: ${first.via.map((n) => `'${n}'`).join(' -> ')}. `
+                + (missing === undefined
+                    ? "No anonymous endpoint may reach a `runAs: 'system'` flow through subflow or map steps (ADR-0138 D2b)."
+                    : `Its subflow or map step to '${missing}' names no readable flow, and an unresolved step on such a `
+                        + 'chain is refused (ADR-0138 D2b).'),
         code: 'custom',
     }];
     return err;

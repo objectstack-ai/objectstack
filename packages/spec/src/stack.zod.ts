@@ -207,7 +207,9 @@ export type DatasourceMappingRule = z.input<typeof DatasourceMappingRuleSchema>;
  * endpoint's `authRequired`, with the record's prescription. Both items are in
  * this one input, so the refusal holds whichever of the two was edited last. A
  * target flow outside the stack is not readable here; the metadata layer's
- * doors read it there (`validateAnonymousElevatedFlows`' module notes).
+ * doors read it there (`validateAnonymousElevatedFlows`' module notes). The
+ * judge follows the target's `subflow` / `map` steps at any depth, and a step
+ * naming a flow outside this stack is refused rather than assumed safe.
  */
 function applyApiEndpointGates(
   config: {

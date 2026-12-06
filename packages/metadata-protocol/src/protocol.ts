@@ -9221,6 +9221,17 @@ export class ObjectStackProtocolImplementation implements
      * endpoint names it" from a read that never happened would publish the
      * very pair this refuses.
      *
+     * The call chain (the maintainer's ruling on D2b): an anonymous endpoint
+     * cannot reach a `runAs: 'system'` flow through `subflow` or `map` steps
+     * at any depth either. So every flow publish is judged, whatever its
+     * `runAs`, once a declared anonymous flow endpoint exists: the declared
+     * flows (the same two homes, a disabled package's flows included) are read,
+     * every copy of this flow replaced by the body being published, and the
+     * publish is refused when this flow lies on a refused chain, as the
+     * elevated end or as a link, or when a step on such a chain names a flow
+     * none of those homes holds (refused rather than assumed safe). The issue
+     * sits at `runAs` when this flow is the elevated end, at `nodes` otherwise.
+     *
      * `INVALID_METADATA` / 422 with `issues[]` at `runAs` — the envelope this
      * door's other publish-time contract refusals carry (the schema gate and
      * the runtime authoring gate), so Studio highlights the key the refusal is

@@ -51,7 +51,13 @@
  *    `type: 'flow'` whose target flow declares `runAs: 'system'`, in both
  *    directions, with a prescription: no anonymous door triggers an elevated
  *    flow directly. Section (f); its D3 record is the semantic entry
- *    `api-endpoint-anonymous-elevated-flow-refused`.
+ *    `api-endpoint-anonymous-elevated-flow-refused`. By the maintainer's
+ *    ruling the same refusal follows the call chain: an anonymous endpoint
+ *    cannot reach a system-elevated flow through `subflow` or `map` steps at
+ *    any depth either (`endpoint-flow-chain.ts`), and a step on that chain
+ *    naming a flow publish cannot read is refused rather than assumed safe.
+ *    Its D3 record is the semantic entry
+ *    `api-endpoint-anonymous-flow-chain-elevated-refused`.
  *  - **ADR-0121 D2 / #5040 Q1 = A** — the namespace segment comes from an
  *    EXPLICIT `manifest.namespace`. There is no `deriveNamespaceFromPackageId`
  *    fallback here on purpose: an outward URL contract must not shift because
@@ -65,6 +71,7 @@
 
 import type { ApiEndpoint } from './endpoint.zod';
 import { normalizeEndpointPath } from './endpoint.zod';
+import { indexFlowChain, walkFlowChain } from './endpoint-flow-chain';
 
 /**
  * The platform's single reserved carve-out segment for app-declared endpoints
@@ -625,6 +632,17 @@ function policyGate(
 // Out of scope by the record's own words ("recorded and not decided"): a
 // guest-written row firing a record-change flow. The trigger there is the write,
 // not the door.
+//
+// The call chain (maintainer's ruling on D2b): a `subflow` or `map` step starts
+// the flow it names under that flow's own `runAs`, so the judge follows the
+// target's steps at any depth (`endpoint-flow-chain.ts`) and pairs the endpoint
+// with every `runAs: 'system'` flow the chain reaches, carrying the chain in
+// `via`. A step naming a flow the judge cannot read is a GAP
+// ({@link anonymousFlowChainGaps}), refused too: publish cannot show what it
+// reaches. Every item on a chain can be the last one edited, so a door that
+// publishes a flow refuses it when it lies anywhere on a refused chain, not only
+// at its end. The endpoint's own target naming no readable flow is unchanged:
+// not a gap, judged when that flow is published.
 
 /**
  * What the D2b judge reads of an endpoint. A parsed {@link ApiEndpoint}
@@ -646,9 +664,12 @@ export interface AnonymousFlowDoorCandidate {
 export interface ElevatedFlowCandidate {
     readonly name?: unknown;
     readonly runAs?: unknown;
+    /** Read for the `subflow` / `map` steps the chain follows, at every region depth. */
+    readonly nodes?: unknown;
+    readonly edges?: unknown;
 }
 
-/** One refused pair: an anonymous flow endpoint and the `runAs: 'system'` flow it triggers. */
+/** One refused pair: an anonymous flow endpoint and a `runAs: 'system'` flow it reaches. */
 export interface AnonymousElevatedFlowPair {
     /** Index into the `endpoints` the judge was handed. */
     endpointIndex: number;
@@ -656,8 +677,32 @@ export interface AnonymousElevatedFlowPair {
     endpoint: string;
     /** Index into the `flows` the judge was handed. */
     flowIndex: number;
-    /** The flow's `name`, which is the endpoint's `target`. */
+    /** The elevated flow's `name`: the endpoint's `target`, or a flow the target reaches. */
     flow: string;
+    /**
+     * The flow names from the endpoint's `target` to `flow`, both ends
+     * included: `[target]` when the target itself is elevated, longer when the
+     * elevated flow is reached through `subflow` or `map` steps.
+     */
+    via: string[];
+}
+
+/**
+ * One refused gap: a `subflow` or `map` step on an anonymous endpoint's chain
+ * that names a flow the judge was not handed, so what the chain reaches
+ * cannot be shown.
+ */
+export interface AnonymousFlowChainGap {
+    /** Index into the `endpoints` the judge was handed. */
+    endpointIndex: number;
+    /** The endpoint's `name`, or `apis[<index>]` when it carries none. */
+    endpoint: string;
+    /** The flow whose step names the missing flow. */
+    caller: string;
+    /** The name that step calls. */
+    missing: string;
+    /** The flow names from the endpoint's `target` to `caller`, both ends included. */
+    via: string[];
 }
 
 /**
@@ -674,48 +719,74 @@ export function anonymousFlowDoorTarget(
 }
 
 /**
+ * Walk every anonymous flow endpoint's chain once: the elevated flows and the
+ * gaps each one reaches, in endpoint order.
+ */
+function walkAnonymousFlowChains(
+    endpoints: readonly (AnonymousFlowDoorCandidate | null | undefined)[] | undefined,
+    flows: readonly (ElevatedFlowCandidate | null | undefined)[] | undefined,
+): { pairs: AnonymousElevatedFlowPair[]; gaps: AnonymousFlowChainGap[] } {
+    const pairs: AnonymousElevatedFlowPair[] = [];
+    const gaps: AnonymousFlowChainGap[] = [];
+    if (!endpoints || endpoints.length === 0 || !flows || flows.length === 0) return { pairs, gaps };
+
+    const index = indexFlowChain(flows);
+    const walks = new Map<string, ReturnType<typeof walkFlowChain>>();
+    for (let endpointIndex = 0; endpointIndex < endpoints.length; endpointIndex++) {
+        const endpoint = endpoints[endpointIndex];
+        const target = anonymousFlowDoorTarget(endpoint);
+        if (target === undefined) continue;
+        let walk = walks.get(target);
+        if (!walk) {
+            walk = walkFlowChain(target, index);
+            walks.set(target, walk);
+        }
+        const name = typeof endpoint?.name === 'string' && endpoint.name !== ''
+            ? endpoint.name
+            : `apis[${endpointIndex}]`;
+        for (const reach of walk.elevated) {
+            for (const flowIndex of reach.flowIndexes) {
+                pairs.push({ endpointIndex, endpoint: name, flowIndex, flow: reach.flow, via: [...reach.via] });
+            }
+        }
+        for (const gap of walk.unresolved) {
+            gaps.push({ endpointIndex, endpoint: name, caller: gap.caller, missing: gap.missing, via: [...gap.via] });
+        }
+    }
+    return { pairs, gaps };
+}
+
+/**
  * ADR-0138 D2b, the cross-item judge: every pair of an anonymous flow endpoint
- * (see {@link anonymousFlowDoorTarget}) and a flow of that name declaring
- * `runAs: 'system'`.
+ * (see {@link anonymousFlowDoorTarget}) and a flow declaring
+ * `runAs: 'system'` that its target IS, or reaches through `subflow` or `map`
+ * steps at any depth (`via` carries the chain).
  *
- * Pure, total and order-preserving (endpoint order, then flow order). The
- * caller decides which half it is publishing and words the refusal for that
- * half: {@link anonymousEndpointElevatedFlowMessage} when the endpoint is the
- * item being published, {@link elevatedFlowAnonymousEndpointsMessage} when the
- * flow is.
+ * Pure, total and order-preserving (endpoint order, then chain order, then
+ * flow order). The caller decides which item it is publishing and words the
+ * refusal for that item: {@link anonymousEndpointFlowChainMessage} when the
+ * endpoint is the item being published, {@link flowOnAnonymousChainMessage}
+ * when a flow on the chain is. {@link anonymousFlowChainGaps} is the same
+ * walk's other answer and is refused beside it.
  */
 export function anonymousElevatedFlowPairs(
     endpoints: readonly (AnonymousFlowDoorCandidate | null | undefined)[] | undefined,
     flows: readonly (ElevatedFlowCandidate | null | undefined)[] | undefined,
 ): AnonymousElevatedFlowPair[] {
-    if (!endpoints || endpoints.length === 0 || !flows || flows.length === 0) return [];
+    return walkAnonymousFlowChains(endpoints, flows).pairs;
+}
 
-    /** flow name → the indexes of the `system` flows of that name. */
-    const elevated = new Map<string, number[]>();
-    for (let flowIndex = 0; flowIndex < flows.length; flowIndex++) {
-        const flow = flows[flowIndex];
-        if (!flow || typeof flow !== 'object' || flow.runAs !== 'system') continue;
-        if (typeof flow.name !== 'string' || flow.name === '') continue;
-        const indexes = elevated.get(flow.name);
-        if (indexes) indexes.push(flowIndex);
-        else elevated.set(flow.name, [flowIndex]);
-    }
-    if (elevated.size === 0) return [];
-
-    const pairs: AnonymousElevatedFlowPair[] = [];
-    for (let endpointIndex = 0; endpointIndex < endpoints.length; endpointIndex++) {
-        const endpoint = endpoints[endpointIndex];
-        const target = anonymousFlowDoorTarget(endpoint);
-        const flowIndexes = target === undefined ? undefined : elevated.get(target);
-        if (!flowIndexes) continue;
-        const name = typeof endpoint?.name === 'string' && endpoint.name !== ''
-            ? endpoint.name
-            : `apis[${endpointIndex}]`;
-        for (const flowIndex of flowIndexes) {
-            pairs.push({ endpointIndex, endpoint: name, flowIndex, flow: target! });
-        }
-    }
-    return pairs;
+/**
+ * ADR-0138 D2b, the chain's unresolved steps: every `subflow` or `map` step on
+ * an anonymous flow endpoint's chain whose `config.flowName` names no flow in
+ * `flows`. Publish refuses each one (fail closed), because what it reaches
+ * cannot be shown. The endpoint's own `target` naming no flow is not a gap.
+ */
+export function anonymousFlowChainGaps(
+    endpoints: readonly (AnonymousFlowDoorCandidate | null | undefined)[] | undefined,
+    flows: readonly (ElevatedFlowCandidate | null | undefined)[] | undefined,
+): AnonymousFlowChainGap[] {
+    return walkAnonymousFlowChains(endpoints, flows).gaps;
 }
 
 /**
@@ -761,9 +832,116 @@ export function elevatedFlowAnonymousEndpointsMessage(flow: string, endpoints: r
         + `${ANONYMOUS_ELEVATED_FLOW_PRESCRIPTION} first. ${ANONYMOUS_ELEVATED_FLOW_REASON}`;
 }
 
+/** A chain as the refusals print it: `'a' -> 'b' -> 'c'`. */
+function chainText(names: readonly string[]): string {
+    return names.map((name) => `'${name}'`).join(' -> ');
+}
+
+/** The chain rule, one sentence, shared by every chain refusal below. */
+const ANONYMOUS_FLOW_CHAIN_RULE =
+    'an anonymous endpoint cannot reach a system-elevated flow, directly or through subflow or map steps at any '
+    + "depth (ADR-0138 D2b): a flow a subflow or map step starts runs under its own `runAs`, not its caller's";
+
+/** The chain fix: the three ways out, in the order an author reaches for them. */
+function anonymousFlowChainFix(elevated: string): string {
+    return 'Require authentication on the endpoint (`authRequired: true`), remove `runAs: \'system\'` from '
+        + `'${elevated}', or move the work behind an authenticated entry: ${ANONYMOUS_ELEVATED_FLOW_PRESCRIPTION}.`;
+}
+
+/**
+ * D2b's refusal, endpoint direction, for a pair of any chain length: the
+ * direct sentence ({@link anonymousEndpointElevatedFlowMessage}) when the
+ * target itself is elevated, the chain sentence otherwise.
+ *
+ * @param via the pair's chain, the target first and the elevated flow last.
+ */
+export function anonymousEndpointFlowChainMessage(endpoint: string, via: readonly string[]): string {
+    const elevated = via[via.length - 1] ?? '';
+    if (via.length <= 1) return anonymousEndpointElevatedFlowMessage(endpoint, elevated);
+    return `Endpoint '${endpoint}' is anonymous (\`authRequired: false\`) and its flow reaches flow '${elevated}', `
+        + `which declares \`runAs: 'system'\`, through subflow or map steps (${chainText(via)}): `
+        + `${ANONYMOUS_FLOW_CHAIN_RULE}, so publish refuses the chain whichever of its items is published last. `
+        + anonymousFlowChainFix(elevated);
+}
+
+/**
+ * D2b's refusal, endpoint direction, for a gap: a step on the endpoint's chain
+ * names a flow publish cannot read, so the chain is refused (fail closed).
+ *
+ * @param via the chain from the target to the step's flow.
+ */
+export function anonymousEndpointFlowChainGapMessage(
+    endpoint: string,
+    via: readonly string[],
+    missing: string,
+): string {
+    const caller = via[via.length - 1] ?? '';
+    return `Endpoint '${endpoint}' is anonymous (\`authRequired: false\`) and flow '${caller}' on its chain `
+        + `(${chainText(via)}) calls flow '${missing}' through a subflow or map step, but no flow named '${missing}' `
+        + `is readable to this publish, so publish cannot show what the chain reaches: ${ANONYMOUS_FLOW_CHAIN_RULE}, `
+        + 'and a step publish cannot resolve is refused rather than assumed safe. Declare or publish '
+        + `'${missing}' first, point the step's \`config.flowName\` at a flow this deployment holds, or require `
+        + 'authentication on the endpoint (`authRequired: true`).';
+}
+
+/** `the anonymous endpoint 'e'` / `the anonymous endpoints 'a' and 'b'`. */
+function anonymousEndpointsText(endpoints: readonly string[]): string {
+    const quoted = endpoints.map((name) => `'${name}'`);
+    return quoted.length === 1
+        ? `the anonymous endpoint ${quoted[0]}`
+        : `the anonymous endpoints ${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
+}
+
+/**
+ * D2b's refusal, flow direction, for a flow that lies on a refused chain: the
+ * direct sentence ({@link elevatedFlowAnonymousEndpointsMessage}) when the
+ * flow is the elevated target itself, the chain sentence otherwise (the flow
+ * is elevated and reached through steps, or it is a link of the chain).
+ *
+ * @param endpoints the anonymous endpoints' names, at least one.
+ * @param via the chain, the endpoints' target first and the elevated flow last.
+ */
+export function flowOnAnonymousChainMessage(
+    flow: string,
+    endpoints: readonly string[],
+    via: readonly string[],
+): string {
+    const elevated = via[via.length - 1] ?? '';
+    if (via.length <= 1 && elevated === flow) return elevatedFlowAnonymousEndpointsMessage(flow, endpoints);
+    const role = elevated === flow
+        ? `declares \`runAs: 'system'\` and is reached`
+        : `leads to flow '${elevated}', which declares \`runAs: 'system'\``;
+    return `Flow '${flow}' cannot be published: it ${role} from ${anonymousEndpointsText(endpoints)} `
+        + `(\`authRequired: false\`) through subflow or map steps (${chainText(via)}), and `
+        + `${ANONYMOUS_FLOW_CHAIN_RULE}. Nothing was published. ${anonymousFlowChainFix(elevated)}`;
+}
+
+/**
+ * D2b's refusal, flow direction, for a gap on a chain the flow lies on.
+ *
+ * @param endpoints the anonymous endpoints' names, at least one.
+ * @param via the chain from the endpoints' target to the step's flow.
+ */
+export function flowOnAnonymousChainGapMessage(
+    flow: string,
+    endpoints: readonly string[],
+    via: readonly string[],
+    missing: string,
+): string {
+    const caller = via[via.length - 1] ?? '';
+    return `Flow '${flow}' cannot be published: it lies on the chain of ${anonymousEndpointsText(endpoints)} `
+        + `(\`authRequired: false\`), ${chainText(via)}, where flow '${caller}' calls flow '${missing}' through a `
+        + `subflow or map step and no flow named '${missing}' is readable to this publish, so publish cannot show `
+        + `what the chain reaches: ${ANONYMOUS_FLOW_CHAIN_RULE}, and a step publish cannot resolve is refused `
+        + `rather than assumed safe. Nothing was published. Publish '${missing}' first, point the step's `
+        + '`config.flowName` at a flow this deployment holds, or require authentication on the endpoint '
+        + '(`authRequired: true`).';
+}
+
 /**
  * D2b over one stack's `apis` and `flows` — the stack parse's leg, raised as
- * Zod issues by `applyApiEndpointGates`. One issue per refused pair, located at
+ * Zod issues by `applyApiEndpointGates`. One issue per refused pair (the chain
+ * followed through `subflow` / `map` steps), then one per gap, located at
  * the endpoint's `authRequired` (`['apis', <index>, 'authRequired']`): both
  * items are in the one input, so the stack is refused whichever of the two its
  * author edited last, and the issue sits on the door, which is what the
@@ -778,10 +956,17 @@ export function validateAnonymousElevatedFlows(
     endpoints: readonly (AnonymousFlowDoorCandidate | null | undefined)[] | undefined,
     flows: readonly (ElevatedFlowCandidate | null | undefined)[] | undefined,
 ): EndpointGateIssue[] {
-    return anonymousElevatedFlowPairs(endpoints, flows).map((pair) => ({
-        path: ['apis', pair.endpointIndex, 'authRequired'],
-        message: anonymousEndpointElevatedFlowMessage(pair.endpoint, pair.flow),
-    }));
+    const { pairs, gaps } = walkAnonymousFlowChains(endpoints, flows);
+    return [
+        ...pairs.map((pair) => ({
+            path: ['apis', pair.endpointIndex, 'authRequired'],
+            message: anonymousEndpointFlowChainMessage(pair.endpoint, pair.via),
+        })),
+        ...gaps.map((gap) => ({
+            path: ['apis', gap.endpointIndex, 'authRequired'],
+            message: anonymousEndpointFlowChainGapMessage(gap.endpoint, gap.via, gap.missing),
+        })),
+    ];
 }
 
 // ============================================================================
