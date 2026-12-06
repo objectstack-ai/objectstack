@@ -49,7 +49,7 @@ const FLOWS = [
   flow('dlgf_edit_ledger', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_ledger', filter: { title: 'ledger' }, fields: { title: 'changed' } } }),
   flow('dlgf_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_note', fields: { title: 'by flow' } } }),
   flow('dlgf_read_vault', { id: 'rd', type: 'get_record', label: 'rd', config: { objectName: 'dlgf_vault', filter: { title: 'any' }, outputVariable: 'found' } }),
-  flow('dlgf_edit_own_note', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_note', filter: { title: 'anchor' }, fields: { status: 'edited' } } }),
+  flow('dlgf_edit_own_note', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_note', filter: { id: 'dlgf_own_note' }, fields: { status: 'edited' } } }),
 ];
 
 const flowAction = (target: string) => ({
@@ -161,6 +161,8 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
     noteId = String(cj?.data?.id ?? cj?.id ?? cj?.record?.id);
     const org = rowsOf(await ql.find('sys_organization', { context: SYS }))[0]?.id;
     await ql.insert('dlgf_ledger', { title: 'ledger' }, { context: { ...SYS, tenantId: org } });
+    const anchor = rowsOf(await ql.find('dlgf_note', { where: { id: noteId }, context: SYS }))[0];
+    await ql.insert('dlgf_note', { id: 'dlgf_own_note', title: 'own', owner_id: anchor?.owner_id }, { context: { ...SYS, tenantId: org } });
     writeAgent = await mintAgentToken(WRITE_SCOPE);
     readAgent = await mintAgentToken(READ_SCOPE);
   }, 300_000);
@@ -211,11 +213,13 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
       });
 
       it('POSITIVE: a write agent\'s run edits the member\'s own note', async () => {
-        await ql.update('dlgf_note', { id: noteId, status: null }, { context: SYS });
+        await ql.update('dlgf_note', { id: 'dlgf_own_note', status: null }, { context: SYS });
         const r = await runAction(writeAgent, `${prefix}dlgf_edit_own_note`);
         expect(r.isError, r.raw).toBe(false);
-        const anchor = rowsOf(await ql.find('dlgf_note', { where: { id: noteId }, context: SYS }))[0];
-        expect(anchor?.status).toBe('edited');
+        const own = rowsOf(await ql.find('dlgf_note', { where: { id: 'dlgf_own_note' }, context: SYS }))[0];
+        expect(own?.status).toBe('edited');
+        expect(own?.owner_id, 'the row is the member\'s own').toBe(rowsOf(await ql.find('dlgf_note', { where: { id: noteId }, context: SYS }))[0]?.owner_id);
+        expect(own?.owner_id).toMatch(/\S/);
       });
 
       it('POSITIVE: a write agent\'s run creates a note the member may create', async () => {
