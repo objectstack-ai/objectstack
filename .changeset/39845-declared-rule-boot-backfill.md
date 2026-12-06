@@ -7,6 +7,8 @@ fix(plugin-sharing): declared sharing rules are backfilled once per rule version
 Clause-②: no (narrowing)
 Metadata-protocol: none
 
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or public export changes; what narrows is when a declared rule's grants arrive after an upgrade, and the platform writes them itself with nothing for an upgrader to rewrite -->
+
 Who sees it: any deployment that composes the sharing service and holds records a declared sharing rule applies to. The platform's own `sys_task_assignee` rule is such a rule, so every kernel that composes the sharing service is affected. Kernels with many organizations under a walled tenancy posture (`isolated`, `group`) gain the most.
 
 - **Before:** on every boot, before the server listened, every declared rule was reconciled once per organization, with at least two queries per organization even when nothing had changed. On SQLite with 10,000 organizations and two assigned tasks each, the warm boot spent about 37 s in it, and the first boot about 60 s. The reconcile also stopped at the first organization whose grant write failed. Every organization after it went without its grants, on every boot, while the boot log still said `boot rule backfill done`.
