@@ -4110,7 +4110,7 @@ const ko = {
     },
     page: {
       title: "휴지통",
-      subtitle: "개체를 선택하면 삭제된 레코드를 보고, 복원하거나, 휴지통을 비울 수 있습니다. 삭제된 레코드는 표시된 날짜까지 보관된 후 영구 삭제됩니다.",
+      subtitle: "관리하는 휴지통의 삭제된 레코드를 모두 최신순으로 표시합니다. 개체를 선택하면 해당 레코드만 보거나 휴지통을 비울 수 있습니다. 삭제된 레코드는 표시된 날짜까지 보관된 후 영구 삭제됩니다.",
       objectsList: "개체",
       objectsFilter: "개체 필터",
       noObjectsTitle: "관리할 휴지통이 없습니다",
@@ -4135,6 +4135,11 @@ const ko = {
       emptied_one: "삭제된 레코드 {{count}}개를 영구 삭제했습니다",
       emptied_other: "삭제된 레코드 {{count}}개를 영구 삭제했습니다",
       emptyFailed: "{{object}}의 휴지통을 비울 수 없습니다.",
+      allTitle: "삭제된 모든 레코드",
+      colObject: "개체",
+      overviewEmpty: "관리하는 휴지통에 삭제된 레코드가 없습니다.",
+      overviewLoadFailed: "휴지통을 읽을 수 없습니다.",
+      entryCount: "삭제된 레코드: {{count}}",
     },
   },
   objectActions: {

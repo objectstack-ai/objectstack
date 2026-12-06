@@ -5097,7 +5097,7 @@ const en = {
     },
     page: {
       title: "Recycle bin",
-      subtitle: "Pick an object to see its deleted records, restore them, or empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
+      subtitle: "Every deleted record whose recycle bin you manage, newest first. Pick an object to see only its records or to empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
       objectsList: "Objects",
       objectsFilter: "Filter objects",
       noObjectsTitle: "No recycle bin to manage",
@@ -5122,6 +5122,11 @@ const en = {
       emptied_one: "{{count}} deleted record removed for good",
       emptied_other: "{{count}} deleted records removed for good",
       emptyFailed: "Could not empty the recycle bin of {{object}}.",
+      allTitle: "All deleted records",
+      colObject: "Object",
+      overviewEmpty: "No deleted records are in the recycle bins you manage.",
+      overviewLoadFailed: "Could not read the recycle bin.",
+      entryCount: "Deleted records: {{count}}",
     },
   },
   objectActions: {

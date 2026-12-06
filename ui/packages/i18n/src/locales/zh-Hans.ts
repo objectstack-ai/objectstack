@@ -4461,7 +4461,7 @@ const zh = {
     },
     page: {
       title: "回收站",
-      subtitle: "选择一个对象，查看它已删除的记录，恢复记录或清空它的回收站。已删除的记录会保留到所示日期，之后被永久移除。",
+      subtitle: "你所管理的回收站中的全部已删除记录，最新删除的在前。选择一个对象，可只看它的记录或清空它的回收站。已删除的记录会保留到所示日期，之后被永久移除。",
       objectsList: "对象",
       objectsFilter: "筛选对象",
       noObjectsTitle: "没有可管理的回收站",
@@ -4486,6 +4486,11 @@ const zh = {
       emptied_one: "已永久移除 {{count}} 条已删除的记录",
       emptied_other: "已永久移除 {{count}} 条已删除的记录",
       emptyFailed: "无法清空{{object}}的回收站。",
+      allTitle: "全部已删除记录",
+      colObject: "对象",
+      overviewEmpty: "你所管理的回收站中没有已删除的记录。",
+      overviewLoadFailed: "无法读取回收站。",
+      entryCount: "已删除记录：{{count}}",
     },
   },
   objectActions: {

@@ -4197,7 +4197,7 @@ const es = {
     },
     page: {
       title: "Papelera",
-      subtitle: "Elija un objeto para ver sus registros eliminados, restaurarlos o vaciar su papelera. Un registro eliminado se conserva hasta la fecha indicada y después se elimina definitivamente.",
+      subtitle: "Todos los registros eliminados de las papeleras que administra, los más recientes primero. Elija un objeto para ver solo sus registros o vaciar su papelera. Un registro eliminado se conserva hasta la fecha indicada y después se elimina definitivamente.",
       objectsList: "Objetos",
       objectsFilter: "Filtrar objetos",
       noObjectsTitle: "No hay papelera que administrar",
@@ -4224,6 +4224,11 @@ const es = {
       emptied_many: "{{count}} de registros eliminados se quitaron definitivamente",
       emptied_other: "{{count}} registros eliminados se quitaron definitivamente",
       emptyFailed: "No se pudo vaciar la papelera de {{object}}.",
+      allTitle: "Todos los registros eliminados",
+      colObject: "Objeto",
+      overviewEmpty: "No hay registros eliminados en las papeleras que administra.",
+      overviewLoadFailed: "No se pudo leer la papelera.",
+      entryCount: "Registros eliminados: {{count}}",
     },
   },
   objectActions: {

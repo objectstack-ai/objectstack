@@ -4111,7 +4111,7 @@ const de = {
     },
     page: {
       title: "Papierkorb",
-      subtitle: "Wählen Sie ein Objekt, um seine gelöschten Datensätze zu sehen, sie wiederherzustellen oder seinen Papierkorb zu leeren. Ein gelöschter Datensatz wird bis zum angezeigten Datum aufbewahrt und danach endgültig entfernt.",
+      subtitle: "Alle gelöschten Datensätze der Papierkörbe, die Sie verwalten, die neuesten zuerst. Wählen Sie ein Objekt, um nur seine Datensätze zu sehen oder seinen Papierkorb zu leeren. Ein gelöschter Datensatz wird bis zum angezeigten Datum aufbewahrt und danach endgültig entfernt.",
       objectsList: "Objekte",
       objectsFilter: "Objekte filtern",
       noObjectsTitle: "Kein Papierkorb zu verwalten",
@@ -4136,6 +4136,11 @@ const de = {
       emptied_one: "{{count}} gelöschter Datensatz endgültig entfernt",
       emptied_other: "{{count}} gelöschte Datensätze endgültig entfernt",
       emptyFailed: "Der Papierkorb von {{object}} konnte nicht geleert werden.",
+      allTitle: "Alle gelöschten Datensätze",
+      colObject: "Objekt",
+      overviewEmpty: "In den Papierkörben, die Sie verwalten, liegen keine gelöschten Datensätze.",
+      overviewLoadFailed: "Der Papierkorb konnte nicht gelesen werden.",
+      entryCount: "Gelöschte Datensätze: {{count}}",
     },
   },
   objectActions: {

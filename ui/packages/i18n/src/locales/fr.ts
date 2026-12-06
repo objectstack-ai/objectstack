@@ -4193,7 +4193,7 @@ const fr = {
     },
     page: {
       title: "Corbeille",
-      subtitle: "Choisissez un objet pour voir ses enregistrements supprimés, les restaurer ou vider sa corbeille. Un enregistrement supprimé est conservé jusqu’à la date indiquée, puis supprimé définitivement.",
+      subtitle: "Tous les enregistrements supprimés des corbeilles que vous gérez, les plus récents d’abord. Choisissez un objet pour ne voir que ses enregistrements ou vider sa corbeille. Un enregistrement supprimé est conservé jusqu’à la date indiquée, puis supprimé définitivement.",
       objectsList: "Objets",
       objectsFilter: "Filtrer les objets",
       noObjectsTitle: "Aucune corbeille à gérer",
@@ -4220,6 +4220,11 @@ const fr = {
       emptied_many: "{{count}} d’enregistrements supprimés retirés définitivement",
       emptied_other: "{{count}} enregistrements supprimés retirés définitivement",
       emptyFailed: "Impossible de vider la corbeille de {{object}}.",
+      allTitle: "Tous les enregistrements supprimés",
+      colObject: "Objet",
+      overviewEmpty: "Aucun enregistrement supprimé dans les corbeilles que vous gérez.",
+      overviewLoadFailed: "Impossible de lire la corbeille.",
+      entryCount: "Enregistrements supprimés : {{count}}",
     },
   },
   objectActions: {
