@@ -78,12 +78,6 @@ export function AuthFooter({ privacyUrl, termsUrl }: { privacyUrl?: string; term
 const TERMS_SLOT = '\u0001terms\u0001';
 const PRIVACY_SLOT = '\u0001privacy\u0001';
 
-/** The en sentences, as every other auth string here carries its own. */
-const CONSENT_DEFAULTS = {
-  both: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
-  termsOnly: 'By creating an account, you agree to the {{terms}}.',
-  privacyOnly: 'By creating an account, you acknowledge the {{privacy}}.',
-} as const;
 
 /**
  * The sign-up's consent line, drawn under its submit button (objectstack#39869
@@ -96,13 +90,25 @@ const CONSENT_DEFAULTS = {
 export function RegisterConsent({ privacyUrl, termsUrl }: { privacyUrl?: string; termsUrl?: string }) {
   const { t } = useObjectTranslation();
   if (!privacyUrl && !termsUrl) return null;
-  const key = privacyUrl && termsUrl ? 'both' : termsUrl ? 'termsOnly' : 'privacyOnly';
-  const sentence = t(`auth.register.consent.${key}`, {
-    defaultValue: CONSENT_DEFAULTS[key],
-    terms: TERMS_SLOT,
-    privacy: PRIVACY_SLOT,
-    interpolation: { escapeValue: false },
-  });
+  // Each sentence by its own literal key, passed only the holes its en value has.
+  const sentence = privacyUrl && termsUrl
+    ? t('auth.register.consent.both', {
+        terms: TERMS_SLOT,
+        privacy: PRIVACY_SLOT,
+        interpolation: { escapeValue: false },
+        defaultValue: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+      })
+    : termsUrl
+      ? t('auth.register.consent.termsOnly', {
+          terms: TERMS_SLOT,
+          interpolation: { escapeValue: false },
+          defaultValue: 'By creating an account, you agree to the {{terms}}.',
+        })
+      : t('auth.register.consent.privacyOnly', {
+          privacy: PRIVACY_SLOT,
+          interpolation: { escapeValue: false },
+          defaultValue: 'By creating an account, you acknowledge the {{privacy}}.',
+        });
   const linkClass = 'underline underline-offset-4 hover:text-foreground';
   const parts = sentence.split(/(\u0001terms\u0001|\u0001privacy\u0001)/);
   return (
