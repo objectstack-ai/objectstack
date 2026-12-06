@@ -4,8 +4,9 @@
  * A flow run counts as a system start only with the system mark
  * (`AutomationContext.startedBySystem`), and only the server sets it. The
  * trigger door sets it when the caller is the system principal itself — no
- * user, and not an app-automation body's elevated copy of a caller — and
- * never reads it from what a request sends.
+ * user, no principal kind, no guest position, no flow run, and not an
+ * app-automation body's elevated copy of a caller — and never reads it from
+ * what a request sends.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -55,6 +56,19 @@ describe('a flow run counts as a system start only with the system mark', () => 
         expect((await startedAs(elevated)).startedBySystem).toBeUndefined();
     });
 
+    it('an elevated context that names a principal kind starts an unmarked run', async () => {
+        expect((await startedAs({ isSystem: true, principalKind: 'guest' })).startedBySystem).toBeUndefined();
+        expect((await startedAs({ isSystem: true, principalKind: 'agent' })).startedBySystem).toBeUndefined();
+    });
+
+    it('an elevated context that carries the guest position starts an unmarked run', async () => {
+        expect((await startedAs({ isSystem: true, positions: ['guest'] })).startedBySystem).toBeUndefined();
+    });
+
+    it("a flow run's own elevated context starts an unmarked run", async () => {
+        expect((await startedAs({ isSystem: true, flowRunId: 'run_1' })).startedBySystem).toBeUndefined();
+    });
+
     it('a request cannot spell the mark: body keys never set it', async () => {
         const ctx = await startedAs({ userId: 'u_2' }, { startedBySystem: true, params: { startedBySystem: true } });
         expect(ctx.startedBySystem).toBeUndefined();
@@ -70,5 +84,9 @@ describe('a flow run counts as a system start only with the system mark', () => 
         expect(systemStartMark({})).toEqual({});
         expect(systemStartMark(undefined)).toEqual({});
         expect(systemStartMark(markAppAutomationElevation({ isSystem: true }, 'hook'))).toEqual({});
+        expect(systemStartMark({ isSystem: true, principalKind: 'human' })).toEqual({});
+        expect(systemStartMark({ isSystem: true, positions: ['guest'] })).toEqual({});
+        expect(systemStartMark({ isSystem: true, positions: [] })).toEqual({ startedBySystem: true });
+        expect(systemStartMark({ isSystem: true, flowRunId: 'run_1' })).toEqual({});
     });
 });

@@ -49,6 +49,8 @@ const CHILD = {
 const OPEN_CHILD = { ...CHILD, name: 'srp_open_child', label: 'Ungated child', runAs: 'user', requiredPermissions: undefined };
 /** A child that names no capability and runs as the system. */
 const ELEVATED_CHILD = { ...CHILD, name: 'srp_elevated_child', label: 'Elevated child', requiredPermissions: undefined };
+/** A child that names the capability and runs as the user. */
+const GATED_USER_CHILD = { ...CHILD, name: 'srp_gated_user_child', label: 'Gated user child', runAs: 'user' };
 
 function parentOf(name: string, step: Record<string, unknown>, runAs?: 'system' | 'user') {
     return {
@@ -73,6 +75,7 @@ const MAP_PARENT = parentOf('srp_map_parent', { type: 'map', config: { collectio
 const ELEVATED_SUBFLOW_PARENT = parentOf('srp_elevated_parent', { type: 'subflow', config: { flowName: CHILD.name } }, 'system');
 const OPEN_SUBFLOW_PARENT = parentOf('srp_open_parent', { type: 'subflow', config: { flowName: OPEN_CHILD.name } });
 const ELEVATED_CHILD_PARENT = parentOf('srp_elevated_child_parent', { type: 'subflow', config: { flowName: ELEVATED_CHILD.name } }, 'system');
+const GATED_USER_CHILD_PARENT = parentOf('srp_gated_user_child_parent', { type: 'subflow', config: { flowName: GATED_USER_CHILD.name } }, 'system');
 const ELEVATED_CHILD_MAP_PARENT = parentOf('srp_elevated_child_map_parent', { type: 'map', config: { collection: ['a'], flowName: ELEVATED_CHILD.name } }, 'system');
 
 /** A parent that pauses on a timer before it starts the gated child, so the child starts in a resumed segment. */
@@ -107,11 +110,14 @@ function grantsOf(userId: string): FlowUserGrants {
     };
 }
 
-function engineWith(resolver: (userId: string) => FlowUserGrants | Promise<FlowUserGrants> = grantsOf, store = new InMemorySuspendedRunStore()) {
+function engineWith(
+    resolver: ((userId: string) => FlowUserGrants | undefined | Promise<FlowUserGrants | undefined>) | null = grantsOf,
+    store = new InMemorySuspendedRunStore(),
+) {
     const engine = new AutomationEngine(createTestLogger(), store);
     for (const flow of [
         CHILD, OPEN_CHILD, ELEVATED_CHILD, SUBFLOW_PARENT, MAP_PARENT, ELEVATED_SUBFLOW_PARENT, OPEN_SUBFLOW_PARENT,
-        ELEVATED_CHILD_PARENT, ELEVATED_CHILD_MAP_PARENT, PAUSING_PARENT,
+        ELEVATED_CHILD_PARENT, ELEVATED_CHILD_MAP_PARENT, PAUSING_PARENT, GATED_USER_CHILD, GATED_USER_CHILD_PARENT,
     ]) {
         engine.registerFlow(flow.name, flow);
     }
@@ -119,13 +125,15 @@ function engineWith(resolver: (userId: string) => FlowUserGrants | Promise<FlowU
     registerSubflowNode(engine, ctx);
     registerMapNode(engine, ctx);
     registerWaitNode(engine, ctx);
-    const grants = vi.fn(resolver);
-    engine.setUserGrantsResolver(grants);
+    const grants = vi.fn(resolver ?? (() => undefined));
+    // `null`: no grants resolver wired at all.
+    if (resolver) engine.setUserGrantsResolver(grants);
     const execute = vi.spyOn(engine, 'execute');
     const startsOf = (child: string) => execute.mock.calls.filter(([name]) => name === child).length;
     const childStarts = () => startsOf(CHILD.name);
     const elevatedStarts = () => startsOf(ELEVATED_CHILD.name);
-    return { engine, grants, childStarts, elevatedStarts, store };
+    const gatedUserChildStarts = () => startsOf(GATED_USER_CHILD.name);
+    return { engine, grants, childStarts, elevatedStarts, gatedUserChildStarts, store };
 }
 
 /** A context carrying the positive system mark, as a schedule tick hands one to the engine. */
@@ -370,7 +378,7 @@ describe('an AI service account faces the door rule at a step that starts a chil
         expect(result, JSON.stringify(result)).toMatchObject({ success: true });
     });
 
-    it('a user whose kind cannot be read is refused an elevated child', async () => {
+    it('a user whose kind cannot be read because the grants resolver throws is refused an elevated child', async () => {
         const { engine, elevatedStarts } = engineWith(() => {
             throw new Error('grants store down');
         });
@@ -380,6 +388,73 @@ describe('an AI service account faces the door rule at a step that starts a chil
         expect(result.success).toBe(false);
         expect(elevatedStarts()).toBe(0);
         expect(result.innerRefusal?.message).toBe(UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL.message);
+    });
+
+    it('a user whose kind cannot be read because no grants resolver is wired is refused an elevated child', async () => {
+        const { engine, elevatedStarts } = engineWith(null);
+
+        const result = await engine.execute(ELEVATED_CHILD_PARENT.name, { userId: MEMBER } as any);
+
+        expect(result.success).toBe(false);
+        expect(elevatedStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({
+            code: UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL.code,
+            message: UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL.message,
+        });
+    });
+
+    it('a user whose kind cannot be read because the grants resolver answers nothing is refused an elevated child', async () => {
+        const { engine, grants, elevatedStarts } = engineWith(() => undefined);
+
+        const result = await engine.execute(ELEVATED_CHILD_PARENT.name, { userId: MEMBER } as any);
+
+        expect(grants).toHaveBeenCalled();
+        expect(result.success).toBe(false);
+        expect(elevatedStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({
+            code: UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL.code,
+            message: UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL.message,
+        });
+    });
+
+    it('a user whose kind is read as a person still starts the elevated child', async () => {
+        const { engine, elevatedStarts } = engineWith();
+
+        const result = await engine.execute(ELEVATED_CHILD_PARENT.name, { userId: MEMBER } as any);
+
+        expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+        expect(elevatedStarts()).toBe(1);
+    });
+});
+
+describe('a guest-origin run is never admitted by the system mark', () => {
+    it('a guest principal kind run carrying the system mark is refused a gated child', async () => {
+        const { engine, gatedUserChildStarts } = engineWith();
+
+        const result = await engine.execute(GATED_USER_CHILD_PARENT.name, systemStart({ principalKind: 'guest' }));
+
+        expect(result.success).toBe(false);
+        expect(gatedUserChildStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({ code: DOOR_REFUSAL.code, message: DOOR_REFUSAL.message });
+    });
+
+    it('a guest position run carrying the system mark is refused a gated child', async () => {
+        const { engine, gatedUserChildStarts } = engineWith();
+
+        const result = await engine.execute(GATED_USER_CHILD_PARENT.name, systemStart({ positions: ['guest'] }));
+
+        expect(result.success).toBe(false);
+        expect(gatedUserChildStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({ code: DOOR_REFUSAL.code, message: DOOR_REFUSAL.message });
+    });
+
+    it('a run carrying the system mark that is not guest-origin starts the gated child', async () => {
+        const { engine, gatedUserChildStarts } = engineWith();
+
+        const result = await engine.execute(GATED_USER_CHILD_PARENT.name, systemStart());
+
+        expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+        expect(gatedUserChildStarts()).toBe(1);
     });
 });
 

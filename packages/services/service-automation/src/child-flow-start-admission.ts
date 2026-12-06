@@ -48,19 +48,19 @@
  *  - **A run that names no user is a system start only when it carries the
  *    positive mark** `AutomationContext.startedBySystem` (server-set: the
  *    schedule and time-relative triggers, a door whose caller is the system
- *    principal, the record-change trigger for a system write, an in-process
- *    caller that declares a system start). Such a run starts its child as the
- *    system principal starts a flow at a door: admitted, nothing read.
+ *    principal, an in-process caller that declares a system start) **and is
+ *    not guest-origin**. Such a run starts its child as the system principal
+ *    starts a flow at a door: admitted, nothing read. A record-change run
+ *    never carries the mark, whatever wrote the record.
  *  - **A run that names no user and carries no mark holds no capability
  *    here**: a signed inbound hook's run, a run that carries the grants a door
- *    forwarded for its caller (the guest principal's included), a run a write
- *    that names no user started (a public form's submission among them), and
- *    a run any caller started without the mark. A child that names any
- *    capability fails the step.
+ *    forwarded for its caller (the guest principal's included), every
+ *    record-change run that names no user, and a run any caller started
+ *    without the mark. A child that names any capability fails the step.
  *
  * Fail closed: grants that could not be read (no resolver wired, a resolver
  * that throws or answers nothing) admit no declared capability, as a dry run's
- * admission reads them.
+ * admission reads them, and start no child that runs as the system.
  *
  * ## A child that runs as the system (ADR-0138 D2b, its run-time leg)
  *
@@ -77,7 +77,8 @@
  *    `aiAccountElevatedStartRefusal` (`@objectstack/core`'s
  *    `flow-start-rules.ts`), asked with no AI opt-in in hand: a step starts its
  *    child by name with no action, as the trigger routes and a dry run do. A
- *    user whose kind could not be read is refused with
+ *    user whose kind could not be read (no resolver wired, a resolver that
+ *    throws, or one that answers nothing) is refused with
  *    {@link UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL}: an elevated start is
  *    never admitted on a guess.
  *
@@ -141,7 +142,7 @@ export const UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL: FlowStartPermissionRefusal
     status: 403,
     message:
         'The user this run acts for could not be read, so it may not start a sub-flow that runs as the system. '
-        + 'Retry once the identity service answers.',
+        + "Retry once the identity service answers, or declare the sub-flow runAs: 'user'.",
 } as const);
 
 /** The body of `AutomationEngine#childFlowStartRefusal`; this module's header is its contract. */
@@ -158,13 +159,16 @@ export async function childFlowStartRefusal(
     // A child that names no capability and runs as the user is admitted with nothing read.
     if (!gated && !elevated) return null;
 
-    // [ADR-0138 D2b, run-time leg] A guest-origin run starts no elevated child.
-    if (elevated && isGuestOrigin(context)) return ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL;
+    // [ADR-0138 D2b, run-time leg] A guest-origin run starts no elevated
+    // child, and the system mark never admits it: read before the mark.
+    const guestOrigin = isGuestOrigin(context);
+    if (elevated && guestOrigin) return ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL;
 
     const userId = typeof context?.userId === 'string' && context.userId !== '' ? context.userId : undefined;
     if (userId === undefined) {
-        // The system's own start: only a run carrying the positive mark.
-        if (context?.startedBySystem === true) return null;
+        // The system's own start: only a run carrying the positive mark, and
+        // never a guest-origin one.
+        if (context?.startedBySystem === true && !guestOrigin) return null;
         // Any other run that names no user holds no capability here, and
         // starts no elevated child.
         if (elevated) return ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL;
@@ -174,16 +178,21 @@ export async function childFlowStartRefusal(
     // A run that names a user is judged as that user, whatever it carries.
     let systemPermissions: readonly string[] = [];
     let readKind: 'agent' | undefined;
-    let unread = false;
+    // Unread — no resolver wired, a resolver that throws, or one that
+    // answers nothing — admits no declared capability, and starts no elevated
+    // child: the user's kind is never guessed.
+    let unread = true;
     const resolver = this.userGrantsResolver;
     if (resolver) {
         try {
             const grants = await resolver(userId, context?.tenantId);
-            if (Array.isArray(grants?.systemPermissions)) systemPermissions = grants.systemPermissions;
-            if (grants?.principalKind === 'agent') readKind = 'agent';
+            if (grants !== undefined && grants !== null) {
+                unread = false;
+                if (Array.isArray(grants.systemPermissions)) systemPermissions = grants.systemPermissions;
+                if (grants.principalKind === 'agent') readKind = 'agent';
+            }
         } catch {
             // Unread grants admit nothing: refused, never admitted on a guess.
-            unread = true;
         }
     }
     if (elevated) {
