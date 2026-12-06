@@ -54,7 +54,7 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import '@objectstack/spec/identity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 
@@ -125,11 +125,33 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   useCanAuthorMetadata: () => canAuthor,
 }));
 
+// objectstack#39472 — what the package list says of the open package, and
+// whether the customization door is walled off for this caller. The default
+// list names nothing, so every case above that block reads the read-only
+// reason exactly as before.
+type ListedPkg = { id: string; name: string; writable: boolean; namespace: string | null; kernel?: true };
+const pkgList = vi.hoisted(() => ({ value: [] as ListedPkg[], reads: 0 }));
+const doorWalled = vi.hoisted(() => ({ value: false }));
+vi.mock('../studio-design/packages-io.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackages: async () => {
+    pkgList.reads += 1;
+    return pkgList.value;
+  },
+}));
+vi.mock('../studio-design/customizeOverride.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCustomizeDoorWalled: () => doorWalled.value,
+}));
+
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { t } from './i18n';
 
 afterEach(() => {
   cleanup();
+  pkgList.value = [];
+  pkgList.reads = 0;
+  doorWalled.value = false;
   allowEnvironmentOverlay = true;
   allowRuntimeCreate = false;
   canAuthor = true;
@@ -528,5 +550,51 @@ describe('PermissionMatrixEditPage — every locked control says why (objectstac
     } finally {
       server.set = { ...server.set, fields: {} };
     }
+  });
+});
+
+describe('PermissionMatrixEditPage — a customizable read-only package says where an edit goes (objectstack#39472)', () => {
+  const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en-US');
+  const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en-US');
+
+  it('a listed app package, door open: the lock reason is the customization one, never "switch packages"', async () => {
+    expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
+    pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    const group = screen.getByTestId('perm-lock-reason');
+    await waitFor(() => expect(group).toHaveAccessibleDescription(CUSTOMIZABLE));
+    expect(screen.getByLabelText('a_account Read')).toBeDisabled();
+    expect(screen.getByLabelText('a_account Read')).toHaveAccessibleDescription(CUSTOMIZABLE);
+    expect(packageReadOnlyMarks().map((el) => el.getAttribute('title'))).toContain(CUSTOMIZABLE);
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
+  });
+
+  it('CONTROL: a kernel package keeps the read-only reason once the list is read', async () => {
+    pkgList.value = [{ id: 'app.a', name: 'Kernel', writable: false, namespace: 'a', kernel: true }];
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId('perm-lock-reason')).toHaveAccessibleDescription(READ_ONLY);
+  });
+
+  it('CONTROL: with the customization door walled off for this caller, the read-only reason stays', async () => {
+    pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
+    doorWalled.value = true;
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId('perm-lock-reason')).toHaveAccessibleDescription(READ_ONLY);
+  });
+
+  it('CONTROL: a writable package reads no package list and gives no reason', async () => {
+    pkgList.value = [{ id: 'app.a', name: 'App A', writable: true, namespace: 'a' }];
+    renderMatrix();
+    await screen.findByText('Account');
+    expect(screen.getByTestId('perm-lock-reason')).not.toHaveAccessibleDescription(CUSTOMIZABLE);
+    expect(screen.getByLabelText('a_account Read')).toBeEnabled();
+    expect(pkgList.reads).toBe(0);
   });
 });

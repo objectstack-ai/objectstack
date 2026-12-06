@@ -81,6 +81,19 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   };
 });
 
+// objectstack#39472 — what the package list says of the base. Empty by
+// default (the base is not listed), so every case before that block reads the
+// read-only reason as it did; the rest of the module is the real one.
+type ListedPkg = { id: string; name: string; writable: boolean; namespace: string | null; kernel?: true };
+const pkgList = vi.hoisted(() => ({ value: [] as ListedPkg[], reads: 0 }));
+vi.mock('./packages-io', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackages: async () => {
+    pkgList.reads += 1;
+    return pkgList.value;
+  },
+}));
+
 // ── The metadata server, doubled at the client ─────────────────────────────
 
 const srv = vi.hoisted(() => ({
@@ -229,6 +242,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  pkgList.value = [];
+  pkgList.reads = 0;
   posture = 'single';
   operator = false;
   srv.base = clone(BASE_FLOW);
@@ -575,5 +590,38 @@ describe('the flow header says where a customized flow is saved (objectstack#296
     mount({ readOnly: false });
     await openFlow();
     expect(savedTo()).toBeNull();
+  });
+});
+
+describe('A locked flow of a customizable read-only package says where an edit goes (objectstack#39472)', () => {
+  const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en');
+  const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en');
+  const readOnlyLink = () => within(header().parentElement ?? document.body).findByTestId('studio-readonly-link', undefined, { timeout: 8000 });
+
+  it('a listed app package, door open: the header’s read-only mark gives the customization reason', async () => {
+    expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
+    pkgList.value = [{ id: BASE, name: 'HotCRM', writable: false, namespace: 'hotcrm' }];
+    mount();
+    await openFlow();
+    await waitFor(async () => expect(await readOnlyLink()).toHaveAttribute('title', CUSTOMIZABLE), { timeout: 8000 });
+  });
+
+  it('CONTROL: a kernel package keeps the read-only reason once the list is read', async () => {
+    pkgList.value = [{ id: BASE, name: 'HotCRM', writable: false, namespace: 'hotcrm', kernel: true }];
+    mount();
+    await openFlow();
+    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
+    await sleep(50);
+    expect(await readOnlyLink()).toHaveAttribute('title', READ_ONLY);
+  });
+
+  it('CONTROL: with the customization door walled off for this caller, the read-only reason stays', async () => {
+    pkgList.value = [{ id: BASE, name: 'HotCRM', writable: false, namespace: 'hotcrm' }];
+    posture = 'group';
+    mount({ walled: true });
+    await openFlow();
+    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
+    await sleep(50);
+    expect(await readOnlyLink()).toHaveAttribute('title', READ_ONLY);
   });
 });
