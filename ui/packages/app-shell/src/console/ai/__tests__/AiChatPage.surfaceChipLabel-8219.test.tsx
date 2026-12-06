@@ -21,6 +21,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The chat pane reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`;
+// load it here so collection pays that transform, not a clocked case.
+import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';

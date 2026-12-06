@@ -22,6 +22,9 @@ import '@testing-library/jest-dom/vitest';
 // The layout reaches `import('@objectstack/lint')` (the draft bar's publish
 // preflight); pay its first load at collection, never inside a clocked case.
 import '@objectstack/lint';
+// The chat pane reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`;
+// load it here so collection pays that transform, not a clocked case.
+import '@object-ui/plugin-grid';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, cleanup } from '@testing-library/react';
