@@ -3,9 +3,9 @@
 /**
  * The workbench app's identity, and its place in the app switcher.
  *
- * The workbench is the platform's built-in starting app (its home, tasks,
- * notes and approvals), declared like Account: a system-scope package
- * `com.objectstack.workbench` whose app is named `workbench`. Every app
+ * The workbench is the starting app the platform ships by default (its home,
+ * tasks, notes and approvals): the package `com.objectstack.workbench`, whose
+ * app is named `workbench`. Every app
  * switcher offers it as its first app row, desktop dropdown and phone list
  * alike, so the way back to it from any app is the same row in the same place.
  *
