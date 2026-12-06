@@ -31,10 +31,22 @@
  * As at the removal side (`purge.ts`, {@link recycleBinWallDenies}): a caller
  * the wall denies sees no entry, and the read is scoped by the caller's
  * organization through the bin's driver options.
+ *
+ * ## The overview across objects (#39474)
+ *
+ * {@link listRecycleBinOverview} answers the entries of every object whose bin
+ * the caller manages, newest first, with each object's count: the ruling on
+ * #39409 item 1 (option A of analysis 7397866372), "only objects whose bin
+ * the admin manages, unreadable objects omitted, field-level masking applied,
+ * no purge-all". The object set is built from the grant before any bin read
+ * ({@link callerManagedRecycleBinObjects}, one resolver call folded as the
+ * per-object listing folds it, fail closed), and both reads name exactly that
+ * set. It is a read only: restore, purge and empty stay per object.
  */
 
 import { RECYCLE_BIN_GRANT_KEYS, RECYCLE_BIN_OBJECT, type RecycleBinSnapshot } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { callerRecycleBinManagement, parseSnapshot, type RecycleBinRestoreHost } from './restore.js';
 import { recycleBinCallRefusal, recycleBinPlatformObjectRefusal, recycleBinWallDenies } from './purge.js';
 import { recycleBinTakesObject } from './capture.js';
@@ -137,13 +149,19 @@ export async function assertCallerManagesRecycleBin(
   if (answer !== 'manages') throw notManagerRefusal(object, answer === 'unanswered');
 }
 
-/** A whole number in `[min, max]`, or the refusal naming `param`. */
-function pageNumber(value: unknown, fallback: number, min: number, max: number, param: string, object: string): number {
+/**
+ * A whole number in `[min, max]`, or the refusal naming `param`. `object` is
+ * the per-object listing's object; `undefined` for the overview.
+ */
+function pageNumber(value: unknown, fallback: number, min: number, max: number, param: string, object: string | undefined): number {
   if (value === undefined) return fallback;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    const call = object === undefined
+      ? `ObjectQL.listRecycleBinOverview({ ${param} })`
+      : `ObjectQL.listRecycleBin('${object}', { ${param} })`;
     throw recycleBinCallRefusal(
       `The recycle-bin listing's '${param}' must be a whole number from ${min} to ${max}.`,
-      `ObjectQL.listRecycleBin('${object}', { ${param} }) takes a whole number from ${min} to ${max}; got ${JSON.stringify(value)}.`,
+      `${call} takes a whole number from ${min} to ${max}; got ${JSON.stringify(value)}.`,
       object,
       param,
     );
@@ -158,6 +176,21 @@ function textOrUndefined(value: unknown): string | undefined {
 
 function numberOrUndefined(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** One stored bin row as the listings answer it. */
+function listedEntry(row: Record<string, unknown>, object: string): RecycleBinListedEntry {
+  return {
+    id: String(row.id),
+    object,
+    recordId: row.record_id == null ? '' : String(row.record_id),
+    recordCount: numberOrUndefined(row.record_count) ?? 0,
+    snapshot: parseSnapshot(row.snapshot),
+    deletedBy: textOrUndefined(row.deleted_by),
+    deletedAt: textOrUndefined(row.deleted_at),
+    retentionDays: numberOrUndefined(row.retention_days),
+    purgeAfter: textOrUndefined(row.purge_after),
+  };
 }
 
 /**
@@ -203,17 +236,245 @@ export async function listRecycleBin(
   const entries: RecycleBinListedEntry[] = [];
   for (const row of rows.slice(0, limit)) {
     if (row?.id == null || row.object_name !== object) continue;
-    entries.push({
-      id: String(row.id),
-      object,
-      recordId: row.record_id == null ? '' : String(row.record_id),
-      recordCount: numberOrUndefined(row.record_count) ?? 0,
-      snapshot: parseSnapshot(row.snapshot),
-      deletedBy: textOrUndefined(row.deleted_by),
-      deletedAt: textOrUndefined(row.deleted_at),
-      retentionDays: numberOrUndefined(row.retention_days),
-      purgeAfter: textOrUndefined(row.purge_after),
-    });
+    entries.push(listedEntry(row, object));
   }
   return { object, entries, hasMore: rows.length > limit };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The overview: the entries of every object whose bin the caller manages.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What {@link listRecycleBinOverview} reads off the engine: the listing's
+ * host, with a registry that can also enumerate the objects (the system's
+ * set).
+ */
+export type RecycleBinOverviewHost = Omit<RecycleBinListHost, '_registry'> & {
+  readonly _registry: { getObject(name: string): unknown; getAllObjects(): ReadonlyArray<{ name?: unknown }> };
+};
+
+/** The options `ObjectQL.listRecycleBinOverview` takes. */
+export interface RecycleBinOverviewOptions {
+  /** The caller; its effective permissions decide the object set, and it scopes the entries to its organization. */
+  context?: ExecutionContext;
+  /** How many entries to answer, 1 to {@link RECYCLE_BIN_LIST_MAX_LIMIT}; default {@link RECYCLE_BIN_LIST_DEFAULT_LIMIT}. */
+  limit?: number;
+  /** How many entries to skip, newest first; default 0. */
+  offset?: number;
+  /**
+   * Narrows the ENTRIES (never the counts) to one object. An object outside
+   * the caller's set answers no entries, as an unknown one does: the filter
+   * is never a way to learn what the set leaves out.
+   */
+  object?: string;
+  /**
+   * Narrows the object set further, never widens it: an object it answers
+   * `false` for (or throws on) is left out of the entries and the counts
+   * alike. The REST door passes the objects' API-exposure gate here, so the
+   * overview serves no object the per-object door would not.
+   */
+  admit?: (object: string) => boolean | Promise<boolean>;
+}
+
+/** How many entries the bin holds for one object of the overview's set. */
+export interface RecycleBinObjectCount {
+  readonly object: string;
+  readonly count: number;
+}
+
+/** What `ObjectQL.listRecycleBinOverview` answers. */
+export interface RecycleBinOverviewResult {
+  /**
+   * Per object of the set, how many entries the caller's organization holds,
+   * by object name; an object of the set with no entry is absent. Over the
+   * whole set, whatever `object` narrowed the entries to.
+   */
+  readonly counts: readonly RecycleBinObjectCount[];
+  /** One page of the set's entries (or the `object` filter's), newest first. */
+  readonly entries: readonly RecycleBinListedEntry[];
+  /** Whether at least one more entry follows this page. */
+  readonly hasMore: boolean;
+}
+
+/** A machine name the bin can hold entries of: snake_case, outside the platform namespaces. */
+const OBJECT_NAME = /^[a-z_][a-z0-9_]*$/;
+
+/** The overview's refusal when no effective-permission resolver answers: fail closed. */
+function overviewUnansweredRefusal(): Error {
+  const err: any = new Error(
+    'Listing the recycle bin across objects needs the recycle-bin manager permission, and it could not be read.',
+  );
+  err.code = 'PERMISSION_DENIED';
+  err.status = 403;
+  err.httpStatus = 403;
+  err.developerMessage =
+    `The recycle-bin overview lists the objects whose '${RECYCLE_BIN_GRANT_KEYS.manage}' the caller holds (ADR-0148 D5). ` +
+    'No effective-permission resolver answered for this caller, so the overview failed closed.';
+  return err;
+}
+
+/**
+ * [#39474, ADR-0148 D5] The objects whose recycle bin `context` manages, by
+ * name, sorted: the object set of the overview. Built from the grant FIRST,
+ * never by filtering entries after a read.
+ *
+ * - The system manages every bin: every registered object the bin takes.
+ * - Any other caller: each entry of its effective-permission map (one
+ *   resolver call, the map `/me/permissions` serves and the per-object
+ *   listing folds) that names an object the bin takes and grants
+ *   `manageRecycleBin` by the spec's fold (`read` bounds it, so an object the
+ *   caller cannot read is never in the set). A key that is not an object name
+ *   (a `'*'` wildcard) is not an object: the per-object listing reads the
+ *   object's own key only, and so does this.
+ * - No resolver registered, or one that throws: `403 PERMISSION_DENIED`, as
+ *   the per-object listing answers. Fail closed, never everything.
+ */
+export async function callerManagedRecycleBinObjects(
+  this: Pick<RecycleBinOverviewHost, '_registry' | 'effectiveObjectPermissionsResolver' | 'logger'>,
+  context: ExecutionContext | undefined,
+): Promise<string[]> {
+  if (context?.isSystem === true) {
+    const names = new Set<string>();
+    for (const o of this._registry.getAllObjects()) {
+      if (typeof o?.name === 'string' && OBJECT_NAME.test(o.name) && recycleBinTakesObject(o.name)) names.add(o.name);
+    }
+    return [...names].sort();
+  }
+  const resolver = this.effectiveObjectPermissionsResolver;
+  if (!resolver) throw overviewUnansweredRefusal();
+  let permissions: unknown;
+  try {
+    permissions = await resolver(context);
+  } catch (error) {
+    this.logger.warn('[recycle-bin] the effective-permission resolution failed, so the overview is refused (failed closed)', { error });
+    throw overviewUnansweredRefusal();
+  }
+  if (permissions === null || typeof permissions !== 'object') return [];
+  const names: string[] = [];
+  for (const [name, permission] of Object.entries(permissions as Record<string, unknown>)) {
+    if (!OBJECT_NAME.test(name) || !recycleBinTakesObject(name)) continue;
+    if (permission === null || typeof permission !== 'object') continue;
+    if (objectPermissionGrants(permission as EffectiveObjectPermission, RECYCLE_BIN_GRANT_KEYS.manage)) names.push(name);
+  }
+  return names.sort();
+}
+
+/** `admit` over `names`, in order; an object it throws on is left out. */
+async function admitted(names: readonly string[], admit: RecycleBinOverviewOptions['admit']): Promise<string[]> {
+  if (!admit) return [...names];
+  const kept: string[] = [];
+  for (const name of names) {
+    let ok = false;
+    try {
+      ok = (await admit(name)) === true;
+    } catch {
+      ok = false;
+    }
+    if (ok) kept.push(name);
+  }
+  return kept;
+}
+
+/**
+ * The entry counts of `objects` in the bin, one store read: a `GROUP BY
+ * object_name` the driver runs (`aggregate`), scoped by the same driver
+ * options as the entries. A driver with no `aggregate` is asked one `count`
+ * per object. Only objects of `objects` are ever counted: the read names them.
+ */
+async function countEntries(
+  driver: any,
+  objects: readonly string[],
+  driverOptions: unknown,
+): Promise<RecycleBinObjectCount[]> {
+  const counts = new Map<string, number>();
+  if (typeof driver.aggregate === 'function') {
+    const rows = ((await driver.aggregate(
+      RECYCLE_BIN_OBJECT,
+      {
+        object: RECYCLE_BIN_OBJECT,
+        where: { object_name: { $in: [...objects] } },
+        groupBy: ['object_name'],
+        aggregations: [{ function: 'count', alias: 'entry_count' }],
+      },
+      driverOptions,
+    )) ?? []) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const name = row?.object_name;
+      const n = Number(row?.entry_count);
+      if (typeof name === 'string' && objects.includes(name) && Number.isFinite(n) && n > 0) counts.set(name, n);
+    }
+  } else {
+    for (const name of objects) {
+      const n = Number(await driver.count(RECYCLE_BIN_OBJECT, { object: RECYCLE_BIN_OBJECT, where: { object_name: name } }, driverOptions));
+      if (Number.isFinite(n) && n > 0) counts.set(name, n);
+    }
+  }
+  return [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([object, count]) => ({ object, count }));
+}
+
+/**
+ * [#39474, ADR-0148 D4/D5] The body of `ObjectQL.listRecycleBinOverview`: one
+ * page of the entries of every object whose bin the caller manages, newest
+ * first, with each object's entry count, in the caller's organization.
+ *
+ * The object set comes first ({@link callerManagedRecycleBinObjects}), then
+ * `admit` narrows it; both reads (entries and counts) name exactly that set
+ * (`object_name IN …`), under the bin's driver options for the caller's
+ * organization. So no entry, count or object name of an object outside the
+ * set is read, let alone answered. An empty set reads nothing.
+ *
+ * Each entry as the bin holds it, unmasked, as the per-object listing
+ * answers it: field-level security is the caller's to apply, by each row's
+ * own object (the REST door does). Acts stay per object: restore, purge and
+ * empty keep their own verbs, and there is no cross-object empty.
+ *
+ * An empty answer when the composition registers no bin or the tenant wall
+ * denies the caller.
+ */
+export async function listRecycleBinOverview(
+  this: RecycleBinOverviewHost,
+  options?: RecycleBinOverviewOptions,
+): Promise<RecycleBinOverviewResult> {
+  const filter = options?.object;
+  if (filter !== undefined && (typeof filter !== 'string' || filter === '')) {
+    throw recycleBinCallRefusal(
+      'The recycle-bin overview\'s object filter names an object.',
+      `ObjectQL.listRecycleBinOverview({ object }) takes the object name as a non-empty string; got ${JSON.stringify(filter)}.`,
+      undefined,
+      'object',
+    );
+  }
+  const limit = pageNumber(options?.limit, RECYCLE_BIN_LIST_DEFAULT_LIMIT, 1, RECYCLE_BIN_LIST_MAX_LIMIT, 'limit', undefined);
+  const offset = pageNumber(options?.offset, 0, 0, Number.MAX_SAFE_INTEGER, 'offset', undefined);
+  const context = options?.context;
+  const managed = await callerManagedRecycleBinObjects.call(this, context);
+  const empty: RecycleBinOverviewResult = { counts: [], entries: [], hasMore: false };
+  if (!this._registry.getObject(RECYCLE_BIN_OBJECT)) return empty;
+  if (recycleBinWallDenies.call(this, context)) return empty;
+  const set = await admitted(managed, options?.admit);
+  if (set.length === 0) return empty;
+  const driver = this.getDriver(RECYCLE_BIN_OBJECT);
+  const driverOptions = this.buildDriverOptions(RECYCLE_BIN_OBJECT, context);
+  const counts = await countEntries(driver, set, driverOptions);
+  const listed = filter === undefined ? set : set.filter((name) => name === filter);
+  if (listed.length === 0) return { counts, entries: [], hasMore: false };
+  const rows = ((await driver.find(
+    RECYCLE_BIN_OBJECT,
+    {
+      object: RECYCLE_BIN_OBJECT,
+      where: { object_name: { $in: listed } },
+      orderBy: [{ field: 'deleted_at', order: 'desc' }, { field: 'id', order: 'desc' }],
+      limit: limit + 1,
+      ...(offset > 0 ? { offset } : {}),
+    },
+    driverOptions,
+  )) ?? []) as Array<Record<string, unknown>>;
+  const entries: RecycleBinListedEntry[] = [];
+  for (const row of rows.slice(0, limit)) {
+    const object = row?.object_name;
+    if (row?.id == null || typeof object !== 'string' || !listed.includes(object)) continue;
+    entries.push(listedEntry(row, object));
+  }
+  return { counts, entries, hasMore: rows.length > limit };
 }

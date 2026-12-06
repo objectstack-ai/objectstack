@@ -84,7 +84,15 @@ import { openRecycleBinCapture, type RecycleBinCapture } from './recycle-bin/cap
 import { emptyRecycleBin, purgeRecycleBinEntry, type RecycleBinRemovalOptions } from './recycle-bin/purge.js';
 import type { RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { restoreRecycleBinEntry, type RecycleBinRestoreOptions, type RecycleBinRestoreResult } from './recycle-bin/restore.js';
-import { listRecycleBin, type RecycleBinDeleteObservability, type RecycleBinListOptions, type RecycleBinListResult } from './recycle-bin/list.js';
+import {
+  listRecycleBin,
+  listRecycleBinOverview,
+  type RecycleBinDeleteObservability,
+  type RecycleBinListOptions,
+  type RecycleBinListResult,
+  type RecycleBinOverviewOptions,
+  type RecycleBinOverviewResult,
+} from './recycle-bin/list.js';
 // [#25522 cut 6] The predicate-write hook dispatch bodies; the methods of the
 // same names below hand each body the members it reads (`HookDispatchHost`).
 import {
@@ -5096,6 +5104,29 @@ export class ObjectQL implements IObjectQLEngine {
       engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
     };
     return listRecycleBin.call(host, object, options);
+  }
+
+  /**
+   * [#39474, ADR-0148 D5] One page of the recycle-bin entries of every object
+   * whose bin the caller manages, newest first, with each object's entry
+   * count, in the caller's organization. The object set is built from the
+   * caller's effective permissions before any bin read; no resolver answering
+   * is refused `403 PERMISSION_DENIED`. Served unmasked, as `listRecycleBin`.
+   * The body lives in `recycle-bin/list.ts`, its docblock with it.
+   */
+  listRecycleBinOverview(options?: RecycleBinOverviewOptions): Promise<RecycleBinOverviewResult> {
+    const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
+    const readResolver = () => this._effectiveObjectPermissionsResolver;
+    const host: ThisParameterType<typeof listRecycleBinOverview> = {
+      get _registry() { return readRegistry(); },
+      get logger() { return readLogger(); },
+      get effectiveObjectPermissionsResolver() { return readResolver(); },
+      getDriver: (...a) => this.getDriver(...a),
+      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
+      engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
+    };
+    return listRecycleBinOverview.call(host, options);
   }
 
   /**
