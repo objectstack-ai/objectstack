@@ -578,8 +578,8 @@
  * here exactly when post-stamped would refuse it; ⛔ no reader is restated in this file. Fail closed: a missing,
  * empty, unreadable or off-tier transcript refuses, and so does a reader that does not load (3). A body that is no
  * record, or a record naming another tier, passes unchanged with no evidence; `tier_evidence` on any other op is
- * refused. A record carrying the template's `Tier-evidence: declared` line passes with no key (ruling record
- * 7463159328, a host that keeps no transcript); a key handed with it is still judged, and still refuses.
+ * refused. A record carrying `TIER_DECLARED_LINE` right under its `Served-tier:` passes with no key on a host that
+ * keeps no session transcript (ruling record 7463159328); a key handed with it is refused (review 7463721907).
  *
  * The evidence is judged HERE, on the seat, and ⛔ never travels: the key is taken off every action before the
  * packer, so neither the path nor the transcript enters the payload. Two measured reasons, not a preference — the
@@ -1021,10 +1021,10 @@ export async function loadRecordTierJudge() {
  * evidence. The key is read HERE and taken off every action, so the path never leaves this process. ⛔ The key on any
  * other op, or naming no file, is refused. Pure but for the one read `refusalOf` makes of the transcript.
  *
- * A record or analysis carrying the `Tier-evidence: declared` line passes with NO key (ruling record 7463159328: the
- * host keeps no transcript) — `refusalOf` itself says so. A key handed WITH it is still opened and judged, because
- * whether a body claims the tier is `claimOf`'s answer (post-stamped's `recordTierClaim`), declared or not: ⛔ a
- * transcript that refuses is never downgraded to the declaration.
+ * A record carrying `TIER_DECLARED_LINE` passes with NO key on a host that keeps no session transcript (ruling record
+ * 7463159328) — `refusalOf` itself says so, and refuses it where the host keeps one. A key handed WITH it reaches
+ * `refusalOf` too, because whether a body claims the tier is `claimOf`'s answer (post-stamped's `recordTierClaim`),
+ * declared or not — and is refused there: the line says no transcript was judged (review 7463721907, S2).
  *
  * @param {unknown} actions the actions file as handed
  * @param {(body: string, evidence: string|null) => ({ why: string }|null)} refusalOf the stamped writers' reader
@@ -1043,7 +1043,8 @@ export function judgeRecordTierEvidence(actions, refusalOf, claimOf) {
     const op = String(a.op);
     const claimsTier = () => TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' && claimOf(a.body) !== null;
     if (!Object.hasOwn(a, TIER_EVIDENCE_KEY)) {
-      if (TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' && refusalOf(a.body, null) !== null) refused.push({ action, op, kind: 'record', why: `the action carries no ${TIER_EVIDENCE_KEY} and its body no \`Tier-evidence: declared\` line, so nothing shows the review was served at the tier` });
+      const bare = TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' ? refusalOf(a.body, null) : null;
+      if (bare !== null) refused.push({ action, op, kind: 'record', why: bare.declared === 'host' ? bare.why : `the action carries no ${TIER_EVIDENCE_KEY}, so nothing shows the review was served at the tier` });
       return a;
     }
     const { [TIER_EVIDENCE_KEY]: evidence, ...rest } = a;
@@ -4675,10 +4676,30 @@ export async function selfTest() {
       t("⛔ an OFF-TIER transcript is refused, on verify-review-tier's own verdict", [rows(off), off.refused[0]?.why.startsWith('verify-review-tier: REFUSED')], [['1:comment:record'], true]);
       t('⛔ fail closed: a transcript that cannot be read is refused (a record row), and one named by an empty string or a non-string is refused (a key row)', [rows(J([{ op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: missing }])), rows(J([{ op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: '' }, { op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: 17 }]))], [['1:comment:record'], ['1:comment:key', '2:comment:key']]);
       const { TIER_DECLARED_LINE } = await import('../record-recognisers.mjs');
+      const { mkdirSync } = await import('node:fs');
       const DECLARED = REC(TIER_NAME).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
-      const declaredBare = J([{ op: 'comment', issue: 7, body: DECLARED }]);
-      t('⭐ DECLARED (ruling 7463159328): a record carrying the `Tier-evidence: declared` line passes with NO tier_evidence, the very object handed', [rows(declaredBare), declaredBare.read, DECLARED.includes(TIER_DECLARED_LINE)], [[], [], true]);
-      t('⛔ …and a transcript handed WITH it is still opened: off-tier or unreadable refuses (never downgraded to declared), at tier passes judged', [rows(J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: offTier }])), rows(J([{ op: 'comment_edit', comment_id: 9, body: DECLARED, tier_evidence: missing }])), J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: atTier }]).read], [['1:comment:record'], ['1:comment_edit:record'], [{ action: 1, op: 'comment', judged: true }]]);
+      // The host probe reads HOME: a fake one with no session transcript, and one that keeps one (review 7463721907, S2).
+      const bareHome = join(dir, 'home-bare');
+      mkdirSync(join(bareHome, '.claude', 'projects', '-home-user'), { recursive: true });
+      const keptHome = join(dir, 'home-kept');
+      mkdirSync(join(keptHome, '.claude', 'projects', '-home-user'), { recursive: true });
+      writeFileSync(join(keptHome, '.claude', 'projects', '-home-user', 'SESSION.jsonl'), '{}\n', 'utf8');
+      const onHome = (home, fn) => {
+        const saved = [process.env.HOME, process.env.CLAUDE_CONFIG_DIR];
+        process.env.HOME = home;
+        delete process.env.CLAUDE_CONFIG_DIR;
+        try {
+          return fn();
+        } finally {
+          if (saved[0] === undefined) delete process.env.HOME; else process.env.HOME = saved[0];
+          if (saved[1] !== undefined) process.env.CLAUDE_CONFIG_DIR = saved[1];
+        }
+      };
+      const declaredBare = onHome(bareHome, () => J([{ op: 'comment', issue: 7, body: DECLARED }]));
+      t('⭐ DECLARED (ruling 7463159328): on a host keeping no session transcript, a record carrying the line passes with NO tier_evidence, the very object handed', [rows(declaredBare), declaredBare.read, DECLARED.includes(TIER_DECLARED_LINE)], [[], [], true]);
+      const declaredKept = onHome(keptHome, () => J([{ op: 'comment', issue: 7, body: DECLARED }]));
+      t('⛔ …and on a host that keeps one it is refused, a record row saying why', [rows(declaredKept), declaredKept.refused[0]?.why.includes('keeps a session transcript')], [['1:comment:record'], true]);
+      t('⛔ a transcript handed WITH the line is opened and refused, whatever it reads — at tier, off tier or unreadable', onHome(bareHome, () => [rows(J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: atTier }])), rows(J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: offTier }])), rows(J([{ op: 'comment_edit', comment_id: 9, body: DECLARED, tier_evidence: missing }]))]), [['1:comment:record'], ['1:comment:record'], ['1:comment_edit:record']]);
       t('structural: main hands the judge post-stamped\'s recordTierClaim as claimOf', [judge.claimOf === (await import('../post-stamped.mjs')).recordTierClaim, /judgeRecordTierEvidence\(actions, judge\.refusalOf, judge\.claimOf\)/u.test(readReal(SELF_PATH, 'utf8'))], [true, true]);
       const plain = [{ op: 'comment', issue: 7, body: NOTE }, { op: 'comment', issue: 7, body: REC(TIER_DEFAULT_NAME) }];
       const passed = J(plain);
@@ -5155,7 +5176,7 @@ const USAGE = [
   '  A comment or comment_edit whose body is a `## Contract review` record naming CONTRACT_REVIEW_TIER carries',
   '  "tier_evidence": "TRANSCRIPT", the reviewing run\'s transcript, which verify-review-tier.mjs must pass (post-stamped\'s',
   '  rule), or the file is refused (2); the path is read here and never enters the payload. A record carrying the',
-  '  `Tier-evidence: declared` line needs no key (ruling 7463159328); a key given with it is still judged.',
+  '  `--template --declared` line needs no key on a host keeping no session transcript (ruling 7463159328); never both.',
   '  An advisory_read names ghsa_id alone: this process makes its one-time key pair, sends the public half, and opens',
   '  the sealed answer with the private half, which never leaves memory. An answer over one page is read page by page,',
   '  each its own stroke and key, and joined before anything prints. --reveal prints the opened text to stdout, and',

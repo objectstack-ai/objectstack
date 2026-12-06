@@ -1383,7 +1383,7 @@ const USAGE = [
   '  named `Dogfood battery (opt-in)` on the head sha (label `needs:dogfood-battery`), and a diff that leaves that lane alone; else exit 2.',
   '  A `## Contract review` record or a decision analysis naming CONTRACT_REVIEW_TIER folds only with --tier-evidence PATH,',
   '  the reviewing or analysing run\'s transcript, passed by verify-review-tier.mjs (post-stamped\'s rule; the path stays local),',
-  '  or with no transcript on its `Tier-evidence: declared` line (ruling 7463159328); a given transcript still refuses.',
+  '  or, a record only, on its `--template --declared` line where the host keeps no session transcript (ruling 7463159328).',
   '  --handoff hands a Tier H pull to its approvers in ONE stroke: the request comment, `pm:awaiting-merge`, the',
   '  author-approver assigned, every other uncovered GOVERNED_APPROVERS account requested; read back with H43 and H48.',
   '  Refused (exit 2, zero writes) unless check-governed-merges --pr reads Tier H (or the size limb) and the thread holds',
