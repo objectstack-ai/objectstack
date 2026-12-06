@@ -63,6 +63,7 @@ import type {
 // what forced this file to cast its way out of its own contract to read
 // fields the caller had already supplied.
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { decisionDelegationOf, type ApprovalDecisionDelegation } from './approval-service/decision-delegation.js';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
@@ -487,6 +488,15 @@ function impersonatorOf(context: ExecutionContext | undefined): string | undefin
   if (typeof by !== 'string') return undefined;
   const trimmed = by.trim();
   return trimmed ? trimmed : undefined;
+}
+
+/**
+ * [ADR-0090 D10] The delegation members of a signal a door already built or
+ * journalled, as a fresh {@link ApprovalDecisionDelegation}: the delegator,
+ * the client when named, and the ceiling (empty when absent).
+ */
+function delegationMembersOf(signal: Partial<ApprovalDecisionDelegation>): Partial<ApprovalDecisionDelegation> {
+  return decisionDelegationOf(signal as unknown as ExecutionContext) ?? {};
 }
 
 /**
@@ -8042,7 +8052,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async serviceResume(
     runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string },
+    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
   ): Promise<SubflowParentStrandReport | undefined> {
     const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
     const reported = result as
@@ -8387,7 +8397,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     runId: string,
     requestId: string,
     what: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string },
+    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
     decision: string,
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
@@ -8444,6 +8454,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           branchLabel: signal.branchLabel, output: signal.output, decision, what,
           ...(signal.resumedBy ? { resumedBy: signal.resumedBy } : {}),
           ...(signal.resumedBy && signal.impersonatedBy ? { impersonatedBy: signal.impersonatedBy } : {}),
+          // [ADR-0090 D10] The decider's delegation, so a replay bounds the segment as the decision did.
+          ...(signal.resumedBy && signal.onBehalfOf ? delegationMembersOf(signal) : {}),
         });
       }
       // [#34579] The refusal the continuation met rides the same envelope —
@@ -8549,6 +8561,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // session), never off the input: the decider's segment names them, as
       // the decision's own audit row does. Only beside a decider.
       const impersonatedBy = decider ? impersonatorOf(context) : undefined;
+      // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
+      // segment bounded as that delegation: the decider's delegation, off the
+      // decision request's own context, only beside a decider.
+      const delegation = decider ? decisionDelegationOf(context) : undefined;
       let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
       try {
         outcome = await this.resumeRecordedOutcome(
@@ -8563,6 +8579,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             output: { ...(result.outputs ?? {}), decision: result.decision, requestId },
             ...(decider ? { resumedBy: decider } : {}),
             ...(impersonatedBy ? { impersonatedBy } : {}),
+            ...(delegation ?? {}),
           },
           result.decision,
         );
@@ -11473,6 +11490,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ...(typeof signal.resumedBy === 'string' && signal.resumedBy
             && typeof signal.impersonatedBy === 'string' && signal.impersonatedBy.trim()
             ? { impersonatedBy: signal.impersonatedBy.trim() } : {}),
+          // [ADR-0090 D10] The journalled delegation beside that decider: the
+          // replayed segment is bounded exactly as the decision's own was.
+          ...(typeof signal.resumedBy === 'string' && signal.resumedBy && signal.onBehalfOf
+            ? delegationMembersOf(signal) : {}),
         },
         signal.decision,
       );
