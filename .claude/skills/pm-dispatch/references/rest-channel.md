@@ -10,8 +10,8 @@
 - `objectstack-fleet[bot]` 经 `fleet-write` 中继:五个写工具与 `with-fleet.sh --via auto` 共一选择器。
 - 三条件全立才 `dispatch`:`CCR_AGENT_PROXY_ENABLED=1`、会话 id、中继活着;否则 `direct`,印一行。
 - 会话 id 由容器 `CLAUDE_CODE_REMOTE_SESSION_ID` 派生,`OS_FLEET_SESSION` 覆盖它。
-- ⛔ 它、赋值与 `cd … &&` 前缀都落分类器;多仓云会话首调单独裸 `cd /home/user/objectstack`。
-- 例外:项目线程容器不带会话 id ⇒ 必给:`dispatch.mjs` 用 `--session`,余工具读 `OS_FLEET_SESSION`。
+- ⛔ `OS_FLEET_SESSION`、赋值与 `cd … &&` 前缀都落分类器;多仓云会话首调单独裸 `cd /home/user/objectstack`。
+- 例外:项目线程容器可不带会话 id(`--route` 答 `"failed":"session"`)⇒ 必给:`dispatch.mjs` 用 `--session`,余工具读 `OS_FLEET_SESSION`。
 - 活着 = 工作流文件在 `main` 且 Actions 状态 `active`;维护者在 Actions UI 停用即整队回 `direct`。
 - dispatch 带会话令牌发往 objectstack;run 在 runner 上以逐次铸造、窄到目标仓的 App 令牌执行。
 - 闭合 op 表住 `fleet-write/ops.mjs`;读侧不走中继;批量恒走逐 op 工具。

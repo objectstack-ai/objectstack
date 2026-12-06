@@ -96,7 +96,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/readings-ci.md', 4900],
   ['.claude/skills/pm-dispatch/references/readings-shell.md', 2492],
   ['.claude/skills/pm-dispatch/references/readings-session.md', 4828],
-  ['.claude/skills/pm-dispatch/references/rest-channel.md', 7892], // raised 7698 → 7892 (+194, the landed bytes) by ruling record 7460122054, item 4 (「现在派发处理」): a project-thread container carries no session id of its own, so the session is passed (`--session` on dispatch.mjs, `OS_FLEET_SESSION` for the other tools), and the relay `pr_create` takes no `draft` key
+  ['.claude/skills/pm-dispatch/references/rest-channel.md', 7945], // raised 7698 → 7945 (+247, the landed bytes) by ruling record 7460122054, item 4 (「现在派发处理」): a project-thread container MAY carry no session id (`--route` answers failed session), and then the session is passed (`--session` on dispatch.mjs, `OS_FLEET_SESSION` for the other tools); the classifier line names `OS_FLEET_SESSION` instead of a stale pronoun; and the relay `pr_create` takes no `draft` key
   ['.claude/skills/pm-dispatch/references/l1-review-checklist.md', 6875],
   ['.claude/skills/pm-dispatch/references/review-checklist.md', 79],
   ['.claude/skills/pm-dispatch/references/landing-operations.md', 10960], // raised 10705 → 10960 (+255 B, the www.objectos.ai single-post multilingual exception to the 3,000-line line) by ruling record www.objectos.ai#267 comment 7428239032 (the maintainer's 2026-12-05 ruling, its scope stated there): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」
