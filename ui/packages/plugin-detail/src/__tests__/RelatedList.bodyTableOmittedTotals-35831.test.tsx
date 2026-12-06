@@ -81,7 +81,7 @@ const usd = { currencyMode: 'fixed', defaultCurrency: 'USD' };
 const FIELDS: Record<string, Record<string, unknown>> = {
   name: { type: 'text', label: 'Line' },
   quote: { type: 'master_detail', reference: 'quote', label: 'Quote' },
-  price: { type: 'currency', label: 'Unit price', currencyConfig: usd },
+  price: { type: 'currency', label: 'Price', currencyConfig: usd },
   sku: { type: 'text', label: 'SKU' },
   description: { type: 'text', label: 'Description' },
   owner: { type: 'text', label: 'Business owner' },
@@ -98,11 +98,21 @@ const ROWS = [
 ];
 const ALL = ['name', 'price', 'sku', 'description', 'owner', 'status', 'region', 'note', 'line_amount', 'tax'];
 
+/**
+ * The quote rolls up the three summed columns with `sum`: a column totals only
+ * when its parent declares it additive (objectstack#39800).
+ */
+const sumOf = (field: string) => ({ type: 'summary', summaryOperations: { object: 'quote_line', field, function: 'sum' } });
+const QUOTE = {
+  name: 'quote',
+  fields: { currency_code: { type: 'text' }, price_total: sumOf('price'), amount_total: sumOf('line_amount'), tax_total: sumOf('tax') },
+};
+
 function renderLines(keys: readonly string[]) {
   const aggregate = serverAggregate(ROWS);
   render(
     <LocalizationProvider value={{ locale: 'en-US', currency: 'USD' }}>
-      <RecordContextProvider objectName="quote" recordId="q1" objectSchema={{ name: 'quote', fields: { currency_code: { type: 'text' } } }} data={{ id: 'q1', currency_code: 'EUR' }}>
+      <RecordContextProvider objectName="quote" recordId="q1" objectSchema={QUOTE} data={{ id: 'q1', currency_code: 'EUR' }}>
         <RecordBodyTablesContext.Provider value={new Set(['quote_line.quote'])}>
           <RelatedEnlargeContext.Provider value={vi.fn()}>
             <RelatedList

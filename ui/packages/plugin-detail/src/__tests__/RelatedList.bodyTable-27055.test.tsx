@@ -13,9 +13,10 @@
  * title, ⤢ to enlarge in place, a totals row under its additive columns, and
  * no 「查看全部」 footer. The same list outside the set keeps its own face.
  *
- * objectstack#29943 — which columns the totals row adds up: a `currency`
- * column in one known currency, and a `number` column only when the record's
- * own object rolls it up with `sum`; an ordinal (`version_no`, `seq`) never.
+ * objectstack#29943, narrowed by objectstack#39800 — which columns the totals
+ * row adds up: a `currency` or `number` column only when the record's own
+ * object rolls it up with `sum` (a currency one in its one known currency); a
+ * rate (`unit_price`) or an ordinal (`version_no`, `seq`) never.
  *
  * objectstack#35597 — the totals are the SERVER's, over every row of the list
  * (the parent's `summary` roll-up when it sums that column over the same rows,
@@ -89,6 +90,12 @@ function renderList(body: boolean, opts: {
   pageSize?: number;
 } = {}) {
   const aggregate = serverAggregate(opts.serverRows ?? opts.data ?? rows);
+  // The quote rolls its lines' `total` up with `sum` — the declaration that
+  // makes the column additive (objectstack#39800).
+  const quote = {
+    name: 'quote',
+    fields: { subtotal: { type: 'summary', summaryOperations: { object: 'quote_line_item', field: 'total', function: 'sum' } } },
+  };
   const list = (
     <RelatedList
       title="Line items"
@@ -110,9 +117,11 @@ function renderList(body: boolean, opts: {
     />
   );
   render(
-    <RecordBodyTablesContext.Provider value={new Set(body ? ['quote_line_item.quote'] : [])}>
-      <RelatedEnlargeContext.Provider value={opts.onEnlarge ?? null}>{list}</RelatedEnlargeContext.Provider>
-    </RecordBodyTablesContext.Provider>,
+    <RecordContextProvider objectName="quote" recordId="q1" objectSchema={quote} data={{ id: 'q1' }}>
+      <RecordBodyTablesContext.Provider value={new Set(body ? ['quote_line_item.quote'] : [])}>
+        <RelatedEnlargeContext.Provider value={opts.onEnlarge ?? null}>{list}</RelatedEnlargeContext.Provider>
+      </RecordBodyTablesContext.Provider>
+    </RecordContextProvider>,
   );
   return { aggregate };
 }
@@ -219,23 +228,29 @@ describe('RelatedList — the body-table face (objectstack#27055, objectstack#35
  * declared additive. The fixtures are hotclm's: a contract's versions
  * (`version_no`, an ordinal) and its payment plan (`seq`, an ordinal, beside
  * two amounts). objectstack#35597 — each figure is the server's.
+ *
+ * objectstack#39800 — a `currency` column follows the same rule as a number
+ * one: totalled only when the parent rolls it up with `sum`. A rate
+ * (`unit_price`) is a currency the parent rolls nothing up over, and its sum
+ * is no figure; a parent that rolls nothing up gets no totals row.
  */
-describe('RelatedList — which body-table columns are totalled (objectstack#29943)', () => {
+describe('RelatedList — which body-table columns are totalled (objectstack#29943, objectstack#39800)', () => {
   const planFields = {
     name: { type: 'text', label: 'Instalment' },
     seq: { type: 'number', label: 'Seq', scale: 0 },
     version_no: { type: 'integer', label: 'Version' },
     planned_amount: { type: 'number', label: 'Planned', scale: 2 },
     fee: { type: 'currency', label: 'Fee', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } },
+    unit_price: { type: 'currency', label: 'Unit price', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } },
     paid: { type: 'currency', label: 'Paid', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
     dynamic_fee: { type: 'currency', label: 'Dynamic fee' },
     currency_code: { type: 'text', label: 'Currency' },
     contract: { type: 'master_detail', label: 'Contract', reference: 'clm_contract' },
   };
   const planRows = [
-    { id: 'p1', name: 'First', seq: 1, version_no: 1, planned_amount: 1000, fee: 10, paid: 100, dynamic_fee: 1, currency_code: 'EUR' },
-    { id: 'p2', name: 'Second', seq: 2, version_no: 2, planned_amount: 2000.5, fee: 20.25, paid: 200, dynamic_fee: 2, currency_code: 'EUR' },
-    { id: 'p3', name: 'Third', seq: 3, version_no: 3, planned_amount: 380000, fee: 30, paid: 300, dynamic_fee: 3, currency_code: 'EUR' },
+    { id: 'p1', name: 'First', seq: 1, version_no: 1, planned_amount: 1000, fee: 10, unit_price: 50000, paid: 100, dynamic_fee: 1, currency_code: 'EUR' },
+    { id: 'p2', name: 'Second', seq: 2, version_no: 2, planned_amount: 2000.5, fee: 20.25, unit_price: 75000, paid: 200, dynamic_fee: 2, currency_code: 'EUR' },
+    { id: 'p3', name: 'Third', seq: 3, version_no: 3, planned_amount: 380000, fee: 30, unit_price: 1000, paid: 300, dynamic_fee: 3, currency_code: 'EUR' },
   ];
   const contract = (fields: Record<string, unknown>, data: Record<string, unknown> = {}) => ({ name: 'clm_contract', fields, data });
   const rollUp = (fn: string, field: string, object = 'clm_payment_plan', extra: Record<string, unknown> = {}) => ({
@@ -303,10 +318,61 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
     expect(aggregate).not.toHaveBeenCalled();
   });
 
-  it('CONTROL — a currency column beside the ordinals still totals, in its own currency', async () => {
-    renderPlan({ columns: ['name', 'seq', 'fee'], parent: contract({}) });
+  it('a currency column no roll-up names — a rate, the unit price — is not totalled', async () => {
+    const { aggregate } = renderPlan({ columns: ['name', 'unit_price'], parent: contract({}) });
+    await settled(aggregate);
+    expect(summaryOf('unit_price')).toBeNull();
+    expect(summaryRow()).toBeNull();
+    expect(aggregate).not.toHaveBeenCalled();
+  });
+
+  it('a parent that rolls nothing up gets no totals row, whatever its money and number columns', async () => {
+    for (const parent of [undefined, contract({})]) {
+      const { aggregate, unmount } = renderPlan({
+        columns: ['name', 'unit_price', 'fee', 'paid', 'dynamic_fee', 'planned_amount'],
+        parent,
+        tenantCurrency: 'EUR',
+      });
+      await settled(aggregate);
+      expect(summaryRow()).toBeNull();
+      expect(aggregate).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it('a currency column the parent rolls up with sum totals in its own currency; the rate and the ordinal beside it do not', async () => {
+    const { aggregate } = renderPlan({
+      columns: ['name', 'seq', 'unit_price', 'fee'],
+      parent: contract({ fee_total: rollUp('sum', 'fee') }),
+    });
     await waitFor(() => expect(summaryOf('fee')).toContain('€60.25'));
+    expect(summaryOf('unit_price')).toBeNull();
     expect(summaryOf('seq')).toBeNull();
+    // One aggregate, over the rolled-up column only.
+    expect(aggregate.mock.calls.flatMap((call) => call[1].aggregations)).toEqual([{ function: 'sum', field: 'fee', alias: 'fee' }]);
+  });
+
+  it("a rolled-up currency column reads the parent's stored roll-up, in the column's currency", async () => {
+    const { aggregate } = renderPlan({
+      columns: ['name', 'unit_price', 'fee'],
+      parent: contract({ fee_total: rollUp('sum', 'fee') }, { fee_total: 60.25 }),
+    });
+    await waitFor(() => expect(summaryOf('fee')).toContain('€60.25'));
+    expect(summaryOf('unit_price')).toBeNull();
+    expect(aggregate).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL — a currency column with a roll-up other than sum, or a sum over another child, is not totalled', async () => {
+    for (const parent of [
+      contract({ fee_max: rollUp('max', 'fee') }),
+      contract({ fee_count: rollUp('count', 'fee') }),
+      contract({ other_fee: rollUp('sum', 'fee', 'clm_invoice') }),
+    ]) {
+      const { aggregate, unmount } = renderPlan({ columns: ['name', 'fee'], parent });
+      await settled(aggregate);
+      expect(summaryRow()).toBeNull();
+      unmount();
+    }
   });
 
   it('totals a number column the parent rolls up with sum, from the server', async () => {
@@ -407,27 +473,27 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
   });
 
   it('a record-mode amount is grouped by its code on the server, and totals in the one currency', async () => {
-    const { aggregate } = renderPlan({ columns: ['name', 'paid'], parent: contract({}) });
+    const { aggregate } = renderPlan({ columns: ['name', 'paid'], parent: contract({ paid_total: rollUp('sum', 'paid') }) });
     await waitFor(() => expect(summaryOf('paid')).toContain('€600.00'));
     expect(aggregate.mock.calls[0][1].groupBy).toEqual(['currency_code']);
   });
 
   it('mixed-currency rows get no total', async () => {
     const rows = planRows.map((row, i) => ({ ...row, currency_code: i === 1 ? 'USD' : 'EUR' }));
-    const { aggregate } = renderPlan({ columns: ['name', 'paid'], rows, parent: contract({}) });
+    const { aggregate } = renderPlan({ columns: ['name', 'paid'], rows, parent: contract({ paid_total: rollUp('sum', 'paid') }) });
     await settled(aggregate);
     expect(summaryRow()).toBeNull();
   });
 
   it('a row whose currency is unknown gets no total, not a bare sum', async () => {
     const rows = planRows.map((row, i) => ({ ...row, currency_code: i === 2 ? '' : 'EUR' }));
-    const { aggregate } = renderPlan({ columns: ['name', 'paid'], rows, parent: contract({}) });
+    const { aggregate } = renderPlan({ columns: ['name', 'paid'], rows, parent: contract({ paid_total: rollUp('sum', 'paid') }) });
     await settled(aggregate);
     expect(summaryRow()).toBeNull();
   });
 
   it('a dynamic amount totals in the tenant default currency', async () => {
-    renderPlan({ columns: ['name', 'dynamic_fee'], parent: contract({}), tenantCurrency: 'CNY' });
+    renderPlan({ columns: ['name', 'dynamic_fee'], parent: contract({ fee_total: rollUp('sum', 'dynamic_fee') }), tenantCurrency: 'CNY' });
     await waitFor(() => expect(summaryOf('dynamic_fee')).toMatch(/CN¥|¥/));
     expect(summaryOf('dynamic_fee')).toContain('6.00');
   });
@@ -436,7 +502,7 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
   // draw as amounts (two places, no symbol); the total is the same server
   // figure drawn the same way, never a missing last row.
   it('with no currency resolving, the total is the server figure drawn as its cells are: an amount, no symbol', async () => {
-    const { aggregate } = renderPlan({ columns: ['name', 'dynamic_fee'], parent: contract({}) });
+    const { aggregate } = renderPlan({ columns: ['name', 'dynamic_fee'], parent: contract({ fee_total: rollUp('sum', 'dynamic_fee') }) });
     await waitFor(() => expect(summaryOf('dynamic_fee')).not.toBeNull());
     expect(summaryOf('dynamic_fee')).toMatch(/(^|\D)6\.00$/);
     expect(summaryOf('dynamic_fee')).not.toMatch(/[$€¥£]|[A-Z]{3}/);

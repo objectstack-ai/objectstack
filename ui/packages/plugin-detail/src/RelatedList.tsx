@@ -686,13 +686,17 @@ const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void }> =
  */
 
 /**
- * The number types a body table totals ONLY when a roll-up declares the column
- * additive (objectstack#29943). A `number` / `integer` / `decimal` is as often
- * an ordinal (a version number, an instalment number) as a quantity, and the
- * type alone cannot tell them apart: objectstack#27055 Target 8 summed both,
- * which printed 「版本号 10」 under versions v1–v4.
+ * The column types a body table totals, and ONLY when a roll-up declares the
+ * column additive (objectstack#29943, objectstack#39800). The type alone
+ * cannot tell an additive column from one that is not: a `number` /
+ * `integer` / `decimal` is as often an ordinal (a version number, an
+ * instalment number) as a quantity — objectstack#27055 Target 8 summed both,
+ * which printed 「版本号 10」 under versions v1–v4 — and a `currency` is as
+ * often a rate (a unit price, a list price, a unit cost) as an amount, whose
+ * sum is no figure at all. The parent's `sum` roll-up is the author's one
+ * statement that a column adds up.
  */
-const ROLLED_UP_FIELD_TYPES = new Set(['number', 'integer', 'decimal']);
+const ROLLED_UP_FIELD_TYPES = new Set(['currency', 'number', 'integer', 'decimal']);
 
 /**
  * A `sum` roll-up the record's own object declares over a column of this
@@ -804,17 +808,19 @@ interface BodyTableTotalPlan {
  * condition its rows are read by — never a sum of the rows on show, which a
  * row cap or a page holds only part of (objectstack#27055 drew 「本页合计」).
  *
- * Which columns are additive is objectstack#29943's rule, unchanged:
+ * Which columns are additive (objectstack#39800, narrowing objectstack#29943):
+ * a `currency` / `number` / `integer` / `decimal` column ONLY when the record's
+ * own object rolls it up with `sum` (`rolledUpSums`), and nothing else. A
+ * currency column with no such roll-up — a unit price, a list price — is not
+ * totalled, and a list whose parent rolls nothing up draws no totals row.
  *
- *  1. a `currency` column, totalled in its one currency: a `fixed` code, the
- *     tenant default for `dynamic`, the parent's code for a `record` amount
- *     that follows its parent; with none resolving, as an amount with no
- *     symbol, as its cells draw (objectstack#35710). A `record` amount whose rows carry their own
- *     code is grouped by that code on the server, and totalled only when one
- *     currency comes back — a sum across currencies is not a total;
- *  2. a `number` / `integer` / `decimal` column only when the record's object
- *     rolls it up with `sum` (`rolledUpSums`);
- *  3. nothing else.
+ * A currency column that does total is totalled in its one currency: a
+ * `fixed` code, the tenant default for `dynamic`, the parent's code for a
+ * `record` amount that follows its parent; with none resolving, as an amount
+ * with no symbol, as its cells draw (objectstack#35710). A `record` amount
+ * whose rows carry their own code is grouped by that code on the server, and
+ * totalled only when one currency comes back — a sum across currencies is not
+ * a total.
  *
  * Where each total comes from:
  *
@@ -865,7 +871,7 @@ function useBodyTableTotals(opts: {
       if (!key || !def) continue;
       const isCurrency = def.type === 'currency';
       const rollUp = rolledUp.get(key);
-      if (!isCurrency && !(ROLLED_UP_FIELD_TYPES.has(def.type) && rollUp)) continue;
+      if (!rollUp || !ROLLED_UP_FIELD_TYPES.has(def.type)) continue;
       const label = col.header || col.label || def.label || key;
       const plan: BodyTableTotalPlan = { key, label };
       if (isCurrency) {
