@@ -9,6 +9,7 @@ import * as skills from './src/skills';
 import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
+import * as translations from './src/translations';
 import { articles } from './src/data';
 import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source';
 
@@ -98,4 +99,16 @@ export default defineStack({
   // provider is saved in Settings and the server restarted. Until then the
   // source is held, and nothing is indexed or sent anywhere.
   knowledgeSources: [ArticlesKnowledge],
+
+  // Every language the platform ships (src/translations/ holds one file per
+  // language), written out: the Console's language menu offers only the
+  // languages listed here. To ship fewer, see "Languages" in README.md.
+  // `zh-Hans` is the tag for Simplified Chinese; `zh-CN` is only read as an
+  // alias of it.
+  i18n: {
+    defaultLocale: 'en',
+    supportedLocales: ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko'],
+    fallbackLocale: 'en',
+  },
+  translations: exportsOf(translations),
 });
