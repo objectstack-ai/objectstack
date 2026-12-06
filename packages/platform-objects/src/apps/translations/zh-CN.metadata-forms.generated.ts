@@ -124,6 +124,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "描述",
         helpText: "显示在标题下方的文字，出现在录入表单和记录详情页上。"
       },
+      "fieldGroups.columns": {
+        label: "列数",
+        helpText: "该分组在记录详情页上把字段排成几列：1（每行一个字段）或 2。这是上限：页面较窄时仍折成一列，宽字段（长文本、富文本、内嵌列表）仍占满整行。录入表单不读取它。不填：记录页照旧自行决定列数。不能与相关列表同时使用。"
+      },
       "fieldGroups.relatedList": {
         label: "相关列表",
         helpText: "让该条目代表一个相关列表的表格，而不是一组字段：填写子对象（或 object.field），其列表就显示在记录详情栏的这个位置。这样的分组不包含字段；把它填为自身分组的字段会被拒绝，不对应任何指向本对象的关系的名称也会被拒绝。父记录的新建和编辑表单也会内嵌这张表，在记录页点「编辑」时主记录和这些行一起保存。"

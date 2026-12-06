@@ -124,6 +124,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Gruppenbeschreibung",
         helpText: "Text unter der Überschrift, im Eingabeformular und auf der Datensatz-Detailseite."
       },
+      "fieldGroups.columns": {
+        label: "Spalten",
+        helpText: "In wie vielen Spalten die Gruppe ihre Felder auf der Datensatz-Detailseite anordnet: 1 (ein Feld pro Zeile) oder 2. Eine Obergrenze: Eine schmale Seite fällt trotzdem auf eine Spalte zurück, und ein breites Feld (langer Text, Rich Text, eine eingebettete Liste) nimmt trotzdem die ganze Zeile ein. Das Eingabeformular liest es nicht. Leer: Die Datensatzseite wählt die Anzahl wie bisher. Nicht zulässig mit Verknüpfter Liste."
+      },
       "fieldGroups.relatedList": {
         label: "Verknüpfte Liste",
         helpText: "Macht diesen Eintrag zur Tabelle einer verknüpften Liste statt zu einem Feldabschnitt: Nennen Sie das untergeordnete Objekt (oder object.field), dessen Liste an dieser Position in der Detailspalte des Datensatzes gezeichnet wird. Eine solche Gruppe enthält keine Felder; ein Feld, das sie als seine Gruppe nennt, wird abgelehnt, ebenso ein Name, der keiner auf dieses Objekt zeigenden Beziehung entspricht. Die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes betten die Tabelle ebenfalls ein, und „Bearbeiten“ auf der Datensatzseite speichert den Datensatz und seine Zeilen gemeinsam."
