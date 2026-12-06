@@ -141,6 +141,10 @@ interface ChatPaneProps {
   /** Page-owned stash for a first message sent before the conversation id resolved
    *  (survives this pane's id-keyed remount). See {@link useDeferredFirstSend}. */
   pendingFirstMessageRef: React.MutableRefObject<PendingFirstMessage | null>;
+  /** Bumped by the host each time it seeds `pendingFirstMessageRef` itself (the
+   *  drawer's handoff), so the replay runs for a seed no send of this pane made.
+   *  See {@link useDeferredFirstSend}'s `pendingSignal`. */
+  pendingSignal?: number;
   /** objectstack#32031 — creates the conversation on the first send (the host's
    *  `useChatConversation().ensureConversation`); no row exists before it.
    *  See {@link useDeferredFirstSend}. */
@@ -217,6 +221,7 @@ export function ChatPane({
   conversationFocus,
   initialMessages,
   pendingFirstMessageRef,
+  pendingSignal,
   ensureConversation,
   conversationCreateError,
   selectedModelId: hostSelectedModelId,
@@ -674,6 +679,7 @@ export function ChatPane({
     conversationId,
     pendingRef: pendingFirstMessageRef,
     doSend,
+    pendingSignal,
     // #2450 — this pane's agent surface; a stash targeted at another surface
     // is held, never consumed here.
     agentRoute: activeAgent ? agentRouteName(activeAgent) : undefined,

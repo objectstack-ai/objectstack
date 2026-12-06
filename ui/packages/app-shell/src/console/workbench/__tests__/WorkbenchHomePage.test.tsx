@@ -16,7 +16,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { render, screen, cleanup, within, fireEvent } from '@testing-library/react';
 
 const navigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -39,6 +39,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   }),
 }));
 
+let agentsFixture: { name: string }[] = [{ name: 'ask' }];
 const viewer = { isAdmin: true, canAuthor: true, approvalsReadable: true, notificationsReadable: true };
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -54,7 +55,7 @@ vi.mock('../../../hooks/useCanAuthorMetadata', () => ({
 
 vi.mock('@object-ui/plugin-chatbot/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-chatbot/core')>()),
-  useAgents: () => ({ agents: [{ name: 'ask' }], isLoading: false }),
+  useAgents: () => ({ agents: agentsFixture, isLoading: false }),
   isAskAgent: (name: string) => name === 'ask',
   agentHasCapability: () => false,
 }));
@@ -99,6 +100,8 @@ vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
+import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
 
@@ -119,6 +122,7 @@ beforeEach(() => {
   viewer.approvalsReadable = true;
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
+  agentsFixture = [{ name: 'ask' }];
   recentFixture = [SALES_DASHBOARD];
   navigate.mockReset();
 });
@@ -155,8 +159,8 @@ describe('WorkbenchHomePage', () => {
       'home-recent',
       'workbench-apps-rail',
     ]);
-    // The ask slot holds the retired home's 「Ask AI」 for now.
-    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('home-ask-ai')).toBeInTheDocument();
+    // The ask slot holds the ask-AI box (objectstack#39878).
+    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
   });
 
   it("draws today's three columns: approvals, tasks, notifications", () => {
@@ -242,5 +246,71 @@ describe('WorkbenchHomePage', () => {
     appsFixture = [SETUP, WORKBENCH];
     render(<WorkbenchHomePage />);
     expect(screen.getByTestId('workbench-add-apps-authoring-gate')).toHaveTextContent('«home.build.noCapability»');
+  });
+});
+
+describe('WorkbenchAskSlot: the ask-AI box under the greeting (objectstack#39878)', () => {
+  function renderInDrawerHost() {
+    const control: ChatDockControl = { expanded: false, fullWindow: false, toggle: vi.fn(), open: vi.fn() };
+    render(
+      <ChatDockControlProvider value={control}>
+        <WorkbenchAskSlot />
+      </ChatDockControlProvider>,
+    );
+    return control;
+  }
+  const input = () => screen.getByTestId('workbench-ask-input') as HTMLTextAreaElement;
+
+  it('draws the box with its placeholder, named Ask AI, its send button off while empty', () => {
+    renderInDrawerHost();
+    expect(input()).toHaveAttribute('placeholder', '«workbench.ask.placeholder»');
+    expect(input()).toHaveAccessibleName('«home.askAI»');
+    expect(screen.getByTestId('workbench-ask-send')).toBeDisabled();
+    expect(screen.getByTestId('workbench-ask-send')).toHaveAccessibleName('«workbench.ask.send»');
+  });
+
+  it('Enter opens the drawer on a new ask thread carrying the question, and empties the box', () => {
+    const control = renderInDrawerHost();
+    fireEvent.change(input(), { target: { value: '  Which deals close this month?  ' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).toHaveBeenCalledTimes(1);
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: 'Which deals close this month?' },
+    );
+    expect(input().value).toBe('');
+    // The workbench stays where it is: AI lives in the drawer (objectstack#34608).
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('the send button sends the same way', () => {
+    const control = renderInDrawerHost();
+    fireEvent.change(input(), { target: { value: 'Overdue tasks?' } });
+    fireEvent.click(screen.getByTestId('workbench-ask-send'));
+    expect(control.open).toHaveBeenCalledWith({ agent: 'ask', fresh: true }, { handoffPrompt: 'Overdue tasks?' });
+  });
+
+  it('Shift+Enter, an Enter ending an IME composition, and a blank box send nothing', () => {
+    const control = renderInDrawerHost();
+    fireEvent.change(input(), { target: { value: '本月' } });
+    fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229 });
+    fireEvent.change(input(), { target: { value: '   ' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).not.toHaveBeenCalled();
+  });
+
+  it('under a layout with no drawer, goes to the pre-drawer address with the question in navigation state', () => {
+    render(<WorkbenchAskSlot />);
+    fireEvent.change(input(), { target: { value: 'Pending approvals?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(navigate).toHaveBeenCalledWith('/ai/ask?new=1', { state: { handoffPrompt: 'Pending approvals?' } });
+  });
+
+  it('is not drawn where the runtime deploys no ask agent', () => {
+    agentsFixture = [];
+    render(<WorkbenchAskSlot />);
+    expect(screen.getByTestId('workbench-ask-slot')).toBeEmptyDOMElement();
   });
 });

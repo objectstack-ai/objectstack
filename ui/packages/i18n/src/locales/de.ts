@@ -3803,6 +3803,10 @@ const de = {
     noApps: {
       member: 'Ihr Administrator hat noch keine Apps installiert.',
     },
+    ask: {
+      placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',
+      send: 'Fragen',
+    },
   },
   home: {
     build: {

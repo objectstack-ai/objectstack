@@ -3940,6 +3940,10 @@ const zhHant = {
     noApps: {
       member: '管理員還沒有安裝應用',
     },
+    ask: {
+      placeholder: '問問你的資料，或讓 AI 幫你做事…',
+      send: '提問',
+    },
   },
   home: {
     nav: '首頁',

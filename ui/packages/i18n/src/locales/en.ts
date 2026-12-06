@@ -4526,6 +4526,10 @@ const en = {
     noApps: {
       member: 'Your administrator hasn\'t installed any apps yet.',
     },
+    ask: {
+      placeholder: 'Ask about your data, or have AI do something for you…',
+      send: 'Ask',
+    },
   },
   home: {
     nav: 'Home',

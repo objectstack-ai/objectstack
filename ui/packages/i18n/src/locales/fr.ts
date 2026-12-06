@@ -3881,6 +3881,10 @@ const fr = {
     noApps: {
       member: 'Votre administrateur n’a encore installé aucune application.',
     },
+    ask: {
+      placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
+      send: 'Demander',
+    },
   },
   home: {
     build: {
