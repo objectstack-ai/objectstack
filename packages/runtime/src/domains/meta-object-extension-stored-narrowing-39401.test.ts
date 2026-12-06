@@ -185,6 +185,58 @@ describe('[#39401] a stored object_extension row a v19 FieldSchema narrowing ref
         });
     }
 
+    // [#39401 S1] A row the REGISTRY refuses gets one not-registered line, never
+    // the "Registered anyway" receipt followed by a contradiction.
+    const NOT_REGISTERED = [
+        {
+            label: 'a field with no `type` (the registry refuses the whole contribution)',
+            body: { extend: TARGET, fields: { region__c: { type: 'text', label: 'Region' }, score__c: { label: 'Score', precision: 0 } } },
+        },
+        {
+            label: 'a body with no `extend` (no object to register it under)',
+            body: { fields: { region__c: { type: 'text', label: 'Region' } } },
+        },
+    ] as const;
+    for (const c of NOT_REGISTERED) {
+        it(`a row the registry does not take — ${c.label} — prints ONE not-registered error line and no receipt`, async () => {
+            const rig = await boot();
+            await rig.storeLegacyRow(c.body as Record<string, unknown>);
+            const { errorLines, warnLines } = captureConsole();
+
+            const result = await rig.protocol.loadMetaFromDb();
+
+            expect(result.errors).toBe(1);
+            expect(rig.extenders()).toEqual([]);
+            expect(Object.keys(rig.registryFields())).not.toContain('region__c');
+            const named = [...errorLines, ...warnLines].filter((l) => l.includes(`${TYPE}/${TARGET}`));
+            expect(named, [...errorLines, ...warnLines].join('\n')).toHaveLength(1);
+            expect(errorLines.filter((l) => l.includes(`${TYPE}/${TARGET}`))).toHaveLength(1);
+            expect(named[0]).toContain('[metadata_extension_not_registered]');
+            expect(named[0]).toContain('is NOT registered');
+            expect(named[0]).not.toContain('Registered anyway');
+            expect(named[0]).toContain(`PUT /api/v1/meta/${TYPE}/${TARGET}`);
+        }, 60_000);
+    }
+
+    // [#39401 S2] Writes stay gated, a restore included: a rollback to a stored
+    // version the current schema refuses is not served by the write-through.
+    it('a rollback to a stored version a narrowing refuses is not registered by the write-through', async () => {
+        const rig = await boot();
+        const clean = { extend: TARGET, fields: { region__c: { type: 'text', label: 'Region' } } };
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: clean, packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: { ...clean, label: 'Account' }, packageId: PAIR });
+        const history = ((await rig.engine.find('sys_metadata_history', { where: { type: TYPE, name: TARGET }, context: { isSystem: true } })) ?? []) as any[];
+        const oldest = history.reduce((a, b) => (Number(a.version) <= Number(b.version) ? a : b));
+        // A version stored before the narrowing landed.
+        const refused = { ...clean, fields: { ...clean.fields, score__c: { type: 'number', label: 'Score', precision: 0 } } };
+        await rig.engine.update('sys_metadata_history', { id: oldest.id, metadata: JSON.stringify(refused) }, { context: { isSystem: true } } as any);
+        const { warnLines, errorLines } = captureConsole();
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion: Number(oldest.version) }).catch(() => undefined);
+
+        expect(Object.keys(rig.registryFields()), [...warnLines, ...errorLines].join('\n')).not.toContain('score__c');
+    }, 60_000);
+
     it('CONTROL — a row the schema admits registers with no line', async () => {
         const rig = await boot();
         await rig.storeLegacyRow({ extend: TARGET, fields: { region__c: { type: 'text', label: 'Region' } } });

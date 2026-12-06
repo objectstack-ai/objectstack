@@ -43,7 +43,7 @@ import { isPairOf } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import { isOwnPermissionSetWrite, overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { OBJECT_EXTENSION_TYPE, registrableStoredObjectExtension } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, registrableStoredObjectExtension, type StoredExtensionReading } from './protocol-object-extension-item.js';
 import type { ObjectExtensionRegistry } from './protocol-object-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { boundPackageOf } from './protocol-package-bindings.js';
@@ -266,20 +266,27 @@ export class ProtocolClassHeadFacet {
      * package is never registered: the doors refuse to write one, and an
      * extension needs a contributor id.
      *
-     * [#39401] A stored row the current schema refuses (a `FieldSchema`
+     * [#39401] `reading` says which kind of sync this is. A `'stored'` one
+     * (the boot, read-side and heal hydrations, the delete resync) reads a
+     * row at rest: a body the current schema refuses (a `FieldSchema`
      * narrowing that landed after it was stored) registers anyway, its
-     * refused field as stored (ADR-0087: reads diagnose, never drop); the
-     * boot hydration names the upgrade entry. Throws what the registry
-     * refuses, or a body with no object to extend, so each caller's own
-     * per-row handling names the row.
+     * refused field as stored (ADR-0087: reads diagnose, never drop), and the
+     * boot names the upgrade entry. A `'write'` one (the write-through after
+     * a save, a publish, a rollback or a revert) follows a write, and writes
+     * stay gated: the strict parse throws for that body, as before. Throws
+     * what the parse or the registry refuses, so each caller's own per-row
+     * handling names the row.
      *
      * @returns whether the row was registered.
      */
-    static registerStoredObjectExtension(host: Pick<ProtocolHost, 'engine'>, body: unknown, packageId: string | null | undefined): boolean {
+    static registerStoredObjectExtension(host: Pick<ProtocolHost, 'engine'>, body: unknown, packageId: string | null | undefined, reading: StoredExtensionReading = 'stored'): boolean {
         if (typeof packageId !== 'string' || packageId === '') return false;
         const registry = host.engine?.registry as ObjectExtensionRegistry | undefined;
         if (typeof registry?.registerObjectExtension !== 'function') return false;
-        registry.registerObjectExtension(registrableStoredObjectExtension(body), packageId);
+        registry.registerObjectExtension(
+            reading === 'write' ? registrableObjectExtension(body) : registrableStoredObjectExtension(body),
+            packageId,
+        );
         return true;
     }
 

@@ -477,6 +477,13 @@ export function registrableObjectExtension(
 }
 
 /**
+ * [#39401] Which kind of sync registers an `object_extension` row: `'stored'`
+ * reads a row at rest ({@link registrableStoredObjectExtension}), `'write'`
+ * follows a write and stays strict ({@link registrableObjectExtension}).
+ */
+export type StoredExtensionReading = 'stored' | 'write';
+
+/**
  * [#39401] One reason the current `ObjectExtensionSchema` refuses a STORED
  * row's body: where, the schema's own sentence, and the upgrade-guide entry
  * that narrowed the rule, when one did.
@@ -604,16 +611,37 @@ function defaultExtensionPriority(): number | undefined {
     return parsed.success ? (parsed.data as { priority?: number }).priority : undefined;
 }
 
+/** `stored object_extension/NAME of package 'P'`: how both boot lines name the row. */
+function storedRowName(name: string, packageId: string | undefined): string {
+    return `stored ${OBJECT_EXTENSION_TYPE}/${name}${packageId ? ` of package '${packageId}'` : ''}`;
+}
+
+/** Each refused path with the upgrade entry that narrowed it, or "no upgrade entry". */
+function refusalsPhrase(refusals: readonly StoredObjectExtensionRefusal[]): string {
+    return refusals.map((r) =>
+        `${r.path} (${r.entryId ? `upgrade entry ${r.entryId}` : 'no upgrade entry'}): ${r.message}`,
+    ).join('; ');
+}
+
+/** The fix both boot lines name: Studio, or the metadata API's write door for the row. */
+function storedRowFix(name: string, packageId: string | undefined): string {
+    return `Correct it in Studio, or with PUT /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name}`
+        + `${packageId ? ` naming package '${packageId}'` : ''}.`;
+}
+
 /**
  * [#39401] The boot's line for a stored `object_extension` row the current
- * schema refuses, or `undefined` when `refusals` is empty. `error`, by the
- * AGENTS.md degradation-log rule: after it the boot looks healthy while the
- * row is one the next save or publish refuses. It names the row, each refused
- * path with the upgrade entry that narrowed it, the consequence and the fix,
- * and it replaces the hydration's generic `warn` for the type: the row IS
- * registered ({@link registrableStoredObjectExtension}), so no later line
- * contradicts it. The token `[metadata_spec_invalid]` is the generic line's,
- * so an operator's grep finds both kinds.
+ * schema refuses and the registry then REGISTERED ({@link registrableStoredObjectExtension}),
+ * or `undefined` when `refusals` is empty. Printed only after the
+ * registration returned `true`, so it is never a receipt the boot later
+ * contradicts; a row the registry refuses gets
+ * {@link storedObjectExtensionNotRegisteredLine} instead. `error`, by the
+ * AGENTS.md degradation-log rule (the maintainer asked for it to be loud):
+ * after it the boot looks healthy while the row is one the next save or
+ * publish refuses. It names the row, each refused path with the upgrade entry
+ * that narrowed it, the consequence and the fix. The token
+ * `[metadata_spec_invalid]` is the generic hydration line's, so an
+ * operator's grep finds both kinds.
  */
 export function storedObjectExtensionInvalidLine(
     name: string,
@@ -621,15 +649,41 @@ export function storedObjectExtensionInvalidLine(
     refusals: readonly StoredObjectExtensionRefusal[],
 ): string | undefined {
     if (refusals.length === 0) return undefined;
-    const where = `stored ${OBJECT_EXTENSION_TYPE}/${name}${packageId ? ` of package '${packageId}'` : ''}`;
-    const issues = refusals.map((r) =>
-        `${r.path} (${r.entryId ? `upgrade entry ${r.entryId}` : 'no upgrade entry'}): ${r.message}`,
-    ).join('; ');
+    const entries = [...new Set(refusals.map((r) => r.entryId).filter((id): id is string => id !== undefined))];
+    const how = entries.length === 0
+        ? ''
+        : ` as ${entries.length === 1 ? 'the upgrade entry' : 'the upgrade entries'} ${entries.join(', ')} ${entries.length === 1 ? 'says' : 'say'}`;
     return (
-        `[Protocol] [metadata_spec_invalid] ${where} fails the current spec schema: ${issues}. `
-        + 'Registered anyway, the refused declaration kept as stored, so every field it adds is still served and '
-        + 'behaves as before; its next save or publish is refused (422) until it is corrected as the upgrade entry '
-        + `says. Correct it in Studio, or with PUT /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name}`
-        + `${packageId ? ` naming package '${packageId}'` : ''}.`
+        `[Protocol] [metadata_spec_invalid] ${storedRowName(name, packageId)} fails the current spec schema: `
+        + `${refusalsPhrase(refusals)}. Registered anyway, the refused declaration kept as stored, so every field it `
+        + `adds is still served and behaves as before; its next save or publish is refused (422) until it is `
+        + `corrected${how}. ${storedRowFix(name, packageId)}`
+    );
+}
+
+/**
+ * [#39401] The boot's ONE line for a stored `object_extension` row the
+ * registry did not register: the stored-row parse refused it (no object to
+ * extend), or the registry did (a field whose `type` is absent or unknown, a
+ * key an extension cannot contribute). `error`: the fields it adds are
+ * absent from the object while the boot completes and everything else looks
+ * healthy. When the body also fails the current schema, the refused paths
+ * and their upgrade entries are named too, so the author fixes both at once.
+ */
+export function storedObjectExtensionNotRegisteredLine(
+    name: string,
+    packageId: string | undefined,
+    error: unknown,
+    refusals: readonly StoredObjectExtensionRefusal[],
+): string {
+    const message = error instanceof Error ? error.message : String(error);
+    const code = (error as { code?: unknown } | null)?.code;
+    return (
+        `[Protocol] [metadata_extension_not_registered] ${storedRowName(name, packageId)} is NOT registered: `
+        + `${message}${typeof code === 'string' && code !== '' ? ` (code=${code})` : ''}. Until the row is corrected the `
+        + `fields it adds are absent from the object it extends (no read, write or column serves them) while the `
+        + `boot completes and everything else looks healthy. `
+        + (refusals.length > 0 ? `Its body also fails the current spec schema: ${refusalsPhrase(refusals)}. ` : '')
+        + `The row itself is untouched and still reachable. ${storedRowFix(name, packageId)}`
     );
 }
