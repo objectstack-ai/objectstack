@@ -3946,6 +3946,18 @@ const zhHant = {
       empty: '暫無分配給我的任務',
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任務',
+      emptyInvite: '還沒有任務，在下方新增第一個吧',
+      quickAdd: {
+        open: '新增任務',
+        titleLabel: '任務標題',
+        titlePlaceholder: '要做什麼？',
+        due: '截止時間',
+        assignee: '負責人',
+        submit: '新增任務',
+        added: '任務已新增',
+        addedElsewhere: '任務已新增。它分配給了其他人，所以不會出現在這裡。',
+        failed: '任務新增失敗',
+      },
     },
     dock: {
       label: '應用',

@@ -3811,6 +3811,18 @@ const ja = {
       empty: '割り当てられたタスクはまだありません',
       overdue: '期限切れ · {{when}}',
       untitled: '無題のタスク',
+      emptyInvite: 'まだタスクはありません。下から最初のタスクを追加しましょう。',
+      quickAdd: {
+        open: 'タスクを追加',
+        titleLabel: 'タスクのタイトル',
+        titlePlaceholder: '何をしますか？',
+        due: '期限',
+        assignee: '担当者',
+        submit: 'タスクを追加',
+        added: 'タスクを追加しました。',
+        addedElsewhere: 'タスクを追加しました。他のユーザーに割り当てられているため、ここには表示されません。',
+        failed: 'タスクを追加できませんでした。',
+      },
     },
     dock: {
       label: 'アプリ',

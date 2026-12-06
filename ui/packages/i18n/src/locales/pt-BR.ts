@@ -3886,6 +3886,18 @@ const pt = {
       empty: 'Nenhuma tarefa atribuída a você ainda',
       overdue: 'Atrasada · {{when}}',
       untitled: 'Tarefa sem título',
+      emptyInvite: 'Nada na sua lista ainda. Adicione sua primeira tarefa abaixo.',
+      quickAdd: {
+        open: 'Adicionar uma tarefa',
+        titleLabel: 'Título da tarefa',
+        titlePlaceholder: 'O que precisa ser feito?',
+        due: 'Prazo',
+        assignee: 'Responsável',
+        submit: 'Adicionar tarefa',
+        added: 'Tarefa adicionada.',
+        addedElsewhere: 'Tarefa adicionada. Ela está atribuída a outra pessoa, por isso não aparece aqui.',
+        failed: 'Não foi possível adicionar a tarefa.',
+      },
     },
     dock: {
       label: 'Aplicativos',

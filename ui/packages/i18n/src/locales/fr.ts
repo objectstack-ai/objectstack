@@ -3887,6 +3887,18 @@ const fr = {
       empty: 'Aucune tâche ne vous est encore assignée',
       overdue: 'En retard · {{when}}',
       untitled: 'Tâche sans titre',
+      emptyInvite: 'Rien dans votre liste pour l’instant. Ajoutez votre première tâche ci-dessous.',
+      quickAdd: {
+        open: 'Ajouter une tâche',
+        titleLabel: 'Titre de la tâche',
+        titlePlaceholder: 'Que faut-il faire ?',
+        due: 'Échéance',
+        assignee: 'Responsable',
+        submit: 'Ajouter la tâche',
+        added: 'Tâche ajoutée.',
+        addedElsewhere: 'Tâche ajoutée. Elle est attribuée à quelqu’un d’autre, elle n’apparaît donc pas ici.',
+        failed: 'La tâche n’a pas pu être ajoutée.',
+      },
     },
     dock: {
       label: 'Applications',

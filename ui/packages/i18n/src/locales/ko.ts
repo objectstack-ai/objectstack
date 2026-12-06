@@ -3809,6 +3809,18 @@ const ko = {
       empty: '아직 할당된 작업이 없습니다',
       overdue: '기한 지남 · {{when}}',
       untitled: '제목 없는 작업',
+      emptyInvite: '아직 목록이 비어 있습니다. 아래에서 첫 작업을 추가하세요.',
+      quickAdd: {
+        open: '작업 추가',
+        titleLabel: '작업 제목',
+        titlePlaceholder: '무엇을 해야 하나요?',
+        due: '마감',
+        assignee: '담당자',
+        submit: '작업 추가',
+        added: '작업이 추가되었습니다.',
+        addedElsewhere: '작업이 추가되었습니다. 다른 사람에게 할당되어 여기에는 표시되지 않습니다.',
+        failed: '작업을 추가하지 못했습니다.',
+      },
     },
     dock: {
       label: '앱',

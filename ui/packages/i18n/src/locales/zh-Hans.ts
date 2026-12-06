@@ -3946,6 +3946,18 @@ const zh = {
       empty: '暂无分配给我的任务',
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任务',
+      emptyInvite: '还没有任务，在下方添加第一个吧',
+      quickAdd: {
+        open: '添加任务',
+        titleLabel: '任务标题',
+        titlePlaceholder: '要做什么？',
+        due: '截止时间',
+        assignee: '负责人',
+        submit: '添加任务',
+        added: '任务已添加',
+        addedElsewhere: '任务已添加。它分配给了其他人，所以不会出现在这里。',
+        failed: '任务添加失败',
+      },
     },
     dock: {
       label: '应用',

@@ -3891,6 +3891,18 @@ const es = {
       empty: 'Aún no tienes tareas asignadas',
       overdue: 'Vencida · {{when}}',
       untitled: 'Tarea sin título',
+      emptyInvite: 'Todavía no hay nada en tu lista. Añade tu primera tarea abajo.',
+      quickAdd: {
+        open: 'Añadir una tarea',
+        titleLabel: 'Título de la tarea',
+        titlePlaceholder: '¿Qué hay que hacer?',
+        due: 'Vence',
+        assignee: 'Responsable',
+        submit: 'Añadir tarea',
+        added: 'Tarea añadida.',
+        addedElsewhere: 'Tarea añadida. Está asignada a otra persona, por lo que no aparece aquí.',
+        failed: 'No se pudo añadir la tarea.',
+      },
     },
     dock: {
       label: 'Aplicaciones',
