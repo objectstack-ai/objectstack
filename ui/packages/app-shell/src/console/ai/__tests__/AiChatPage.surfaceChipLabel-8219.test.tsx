@@ -129,10 +129,11 @@ describe('AI chat "discussing" chip — label read, internal id on the tooltip (
     expect(props.surfaceContextTitle).toBe('dashboard · customer_dashboard');
   });
 
-  it('with no display label: the chip falls back to the type · name pair, still reachable as its title', () => {
+  it('with no display label: no chip, never the type · name pair as its text (objectstack#39751)', () => {
+    // A label still loading, or none in hand: the chip waits for one instead
+    // of printing the internal pair.
     const { props } = renderPane({ surfaceContext: SURFACE });
-    expect(props.surfaceContextLabel).toBe('Viewing: dashboard · customer_dashboard');
-    expect(props.surfaceContextTitle).toBe('dashboard · customer_dashboard');
+    expect(props.surfaceContextLabel).toBeUndefined();
   });
 
   it('no artifact in the surface context: no chip and no title, label or not', () => {

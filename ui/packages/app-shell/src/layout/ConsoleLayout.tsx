@@ -48,6 +48,7 @@ import { isAppAskPagePath, isAppDocsPath, isRecordPagePath } from './consoleRout
 import { SIDEBAR_TOGGLE_CHORD, primeConsoleSidebarOpen } from './consoleSidebarRail.js';
 import { useAiSurfaceEnabled } from '../hooks/useAiSurface.js';
 import { servedObjectLabel } from '../hooks/servedObjectLabel.js';
+import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider.js';
 import {
@@ -250,18 +251,32 @@ export function ConsoleLayout({
     () => consoleChatSurface(location.pathname, hostRoutePaths, location.search),
     [location.pathname, location.search, hostRoutePaths],
   );
-  // The chip's label for an object surface: the object's own translated
-  // label, the one its page shows: the served label as given, the bundle only
-  // when none is served. Display only; it never enters `context.surface`. No
-  // definition in hand → the chip reads `type · name`.
+  // The chip's label: the label the page in view shows. An object's is its own
+  // translated label, the served label as given, the bundle only when none is
+  // served; a dashboard's, report's or page's is the one its menu entry shows
+  // (`useNavTargetLabel`, read by name). Display only; it never enters
+  // `context.surface`. No label in hand (still loading, or none declared) →
+  // no chip text: the chat pane draws no `type · name` pair in its place.
   const { objectLabel } = useObjectLabel();
   const { language } = useObjectTranslation();
+  const navTargetLabel = useNavTargetLabel({ byName: true });
   const dockSurfaceLabel = useMemo(() => {
     const artifact = dockSurface?.artifact;
-    if (artifact?.type !== 'object') return undefined;
-    const def = (objects as ConsoleObject[] | undefined)?.find((o) => o?.name === artifact.name);
-    return def ? servedObjectLabel(def, language, objectLabel) || undefined : undefined;
-  }, [dockSurface, objects, objectLabel, language]);
+    switch (artifact?.type) {
+      case 'object': {
+        const def = (objects as ConsoleObject[] | undefined)?.find((o) => o?.name === artifact.name);
+        return def ? servedObjectLabel(def, language, objectLabel) || undefined : undefined;
+      }
+      case 'dashboard':
+        return navTargetLabel({ kind: 'dashboard', dashboardName: artifact.name });
+      case 'report':
+        return navTargetLabel({ kind: 'report', reportName: artifact.name });
+      case 'page':
+        return navTargetLabel({ kind: 'page', pageName: artifact.name });
+      default:
+        return undefined;
+    }
+  }, [dockSurface, objects, objectLabel, language, navTargetLabel]);
   // objectstack#34608 — the console's one chat container. Same AI-surface gate
   // as every entry point, so it renders nothing on OSS / agent-less runtimes.
   // The dock honors the app's own default agent through the ONE resolver

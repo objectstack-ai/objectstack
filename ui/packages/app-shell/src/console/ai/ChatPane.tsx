@@ -105,8 +105,8 @@ interface ChatPaneProps {
    * "discussing" chip reads it, with the internal `type · name` pair on the
    * chip's tooltip (objectui#7254). Deliberately a SEPARATE prop and never part
    * of `surfaceContext` — that object is the `context.surface` data the agent
-   * receives (cloud#1610), which this must not change. Absent = the chip reads
-   * `type · name`, as before.
+   * receives (cloud#1610), which this must not change. Absent = no page chip:
+   * the internal pair is never drawn as its text.
    */
   surfaceArtifactLabel?: string;
   /**
@@ -848,15 +848,16 @@ export function ChatPane({
   );
 
   // objectui#8219 / objectui#7254 — the page chip READS the artifact's display
-  // label when the host has one, and keeps the internal `type · name` pair
-  // REACHABLE on its tooltip. No label → the pair, as before.
+  // label, and keeps the internal `type · name` pair REACHABLE on its tooltip.
+  // No label → no chip: the pair is never the chip's text, so a page whose
+  // label is still loading shows nothing rather than flashing the pair.
   const surfaceChipTitle = surfaceContext?.artifact
     ? `${surfaceContext.artifact.type} · ${surfaceContext.artifact.name}`
     : undefined;
-  const surfaceChipLabel = surfaceContext?.artifact
+  const surfaceChipLabel = surfaceContext?.artifact && surfaceArtifactLabel
     ? t('console.ai.discussing', {
         defaultValue: 'Viewing: {{target}}',
-        target: surfaceArtifactLabel || surfaceChipTitle,
+        target: surfaceArtifactLabel,
       })
     : undefined;
   // objectstack#36999 / objectstack#37861 — while the agent honours a focus,
