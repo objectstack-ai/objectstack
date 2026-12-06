@@ -308,3 +308,97 @@ describe('sys_business_unit on a real stack: every internal member reads their o
     expect(evaluator.checkObjectPermission('find', OBJ, alone('external_default'), { isPrivate })).toBe(false);
   });
 });
+
+/**
+ * [#38515 L2 review, S1] What the `group` posture bounds. Under `group`
+ * Layer 0 walls a read to EVERY organization the caller holds a current
+ * `sys_member` row in, whatever its role (`accessible_org_ids`), while the
+ * caller's positions, and so whether `member_default` resolves at all, come
+ * from the ACTIVE organization's membership. The line declares no row policy
+ * (ruling 7252551540, binding 1 forbids one), so a person who is an internal
+ * member of one organization and an EXTERNAL member of another, working in the
+ * first, reads both organizations' units. Measured here so the record of what
+ * shipped is true; the `sys_unit` line has the same bound. Under `isolated`
+ * (the suite above) the wall is the active organization alone.
+ */
+describe('sys_business_unit under the `group` posture: the wall is every organization the caller is a member of, an external membership included', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  const as: Record<string, Ctx> = {};
+  const EVE = 'usr_bu_group_eve'; // internal in ORG, external in OTHER
+  const FRANK = 'usr_bu_group_frank'; // internal in ORG and in OTHER
+  const GINA = 'usr_bu_group_gina'; // internal in ORG only
+
+  const contextOf = async (userId: string, organizationId: string): Promise<Ctx> => {
+    const authz = await resolveAuthzContext({
+      ql,
+      headers: {},
+      getSession: async () => ({
+        user: { id: userId },
+        session: { id: `ses_${userId}`, userId, activeOrganizationId: organizationId },
+      }),
+    } as never);
+    return assembleExecutionContext({ authz, oauth: undefined, localization: undefined, requestLocale: undefined, accessToken: undefined } as never) as unknown as Ctx;
+  };
+  const codes = async (ctx: Ctx) => ((await ql.find(OBJ, { context: ctx } as never)) as Row[]).map((r) => r.code).sort();
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    kernel.registerService('tenancy', { posture: 'group' });
+    await kernel.use(sqliteDriverPlugin());
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(objectsPlugin());
+    await kernel.use(new SecurityPlugin({ defaultPermissionSets }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+
+    for (const [id, slug] of [[ORG, 'bu-group'], [OTHER, 'bu-group-other']]) {
+      await ql.insert('sys_organization', { id, name: slug, slug }, { context: { isSystem: true } } as never);
+    }
+    for (const userId of [EVE, FRANK, GINA]) {
+      await ql.insert('sys_user', { id: userId, name: userId, email: `${userId}@bu-group.test`, email_verified: true }, { context: { isSystem: true } } as never);
+    }
+    const memberships: Array<[string, string, string]> = [
+      [EVE, ORG, 'member'],
+      [EVE, OTHER, 'external'],
+      [FRANK, ORG, 'member'],
+      [FRANK, OTHER, 'member'],
+      [GINA, ORG, 'member'],
+    ];
+    for (const [userId, organizationId, role] of memberships) {
+      await ql.insert('sys_member', { user_id: userId, organization_id: organizationId, role }, { context: inOrg(organizationId) } as never);
+    }
+    await ql.insert(OBJ, { name: 'Acme', code: 'ACME', kind: 'company' }, { context: inOrg(ORG) } as never);
+    await ql.insert(OBJ, { name: 'Globex', code: 'GLOBEX', kind: 'company' }, { context: inOrg(OTHER) } as never);
+
+    as.eve = await contextOf(EVE, ORG);
+    as.eveInOther = await contextOf(EVE, OTHER);
+    as.frank = await contextOf(FRANK, ORG);
+    as.gina = await contextOf(GINA, ORG);
+  }, 120_000);
+
+  afterAll(async () => {
+    if (kernel) await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
+  }, 30_000);
+
+  it('a member of one organization reads that organization\'s units only', async () => {
+    expect(as.gina.positions).toContain('org_member');
+    expect(await codes(as.gina)).toEqual(['ACME']);
+  });
+
+  it('a member of two organizations reads both organizations\' units (the posture\'s design)', async () => {
+    expect(await codes(as.frank)).toEqual(['ACME', 'GLOBEX']);
+  });
+
+  it('an internal member of A who is an EXTERNAL member of B, working in A, reads B\'s units too', async () => {
+    expect(as.eve.positions).toContain('org_member');
+    expect(as.eve.positions).not.toContain('org_external');
+    expect(await codes(as.eve)).toEqual(['ACME', 'GLOBEX']);
+  });
+
+  it('the same person working in B, as an external member, reads no unit: 403 PERMISSION_DENIED', async () => {
+    expect(as.eveInOther.positions).toContain('org_external');
+    expect(await refusal(() => codes(as.eveInOther))).toEqual(DENIED);
+  });
+});

@@ -391,6 +391,12 @@ describe('[#38515, ruling 7252551540 letter D] with the shipped baseline every i
         expect(await h.plugin.canReadObject('sys_business_unit', NARROW)).toBe(true);
       });
 
+      it('a context naming no organization: zero rows behind a wall, every unit in the store under `single` (no wall, ADR-0105 D1)', async () => {
+        const h = await boot(posture);
+        const noOrganization: any = { userId: 'u_delegate', positions: [], permissions: ['east_admin'] };
+        expect(await unitsRead(h, noOrganization)).toEqual(posture === 'single' ? ALL_A : []);
+      });
+
       it('reading is not administering: the delegate still assigns inside its scope and is refused above it', async () => {
         const h = await boot(posture);
         expect(await assign(h, NARROW, 'field_rep')).toEqual({ status: 200 });
@@ -443,7 +449,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
       });
 
       it('security/explain read: allowed, the object grant names the delegated scope, and its readFilter returns exactly the read door\'s units', async () => {
-        const h = await boot(posture);
+        const h = await boot(posture, NO_BASELINE);
         const d: any = await h.plugin.explainAccessForCaller({ object: 'sys_business_unit', operation: 'read' }, NARROW);
         expect(d.allowed).toBe(true);
         expect(layerOf(d, 'object_crud').verdict).toBe('grants');

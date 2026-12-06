@@ -962,8 +962,10 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // here would open the chart for every app (the ruling's reason).
       //
       // The `sys_unit` shape above: ⛔ no row policy and no declared default
-      // scope, so Layer 0, the tenant wall (ADR-0095 D1), is the only bound;
-      // every row is the member's own organization's structure. Every field
+      // scope, so Layer 0, the tenant wall (ADR-0095 D1), is the only bound:
+      // the active organization under `isolated`, every organization the
+      // caller holds a membership in under `group` (an external one included),
+      // and none under `single` (ADR-0105 D1). Every field
       // is served, retired units included: ⛔ do not withhold one here. This
       // set resolves for everyone and field permissions merge
       // most-permissively, so a withholding entry on this baseline would also
