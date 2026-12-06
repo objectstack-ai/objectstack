@@ -3798,6 +3798,9 @@ const ja = {
     tasks: {
       title: 'マイタスク',
       open: '自分に割り当てられたタスクを開く',
+      empty: '割り当てられたタスクはまだありません',
+      overdue: '期限切れ · {{when}}',
+      untitled: '無題のタスク',
     },
     apps: {
       title: 'マイアプリ',

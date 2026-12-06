@@ -3874,6 +3874,9 @@ const fr = {
     tasks: {
       title: 'Mes tâches',
       open: 'Ouvrir les tâches qui vous sont assignées',
+      empty: 'Aucune tâche ne vous est encore assignée',
+      overdue: 'En retard · {{when}}',
+      untitled: 'Tâche sans titre',
     },
     apps: {
       title: 'Mes applications',

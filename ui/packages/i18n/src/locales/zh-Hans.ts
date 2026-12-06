@@ -3933,6 +3933,9 @@ const zh = {
     tasks: {
       title: '我的任务',
       open: '打开分配给我的任务',
+      empty: '暂无分配给我的任务',
+      overdue: '已逾期 · {{when}}',
+      untitled: '未命名任务',
     },
     apps: {
       title: '我的应用',
