@@ -2269,10 +2269,10 @@
     },
     {
       "id": "studio-authoring.held-edit-leave-guard",
-      "title": "Studio asks before an unsent edit is left behind: a held (incomplete) or dirty edit in any pillar survives a pillar switch, a rail switch, the package switcher, Home and a reload — or is discarded only after the author confirms",
+      "title": "Studio asks before an unsent edit is left behind: a held (incomplete) or unsaved edit on an item page survives the left menu, ‹ ›, ×, ⌘K, the package switcher, the back button and a reload — or is discarded only after the author confirms",
       "since": "v18",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -2282,37 +2282,37 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
-          "a writable package created from Setup → Packages (New package) holding one published object with a few fields, one flow, an app whose navigation names one dashboard, and one permission set"
+          "a writable package created from Setup → Packages (New package) holding two published objects with a few fields each (two, so the item header's ‹ › has somewhere to go), two flows, and one permission set"
         ]
       },
       "steps": [
-        "open Studio on the writable package (/_console/studio/PKG/data) with the network panel recording; register a Playwright dialog handler BEFORE each departure (page.on('dialog')) so a native confirm or a beforeunload prompt is recorded and answered deliberately, never auto-dismissed",
-        "Data, held choice field: open the object → Form tab → Add field, type Picklist, a fresh label no earlier run published on this object (e.g. 'QA Priority 2': a label already taken leaves Create disabled with no error, and 'Priority' collides with any earlier run that published it), no option. The strip reads 'Not saved yet: the field “LABEL” needs at least one option. Your changes are kept here and saved once it is filled in.' and no PUT for it leaves the browser",
-        "from that held state drive each departure on a fresh held edit: (a) the Automations pillar link; (b) another object in the Data rail; (c) the package switcher → another package; (d) the Studio top bar's home button (data-testid studio-home, which lands on /_console/studio, the Studio landing; StudioDesignSurface.tsx); (e) a tab reload. For each, record whether the confirm 'You have unsaved changes. Leave this page anyway?' (engine.edit.unsavedLeaveConfirm) or the browser's leave-site prompt appeared. Answer Stay / Cancel first and check the field is still on screen; then repeat and answer Leave",
-        "Data, held relationship: Add field, type Lookup, with no target — the strip names 'the field “…” needs the object it links to'; repeat departures (a) and (e)",
-        "Automations, held step: open the flow, add a step whose required input is empty — the strip names '{input} on the step “{step}” needs a value'; repeat departures (a), (b) with another flow in the rail, and (e). Here (a) is another pillar's link (e.g. Data): the Automations pillar link is a no-op from the Automations pillar itself, dropping ?surface= with no prompt while the held step stays (QA run #33861)",
-        "Interfaces, held widget: open the app's dashboard, add a widget — pick it in the Add-widget popover by its type slug (each entry shows its type id, e.g. 'area', ui/packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.tsx), not by a label, which can match a same-named widget row already in the draft — and leave its Dataset empty — the strip names 'Dataset on the widget “…” needs a value'; repeat departures (a) and (e)",
-        "controls: Access — tick one matrix checkbox (dirty, not held); Interfaces — rename a navigation entry with nav editing open; repeat departures (a), (d) and (e) for each. A control is dirty only until its autosave lands: Studio's shared draft autosave fires 1.5 s after the LAST edit (ui/packages/app-shell/src/views/studio-design/useDraftAutoSave.ts), so start each departure inside that window, timed from the edit, and record the gap. A departure after the save landed leaves a clean pillar, where no prompt is correct and not a fail of acceptance[0] or [1]",
-        "server truth after each answer: GET /api/v1/meta/_drafts?package=PKG (the package's pending drafts) and the item's draft read (GET /api/v1/meta/TYPE/NAME?state=draft&package=PKG) — after Leave they carry nothing of the discarded edit; after Stay, finishing the edit (an option with a value, a target, the input, a dataset) lets the autosave PUT carry it. The item draft read answers 404 NO_DRAFT when the item has no pending draft (packages/metadata-protocol/src/protocol.ts noPendingDraftError), so for a held edit that never saved, a 404 before AND after Leave is the 'unchanged' reading, not a failed read"
+        "open Studio on the writable package (/_console/studio/PKG, which lands on its Overview; the left menu's Data → Object entry is the object list, /_console/studio/PKG/metadata/object) with the network panel recording; register a Playwright dialog handler BEFORE each departure (page.on('dialog')) so a native confirm or a beforeunload prompt is recorded and answered deliberately, never auto-dismissed",
+        "Object, held choice field: open an object from the list → Field layout tab (字段布局) → Add field: the popover takes a label and a type. Type Picklist, a fresh label no earlier run saved on this object (e.g. 'QA Priority 2': a label already taken leaves Create disabled with no error, and 'Priority' collides with any earlier run that saved it), Create, and give it no option. The line under the item header (data-testid studio-held) reads 'Not ready to save: the field “LABEL” needs at least one option. Your changes are kept here; fill it in, then Save.', the item header draws Cancel and Save (data-testid studio-cancel, studio-save), and no PUT for it leaves the browser. Pressing Save in that state sends nothing and toasts 'Not saved: the field “LABEL” needs at least one option. Your changes are kept on the page.'",
+        "from that held state drive each departure on a fresh held edit: (a) another entry of the left menu (e.g. Automation → Flow, or Overview); (b) the item header's › (data-testid studio-detail-next) and its × (studio-detail-close); (c) the package switcher → another package; (d) the top left's back button (data-testid studio-package-back, 'Leave App Studio and go back to …'); (e) a tab reload; (f) ⌘K → another item of the package. For each, record whether the confirm 'You have unsaved changes. Leave this page anyway?' (engine.edit.unsavedLeaveConfirm) or the browser's leave-site prompt appeared. Answer Stay / Cancel first and check the field is still on screen; then repeat and answer Leave",
+        "Object, held relationship: Add field, type Lookup, with no target — the held line names 'the field “…” needs the object it links to'; repeat departures (a) and (e)",
+        "Flow, held step: open a flow from the left menu's Automation → Flow list, add a step whose required input is empty — the held line names '{input} on the step “{step}” needs a value'; repeat departures (a), (b) and (e)",
+        "generic item page, unsaved form edit: open a type that has no designer of its own on its create or item page (e.g. Access → Permission Set → New Permission Set, /_console/studio/PKG/metadata/permission/new) and type a Label without pressing Save (data-testid resource-save); repeat departures (a), (b)'s ×, (d) and (f). Dashboard widgets and an app's navigation are not edited in Studio any more: the Interfaces pillar that held them retired with #36502 and they are edited in the running app's design mode, which asks its own leave question, so this item drives neither",
+        "controls: Access → Permission Set → a set of the package: tick one matrix checkbox (unsaved, not held); repeat departures (a), (b)'s ×, (d), (e) and (f). These pages save on Save alone: the item header draws Cancel and Save while an edit is unsaved and nothing is sent before Save, so an unsaved edit stays unsaved however long the run waits and there is no autosave window to race. A departure after Save or Cancel leaves a clean page, where no prompt is correct and not a fail of acceptance[0] or [1]; drive one departure from a clean page as the control",
+        "server truth after each answer: GET /api/v1/meta/_drafts?package=PKG (the package's pending drafts) and the item's draft read (GET /api/v1/meta/TYPE/NAME?state=draft&package=PKG) — after Leave they carry nothing of the discarded edit; after Stay, finishing the edit (an option with a value, a target, the input) and pressing Save sends PUT /api/v1/meta/TYPE/NAME?mode=draft&package=PKG carrying it and then that item's own publish (POST /api/v1/meta/TYPE/NAME/publish?package=PKG), so no draft is left pending. The item draft read answers 404 NO_DRAFT when the item has no pending draft (packages/metadata-protocol/src/protocol.ts noPendingDraftError), so for a held edit that never saved, a 404 before AND after Leave is the 'unchanged' reading, not a failed read"
       ],
       "acceptance": [
         {
-          "clause": "every in-app departure from a pillar holding a held OR a dirty edit asks first — the same native confirm in Data, Automations, Interfaces (navigation and widget) and Access — and a departure from a clean pillar asks nothing",
+          "clause": "every in-app departure from an item page holding a held OR an unsaved edit asks first — the same native confirm on the object designer, the flow designer, the permission set page and the generic item page — and a departure from a clean page asks nothing",
           "oracle": "dom",
-          "verify": "per departure cell (pillar link, rail switch, package switcher, Home), the dialog event fired with the engine.edit.unsavedLeaveConfirm text while an edit was held or dirty, and did not fire on the clean controls; read after a screenshot confirms the pillar rendered",
-          "evidence": "the departure × pillar matrix: dialog fired / not fired, its text"
+          "verify": "per departure cell (menu entry, ‹ › and ×, package switcher, back button, ⌘K), the dialog event fired with the engine.edit.unsavedLeaveConfirm text while an edit was held or unsaved, and did not fire on the clean control; read after a screenshot confirms the page rendered",
+          "evidence": "the departure × page matrix: dialog fired / not fired, its text"
         },
         {
-          "clause": "a reload or tab close while an edit is held or dirty raises the browser's leave-site prompt (beforeunload)",
+          "clause": "a reload or tab close while an edit is held or unsaved raises the browser's leave-site prompt (beforeunload)",
           "oracle": "dom",
-          "verify": "page.reload() with the handler registered records a dialog of type 'beforeunload' for each held or dirty pillar, and none for a clean one. That negative half needs user activation: Chrome withholds beforeunload on a page the user has not interacted with, so click inside the clean pillar before the reload (navigator.userActivation.hasBeenActive true); a reload without activation proves nothing",
-          "evidence": "the dialog events per pillar"
+          "verify": "page.reload() with the handler registered records a dialog of type 'beforeunload' for each page holding a held or unsaved edit, and none for a clean one. That negative half needs user activation: Chrome withholds beforeunload on a page the user has not interacted with, so click inside the clean page before the reload (navigator.userActivation.hasBeenActive true); a reload without activation proves nothing",
+          "evidence": "the dialog events per page"
         },
         {
-          "clause": "Stay keeps the edit: the held field, step or widget is still on screen after the cancelled departure, and completing it saves it",
+          "clause": "Stay keeps the edit: the held field or step, or the unsaved change, is still on screen after the cancelled departure, and completing it saves it",
           "oracle": "network",
-          "verify": "after Cancel the held line is still shown with the item; completing the edit sends the autosave PUT whose body carries it, answered 200",
-          "evidence": "the post-cancel screenshot description + the autosave request/response"
+          "verify": "after Cancel the held line is still shown with the item; completing the edit and pressing Save sends the PUT whose body carries it, answered 200, followed by the item's publish",
+          "evidence": "the post-cancel screenshot description + the Save's request/response pair"
         },
         {
           "clause": "Leave discards only after the author said so, and writes nothing: the pending drafts and the item's draft read carry nothing of the discarded edit",
@@ -2322,8 +2322,8 @@
         }
       ],
       "negative": [
-        "a departure that drops a held edit with no prompt is the FAIL: the strip had told the author 'Your changes are kept here' (the #26705 shape, fixed by PR #26839 and PR #26927)",
-        "a prompt on a CLEAN pillar is also a FAIL — a guard that always asks teaches authors to click through it"
+        "a departure that drops a held edit with no prompt is the FAIL: the held line had told the author 'Your changes are kept here' (the #26705 shape, fixed by PR #26839 and PR #26927)",
+        "a prompt on a CLEAN page is also a FAIL — a guard that always asks teaches authors to click through it"
       ],
       "traps": [
         "automation-input",
@@ -2331,10 +2331,10 @@
         "stale-console-bundle"
       ],
       "source": [
-        "ui/packages/app-shell/src/views/studio-design/StudioDesignSurface.tsx (unsavedPillarWork — pillarDirty or a held edit — feeding confirmLeavePillar, the beforeunload effect and useRegisterUnsavedEdits; onDirtyChange from the Access pillar and the Interfaces navigation editor, onHeldEditChange from the Data, Automations and Interfaces leaf editors) + ui/packages/app-shell/src/views/studio-design/StudioPillarKit.tsx (confirmDropUnsavedWork, which the Data, Automations and Interfaces rails also ask before opening another item; useHeldEditReport, through which those leaf editors report a held edit)",
-        "ui/packages/i18n/src/namespaces/studio/en.ts (engine.edit.unsavedLeaveConfirm; engine.studio.held.needsOptions / needsTarget / needsInput / widgetNeedsInput / line)",
+        "ui/packages/app-shell/src/views/studio-design/studioSurfaceSave.ts (unsavedPillarWork — a dirty page, a held edit or an edit waiting for the page's Save — feeding confirmLeavePillar, the beforeunload effect and useRegisterUnsavedEdits) + ui/packages/app-shell/src/chrome/unsavedEdits.ts (confirmUnsavedLeave, the one question the menu, the item header's ‹ › and ×, the palette, the package switcher and the back button ask through) + ui/packages/app-shell/src/views/studio-design/StudioPillarKit.tsx (confirmDropUnsavedWork; useHeldEditReport, through which the object and flow designers report a held edit) + ui/packages/app-shell/src/views/studio-design/studioSaveBar.tsx (the item header's Save and Cancel, and the held refusal of Save)",
+        "ui/packages/i18n/src/namespaces/studio/en.ts (engine.edit.unsavedLeaveConfirm; engine.studio.held.needsOptions / needsTarget / needsInput / lineExplicit)",
         "ui/packages/app-shell/src/views/studio-design/StudioDesignSurface.pillarNavGuard.test.tsx (jsdom pin of the dirty half on the Access stack — corroboration only, it scores no browser clause here)",
-        "#26705 (family card: held edits discarded silently on departure in Data, Automations and Interfaces; fixed by PR #26839 and PR #26927 — jsdom pins StudioDesignSurface.heldDataLeave-26705 / heldFlowLeave-26705 / heldWidgetLeave-26705 .test.tsx, corroboration only)",
+        "#26705 (family card: held edits discarded silently on departure in Data, Automations and Interfaces; fixed by PR #26839 and PR #26927 — jsdom pins StudioDesignSurface.heldDataLeave-26705 / heldFlowLeave-26705 .test.tsx and StudioDesignSurface.heldEditLeave-38836.test.tsx, corroboration only)",
         "cross-ref: Publish while an edit is held is studio-authoring.held-edit-publish-refusal; this item owns departure only"
       ],
       "history": [
@@ -2399,7 +2399,13 @@
           "change": "steps name the object page tab by its new name, Field layout (字段布局, formerly Form; card #36505).",
           "ref": "#36505"
         },
-        { "revision": 12, "date": "2026-11-25", "change": "fixtures.requires[1]: the writable package is created from Setup → Packages (New package); the Studio landing it named is removed (#36908). steps[2]'s studio-home departure is unchanged here. No clause changed", "ref": "#36908" }
+        { "revision": 12, "date": "2026-11-25", "change": "fixtures.requires[1]: the writable package is created from Setup → Packages (New package); the Studio landing it named is removed (#36908). steps[2]'s studio-home departure is unchanged here. No clause changed", "ref": "#36908" },
+        {
+          "revision": 13,
+          "date": "2026-12-06",
+          "change": "the item follows the App Studio shell (ADR-0084 as amended; epic #37424): the pillars, their rails, the top bar's home button and the Studio landing are gone, so the departures are now the left menu, the item header's ‹ › and ×, ⌘K, the package switcher, the back button and a reload, and the title, steps and acceptance name pages instead of pillars. The Interfaces legs (a held widget, a navigation rename) leave the item: that pillar retired with #36502 and both are edited in the running app's design mode; steps[5] drives the generic item page in their place. Pages save on Save alone (#36511, #36902), so steps[6] drops the 1.5 s autosave window and steps[7] and acceptance[2] read the Save's PUT and publish. The held line's text is the one shipped today (engine.studio.held.lineExplicit). Measured on the showcase at 54f3450e for the object designer (held picklist: menu entry, Overview, ×, ›, ⌘K, package switcher, back button each asked once, reload raised beforeunload, Save while held sent nothing), the permission matrix (unsaved tick: menu entry, ×, back button, ⌘K asked, reload raised beforeunload, a clean page asked nothing, Leave left the drafts read unchanged) and the permission set create page; the flow leg and the Lookup leg were not re-measured and keep their clauses. source[0] names the files the guard lives in since the move-only split of StudioDesignSurface.tsx (#36893, #37553); source[3] drops the deleted heldWidgetLeave pin. Card #36910.",
+          "ref": "#PENDING-36910"
+        }
       ]
     },
     {
@@ -2501,10 +2507,10 @@
     },
     {
       "id": "studio-authoring.automations-rail-and-new-flow",
-      "title": "The Automations rail groups flows by the object they watch, searches by label and name, says when nothing matches, and explains its glyphs and dots in a legend; New automation's presets refuse until the watched object is chosen, and a new flow starts Off",
+      "title": "The Flow list in App Studio searches by label and machine name and says when nothing matches; New automation's presets refuse until the watched object is chosen, and a new flow starts Off",
       "since": "v18",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -2514,45 +2520,31 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
-          "a writable package with two published objects, holding a record-triggered flow on each, a manual (autolaunched) flow, and — for the legend's grey dot — a schedule flow whose Start node carries a schedule cadence (config.schedule, a cron or an interval) on a DEFAULT boot (package-authored scheduled work is off unless OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 is exported, RUNNER.md environment facts). New automation's Advanced → Schedule does not make one: it writes only the Start node's config.triggerType 'schedule' and no cadence, and the rail reads such a flow as Autolaunched (ui/packages/app-shell/src/views/studio-design/flowGrouping.ts flowTriggerGlyph, over packages/spec/src/automation/flow-trigger-kind.ts resolveFlowTriggerKind, which needs config.schedule) until a cadence is set on its Start node. Set one there, or write the flow through the API (QA run #27438)"
+          "a writable package with two published objects, holding a record-triggered flow on each and a manual (autolaunched) flow"
         ]
       },
       "steps": [
-        "open /_console/studio/PKG/automations; screenshot the rail settled",
-        "grouping: a flow sits under a heading per object (the object's label) — the object its Start trigger watches, or, for a flow whose Start names none, the first data node in graph order on a package object, else its first record write on one (flowGroupObject, ui/packages/app-shell/src/views/studio-design/flowGrouping.ts) — and the rest in a trailing group, so an autolaunched flow that creates a record on a package object groups under that object; each row carries its trigger-kind glyph (record / scheduled / screen / autolaunched) and a status dot",
-        "legend: read the rail's footer note (data-testid auto-rail-legend): the four trigger glyphs with their words and the 'Switched on' and 'Not running here' dots; 'Switched off' and 'Refused by the engine' are named only while some flow in the rail reads so — disable one flow, publish, and re-read (the rail reads the deployed state, so a draft-only disable still shows the dot 'Switched on' and adds nothing to the legend)",
-        "search: type part of a flow's LABEL in mixed case, then part of a flow's machine NAME that its label does not hold, then a string nothing matches; clear the box",
-        "New automation: open it and read the presets (record created / updated / deleted, manual) and the Advanced fold; pick 'record created' and try to create without choosing the object — capture the refusal ('Choose the object it watches.'); choose the object in the preset's 'Object' control (an ObjectPicker combobox, StudioDesignSurface.tsx), give a name, create",
-        "read the new flow: its Enabled switch reads 'Switched off' under 'Off by default · review before enabling', and GET /api/v1/meta/flow/NAME?state=draft&package=PKG carries status 'obsolete' and a Start node whose trigger names the chosen object and event"
+        "open /_console/studio/PKG/metadata/flow?package=PKG (the left menu's Flow entry); screenshot the list settled: the standard list page (columns Name, Type, Description), one row per flow of the package. It draws no per-object grouping, no trigger glyph, no status dot and no legend — the Automations rail that drew them went with the pillar (objectstack#36903) — and a flow's trigger and run status are read on its own page (studio-authoring.flow-status-matches-runtime)",
+        "search: in the list's search box (data-testid metadata-list-search) type part of a flow's LABEL in mixed case, then part of a flow's machine NAME that its label does not hold, then a string nothing matches; clear the box",
+        "New automation: press New Flow (data-testid metadata-list-create) and read the dialog's presets (record created / updated / deleted, manual; data-testid create-flow-preset-<id>) and the Advanced fold (create-flow-advanced); pick 'record created' and press Create without choosing the object — capture the refusal ('Choose the object it watches.'); choose a PUBLISHED object in the preset's 'Object' control (an ObjectPicker combobox, ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx), give a name, create. An object that exists only as a draft is offered too, and a flow watching it is refused at publish (422) and its draft rolled back — a different refusal, not this item's",
+        "read the new flow: the create lands on its page (/_console/studio/PKG/metadata/flow/NAME), whose Enabled switch reads 'Switched off' under 'Off by default · review before enabling', and GET /api/v1/meta/flow/NAME?package=PKG carries status 'obsolete' and a Start node whose config names the chosen object and event (config.objectName; config.triggerType 'record-after-create'). The create saves and publishes in one stroke (PUT /api/v1/meta/flow/NAME?mode=draft, then POST /api/v1/meta/flow/NAME/publish), so the flow is read live: a ?state=draft read answers 404 NO_DRAFT"
       ],
       "acceptance": [
         {
-          "clause": "the rail groups flows by object — the watched object, or the first data node / record write on a package object (steps[1]) — and gives every row its trigger glyph and status dot",
-          "oracle": "screenshot",
-          "verify": "the settled rail shows one heading per object with that object's flows beneath (flowGroupObject: Start trigger object, else first data node, else first record write on a package object), the others trailing; each row's glyph matches its trigger kind",
-          "evidence": "the rail screenshot, described"
-        },
-        {
-          "clause": "the legend names what the rail shows: four trigger glyphs and the 'Switched on' / 'Not running here' dots always, 'Switched off' and 'Refused by the engine' only while a flow in the rail is in that state",
-          "oracle": "dom",
-          "verify": "after a screenshot confirms the rail rendered, the auto-rail-legend note lists the glyph words and 'Switched on' / 'Not running here' (engine.studio.auto.on, .notRunning; respelled from On / Off by #29784 / #29841); 'Switched off' appears only after a flow is disabled",
-          "evidence": "the legend DOM before and after the disable"
-        },
-        {
           "clause": "search matches label (case-insensitively) and machine name, says so when nothing matches, and clearing it brings every flow back",
           "oracle": "dom",
-          "verify": "the filtered rows per query; the no-match query shows the rail's no-match message, never a blank rail; cleared, the full list returns",
+          "verify": "the filtered rows per query; the no-match query shows the list's no-match line (engine.list.emptyQuery, 'No matches for \"…\"'), never a blank list; cleared, the full list returns",
           "evidence": "the three filtered lists + the no-match text"
         },
         {
-          "clause": "a record preset refuses to create until its object is chosen, and a created flow starts Off — a spec-valid draft with status obsolete and its trigger bound to the chosen object",
+          "clause": "a record preset refuses to create until its object is chosen, and a created flow starts Off — a spec-valid flow with status obsolete and its trigger bound to the chosen object",
           "oracle": "api",
-          "verify": "the refusal text is shown and no save request is sent; after choosing, the draft read carries status obsolete and the Start node's object and event",
-          "evidence": "the refusal screenshot description + the draft read"
+          "verify": "the refusal text is shown and no save request is sent; after choosing, the live read carries status obsolete and the Start node's object and event",
+          "evidence": "the refusal screenshot description + the live read"
         }
       ],
       "negative": [
-        "a blank rail for a search that matches nothing (no message) is a FAIL — QA run #26715 recorded the same gap on the Data pillar's object rail (an empty rail with no 'no matches' line)",
+        "a blank list for a search that matches nothing (no message) is a FAIL — QA run #26715 recorded the same gap on the Data pillar's object rail (an empty rail with no 'no matches' line)",
         "a new flow created On, or saved without the trigger's object, is a FAIL: 'Off by default' is the promise the header makes"
       ],
       "traps": [
@@ -2561,10 +2553,10 @@
       ],
       "automated": {
         "kind": "unit",
-        "ref": "ui/packages/app-shell/src/views/studio-design/AutomationsPillar.railSearch-11794.test.tsx (label / name / no-match search) + StudioDesignSurface.flowPresets-11861.test.tsx + StudioDesignSurface.flowStatusTruth-11779.test.tsx ('\"New\" saves status: obsolete … Off by default'): jsdom evidence for acceptance[2] and [3]; the live rail, legend and draft read stay the run's"
+        "ref": "ui/packages/app-shell/src/views/studio-design/StudioDesignSurface.flowPresets-11861.test.tsx ('a record preset with no object sends nothing and says what it needs, until the object is named') + StudioDesignSurface.flowStatusTruth-11779.test.tsx ('\"New\" saves status: obsolete … Off by default') + ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.listStateInUrl-36896.test.tsx (the list's search, kept in its address): jsdom evidence for both clauses; the live list, its no-match line and the live read stay the run's"
       },
       "source": [
-        "ui/packages/app-shell/src/views/studio-design/StudioDesignSurface.tsx (the rail legend auto-rail-legend; the New automation presets; objectui#12454, #11794, #11861, #11779) + ui/packages/app-shell/src/views/studio-design/AutomationsFlowRail.tsx (FLOW_GLYPH_ICON / FLOW_GLYPH_LABEL_KEY, flowDotClass, FlowStatusDot)",
+        "ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx (the list page and its search, matchesQuery in useMetadata.ts; engine.list.emptyQuery) + ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx (the New automation dialog; its presets are ui/packages/app-shell/src/views/studio-design/flowPresets.ts FLOW_PRESETS; objectui#11861, #11779). The rail, its grouping and its legend (objectui#12454, #11794) were removed with the Automations pillar (objectstack#36903)",
         "QA run #26715 (Automations card E1 / E2 pass; the rail search, legend and preset refusal were listed as uncovered)"
       ],
       "history": [
@@ -2603,6 +2595,12 @@
           "date": "2026-11-15",
           "change": "steps[2]: the disable leg needs a publish before 'Switched off' enters the legend, since the rail reads the deployed state (QA run #33861, comment 6894395705; ledger 6896511848 of #33761 row 161). The clause is unchanged. Read at base 895783a1",
           "ref": "#33981"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-06",
+          "change": "rewritten for the new Studio shell (ADR-0084 as amended, ADR-0146 D1): the Automations pillar and its rail are gone (#36903), so the item now drives the Flow list page and the New automation dialog. Dropped with the UI they described: the grouping-by-object step and clause, the legend step and clause (auto-rail-legend, trigger glyphs, status dots), and the schedule-flow fixture the legend's grey dot needed; run status is studio-authoring.flow-status-matches-runtime's. Measured on the showcase at 54f3450e (card #36910): the list's columns are Name / Type / Description; a mixed-case label fragment and a machine-name fragment each filter the rows, a no-match query reads 'No matches for \"…\"', clearing restores the list; a record preset pressed Create without an object shows 'Choose the object it watches.' and sends no write; a created flow lands on its page reading 'Switched off / Off by default · review before enabling', its LIVE read carries status obsolete and the Start node's config.objectName + triggerType record-after-create, and the draft read answers 404 NO_DRAFT (the create now saves and publishes in one stroke), so steps[3] and acceptance[1] read the live item instead of ?state=draft. The jsdom ref AutomationsPillar.railSearch-11794.test.tsx no longer exists and is replaced.",
+          "ref": "#PENDING-36910"
         }
       ]
     },
@@ -2722,8 +2720,9 @@
       "id": "studio-authoring.org-scope-flows",
       "title": "Flows outside any package have their own Studio scope: /studio/~org offers only the Automations pillar, lists only package-less flows, opens them editable, saves drafts bound to no package and publishes each by reference",
       "since": "v18",
-      "status": "active",
-      "revision": 5,
+      "status": "retired",
+      "retiredReason": "The scope this item proved was removed, and so was the way its fixture was made. Studio's package-less scope (/studio/~org) retired with #38150 (ADR-0084 as amended 2026-11-26): every address of it lands on the Loose list of flows on the cross-package leg, /studio/~all/metadata/flow?source=loose (ui/packages/app-shell/src/views/studio-design/studioOrgScopeRetired.ts). Since #38174 (ADR-0070 D1) the kernel refuses a create that names no package on every door, so fixtures.requires[1] can no longer be made: PUT /api/v1/meta/flow/qa_org_raw naming no package answers 422, 'Cannot create flow/qa_org_raw with no package: a new item is saved into a writable package (ADR-0070)' (packages/metadata-protocol/src/protocol-packageless-create.ts; measured on the showcase at 54f3450e). What stays is carried elsewhere: the old addresses' redirect is driven live by ui/e2e/live/studio-shell-journey.spec.ts and pinned by studioOrgScopeRetired.test.ts; a package-less row an earlier version stored is listed under the Loose source and moved into a package (ui/packages/app-shell/src/views/metadata-admin/looseMove.ts, LooseMoveDialog.tsx), which no checklist item drives because no public door makes such a row on stock fixtures. No successor covers the clauses, so no supersededBy.",
+      "revision": 6,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -2796,7 +2795,13 @@
         },
         { "revision": 3, "date": "2026-11-03", "change": "fixtures.requires[1] names a fixture that still makes a package-less flow, and steps[0], steps[1], steps[4], acceptance[0].verify and source[1] follow it. Since #28149 (ADR-0146 D4) the clone door lands its copy in the source's pair <base>.custom, so QA run #29672's clone of showcase_urgent_task_alert answered packageId com.example.showcase.custom and made no package-less flow; the run substituted PUT /api/v1/meta/flow/qa_org_raw naming no package (200) and passed every clause on it. Read at base 339f63da30: ADR-0146 D11 closes a package-less write only onto an item a code package ships (packagelessOverlayWriteRefusal), so a fresh name stays writable, and a PUT with no ?mode= is an active save (meta-save-request.ts). The same run found steps[0]'s empty state stale: it now reads engine.studio.org.none with no Open in Setup link (StudioDesignSurface.tsx). The clauses are unchanged. Card #29679, from QA run #29672", "ref": "#29679" },
         { "revision": 4, "date": "2026-11-17", "change": "steps[0] no longer opens a landing entry when there is no package-less flow: since #34715 the Studio landing draws its 'Flows in no app' entry (formerly 'Organization flows') only when at least one such flow exists, with the count, so the step reads the entry's absence and opens the scope by its URL. The clauses are unchanged. Card #34715", "ref": "#34715" },
-        { "revision": 5, "date": "2026-11-24", "change": "steps[0] opens the scope by its URL alone and names its menu entry: the Studio home, whose 'Flows in no app' card it read, was removed (#36908), and the left menu carries the entry since #36899. automated.ref drops the deleted home pin. The clauses are unchanged. Card #36908", "ref": "#36908" }
+        { "revision": 5, "date": "2026-11-24", "change": "steps[0] opens the scope by its URL alone and names its menu entry: the Studio home, whose 'Flows in no app' card it read, was removed (#36908), and the left menu carries the entry since #36899. automated.ref drops the deleted home pin. The clauses are unchanged. Card #36908", "ref": "#36908" },
+        {
+          "revision": 6,
+          "date": "2026-12-06",
+          "change": "retired. The package-less Studio scope this item drove was removed by #38150 and its fixture's door by #38174: every /studio/~org address lands on the Loose list of flows (measured: /studio/~org, /studio/~org/automations, /studio/~org/data), and the fixture's PUT naming no package answers 422. The item's text is left as it last ran. Card #36910.",
+          "ref": "#PENDING-36910"
+        }
       ]
     },
     {
