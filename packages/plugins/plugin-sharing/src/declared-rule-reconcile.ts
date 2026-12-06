@@ -160,13 +160,16 @@ const rank = (level: unknown): number => ACCESS_LEVELS.indexOf(normalizeStoredAc
 
 const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'];
 
+/** The two seams a keyset read needs: the read itself, and the stop request. */
+export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'shouldStop'>;
+
 /**
  * Read `object` page by page, keyset on `id`, until a short page. A full page
  * whose last row carries no id cannot be continued and is refused: answering
  * the rows read so far would be a silent cap.
  */
 async function* keysetPages(
-  port: DeclaredRuleReconcilePort,
+  port: KeysetReadPort,
   object: string,
   filter: Record<string, unknown>,
   fields: string[],
@@ -191,6 +194,26 @@ async function* keysetPages(
       );
     }
   }
+}
+
+/**
+ * Every row of `object` that `filter` matches, read in keyset pages of
+ * {@link DECLARED_RULE_RECONCILE_PAGE} ({@link keysetPages}); `fields` must
+ * name `id`. All or nothing: a page that fails to read rejects the whole read
+ * with that page's error, and the rows read before it are never answered, so
+ * no caller can act on a truncated set as if it were the whole one. This is
+ * the per-projection whole-rule pass's criteria read
+ * (`SharingRuleService.findMatchingRows`) as well as this module's own.
+ */
+export async function readEveryKeysetPage(
+  port: KeysetReadPort,
+  object: string,
+  filter: Record<string, unknown>,
+  fields: string[],
+): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for await (const rows of keysetPages(port, object, filter, fields)) out.push(...rows);
+  return out;
 }
 
 function organizationOf(row: Record<string, unknown>, column: string): string | undefined {
@@ -265,14 +288,12 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   }
 
   async function readAll(object: string, filter: Record<string, unknown>, fields: string[]): Promise<Record<string, unknown>[]> {
-    const out: Record<string, unknown>[] = [];
     try {
-      for await (const rows of keysetPages(port, object, filter, fields)) out.push(...rows);
+      return await readEveryKeysetPage(port, object, filter, fields);
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped) throw err;
       throw new DeclaredRuleReadFailed(err);
     }
-    return out;
   }
 
   /** What `rows` (fresh reads of the rule's object) are owed, keyed by {@link keyOf}. */
