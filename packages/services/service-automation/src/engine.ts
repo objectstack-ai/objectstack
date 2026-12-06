@@ -2529,6 +2529,9 @@ export class AutomationEngine implements IAutomationService {
         return RegistrationFacet.dryRun.call(registrationHost.of(this), definition, options);
     }
 
+    /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
+    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof RunFacet.childFlowStartRefusal> { return RunFacet.childFlowStartRefusal.call(runHost.of(this), flowName, context); }
+
     /**
      * @param options [#39282] `posture`, `strict` when omitted: the definition
      *   is refused for every rule, as at a write door. The automation plugin's
@@ -7803,6 +7806,7 @@ export class AutomationEngine implements IAutomationService {
             get store() { return engine.store; },
             validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
             warnIfNodeTypeVocabularyNeverSealed: (...a) => engine.warnIfNodeTypeVocabularyNeverSealed(...a),
+            get userGrantsResolver() { return engine.userGrantsResolver; },
         }));
         resumeHost.install((engine) => ({
             buildSubflowResumeSignal: (...a) => engine.buildSubflowResumeSignal(...a),

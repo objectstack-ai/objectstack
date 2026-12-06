@@ -789,8 +789,10 @@ export interface AutomationResult {
      */
     userMessage?: string;
     /**
-     * The refusal a node met inside the run (a data node's read or write, or a
-     * `script` node's function resolution), structured —
+     * The refusal a node met inside the run (a data node's read or write, a
+     * `script` node's function resolution, or a `subflow` or `map` step's
+     * child flow start refused against the child's `requiredPermissions`),
+     * structured —
      * `{ code, message }`, `code` in its WIRE spelling (`UNIQUE_VIOLATION`
      * for a unique refusal), the shape a record save of the same write
      * answers with (ruling B′ on #24914; #24996).
