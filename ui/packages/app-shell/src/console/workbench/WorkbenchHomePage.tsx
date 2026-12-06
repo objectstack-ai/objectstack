@@ -115,7 +115,7 @@ export function WorkbenchHomePage() {
 
           <WorkbenchAskSlot />
 
-          <div className="grid grid-cols-1 items-start gap-7 xl:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
             <div className="@container flex min-w-0 flex-col gap-7" data-testid="workbench-main">
               <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
                 <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
@@ -125,10 +125,10 @@ export function WorkbenchHomePage() {
                   className={cn(
                     'grid grid-cols-1 items-start gap-3',
                     todayColumns >= 2 && '@xl:grid-cols-2',
-                    todayColumns === 3 && '@3xl:grid-cols-3',
+                    todayColumns === 3 && '@[40rem]:grid-cols-3',
                   )}
                 >
-                  <WorkbenchTaskColumn appSegment={hostAppSegment} />
+                  {/* Approvals first, matching the workbench menu order (#39896). */}
                   {pendingApprovalsReadable && (
                     <HomeApprovalsColumn
                       pendingApprovals={pendingApprovals}
@@ -149,6 +149,7 @@ export function WorkbenchHomePage() {
                       t={t}
                     />
                   )}
+                  <WorkbenchTaskColumn appSegment={hostAppSegment} />
                   {notificationsReadable && (
                     <HomeNotificationsColumn
                       notifications={notifications}
