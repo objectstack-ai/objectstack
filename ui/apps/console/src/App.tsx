@@ -37,7 +37,6 @@ import {
   DefaultSettingsPage,
   DefaultAcceptInvitationPage,
   useMetadata,
-  usePhoneViewport,
 } from '@object-ui/app-shell';
 
 import { AppContent, ConsolePermissionsRequest, ConsolePermissionsScope } from './AppContent';
@@ -222,21 +221,19 @@ function homeChecklist(placement: FirstRunChecklistPlacement) {
  * `ConsolePermissionsScope`, which is what tells the checklist whether this
  * session may write the settings it lists; for anyone else it draws nothing.
  *
- * From 768 px up the platform home page is retired (objectstack#36732): the
- * address resolves like `/` does on a desktop and redirects into the
- * last-used app, the declared default or the first product app, and draws the
- * page — its no-apps empty state — only for a viewer with no product app. A
- * phone keeps its app list here, unchanged.
+ * The address resolves like `/` does, at every width (objectstack#39872):
+ * the declared default, a held set's `default_on` app, the last-used app, the
+ * workbench, the first product app — and draws the page, its no-apps empty
+ * state, only for a viewer with none of those.
  */
 function HomeRoute() {
   const { user } = useAuth();
-  const phone = usePhoneViewport();
   const page = (
     <DefaultHomeLayout userId={user?.id}>
       <DefaultHomePage checklist={homeChecklist} />
     </DefaultHomeLayout>
   );
-  return phone ? page : <RootLandingRedirect home={page} />;
+  return <RootLandingRedirect home={page} />;
 }
 
 /**

@@ -57,7 +57,7 @@ export type { NotificationTarget } from './appRoute.js';
 
 // Where "home" is (objectui#7256) — the declared landing, read once and shared
 // by the `/` redirect (apps/console) and the chrome's Home affordances.
-export { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveDesktopHomePath } from './homePath.js';
+export { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveHomePath } from './homePath.js';
 export type { DeclaredHomeApp } from './homePath.js';
 
 /**
