@@ -2219,6 +2219,11 @@ const ja = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'まだ読み込んでいます',
+      retrying: '読み込みに時間がかかっています。再試行しています…',
+      failed: 'サーバーが応答しないため、このページを読み込めませんでした。',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",

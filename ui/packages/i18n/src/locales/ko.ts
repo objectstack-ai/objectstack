@@ -2219,6 +2219,11 @@ const ko = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '아직 불러오는 중',
+      retrying: '불러오기가 느립니다. 다시 시도하는 중…',
+      failed: '서버가 응답하지 않아 이 페이지를 불러오지 못했습니다.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 권한 집합 할당'에서 권한 세트로 부여할 수 있습니다.",

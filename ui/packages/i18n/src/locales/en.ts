@@ -2725,6 +2725,14 @@ const en = {
     },
   },
   console: {
+    // objectstack#39927 — the quiet line under a route skeleton still up after
+    // about 10 s, and the error state that replaces it when the server stops
+    // answering. The retry wording only while the data adapter reports a retry.
+    routeLoad: {
+      stillLoading: 'Still loading',
+      retrying: 'Loading slowly, retrying…',
+      failed: 'The server did not answer, so this page could not be loaded.',
+    },
     // The fixed crumb `AppHeader`'s `studio` variant draws on the Studio front
     // door (objectui#11863), as `organizations.title` is the `orgs` variant's.
     // A product name (ADR-0084): App Studio, which a Chinese pack writes as

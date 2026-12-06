@@ -47,20 +47,23 @@ import { CONSOLE_BELOW_TOP_BAR } from '../layout/consoleTopBar.js';
 import { primeConsoleSidebarOpen } from '../layout/consoleSidebarRail.js';
 import { isAppDocsPath, isRecordPagePath } from '../layout/consoleRoutePaths.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { SkeletonDashboard, SkeletonDetail, SkeletonGrid } from '../skeletons/index.js';
+import { RouteSlowLoad, SkeletonDashboard, SkeletonDetail, SkeletonGrid, SkeletonPage } from '../skeletons/index.js';
 import { skeletonKindForPath, type SkeletonKind } from './skeletonKindForPath.js';
 
 /** An app route: `/apps/:app` and everything under it. */
 const APP_ROUTE = /^\/apps\/[^/]+(?:\/|$)/;
 
 /**
- * The skeleton drawn for one {@link SkeletonKind}. No page or home skeleton
- * exists yet: `page` draws the detail one and `home` the grid one, the shapes
- * those routes drew before the kind came from the URL.
+ * The skeleton drawn for one {@link SkeletonKind} (objectstack#39927): `page`
+ * draws the page skeleton. `home` (an app's root, whose landing entry the URL
+ * does not name) keeps the grid one, the shape most landings draw, so an app
+ * root that lands on a list keeps one shape from its first skeleton frame to
+ * the list.
  */
 function RouteSkeletonShape({ kind }: { kind: SkeletonKind }) {
   if (kind === 'dashboard') return <SkeletonDashboard />;
-  if (kind === 'detail' || kind === 'page') return <SkeletonDetail />;
+  if (kind === 'detail') return <SkeletonDetail />;
+  if (kind === 'page') return <SkeletonPage />;
   return <SkeletonGrid />;
 }
 
@@ -83,7 +86,10 @@ export function RouteMetadataSkeleton({
 }) {
   return (
     <div data-testid={testId} data-skeleton-kind={kind} data-boot-splash={boot ? '' : undefined} className="h-full">
-      <RouteSkeletonShape kind={kind} />
+      {/* objectstack#39927 — past ~10 s, a line under the skeleton. */}
+      <RouteSlowLoad>
+        <RouteSkeletonShape kind={kind} />
+      </RouteSlowLoad>
     </div>
   );
 }

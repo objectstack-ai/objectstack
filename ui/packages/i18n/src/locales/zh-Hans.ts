@@ -2354,6 +2354,11 @@ const zh = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在加载',
+      retrying: '加载较慢，正在重试…',
+      failed: '服务器没有响应，页面未能加载。',
+    },
     studio: {
       title: '应用搭建',
       accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“设置 → 权限集分配”中通过权限集授予。',

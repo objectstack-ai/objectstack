@@ -2459,6 +2459,11 @@ const ar = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'لا يزال التحميل جاريًا',
+      retrying: 'التحميل بطيء، تجري إعادة المحاولة…',
+      failed: 'لم يستجب الخادم، لذا تعذّر تحميل هذه الصفحة.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "تحتاج إلى صلاحية الوصول إلى App Studio لفتح App Studio. يمكن للمسؤول منحها بمجموعة أذونات في الإعداد → إسناد مجموعات الأذونات.",
