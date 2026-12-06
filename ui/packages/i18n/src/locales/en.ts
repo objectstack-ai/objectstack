@@ -4523,15 +4523,20 @@ const en = {
       overdue: 'Overdue · {{when}}',
       untitled: 'Untitled task',
     },
-    apps: {
-      title: 'My apps',
-    },
-    noApps: {
-      member: 'Your administrator hasn\'t installed any apps yet.',
+    dock: {
+      label: 'Apps',
+      allApps: 'All apps',
+      empty: 'No apps have been set up for you yet',
     },
     ask: {
       placeholder: 'Ask about your data, or have AI do something for you…',
       send: 'Ask',
+      // objectstack#39878 — the suggested questions under the box (`workbenchAskSuggestions.ts`).
+      suggestions: {
+        overdueTasks: 'Which of my tasks are overdue?',
+        pendingApprovals: 'What is waiting for my approval?',
+        addField: 'Help me add a field to an app',
+      },
     },
   },
   home: {

@@ -69,15 +69,16 @@ describe('the position people page uses the navigation term (objectstack#39408)'
  * The menu took 「权限集授权」 / 「權限集授權」 when Setup's navigation was
  * renamed while the page kept 「权限集分配」. The zh-Hant pack is generated
  * from zh-Hans (`gen:zh-hant`), so its titles are whatever the conversion
- * makes of the zh-Hans ones: its permission-set title follows, and its
- * position title converts 岗位 to 崗位 while the zh-Hant menu says 職位成員,
- * so that one is not held here. The labels are written out below for the
+ * makes of the zh-Hans ones: both titles follow, the position title through
+ * the converter's 岗位 → 職位 phrase rule (the zh-Hant word the platform's
+ * hand-written bundles use; OpenCC alone renders 崗位, and the page would not
+ * read as its menu). The labels are written out below for the
  * reason the header above gives; a rename of a menu label changes
  * {@link MENU_LABELS} in the same edit.
  */
 const MENU_LABELS = {
   'zh-Hans': { positionsTitle: '岗位成员', setsTitle: '权限集授权' },
-  'zh-Hant': { setsTitle: '權限集授權' },
+  'zh-Hant': { positionsTitle: '職位成員', setsTitle: '權限集授權' },
 } as const;
 
 describe('the Setup assignment pages are titled with their navigation labels', () => {
