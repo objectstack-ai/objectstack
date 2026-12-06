@@ -1206,6 +1206,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.lockFull': '该元数据已锁定，不可编辑或删除。',
   'engine.edit.lockNoOverlay': '该元数据已锁定，不可编辑。',
   'engine.edit.lockNoDelete': '该元数据已锁定，不可删除。',
+  'engine.edit.appDesignModeHint': '这个应用的菜单和页面布局在应用的设计模式中定制，在那里所做的修改会保存为本环境的定制。',
+  'engine.edit.appDesignModeOpen': '在设计模式中打开',
   'engine.edit.lockUnknown':
     '该元数据已锁定，但当前控制台无法识别锁状态“{state}”——它可能来自更新版本的服务端。部分操作将被阻止。',
   'engine.edit.history': '历史',
@@ -3347,6 +3349,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.pkg.switchTitle': '切换 / 新建软件包',
   'engine.studio.pkg.readonly': '只读',
   'engine.studio.pkg.readonlyHint': '只读软件包 — 请切换或新建可写软件包后再编辑。',
+  'engine.studio.pkg.customizableHint': '只读软件包 — 你的修改会保存为本环境对它的定制，软件包本身保持安装时的样子。',
+  'engine.studio.shownTranslated': '在 {language} 中显示为“{label}”。',
   'engine.studio.pkg.readonlyLink': '只读 · 用覆盖定制',
   'engine.studio.customize.action': '定制',
   'engine.studio.customize.actionTitle': '为本部署修改此项。第一次编辑会保存为定制草稿，{package} 本身保持安装时的样子。',

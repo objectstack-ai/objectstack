@@ -1357,6 +1357,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.lockFull': 'This item is locked and cannot be edited or deleted.',
   'engine.edit.lockNoOverlay': 'This item is locked and cannot be edited.',
   'engine.edit.lockNoDelete': 'This item is locked and cannot be deleted.',
+  // objectstack#39472 — a read-only package's app is customized in the console's design mode, which the item page links.
+  'engine.edit.appDesignModeHint': 'This app’s menu and page layout are customized in the app’s design mode. Your changes there are saved as this environment’s customization.',
+  'engine.edit.appDesignModeOpen': 'Open in design mode',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
   // wire value through unchecked, so a newer server can send a fifth state
@@ -3779,6 +3782,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.switchTitle': 'Switch / create package',
   'engine.studio.pkg.readonly': 'Read-only',
   'engine.studio.pkg.readonlyHint': 'Read-only package — switch to or create a writable package to edit.',
+  // objectstack#39472 — the reason on a read-only package Studio customizes: an edit is saved in its customization.
+  'engine.studio.pkg.customizableHint': 'Read-only package — your changes are saved as this environment’s customization of it, and the package itself stays as installed.',
+  // objectstack#39472 — the translation readers see, beside the source text Studio edits.
+  'engine.studio.shownTranslated': 'Shown in {language} as “{label}”.',
   // objectui#12453 — the item header's read-only link, every pillar.
   'engine.studio.pkg.readonlyLink': 'Read-only · Customize with an overlay',
   // objectstack#28562 (ADR-0146 D2, D3) — Customize a read-only package's view, dashboard or report.
