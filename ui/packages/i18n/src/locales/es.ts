@@ -2768,7 +2768,7 @@ const es = {
       },
       connectAssistant: {
         title: 'Conectar un asistente de IA externo',
-        todo: 'Trabaja en este sistema como tú mismo desde Claude, Doubao y asistentes similares, mediante MCP. La IA integrada se configura aparte, en Configuración → IA y Embedder.',
+        todo: 'Trabaja en este sistema como tú mismo desde Claude, Doubao y asistentes similares, mediante MCP. La IA integrada se configura aparte, en Configuración → Aplicaciones e IA → Servicio de modelos de IA.',
         done: 'Tienes conectado un asistente de IA o una clave de API.',
         action: 'Conectar',
       },
@@ -4829,7 +4829,7 @@ const es = {
     remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",
+    seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Configuración de la empresa → Idioma y región.",
   },
   deploymentNotice: {
     title: "Este servidor guarda sus datos y secretos en su propio disco",

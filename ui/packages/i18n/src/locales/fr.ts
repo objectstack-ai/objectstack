@@ -2764,7 +2764,7 @@ const fr = {
       },
       connectAssistant: {
         title: 'Connecter un assistant IA externe',
-        todo: 'Travaillez dans ce système en votre nom depuis Claude, Doubao et d’autres assistants, via MCP. L’IA intégrée se configure à part, dans Configuration → IA et Embedder.',
+        todo: 'Travaillez dans ce système en votre nom depuis Claude, Doubao et d’autres assistants, via MCP. L’IA intégrée se configure à part, dans Configuration → Applications et IA → Service de modèles d’IA.',
         done: "Un assistant IA ou une clé d'API à vous est connecté.",
         action: 'Connecter',
       },
@@ -4825,7 +4825,7 @@ const fr = {
     remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Paramètres → Localisation.",
+    seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Configuration → Paramètres de l’entreprise → Langue et région.",
   },
   deploymentNotice: {
     title: "Ce serveur conserve vos données et vos secrets sur son propre disque",

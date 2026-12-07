@@ -66,6 +66,7 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_connector_credentials: CONNECTOR_NAV,
   nav_settings_branding: 'packages/services/service-settings/src/settings-service-plugin.ts',
   nav_users: PLATFORM_NAV,
+  nav_settings_ai: PLATFORM_NAV,
   nav_permission_set_assignment: 'packages/plugins/plugin-security/src/security-plugin.ts',
 };
 
@@ -162,12 +163,19 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   // The Studio access refusal names where a permission set is granted; the
   // forgot-password notice of a deployment without mail names where an
   // administrator sets a new password (#39381). Each pack, in its own words.
-  // zh-Hant's pack is generated from zh-Hans, and its converter writes 共享
-  // where the platform's hand-written zh-Hant bundle names the group 權限與共用:
-  // that pack's Studio refusal is held by the zh-Hans row instead.
+  // The first-run checklist's external-assistant row names where the built-in
+  // AI is set up, and the cloud welcome page's timezone line where the
+  // timezone changes. zh-Hant's pack is generated from zh-Hans, and its
+  // converter words three of these groups and entries apart from the
+  // platform's hand-written zh-Hant bundle (共享 / 共用, 應用 / 應用程式,
+  // 區域 / 地區): those sentences are held by the zh-Hans rows instead.
   ...UI_PACK_LOCALES.flatMap(([pack, locale]) => [
-    ...(pack === 'zh-Hant' ? [] : [{ file: UI_PACK(pack), entries: ['nav_permission_set_assignment'], locale, only: 'accessRequired:' }]),
     { file: UI_PACK(pack), entries: ['nav_users'], locale, only: 'noDeliveryDescription:' },
+    ...(pack === 'zh-Hant' ? [] : [
+      { file: UI_PACK(pack), entries: ['nav_permission_set_assignment'], locale, only: 'accessRequired:' },
+      { file: UI_PACK(pack), entries: ['nav_settings_ai'], locale, only: pack === 'zh-Hans' ? '豆包' : 'Doubao' },
+      { file: UI_PACK(pack), entries: ['nav_settings_localization'], locale, only: 'seeded:' },
+    ]),
   ]),
 ];
 

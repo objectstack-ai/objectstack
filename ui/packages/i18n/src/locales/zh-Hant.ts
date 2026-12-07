@@ -2594,7 +2594,7 @@ const zhHant = {
       },
       connectAssistant: {
         title: '連線外部 AI 助手',
-        todo: '通過 MCP，在 Claude、豆包等助手裡以你自己的身份使用本系統。內建 AI 需另行在「系統設定 → AI 與向量化」中設定。',
+        todo: '通過 MCP，在 Claude、豆包等助手裡以你自己的身份使用本系統。內建 AI 需另行在「系統設定 → 應用與 AI → AI 模型服務」中設定。',
         done: '你已連線了 AI 助手或 API 金鑰。',
         action: '連線',
       },
@@ -4985,7 +4985,7 @@ const zhHant = {
     remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',
+    seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「系統設定 → 公司設定 → 語言與區域」中修改。',
   },
   deploymentNotice: {
     title: '這臺伺服器把你的資料和金鑰存放在它自己的磁碟上',

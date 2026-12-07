@@ -2694,7 +2694,7 @@ const ko = {
       },
       connectAssistant: {
         title: '외부 AI 어시스턴트 연결',
-        todo: 'MCP를 통해 Claude, Doubao 같은 어시스턴트에서 본인으로서 이 시스템을 사용하세요. 내장 AI는 설정 → AI 및 Embedder에서 따로 설정합니다.',
+        todo: 'MCP를 통해 Claude, Doubao 같은 어시스턴트에서 본인으로서 이 시스템을 사용하세요. 내장 AI는 \'설정 → 앱 및 AI → AI 모델 서비스\'에서 따로 설정합니다.',
         done: 'AI 어시스턴트 또는 API 키가 연결되어 있습니다.',
         action: '연결',
       },
@@ -4727,7 +4727,7 @@ const ko = {
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. 설정 → 현지화에서 변경할 수 있습니다.",
+    seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",
   },
   deploymentNotice: {
     title: "이 서버는 데이터와 시크릿을 자체 디스크에 보관하고 있습니다",
