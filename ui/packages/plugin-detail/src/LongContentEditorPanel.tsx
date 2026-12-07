@@ -136,9 +136,9 @@ function ModeToggle({ mode, onModeChange }: { mode: LongContentMode; onModeChang
     </button>
   );
   return (
-    <div role="group" aria-label={t('detail.longContent.mode')} className="inline-flex shrink-0 items-center rounded-md bg-muted p-0.5">
-      {segment('write', t('detail.longContent.write'))}
-      {segment('preview', t('detail.longContent.preview'))}
+    <div role="group" aria-label={t('detail.longContentMode')} className="inline-flex shrink-0 items-center rounded-md bg-muted p-0.5">
+      {segment('write', t('detail.longContentWrite'))}
+      {segment('preview', t('detail.longContentPreview'))}
     </div>
   );
 }
@@ -228,8 +228,8 @@ export function LongContentEditorPanel({
           variant="ghost"
           size="icon"
           className="size-7"
-          aria-label={t('detail.longContent.expand')}
-          title={t('detail.longContent.expand')}
+          aria-label={t('detail.longContentExpand')}
+          title={t('detail.longContentExpand')}
           data-long-content-expand=""
           onClick={onExpand}
         >
@@ -243,21 +243,21 @@ export function LongContentEditorPanel({
         {confirmingDiscard ? (
           <>
             <span role="alert" className="text-xs font-medium" data-long-content-discard-prompt="">
-              {t('detail.longContent.discardPrompt')}
+              {t('detail.longContentDiscardPrompt')}
             </span>
             <div className="flex shrink-0 gap-2">
               <Button type="button" variant="ghost" size="sm" onClick={onKeepEditing}>
-                {t('detail.longContent.keepEditing')}
+                {t('detail.longContentKeepEditing')}
               </Button>
               <Button type="button" variant="destructive" size="sm" onClick={onDiscard}>
-                {t('detail.longContent.discard')}
+                {t('detail.longContentDiscard')}
               </Button>
             </div>
           </>
         ) : (
           <>
             <span className="truncate text-xs text-muted-foreground">
-              {t('detail.longContent.hint', { modifier: isApplePlatform() ? '⌘' : 'Ctrl+' })}
+              {t('detail.longContentHint', { modifier: isApplePlatform() ? '⌘' : 'Ctrl+' })}
             </span>
             <div className="flex shrink-0 gap-2">
               <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
