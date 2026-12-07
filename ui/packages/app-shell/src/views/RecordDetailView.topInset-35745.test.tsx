@@ -200,14 +200,16 @@ describe('the scroller pads no top; what it hosts starts clear of the header (ob
 const sidePadding = (el: Element) =>
   Array.from(el.classList).filter((c) => /^(?:[a-z]+:)?(?:p|px|pl|pr)-\d+$/.test(c));
 
-/** The one side inset a record page's body takes, from the page root itself. */
-const PAGE_SIDE_INSET = ['px-3', 'md:px-4', 'lg:px-6'];
+/** An authored page's side inset: the `page` renderer's root. */
+const AUTHORED_PAGE_SIDE_INSET = ['px-3', 'md:px-4', 'lg:px-6'];
 
 describe('one side padding: the page pads its sides, the scroller none (objectstack#39987)', () => {
   // Measured in the browser (main column left at 256px, >= 1024px): the
   // details heading at 304px — the scroller's 24px side padding and the
-  // record page root's 24px stacked, against a header row 12px in.
-  it('a laid-out record page (RecordPageColumns) is the only one of the two wrappers that pads the sides', async () => {
+  // record page root's 24px stacked, against a header row 12px in. Now the
+  // heading and the header row's leading tile are both 12px in, at 768, 1280
+  // and 1440px, on the full page and in the side preview.
+  it("a laid-out record page pads its sides once, with the header row's own padding, at every width", async () => {
     const container = renderRecordPage([]);
     const page = await waitFor(() => {
       const el = container.querySelector('[data-page-type="record"][data-record-page-tier]');
@@ -217,7 +219,14 @@ describe('one side padding: the page pads its sides, the scroller none (objectst
     const scroller = scrollerOf(container);
     expect(scroller.contains(page)).toBe(true);
     expect(sidePadding(scroller)).toEqual([]);
-    expect(sidePadding(page)).toEqual(expect.arrayContaining(PAGE_SIDE_INSET));
+    // The record row of the header bar, above the scroller: its title row.
+    const headerRow = container.querySelector('[data-record-top-bar-record]') as HTMLElement;
+    expect(headerRow, 'the full page draws its header bar\'s record row').toBeTruthy();
+    expect(scroller.contains(headerRow)).toBe(false);
+    // The line-up: the body's one side padding is the header row's, with no
+    // breakpoint widening either one (24px against 12px at lg was the gap).
+    expect(sidePadding(headerRow)).toEqual(['px-3']);
+    expect(sidePadding(page)).toEqual(sidePadding(headerRow));
   });
 
   it('an authored page pads its own sides under a scroller that pads none', async () => {
@@ -244,6 +253,6 @@ describe('one side padding: the page pads its sides, the scroller none (objectst
       return el as HTMLElement;
     });
     expect(sidePadding(scrollerOf(container))).toEqual([]);
-    expect(sidePadding(chrome)).toEqual(expect.arrayContaining(PAGE_SIDE_INSET));
+    expect(sidePadding(chrome)).toEqual(expect.arrayContaining(AUTHORED_PAGE_SIDE_INSET));
   });
 });

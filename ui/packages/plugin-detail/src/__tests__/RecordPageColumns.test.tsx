@@ -134,14 +134,17 @@ describe('RecordPageColumns — the tab row follows the header (objectstack#3574
   // Measured in the browser (1280, Expense Report): the header's bottom at 92,
   // the tab row at 140 — the host scroller's 24px top padding and this root's
   // 24px stacked. The host's scroller pads no top now (RecordDetailView), and
-  // this root's top is 12px at every width; the sides and foot keep the page's.
-  it("the root's top padding is 12px at every width, its sides and foot the page's", () => {
+  // this root's top is 12px at every width; the foot keeps the page's.
+  // objectstack#39987 — its sides are 12px at every width too (below).
+  it("the root's top and sides are 12px at every width, its foot the page's", () => {
     const { container } = render(<RecordPageColumns tier="wide" columns={columns} />);
     const root = container.querySelector('[data-page-type="record"]')!;
     const classes = root.className.split(/\s+/);
     expect(classes).toContain('pt-3');
     expect(classes.filter((c) => /^(?:\w+:)?(?:p|pt|py)-/.test(c) && c !== 'pt-3')).toEqual([]);
-    expect(classes).toEqual(expect.arrayContaining(['px-3', 'md:px-4', 'lg:px-6', 'pb-3', 'md:pb-4', 'lg:pb-6']));
+    // One side padding, the header row's `px-3`, at every breakpoint.
+    expect(classes.filter((c) => /^(?:\w+:)?(?:px|pl|pr)-/.test(c))).toEqual(['px-3']);
+    expect(classes).toEqual(expect.arrayContaining(['pb-3', 'md:pb-4', 'lg:pb-6']));
   });
 });
 
