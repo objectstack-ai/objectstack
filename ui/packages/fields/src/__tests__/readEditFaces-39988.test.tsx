@@ -17,7 +17,8 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { getCellRenderer, resolveCellRendererType } from '../index';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
+import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '../index';
 import { BooleanField } from '../widgets/BooleanField';
 import { TagsField } from '../widgets/TagsField';
 
@@ -101,5 +102,89 @@ describe('objectstack#39988 — a tag reads as it is stored, the text its editor
   it('CONTROL — a `multiselect` code with no option keeps its humanized words', () => {
     renderCell('multiselect', ['in_progress'], { name: 'f_ms', type: 'multiselect' });
     expect(screen.getByText('In Progress')).toBeInTheDocument();
+  });
+});
+
+/**
+ * The date-family faces in a session locale. `useDisplayLocale()` reads the
+ * tenant locale first, so the tag is set there; the suite runs in UTC.
+ */
+function renderFace(locale: string, type: string, value: unknown, host: Partial<CellRendererProps> = {}) {
+  const Renderer = getCellRenderer(type);
+  const { container } = render(
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <LocalizationProvider value={{ locale }}>
+        <Renderer value={value} field={{ type, name: `f_${type}` } as never} {...host} />
+      </LocalizationProvider>
+    </I18nProvider>,
+  );
+  const text = container.textContent ?? '';
+  cleanup();
+  return text;
+}
+
+/** What `DetailSection` hands a section row's cell (a record page). */
+const RECORD_PAGE: Partial<CellRendererProps> = { alwaysShowYear: true, absoluteDate: true };
+/** What a list grid column hands its cell. */
+const GRID_COLUMN: Partial<CellRendererProps> = { inGridColumn: true };
+
+describe('objectstack#39988 — a date and a date/time write one day one way', () => {
+  it('zh-CN record page: `2026年6月17日` and `2026年6月17日 下午10:30`', () => {
+    expect(renderFace('zh-CN', 'date', '2026-06-17', RECORD_PAGE)).toBe('2026年6月17日');
+    expect(renderFace('zh-CN', 'datetime', '2026-06-17T22:30:00.000Z', RECORD_PAGE)).toBe('2026年6月17日 下午10:30');
+  });
+
+  it('en record page: `Jun 17, 2026` and `Jun 17, 2026 10:30 pm`', () => {
+    expect(renderFace('en-US', 'date', '2026-06-17', RECORD_PAGE)).toBe('Jun 17, 2026');
+    expect(renderFace('en-US', 'datetime', '2026-06-17T22:30:00.000Z', RECORD_PAGE)).toBe('Jun 17, 2026 10:30 pm');
+  });
+
+  it.each(['zh-CN', 'en-US', 'de-DE', 'ja-JP'])('%s: the date/time cell starts with the date cell, on the record page and in the grid', (locale) => {
+    // A past year, so the grid's date cell writes its year too (it drops only
+    // the current one) and the two faces are comparable in both hosts.
+    for (const host of [RECORD_PAGE, GRID_COLUMN]) {
+      const day = renderFace(locale, 'date', '2024-06-17', host);
+      const instant = renderFace(locale, 'datetime', '2024-06-17T22:30:00.000Z', host);
+      expect(instant.startsWith(`${day} `), `${locale}: "${instant}" starts with "${day} "`).toBe(true);
+    }
+  });
+
+  it('the grid cell and the record page draw the same date/time', () => {
+    for (const locale of ['zh-CN', 'en-US']) {
+      expect(renderFace(locale, 'datetime', '2026-06-17T22:30:00.000Z', GRID_COLUMN))
+        .toBe(renderFace(locale, 'datetime', '2026-06-17T22:30:00.000Z', RECORD_PAGE));
+    }
+  });
+
+  it('CONTROL — the date/time face is no longer the numeric one', () => {
+    expect(renderFace('zh-CN', 'datetime', '2026-06-17T22:30:00.000Z', RECORD_PAGE)).not.toContain('2026/6/17');
+    expect(renderFace('en-US', 'datetime', '2026-06-17T22:30:00.000Z', RECORD_PAGE)).not.toContain('6/17/2026');
+  });
+});
+
+describe('objectstack#39988 — a time reads its clock as the date/time beside it does', () => {
+  it('zh-CN: `14:30:00` reads `下午2:30`, the time half of the date/time face', () => {
+    expect(renderFace('zh-CN', 'time', '14:30:00')).toBe('下午2:30');
+    expect(renderFace('zh-CN', 'datetime', '2026-06-17T14:30:00.000Z').endsWith(' 下午2:30')).toBe(true);
+  });
+
+  it('en: `14:30:00` reads `2:30 pm`, the time half of the date/time face', () => {
+    expect(renderFace('en-US', 'time', '14:30:00')).toBe('2:30 pm');
+    expect(renderFace('en-US', 'datetime', '2026-06-17T14:30:00.000Z').endsWith(' 2:30 pm')).toBe(true);
+  });
+
+  it('seconds show only when the stored value has some', () => {
+    expect(renderFace('en-US', 'time', '14:30:15')).toBe('2:30:15 pm');
+    expect(renderFace('zh-CN', 'time', '09:05:07')).toBe('上午9:05:07');
+    expect(renderFace('en-US', 'time', '09:05')).toBe('9:05 am');
+  });
+
+  it('the grid cell and the record page draw the same time', () => {
+    expect(renderFace('zh-CN', 'time', '14:30:00', GRID_COLUMN)).toBe(renderFace('zh-CN', 'time', '14:30:00', RECORD_PAGE));
+  });
+
+  it('CONTROL — an empty time draws "No value"; a value that is no time of day keeps its text', () => {
+    expect(renderFace('en-US', 'time', '')).toBe(renderFace('en-US', 'text', ''));
+    expect(renderFace('en-US', 'time', 'soon')).toBe('soon');
   });
 });

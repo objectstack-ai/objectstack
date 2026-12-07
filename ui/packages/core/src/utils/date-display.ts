@@ -657,7 +657,7 @@ export function formatDate(value: string | Date | number, style?: string, option
  * The DAY a date names, as every absolute date face draws it: `formatDate`'s
  * default face and the date half of `formatDateTime`'s compact face
  * (objectstack#39988). One rule, so a `date` and a `datetime` on one record
- * page or in one grid write the same day the same way (`2026年6月17日` beside
+ * page write the same day the same way (`2026年6月17日` beside
  * `2026年6月17日 下午10:30`, never beside `2026/6/17 下午10:30`).
  *
  * Locale-aware and human-readable. The year is dropped when it matches the
@@ -710,12 +710,12 @@ function clockFace(
  * separately — `Jul 4, 2024` and `7:00 am` for `2024-07-04T07:00:00Z` in
  * `en-US`.
  *
- * The date half is {@link formatDate}'s default face, `options.alwaysShowYear`
- * included (objectstack#39988): a `date` and a `datetime` field write one day
- * one way. It used to be a numeric face of its own (`7/4/2024`, `2026/6/17`),
- * so one record page read `2026年6月17日` beside `2026/6/17 下午10:30`. The
- * time half is the clock rule a `time` field reads through too
- * ({@link formatTimeOfDay}).
+ * The date half is {@link formatDate}'s default face with the year always
+ * written (objectstack#39988), so a `date` and a `datetime` field write one
+ * day one way. It used to be a numeric face of its own (`7/4/2024`,
+ * `2026/6/17`), so one record page read `2026年6月17日` beside
+ * `2026/6/17 下午10:30`. The time half is the clock rule a `time` field reads
+ * through too ({@link formatTimeOfDay}).
  *
  * `formatDateTime(value, { style: 'compact', ...options })` is exactly
  * `date + ' ' + time` of what this returns, so a caller that wants the face
@@ -740,7 +740,10 @@ export function formatDateTimeCompactParts(
   const zone = zoneFor(date);
 
   return {
-    date: dayFace(date, zone, options),
+    // Always with the year: dropping the current year is `formatDate`'s
+    // date-only cell rule (objectui#7620), and the objectui#8209 ruling
+    // declines to extend it to `datetime`.
+    date: dayFace(date, zone, { ...options, alwaysShowYear: true }),
     time: clockFace(date, zone, options?.locale),
   };
 }
@@ -790,9 +793,8 @@ export function formatTimeOfDay(value: string, options?: DateDisplayOptions): st
  * Its clock is the compact face's convention, not a third one: the same
  * `hour12: true` (so a zh-CN reader never sees `上午7:03` in a cell beside
  * `07:24:26` in a log), the same display zone (objectui#11693). Its date stays
- * numeric and always carries the year: a log is read as a column of stamps,
- * where the compact face's date half writes the field's day as `formatDate`
- * does (objectstack#39988).
+ * numeric: a log is read as a column of stamps, where the compact face's date
+ * half writes the field's day as `formatDate` does (objectstack#39988).
  * Its own function rather than a `style` value, because a field's authored
  * `format` reaches `formatDateTime`'s `style` key (`temporalCellFace.ts`), and
  * a new value there would be a new metadata spelling.
@@ -820,8 +822,7 @@ export function formatDateTimeStamp(value: string | Date | number, options?: Dat
  *
  * `options.style` selects a named face:
  *
- *   - `'compact'` — the dense grid face, `Jul 4, 2024 7:00 am` in `en-US`
- *     (`Jul 4 7:00 am` in the current year, as `formatDate` drops it). It is
+ *   - `'compact'` — the dense grid face, `Jul 4, 2024 7:00 am` in `en-US`. It is
  *     what every `datetime` CELL renders, and what `DateTimeCellRenderer`
  *     used to build from its own inlined `Intl` bags (objectui#7443).
  *   - anything else, including absent — the verbose default,

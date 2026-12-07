@@ -119,7 +119,7 @@ describe('objectui#10301 — the `datetime` cell', () => {
     const root = renderCell('datetime', REAL_DATETIME);
     expect(affordanceIn(root)).toBeNull();
     // The halves are joined by a space, the compact face's own joiner (objectui#11683).
-    expect(root.textContent).toBe('2/28/2026 10:00 am');
+    expect(root.textContent).toBe('Feb 28, 2026 10:00 am');
   });
 
   it('control: a real day written with an offset renders its instant, not the affordance', () => {

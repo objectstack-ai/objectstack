@@ -142,14 +142,14 @@ describe('a record page writes a business date as the date (objectstack#35745)',
   // #35745 names 日期时间 too. A `datetime` field with no declared `format`
   // already paints the compact absolute face everywhere (`DateTimeCellRenderer`
   // defaults to `'compact'`), so the record page needs no prop for it; this
-  // pins that it reads as the date (the compact face, `10/29/2026`), never as
+  // pins that it reads as the date (the compact face, `Oct 29, 2026`), never as
   // the relative phrase.
   it('a `datetime` field in the relative window reads as its date, in a section row and the highlights strip', () => {
     const at = '2026-10-29T12:00:00';
     const schema = { fields: { starts_at: { name: 'starts_at', type: 'datetime', label: 'Starts At' } } };
     const section = { title: 'Meeting', fields: [{ name: 'starts_at', label: 'Starts At', type: 'datetime' }] } as unknown as DetailViewSection;
     const { unmount } = render(<DetailSection section={section} data={{ starts_at: at }} objectSchema={schema} />);
-    expect(screen.getByText('10/29/2026')).toBeTruthy();
+    expect(screen.getByText('Oct 29, 2026')).toBeTruthy();
     expect(screen.queryByText(/days? ago/)).toBeNull();
     unmount();
     render(
@@ -159,7 +159,7 @@ describe('a record page writes a business date as the date (objectstack#35745)',
         objectSchema={schema}
       />,
     );
-    expect(screen.getByText('10/29/2026')).toBeTruthy();
+    expect(screen.getByText('Oct 29, 2026')).toBeTruthy();
     expect(screen.queryByText(/days? ago/)).toBeNull();
   });
 

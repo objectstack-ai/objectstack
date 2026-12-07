@@ -1564,13 +1564,8 @@ export function DateTimeCellRenderer({ value, field, deadlineSettled, alwaysShow
   // cell's text is now that string exactly. The time half keeps its muted
   // colour and a narrower `ml-1` margin, which with the space keeps the halves
   // visibly apart.
-  //
-  // The date half is `formatDate`'s face (objectstack#39988), so it takes the
-  // host's `alwaysShowYear` as the `date` cell one function up does: a record
-  // page writes `2026年6月17日` for both types, a grid drops the current year
-  // from both.
   if (style === 'compact') {
-    const parts = formatDateTimeCompactParts(date, { locale, alwaysShowYear });
+    const parts = formatDateTimeCompactParts(date, { locale });
     if (parts) {
       return (
         <span className={cellClass}>

@@ -113,7 +113,7 @@ describe.each(FACES)('objectui#10301 — sub-grid %s', (_name, textOf) => {
     // suite runs in UTC (`vitest.config.mts` pins it).
     const text = textOf({ merchant: 'X', incurred_on: '2026-02-28', incurred_at: '2026-02-28T10:00:00Z' });
     expect(text).toContain(formatDate(new Date(2026, 1, 28), undefined, { locale: 'en' }));
-    expect(text).toContain('2/28/2026 10:00 am');
+    expect(text).toContain('Feb 28, 2026 10:00 am');
     expect(text).not.toContain('2026-02-28');
   });
 

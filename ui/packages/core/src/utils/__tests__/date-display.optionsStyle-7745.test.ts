@@ -191,7 +191,7 @@ describe('nothing that renders a face today moves (#7745 is additive)', () => {
   });
 
   it('formatDateTime keeps its own reading of the same key', () => {
-    expect(formatDateTime(V, { style: 'compact', locale: L })).toBe('7/4/2024 7:00 am');
+    expect(formatDateTime(V, { style: 'compact', locale: L })).toBe('Jul 4, 2024 7:00 am');
     expect(formatDateTime(V, { locale: L })).toBe('Jul 4, 2024, 07:00 AM');
   });
 

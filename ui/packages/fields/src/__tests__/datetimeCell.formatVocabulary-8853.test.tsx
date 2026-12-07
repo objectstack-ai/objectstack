@@ -157,7 +157,7 @@ describe('THE REPRO — `format: relative` means the same thing in both cells (#
     // face is the one this cell already paints, so a measure tile and a grid
     // cell showing the same instant agree.
     expect(faceOf(dateTimeCell(IN_WINDOW, 'short'))).toBe(compactCellText(IN_WINDOW, 'en-US'));
-    expect(faceOf(dateTimeCell(IN_WINDOW, 'short'))).toBe('9/11/2026 9:30 am');
+    expect(faceOf(dateTimeCell(IN_WINDOW, 'short'))).toBe('Sep 11, 2026 9:30 am');
     expect(faceOf(dateTimeCell(IN_WINDOW, 'short'))).not.toBe('Sep 11, 2026, 09:30 AM');
   });
 

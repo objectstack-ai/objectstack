@@ -217,7 +217,8 @@ describe('zh session — every date branch renders Chinese (objectui#4468)', () 
       'zh',
       <DateTimeCellRenderer value={FIXED_INSTANT} field={{ type: 'datetime', name: 'created_at' } as any} />,
     );
-    expect(container.textContent).toContain('2026/8/11');
+    // The date half is `formatDate`'s face with the year since objectstack#39988.
+    expect(container.textContent).toContain('2026年8月11日');
     expect(container.textContent).toContain('上午12:00');
     expect(container.textContent).not.toContain('8/11/2026');
     expect(container.textContent).not.toContain('12:00 am');
@@ -319,12 +320,18 @@ describe('en session — output is byte-identical (must-not-change)', () => {
     expect(screen.getByText('Yesterday')).toBeInTheDocument();
   });
 
+  /**
+   * ⚠️ NO LONGER byte-identical across objectstack#39988 — the date half moved
+   * from the numeric `8/11/2026` onto `formatDate`'s face with the year
+   * (`Aug 11, 2026`). What it measures is unchanged: the `en` session renders
+   * the `en` face.
+   */
   it('absolute datetime', () => {
     const { container } = renderSession(
       'en',
       <DateTimeCellRenderer value={FIXED_INSTANT} field={{ type: 'datetime', name: 'created_at' } as any} />,
     );
-    expect(container.textContent).toContain('8/11/2026');
+    expect(container.textContent).toContain('Aug 11, 2026');
     expect(container.textContent).toContain('12:00 am');
   });
 

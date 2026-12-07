@@ -129,7 +129,7 @@ describe('every function on the shared path answers with its own unparsable face
   it('control: a real date-time displays as before', () => {
     // This suite runs in UTC (`vitest.config.mts` pins it).
     expect(formatDateTime(REAL_DATETIME, { locale: EN })).toBe('Feb 28, 2026, 10:00 AM');
-    expect(formatDateTimeCompactParts(REAL_DATETIME, { locale: EN })).toEqual({ date: '2/28/2026', time: '10:00 am' });
+    expect(formatDateTimeCompactParts(REAL_DATETIME, { locale: EN })).toEqual({ date: 'Feb 28, 2026', time: '10:00 am' });
   });
 
   it('control: a real day written with an offset renders its instant, not the marker', () => {

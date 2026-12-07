@@ -73,8 +73,9 @@ const dateTimeCell = (format?: string) => (
 
 describe('the datetime cell carries a real separator in its text (objectui#11683)', () => {
   const LITERAL: Record<(typeof LOCALES)[number], string> = {
-    'en-US': '10/6/2026 1:42 am',
-    'zh-CN': '2026/10/6 上午1:42',
+    // The date half writes the day as `formatDate` does (objectstack#39988).
+    'en-US': 'Oct 6, 2026 1:42 am',
+    'zh-CN': '2026年10月6日 上午1:42',
   };
 
   it.each(LOCALES)('%s — the copied text is the shared compact face, separator included', (locale) => {

@@ -294,7 +294,7 @@ describe('a value that carries an instant keeps converting (objectui#10110)', ()
   });
 
   it('keeps the compact cell face converting too', () => {
-    expect(readIn(WEST).datetimeCompact).toEqual({ date: '7/31/2026', time: '8:00 pm' });
+    expect(readIn(WEST).datetimeCompact).toEqual({ date: 'Jul 31, 2026', time: '8:00 pm' });
     expect(readIn(EAST).datetimeCompact).toEqual({ date: '8/1/2026', time: '11:00 am' });
   });
 
