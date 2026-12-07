@@ -4391,6 +4391,8 @@ const en = {
     starred: 'Starred',
     removeFromFavorites: 'Remove {{name}} from favorites',
     conversationUnavailable: 'This conversation is no longer available',
+    appUnavailable: 'App unavailable',
+    starredWhen: 'Starred {{time}}',
     allReports: 'All reports',
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
@@ -4747,6 +4749,7 @@ const en = {
         view: 'List view',
         record: 'Record',
         metadata: 'Metadata',
+        conversation: 'Conversation',
       },
     },
     starredApps: {

@@ -55,8 +55,9 @@ import { narrowDirectoryForExternalCaller } from './external-directory-door.js';
 import {
   accessAPasswordChangeKeeps,
   endWhatTheAccountAddedBeforeAReset,
+  resetOAuthGrantStore,
+  vendorOAuthGrants,
   whatAResetKeeps,
-  type MountedOAuthGrants,
   type ResetEndedAccess,
 } from './password-reset-ends-added-access.js';
 import { SESSION_SCOPING_REFUSAL } from './organization-access-policy.js';
@@ -235,19 +236,6 @@ async function endSessionsOnceThePasswordIsWritten(this: Pick<AfterHookHost, 'lo
 }
 
 /**
- * The OAuth grant stores of the request: better-auth's storage adapter, and
- * whether a plugin is mounted, read off the vendor's own plugin registry
- * (`getPlugin`), so an arm runs only where its plugin is mounted.
- */
-function mountedOAuthGrantsOf(ctx: any): MountedOAuthGrants {
-  const context = ctx?.context;
-  return {
-    store: context?.adapter,
-    mounted: (pluginId: string) => typeof context?.getPlugin === 'function' && Boolean(context.getPlugin(pluginId)),
-  };
-}
-
-/**
  * Mail the account a completed self-service reset just ended for what it
  * ended and what it kept (`auth.password_reset_notice`). Best-effort: a
  * notice whose account or kept setup cannot be read, or that cannot be sent,
@@ -310,7 +298,7 @@ async function endOrRemindWhatTheAccountAdded(
       {
         accounts: internal,
         apiKeys: engine,
-        oauth: mountedOAuthGrantsOf(ctx),
+        oauth: resetOAuthGrantStore(engine, vendorOAuthGrants(ctx?.context)),
         registrations: engine,
         warn: (message) => ctx?.context?.logger?.warn?.(message),
       },
@@ -324,7 +312,7 @@ async function endOrRemindWhatTheAccountAdded(
   try {
     const engine = this.getDataEngine() as never;
     const kept = await accessAPasswordChangeKeeps(
-      { accounts: internal, apiKeys: engine, oauth: mountedOAuthGrantsOf(ctx), registrations: engine },
+      { accounts: internal, apiKeys: engine, oauth: vendorOAuthGrants(ctx?.context), registrations: engine },
       user.id,
     );
     if (

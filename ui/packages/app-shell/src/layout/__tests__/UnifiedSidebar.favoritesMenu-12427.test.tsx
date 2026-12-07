@@ -77,6 +77,8 @@ vi.mock('../../utils', () => ({
   matchAppBySegment: (apps: Array<{ name?: string }>, segment?: string) =>
     apps.find((a) => a?.name === segment),
   appRouteSegment: (app: { name?: string }) => app?.name,
+  // The workbench's compact favorite rows name their kind (objectstack#39946).
+  capitalizeFirst: (text: string) => text.charAt(0).toUpperCase() + text.slice(1),
 }));
 
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => null }));
@@ -158,24 +160,26 @@ function Where() {
   return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-function renderSidebar(scope: Partial<Pick<typeof metadataState, 'readObjectScope' | 'getTypeStatus'>> = {}) {
+function renderSidebar(scope: Partial<Pick<typeof metadataState, 'readObjectScope' | 'getTypeStatus'>> = {}, app = 'crm') {
   // Each app is owned by a package, so Object settings has a Studio surface to open
   // (objectui#12520); `sales` is the app another favorite was starred in. Both
   // packages are served writable (`beforeEach`), so the gate's package half
-  // passes (objectui#12615).
+  // passes (objectui#12615). The workbench lists every app's favorites
+  // (objectstack#39946), so a favorite starred in Sales is seen there.
   metadataState = {
     apps: [
       { name: 'crm', label: 'CRM', active: true, _packageId: 'com.acme.crm', navigation: NAVIGATION },
       { name: 'sales', label: 'Sales', active: true, _packageId: 'com.acme.sales', navigation: [] },
+      { name: 'workbench', label: 'Workbench', active: true, _packageId: 'com.objectstack.workbench', navigation: [] },
     ],
     objects: [],
     ...scope,
   };
   return render(
-    <MemoryRouter initialEntries={['/apps/crm']}>
+    <MemoryRouter initialEntries={[`/apps/${app}`]}>
       <FavoritesProvider>
         <SidebarProvider>
-          <UnifiedSidebar activeAppName="crm" />
+          <UnifiedSidebar activeAppName={app} />
         </SidebarProvider>
       </FavoritesProvider>
       <Where />
@@ -353,10 +357,12 @@ describe('UnifiedSidebar: Object settings opens the Studio surface the app bar o
 
   it('a favorite starred in another app opens that app\'s package, not this one\'s', async () => {
     seed([OTHER_APP_FAVORITE]);
-    renderSidebar();
+    // objectstack#39946 — a business app lists its own favorites only; the
+    // workbench lists every app's.
+    renderSidebar({}, 'workbench');
     await tick();
-    // objectstack#39945 — starred in Sales, seen in CRM: the first entry names
-    // the owning app instead of offering a toggle.
+    // objectstack#39945 — starred in Sales, seen in the workbench: the first
+    // entry names the owning app instead of offering a toggle.
     expect(await openMenu('Quotes')).toEqual(['Starred in Sales', 'Open in new tab', 'Copy link', 'Object settings']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Object settings' }));
     await waitFor(() =>
@@ -514,10 +520,20 @@ describe('UnifiedSidebar: no Favorites while the design mode is on (objectstack#
   });
 });
 
+// objectstack#39946 — a business app lists its own favorites only, so a
+// favorite starred in another app is seen in the workbench, which lists every
+// app's; CRM no longer lists the Sales favorite at all.
 describe('UnifiedSidebar: a favorite starred in another app (objectstack#39945)', () => {
-  it('its ⋯ reads 「Starred in X」, whose submenu opens it in X or removes it', async () => {
+  it('CRM lists its own favorite and not the one starred in Sales (objectstack#39946)', async () => {
     seed([OTHER_APP_FAVORITE, RECORD_FAVORITE]);
     renderSidebar();
+    await tick();
+    expect(favoriteLabels()).toEqual(['Acme']);
+  });
+
+  it('its ⋯ reads 「Starred in X」, whose submenu opens it in X or removes it', async () => {
+    seed([OTHER_APP_FAVORITE, RECORD_FAVORITE]);
+    renderSidebar({}, 'workbench');
     await tick();
     await openMenu('Quotes');
     const entry = screen.getByTestId('sidebar-item-menu-favorite');
@@ -537,7 +553,7 @@ describe('UnifiedSidebar: a favorite starred in another app (objectstack#39945)'
 
   it('取消收藏 from the submenu removes the one favorite', async () => {
     seed([OTHER_APP_FAVORITE, RECORD_FAVORITE]);
-    renderSidebar();
+    renderSidebar({}, 'workbench');
     await tick();
     await openMenu('Quotes');
     const entry = screen.getByTestId('sidebar-item-menu-favorite');
