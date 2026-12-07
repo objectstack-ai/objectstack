@@ -82,7 +82,8 @@ import {
  *    app declaring `requires: ['auth']` planned 9 of the 68 tables its boot
  *    created, `sys_account` among the missing, so the retired
  *    `sys_account.issuer` column was never a drop and the upgrade step that
- *    prescribes one looped.
+ *    prescribes one looped. [#40004] Also the install-local door `serve`'s
+ *    marketplace wiring mounts on both of its arms (`sys_unmanaged_copy`).
  *  - **Otherwise, a `requires`-supplied provider a composed plugin hard-depends
  *    on** (#21732) — `serve` step 5's token lookup, narrowed to the providers the
  *    kernel cannot order the composition without, each in a measured inert
@@ -2033,6 +2034,37 @@ async function composeServedPlatform(input: {
     const { createRestApiPlugin } = await import('@objectstack/rest');
     plugins.push(composeProviderForDeclarations(createRestApiPlugin({}) as object));
     composedNames.push('the REST API plugin');
+  }
+
+  // ── `serve` 5 (marketplace) — the install-local door ────────────────────
+  // [#40004] `serve` mounts `MarketplaceInstallLocalPlugin` on both arms of its
+  // marketplace wiring, the air-gapped `OS_CLOUD_URL=off` one included, and its
+  // `init()` declares `sys_unmanaged_copy` (the door's record of the copies it
+  // makes). Read through `serve`'s own rule ({@link Serve.planMarketplaceWiring}),
+  // never a copy of it: a host that wires its own door keeps it, and a runtime
+  // host kernel mounts none. Only this door: the cloud arm's other mounts are
+  // not composed here.
+  {
+    const { resolveCloudUrl, MarketplaceInstallLocalPlugin } = (await import(
+      /* webpackIgnore: true */ '@objectstack/cloud-connection'
+    )) as {
+      resolveCloudUrl: () => string;
+      MarketplaceInstallLocalPlugin: new (config?: { controlPlaneUrl?: string }) => object;
+    };
+    const isRuntimeHostKernel = all().some(
+      (p) => pluginName(p) === 'com.objectstack.runtime.objectos-environment'
+        || (p as { constructor?: { name?: string } } | null)?.constructor?.name === 'ObjectOSEnvironmentPlugin',
+    );
+    // Imported here, not at the top: `serve` reaches this module's neighbours.
+    const { default: Serve } = await import('../commands/serve.js');
+    const marketplaceUrl = resolveCloudUrl();
+    const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins: all() });
+    if (wiring.cloudInstallLocal || wiring.offlineInstallLocal) {
+      plugins.push(composeProviderForDeclarations(new MarketplaceInstallLocalPlugin({
+        controlPlaneUrl: marketplaceUrl || Serve.OFFLINE_CONTROL_PLANE,
+      })));
+      composedNames.push('MarketplaceInstallLocalPlugin');
+    }
   }
 
   // ── `serve` 5 — the capability providers: `requires` + the always-on slate ──

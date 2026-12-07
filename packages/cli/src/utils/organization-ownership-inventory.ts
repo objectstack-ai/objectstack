@@ -817,6 +817,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
       'fixed slot under the system context, never by organization',
   },
   {
+    object: 'sys_unmanaged_copy',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: the install-local door's record of a copy it made, one row per ` +
+      'environment base, read by the base id under the system context, never by organization',
+  },
+  {
     object: 'sys_sharing_rule_backfill',
     census: PMAIN,
     fate: 'column-drop',
