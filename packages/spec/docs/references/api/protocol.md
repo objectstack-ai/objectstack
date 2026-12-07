@@ -237,6 +237,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **resumable** | `boolean` | ✅ | The server's verdict that a resume of this turn would be accepted now. The chat offers Continue only when it is `true` and `resumesLeft` is above zero |
 | **resumesLeft** | `integer` | ✅ | How many more times this turn may be resumed; `0` once none are left |
 | **turnId** | `string` | ✅ | The turn this end belongs to: the `turnId` a resume names in `AiChatRequestSchema.resume.turnId` |
+| **stopped** | `boolean` | optional | `true` when the person stopped the turn (`POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, `StopAiTurnResponseSchema`): the server ended it before its next round and stored no answer that arrived after the stop. The chat labels the turn Stopped, and says that writes already made are not undone. Absent reads as `false` |
 
 
 ---

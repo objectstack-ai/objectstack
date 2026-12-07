@@ -47,6 +47,7 @@ stay there).
 ## More
 
 - [Ai Answer](ai-answer.md) — `packages/spec/src/api/ai-answer.zod.ts`
+- [Ai Turn Stop](ai-turn-stop.md) — `packages/spec/src/api/ai-turn-stop.zod.ts`
 - [App Bundle](app-bundle.md) — `packages/spec/src/api/app-bundle.zod.ts`
 - [Comment Threads](comment-threads.md) — `packages/spec/src/api/comment-threads.zod.ts`
 - [Error Code Ledger](error-code-ledger.md) — `packages/spec/src/api/error-code-ledger.zod.ts`
