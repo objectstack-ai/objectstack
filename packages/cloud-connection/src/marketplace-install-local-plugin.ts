@@ -2027,6 +2027,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      */
     readonly providesServices = [INSTALL_LOCAL_DOOR_SERVICE, INSTALL_RENAME_PLANNER_SERVICE];
 
+    /**
+     * [#40004, ADR-0116] init() registers `sys_unmanaged_copy` through ObjectQL's `manifest` service, so ObjectQL
+     * initializes first when it is composed. Optional on purpose: without it the copy record stays in the ledger
+     * directory ({@link registerUnmanagedCopyObject}).
+     */
+    readonly optionalDependencies = ['com.objectstack.engine.objectql'];
+
     private readonly cloudUrl: string;
     private readonly ledger: LocalManifestSource;
     private readonly storageDir: string;
