@@ -5727,6 +5727,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/runtime/src/datasource-door-create-only-40125.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/datasource-door-create-only-40125.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/datasource-door-create-only-40125.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/runtime/src/datasource-door-driver-change-carry-forward-39737.test.ts",
       "verb": "delete",
       "pinned": 1
