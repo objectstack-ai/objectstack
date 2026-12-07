@@ -5,7 +5,7 @@
 
 fix(spec,metadata-protocol): a datasource save that changes the driver no longer stores the old driver's credential
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: an admin who edits a datasource that still holds an inline credential from before the write door refused one (a legacy `config.password`, or a password inside a URL), and re-points it at another driver, in Setup or through `PUT /api/v1/meta/datasource/...`.
