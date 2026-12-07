@@ -66,16 +66,22 @@ export function confirmDropUnsavedWork(unsaved: boolean, locale: string): boolea
  * replace the live item with it. The pin stays on the save for a draft that
  * lands between this read and the write; an item published in that window is
  * not refused by it.
+ *
+ * `packageId` narrows both reads to that one package (objectstack#39998): a
+ * create that allows the same name in another package (ADR-0150 D2/D9) asks
+ * only whether ITS package holds it.
  */
 export async function findTakenIdentifier(
   client: Pick<MetadataClient, 'list' | 'listDrafts'>,
   type: string,
   name: string,
   locale: string,
+  options: { packageId?: string } = {},
 ): Promise<{ name: string; label: string } | null> {
+  const scope = options.packageId ? { packageId: options.packageId } : {};
   const [published, drafts] = await Promise.all([
-    client.list<Record<string, unknown>>(type),
-    client.listDrafts({ type }) as Promise<Array<{ name?: string; label?: I18nLabel | null }>>,
+    client.list<Record<string, unknown>>(type, scope),
+    client.listDrafts({ type, ...scope }) as Promise<Array<{ name?: string; label?: I18nLabel | null }>>,
   ]);
   const publishedRow = (published ?? []).find((row) => row?.name === name);
   const draftRow = (drafts ?? []).find((row) => row?.name === name);
@@ -83,6 +89,30 @@ export async function findTakenIdentifier(
   const label = navItemLabelText((publishedRow?.label as I18nLabel | undefined) ?? draftRow?.label ?? undefined, locale);
   return { name, label: label.trim() || name };
 }
+
+/**
+ * objectstack#39998 — the sentence that refuses a create over an identifier
+ * its own package already holds (`findTakenIdentifier` with `packageId`). A
+ * type with its pillar's own sentence says that one; every other type says the
+ * type-neutral one, naming the type by its translated label (`typeLabel`).
+ */
+export function createTakenSentence(
+  type: string,
+  typeLabel: string,
+  taken: { name: string; label: string },
+  locale: string,
+): string {
+  const key = CREATE_TAKEN_KEYS.get(type);
+  return key
+    ? tFormat(key, locale, { name: taken.name, label: taken.label })
+    : tFormat('engine.studio.create.taken', locale, { type: typeLabel, name: taken.name, label: taken.label });
+}
+
+const CREATE_TAKEN_KEYS: ReadonlyMap<string, string> = new Map([
+  ['permission', 'engine.studio.access.createTaken'],
+  ['object', 'engine.studio.data.createTaken'],
+  ['flow', 'engine.studio.auto.createTaken'],
+]);
 
 /**
  * A create refused over a taken identifier (`findTakenIdentifier`), in the

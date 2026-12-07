@@ -2808,6 +2808,7 @@ const STUDIO_ZH: Record<string, string> = {
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': '打开「{label}」',
+  'engine.studio.create.taken': '此软件包已有标识为「{name}」的{type}：{label}。请打开它，或换一个标识。',
   'engine.studio.auto.createTaken': '此软件包已有标识为「{name}」的自动化：{label}。请打开它，或换一个标识。',
   'engine.studio.auto.createTakenElsewhere': '此软件包之外已有标识为「{name}」的自动化：{label}。请换一个标识。',
   'engine.studio.app.createTaken': '已有标识为「{name}」的应用：{label}。请换一个标识。',
