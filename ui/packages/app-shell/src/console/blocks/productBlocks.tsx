@@ -665,7 +665,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                 </TableCell>
               ))}
               {actions && (
-                <TableCell className="w-px whitespace-nowrap text-right" data-testid={`row-table-actions-${rowIndex}`}>
+                <TableCell className="w-px text-right" data-testid={`row-table-actions-${rowIndex}`}>
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} />
                 </TableCell>
               )}
