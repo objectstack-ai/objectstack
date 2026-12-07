@@ -5,6 +5,8 @@
  * exported from the package barrel, so a host that writes its own `initialize`
  * text (the cloud build door) carries the same sentence; the open server's
  * default text holds exactly what the barrel export returns for the same reader.
+ * [#39778] The rule opens with its trigger, widened to how work is done,
+ * so every host that carries the barrel text carries the widened trigger too.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -65,6 +67,17 @@ describe('[#35633] the answer-order rule is a barrel export, and the open server
     expect([...DEFINITION_READER_TOOL_NAMES]).toEqual(['describe_metadata', 'get_metadata_item']);
     expect(definitionReaderOf(['get_metadata_item', 'describe_metadata'])).toBe('describe_metadata');
     expect(definitionReaderOf(['save_metadata_draft'])).toBeUndefined();
+  });
+
+  it('[#39778] the rule opens with the trigger widened to how work is done, for each reader', () => {
+    for (const reader of [undefined, 'get_metadata_item', 'describe_metadata']) {
+      expect(packageDocAnswerRule(reader).startsWith(
+        'For a question about the installed apps or how work is done (customers, sales, approvals, collections, '
+          + 'projects, tickets, budgets, who does what, what happens when), even as general advice, read their '
+          + 'manuals before you answer: call search_package_docs with the question\'s business words, then '
+          + 'read_package_doc on the pages it finds. ',
+      )).toBe(true);
+    }
   });
 
   it('the default initialize text holds packageDocAnswerRule(reader) whole, for each reader a connection lists', async () => {

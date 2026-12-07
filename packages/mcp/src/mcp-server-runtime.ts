@@ -24,7 +24,7 @@ import {
   type McpCallerExecutionContext,
 } from './tool-call-interceptor.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { wireBridgeTools, datasetToolsServed, packageDocToolsServed, currentUserToolServed, grantsAuthoringTools, thrownRefusalEnvelope, dataDoorAnswerOf, dataDoorRefusalEnvelope } from './mcp-http-tools.js';
+import { wireBridgeTools, datasetToolsServed, packageDocToolsServed, currentUserToolServed, grantsAuthoringTools, thrownRefusalEnvelope, dataDoorAnswerOf, dataDoorRefusalEnvelope, PACKAGE_DOC_QUESTION_SCOPE } from './mcp-http-tools.js';
 import { FLOW_RUNTIME_STATE_KEY, isServerFault, logServerFault } from '@objectstack/types';
 import type {
   McpDataBridge,
@@ -1994,6 +1994,12 @@ function skillsInstallLine(version: string | undefined): string | undefined {
  * [#35633] Exported from the package barrel, so a host that writes its own
  * `instructions` / `dataOnlyInstructions` carries this same text: it passes
  * the reader its connection lists ({@link definitionReaderOf}) as a plain name.
+ * [#39778] The trigger also names how work is done
+ * ({@link PACKAGE_DOC_QUESTION_SCOPE}), so a question phrased as general
+ * business advice still reads as one about the installed apps: #38830's
+ * misses had this rule in their instructions and made no tool call. The
+ * longest default text stays under the 4,096 characters a client reads
+ * (`initialize-selection-rule-34686.test.ts`), so the trigger is short.
  */
 export function packageDocAnswerRule(definitionReader?: string): string {
   // [#36856] A switched-off flow keeps its definition, `status` included, so
@@ -2007,8 +2013,9 @@ export function packageDocAnswerRule(definitionReader?: string): string {
       + 'status reads: say that it is switched off.'
     : 'this connection lists no tool that reads its definition, so answer from the manual and say that the '
       + 'configured process was not checked.';
-  return 'For a question about the apps installed here, read their manuals before you answer: call '
-    + 'search_package_docs with the question\'s business words, then read_package_doc on the pages it finds. '
+  return `For a question about the installed apps or ${PACKAGE_DOC_QUESTION_SCOPE}, even as general advice, `
+    + 'read their manuals before you answer: call search_package_docs with the question\'s business words, then '
+    + 'read_package_doc on the pages it finds. '
     + 'When it finds none, its answer lists the pages you may read (contents): read the one whose title fits the '
     + 'question; when no title fits, no page covers it. '
     + 'A concept ("what is X"): answer from the manual; when no page covers it, give a general explanation and '
