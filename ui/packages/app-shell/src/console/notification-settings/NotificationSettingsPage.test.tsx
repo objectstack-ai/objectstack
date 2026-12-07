@@ -386,19 +386,21 @@ describe('NotificationSettingsPage', () => {
 
     it('a topic with no registered label shows its key, and a development build warns once for it', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      const apiFetch = vi.fn(async () => json(labelled()));
+      // A key no other test draws: the warning is once per key for the whole module.
+      const body = labelled();
+      body.data.topics.push({ ...body.data.topics[2], topic: 'custom.unregistered', label: undefined, description: undefined } as never);
+      const apiFetch = vi.fn(async () => json(body));
       render(<NotificationSettingsPage />, { wrapper: host(apiFetch, { create: vi.fn(), update: vi.fn() }) });
 
-      expect(await screen.findByTestId('notification-settings-topic-label-security.login')).toHaveTextContent(/^security\.login$/);
-      expect(screen.queryByTestId('notification-settings-topic-description-security.login')).toBeNull();
-      await waitFor(() => expect(warn.mock.calls.flat().join('\n')).toContain("Topic 'security.login' has no registered label"));
-      const warned = () => warn.mock.calls.filter((c) => String(c[0]).includes("'security.login'")).length;
-      expect(warned()).toBe(1);
+      expect(await screen.findByTestId('notification-settings-topic-label-custom.unregistered')).toHaveTextContent(/^custom\.unregistered$/);
+      expect(screen.queryByTestId('notification-settings-topic-description-custom.unregistered')).toBeNull();
+      const warned = () => warn.mock.calls.filter((c) => String(c[0]).includes("Topic 'custom.unregistered' has no registered label")).length;
+      await waitFor(() => expect(warned()).toBe(1));
 
       // Drawn again, the same key does not warn again.
       cleanup();
       render(<NotificationSettingsPage />, { wrapper: host(apiFetch, { create: vi.fn(), update: vi.fn() }) });
-      await screen.findByTestId('notification-settings-topic-label-security.login');
+      await screen.findByTestId('notification-settings-topic-label-custom.unregistered');
       expect(warned()).toBe(1);
     });
   });
