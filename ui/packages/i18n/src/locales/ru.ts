@@ -5194,6 +5194,13 @@ const ru = {
       update_record: "Изменить запись",
       validate_expression: "Проверить корректность выражения",
       verify_build: "Сверить результат сборки",
+      start_app_building: "Начать сборку приложения",
+      read_skill: "Прочитать руководство по сборке",
+      list_metadata_items: "Перечислить элементы метаданных",
+      get_metadata_item: "Прочитать элемент метаданных",
+      list_drafts: "Перечислить неопубликованные черновики",
+      save_metadata_draft: "Сохранить черновик",
+      delete_metadata_draft: "Удалить черновик",
     },
     toolState: {
       agentActivity: "Действия агента",

@@ -5935,6 +5935,13 @@ const en = {
       update_record: 'Change the record',
       validate_expression: 'Check the expression',
       verify_build: 'Check the build',
+      start_app_building: 'Start building the app',
+      read_skill: 'Read a building guide',
+      list_metadata_items: 'List the metadata items',
+      get_metadata_item: 'Read a metadata item',
+      list_drafts: 'List the pending drafts',
+      save_metadata_draft: 'Save a draft',
+      delete_metadata_draft: 'Discard a draft',
     },
     toolState: {
       agentActivity: 'Agent activity',

@@ -5081,6 +5081,13 @@ const pt = {
       update_record: "Alterar o registro",
       validate_expression: "Verificar a expressão",
       verify_build: "Verificar o resultado da construção",
+      start_app_building: "Começar a construir o aplicativo",
+      read_skill: "Consultar um guia de construção",
+      list_metadata_items: "Listar os itens de metadados",
+      get_metadata_item: "Ler um item de metadados",
+      list_drafts: "Listar os rascunhos pendentes",
+      save_metadata_draft: "Salvar um rascunho",
+      delete_metadata_draft: "Descartar um rascunho",
     },
     toolState: {
       agentActivity: "Atividade do agente",

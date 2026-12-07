@@ -4986,6 +4986,13 @@ const ko = {
       update_record: "레코드 변경하기",
       validate_expression: "표현식이 맞는지 확인하기",
       verify_build: "빌드 결과 대조하기",
+      start_app_building: "앱 구축 시작하기",
+      read_skill: "구축 가이드 읽기",
+      list_metadata_items: "메타데이터 항목 나열하기",
+      get_metadata_item: "메타데이터 항목 읽기",
+      list_drafts: "게시 대기 중인 초안 나열하기",
+      save_metadata_draft: "초안으로 저장하기",
+      delete_metadata_draft: "초안 삭제하기",
     },
     toolState: {
       agentActivity: "에이전트 활동",

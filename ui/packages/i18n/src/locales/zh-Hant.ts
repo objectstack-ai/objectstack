@@ -5244,6 +5244,13 @@ const zhHant = {
       update_record: '修改記錄',
       validate_expression: '檢查表達式是否有效',
       verify_build: '核對搭建結果',
+      start_app_building: '開始搭建應用',
+      read_skill: '查閱搭建指南',
+      list_metadata_items: '列出中繼資料項',
+      get_metadata_item: '讀取一項中繼資料',
+      list_drafts: '檢視待發布的草稿',
+      save_metadata_draft: '儲存為草稿',
+      delete_metadata_draft: '丟棄一份草稿',
     },
     toolState: {
       agentActivity: '智慧體活動',
