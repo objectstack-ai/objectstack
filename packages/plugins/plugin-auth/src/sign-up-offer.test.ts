@@ -12,6 +12,10 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The manager reaches `@objectstack/core/egress` through a dynamic import
+// (sso-discovery-egress.ts); loaded here, at collection, so no case's clocked
+// window pays for it.
+import '@objectstack/core/egress';
 import { Hono } from 'hono';
 import type { PluginContext } from '@objectstack/core';
 import { AuthManager } from './auth-manager.js';
