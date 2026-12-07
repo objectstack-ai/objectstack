@@ -2669,8 +2669,9 @@ function valueKind(v: unknown): OperandKind {
  * under `unlistedVariablesAreDyn`, where every field is statically `dyn`.
  *
  * `unknown` is the safe answer and the common one: an arithmetic sub-tree, a
- * comprehension variable, an absent key. An `unknown` counterpart never licenses
- * a rewrite.
+ * comprehension variable, an absent key. An `unknown` counterpart licenses no
+ * rewrite on this reading alone; {@link rewriteFaultedOperands} may still read
+ * its value off the scope ({@link evaluatesToTimestamp}).
  */
 function operandKind(node: unknown, scope: Record<string, unknown>): OperandKind {
   if (!isCelNode(node)) return 'unknown';
@@ -2717,6 +2718,30 @@ function wrapInCall(fn: string, node: CelNode): CelNode {
   return { op: 'call', args: [fn, [node]] };
 }
 
+/** Evaluates an AST sub-tree in the scope and binding of the faulted evaluation; throws as the program does. */
+type SubtreeEvaluator = (node: CelNode) => unknown;
+
+/**
+ * #39104 — true when `node` evaluates, in the faulted evaluation's own scope, to
+ * a Timestamp. {@link operandKind} reads a counterpart off the AST, so a
+ * Timestamp it cannot name statically stayed `unknown`, and a date field's text
+ * opposite it was never coerced: `(c ? now() : today()) - record.d`,
+ * `(now() + duration('1h')) - record.d` and `[now()][0] - record.d` faulted on
+ * every row, while `now() - record.d` evaluated. Reading the value instead
+ * answers every spelling the same way. CEL has no side effects, so the
+ * counterpart is the same Timestamp when the retry evaluates it. A sub-tree that
+ * faults, or answers anything but a Timestamp (`null` from the `dyn()` ternary's
+ * other branch included), stays `unknown`, and the original fault is kept.
+ */
+function evaluatesToTimestamp(node: unknown, evaluateSubtree: SubtreeEvaluator | undefined): boolean {
+  if (!evaluateSubtree || !isCelNode(node)) return false;
+  try {
+    return evaluateSubtree(node) instanceof Date;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * #7098 — coerce the operands that PROVABLY faulted, and only those.
  *
@@ -2739,9 +2764,16 @@ function wrapInCall(fn: string, node: CelNode): CelNode {
  *  1. the operator is one of {@link COERCIBLE_OPS} — no string↔number/Timestamp
  *     overload exists, so a mixed pair cannot have produced an answer;
  *  2. the counterpart is a number or a Timestamp *in this scope*, established by
- *     {@link operandKind} against the values in hand, not by static type;
+ *     {@link operandKind} against the values in hand, not by static type — or,
+ *     where that reading is `unknown` (a ternary, a sum, an index), a Timestamp
+ *     its own evaluation in this scope answers ({@link evaluatesToTimestamp},
+ *     #39104);
  *  3. this operand's own value is a §1c serialization artifact
  *     ({@link coercionFor}).
+ *
+ * The walk rewrites the children before their parent (#39104), so a counterpart
+ * is evaluated with its own faulted operands already coerced:
+ * `(record.due < today() ? now() : today()) - record.picked_up_at` evaluates.
  *
  * Returns the rewritten source, or null when no operand qualifies — in which
  * case the caller preserves the original loud error rather than guessing. That
@@ -2750,7 +2782,11 @@ function wrapInCall(fn: string, node: CelNode): CelNode {
  * because a silent rescue of an operand we cannot prove faulted is precisely the
  * defect this closes.
  */
-function rewriteFaultedOperands(source: string, scope: Record<string, unknown>): string | null {
+function rewriteFaultedOperands(
+  source: string,
+  scope: Record<string, unknown>,
+  evaluateSubtree?: SubtreeEvaluator,
+): string | null {
   let ast: unknown;
   try {
     ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
@@ -2760,21 +2796,25 @@ function rewriteFaultedOperands(source: string, scope: Record<string, unknown>):
   let changed = false;
   const visit = (node: unknown): void => {
     if (!isCelNode(node)) return;
+    if (Array.isArray(node.args)) for (const child of node.args) visit(child);
     if (COERCIBLE_OPS.has(node.op) && Array.isArray(node.args) && node.args.length === 2) {
       const args = node.args as unknown[];
       for (const side of [0, 1] as const) {
         const operand = args[side];
         const path = scopePath(operand);
         if (!path) continue;
-        const counterpart = operandKind(args[1 - side], scope);
+        const value = resolveScopePath(scope, path);
+        let counterpart = operandKind(args[1 - side], scope);
+        // #39104 — asked only for an ISO text operand, the one a Timestamp coerces.
+        if (counterpart === 'unknown' && coercionFor(value, 'temporal') === 'date'
+          && evaluatesToTimestamp(args[1 - side], evaluateSubtree)) counterpart = 'temporal';
         if (counterpart !== 'number' && counterpart !== 'temporal') continue;
-        const fn = coercionFor(resolveScopePath(scope, path), counterpart);
+        const fn = coercionFor(value, counterpart);
         if (!fn) continue;
         args[side] = wrapInCall(fn, operand as CelNode);
         changed = true;
       }
     }
-    if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
   return changed ? serialize(ast as Parameters<typeof serialize>[0]) : null;
@@ -3083,7 +3123,10 @@ export const celEngine: DialectEngine = {
           // keeps its type too. When no operand provably faulted, or the retry still
           // cannot type-check, the original loud error is reported.
           if (!isNumericOverloadError(err)) throw err;
-          const coercedSource = rewriteFaultedOperands(evalSource, scope);
+          // #39104 — a counterpart the AST cannot name a Timestamp is read off
+          // its own value, in this scope and binding (uncached: a sub-tree).
+          const coercedSource = rewriteFaultedOperands(evalSource, scope, (node) =>
+            env.parse(serialize(node as Parameters<typeof serialize>[0]))(scope));
           if (coercedSource === null) throw err;
           try {
             const raw = runProgram(env, coercedSource, scope);
