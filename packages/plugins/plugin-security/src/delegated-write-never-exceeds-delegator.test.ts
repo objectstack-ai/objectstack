@@ -225,6 +225,10 @@ async function boot(posture: TenancyPosture) {
     // authored policy; the delegated delete keeps both floors and is refused.
     row('held_owned_del_direct', 'held', BOUNDED, OTHER),
     row('held_owned_del_agent', 'held', BOUNDED, OTHER),
+    // [ruling of record 7403226966 (B)] A held row the delegator OWNS and did
+    // not create: its whole update `allow` admits its own update beside the
+    // authored policy.
+    row('held_owned_upd', 'held', BOUNDED, OTHER),
     row('free_del_direct', 'free', BOUNDED, BOUNDED),
     row('free_del_agent', 'free', BOUNDED, BOUNDED),
     { ...row('store_direct', 'free', BOUNDED, OTHER), owner_id: null },
@@ -447,6 +451,10 @@ const CELLS: Cell[] = [
   {
     delegator: BOUNDED, verb: 'delete', object: 'OBJ', rows: { direct: 'held_owned_del_direct', agent: 'held_owned_del_agent' },
     shape: 'unchanged on its behalf: a held row the delegator owns and did not create (ownership admits its own delete)', direct: ADMITTED, agent: DENIED,
+  },
+  {
+    delegator: BOUNDED, verb: 'update', object: 'OBJ', rows: { direct: 'held_owned_upd', agent: 'held_owned_upd' },
+    shape: 'a held row the delegator owns and did not create (its update allow admits its own update)', direct: ADMITTED, agent: DENIED,
   },
   {
     delegator: PLAIN, verb: 'update', object: 'OBJ', rows: { direct: 'plain_1', agent: 'plain_1' },

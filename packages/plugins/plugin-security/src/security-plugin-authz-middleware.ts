@@ -3244,15 +3244,17 @@ export function idsOfReadableScope(scope: Record<string, unknown>): (string | nu
  * 2. The Layer 1 the by-id write of a row composes once its floor is
  *    replaced (`replaced`): `computeLayeredRlsFilter` with
  *    `dropPlatformOwnershipFloor`. `null` where the floor was the OR's last
- *    term. Where an authored write-class policy remains, a replacement keeps
- *    the floor's term in the OR the authored term stands in ([#35917]), so
- *    `replaced` is the same tree as `floored` and `null` is answered with no
- *    verdict asked: replacing the floor adds no row there and removes none.
- *    [ruling of record 7403225870, route A] The one composition where the
- *    two differ is a Modify All holder's delete beside an authored delete
- *    policy: `replaced` there carries the holder's owner term beside the
- *    floor (`modify-all-owner-delete-term.ts`), which the by-id write of an
- *    owned row is admitted by, so step 4 asks it.
+ *    term, and `null` too beside an authored update or delete policy for a
+ *    caller without Modify All, whose `allow` admits the row whole (rulings
+ *    of record 7288570890 C and 7403226966 B,
+ *    `record-access-beside-authored-update.ts`). For a Modify All holder
+ *    beside an authored update or delete policy the floor's term stays in the
+ *    OR ([#35917]) and `replaced` carries the holder's owner term beside it
+ *    (rulings of record 7403225870 A and 7403226966 B,
+ *    `modify-all-owner-delete-term.ts`), which the by-id write of an owned
+ *    row is admitted by, so step 4 asks it. Where `replaced` is the same tree
+ *    as `floored`, `null` is answered with no verdict asked: replacing the
+ *    floor adds no row there and removes none.
  * 3. The rows `floored` already admits are read once, under the caller's
  *    context, and set aside: they are matched today whatever any verdict says,
  *    so nothing is asked about them and the check they are held to does not

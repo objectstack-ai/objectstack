@@ -20,11 +20,19 @@
  * create the row, an `edit`-share holder and a queue member were refused on
  * every row the policy does not admit.
  *
- * The Modify All holder stays out, as on delete (ADR-0066 ①: the bypass does
- * not lift an authored write policy on a business object): for that caller the
- * `allow` is not record access, since the write depth the bit manufactures is
- * `org` and the bypass answers `allow` on every other row. Its composition is
- * the one it had, the floor and the authored terms.
+ * For a Modify All holder the `allow` does not admit the row whole (ADR-0066
+ * ①: the bypass does not lift an authored write policy on a business object):
+ * for that caller the `allow` is not record access, since the write depth the
+ * bit manufactures is `org` and the bypass answers `allow` on every other row.
+ * Holding the bit takes nothing away from owning the row, though: as on delete
+ * (ruling of record 7403225870, A), the holder keeps the floor and the
+ * authored terms and gains the OWNER term beside them, `owner_id ==
+ * current_user.id`, read off the row (`modify-all-owner-delete-term.ts`). The
+ * rest of the update `allow`, an `edit` share and the record's queue, is not
+ * given to a Modify All holder here: the authority answers that caller with
+ * the bypass, so whether a share or a queue would have admitted the row is not
+ * readable from its answer. A holder's share or queue row stays bounded by the
+ * authored policy.
  *
  * ## The open model's edit grant (ruling of record 7403479935, route B)
  *
@@ -52,7 +60,9 @@
  * `using` composition it was admitted by. Where one of the two terms above
  * admits the row, that composition has a term that admits every row, so the
  * stand-in check is inert, as on the object without the rule. A declared
- * `check` still bounds the write (ruling of record 7063130499, A).
+ * `check` still bounds the write (ruling of record 7063130499, A). A Modify
+ * All holder's row was admitted by the composition carrying its owner term,
+ * so its stand-in check is that composition, owner term included.
  *
  * Delete is not read here, and neither is Layer 0 (the tenant wall).
  */
@@ -66,8 +76,9 @@ import { policyDeclaresClause } from './rls-compiler.js';
  * Does the declared write authority's `allow` admit the row whole beside an
  * authored policy of this write class? `delete` since ruling of record
  * 7288570890 (C), `update` since ruling of record 7403226966 (B); never for a
- * Modify All holder (ADR-0066 ①). `allowGiven` is the by-id floor decision,
- * `dropPlatformOwnershipFloor`.
+ * Modify All holder (ADR-0066 ①), who keeps the owner term instead
+ * (`modify-all-owner-delete-term.ts`). `allowGiven` is the by-id floor
+ * decision, `dropPlatformOwnershipFloor`.
  */
 export function writeAllowAdmitsRow(rlsOperation: string, allowGiven: boolean, holdsModifyAll: boolean): boolean {
   return allowGiven && (rlsOperation === 'delete' || rlsOperation === 'update') && !holdsModifyAll;

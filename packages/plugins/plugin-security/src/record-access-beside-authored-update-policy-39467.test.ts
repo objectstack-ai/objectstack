@@ -299,6 +299,49 @@ describe('[ruling 7403226966, B] an authored update policy on an owned object: t
     }
   });
 
+  // [ruling of record 7403226966 (B), as ruling of record 7403225870 (A) on
+  // delete] Holding Modify All takes nothing away from owning the row: the
+  // holder keeps the OWNER term beside the authored policy, read off the row,
+  // and the bypass stays out (ADR-0066 ①).
+  describe('a Modify All holder who owns the row keeps the owner term beside the authored policy', () => {
+    for (const object of OWNED) {
+      it(`${object}: by id, the holder updates an open row it owns and did not create, and security/explain says so first`, async () => {
+        const id = await seed(object, MODIFY_ALL, CREATOR);
+        const context = member(MODIFY_ALL, ADMIN.name);
+        expect(await explainUpdate(object, id, context), 'explain agrees with the door').toBe(true);
+        expect(await updateById(object, id, { name: 'by modify all' }, context)).toEqual({ kind: 'landed' });
+        expect(await nameOf(object, id), 'the row changed').toBe('by modify all');
+      });
+
+      it(`${object}: the post-image check is the composition the row was admitted by, owner term included`, async () => {
+        const id = await seed(object, MODIFY_ALL, CREATOR);
+        expect(await updateById(object, id, { stage: 'archived' }, member(MODIFY_ALL, ADMIN.name))).toEqual({ kind: 'landed' });
+      });
+
+      it(`${object}: a predicate update reaches the row the holder owns and leaves one someone else owns`, async () => {
+        const mine = await seed(object, MODIFY_ALL, CREATOR);
+        const theirs = await seed(object, OWNER, CREATOR);
+        const out = await outcomeOf(ql.update(object, { name: 'bulk' }, {
+          where: { id: { $in: [mine, theirs] } }, multi: true, context: member(MODIFY_ALL, ADMIN.name),
+        } as never));
+        expect(out).toEqual({ kind: 'landed' });
+        expect(await nameOf(object, mine), 'the row it owns').toBe('bulk');
+        expect(await nameOf(object, theirs), 'a row someone else owns').toBe(theirs);
+      });
+
+      // The named exception: the rest of the update `allow` is not readable
+      // through the bypass, so the holder's `edit` share stays bounded by the
+      // authored policy.
+      it(`${object}: an edit share does not admit the holder's update beside the authored policy`, async () => {
+        const id = await seed(object, STRANGER, STRANGER);
+        await share(object, id, MODIFY_ALL, 'edit');
+        const out = await updateById(object, id, { name: 'by modify all' }, member(MODIFY_ALL, ADMIN.name));
+        expect(out).toMatchObject({ kind: 'refused', status: 403 });
+        expect(await nameOf(object, id), 'the row stays').toBe(id);
+      });
+    }
+  });
+
   it('the post-image: the owner moves its own open row to any stage, as without the rule', async () => {
     const id = await seed(SECRET, OWNER, CREATOR);
     expect(await updateById(SECRET, id, { stage: 'archived' }, member(OWNER, REP.name))).toEqual({ kind: 'landed' });

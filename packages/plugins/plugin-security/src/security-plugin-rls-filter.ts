@@ -87,7 +87,7 @@ import { RESERVED_RLS_MEMBERSHIP_KEYS } from '@objectstack/spec/contracts';
 import { isConfiguredPlatformAdminEmail, resolvePlatformAdminEmails } from '@objectstack/core';
 import { RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
-import { modifyAllOwnerDeleteTerm } from './modify-all-owner-delete-term.js';
+import { modifyAllOwnerWriteTerm } from './modify-all-owner-delete-term.js';
 import { openModelEditGrantStands, withOpenModelEditGrant, writeAllowAdmitsRow } from './record-access-beside-authored-update.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { noteResolverStagedKeys, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
@@ -472,23 +472,20 @@ export async function computeLayeredRlsFilter(
     // relief asks this composition with the floor replaced, finds it null,
     // and hands each row its by-id verdict (`predicateWriteFloorRelief`).
     //
-    // [ruling of record 7403225870, route A] The Modify All holder keeps the
-    // OWNER term, read off the row and nothing wider: the owner half the
-    // `allow` cannot speak for them is added to the OR beside the floor
-    // (`modify-all-owner-delete-term.ts`), and the bypass stays out. The
-    // predicate write asks each matched row this composition admits for its
-    // by-id verdict (`predicateWriteFloorRelief`, step 4).
+    // [rulings of record 7403225870 A, 7403226966 B] The Modify All holder keeps the OWNER term on delete and
+    // update, read off the row: the owner half the `allow` cannot speak for them joins the OR beside the floor
+    // (`modify-all-owner-delete-term.ts`); the bypass, and with it an update share or queue, stays out. The
+    // predicate write asks each row this composition admits for its by-id verdict (`predicateWriteFloorRelief`).
     const holdsModifyAllOnWrite =
       !!opts?.dropPlatformOwnershipFloor &&
       (rlsOperation === 'delete' || rlsOperation === 'update') &&
       this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
-    const holdsModifyAllOnDelete = holdsModifyAllOnWrite && rlsOperation === 'delete';
     const ownershipAllowAdmitsRow = writeAllowAdmitsRow(rlsOperation, !!opts?.dropPlatformOwnershipFloor, holdsModifyAllOnWrite);
     if (withoutFloor.length < collected.length) {
       const rest = fieldExistencePassOne(withoutFloor);
       if (rest.dropped > 0 || rest.compilable.some((p) => !!p.using)) {
-        const ownerTerm = holdsModifyAllOnDelete
-          ? modifyAllOwnerDeleteTerm(object, this.ql?.getSchema?.(object), objectFields)
+        const ownerTerm = holdsModifyAllOnWrite
+          ? modifyAllOwnerWriteTerm(object, rlsOperation as 'update' | 'delete', this.ql?.getSchema?.(object), objectFields)
           : null;
         allRlsPolicies = ownershipAllowAdmitsRow ? [] : ownerTerm ? [...collected, ownerTerm] : collected;
       }
@@ -845,7 +842,13 @@ export async function computeWriteCheckFilter(
     this.platformFloorYieldsToObjectWriteModel(meta, object, operation, preImageOpts) ||
     (!!preImageOpts?.dropPlatformOwnershipFloor &&
       !applicable.some((p) => !isPlatformOwnershipFloorPolicy(p) && policyDeclaresClause(p, 'using')));
-  const withCheck = writeCheckPolicies(applicable, { keepOwnershipFloor: !floorReplaced });
+  // [ruling of record 7403226966, B] A Modify All holder's update was admitted by the composition carrying its owner
+  // term, so a defaulted check is that composition (`modify-all-owner-delete-term.ts`); a declared `check` bounds alone.
+  const ownerCheckTerm = holdsModifyAll && !!preImageOpts?.dropPlatformOwnershipFloor && rlsOperationForVerb(operation) === 'update' &&
+    !floorReplaced && !applicable.some((p) => policyDeclaresClause(p, 'check'))
+    ? modifyAllOwnerWriteTerm(object, 'update', this.ql?.getSchema?.(object), await this.getObjectFieldNames(this.metadata, object, this.ql))
+    : null;
+  const withCheck = [...writeCheckPolicies(applicable, { keepOwnershipFloor: !floorReplaced }), ...(ownerCheckTerm ? [ownerCheckTerm] : [])];
   if (withCheck.length === 0) return null;
   // [ADR-0105 D11 / commit 1d73d45c1] Stage the app-resolved membership sets on THIS
   // context before the `check` clause compiles — the same staging the read
