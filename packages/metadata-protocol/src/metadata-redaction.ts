@@ -628,8 +628,9 @@ function planCarryForward<T>(type: string, incoming: T, stored: unknown): { out:
     // holds and the incoming body does not — and reports it (`dropped`).
     // [ruling record 7416154891] …and the ones the type's retirement names for
     // what the INCOMING body declares (a bound credentials reference), which
-    // the stored body alone cannot say on a first bind.
-    const retiredByIncoming = carryForwardRetirementFor(type)?.(incoming as Record<string, unknown>) ?? [];
+    // the stored body alone cannot say on a first bind — or changes against
+    // the stored body it is handed (#39737).
+    const retiredByIncoming = carryForwardRetirementFor(type)?.(incoming as Record<string, unknown>, stored as Record<string, unknown>) ?? [];
     const notCarriedForward = new Set([...(served.notCarriedForwardKeys ?? []), ...retiredByIncoming]);
     const dropped: string[] = [];
     const unchanged = { out: incoming, landed: [] as string[], dropped };

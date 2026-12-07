@@ -70,6 +70,7 @@
  */
 
 import { redactDatasourceConfig, refusedCredentialKeys } from '../data/datasource-credential-redaction';
+import { resolveDriverId } from '../data/driver/config-registry.zod';
 import { redactConnectorItem } from '../integration/connector-credential-redaction';
 import { derivedCredentialRedactorFor } from './metadata-credential-fields';
 import {
@@ -250,9 +251,17 @@ export function registerMetadataTypeRedactor(type: string, redactor: MetadataTyp
  * spelling; a save of the served form drops the stored value at each one the
  * incoming body leaves empty, and names every drop on its answer.
  *
- * MUST be pure: no mutation of the input, no I/O.
+ * [#39737] `stored` is the body at rest the save replaces, handed over when
+ * the save has one, so a rule can name what the incoming body CHANGES against
+ * it (a datasource's driver). A rule must answer for a call without it as for
+ * a first save: nothing to compare against.
+ *
+ * MUST be pure: no mutation of either input, no I/O.
  */
-export type MetadataCarryForwardRetirement = (incoming: Record<string, unknown>) => string[];
+export type MetadataCarryForwardRetirement = (
+  incoming: Record<string, unknown>,
+  stored?: Record<string, unknown>,
+) => string[];
 
 /**
  * `datasource`: a body that binds `external.credentialsRef` retires the
@@ -273,8 +282,46 @@ function datasourceInlineCredentialsRetiredByBinding(incoming: Record<string, un
   return refusedCredentialKeys(incoming.driver).map((key) => `config.${key}`).sort();
 }
 
+/**
+ * Whether `incoming` names another driver than `stored`: each spelling read
+ * through {@link resolveDriverId}, so a legacy alias of the same driver
+ * (`postgresql` for `postgres`) is no change, and compared as written when
+ * the platform ships no contract for it (a plugin-contributed driver).
+ */
+function datasourceDriverChanged(incoming: unknown, stored: unknown): boolean {
+  return (resolveDriverId(incoming) ?? incoming) !== (resolveDriverId(stored) ?? stored);
+}
+
+/**
+ * [#39737] `datasource`: a body that names another driver than the stored
+ * one retires every withheld position of the stored `config` (the stored
+ * driver's credential slots, a password inside a URL). The read withheld them
+ * because of the STORED driver, and one driver's credential is not evidence
+ * about another's: the Setup door already builds the new driver's pool
+ * without them, so re-grafting them would store, for the next restart, a
+ * credential the live pool never used. A save of the served form drops each
+ * one and names it; an unchanged driver keeps them all.
+ */
+function datasourceConfigCredentialsRetiredByDriverChange(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown> | undefined,
+): string[] {
+  if (!stored || !datasourceDriverChanged(incoming.driver, stored.driver)) return [];
+  const config = stored.config;
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
+  return redactDatasourceConfig(stored.driver, config as Record<string, unknown>).redactedKeys.map((key) => `config.${key}`);
+}
+
+/** `datasource`: the union of the two rules above, sorted, each position once. */
+function datasourceCarryForwardRetirement(incoming: Record<string, unknown>, stored?: Record<string, unknown>): string[] {
+  return Array.from(new Set([
+    ...datasourceInlineCredentialsRetiredByBinding(incoming),
+    ...datasourceConfigCredentialsRetiredByDriverChange(incoming, stored),
+  ])).sort();
+}
+
 const BUILTIN_CARRY_FORWARD_RETIREMENTS: Record<string, MetadataCarryForwardRetirement> = {
-  datasource: datasourceInlineCredentialsRetiredByBinding,
+  datasource: datasourceCarryForwardRetirement,
 };
 
 /**
