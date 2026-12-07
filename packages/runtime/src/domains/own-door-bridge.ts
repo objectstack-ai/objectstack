@@ -188,11 +188,11 @@ export async function handleOwnDoorBridgeRequest(
 
     const service = await readDoorSlot(deps, context, bridge.slot) as Record<string, unknown> | undefined;
     if (!service) {
-        return localizedNotImplemented(deps, notImplementedSentence(bridge, context, 'own_door_service_unregistered', { producer: bridge.producer }));
+        return bridgeNotImplemented(deps, bridge, context, 'own_door_service_unregistered', { producer: bridge.producer });
     }
     const member = service[bridge.member];
     if (typeof member !== 'function') {
-        return localizedNotImplemented(deps, notImplementedSentence(bridge, context, 'own_door_member_missing', { member: bridge.member }));
+        return bridgeNotImplemented(deps, bridge, context, 'own_door_member_missing', { member: bridge.member });
     }
 
     const request = context.request as Request;
@@ -268,10 +268,19 @@ export async function readDoorSlot(deps: DomainHandlerDeps, context: HttpProtoco
  * may store it with no explicit freshness), so without the header a cache in
  * front of the API could hand one reader's language to the next. Every door
  * that answers a localized `501` answers through this.
+ *
+ * [#38139] `faultLogMessage` is the same sentence in English. A `501` is a
+ * declared capability absence, logged once per route per process
+ * (`logServerFault`, `@objectstack/types`), so the operator's line prints the
+ * English (the answer's `faultLogMessage`, never written to the wire) rather
+ * than the language of whichever request reached the route first.
  */
-export function localizedNotImplemented(deps: DomainHandlerDeps, message: string): HttpDispatcherResult {
+export function localizedNotImplemented(deps: DomainHandlerDeps, message: string, faultLogMessage: string): HttpDispatcherResult {
     const response = deps.error(message, 501) as NonNullable<HttpDispatcherResult['response']>;
-    return { handled: true, response: { ...response, headers: { ...(response.headers ?? {}), Vary: 'Accept-Language' } } };
+    return {
+        handled: true,
+        response: { ...response, headers: { ...(response.headers ?? {}), Vary: 'Accept-Language' }, faultLogMessage },
+    };
 }
 
 /**
@@ -284,17 +293,39 @@ export function catalogNotImplemented(
     key: string,
     params?: Record<string, unknown>,
 ): HttpDispatcherResult {
-    return localizedNotImplemented(deps, operationUserMessage(key, { locale: requestLocaleOf(context) }, params));
+    return localizedNotImplemented(
+        deps,
+        operationUserMessage(key, { locale: requestLocaleOf(context) }, params),
+        operationUserMessage(key, { locale: FAULT_LOG_LOCALE }, params),
+    );
 }
 
-/** A `501` sentence of the catalog, in the request's top `Accept-Language` tag. */
-function notImplementedSentence(
+/** The language of the operator's fault log line: the catalog's source language. */
+const FAULT_LOG_LOCALE = 'en';
+
+/** A bridge's `501`: its sentence in the request's language, and in English for the fault log. */
+function bridgeNotImplemented(
+    deps: DomainHandlerDeps,
     bridge: OwnDoorBridge,
     context: HttpProtocolContext,
     messageKey: 'own_door_service_unregistered' | 'own_door_member_missing',
     params: Record<string, string>,
+): HttpDispatcherResult {
+    return localizedNotImplemented(
+        deps,
+        notImplementedSentence(bridge, requestLocaleOf(context), messageKey, params),
+        notImplementedSentence(bridge, FAULT_LOG_LOCALE, messageKey, params),
+    );
+}
+
+/** A `501` sentence of the catalog, in `locale`. */
+function notImplementedSentence(
+    bridge: OwnDoorBridge,
+    locale: string | undefined,
+    messageKey: 'own_door_service_unregistered' | 'own_door_member_missing',
+    params: Record<string, string>,
 ): string {
-    const caller = { locale: requestLocaleOf(context) };
+    const caller = { locale };
     const noun = operationUserMessage(bridge.nounKey, caller);
     const key = bridge.nounPlural ? `${messageKey}_plural` : messageKey;
     return operationUserMessage(key, caller, { door: capitalize(noun), slot: bridge.slot, ...params });
