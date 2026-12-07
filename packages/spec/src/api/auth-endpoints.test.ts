@@ -14,6 +14,7 @@ import {
   OneTimeTokenVerifyRequestSchema,
   OneTimeTokenVerifyResponseSchema,
   OrganizationEditionChoiceSchema,
+  SignUpOfferSchema,
 } from './auth-endpoints.zod';
 import {
   PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS,
@@ -243,6 +244,7 @@ describe('AuthFeaturesConfig declares every classified served key', () => {
     developerEditionCreate: true,
     hostOrganizationMenu: true,
     organizationEditions: [{ edition: 'developer', label: 'Host label', hint: 'Host hint', memberLimit: 5 }],
+    signUpOffer: { title: 'Host title', lines: ['Host line one', 'Host line two'] },
     termsUrl: 'https://objectstack.ai/terms',
     privacyUrl: 'https://objectstack.ai/privacy',
     turnstileSiteKey: '0x4AAAAAAA',
@@ -356,6 +358,60 @@ describe('OrganizationEditionChoice', () => {
     expect(description).toMatch(/unchecked/);
     expect(description).toMatch(/request language/);
     expect(description).toMatch(/appears once/);
+  });
+});
+
+// The host-resolved sign-up offer (objectui ADR-0060 contract door): a title
+// and one to six lines in the host's words, which the register page draws as
+// given.
+describe('SignUpOffer', () => {
+  const offer = { title: 'Host title, «quoted»', lines: ['Host line one', 'Host line two — 3 members'] };
+  const six = ['1', '2', '3', '4', '5', '6'].map((n) => `Host line ${n}`);
+
+  it('keeps a well-formed offer, words and order unchanged, through a parse', () => {
+    expect(SignUpOfferSchema.parse(offer)).toEqual(offer);
+    expect(AuthFeaturesConfigSchema.parse({ signUpOffer: offer }).signUpOffer).toEqual(offer);
+  });
+
+  it('CONTROL: one line and six lines both pass', () => {
+    expect(SignUpOfferSchema.parse({ title: 'T', lines: ['one'] }).lines).toEqual(['one']);
+    expect(SignUpOfferSchema.parse({ title: 'T', lines: six }).lines).toEqual(six);
+  });
+
+  it.each([
+    ['a blank title', { ...offer, title: '   ' }, ['title'], 'custom'],
+    ['an empty title', { ...offer, title: '' }, ['title'], 'custom'],
+    ['a blank line', { ...offer, lines: ['Host line one', ' '] }, ['lines', 1], 'custom'],
+    ['no lines', { ...offer, lines: [] }, ['lines'], 'too_small'],
+    ['more than six lines', { ...offer, lines: [...six, 'Host line 7'] }, ['lines'], 'too_big'],
+    ['a non-string line', { ...offer, lines: [3] }, ['lines', 0], 'invalid_type'],
+  ])('refuses %s', (_name, value, path, code) => {
+    const result = SignUpOfferSchema.safeParse(value);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toEqual([expect.objectContaining({ code, path })]);
+  });
+
+  it.each(['title', 'lines'])('requires `%s`', (key) => {
+    const { [key as keyof typeof offer]: _dropped, ...rest } = offer;
+    const result = SignUpOfferSchema.safeParse(rest);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toEqual([expect.objectContaining({ code: 'invalid_type', path: [key] })]);
+  });
+
+  it('features.signUpOffer refuses a malformed offer at its own path', () => {
+    const result = AuthFeaturesConfigSchema.safeParse({ signUpOffer: { ...offer, title: '' } });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.map((issue) => issue.path)).toEqual([['signUpOffer', 'title']]);
+  });
+
+  it('states the request-language resolution and the ordinary-sign-up-only rule in its describe', () => {
+    const description = AuthFeaturesConfigSchema.shape.signUpOffer.description ?? '';
+    expect(description).toMatch(/request language/);
+    expect(description).toMatch(/invitation/);
+    expect(description).toMatch(/first account/);
   });
 });
 
