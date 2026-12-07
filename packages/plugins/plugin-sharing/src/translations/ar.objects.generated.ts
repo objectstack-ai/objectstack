@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "مشاركة السجل",
-    pluralLabel: "مشاركات السجلات",
+    label: "تفاصيل المشاركة",
+    pluralLabel: "تفاصيل المشاركة",
     description: "سجلات مُشارَكة مع غير مالكها، صف واحد لكل منح.",
     fields: {
       id: {
