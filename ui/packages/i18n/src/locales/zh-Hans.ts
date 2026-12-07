@@ -494,6 +494,7 @@ const zh = {
       refusedRange: '未保存：{{detail}}',
       latitude: '纬度',
       longitude: '经度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未保存：{{name}}“{{text}}”不是数字。请输入普通小数（例如 30.2741, 120.1551）。',
       refusedResidue:
@@ -519,6 +520,11 @@ const zh = {
       minute: '分钟',
       invalid:
         '未保存：“{{value}}”不是有效日期。请按 {{format}} 格式输入，或从日历中选择。',
+    },
+    timePicker: {
+      openClock: '打开时间选择',
+      invalid:
+        '未保存：“{{value}}”不是有效时间。请按 {{format}} 格式输入，或从时钟中选择。',
     },
     number: {
       badInput:

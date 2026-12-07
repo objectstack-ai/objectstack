@@ -67,11 +67,12 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { valueSchemaFor } from '@objectstack/spec/data';
 
 import { LocationField, type LocationValue } from '../widgets/LocationField';
+import { clearPair, latitudeBox, pairText } from './locationPairBoxes';
 
 const LOCATION_SCHEMA = valueSchemaFor({ type: 'location' } as any)!;
 
@@ -87,7 +88,7 @@ const field = { name: 'site', label: 'Site', type: 'location' } as any;
 const STORED: LocationValue = { lat: 10, lng: 20 };
 
 function box(): HTMLInputElement {
-  return screen.getByRole('textbox') as HTMLInputElement;
+  return latitudeBox();
 }
 
 /** The widget's own refusal line, or `null` when it is announcing nothing. */
@@ -102,12 +103,14 @@ function typeInto(text: string, value: unknown = STORED) {
   const { container } = render(
     <LocationField field={field} value={value as LocationValue | null} onChange={onChange} />,
   );
-  fireEvent.change(box(), { target: { value: text } });
+  // A blank pair is two emptied boxes (objectstack#40010).
+  if (!text.trim()) clearPair(text);
+  else fireEvent.change(box(), { target: { value: text } });
   return {
     container,
     emissions: onChange.mock.calls.map(c => c[0]),
     ariaInvalid: box().getAttribute('aria-invalid'),
-    domValue: box().value,
+    domValue: pairText(),
     message: diagnostic(container),
   };
 }
@@ -326,7 +329,10 @@ describe('LocationField leaves the pre-existing refusal arms exactly as they wer
   });
 
   it('a non-pair still gets the FORMAT sentence', () => {
-    for (const typed of ['30.27', '30.27, 120.15, 5']) {
+    // Since objectstack#40010 a lone `30.27` typed into the latitude box keeps
+    // the stored longitude, so the one-half case is a pair whose longitude is
+    // left empty.
+    for (const typed of ['30.27, ', '30.27, 120.15, 5']) {
       const r = typeInto(typed);
       expect(r.emissions, typed).toEqual([]);
       expect(r.message, typed).toBe(FORMAT_MESSAGE);

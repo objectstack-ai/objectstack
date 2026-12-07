@@ -691,6 +691,7 @@ const en = {
       refusedRange: 'Not saved: {{detail}}',
       latitude: 'latitude',
       longitude: 'longitude',
+      useMyLocation: 'Use my location',
       refusedResidueOne:
         'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
       refusedResidue:
@@ -751,6 +752,11 @@ const en = {
       minute: 'Minute',
       invalid:
         'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
+    },
+    timePicker: {
+      openClock: 'Open time picker',
+      invalid:
+        'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
     },
     number: {
       badInput:

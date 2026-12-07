@@ -88,15 +88,24 @@ function formError(container: HTMLElement, name: string): string | null {
 
 /** The whole rendered row for `place`, so any text the field draws is seen. */
 function placeRowText(container: HTMLElement): string {
-  let node: HTMLElement | null = container.querySelector('input[name="place"]');
-  for (let i = 0; i < 4 && node?.parentElement; i++) node = node.parentElement;
-  return (node?.textContent || '').trim();
+  return (container.querySelector('[data-field="place"]')?.textContent || '').trim();
+}
+
+/**
+ * The text the person sees in the location row: since objectstack#40010 the
+ * widget draws a latitude box (it carries the field's `name`) and a longitude
+ * box, so the pair reads back from both, joined the way it was typed.
+ */
+function placeText(container: HTMLElement): string {
+  const half = (slot: string) =>
+    (container.querySelector(`[data-field="place"] [data-testid="location-${slot}"]`) as HTMLInputElement | null)?.value ?? '';
+  return [half('latitude'), half('longitude')].filter(Boolean).join(', ');
 }
 
 async function typeInto(container: HTMLElement, text: string) {
   fireEvent.change(await waitInput(container, 'place'), { target: { value: text } });
   const el = container.querySelector('input[name="place"]') as HTMLInputElement;
-  return { ariaInvalid: el.getAttribute('aria-invalid'), domValue: el.value, rowText: placeRowText(container) };
+  return { ariaInvalid: el.getAttribute('aria-invalid'), domValue: placeText(container), rowText: placeRowText(container) };
 }
 
 function mountForm() {
@@ -208,7 +217,7 @@ describe('a refused location draft blocks Update on an edit form (objectstack#32
         : form,
     );
     const box = await waitInput(container, 'place');
-    await waitFor(() => expect(box.value).toBe('22.54, 114.05'));
+    await waitFor(() => expect(placeText(container)).toBe('22.54, 114.05'));
     // The form's submit button, whatever the reader's language calls it.
     const update = () => user.click(container.querySelector('button[type="submit"]') as HTMLButtonElement);
     return { ds, user, container, box, update };
@@ -268,8 +277,10 @@ describe('a refused location draft blocks Update on an edit form (objectstack#32
   });
 
   it('clearing the box on purpose still writes null', async () => {
-    const { ds, user, box, update } = await mountEdit();
+    const { ds, user, container, box, update } = await mountEdit();
+    // Both halves: the latitude box, then the longitude box.
     await user.clear(box);
+    await user.clear(container.querySelector('[data-testid="location-longitude"]') as HTMLInputElement);
     expect(box).toHaveAttribute('aria-invalid', 'false');
     await update();
     await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));

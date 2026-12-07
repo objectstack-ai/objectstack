@@ -488,6 +488,7 @@ const fr = {
       refusedRange: "Non enregistré : {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Utiliser ma position",
       refusedResidueOne:
         "Non enregistré : {{name}} « {{text}} » n'est pas un nombre. Saisissez des décimales simples (exemple : 30.2741, 120.1551).",
       refusedResidue:
@@ -513,6 +514,11 @@ const fr = {
       minute: "Minutes",
       invalid:
         "Non enregistré : « {{value}} » n’est pas une date. Saisissez-la au format {{format}} ou choisissez-la dans le calendrier.",
+    },
+    timePicker: {
+      openClock: "Ouvrir le sélecteur d’heure",
+      invalid:
+        "Non enregistré : « {{value}} » n’est pas une heure. Saisissez-la au format {{format}} ou choisissez-la dans l’horloge.",
     },
     number: {
       badInput:

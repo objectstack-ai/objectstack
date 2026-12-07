@@ -3098,6 +3098,10 @@ export const PER_CHUNK_MEMBERSHIP_CARVE_OUTS = Object.freeze({
     // only `RichTextField`'s `import()` reaches. Same rule: no ceiling, so it
     // must stay ABSENT from the eager closure.
     Object.freeze({ subtree: 'src/widgets/rich-text-editor', chunk: 'fields-rich-editor' }),
+    // objectstack#40010: the code surface's highlighter (`lowlight` and nine
+    // `highlight.js` grammars), which only `CodeSurface`'s `import()` reaches.
+    // Same rule: no ceiling, so it must stay ABSENT from the eager closure.
+    Object.freeze({ subtree: 'src/widgets/code-highlight', chunk: 'fields-code-highlight' }),
   ]),
 });
 

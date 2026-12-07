@@ -242,6 +242,7 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // `… latitude "12abc" and longitude "34xyz" are not numbers. …`.
   'fields.location.latitude': 'latitude',
   'fields.location.longitude': 'longitude',
+  'fields.location.useMyLocation': 'Use my location',
   'fields.location.refusedResidueOne':
     'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
   'fields.location.refusedResidue':
@@ -282,6 +283,10 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.datePicker.openCalendar': 'Open calendar',
   'fields.datePicker.invalid':
     'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
+  // objectstack#40010 — the `time` picker's clock button and its refusal.
+  'fields.timePicker.openClock': 'Open time picker',
+  'fields.timePicker.invalid':
+    'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
   // objectui#3342 — the tags widget's input hint. Used only when the field
   // author declared no `placeholder` of their own (author declaration wins).
   'fields.tags.placeholder': 'Type and press Enter to add…',

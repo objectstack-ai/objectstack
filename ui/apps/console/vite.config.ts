@@ -1585,6 +1585,33 @@ export default defineConfig({
               priority: 82,
               includeDependenciesRecursively: false,
             },
+            //
+            // ## The code surface's highlighter leaves the eager line (objectstack#40010)
+            //
+            // `code` and `json` fields edit and read through `CodeSurface`,
+            // which sits in `ui-components` with the rest of `packages/fields`.
+            // Its highlighter, `lowlight` with nine `highlight.js` grammars, is
+            // reached only through `CodeSurface`'s `import()` of
+            // `widgets/code-highlight/highlightCode`. As with the rich text
+            // editor above, the directory alone would leave its npm
+            // dependencies in `ui-components` through that group's recursive
+            // capture, so this group names `lowlight` and `highlight.js` too.
+            // Not `devlop` (lowlight's assertion helper): the eager
+            // `vendor-markdown` family reaches it through `micromark`, and
+            // claiming it here would make this chunk eager. `plugin-markdown`'s
+            // `rehype-highlight` reaches the same packages and now imports them
+            // from this chunk; both importers are lazy.
+            // `PER_CHUNK_MEMBERSHIP_CARVE_OUTS` in
+            // `scripts/check-eager-closure-budget.mjs` holds the directory to
+            // this chunk and errors if the chunk joins the eager closure.
+            // `includeDependenciesRecursively: false` for the reason given on
+            // `fields-date-picker`.
+            {
+              name: 'fields-code-highlight',
+              test: /[\\/](?:packages[\\/]fields[\\/]src[\\/]widgets[\\/]code-highlight[\\/]|node_modules[\\/](?:lowlight|highlight\.js)[\\/])/,
+              priority: 82,
+              includeDependenciesRecursively: false,
+            },
             // `$initial`: see the note on `framework` above (objectstack#39937).
             { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80, tags: ['$initial'] },
             { name: 'ui-layout', test: /[\\/]packages[\\/]layout[\\/]/, priority: 80 },

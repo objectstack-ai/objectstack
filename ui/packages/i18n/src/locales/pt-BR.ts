@@ -488,6 +488,7 @@ const pt = {
       refusedRange: "Não salvo: {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Usar minha localização",
       refusedResidueOne:
         "Não salvo: {{name}} “{{text}}” não é um número. Informe decimais simples (exemplo: 30.2741, 120.1551).",
       refusedResidue:
@@ -513,6 +514,11 @@ const pt = {
       minute: "Minuto",
       invalid:
         "Não salvo: “{{value}}” não é uma data. Digite no formato {{format}} ou escolha no calendário.",
+    },
+    timePicker: {
+      openClock: "Abrir seletor de horário",
+      invalid:
+        "Não salvo: “{{value}}” não é um horário. Digite no formato {{format}} ou escolha no relógio.",
     },
     number: {
       badInput:

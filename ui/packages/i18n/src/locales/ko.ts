@@ -484,6 +484,7 @@ const ko = {
       refusedRange: "저장되지 않았습니다: {{detail}}",
       latitude: "위도",
       longitude: "경도",
+      useMyLocation: "내 위치 사용",
       refusedResidueOne:
         "저장되지 않았습니다: {{name}} “{{text}}”은(는) 숫자가 아닙니다. 일반 소수로 입력하세요(예: 30.2741, 120.1551).",
       refusedResidue:
@@ -509,6 +510,11 @@ const ko = {
       minute: "분",
       invalid:
         "저장되지 않음: “{{value}}”은(는) 날짜가 아닙니다. {{format}} 형식으로 입력하거나 달력에서 선택하세요.",
+    },
+    timePicker: {
+      openClock: "시간 선택 열기",
+      invalid:
+        "저장되지 않음: “{{value}}”은(는) 시간이 아닙니다. {{format}} 형식으로 입력하거나 시계에서 선택하세요.",
     },
     number: {
       badInput:

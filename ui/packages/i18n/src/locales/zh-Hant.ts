@@ -494,6 +494,7 @@ const zhHant = {
       refusedRange: '未儲存：{{detail}}',
       latitude: '緯度',
       longitude: '經度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未儲存：{{name}}“{{text}}”不是數字。請輸入普通小數（例如 30.2741, 120.1551）。',
       refusedResidue:
@@ -519,6 +520,11 @@ const zhHant = {
       minute: '分鐘',
       invalid:
         '未儲存：“{{value}}”不是有效日期。請按 {{format}} 格式輸入，或從日曆中選擇。',
+    },
+    timePicker: {
+      openClock: '開啟時間選擇',
+      invalid:
+        '未儲存：“{{value}}”不是有效時間。請按 {{format}} 格式輸入，或從時鐘中選擇。',
     },
     number: {
       badInput:

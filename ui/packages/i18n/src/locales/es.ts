@@ -493,6 +493,7 @@ const es = {
       refusedRange: "No guardado: {{detail}}",
       latitude: "latitud",
       longitude: "longitud",
+      useMyLocation: "Usar mi ubicación",
       refusedResidueOne:
         "No guardado: {{name}} «{{text}}» no es un número. Introduce decimales simples (ejemplo: 30.2741, 120.1551).",
       refusedResidue:
@@ -518,6 +519,11 @@ const es = {
       minute: "Minutos",
       invalid:
         "No guardado: «{{value}}» no es una fecha. Escríbela como {{format}} o elígela en el calendario.",
+    },
+    timePicker: {
+      openClock: "Abrir selector de hora",
+      invalid:
+        "No guardado: «{{value}}» no es una hora. Escríbela como {{format}} o elígela en el reloj.",
     },
     number: {
       badInput:

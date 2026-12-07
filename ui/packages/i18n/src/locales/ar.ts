@@ -506,6 +506,7 @@ const ar = {
       refusedRange: "لم يتم الحفظ: {{detail}}",
       latitude: "خط العرض",
       longitude: "خط الطول",
+      useMyLocation: "استخدام موقعي",
       refusedResidueOne:
         "لم يتم الحفظ: {{name}} «{{text}}» ليس رقمًا. أدخل أرقامًا عشرية عادية (مثال: 30.2741, 120.1551).",
       refusedResidue:
@@ -531,6 +532,11 @@ const ar = {
       minute: "الدقيقة",
       invalid:
         "لم يتم الحفظ: «{{value}}» ليس تاريخًا. اكتبه بالصيغة {{format}} أو اختره من التقويم.",
+    },
+    timePicker: {
+      openClock: "فتح منتقي الوقت",
+      invalid:
+        "لم يتم الحفظ: «{{value}}» ليس وقتًا. اكتبه بالصيغة {{format}} أو اختره من الساعة.",
     },
     number: {
       badInput:

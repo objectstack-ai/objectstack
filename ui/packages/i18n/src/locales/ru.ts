@@ -495,6 +495,7 @@ const ru = {
       refusedRange: "Не сохранено: {{detail}}",
       latitude: "широта",
       longitude: "долгота",
+      useMyLocation: "Использовать моё местоположение",
       refusedResidueOne:
         "Не сохранено: {{name}} «{{text}}» — не число. Введите обычные десятичные дроби (например: 30.2741, 120.1551).",
       refusedResidue:
@@ -520,6 +521,11 @@ const ru = {
       minute: "Минуты",
       invalid:
         "Не сохранено: «{{value}}» — не дата. Введите её в формате {{format}} или выберите в календаре.",
+    },
+    timePicker: {
+      openClock: "Открыть выбор времени",
+      invalid:
+        "Не сохранено: «{{value}}» — не время. Введите его в формате {{format}} или выберите на часах.",
     },
     number: {
       badInput:

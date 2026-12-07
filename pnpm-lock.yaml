@@ -5006,6 +5006,12 @@ importers:
       hastscript:
         specifier: ^9.0.1
         version: 9.0.1
+      highlight.js:
+        specifier: ^11.11.1
+        version: 11.11.1
+      lowlight:
+        specifier: ^3.3.0
+        version: 3.3.0
       lucide-react:
         specifier: ^1.43.0
         version: 1.43.0(@types/react@19.3.0)(react@19.3.0)
