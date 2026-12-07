@@ -66,7 +66,8 @@ import { catalogNotImplemented, requestLocaleOf } from './own-door-bridge.js';
  * `@objectstack/types`), so a line in the caller's language would carry the
  * language of whichever request reached the route first for the life of the
  * process. The answer names the English as its `faultLogMessage`, which the
- * dispatcher plugin's writer prints in place of the body's message.
+ * dispatcher plugin's writer prints in place of the body's message; every
+ * catalog `501` carries it (`localizedNotImplemented`, `own-door-bridge.ts`).
  *
  * There is deliberately no per-call message override. One briefly existed for
  * `ai`, whose provider ships outside this workspace, and it hid the real bug:
@@ -83,12 +84,7 @@ import { catalogNotImplemented, requestLocaleOf } from './own-door-bridge.js';
  */
 export function capabilityUnavailable(deps: DomainHandlerDeps, context: HttpProtocolContext, slot: string): HttpDispatcherResult {
     const { key, params } = capabilityUnavailableSentence(slot);
-    const answer = catalogNotImplemented(deps, context, key, params);
-    // The operator's fault log keeps the English (`faultLogMessage`): its one
-    // line per route per process is not the first caller's language.
-    return answer.response
-        ? { ...answer, response: { ...answer.response, faultLogMessage: capabilityUnavailableMessage(slot) } }
-        : answer;
+    return catalogNotImplemented(deps, context, key, params);
 }
 
 /**
