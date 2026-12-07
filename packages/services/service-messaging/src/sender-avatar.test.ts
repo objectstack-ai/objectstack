@@ -24,6 +24,7 @@ import {
     senderAvatarServices,
 } from './sender-avatar.js';
 import type { Delivery } from './channel.js';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 const BODY = '<div>{{sender_avatar}}</div><p style="white-space:pre-line">{{body}}</p>';
@@ -67,6 +68,7 @@ function world(f: Fixture = {}) {
         : f.file;
     const data = {
         async findOne(object: string, query: any) {
+            assertEngineFindOnePredicate(object, query);
             const w = query?.where ?? {};
             if (object === 'sys_user') {
                 if (w.id === 'user_1') return { email: 'ada@example.com' };
@@ -87,8 +89,8 @@ function world(f: Fixture = {}) {
         },
         async find() { return []; },
         async insert(o: string) { writes.push(`insert:${o}`); return {}; },
-        async update(o: string) { writes.push(`update:${o}`); return {}; },
-        async delete(o: string) { writes.push(`delete:${o}`); return {}; },
+        async update(o: string, row: any, options: any) { assertEngineUpdateDispatch(row, options); writes.push(`update:${o}`); return {}; },
+        async delete(o: string, options: any) { assertEngineDeleteDispatch(options); writes.push(`delete:${o}`); return {}; },
         async count() { return 0; },
         async aggregate() { return []; },
     } as any;

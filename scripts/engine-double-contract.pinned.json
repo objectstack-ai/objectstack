@@ -6427,6 +6427,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-messaging/src/sender-avatar.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/sender-avatar.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/sender-avatar.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-messaging/src/slack-channel-composition.test.ts",
       "verb": "delete",
       "pinned": 1
