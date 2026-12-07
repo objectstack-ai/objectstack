@@ -417,6 +417,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "オブジェクト別"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "名前は英小文字で始め、英小文字・数字・アンダースコアのみを使用してください（例: route_web_leads）。名前はルールを識別するもので、インストール済みアプリが提供するルールと同じ名前にはできません。"
+      }
     }
   }
 };
