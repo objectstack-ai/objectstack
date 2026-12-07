@@ -33,15 +33,26 @@ const SVG_BYTES = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/s
 
 type Image = { contentType: string; bytes: Uint8Array; organizationId: string | null; ownerId: string | null };
 
-/** A storage reader over a fixed set of files; a file id it does not hold is refused `not_found`. */
-function readerOver(files: Record<string, Image | string>) {
+/**
+ * A storage reader over a fixed set of files; a file id it does not hold is
+ * refused `not_found`. `inspect` answers the same verdict from the "row" with
+ * no bytes; `bytes: 'forbidden'` makes any byte read fail the test.
+ */
+function readerOver(files: Record<string, Image | string>, opts: { bytes?: 'forbidden' } = {}) {
   const read = vi.fn(async (fileId: string) => {
+    if (opts.bytes === 'forbidden') throw new Error(`the bytes of ${fileId} were read`);
     const f = files[fileId];
     if (f === undefined) return { ok: false as const, refusal: 'not_found' };
     if (typeof f === 'string') return { ok: false as const, refusal: f };
     return { ok: true as const, image: f };
   });
-  return { read } satisfies BrandingLogoImageReader;
+  const inspect = vi.fn(async (fileId: string) => {
+    const f = files[fileId];
+    if (f === undefined) return { ok: false as const, refusal: 'not_found' };
+    if (typeof f === 'string') return { ok: false as const, refusal: f };
+    return { ok: true as const, file: { organizationId: f.organizationId, ownerId: f.ownerId } };
+  });
+  return { read, inspect } satisfies BrandingLogoImageReader;
 }
 
 /** The saved setting the door reads: written by `u_admin` in `org_1` unless the state says otherwise. */
@@ -273,6 +284,20 @@ describe('the logo door serves a stored file only when the person who saved the 
     expect(await address.publicAddress(STORED, 'https://acme.test')).toMatch(/^https:\/\/acme\.test\/api\/v1\/branding\/logo\?v=/);
   });
 
+  it('re-saving the logo value makes the saver its writer; the door then serves it only if that person uploaded it', async () => {
+    const { svc, get, address } = composed(files());
+    await svc.set('branding', 'logo_url', STORED, { userId: 'u_admin' });
+    expect((await get())._status).toBe(200);
+    // Another administrator saves the namespace with the logo sent back as it
+    // stands and another field changed: the logo's row is written again, by them.
+    await svc.setMany('branding', { logo_url: STORED, workspace_name: 'Acme' }, { userId: 'u_other' });
+    expect((await svc.getWithRow('branding', 'logo_url', {})).row?.updatedBy).toBe('u_other');
+    const res = await get();
+    expect(res._status).toBe(404);
+    expect(res._body.error.code).toBe('RESOURCE_NOT_FOUND');
+    expect(await address.publicAddress(STORED, 'https://acme.test')).toBeNull();
+  });
+
   it('a stored file set by an environment override has no person who saved it and is not served', async () => {
     const { get, address } = composed(files(), { OS_BRANDING_LOGO_URL: STORED });
     const res = await get();
@@ -310,5 +335,117 @@ describe('the logo door serves a stored file only when the person who saved the 
       reader: () => reader,
     });
     expect(await service.publicAddress(STORED, 'https://acme.test')).toBeNull();
+  });
+});
+
+describe('the address runtime config hands out is judged from the file row, with no byte read', () => {
+  const STORED = '/api/v1/storage/files/f_logo';
+  const ORIGIN = 'https://acme.test';
+  /** `f_logo`, uploaded by `u_admin` in `org_1`; any byte read fails the test. */
+  const rowOnly = (files: Record<string, Image | string> = { f_logo: image('image/png', PNG_BYTES) }) =>
+    readerOver(files, { bytes: 'forbidden' });
+  const serviceOver = (reader: ReturnType<typeof readerOver>, saved: Partial<SavedBrandingLogo> = {}) =>
+    createBrandingLogoAddressService({
+      readLogo: async () => ({ value: STORED, savedBy: 'u_admin', organizationId: 'org_1', ...saved }),
+      reader: () => reader,
+    });
+
+  it('the uploader\'s own saved logo gets the door\'s address, from the row alone', async () => {
+    const reader = rowOnly();
+    expect(await serviceOver(reader).publicAddress(STORED, ORIGIN)).toBe(brandingLogoPublicAddress(STORED, ORIGIN));
+    expect(reader.inspect).toHaveBeenCalledWith('f_logo');
+    expect(reader.read).not.toHaveBeenCalled();
+  });
+
+  it('each value the door refuses by its rows gets no address, and no byte is read', async () => {
+    const cases: Array<[string, ReturnType<typeof readerOver>, Partial<SavedBrandingLogo>]> = [
+      ['another person uploaded it', rowOnly(), { savedBy: 'u_other' }],
+      ['no row names a writer', rowOnly(), { savedBy: null }],
+      ['an override or a default: no row', rowOnly(), { savedBy: null, organizationId: null }],
+      ['the file is another organization\'s', rowOnly(), { organizationId: 'org_2' }],
+      ['the saved value is another file', rowOnly(), { value: '/api/v1/storage/files/f_other' }],
+      ...(['not_found', 'not_committed', 'record_owned', 'too_large', 'not_an_image'] as const).map(
+        (refusal): [string, ReturnType<typeof readerOver>, Partial<SavedBrandingLogo>] => [`the row is refused: ${refusal}`, rowOnly({ f_logo: refusal }), {}],
+      ),
+    ];
+    for (const [why, reader, saved] of cases) {
+      expect(await serviceOver(reader, saved).publicAddress(STORED, ORIGIN), why).toBeNull();
+      expect(reader.read, why).not.toHaveBeenCalled();
+    }
+  });
+
+  it('composed by the settings plugin, the address reads no byte, and the door still reads the bytes', async () => {
+    const reader = rowOnly();
+    const svc = new SettingsService({ env: {} });
+    svc.registerManifest(brandingSettingsManifest);
+    const services: Record<string, unknown> = { [STANDALONE_IMAGE_SERVICE_NAME]: reader };
+    const ctx: any = {
+      logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      getService: (name: string) => { if (name in services) return services[name]; throw new Error(`no ${name}`); },
+      registerService: (name: string, impl: unknown) => { services[name] = impl; },
+    };
+    offerBrandingLogo(ctx, svc);
+    (svc as any).memory.push({
+      namespace: 'branding', key: 'logo_url', scope: 'tenant', user_id: null, organization_id: null,
+      value: STORED, value_enc: null, encrypted: false, updated_by: 'u_admin',
+    });
+    const address = services[BRANDING_LOGO_ADDRESS_SERVICE] as BrandingLogoAddressService;
+    expect(await address.publicAddress(STORED, ORIGIN)).toBe(brandingLogoPublicAddress(STORED, ORIGIN));
+    expect(reader.read).not.toHaveBeenCalled();
+    // The door is where the bytes are read: with the bytes unreadable it answers 500, not the image.
+    expect((await mountDoor(brandingLogoDoorOptions(ctx, svc))())._status).toBe(500);
+    expect(reader.read).toHaveBeenCalledWith('f_logo');
+  });
+});
+
+describe('SettingsService.getWithRow over a real settings service', () => {
+  const fresh = (env: Record<string, string> = {}) => {
+    const svc = new SettingsService({ env });
+    svc.registerManifest(brandingSettingsManifest);
+    return svc;
+  };
+  const push = (svc: SettingsService, row: { scope: 'global' | 'tenant'; value: unknown; updated_by: string | null; organization_id?: string | null }) =>
+    (svc as any).memory.push({
+      namespace: 'branding', key: 'workspace_name', user_id: null, organization_id: null,
+      value_enc: null, encrypted: false, ...row,
+    });
+
+  it('a stored tenant row answers its writer and its organization', async () => {
+    const svc = fresh();
+    await svc.set('branding', 'workspace_name', 'Acme', { userId: 'u_admin', organizationId: 'org_1' });
+    const { resolved, row } = await svc.getWithRow('branding', 'workspace_name', { organizationId: 'org_1' });
+    expect(resolved).toMatchObject({ value: 'Acme', source: 'tenant' });
+    expect(row).toEqual({ updatedBy: 'u_admin', organizationId: 'org_1' });
+  });
+
+  it('with a global and a tenant row, it answers the row of the rung that is effective', async () => {
+    const svc = fresh();
+    push(svc, { scope: 'tenant', value: 'Tenant name', updated_by: 'u_tenant' });
+    push(svc, { scope: 'global', value: 'Global name', updated_by: 'u_global' });
+    const both = await svc.getWithRow('branding', 'workspace_name', {});
+    expect(both.resolved).toMatchObject({ value: 'Global name', source: 'global' });
+    expect(both.row?.updatedBy).toBe('u_global');
+
+    // A global row with no value is a rung below which the tenant row answers.
+    const svc2 = fresh();
+    push(svc2, { scope: 'global', value: null, updated_by: 'u_global' });
+    push(svc2, { scope: 'tenant', value: 'Tenant name', updated_by: 'u_tenant' });
+    const fallen = await svc2.getWithRow('branding', 'workspace_name', {});
+    expect(fallen.resolved).toMatchObject({ value: 'Tenant name', source: 'tenant' });
+    expect(fallen.row?.updatedBy).toBe('u_tenant');
+  });
+
+  it('the declared default answers no row', async () => {
+    const { resolved, row } = await fresh().getWithRow('branding', 'workspace_name', {});
+    expect(resolved.source).toBe('default');
+    expect(row).toBeUndefined();
+  });
+
+  it('an environment override answers no row, even over a stored one', async () => {
+    const svc = fresh({ OS_BRANDING_WORKSPACE_NAME: 'From env' });
+    push(svc, { scope: 'tenant', value: 'Stored name', updated_by: 'u_admin' });
+    const { resolved, row } = await svc.getWithRow('branding', 'workspace_name', {});
+    expect(resolved.value).toBe('From env');
+    expect(row).toBeUndefined();
   });
 });

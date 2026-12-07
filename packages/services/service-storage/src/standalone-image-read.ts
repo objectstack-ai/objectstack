@@ -37,6 +37,15 @@ import { StorageMetadataStore, type FileRecord } from './metadata-store.js';
  *
  * The content type handed back is the sniffed one, so a caller serves what the
  * bytes are, not what an upload said they were.
+ *
+ * ## The row alone: {@link StandaloneImageReader.inspect}
+ *
+ * `inspect` judges conditions 1–3, condition 4 by the row's declared size and
+ * condition 5 by the name's extension, through the same row rule `read`
+ * applies ({@link judgeStandaloneImageRow}), and reads no byte. It is for a
+ * caller that only decides whether to hand out an address (the runtime
+ * config's logo address, read on every console load); the bytes are judged
+ * again, in full, by `read` when the address is fetched.
  */
 
 /** The service name the reader is registered under. */
@@ -80,9 +89,27 @@ export type StandaloneImageRead =
   | { ok: true; image: StandaloneImage }
   | { ok: false; refusal: StandaloneImageRefusal };
 
+/** A file the row rule admits, judged with no byte read: whose it is, and the type its name declares. */
+export interface StandaloneImageRow {
+  fileId: string;
+  /** The type the file name's extension declares; the content is not read. */
+  declaredType: StandaloneImageType;
+  /** `sys_file.organization_id`, `null` when unstamped. */
+  organizationId: string | null;
+  /** `sys_file.owner_id`, `null` when unrecorded. */
+  ownerId: string | null;
+}
+
+export type StandaloneImageRowRead =
+  | { ok: true; file: StandaloneImageRow }
+  | { ok: false; refusal: StandaloneImageRefusal };
+
 /** The verb, as registered under {@link STANDALONE_IMAGE_SERVICE}. */
 export interface StandaloneImageReader {
+  /** The image's bytes, judged by the row and by the bytes. */
   read(fileId: string): Promise<StandaloneImageRead>;
+  /** The row's verdict alone: the same row rule as `read`, and no byte read. */
+  inspect(fileId: string): Promise<StandaloneImageRowRead>;
 }
 
 /** A `sys_file` id: one path segment of id characters, nothing else. */
@@ -129,34 +156,63 @@ function isRecordOwned(file: FileRecord): boolean {
 }
 
 /**
+ * The row rule `read` and `inspect` share: conditions 1–3, condition 4 by the
+ * row's declared size, and condition 5's extension. No byte is read here.
+ */
+export function judgeStandaloneImageRow(
+  fileId: string,
+  file: FileRecord | null | undefined,
+): StandaloneImageRowRead {
+  if (!file || file.id !== fileId) return { ok: false, refusal: 'not_found' };
+  if (file.status !== 'committed' || file.deleted_at) return { ok: false, refusal: 'not_committed' };
+  if (isRecordOwned(file)) return { ok: false, refusal: 'record_owned' };
+  if (typeof file.size === 'number' && file.size > STANDALONE_IMAGE_MAX_BYTES) return { ok: false, refusal: 'too_large' };
+  const declaredType = imageTypeOfName(file.name);
+  if (declaredType === null) return { ok: false, refusal: 'not_an_image' };
+  return {
+    ok: true,
+    file: { fileId, declaredType, organizationId: file.organization_id ?? null, ownerId: file.owner_id ?? null },
+  };
+}
+
+/** One `sys_file` row by an id of the right shape, or `undefined`; nothing is looked up for any other id. */
+async function rowOf(store: Pick<StorageMetadataStore, 'getFile'>, fileId: string): Promise<FileRecord | null | undefined> {
+  if (typeof fileId !== 'string' || !FILE_ID_SHAPE.test(fileId)) return undefined;
+  return store.getFile(fileId);
+}
+
+/** Judge one standalone image by its row alone ({@link judgeStandaloneImageRow}); no byte is read. */
+export async function inspectStandaloneImage(
+  store: Pick<StorageMetadataStore, 'getFile'>,
+  fileId: string,
+): Promise<StandaloneImageRowRead> {
+  return judgeStandaloneImageRow(fileId, await rowOf(store, fileId));
+}
+
+/**
  * Read one standalone image — see the module header for every condition. The
- * row's declared size is checked before any byte is downloaded.
+ * row rule is judged before any byte is downloaded.
  */
 export async function readStandaloneImage(
   store: Pick<StorageMetadataStore, 'getFile'>,
   storage: Pick<IStorageService, 'download'>,
   fileId: string,
 ): Promise<StandaloneImageRead> {
-  if (typeof fileId !== 'string' || !FILE_ID_SHAPE.test(fileId)) return { ok: false, refusal: 'not_found' };
-  const file = await store.getFile(fileId);
-  if (!file || file.id !== fileId) return { ok: false, refusal: 'not_found' };
-  if (file.status !== 'committed' || file.deleted_at) return { ok: false, refusal: 'not_committed' };
-  if (isRecordOwned(file)) return { ok: false, refusal: 'record_owned' };
-  if (typeof file.size === 'number' && file.size > STANDALONE_IMAGE_MAX_BYTES) return { ok: false, refusal: 'too_large' };
-  const promised = imageTypeOfName(file.name);
-  if (promised === null) return { ok: false, refusal: 'not_an_image' };
-  const bytes = new Uint8Array(await storage.download(file.key));
+  const file = await rowOf(store, fileId);
+  const row = judgeStandaloneImageRow(fileId, file);
+  if (!row.ok) return row;
+  const bytes = new Uint8Array(await storage.download(file!.key));
   if (bytes.byteLength > STANDALONE_IMAGE_MAX_BYTES) return { ok: false, refusal: 'too_large' };
   const sniffed = sniffImageType(bytes);
-  if (sniffed === null || sniffed !== promised) return { ok: false, refusal: 'not_an_image' };
+  if (sniffed === null || sniffed !== row.file.declaredType) return { ok: false, refusal: 'not_an_image' };
   return {
     ok: true,
     image: {
       fileId,
       contentType: sniffed,
       bytes,
-      organizationId: file.organization_id ?? null,
-      ownerId: file.owner_id ?? null,
+      organizationId: row.file.organizationId,
+      ownerId: row.file.ownerId,
     },
   };
 }
@@ -172,5 +228,6 @@ export function createStandaloneImageReader(
 ): StandaloneImageReader {
   return {
     read: (fileId) => readStandaloneImage(new StorageMetadataStore(getEngine()), getStorage(), fileId),
+    inspect: (fileId) => inspectStandaloneImage(new StorageMetadataStore(getEngine()), fileId),
   };
 }

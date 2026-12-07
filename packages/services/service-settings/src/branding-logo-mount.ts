@@ -27,7 +27,7 @@ export function standaloneImageReaderOf(ctx: PluginContext): () => BrandingLogoI
   return () => {
     try {
       const reader = ctx.getService<BrandingLogoImageReader>(STANDALONE_IMAGE_SERVICE_NAME);
-      return reader && typeof reader.read === 'function' ? reader : undefined;
+      return reader && typeof reader.read === 'function' && typeof reader.inspect === 'function' ? reader : undefined;
     } catch {
       return undefined;
     }

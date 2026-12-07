@@ -36,9 +36,13 @@ import type { SettingsWritePredicate, SettingsWriteRefusal } from './settings-se
  * the save's check, a value from an `OS_*` override or a declared default (no
  * row, so no writer), a file another person uploaded, or a file of an
  * organization other than the row's all answer the `404` an unset logo does,
- * with one warning per value. {@link judgeSavedLogo} is the one judgment the
- * door and its address service ({@link createBrandingLogoAddressService})
- * share, so the address is never handed out for a value the door refuses.
+ * with one warning per value. The door ({@link judgeSavedLogo}) and its
+ * address service ({@link createBrandingLogoAddressService}) apply the same
+ * rule ({@link uploaderSavedIt}) to the same file row, so the address is never
+ * handed out for a value the door refuses by its row. The address service
+ * reads the row alone and no byte, because runtime config asks it on every
+ * console load; the bytes' checks (the sniffed type, the size read) are the
+ * door's, on each fetch.
  *
  * Every image answer carries `Content-Security-Policy` with `sandbox` and no
  * script source, `X-Content-Type-Options: nosniff`, the content type sniffed
@@ -75,8 +79,14 @@ const STORED_LOGO_PATH = /^\/api\/v1\/storage\/files\/([A-Za-z0-9_-]{1,128})$/;
 
 /** The slice of the storage reader this door uses, declared structurally. */
 export interface BrandingLogoImageReader {
+  /** The image's bytes, judged by its `sys_file` row and by the bytes. The door reads here. */
   read(fileId: string): Promise<
     | { ok: true; image: { contentType: string; bytes: Uint8Array; organizationId: string | null; ownerId: string | null } }
+    | { ok: false; refusal: string }
+  >;
+  /** The same row rule as `read`, with no byte read. The address service reads here. */
+  inspect(fileId: string): Promise<
+    | { ok: true; file: { organizationId: string | null; ownerId: string | null } }
     | { ok: false; refusal: string }
   >;
 }
@@ -129,9 +139,22 @@ export type SavedLogoVerdict =
   | { kind: 'withheld'; warning: string };
 
 /**
- * The one judgment of a saved logo, shared by the door and its address
- * service. A stored file is served only when the person who saved the setting
- * uploaded it and its organization does not differ from the row's.
+ * The rule the door and the address service share: the person who saved the
+ * setting uploaded the file, and the file's organization does not differ from
+ * the setting row's. A value no stored row holds has no such person.
+ */
+export function uploaderSavedIt(
+  saved: SavedBrandingLogo,
+  file: { ownerId: string | null; organizationId: string | null },
+): boolean {
+  const uploaderSaved = saved.savedBy !== null && file.ownerId !== null && file.ownerId === saved.savedBy;
+  const orgDiffers = saved.organizationId !== null && file.organizationId !== null && file.organizationId !== saved.organizationId;
+  return uploaderSaved && !orgDiffers;
+}
+
+/**
+ * The door's judgment of a saved logo. A stored file is served only when its
+ * row and bytes pass the storage reader and {@link uploaderSavedIt} holds.
  */
 export async function judgeSavedLogo(
   saved: SavedBrandingLogo | undefined,
@@ -155,10 +178,7 @@ export async function judgeSavedLogo(
   }
   // The logo door serves a stored file only when the person who saved the
   // setting uploaded it: a value no stored row holds has no such person.
-  const { ownerId, organizationId: fileOrg } = read.image;
-  const uploaderSaved = saved.savedBy !== null && ownerId !== null && ownerId === saved.savedBy;
-  const orgDiffers = saved.organizationId !== null && fileOrg !== null && fileOrg !== saved.organizationId;
-  if (!uploaderSaved || orgDiffers) {
+  if (!uploaderSavedIt(saved, read.image)) {
     return { kind: 'withheld', warning: 'Branding logo door: the saved logo file is not served, because it was not '
       + 'uploaded by the person who saved the setting in the same organization, so the sign-in page shows no logo. '
       + 'Upload the logo on the Branding page and save it there.' };
@@ -168,19 +188,25 @@ export async function judgeSavedLogo(
 
 /**
  * The address service the settings plugin registers: the door's address for
- * a stored logo the door serves, `null` for one it does not, judged by
- * {@link judgeSavedLogo} over the same sources the door reads.
+ * a stored logo whose file row the storage reader admits and whose uploader
+ * saved the setting ({@link uploaderSavedIt}), `null` otherwise. It reads the
+ * file's row and no byte; the door judges the bytes when the address is
+ * fetched.
  */
 export function createBrandingLogoAddressService(
   sources: Pick<BrandingLogoDoorOptions, 'readLogo' | 'reader'>,
 ): BrandingLogoAddressService {
   return {
     async publicAddress(logoUrl, origin) {
-      if (storedLogoFileId(logoUrl) === undefined) return undefined;
+      const fileId = storedLogoFileId(logoUrl);
+      if (fileId === undefined) return undefined;
       const saved = await sources.readLogo();
       if (saved === undefined || saved.value !== logoUrl.trim()) return null;
-      const verdict = await judgeSavedLogo(saved, sources.reader());
-      return verdict.kind === 'image' ? brandingLogoPublicAddress(logoUrl, origin) ?? null : null;
+      const reader = sources.reader();
+      if (!reader) return null;
+      const row = await reader.inspect(fileId);
+      if (!row.ok || !uploaderSavedIt(saved, row.file)) return null;
+      return brandingLogoPublicAddress(logoUrl, origin) ?? null;
     },
   };
 }

@@ -133,5 +133,7 @@ export type {
   StandaloneImageRead,
   StandaloneImageReader,
   StandaloneImageRefusal,
+  StandaloneImageRow,
+  StandaloneImageRowRead,
   StandaloneImageType,
 } from './standalone-image-read.js';
