@@ -508,7 +508,7 @@ const ru = {
     },
     tags: {
       placeholder: "Введите и нажмите Enter, чтобы добавить…",
-      add: "Добавить «{{value}}»",
+      add: "Добавить {{value}}",
     },
     color: {
       swatches: "Цвета",

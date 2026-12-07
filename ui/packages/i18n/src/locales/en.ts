@@ -741,7 +741,7 @@ const en = {
     // is empty. The author-declared `field.placeholder` always wins over this.
     tags: {
       placeholder: 'Type and press Enter to add…',
-      add: 'Add "{{value}}"',
+      add: 'Add {{value}}',
     },
     color: {
       swatches: 'Colors',

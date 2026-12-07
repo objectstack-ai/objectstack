@@ -501,7 +501,7 @@ const pt = {
     },
     tags: {
       placeholder: "Digite e pressione Enter para adicionar…",
-      add: "Adicionar “{{value}}”",
+      add: "Adicionar {{value}}",
     },
     color: {
       swatches: "Cores",

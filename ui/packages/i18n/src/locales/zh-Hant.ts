@@ -507,7 +507,7 @@ const zhHant = {
     },
     tags: {
       placeholder: '輸入後回車新增…',
-      add: '新增“{{value}}”',
+      add: '新增 {{value}}',
     },
     color: {
       swatches: '顏色',

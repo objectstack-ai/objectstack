@@ -497,7 +497,7 @@ const ja = {
     },
     tags: {
       placeholder: "入力してEnterキーで追加…",
-      add: "「{{value}}」を追加",
+      add: "{{value}} を追加",
     },
     color: {
       swatches: "色",

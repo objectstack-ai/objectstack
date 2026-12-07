@@ -506,7 +506,7 @@ const es = {
     },
     tags: {
       placeholder: "Escriba y pulse Intro para añadir…",
-      add: "Añadir «{{value}}»",
+      add: "Añadir {{value}}",
     },
     color: {
       swatches: "Colores",
