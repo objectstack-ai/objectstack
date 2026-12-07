@@ -80,11 +80,17 @@ modify, by id or in bulk. Authoring a write-class policy switches the
 derivation off for that class: an authored `update` predicate then joins
 the `update` *filter* as one more OR term, widening past the platform's
 owner-scoped write floor exactly as written. A write policy adds rows; it
-does not take away a row the floor admits (one the caller created), whether
-or not record sharing replaces the floor for that row. Two exceptions: on an
-object whose org-wide default is `public_read_write`, an `update` has no floor,
-so an authored `update` policy is the whole scope and does refuse the caller's
-own non-matching row; and on a `controlled_by_parent` detail, a write is
+does not take away a row the caller could write without it. For `delete` that
+is a row the floor admits (one the caller created), whether or not record
+sharing replaces the floor for that row. For `update` it is also every row
+record access gives the caller: the owner, write depth, an `edit` share, the
+record's queue, and on an object whose org-wide default is `public_read_write`
+every row, for an internal member, because that sharing model grants edit to
+all of them (an external principal stays bounded by the policy). The policy's
+`using`, standing in for a missing `check`, does not judge the stored image of
+a row record access admitted; a declared `check` does. To restrict edit
+itself, choose a tighter sharing model. One exception: on a
+`controlled_by_parent` detail, a write is
 judged by its master gate instead of the floor, so a detail policy bounds every
 detail row written, by id or by predicate (a write made on another user's
 behalf keeps the floor). To cap what a caller
