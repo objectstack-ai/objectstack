@@ -1514,17 +1514,41 @@ export function buildMcpBridge(
             // from an ordinary member, so a read as the caller would silently
             // never apply. Only these two keys are read; nothing else of the
             // namespace reaches the answer.
+            // One grouped read where the service offers `getMany` (as the
+            // timezone read does), else the two keys in parallel.
             companyAddress: async () => {
-                const settings = await deps.resolveService(context, 'settings', envId) as
-                    { get?: (ns: string, key: string, ctx: Record<string, unknown>) => Promise<{ value?: unknown } | undefined> } | undefined;
-                if (typeof settings?.get !== 'function') return undefined;
+                type Resolved = { value?: unknown } | undefined;
+                const settings = await deps.resolveService(context, 'settings', envId) as {
+                    get?: (ns: string, key: string, ctx: Record<string, unknown>) => Promise<Resolved>;
+                    getMany?: (ns: string, keys: string[], ctx: Record<string, unknown>) => Promise<Record<string, Resolved>>;
+                } | undefined;
                 const tenantId = typeof ec?.tenantId === 'string' && ec.tenantId !== '' ? ec.tenantId : undefined;
                 const sctx = { tenantId, userId: ec?.userId };
+                if (typeof settings?.getMany === 'function') {
+                    try {
+                        const many = await settings.getMany('company', ['state', 'city'], sctx);
+                        return { state: many?.state?.value, city: many?.city?.value };
+                    } catch {
+                        // `getMany` refuses the whole call for one bad key: fall to the per-key reads.
+                    }
+                }
+                if (typeof settings?.get !== 'function') return undefined;
                 const [state, city] = await Promise.all([
                     settings.get('company', 'state', sctx).catch(() => undefined),
                     settings.get('company', 'city', sctx).catch(() => undefined),
                 ]);
                 return { state: state?.value, city: city?.value };
+            },
+            // [#40165] A unit row with no `location` key is a field-level mask
+            // only when the security service says the caller may not read the
+            // field (schema + permissions, never a row); otherwise the key is
+            // absent because the value is null, and the walk goes on.
+            locationReadable: async () => {
+                const security = await deps.resolveService(context, 'security', envId) as
+                    Partial<ISecurityService> | undefined;
+                if (typeof security?.getReadableFields !== 'function') return undefined;
+                const readable = await security.getReadableFields('sys_business_unit', ec);
+                return Array.isArray(readable) ? readable.includes('location') : undefined;
             },
         }),
 

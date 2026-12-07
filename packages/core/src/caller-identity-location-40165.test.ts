@@ -9,8 +9,10 @@
  *   no value STOPS: nothing) → Company Settings' state + city → nothing.
  *
  * Pinned here: each step of that order and its source label; the stop at a
- * company unit; a masked `location` or a chain that ends before the top
- * answers nothing (a company unit may sit above); the Company Settings
+ * company unit; a row with no `location` key reads as "no value" (units
+ * saved before the column) unless the field is masked from the caller, which
+ * stops the walk, as does a chain that ends before the top (a company unit
+ * may sit above); the Company Settings
  * stand-in is read through the host's reader, not as the caller, so it
  * applies for a member who may not read Company Settings (the bridge's
  * trusted read is pinned in the runtime's `mcp-asker-location-40165.test.ts`);
@@ -156,18 +158,53 @@ describe('[#40165] resolveCallerIdentity — the caller\'s location and its sour
     expect(out.user).toEqual({ id: 'u_fallback', name: 'Fallback' });
   });
 
-  it('a location masked off a unit row stops the walk: it may carry one the caller may not read', async () => {
-    const masked: Rows = {
-      ...TREE,
-      sys_business_unit: {
-        ...TREE.sys_business_unit,
-        bu_sx_team: { id: 'bu_sx_team', name: 'Team', kind: 'department', parent_business_unit_id: 'bu_sx' },
-      },
-    };
+  const withoutKey: Rows = {
+    ...TREE,
+    sys_business_unit: {
+      ...TREE.sys_business_unit,
+      // As a driver that omits null keys serves a unit saved before the column existed.
+      bu_sx_team: { id: 'bu_sx_team', name: 'Team', kind: 'department', parent_business_unit_id: 'bu_sx' },
+      bu_hq_dept: { id: 'bu_hq_dept', name: 'HQ Finance', kind: 'department', parent_business_unit_id: 'bu_root' },
+      bu_root: { id: 'bu_root', name: 'Acme Holdings', kind: 'division', parent_business_unit_id: null },
+    },
+  };
+
+  it('a row with no location key is "no value", not a mask: the walk goes on (units saved before the column)', async () => {
+    const parent = await resolveCallerIdentity(ec('u_parent'), readerOver(withoutKey));
+    expect(parent.location).toEqual({ value: '浙江省绍兴市', source: 'parent_unit', businessUnit: { id: 'bu_sx', name: '绍兴公司' } });
+    const fallback = await resolveCallerIdentity(ec('u_fallback'), readerOver(withoutKey), {
+      companyAddress: companyAddress({ state: '浙江省', city: '绍兴市' }).reader,
+      locationReadable: async () => true,
+    });
+    expect(fallback.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
+  });
+
+  it('a readability check that answers nothing or throws is not a mask either', async () => {
+    for (const locationReadable of [async () => undefined, async () => { throw new Error('no answer'); }]) {
+      const out = await resolveCallerIdentity(ec('u_fallback'), readerOver(withoutKey), {
+        companyAddress: companyAddress({ state: '浙江省', city: '绍兴市' }).reader,
+        locationReadable,
+      });
+      expect(out.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
+    }
+  });
+
+  it('a field-level mask (locationReadable answers false) stops the walk: a unit may carry one the caller may not read', async () => {
     const settings = companyAddress({ state: '北京市', city: '北京市' });
-    const out = await resolveCallerIdentity(ec('u_parent'), readerOver(masked), { companyAddress: settings.reader });
+    let asked = 0;
+    const out = await resolveCallerIdentity(ec('u_parent'), readerOver(withoutKey), {
+      companyAddress: settings.reader,
+      locationReadable: async () => { asked++; return false; },
+    });
     expect(out.location).toBeUndefined();
     expect(settings.calls).toHaveLength(0);
+    expect(asked).toBe(1);
+  });
+
+  it('the readability check is not asked when every row carries the key', async () => {
+    let asked = 0;
+    await resolveCallerIdentity(ec('u_parent'), readerOver(TREE), { locationReadable: async () => { asked++; return false; } });
+    expect(asked).toBe(0);
   });
 
   it('a chain that ends before the top (an unreadable unit) never reaches Company Settings', async () => {

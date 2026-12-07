@@ -12,6 +12,9 @@
 //   │   └── Ops (department, no location)       ← member "stop"
 //   └── HQ Finance (department, no location)    ← member "fallback"
 //
+// plus "Legacy Dept" (department, under Holdings) inserted with NO `location`
+// key, as every unit saved before the column was ← member "legacy".
+//
 // Company Settings (state 浙江省, city 绍兴市) is written for each member's own
 // organization through the settings service, as an administrator would.
 // Expected (card body + ruling 7486249942): own unit → nearest ancestor →
@@ -29,6 +32,7 @@ const MEMBERS = {
   parent: { email: 'bu-loc-parent-40165@verify.test', unit: 'bu_loc_team' },
   stop: { email: 'bu-loc-stop-40165@verify.test', unit: 'bu_loc_ops' },
   fallback: { email: 'bu-loc-fallback-40165@verify.test', unit: 'bu_loc_hq' },
+  legacy: { email: 'bu-loc-legacy-40165@verify.test', unit: 'bu_loc_legacy' },
 } as const;
 
 describe('[#40165] get_current_user answers the asker\'s location and its source', () => {
@@ -75,6 +79,15 @@ describe('[#40165] get_current_user answers the asker\'s location and its source
     await unit('bu_loc_nb', '宁波公司', 'company', 'bu_loc_root', null);
     await unit('bu_loc_ops', 'Ops', 'department', 'bu_loc_nb', null);
     await unit('bu_loc_hq', 'HQ Finance', 'department', 'bu_loc_root', null);
+    // A unit saved the way every unit before this column was: no `location` key at all.
+    await ql.insert('sys_business_unit', {
+      id: 'bu_loc_legacy', name: 'Legacy Dept', kind: 'department', parent_business_unit_id: 'bu_loc_root', active: true,
+      ...(orgId ? { organization_id: orgId } : {}),
+    }, SYS);
+    const legacyRow = (await ql.find('sys_business_unit', {
+      where: { id: 'bu_loc_legacy' }, fields: ['id', 'location'], limit: 1, context: { isSystem: true },
+    }))?.[0];
+    console.log('[#40165] legacy unit as read back:', JSON.stringify(legacyRow));
 
     for (const [key, m] of Object.entries(MEMBERS)) {
       tokens[key] = await stack.signUp(m.email);
@@ -111,6 +124,11 @@ describe('[#40165] get_current_user answers the asker\'s location and its source
   it('Company Settings: no unit has one and no company unit on the chain, for a member without setup.access', () => {
     expect(answers.fallback.businessUnits?.map((u: any) => u.id)).toEqual(['bu_loc_hq', 'bu_loc_root']);
     expect(answers.fallback.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
+  });
+
+  it('a unit saved with no location key (as before the column existed) is "no value": Company Settings answers', () => {
+    expect(answers.legacy.businessUnits?.map((u: any) => u.id)).toEqual(['bu_loc_legacy', 'bu_loc_root']);
+    expect(answers.legacy.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
   });
 
   it('control: the same member cannot read Company Settings through the settings door', async () => {

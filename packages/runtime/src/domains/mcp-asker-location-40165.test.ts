@@ -28,12 +28,15 @@ const ROWS: Record<string, Record<string, Record<string, unknown>>> = {
     sys_user: {
         u_member: { id: 'u_member', name: 'Member', primary_business_unit_id: 'bu_dept' },
         u_located: { id: 'u_located', name: 'Located', primary_business_unit_id: 'bu_team' },
+        u_legacy: { id: 'u_legacy', name: 'Legacy', primary_business_unit_id: 'bu_legacy' },
     },
     sys_organization: { org_1: { id: 'org_1', name: 'Acme' } },
     sys_business_unit: {
         bu_root: { id: 'bu_root', name: 'Acme Holdings', kind: 'division', parent_business_unit_id: null, location: null },
         bu_dept: { id: 'bu_dept', name: 'Finance', kind: 'department', parent_business_unit_id: 'bu_root', location: null },
         bu_team: { id: 'bu_team', name: 'Team', kind: 'department', parent_business_unit_id: 'bu_root', location: '浙江省绍兴市' },
+        // As a driver that omits null keys serves a unit saved before the column existed.
+        bu_legacy: { id: 'bu_legacy', name: 'Legacy', kind: 'department', parent_business_unit_id: 'bu_root' },
     },
 };
 
@@ -50,14 +53,14 @@ function settingsService(values: Record<string, Record<string, unknown>>) {
     };
 }
 
-function harness(ec: Record<string, unknown>, settings?: ReturnType<typeof settingsService>) {
+function harness(ec: Record<string, unknown>, settings?: unknown, security?: unknown) {
     const protocol = {
         findData: vi.fn(async (req: any) => {
             const row = ROWS[req.object]?.[req.query?.where?.id];
             return { object: req.object, records: row ? [row] : [] };
         }),
     };
-    const services: Record<string, unknown> = { protocol, ...(settings ? { settings } : {}) };
+    const services: Record<string, unknown> = { protocol, ...(settings ? { settings } : {}), ...(security ? { security } : {}) };
     const kernel: any = { context: { getService: (n: string) => services[n] ?? null } };
     const ctx: any = {
         request: { method: 'POST', url: '/api/v1/mcp', headers: { host: 'acme.test' } },
@@ -115,6 +118,44 @@ describe('[#40165] the HTTP bridge\'s currentUser answers location', () => {
             expect(req.query.fields).toContain('location');
             expect(req.context).toBe(ec);
         }
+    });
+
+    it('settings getMany: one grouped trusted read of state and city', async () => {
+        const getMany = vi.fn(async (_ns: string, keys: string[], ctx: { tenantId?: string; enforced?: boolean }) => {
+            expect(ctx.enforced).toBeUndefined();
+            const vals = (COMPANY as any)[ctx.tenantId ?? ''] ?? {};
+            return Object.fromEntries(keys.map((k) => [k, { value: vals[`company.${k}`] }]));
+        });
+        const get = vi.fn();
+        const { bridge } = harness({ userId: 'u_member', tenantId: 'org_1', positions: [], permissions: [] }, { get, getMany });
+        const out = await bridge.currentUser();
+        expect(out.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
+        expect(getMany).toHaveBeenCalledTimes(1);
+        expect(getMany.mock.calls[0]!.slice(0, 2)).toEqual(['company', ['state', 'city']]);
+        expect(get).not.toHaveBeenCalled();
+    });
+
+    it('a unit row with no location key and a readable field walks on to Company Settings', async () => {
+        const security = { getReadableFields: vi.fn(async () => ['id', 'name', 'kind', 'parent_business_unit_id', 'location']) };
+        const { bridge } = harness({ userId: 'u_legacy', tenantId: 'org_1', positions: [], permissions: [] }, settingsService(COMPANY), security);
+        const out = await bridge.currentUser();
+        expect(out.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
+        expect(security.getReadableFields).toHaveBeenCalledWith('sys_business_unit', expect.objectContaining({ userId: 'u_legacy' }));
+    });
+
+    it('the same row with location masked from the caller stops: no location, Company Settings not read', async () => {
+        const security = { getReadableFields: vi.fn(async () => ['id', 'name', 'kind', 'parent_business_unit_id']) };
+        const settings = settingsService(COMPANY);
+        const { bridge } = harness({ userId: 'u_legacy', tenantId: 'org_1', positions: [], permissions: [] }, settings, security);
+        const out = await bridge.currentUser();
+        expect(out).not.toHaveProperty('location');
+        expect(settings.get).not.toHaveBeenCalled();
+    });
+
+    it('with no security service, a row with no location key is no value', async () => {
+        const { bridge } = harness({ userId: 'u_legacy', tenantId: 'org_1', positions: [], permissions: [] }, settingsService(COMPANY));
+        const out = await bridge.currentUser();
+        expect(out.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
     });
 
     it('a host with no settings service answers no location, and the identity still answers', async () => {

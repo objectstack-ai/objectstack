@@ -52,6 +52,17 @@ export interface CallerLocation {
  */
 export type CallerCompanyAddressReader = () => Promise<{ state?: unknown; city?: unknown } | undefined>;
 
+/**
+ * [#40165] Whether the caller may read `sys_business_unit.location` at all,
+ * answered from schema and permissions, never from a row (the security
+ * service's `getReadableFields`). `false` is a real field-level mask;
+ * `true` or `undefined` (no answer) is not. Asked only when a unit row comes
+ * back without a `location` key, because a driver may omit a key whose value
+ * is null — every unit saved before the column existed — and that must read
+ * as "no value", not as a mask.
+ */
+export type CallerLocationReadable = () => Promise<boolean | undefined>;
+
 /** [#40165] The most characters of a location {@link resolveCallerIdentity} answers: `sys_business_unit.location`'s `maxLength`. */
 export const CALLER_LOCATION_MAX_LENGTH = 80;
 
@@ -174,7 +185,7 @@ async function readOrUndefined(
 export async function resolveCallerIdentity(
   ec: { userId?: unknown; tenantId?: unknown } | undefined,
   read: CallerRecordReader,
-  options: { companyAddress?: CallerCompanyAddressReader } = {},
+  options: { companyAddress?: CallerCompanyAddressReader; locationReadable?: CallerLocationReadable } = {},
 ): Promise<CallerIdentity> {
   const userId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId : undefined;
   if (!userId) {
@@ -211,8 +222,25 @@ export async function resolveCallerIdentity(
 
   const units: CallerBusinessUnit[] = [];
   // [#40165] Each unit's `location` as read on the same walk: a string when
-  // written, `null` when present and empty, absent when masked off the row.
+  // written, `null` when empty, `undefined` when field-level security masks
+  // it. A row with no `location` key is masked ONLY when
+  // `options.locationReadable` answers `false`; otherwise the key is absent
+  // because the value is null (a driver may omit null keys, and every unit
+  // saved before the column existed has none), which is "no value".
   const locations: Array<string | null | undefined> = [];
+  let locationMasked: Promise<boolean> | undefined;
+  const isLocationMasked = (): Promise<boolean> => {
+    locationMasked ??= (async () => {
+      if (!options.locationReadable) return false;
+      try {
+        return (await options.locationReadable()) === false;
+      } catch {
+        // No answer is not a mask: the read itself served the row.
+        return false;
+      }
+    })();
+    return locationMasked;
+  };
   const seen = new Set<string>();
   let note: string | undefined;
   while (nextId) {
@@ -235,7 +263,11 @@ export async function resolveCallerIdentity(
     const name = textOf(row, 'name');
     const kind = textOf(row, 'kind');
     units.push({ id: nextId, ...(name ? { name } : {}), ...(kind ? { kind } : {}) });
-    locations.push(Object.prototype.hasOwnProperty.call(row, 'location') ? (locationText(row.location) ?? null) : undefined);
+    locations.push(
+      Object.prototype.hasOwnProperty.call(row, 'location')
+        ? (locationText(row.location) ?? null)
+        : ((await isLocationMasked()) ? undefined : null),
+    );
     // As for the primary unit: a parent link masked off the row (absent)
     // is not readable, while one present and empty is the top of the tree.
     if (!Object.prototype.hasOwnProperty.call(row, 'parent_business_unit_id')) {
@@ -265,8 +297,8 @@ export async function resolveCallerIdentity(
  * It stops, answering nothing, at the first unit that leaves the order
  * unanswerable: a `kind = company` unit with no location (one group-level
  * address could name the wrong province for a subsidiary, and silence is
- * safer than a wrong tier), a unit whose `location` is masked off the row
- * (it may well carry one the caller may not read), and a chain that ended
+ * safer than a wrong tier), a `location` field-level security masks from the
+ * caller (a unit may well carry one they may not read), and a chain that ended
  * before the top (unreadable, looping or cut: a company unit may sit above).
  */
 async function unitChainLocation(
