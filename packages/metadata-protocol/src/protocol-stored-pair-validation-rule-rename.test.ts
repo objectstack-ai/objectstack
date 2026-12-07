@@ -15,6 +15,7 @@ import {
     PAIR_VALIDATION_RULE_RENAME_ID,
     renameStoredPairValidationRules,
     withStoredPairRuleRenames,
+    type StoredPairRuleRenameResult,
 } from './protocol-stored-pair-validation-rule-rename.js';
 import { objectExtensionItemRefusal } from './protocol-object-extension-item.js';
 
@@ -24,7 +25,7 @@ const TARGET = 'crm_account';
 const rule = (name: string, extra: Record<string, unknown> = {}) => ({
     type: 'script', name, message: 'No.', condition: 'record.amount > 100', ...extra,
 });
-const body = (rules: unknown[]) => ({ extend: TARGET, fields: { region__c: { type: 'text', label: 'Region' } }, validations: rules });
+const body = (rules: Array<Record<string, unknown>>) => ({ extend: TARGET, fields: { region__c: { type: 'text', label: 'Region' } }, validations: rules });
 /** The package ships `credit_cap` and `vendor_kept__c` for the target. */
 const packageRulesOf = () => new Map([['credit_cap', 'com.acme.crm'], ['vendor_kept__c', 'com.acme.crm']]);
 const rename = (b: unknown, packageId: string | null = PAIR) =>
@@ -118,7 +119,7 @@ describe('#39731 — the migration step reads the registry as the save door does
         ],
         getObjectOwner: () => ({ packageId: 'com.acme.crm' }),
     };
-    const converted = (item: unknown) => ({ item, notices: [], todos: [] });
+    const converted = (item: unknown): StoredPairRuleRenameResult => ({ item, notices: [], todos: [] });
 
     it('an `object_extension` row bound to `.custom` gains the renames beside the chain\'s own notices', () => {
         const out = withStoredPairRuleRenames(converted(body([rule('big_deal'), rule('credit_cap')])), { type: 'object_extension', packageId: PAIR }, registry);
