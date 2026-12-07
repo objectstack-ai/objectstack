@@ -1038,8 +1038,10 @@ function actionCallDoorWiring(
 export {
     CALLER_UNIT_CHAIN_MAX_DEPTH,
     resolveCallerIdentity,
+    CALLER_LOCATION_MAX_LENGTH,
     type CallerBusinessUnit,
     type CallerIdentity,
+    type CallerLocation,
     type CallerRecordReader,
 } from '@objectstack/core';
 
@@ -1503,6 +1505,27 @@ export function buildMcpBridge(
             const rows: unknown = Array.isArray(res) ? res : res?.records;
             const row = Array.isArray(rows) ? rows[0] : undefined;
             return row && typeof row === 'object' ? (row as Record<string, unknown>) : undefined;
+        }, {
+            // [#40165] The location's last stand-in: Company Settings' `state`
+            // and `city`, read by the trusted in-process `settings.get` (no
+            // `enforced`) scoped to this caller's organization — the way the
+            // request's timezone is read (`resolveLocalizationContext`). The
+            // namespace's `setup.access` read permission would hide both keys
+            // from an ordinary member, so a read as the caller would silently
+            // never apply. Only these two keys are read; nothing else of the
+            // namespace reaches the answer.
+            companyAddress: async () => {
+                const settings = await deps.resolveService(context, 'settings', envId) as
+                    { get?: (ns: string, key: string, ctx: Record<string, unknown>) => Promise<{ value?: unknown } | undefined> } | undefined;
+                if (typeof settings?.get !== 'function') return undefined;
+                const tenantId = typeof ec?.tenantId === 'string' && ec.tenantId !== '' ? ec.tenantId : undefined;
+                const sctx = { tenantId, userId: ec?.userId };
+                const [state, city] = await Promise.all([
+                    settings.get('company', 'state', sctx).catch(() => undefined),
+                    settings.get('company', 'city', sctx).catch(() => undefined),
+                ]);
+                return { state: state?.value, city: city?.value };
+            },
         }),
 
         // ── Skill metadata → MCP prompts (#3905) ──────────────────

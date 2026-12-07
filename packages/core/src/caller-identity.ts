@@ -25,6 +25,37 @@ export interface CallerBusinessUnit {
 }
 
 /**
+ * [#40165] Where the caller's business unit is, as {@link resolveCallerIdentity}
+ * resolved it: the `location` text an administrator wrote (province and city,
+ * such as 浙江省绍兴市), and where it came from.
+ *
+ * - `own_unit` — the caller's primary unit carries it;
+ * - `parent_unit` — the nearest unit above it that carries one, named in
+ *   `businessUnit`;
+ * - `company_settings` — no unit on the chain carries one and no
+ *   `kind = company` unit sits on the chain, so Company Settings' `state` and
+ *   `city` stand in.
+ */
+export interface CallerLocation {
+  value: string;
+  source: 'own_unit' | 'parent_unit' | 'company_settings';
+  /** The unit the value was read from, for the two unit sources. */
+  businessUnit?: { id: string; name?: string };
+}
+
+/**
+ * [#40165] Company Settings' `state` and `city` for the caller's organization,
+ * read by the host through the trusted in-process settings read (the
+ * namespace's `setup.access` read permission would hide it from an ordinary
+ * member, so a read as the caller would silently never apply). `undefined`
+ * when the host has no settings service or nothing is recorded.
+ */
+export type CallerCompanyAddressReader = () => Promise<{ state?: unknown; city?: unknown } | undefined>;
+
+/** [#40165] The most characters of a location {@link resolveCallerIdentity} answers: `sys_business_unit.location`'s `maxLength`. */
+export const CALLER_LOCATION_MAX_LENGTH = 80;
+
+/**
  * [#38363] Who is signed in, as the caller may read it about themselves. The
  * structural twin of `McpCurrentUser` (`@objectstack/mcp`), which the
  * `get_current_user` tool renders.
@@ -34,6 +65,8 @@ export interface CallerIdentity {
   organization?: { id: string; name?: string };
   businessUnits?: CallerBusinessUnit[];
   businessUnitNote?: string;
+  /** [#40165] Where the caller's unit is; absent when nothing on the resolution order answers. */
+  location?: CallerLocation;
 }
 
 /**
@@ -53,6 +86,29 @@ export type CallerRecordReader = (
 function textOf(row: Record<string, unknown> | undefined, key: string): string | undefined {
   const v = row?.[key];
   return typeof v === 'string' && v.trim() !== '' ? v : undefined;
+}
+
+/** [#40165] A location value trimmed and cut to {@link CALLER_LOCATION_MAX_LENGTH}, or `undefined` when empty. */
+function locationText(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t === '' ? undefined : t.slice(0, CALLER_LOCATION_MAX_LENGTH);
+}
+
+/**
+ * [#40165] Company Settings' address as one location line: state then city,
+ * joined with nothing when both are written in CJK (浙江省 + 绍兴市 →
+ * 浙江省绍兴市) and with a comma otherwise (Shaoxing, Zhejiang).
+ */
+function companyAddressText(state: unknown, city: unknown): string | undefined {
+  const s = locationText(state);
+  const c = locationText(city);
+  if (!s && !c) return undefined;
+  if (s && c) {
+    const cjk = /[\u3000-\u9fff\uac00-\ud7af]$/u;
+    return locationText(cjk.test(s) && cjk.test(c) ? `${s}${c}` : `${c}, ${s}`);
+  }
+  return s ?? c;
 }
 
 /** The statuses a read refuses with when the caller may not read the row or the object. */
@@ -101,7 +157,12 @@ async function readOrUndefined(
  *   read too), then each `parent_business_unit_id` up to the root. The
  *   `IBusinessUnitGraphService` contract walks descendants only, so the walk
  *   is here, one gated read per unit, cycle-safe and capped at
- *   {@link CALLER_UNIT_CHAIN_MAX_DEPTH}.
+ *   {@link CALLER_UNIT_CHAIN_MAX_DEPTH};
+ * - **location** (#40165) — the `location` read on that same walk, resolved
+ *   as {@link unitChainLocation} orders it, with Company Settings' `state` and
+ *   `city` as the last stand-in through `options.companyAddress`, which the
+ *   host reads trusted (the one read here not made as the caller, limited to
+ *   those two keys of the caller's own organization).
  *
  * A unit the caller may not read is left out, never named, and the chain ends
  * below it; `businessUnitNote` says so, and says when no unit is recorded or
@@ -113,6 +174,7 @@ async function readOrUndefined(
 export async function resolveCallerIdentity(
   ec: { userId?: unknown; tenantId?: unknown } | undefined,
   read: CallerRecordReader,
+  options: { companyAddress?: CallerCompanyAddressReader } = {},
 ): Promise<CallerIdentity> {
   const userId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId : undefined;
   if (!userId) {
@@ -140,10 +202,17 @@ export async function resolveCallerIdentity(
   let nextId = typeof primary === 'string' && primary !== '' ? primary : undefined;
   if (!nextId) {
     out.businessUnitNote = 'No primary business unit is recorded for you.';
+    // No unit to carry a location, and none of a company kind between the
+    // caller and the root: Company Settings answers (#40165).
+    const fallback = await companySettingsLocation(options.companyAddress);
+    if (fallback) out.location = fallback;
     return out;
   }
 
   const units: CallerBusinessUnit[] = [];
+  // [#40165] Each unit's `location` as read on the same walk: a string when
+  // written, `null` when present and empty, absent when masked off the row.
+  const locations: Array<string | null | undefined> = [];
   const seen = new Set<string>();
   let note: string | undefined;
   while (nextId) {
@@ -156,7 +225,7 @@ export async function resolveCallerIdentity(
       break;
     }
     seen.add(nextId);
-    const row = await readOrUndefined(read, 'sys_business_unit', nextId, ['id', 'name', 'kind', 'parent_business_unit_id']);
+    const row = await readOrUndefined(read, 'sys_business_unit', nextId, ['id', 'name', 'kind', 'parent_business_unit_id', 'location']);
     if (!row) {
       note = units.length === 0
         ? 'Your primary business unit is not readable with your permissions.'
@@ -166,6 +235,7 @@ export async function resolveCallerIdentity(
     const name = textOf(row, 'name');
     const kind = textOf(row, 'kind');
     units.push({ id: nextId, ...(name ? { name } : {}), ...(kind ? { kind } : {}) });
+    locations.push(Object.prototype.hasOwnProperty.call(row, 'location') ? (locationText(row.location) ?? null) : undefined);
     // As for the primary unit: a parent link masked off the row (absent)
     // is not readable, while one present and empty is the top of the tree.
     if (!Object.prototype.hasOwnProperty.call(row, 'parent_business_unit_id')) {
@@ -177,5 +247,62 @@ export async function resolveCallerIdentity(
   }
   if (units.length > 0) out.businessUnits = units;
   if (note) out.businessUnitNote = note;
+  const location = await unitChainLocation(units, locations, note === undefined, options.companyAddress);
+  if (location) out.location = location;
   return out;
+}
+
+/**
+ * [#40165] The caller's location from the unit chain the walk read, in the
+ * maintainer's order (ruling 7486249942 on the card):
+ *
+ * 1. the primary unit's own `location`;
+ * 2. the nearest unit above it that carries one;
+ * 3. Company Settings' `state` + `city` — only when the walk reached the top
+ *    of the tree and passed no `kind = company` unit;
+ * 4. nothing.
+ *
+ * It stops, answering nothing, at the first unit that leaves the order
+ * unanswerable: a `kind = company` unit with no location (one group-level
+ * address could name the wrong province for a subsidiary, and silence is
+ * safer than a wrong tier), a unit whose `location` is masked off the row
+ * (it may well carry one the caller may not read), and a chain that ended
+ * before the top (unreadable, looping or cut: a company unit may sit above).
+ */
+async function unitChainLocation(
+  units: readonly CallerBusinessUnit[],
+  locations: ReadonlyArray<string | null | undefined>,
+  reachedTop: boolean,
+  companyAddress: CallerCompanyAddressReader | undefined,
+): Promise<CallerLocation | undefined> {
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i]!;
+    const value = locations[i];
+    if (value === undefined) return undefined;
+    if (value !== null) {
+      return {
+        value,
+        source: i === 0 ? 'own_unit' : 'parent_unit',
+        businessUnit: { id: unit.id, ...(unit.name ? { name: unit.name } : {}) },
+      };
+    }
+    if (unit.kind === 'company') return undefined;
+  }
+  if (!reachedTop || units.length === 0) return undefined;
+  return companySettingsLocation(companyAddress);
+}
+
+/** [#40165] Company Settings' address as a {@link CallerLocation}; a failed read answers nothing, as an unrecorded one does. */
+async function companySettingsLocation(
+  companyAddress: CallerCompanyAddressReader | undefined,
+): Promise<CallerLocation | undefined> {
+  if (!companyAddress) return undefined;
+  let address: { state?: unknown; city?: unknown } | undefined;
+  try {
+    address = await companyAddress();
+  } catch {
+    return undefined;
+  }
+  const value = companyAddressText(address?.state, address?.city);
+  return value ? { value, source: 'company_settings' } : undefined;
 }
