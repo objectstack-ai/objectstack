@@ -222,13 +222,23 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
             .toEqual(['nav_connect_agent']);
         expect(groupChildren(account.body?.item, 'grp_account_developer'))
             .toEqual(['nav_account_api_keys', 'nav_account_oauth_apps']);
-        // The whole served tree, counted: 14 authored ids (the AI Assistant
-        // slot among them) + the one contributed. (12 authored until the
+        // The whole served tree, counted: 13 authored ids (the AI Assistant
+        // slot among them) + the one contributed + the five of the account
+        // menu group (#39901) this principal is served. (12 authored until the
         // Mobile App entry, `nav_account_mobile_app`, joined after Profile;
         // 13 until the Notification Settings entry,
         // `nav_account_notification_settings`, joined the Inbox group
-        // (#34728).)
-        expect(navIds(account.body?.item)).toHaveLength(15);
+        // (#34728); 15 served until `grp_account_menu` joined; 20 until the
+        // Mobile App entry was withdrawn until the app is published (#39903).)
+        expect(navIds(account.body?.item)).toHaveLength(19);
+        expect(navIds(account.body?.item)).not.toContain('nav_account_mobile_app');
+        // The menu group's Setup row carries `requiredPermissions:
+        // ['setup.access']`, so a permissionless principal is served neither
+        // it nor the admin sub-group it empties.
+        expect(groupChildren(account.body?.item, 'grp_account_menu')).toEqual([
+            'grp_account_menu_organization', 'nav_account_menu_settings',
+        ]);
+        expect(navIds(account.body?.item)).not.toContain('nav_account_menu_setup');
         // …and the entry's TARGET rode along, so the menu item resolves.
         expect(JSON.stringify(account.body)).toContain('connect_agent');
 

@@ -6,8 +6,9 @@ import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
 import { OptionsEmptyState } from './OptionsEmptyState.js';
 import { useCascadingOptions } from './useCascadingOptions.js';
+import { InCellOptionList } from './InCellOptionList.js';
 
-type Option = OptionLike;
+type Option = OptionLike & { color?: string };
 
 /**
  * CheckboxesField - select zero or more values from a fixed option set, rendered
@@ -32,6 +33,8 @@ export function CheckboxesField({
   emptyHint,
   dataSource: _dataSource,
   error,
+  inCell,
+  onCommit: _onCommit,
   ...props
 }: FieldWidgetComponentProps<string[]>) {
   const config = field as any;
@@ -119,6 +122,24 @@ export function CheckboxesField({
     const next = checked ? [...selected.filter((x) => x !== v), v] : selected.filter((x) => x !== v);
     onChange(next);
   };
+
+  // Edited in place (the record page's field editor, the list cell): the
+  // multi-select's option list; each pick toggles and stages, and the host
+  // saves when the user moves on (objectstack#40007). The form face below is
+  // unchanged.
+  if (inCell && !props.disabled) {
+    const domProps = toDomProps(props);
+    return (
+      <InCellOptionList
+        options={options.map((o) => ({ value: String(o.value), label: optionDisplayLabel(o), color: o.color }))}
+        selected={selected}
+        multiple
+        onPick={(v) => toggle(v, !selected.includes(v))}
+        testId={fieldName ? `checkboxes-in-cell-${fieldName}` : undefined}
+        inputProps={{ id: domProps.id, 'aria-describedby': domProps['aria-describedby'], 'aria-invalid': !!error }}
+      />
+    );
+  }
 
   // DOM pass-through (objectui#3318): the container carries the form
   // renderer's id / aria-describedby, but NOT its `aria-invalid` — a plain

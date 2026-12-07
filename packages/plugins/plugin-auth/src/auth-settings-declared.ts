@@ -22,7 +22,10 @@
  *    judges a restored value exactly as it judges a saved one. Keys that rule
  *    one runtime value together restore as a group: the rate-limit pair and
  *    the Google trio once none of them is stored, the audience trio once its
- *    posture is not (a sibling stored without a posture is ignored).
+ *    posture is not (a sibling still stored then runs under the declared
+ *    posture where that posture reads it, and is ignored, with a log line,
+ *    where the deployment declares no audience or a posture that does not
+ *    read it).
  */
 
 import type { AuthManagerOptions } from './auth-manager.js';

@@ -604,6 +604,7 @@ import { getMetaItemLayered, packagelessLayeredReadRefusal } from './protocol-me
 import { createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
 // [#29985 codemod] Class head: fields, stored-row conversion, resolvers, registration hooks, authoring gates, mutation pub/sub, overlay index: the members below delegate to its facet, `ProtocolClassHeadFacet`.
 import { ProtocolClassHeadFacet } from './protocol-class-head.js';
+import type { StoredExtensionReading } from './protocol-object-extension-item.js';
 // [#29985 codemod] Discovery, types, diagnostics, packaged bases, credential carry-forward: the members below delegate to its facet, `ProtocolDiscoveryAndBasesFacet`.
 import { ProtocolDiscoveryAndBasesFacet, type PackagedArtifactBaseType } from './protocol-discovery-and-bases.js';
 // [#29985 codemod] Data CRUD: the members below delegate to its facet, `ProtocolDataCrudFacet`.
@@ -2140,9 +2141,9 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /** Docblock and body: {@link ProtocolClassHeadFacet.registerStoredObjectExtension} in `protocol-class-head.ts` [#29985 codemod]. */
-    private registerStoredObjectExtension(body: unknown, packageId: string | null | undefined): boolean {
+    private registerStoredObjectExtension(body: unknown, packageId: string | null | undefined, reading: StoredExtensionReading = 'stored'): boolean {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.registerStoredObjectExtension(protocolHost(this), body, packageId);
+        return ProtocolClassHeadFacet.registerStoredObjectExtension(protocolHost(this), body, packageId, reading);
     }
 
     /** Docblock and body: {@link ProtocolClassHeadFacet.resyncStoredObjectExtensions} in `protocol-class-head.ts` [#29985 codemod]. */

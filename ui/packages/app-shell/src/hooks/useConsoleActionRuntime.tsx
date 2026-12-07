@@ -44,7 +44,7 @@ import type {
 import { actionErrorDetail, captureUpdateUndoData, resolveRecordIdParamSeed, resolveServerActionRecordId } from '@object-ui/core';
 import { useActionModal } from './useActionModal.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../views/ActionConfirmDialog.js';
-import { ActionParamDialog, type ParamDialogState } from '../views/ActionParamDialog.js';
+import type { ParamDialogState } from '../views/ActionParamDialog.js';
 import { resolveParamDialogCompanion } from '../views/actionDialogCompanion.js';
 import { localizeDialogNotices } from '../views/ActionDialogNotices.js';
 import { ActionResultDialog, type ResultDialogState } from '../views/ActionResultDialog.js';
@@ -76,6 +76,13 @@ import { hostInConsolePath } from '../utils/hostInConsolePath.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
+
+// The params dialog loads after the frame draws, not with it (objectstack#39937):
+// it is closed until an action asks for parameters, and an ask that comes
+// before its module lands shows the dialog once it does.
+const ActionParamDialog = React.lazy(() =>
+  import('../views/ActionParamDialog.js').then((m) => ({ default: m.ActionParamDialog })),
+);
 
 const FALLBACK_USER = { id: 'current-user', name: 'Demo User', isPlatformAdmin: false };
 
@@ -1105,9 +1112,11 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         pinned by `views/RecordDetailView.paramRuntimeParity-6431.test.tsx`,
         which also renders the real dialog across the exit-animation frame.
       */}
-      <ActionParamDialog state={paramState} onOpenChange={(open) => {
-        if (!open) setParamState(s => ({ ...s, open: false }));
-      }} />
+      <React.Suspense fallback={null}>
+        <ActionParamDialog state={paramState} onOpenChange={(open) => {
+          if (!open) setParamState(s => ({ ...s, open: false }));
+        }} />
+      </React.Suspense>
       <ActionResultDialog
         state={resultDialogState}
         onAcknowledge={() => {

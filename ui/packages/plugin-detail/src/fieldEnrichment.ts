@@ -120,8 +120,15 @@ export function isComputedDetailField(
  * nothing, and `InlineFieldInput` routes it to `TextAreaField`, the fields
  * package's multi-line widget (the one a `textarea` field edits with in the
  * record form and in a grid cell), never to that terminal input. The grid
- * keeps the exclusion for `markdown`. `html` and
- * `richtext` are not exempt: they stay excluded, unchanged.
+ * keeps the exclusion for `markdown`.
+ *
+ * `html` and `richtext` joined it in objectstack#40011, on the same footing:
+ * their stored value is source text too (HTML), the row edits it in the
+ * long-content panel (`LongContentEditorPanel`: the source editor beside a
+ * preview drawn by the type's own read renderer, so HTML goes through the same
+ * sanitizer as the read face), and the whole-record session routes them to the
+ * same multi-line `TextAreaField` as `markdown`. The grid's rule is unchanged:
+ * it edits the three in its own cell panel.
  *
  * The credential and container members are excluded for a VALUE reason — masked
  * on read, or object-shaped — and that argument transfers to the detail page
@@ -142,6 +149,8 @@ export const DETAIL_ROUTED_INLINE_TYPES = new Set<string>([
   'video',
   'audio',
   'markdown',
+  'html',
+  'richtext',
 ]);
 
 /**

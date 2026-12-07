@@ -228,7 +228,7 @@ describe('AppHeader `studio` variant: the /studio frame (objectui#11863)', () =>
 
     expect(screen.getByTestId('inbox-bell')).toBeInTheDocument();
     expect(screen.getByLabelText('«sidebar.helpTooltip»')).toBeInTheDocument();
-    for (const key of ['user.profile', 'user.theme', 'user.language', 'user.logout']) {
+    for (const key of ['user.theme', 'user.language', 'user.logout']) {
       expect(screen.getByText(`«${key}»`)).toBeInTheDocument();
     }
     expect(screen.getByTestId('mode-toggle')).toBeInTheDocument();

@@ -1567,15 +1567,24 @@ export class SharingRuleService implements ISharingRuleService {
    *
    * Reads the rule ids first and diffs in memory: the grant table is the big
    * one, and a per-grant existence probe would be one query per row.
+   *
+   * [#39851] Both reads are EVERY row, in keyset pages ({@link keysetPages},
+   * the pager the whole-rule reconcile reads with), never one capped read. A
+   * rule list cut short holds live rules out of the live set, and their grants
+   * would be revoked as orphans; a grant list cut short leaves every orphan
+   * past the cap answering, on every boot. All or nothing: the orphans are
+   * collected while the grants are read and revoked only once the last page
+   * is in, so a page that fails rejects the sweep before any revocation and
+   * every grant stays for the next boot to judge (rulings 7454950364 and
+   * 7457114750: a failed read keeps grants). Only the orphans are held in
+   * memory, never the whole grant table.
    */
   async sweepOrphanedRuleGrants(): Promise<number> {
-    const ruleRows = await this.engine.find('sys_sharing_rule', {
-      fields: ['id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const port = this.systemReadPort();
     const live = new Set<string>();
-    for (const r of (ruleRows ?? [])) live.add(String((r as any).id));
+    for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
+      for (const r of page) live.add(String(r.id));
+    }
     // [ADR-0131 D2] A declared rule's grants carry its NAME, and they are live
     // exactly where it is served: deployment-wide (every organization's
     // records — {@link DeploymentWideSharingRule}) under `single`, its
@@ -1614,22 +1623,22 @@ export class SharingRuleService implements ISharingRuleService {
     const refusedNames = new Map<string, PackageScopedRefusal>();
     for (const refusal of (await this.declaredSource?.refused?.()) ?? []) refusedNames.set(refusal.name, refusal);
 
-    const grants = await this.engine.find('sys_record_share', {
-      where: { source: 'rule' },
-      fields: ['id', 'source_id', 'organization_id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const orphans: Array<{ id: string; refusal: PackageScopedRefusal | undefined }> = [];
+    const grantFields = ['id', 'source_id', 'organization_id'];
+    for await (const page of keysetPages(port, 'sys_record_share', { source: 'rule' }, grantFields)) {
+      for (const g of page) {
+        const sourceId = g.source_id;
+        // A `source: 'rule'` row with no `source_id` names no rule that could
+        // ever re-grant it — equally unreachable, equally void.
+        if (sourceId != null && live.has(String(sourceId))) continue;
+        if (sourceId != null && liveDeclared.has(`${String(sourceId)}::${String(g.organization_id)}`)) continue;
+        orphans.push({ id: String(g.id), refusal: sourceId != null ? refusedNames.get(String(sourceId)) : undefined });
+      }
+    }
     let revoked = 0;
     let revokedRefused = 0;
-    for (const g of (grants ?? [])) {
-      const sourceId = (g as any).source_id;
-      // A `source: 'rule'` row with no `source_id` names no rule that could
-      // ever re-grant it — equally unreachable, equally void.
-      if (sourceId != null && live.has(String(sourceId))) continue;
-      if (sourceId != null && liveDeclared.has(`${String(sourceId)}::${String((g as any).organization_id)}`)) continue;
-      const refusal = sourceId != null ? refusedNames.get(String(sourceId)) : undefined;
-      await this.sharing.revoke(String((g as any).id), SYSTEM_CTX);
+    for (const { id, refusal } of orphans) {
+      await this.sharing.revoke(id, SYSTEM_CTX);
       revoked += 1;
       if (refusal) {
         this.reportSweptRefusal(refusal);

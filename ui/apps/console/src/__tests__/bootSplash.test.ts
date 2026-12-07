@@ -27,7 +27,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const SPLASH_ID = 'boot-splash';
 const SCRIPT_MARKER = 'installBootSplash';
-const THEME_STORAGE_KEY = 'vite-ui-theme';
+// The key the console's ThemeProvider writes (`object-ui-theme`). This file
+// used to say `vite-ui-theme`, which nothing in the console writes, so a
+// stored explicit choice never reached the boot frame (objectstack#39928).
+const THEME_STORAGE_KEY = 'object-ui-theme';
 const APP_ENTRY = '/src/main.tsx';
 
 /**
@@ -131,7 +134,12 @@ describe('apps/console/index.html — boot splash ships in the DOCUMENT', () => 
     // tag strip below then reports it as visible copy.
     const idAt = body.indexOf(`id="${SPLASH_ID}"`);
     const splash = body.slice(body.lastIndexOf('<', idAt));
-    const markup = splash.slice(0, splash.indexOf('<div id="root">'));
+    // The frame is drawn by an inline script (objectstack#39928); its source is
+    // not copy, and what it draws is graded text-free in
+    // `app-shell/src/console/__tests__/bootFrame-39928.test.tsx`.
+    const markup = splash
+      .slice(0, splash.indexOf('<div id="root">'))
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ' ');
     const text = markup
       .replace(/<[^>]*>/g, ' ')
       .replace(/\s+/g, ' ')

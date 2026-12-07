@@ -8,10 +8,15 @@
  * `AppHeader.myOrganizations.test.tsx` stubs `t()` to its inline default, so it
  * cannot see a pack value), in zh-CN with en as the control. The mock scaffold
  * is that file's, minus its `@object-ui/i18n` stub.
+ *
+ * Since objectstack#39901 the My Organizations / Create rows are the Account
+ * app's declared rows, whose labels the server localizes from
+ * `@objectstack/platform-objects`' translations (pinned there, in
+ * `account-menu-group.test.ts`); the pack still names the built-in switcher.
  */
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 
 const navigate = vi.fn();
 
@@ -127,7 +132,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
    * V8 OOM during collection, not a test assertion). Reading the `let` at CALL
    * time keeps per-case control without touching identity.
    */
-  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled } });
+  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled, cloudManaged: false } });
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     useAuth: () => ({
@@ -180,17 +185,15 @@ const renderIn = (language: 'en' | 'zh-CN') =>
   );
 
 describe('AppHeader avatar menu — the organisation is 「组织」 (objectui#12851)', () => {
-  it('zh-CN: the organisation entries read 我的组织 and 创建组织', async () => {
+  it('zh-CN: the built-in switcher reads 切换组织', async () => {
     renderIn('zh-CN');
-    expect(await screen.findByTestId('header-my-organizations')).toHaveTextContent('我的组织');
-    expect(await screen.findByTestId('header-create-workspace')).toHaveTextContent('创建组织');
+    expect(await screen.findByTestId('header-switch-organization')).toHaveTextContent('切换组织');
     expect(document.body.textContent).not.toContain('工作区');
   });
 
-  it('en (control): the same entries read "My Organizations" and "Create organization"', async () => {
+  it('en (control): the same entry reads "Switch organization"', async () => {
     renderIn('en');
-    expect(await screen.findByTestId('header-my-organizations')).toHaveTextContent('My Organizations');
-    expect(within(await screen.findByTestId('header-create-workspace')).getByText('Create organization')).toBeInTheDocument();
+    expect(await screen.findByTestId('header-switch-organization')).toHaveTextContent(/Switch organization/);
     expect(document.body.textContent ?? '').not.toMatch(/workspace/i);
   });
 });

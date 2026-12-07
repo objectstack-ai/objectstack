@@ -42,8 +42,21 @@
  * absent (email with no email service, …) `configured: false`, which the
  * console draws as "not configured". A plugin's own channel id appears once
  * the plugin registers it.
+ *
+ * ## Template channels — exactly the channels a template is read for
+ *
+ * `templateChannels` lists the values a notification TEMPLATE's `channel` may
+ * hold: {@link TEMPLATE_CHANNELS}, the one spelling the template object's
+ * `channel_renders_template` rule is built from, in its order and with no `*`
+ * (a template row naming `*` is refused). Each entry has the shape of a
+ * `channels` entry, and says whether the deployment can send on that channel
+ * right now from the same known-channel read; a template channel this
+ * deployment does not know at all answers `configured: false`. The template's
+ * `channel` field stays free text with its refusal (ruling E on #30527); this
+ * list only tells the console which values that refusal accepts.
  */
 
+import { TEMPLATE_CHANNELS } from './objects/notification-template.object.js';
 import type { RenderedNotificationTopic } from './notification-topic-registry.js';
 
 /** The topic a `notify` step sends under when it names none (`notify-node.ts`). */
@@ -94,6 +107,11 @@ export interface PreferenceChannelOption {
 export interface PreferenceOptions {
     topics: PreferenceTopicOption[];
     channels: PreferenceChannelOption[];
+    /**
+     * The values a notification template's `channel` accepts, read from
+     * {@link TEMPLATE_CHANNELS}: never `*`, `wildcard: false` on each entry.
+     */
+    templateChannels: PreferenceChannelOption[];
 }
 
 /** The engine read the stored-topic source makes: one grouped `aggregate`. */
@@ -177,14 +195,19 @@ export async function readPreferenceOptions(
         }),
     ];
 
+    const known = sources.knownChannels().filter((c) => c.id !== PREFERENCE_WILDCARD);
     const channels: PreferenceChannelOption[] = [
         { value: PREFERENCE_WILDCARD, wildcard: true, configured: true },
-        ...sources.knownChannels()
-            .filter((c) => c.id !== PREFERENCE_WILDCARD)
-            .map((c) => ({ value: c.id, wildcard: false, configured: c.configured })),
+        ...known.map((c) => ({ value: c.id, wildcard: false, configured: c.configured })),
     ];
+    const configured = new Map(known.map((c) => [c.id, c.configured]));
+    const templateChannels: PreferenceChannelOption[] = TEMPLATE_CHANNELS.map((value) => ({
+        value,
+        wildcard: false,
+        configured: configured.get(value) ?? false,
+    }));
 
-    return { topics, channels };
+    return { topics, channels, templateChannels };
 }
 
 /**

@@ -45,8 +45,14 @@ export const en: TranslationData = {
         grp_account_security: { label: 'Security' },
         grp_account_developer: { label: 'Developer' },
         grp_account_ai_assistant: { label: 'AI Assistant' },
+        grp_account_menu: { label: 'Account Menu' },
+        grp_account_menu_organization: { label: 'Organization' },
+        grp_account_menu_admin: { label: 'Administration' },
+        nav_account_menu_organizations: { label: 'My Organizations' },
+        nav_account_menu_create_organization: { label: 'Create Organization' },
+        nav_account_menu_settings: { label: 'Account Settings' },
+        nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profile' },
-        nav_account_mobile_app: { label: 'Mobile App' },
         nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Notification Settings' },
         nav_account_approvals: { label: 'Approvals' },
@@ -65,6 +71,11 @@ export const en: TranslationData = {
         // the Account door. Its absence rendered the English literal under
         // Account while Setup rendered the translation, for one destination.
         nav_connect_agent: { label: 'Connect an AI Assistant' },
+        // Contributed at RUNTIME by `@objectstack/plugin-auth` into
+        // `grp_account_security` (`authorized-assistants-ui.ts`), whether or not
+        // MCP is on, so a person can withdraw an assistant they authorized after
+        // an administrator switches MCP off.
+        nav_authorized_assistants: { label: 'Authorized AI Assistants' },
       },
     },
     setup: {
@@ -365,9 +376,11 @@ export const en: TranslationData = {
     },
     connect_agent: {
       label: 'Connect an AI Assistant',
-      subtitle:
-        'Work in this system from Claude, Doubao and other AI assistants. '
-        + 'Each one acts as you: it sees and changes only what your own permissions allow.',
+      subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
+    },
+    authorized_assistants: {
+      label: 'Authorized AI Assistants',
+      subtitle: 'The AI assistants you allowed to act as you. Withdraw one and it can no longer reach this system.',
     },
 
     // The platform's own record pages (`@objectstack/platform-objects/pages`,

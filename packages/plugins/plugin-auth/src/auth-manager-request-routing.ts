@@ -68,6 +68,7 @@ import { SESSION_ERASURE_PATHS } from './session-tombstone.js';
 import { ADMIN_REMOVE_USER_PATH, answerRemovalEnded, runWithRemovalTally } from './removed-account-registrations.js';
 import { envelopeVendorAdminRefusal } from './vendor-admin-refusal-envelope.js';
 import { OAUTH_REVOKE_PATH } from './mcp-token-revocation.js';
+import { labelVerificationCodeRequest } from './email-verification-code.js';
 import { ssoCallbackOf } from './sso-oidc-refusal-cause.js';
 import { isSsoDiscoveryEgressPath, mountsSsoEndpoints } from './sso-discovery-egress.js';
 import { samlSingleLogoutProviderId, SIGN_OUT_ENDPOINT_PATH } from './sso-sign-out-of-idp.js';
@@ -182,6 +183,13 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
   // the header set from `c.request.headers`, so a `Cookie` injected by any
   // hook is clobbered by whichever hook sorts after it. Written into the
   // request itself, `bearer()`'s parse-mutate-serialize keeps it.
+  // A code request at the email-verification link's door travels on under a
+  // path of its own, so better-auth's limiter, which counts per client address
+  // and path and runs before any plugin, counts code requests apart from the
+  // link's clicks. The door (`verificationCodeDoor`) hands the router the
+  // link's path back (`email-verification-code.ts`).
+  request = labelVerificationCodeRequest(request, this.betterAuthEndpointPath(request));
+
   if (this.betterAuthEndpointPath(request) === STOP_IMPERSONATING_PATH) {
     try {
       const authContext: any = await (auth as any).$context;

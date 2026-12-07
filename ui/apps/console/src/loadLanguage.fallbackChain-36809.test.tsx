@@ -10,8 +10,14 @@
  * the fallback locale's text for a label the active language lacks, and the
  * resolvers' answer equals the server's for the same declaration. A server
  * that declares no chain gets exactly the old answer and no extra bundle read.
+ *
+ * objectstack#39930: the fallback bundles are no longer read with the active
+ * one. The loader names them as deferred, and the first flow-label read in the
+ * language fetches each once and writes its `flows` group into the tree, so a
+ * boot whose first page names no flow never asks for them.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import { translateFlow, type TranslationBundle } from '@objectstack/spec/system';
 import {
   activeFlowsBundle,
@@ -19,6 +25,9 @@ import {
   DECLARED_FLOWS_FALLBACK_KEY,
   flowLabelTranslations,
   flowsResolveOptions,
+  I18nProvider,
+  useFlowLabelTranslations,
+  useObjectTranslation,
 } from '@object-ui/i18n';
 import { TokenStorage } from '@object-ui/auth';
 import { loadLanguage } from './loadLanguage';
@@ -59,6 +68,18 @@ async function loaded(lang: string) {
   return { resources, instance };
 }
 
+const askedEn = (asked: string[]) => asked.filter((url) => url.endsWith('/translations/en')).length;
+
+/**
+ * The first flow-label read in `lang`, and the store write it leads to: the
+ * deferred fallback groups land in one announced `addResourceBundle`.
+ */
+async function firstFlowRead(instance: ReturnType<typeof createI18n>, lang: string) {
+  const added = new Promise<void>((resolve) => instance.store.on('added', () => resolve()));
+  activeFlowsBundle(instance, lang, FLOW);
+  await added;
+}
+
 beforeEach(() => {
   publishAuthState({ isAuthenticated: true, isLoading: false });
 });
@@ -75,7 +96,10 @@ describe('loadLanguage brings the declared fallback chain (objectstack#36809)', 
   it('a flow label the active language lacks reads the fallback locale text, matching the server', async () => {
     const asked = serve({ locales: LOCALES, sourceLocale: 'zh-CN', fallbackChain: ['en'] }, { 'ja-JP': ZH, en: EN });
     const { instance } = await loaded('ja-JP');
-    expect(asked.some((url) => url.endsWith('/translations/en'))).toBe(true);
+    // The boot reads no fallback bundle; the first flow read does, once (objectstack#39930).
+    expect(askedEn(asked)).toBe(0);
+    await firstFlowRead(instance, 'ja-JP');
+    expect(askedEn(asked)).toBe(1);
 
     const options = flowsResolveOptions(instance, 'ja-JP');
     expect(options).toEqual({ locale: 'ja-JP', fallbackChain: ['en'], defaultLocale: 'zh-CN' });
@@ -183,11 +207,66 @@ describe('the language is negotiated against the server locales first (objectsta
       { ja: ZH, en: EN },
     );
     const { instance } = await loaded('ja');
-    expect(asked.some((url) => url.endsWith('/translations/en'))).toBe(true);
+    expect(askedEn(asked)).toBe(0);
+    await firstFlowRead(instance, 'ja');
+    expect(askedEn(asked)).toBe(1);
     const options = flowsResolveOptions(instance, 'ja');
     expect(options).toEqual({ locale: 'ja-JP', fallbackChain: ['en'], defaultLocale: 'zh-CN' });
     const t = flowLabelTranslations(activeFlowsBundle(instance, 'ja', FLOW), FLOW, 'ja', options);
     expect(t?.flowLabel).toBe('Deal review');
     expect(t?.stepLabel({ id: 'score_deal', type: 'script' })).toBe('评分');
+  });
+});
+
+describe('the fallback bundles wait for the first flow-label read (objectstack#39930)', () => {
+  const CHAIN = { locales: LOCALES, sourceLocale: 'zh-CN', fallbackChain: ['en'] };
+
+  /** A non-English page whose first route reads no flow label: it draws the language it runs in. */
+  function NoFlowPage() {
+    const { language } = useObjectTranslation();
+    return <p>{language}</p>;
+  }
+
+  /** A page that names the flow: the fallback label, else the authored one. */
+  function FlowTitle() {
+    const translated = useFlowLabelTranslations(FLOW);
+    return <h1>{translated?.flowLabel ?? 'deal_review (authored)'}</h1>;
+  }
+
+  function boot() {
+    return createI18n({ defaultLanguage: 'ja-JP', detectBrowserLanguage: false });
+  }
+
+  it('a boot whose first route reads no flow label requests no fallback bundle', async () => {
+    const asked = serve(CHAIN, { 'ja-JP': ZH, en: EN });
+    const instance = boot();
+    render(
+      <I18nProvider instance={instance} loadLanguage={loadLanguage} persistLanguage={false}>
+        <NoFlowPage />
+      </I18nProvider>,
+    );
+    // The active bundle and the declared chain have landed …
+    await vi.waitFor(() =>
+      expect(instance.getResourceBundle('ja-JP', 'translation')).toHaveProperty([DECLARED_FLOWS_FALLBACK_KEY, 'deferred'], ['en']),
+    );
+    expect(asked.some((url) => url.endsWith('/translations/ja-JP'))).toBe(true);
+    // … and the English bundle was never asked for.
+    expect(askedEn(asked)).toBe(0);
+  });
+
+  it('the first flow-label read fetches the fallback once and re-renders with its text', async () => {
+    const asked = serve(CHAIN, { 'ja-JP': ZH, en: EN });
+    const instance = boot();
+    render(
+      <I18nProvider instance={instance} loadLanguage={loadLanguage} persistLanguage={false}>
+        <FlowTitle />
+      </I18nProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Deal review' })).toBeInTheDocument();
+    expect(askedEn(asked)).toBe(1);
+    // A later read answers from the tree and asks for nothing more.
+    expect(activeFlowsBundle(instance, 'ja-JP', FLOW)).toHaveProperty('en');
+    await Promise.resolve();
+    expect(askedEn(asked)).toBe(1);
   });
 });

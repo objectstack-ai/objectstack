@@ -13,8 +13,9 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+import { AdapterCtx } from '@object-ui/react';
 import { ChatbotEnhanced, type ChatbotProcessVisibility } from '../ChatbotEnhanced';
 import { OBJECT_QUERY_SOURCE_TOOL_NAMES, ObjectQuerySourceSchema } from '@objectstack/spec/ai';
 import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/system';
@@ -265,5 +266,88 @@ describe('the source block is read through the published contract (ObjectQuerySo
     const serviceAi = PLATFORM_TOOLS_BY_PACKAGE['service-ai'];
     expect(serviceAi).toBeDefined();
     for (const name of OBJECT_QUERY_SOURCE_TOOL_NAMES) expect(serviceAi).toContain(name);
+  });
+});
+
+describe('objectstack#39751 — a reference comparand reads as its record`s name', () => {
+  /** `crm_opportunity.account` → `crm_account`; `owner` is a `user` field, whose target the type fixes. */
+  const SCHEMAS: Record<string, unknown> = {
+    crm_opportunity: {
+      name: 'crm_opportunity',
+      fields: { account: { type: 'lookup', reference: 'crm_account' }, owner: { type: 'user' }, stage: { type: 'text' } },
+    },
+    crm_account: {
+      name: 'crm_account',
+      nameField: 'name',
+      fields: { name: { type: 'text' }, owner: { type: 'user' } },
+    },
+    sys_user: { name: 'sys_user', nameField: 'name', fields: { name: { type: 'text' } } },
+  };
+  const RECORDS: Record<string, Array<Record<string, unknown>>> = {
+    crm_account: [{ id: 'A8klYHlRkGZOrvGD', name: 'Acme Corp' }, { id: 'B2', name: 'Globex' }],
+    sys_user: [{ id: 'u7', name: 'Ada Lovelace' }],
+  };
+  /** Every `find` the block made, as `object` and the ids it asked for. */
+  let finds: Array<[string, unknown]> = [];
+  /** The viewer's adapter: `find` answers only the records the viewer may read, as the server does. */
+  const adapter = {
+    getObjectSchema: async (object: string) => SCHEMAS[object] ?? null,
+    find: async (object: string, params?: { $filter?: { id?: { $in?: string[] } } }) => {
+      const ids = params?.$filter?.id?.$in ?? [];
+      finds.push([object, ids]);
+      return { data: (RECORDS[object] ?? []).filter((r) => ids.includes(String(r.id))) };
+    },
+  };
+
+  const lookupTurn = (filter: Record<string, unknown>) =>
+    toolPart('t1', 'aggregate_data', wrapped({ rows: [], source: { ...REQUIRED, object: 'crm_opportunity', filter } }));
+
+  function renderWithAdapter(filter: Record<string, unknown>, withAdapter = true) {
+    finds = [];
+    const ui = <ChatbotEnhanced messages={[question, turn([lookupTurn(filter)])]} />;
+    render(withAdapter ? <AdapterCtx.Provider value={adapter as never}>{ui}</AdapterCtx.Provider> : ui);
+    openBlock();
+    return () => within(screen.getByTestId('answer-source-filter')).getAllByRole('listitem').map((r) => r.textContent);
+  }
+
+  it('names the record a lookup equals, the id on its tooltip', async () => {
+    const rows = renderWithAdapter({ account: 'A8klYHlRkGZOrvGD', stage: 'open' });
+    await waitFor(() => expect(rows()).toEqual(['account Equals Acme Corp', 'AND stage Equals open']));
+    expect(screen.getByTestId('answer-source-filter-record')).toHaveAttribute('title', 'A8klYHlRkGZOrvGD');
+  });
+
+  it('names a user field`s record, whose target its type fixes', async () => {
+    const rows = renderWithAdapter({ owner: 'u7' });
+    await waitFor(() => expect(rows()).toEqual(['owner Equals Ada Lovelace']));
+  });
+
+  it('reads each referenced object once, every id in one `find`', async () => {
+    const rows = renderWithAdapter({ account: { $in: ['A8klYHlRkGZOrvGD', 'B2'] }, owner: 'u7' });
+    await waitFor(() => expect(rows()).toEqual(['account In Acme Corp, Globex', 'AND owner Equals Ada Lovelace']));
+    expect(finds.map(([object]) => object).sort()).toEqual(['crm_account', 'sys_user']);
+    expect(finds.find(([object]) => object === 'crm_account')?.[1]).toEqual(['A8klYHlRkGZOrvGD', 'B2']);
+  });
+
+  it('names a record under a dotted reference path', async () => {
+    const dotted = renderWithAdapter({ account: { owner: 'u7' } });
+    await waitFor(() => expect(dotted()).toEqual(['account.owner Equals Ada Lovelace']));
+  });
+
+  it('a record the viewer cannot read keeps its id', async () => {
+    const rows = renderWithAdapter({ account: { $in: ['A8klYHlRkGZOrvGD', 'HIDDEN1'] } });
+    await waitFor(() => expect(rows()).toEqual(['account In Acme Corp, HIDDEN1']));
+    expect(screen.getAllByTestId('answer-source-filter-record')).toHaveLength(1);
+  });
+
+  it('a field that is no reference, or a host with no adapter, reads the value as served', async () => {
+    const rows = renderWithAdapter({ stage: 'B2' });
+    // Give any read the chance to land before reading the face.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rows()).toEqual(['stage Equals B2']);
+    expect(finds).toEqual([]);
+    cleanup();
+    const bare = renderWithAdapter({ account: 'A8klYHlRkGZOrvGD' }, false);
+    expect(bare()).toEqual(['account Equals A8klYHlRkGZOrvGD']);
+    expect(screen.queryByTestId('answer-source-filter-record')).toBeNull();
   });
 });

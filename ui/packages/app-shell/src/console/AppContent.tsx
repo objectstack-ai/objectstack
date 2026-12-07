@@ -84,6 +84,7 @@ import { resolveAffordance } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
 import { skeletonKindForPath, skeletonKindForTarget } from './skeletonKindForPath.js';
+import { landingAwareSkeletonKind } from './lastLandingKind.js';
 
 // Route-based code splitting — lazy-load less-frequently-used routes.
 //
@@ -635,8 +636,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   ].join(',');
   const bucketsSettled = useLazyMetadataSettled(routeReadsKey, ensureType, getTypeStatus);
   // objectstack#39926 — the reads above decide WHETHER the slot waits; what
-  // it draws while it waits comes from the URL alone.
-  const routeSkeletonKind = skeletonKindForPath(appSubPath, location.search);
+  // it draws while it waits comes from the URL alone. objectstack#39928 — the
+  // app root's URL names no entry, so from 768 px up (where the root lands on
+  // one) it draws the kind the last landing drew; a phone's root is its menu.
+  const urlSkeletonKind = skeletonKindForPath(appSubPath, location.search);
+  const routeSkeletonKind = phoneViewport ? urlSkeletonKind : landingAwareSkeletonKind(urlSkeletonKind);
   const routeReadsSettled = bucketsSettled && (!objectScope || objectScopeReady);
   // objectstack#35535 — an object's list reads its saved views when
   // `ObjectView` mounts, which waits for the list's lazy modules. Its read
@@ -2140,7 +2144,10 @@ function AppRootLanding({
   // other URL-rewrite redirects in this file. objectstack#39926 — the slot
   // keeps a skeleton shaped like the landing until it draws, never a bare
   // `<Navigate>`, which empties the slot for the hand-off.
-  if (landing) return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(landing, location.search, location.hash)} replace />;
+  // objectstack#39928 — and keeps that kind for the next load's app root.
+  if (landing) {
+    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(landing, location.search, location.hash)} replace recordsLanding />;
+  }
   // objectui#12079 — an app that shows this member NO navigation (every entry
   // gated away from them, or none served at all) is an app they have no access
   // in yet. Say so, and offer Setup to a caller who can grant access: the

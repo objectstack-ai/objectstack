@@ -264,7 +264,8 @@ describe('two holders: a name two packages declare is refused, naming both (red 
     const rules = new SharingRuleService({ engine: engine as any, sharing: sharing as any, declaredRules: source, logger });
     expect(await rules.sweepOrphanedRuleGrants()).toBe(2);
     expect(await rules.sweepOrphanedRuleGrants()).toBe(2);
-    expect(revoked).toEqual(['g_refused', 'g_orphan', 'g_refused', 'g_orphan']);
+    // The sweep reads grants in `id` order and revokes after the last page.
+    expect(revoked).toEqual(['g_orphan', 'g_refused', 'g_orphan', 'g_refused']);
     const refusals = warnings.filter((w) => w.msg.includes('come back once the rule is addressed by package'));
     expect(refusals).toHaveLength(1);
     expect(refusals[0].meta).toMatchObject({ name: 'emea_share', candidates: [ALPHA, BETA] });

@@ -65,8 +65,10 @@ vi.mock('@object-ui/plugin-chatbot/core', async (importOriginal) => ({
 }));
 
 let appsFixture: any[] = [];
+// Whether the metadata provider's first read is still out (the page's hold).
+let metadataLoading = false;
 vi.mock('../../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: appsFixture, loading: false }),
+  useMetadata: () => ({ apps: appsFixture, loading: metadataLoading }),
 }));
 let recentFixture: any[] = [];
 vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: recentFixture }) }));
@@ -123,8 +125,8 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
-import { WorkbenchAskSlot, WORKBENCH_ASK_ACCEPTED_FILE_TYPES } from '../WorkbenchAskSlot';
-import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES } from '@object-ui/plugin-chatbot';
+import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
@@ -153,6 +155,7 @@ beforeEach(() => {
   viewer.approvalsReadable = true;
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
+  metadataLoading = false;
   agentsFixture = [{ name: 'ask' }];
   buildCapable = false;
   approvalsWaiting = 2;
@@ -315,6 +318,25 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(screen.getByTestId('workbench-add-apps-authoring-gate')).toHaveTextContent('«home.build.noCapability»');
     expect(screen.queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkbenchHomePage: its own hold draws the home skeleton (objectstack#39927)', () => {
+  it('while the first metadata read is out it draws the route slot\'s home skeleton, no "Loading" line', () => {
+    metadataLoading = true;
+    render(<WorkbenchHomePage />);
+    const hold = screen.getByTestId('workbench-home-loading');
+    // The same component and kind the route slot and the module loader draw.
+    expect(hold).toHaveAttribute('data-skeleton-kind', 'workbench-home');
+    expect(hold.querySelector('[data-skeleton-shape="home"]')).not.toBeNull();
+    expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-home')).not.toBeInTheDocument();
+  });
+
+  it('once the read lands the page replaces it', () => {
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('workbench-home-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-home')).toBeInTheDocument();
   });
 });
 
@@ -619,7 +641,6 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
 
   it("offers the drawer composer's files: its accept list, several at a time, behind a named attach button", () => {
     renderInDrawerHost();
-    expect(WORKBENCH_ASK_ACCEPTED_FILE_TYPES).toBe(CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
     const picker = screen.getByTestId('workbench-ask-file-input');
     expect(picker).toHaveAttribute('accept', CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
     expect(picker).toHaveAttribute('multiple');
@@ -645,6 +666,33 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
     // They left with the question: the box is empty again.
     expect(attached()).toEqual([]);
     expect(input().value).toBe('');
+  });
+
+  it("refuses a picked file the composer refuses, in the composer's band, and attaches the rest", () => {
+    renderInDrawerHost();
+    const pdf = new File(['%PDF'], 'contract.pdf', { type: 'application/pdf' });
+    const huge = new File(['x'], 'scan.png', { type: 'image/png' });
+    Object.defineProperty(huge, 'size', { value: CHAT_COMPOSER_MAX_FILE_SIZE + 1 });
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+    attach(pdf, huge, sheet);
+    expect(attached()).toEqual(['deals.csv']);
+    const notice = screen.getByTestId('chat-attachment-refused');
+    expect(notice).toHaveTextContent('«fields.file.typeNotAccepted»');
+    expect(notice).toHaveTextContent('«chatbot.composer.fileTooLarge»');
+    // Closed by its own button; the attached file stays.
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+    expect(attached()).toEqual(['deals.csv']);
+  });
+
+  it('a send clears the refusal band', () => {
+    renderInDrawerHost();
+    attach(new File(['%PDF'], 'contract.pdf', { type: 'application/pdf' }));
+    expect(screen.getByTestId('chat-attachment-refused')).toBeInTheDocument();
+    expect(attached()).toEqual([]);
+    fireEvent.change(input(), { target: { value: 'What changed this week?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
   });
 
   it('files alone send nothing: the box asks a question', () => {
@@ -676,5 +724,47 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
     expect(navigate).toHaveBeenCalledWith('/ai/ask?new=1', {
       state: { handoffPrompt: 'Import this?', files: [sheet] },
     });
+  });
+});
+
+describe('WorkbenchHomePage: one task read feeds the column, the ask slot and the greeting (objectstack#39873)', () => {
+  const OVERDUE = { id: 't1', title: 'Send quote', due_at: '2020-01-01T09:00:00Z' };
+  const LATER = { id: 't2', title: 'Plan offsite', due_at: '2999-01-01T09:00:00Z' };
+
+  it('asks sys_task once on mount, with the ask slot drawn beside the column', async () => {
+    taskFind.mockResolvedValue({ data: [OVERDUE, LATER], total: 2 });
+    render(<WorkbenchHomePage />);
+    // The ask slot's chips read the same reading: the overdue chip appears.
+    await vi.waitFor(() =>
+      expect(
+        screen.getAllByTestId('workbench-ask-suggestion').map((chip) => chip.getAttribute('data-kind')),
+      ).toContain('overdue_tasks'),
+    );
+    expect(within(screen.getByTestId('workbench-tasks')).getAllByTestId('workbench-task-row')).toHaveLength(2);
+    expect(taskFind.mock.calls.filter(([object]) => object === 'sys_task')).toHaveLength(1);
+  });
+
+  it("the greeting's summary counts the open tasks after the approvals, overdue included", async () => {
+    taskFind.mockResolvedValue({ data: [OVERDUE, LATER], total: 2 });
+    render(<WorkbenchHomePage />);
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('home-work-summary')).toHaveTextContent(
+        '«home.summary.approvals»«home.summary.andTasksOverdue»',
+      ),
+    );
+  });
+
+  it('no approval and no task: the greeting says nothing is waiting', async () => {
+    approvalsWaiting = 0;
+    render(<WorkbenchHomePage />);
+    await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.none»'));
+    expect(taskFind).toHaveBeenCalledTimes(1);
+  });
+
+  it('no approval, open tasks none overdue: the greeting counts the tasks', async () => {
+    approvalsWaiting = 0;
+    taskFind.mockResolvedValue({ data: [LATER], total: 1 });
+    render(<WorkbenchHomePage />);
+    await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.tasks»'));
   });
 });

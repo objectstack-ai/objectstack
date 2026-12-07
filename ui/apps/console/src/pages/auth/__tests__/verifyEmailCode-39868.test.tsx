@@ -1,0 +1,189 @@
+/**
+ * objectstack#39868 — the verify-email prompt takes the 6-digit code the mail
+ * carries beside the link.
+ *
+ * A stub server answers `GET /api/v1/auth/verify-email?email=&code=` the way
+ * plugin-auth's request seam does: the link's own receipt for the right code,
+ * the platform envelope `{ success: false, error: { code } }` for a wrong,
+ * expired or exhausted one. The page sends the code on its sixth digit, typed
+ * or pasted; a correct one lands where the link would; a refusal is said in
+ * the UI language and the field clears; the resend button waits out its
+ * cooldown after every send.
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '@object-ui/auth';
+import type { AuthClient } from '@object-ui/auth';
+import { serveDeploymentWithOwner } from '../../../__tests__/helpers/ownerProbeDouble';
+
+serveDeploymentWithOwner();
+
+vi.mock('sonner', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, toast: { success: vi.fn(), error: vi.fn() } };
+});
+
+const { VerifyEmailPromptPage, RESEND_COOLDOWN_SECONDS } = await import('../VerifyEmailPromptPage');
+
+const EMAIL = 'ada@example.com';
+const RIGHT = '305417';
+const EXPIRED = '111111';
+const EXHAUSTED = '222222';
+const INVITE = '/accept-invitation/inv_1';
+
+let baseEl: HTMLBaseElement | null = null;
+let codeCalls: URL[] = [];
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function codeServer() {
+  codeCalls = [];
+  const original = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(raw, 'http://localhost');
+    if (url.pathname !== '/api/v1/auth/verify-email') return original(input as never, init);
+    codeCalls.push(url);
+    const code = url.searchParams.get('code');
+    if (code === RIGHT) return json(200, { status: true, user: null });
+    const refusal = (status: number, errorCode: string) => json(status, { success: false, error: { code: errorCode, message: 'x' } });
+    if (code === EXPIRED) return refusal(400, 'VERIFICATION_CODE_EXPIRED');
+    if (code === EXHAUSTED) return refusal(429, 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
+    return refusal(400, 'VERIFICATION_CODE_INVALID');
+  }));
+}
+
+function createMockClient() {
+  const client = {
+    getSession: vi.fn().mockResolvedValue(null),
+    getConfig: vi.fn().mockResolvedValue({}),
+    sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
+  };
+  return client as typeof client & AuthClient;
+}
+
+function renderPrompt(client: AuthClient, search: string) {
+  window.history.replaceState({}, '', `/_console/verify-email-prompt${search}`);
+  return render(
+    <AuthProvider authUrl="/api/v1/auth" client={client}>
+      <MemoryRouter initialEntries={[`/verify-email-prompt${search}`]}>
+        <VerifyEmailPromptPage />
+      </MemoryRouter>
+    </AuthProvider>,
+  );
+}
+
+const sentArrival = (redirect?: string) =>
+  `?email=${encodeURIComponent(EMAIL)}${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ''}&sent=1`;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  baseEl = document.createElement('base');
+  baseEl.setAttribute('href', '/_console/');
+  document.head.appendChild(baseEl);
+  vi.stubEnv('BASE_URL', './');
+  vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  codeServer();
+});
+
+afterEach(() => {
+  cleanup();
+  baseEl?.remove();
+  baseEl = null;
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const codeField = () => screen.findByLabelText('Or enter the 6-digit code from the email');
+
+describe('the code from the mail', () => {
+  it('is sent on its sixth digit, and a correct one lands where the link would', async () => {
+    renderPrompt(createMockClient(), sentArrival(INVITE));
+    const field = await codeField();
+    await userEvent.type(field, RIGHT.slice(0, 5));
+    expect(codeCalls).toHaveLength(0);
+    await userEvent.type(field, RIGHT.slice(5));
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith('/_console/accept-invitation/inv_1'));
+    expect(codeCalls).toHaveLength(1);
+    expect(codeCalls[0].searchParams.get('email')).toBe(EMAIL);
+    expect(codeCalls[0].searchParams.get('code')).toBe(RIGHT);
+    expect(codeCalls[0].searchParams.has('token')).toBe(false);
+  });
+
+  it('pasted with spaces or dashes, it is read as its digits', async () => {
+    renderPrompt(createMockClient(), sentArrival());
+    const field = await codeField();
+    field.focus();
+    await userEvent.paste('305-417 ');
+    await waitFor(() => expect(codeCalls).toHaveLength(1));
+    expect(codeCalls[0].searchParams.get('code')).toBe(RIGHT);
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith('/_console/'));
+  });
+
+  it.each([
+    ['999999', 'That code is not correct. Check the email and try again.'],
+    [EXPIRED, 'That code has expired. Send a new email to get a new code.'],
+    [EXHAUSTED, 'Too many wrong codes. Use the link in the email, or send a new email later.'],
+  ])('a refused code (%s) is said in the UI language and the field clears', async (code, message) => {
+    renderPrompt(createMockClient(), sentArrival());
+    const field = await codeField();
+    await userEvent.type(field, code);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(window.location.assign).not.toHaveBeenCalled();
+  });
+
+  it('is offered whenever the address is known, so a code from an earlier mail can be entered', async () => {
+    renderPrompt(createMockClient(), `?email=${encodeURIComponent(EMAIL)}`);
+    expect(await screen.findByRole('button', { name: /^Send verification email$/ })).toBeTruthy();
+    expect(screen.getByLabelText('Or enter the 6-digit code from the email')).toBeTruthy();
+  });
+
+  it('is not offered without an address to check the code against', async () => {
+    renderPrompt(createMockClient(), '');
+    expect(await screen.findByText('Email address is missing')).toBeTruthy();
+    expect(screen.queryByLabelText('Or enter the 6-digit code from the email')).toBeNull();
+  });
+});
+
+describe('the resend button waits out its cooldown after every send', () => {
+  it('counts down from the sign-up\'s own send, then sends, then counts down again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = createMockClient();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPrompt(client, sentArrival());
+
+    const waiting = await screen.findByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` });
+    expect(waiting).toBeDisabled();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS - 10}s` })).toBeDisabled();
+
+    act(() => {
+      vi.advanceTimersByTime((RESEND_COOLDOWN_SECONDS - 10) * 1000);
+    });
+    const ready = screen.getByRole('button', { name: 'Resend verification email' });
+    expect(ready).toBeEnabled();
+    await user.click(ready);
+    await waitFor(() => expect(client.sendVerificationEmail).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` })).toBeDisabled();
+  });
+
+  it('an arrival that sent nothing may send at once', async () => {
+    const client = createMockClient();
+    renderPrompt(client, `?email=${encodeURIComponent(EMAIL)}`);
+    await userEvent.click(await screen.findByRole('button', { name: /^Send verification email$/ }));
+    await waitFor(() => expect(client.sendVerificationEmail).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` })).toBeDisabled();
+    expect(await codeField()).toBeTruthy();
+  });
+});

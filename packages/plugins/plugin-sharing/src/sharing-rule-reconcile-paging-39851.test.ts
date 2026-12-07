@@ -33,7 +33,11 @@
  * paged read from the capped one; the page size (shared with the declared-rule
  * reconcile, which has no smaller seam) then gives six pages. The seeding goes
  * through the driver's `bulkCreate`, and each case asserts on a pass that
- * writes only the grants past the old cap, which keeps the file fast. A real
+ * writes only a few grants, all of them past the old cap, which keeps the file
+ * fast: every grant the pass writes is a sharing-service write of its own, so
+ * a case that wrote all 250 past the cap spent most of its time there and ran
+ * past the per-test timeout on a loaded CI runner. Cases that are not about
+ * paging (a refused or failing criteria) boot {@link FEW} records instead. A real
  * `SqlDriver` behind a real `ObjectQL` answers the keyset read (`$gt` on
  * `id`, ordered by `id`) the way production does, which a fake would have to
  * imitate.
@@ -58,6 +62,8 @@ const RECIPIENT = 'usr_39851_team';
 const OWNER = 'usr_39851_owner';
 /** Past the old 5,000-row cap, and more than one page. */
 const MATCHES = 5_250;
+/** Matching records booted by the cases that are not about paging. */
+const FEW = 100;
 /** Records the rule's criteria do not match, in the same organization. */
 const NON_MATCHES = 40;
 const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
@@ -88,6 +94,12 @@ RULE_FIELDS.customized = { type: 'boolean', name: 'customized', label: 'Customiz
 
 const dealId = (i: number) => `deal_${String(i).padStart(5, '0')}`;
 const matchingIds = Array.from({ length: MATCHES }, (_, i) => dealId(i));
+/**
+ * The matching records past the old cap that hold no grant before the pass:
+ * one in every 25, spread over the pages past 5,000. A read capped at 5,000
+ * never sees them, so the pass grants them only when it reads every page.
+ */
+const MISSING_PAST_CAP = new Set(Array.from({ length: (MATCHES - 5_000) / 25 }, (_, i) => dealId(5_000 + 12 + i * 25)));
 
 const open: SqlDriver[] = [];
 
@@ -104,6 +116,8 @@ async function boot(
   recipient: 'user' | 'field',
   criteria: Record<string, unknown> = { stage: 'won' },
   dealFields: Record<string, Record<string, unknown>> = DEAL_FIELDS,
+  /** Matching records to seed: {@link MATCHES} for a paging case, {@link FEW} otherwise. */
+  matches: number = MATCHES,
 ) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
@@ -122,7 +136,7 @@ async function boot(
 
   // Matching and non-matching rows interleaved in id order, so a page
   // boundary never coincides with the criteria's boundary.
-  const deals: Record<string, unknown>[] = matchingIds.map((id) => ({ id, stage: 'won', owner_id: OWNER, organization_id: ORG }));
+  const deals: Record<string, unknown>[] = matchingIds.slice(0, matches).map((id) => ({ id, stage: 'won', owner_id: OWNER, organization_id: ORG }));
   for (let i = 0; i < NON_MATCHES; i++) {
     deals.push({ id: `${dealId(i * 131)}_lost`, stage: 'lost', owner_id: OWNER, organization_id: ORG });
   }
@@ -162,9 +176,9 @@ async function boot(
     rule,
     warn,
     error,
-    /** Grants of the rule already materialised, on the first `count` matching records. */
-    seedGrants: (count: number) =>
-      bulk(driver, 'sys_record_share', matchingIds.slice(0, count).map((recordId, i) => ({
+    /** Grants of the rule already materialised, on the first `count` matching records but those in `except`. */
+    seedGrants: (count: number, except: ReadonlySet<string> = new Set()) =>
+      bulk(driver, 'sys_record_share', matchingIds.slice(0, count).flatMap((recordId, i) => except.has(recordId) ? [] : [{
         id: `shr_39851_${i}`,
         organization_id: ORG,
         object_name: OBJECT,
@@ -175,7 +189,7 @@ async function boot(
         source: 'rule',
         source_id: ruleId,
         created_at: now,
-      }))),
+      }])),
     /** One more grant of the rule; its id sorts after every grant {@link seedGrants} writes. */
     seedGrant: (key: string, recordId: string, recipientId: string) =>
       driver.create('sys_record_share', {
@@ -239,21 +253,21 @@ describe('a sharing rule matching more than 5,000 records in one organization', 
 
   it('evaluateRule grants every matching record past 5,000 that holds no grant yet', async () => {
     const h = await boot('user');
-    await h.seedGrants(5_000);
+    await h.seedGrants(MATCHES, MISSING_PAST_CAP);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
 
-    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MISSING_PAST_CAP.size, grantsRevoked: 0 });
     expect(await h.granted()).toEqual(matchingIds);
   });
 
   it('a `field` rule reads every matching row too: its owner keeps every grant and gains the missing ones', async () => {
     const h = await boot('field');
-    await h.seedGrants(5_000);
+    await h.seedGrants(MATCHES, MISSING_PAST_CAP);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
 
-    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MISSING_PAST_CAP.size, grantsRevoked: 0 });
     expect(await h.granted()).toEqual(matchingIds);
   });
 
@@ -351,7 +365,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   const GRANTED = 30;
 
   it('a criteria naming a field the object lacks: evaluateRule revokes the rule\'s grants and reports it once', async () => {
-    const h = await boot('user', { ghost_column: 'won' });
+    const h = await boot('user', { ghost_column: 'won' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
@@ -365,7 +379,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('a criteria whose comparand the field\'s declared type cannot hold: evaluateRule revokes the rule\'s grants', async () => {
-    const h = await boot('user', { amount: 'not a number' });
+    const h = await boot('user', { amount: 'not a number' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
@@ -376,7 +390,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('a criteria aiming a text operator at a number field: evaluateRule revokes the rule\'s grants', async () => {
-    const h = await boot('user', { amount: { $startsWith: '1' } });
+    const h = await boot('user', { amount: { $startsWith: '1' } }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
@@ -388,7 +402,7 @@ describe('a criteria the engine refuses with a declared client error matches not
 
   it('a criteria filtering on a formula field: evaluateRule revokes the rule\'s grants', async () => {
     const fields = { ...DEAL_FIELDS, doubled: { type: 'formula', name: 'doubled', label: 'Doubled', expression: 'amount * 2', returnType: 'number' } };
-    const h = await boot('user', { $or: [{ stage: 'won' }, { doubled: { $gt: 10 } }] }, fields);
+    const h = await boot('user', { $or: [{ stage: 'won' }, { doubled: { $gt: 10 } }] }, fields, FEW);
     await h.seedGrants(GRANTED);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
@@ -401,7 +415,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('a criteria only the driver refuses is not confirmed: evaluateRule rejects and nothing is revoked', async () => {
-    const h = await boot('user', { stage: { $regexx: 'won' } });
+    const h = await boot('user', { stage: { $regexx: 'won' } }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
 
     await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
@@ -411,7 +425,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('the per-user membership pass revokes the user\'s grants on the same refusal', async () => {
-    const h = await boot('user', { ghost_column: 'won' });
+    const h = await boot('user', { ghost_column: 'won' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
 
     const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
@@ -421,7 +435,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('a refusal code on criteria whose fields the object registers is not confirmed: nothing is revoked', async () => {
-    const h = await boot('user');
+    const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
     h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }));
 
@@ -432,7 +446,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('a refusal code without the client-error status is not confirmed either: nothing is revoked', async () => {
-    const h = await boot('user', { ghost_column: 'won' });
+    const h = await boot('user', { ghost_column: 'won' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
     h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FIELD', status: 500 }));
 
@@ -442,7 +456,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 
   it('any other coded failure is an outage: nothing is revoked', async () => {
-    const h = await boot('user');
+    const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
     h.failCriteriaRead(1, () => Object.assign(new Error('statement timeout'), { code: 'ETIMEDOUT', status: 503 }));
 
@@ -459,7 +473,7 @@ describe('the declared-rule pass across organizations splits a criteria read fai
 
   /** One declared rule served in two organizations, run through the paged pass over the real engine. */
   async function acrossOrganizations(criteria: Record<string, unknown>, fault?: () => Error) {
-    const h = await boot('user');
+    const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, FEW);
     await h.seedGrants(GRANTED);
     const projection = (organization: string) => ({
       ...h.rule,

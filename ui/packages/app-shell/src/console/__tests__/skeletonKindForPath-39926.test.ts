@@ -74,8 +74,9 @@ describe('skeletonKindForPath (objectstack#39926)', () => {
     const kindPaths = new Set(ROUTE_SKELETON_KINDS.map((r) => r.path));
     const readPaths = new Set(APP_ROUTE_METADATA_READS.map((r) => r.path));
     expect([...readPaths].filter((p) => !kindPaths.has(p))).toEqual([]);
-    // The host's docs portal is the one row the reads table does not hold.
-    expect([...kindPaths].filter((p) => !readPaths.has(p))).toEqual(['docs/*']);
+    // The workbench home (served by `component/:ns/:name/*`) and the host's
+    // docs portal are the rows the reads table does not hold.
+    expect([...kindPaths].filter((p) => !readPaths.has(p))).toEqual(['component/workbench/home', 'docs/*']);
   });
 });
 
@@ -94,5 +95,24 @@ describe('skeletonKindForTarget (objectstack#39926)', () => {
     expect(skeletonKindForTarget('/apps/crm/page/welcome')).toBe('page');
     expect(skeletonKindForTarget('/apps/crm/account/record/acc_1?tab=details')).toBe('detail');
     expect(skeletonKindForTarget('/apps/crm')).toBe('home');
+  });
+});
+
+describe('the workbench home row (objectstack#39927)', () => {
+  it('the workbench home draws its own kind; any other component page keeps the page kind', () => {
+    expect(skeletonKindForPath('component/workbench/home')).toBe('workbench-home');
+    expect(skeletonKindForPath('/component/workbench/home')).toBe('workbench-home');
+    expect(skeletonKindForPath('component/workbench/home/deeper')).toBe('page');
+    expect(skeletonKindForPath('component/workbench/other')).toBe('page');
+    expect(skeletonKindForPath('component/ai/chat')).toBe('page');
+  });
+
+  it('a record-form query keeps it, as it keeps a page', () => {
+    expect(skeletonKindForPath('component/workbench/home', '?form=new')).toBe('workbench-home');
+  });
+
+  it('the landing redirect into the workbench reads it from the target', () => {
+    expect(skeletonKindForTarget('component/workbench/home')).toBe('workbench-home');
+    expect(skeletonKindForTarget('/apps/workbench/component/workbench/home')).toBe('workbench-home');
   });
 });

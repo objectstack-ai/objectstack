@@ -30,7 +30,7 @@
  * would hide the subject.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
 
@@ -39,7 +39,9 @@ import { MemoryRouter, Routes, Route, useLocation, useNavigationType } from 'rea
 // (AGENTS.md § 测试纪律).
 import '@object-ui/components';
 
-import { RedirectWithSplash } from './RedirectWithSplash.js';
+import { RedirectWithSplash, RedirectWithRouteSkeleton } from './RedirectWithSplash.js';
+import { BOOT_PROGRESS_SLOT, BOOT_STEP, bootProgressSlot } from './LoadingScreen.js';
+import { LAST_LANDING_KIND_KEY } from '../console/lastLandingKind.js';
 
 /** Reports where the router ended up and how it got there. */
 function RouterProbe() {
@@ -121,5 +123,55 @@ describe('RedirectWithSplash', () => {
     );
 
     expect(screen.getByTestId('nav-type').textContent).toBe('PUSH');
+  });
+});
+
+/**
+ * objectstack#39928 — the boot's last two hand-offs. The splash a gate hands
+ * off to fills the progress bar (the destination draws next), and the app
+ * root's landing keeps the kind it drew, which is the one word the next load's
+ * app root reads to draw the right shape from its first frame.
+ */
+describe('boot hand-off records (objectstack#39928)', () => {
+  afterEach(() => {
+    delete (globalThis as unknown as Record<symbol, unknown>)[BOOT_PROGRESS_SLOT];
+    localStorage.clear();
+  });
+
+  it('RedirectWithSplash fills the progress bar in the commit that hands off', () => {
+    render(
+      <MemoryRouter>
+        <RedirectWithSplash to="/login" replace />
+      </MemoryRouter>,
+    );
+    expect(bootProgressSlot().step).toBe(BOOT_STEP.done);
+  });
+
+  it("the app root's landing keeps the kind it drew, and only that word", () => {
+    render(
+      <MemoryRouter initialEntries={['/apps/crm']}>
+        <Routes>
+          <Route
+            path="/apps/:appName"
+            element={<RedirectWithRouteSkeleton to="dashboard/sales" replace recordsLanding />}
+          />
+          <Route path="*" element={<div data-testid="sink" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(localStorage.getItem(LAST_LANDING_KIND_KEY)).toBe('dashboard');
+    expect(Object.keys(localStorage)).toEqual([LAST_LANDING_KIND_KEY]);
+  });
+
+  it('control: an in-chrome redirect that is not the landing keeps nothing', () => {
+    render(
+      <MemoryRouter initialEntries={['/apps/crm']}>
+        <Routes>
+          <Route path="/apps/:appName" element={<RedirectWithRouteSkeleton to="dashboard/sales" replace />} />
+          <Route path="*" element={<div data-testid="sink" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(localStorage.getItem(LAST_LANDING_KIND_KEY)).toBeNull();
   });
 });

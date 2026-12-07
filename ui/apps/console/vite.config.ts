@@ -1555,6 +1555,33 @@ export default defineConfig({
               priority: 82,
               includeDependenciesRecursively: false,
             },
+            //
+            // ## The rich text editor leaves the eager line (objectstack#40012)
+            //
+            // The `richtext` field's formatted editor (TipTap on ProseMirror)
+            // is reached only through `RichTextField`'s `import()` of
+            // `widgets/rich-text-editor/RichTextEditor`. The directory alone is
+            // not enough here, unlike the date picker and the grid above: that
+            // directory also matches `ui-components`' test, whose default
+            // recursive capture takes the editor's npm dependencies with it,
+            // and they stayed in `ui-components` after the directory moved
+            // (measured: +125 KB gzip eager). So this group also names the
+            // editor's own packages: `@tiptap/*`, the `prosemirror-*` packages
+            // `@tiptap/pm` re-exports and their dependencies (`orderedmap`,
+            // `rope-sequence`, `w3c-keyname`), `linkifyjs` (the link mark) and
+            // `fast-equals` (`@tiptap/react`'s state selector; the copy
+            // `vendor-charts` reaches stays there, priority 90).
+            // `PER_CHUNK_MEMBERSHIP_CARVE_OUTS` in
+            // `scripts/check-eager-closure-budget.mjs` holds the directory to
+            // this chunk and errors if the chunk joins the eager closure.
+            // `includeDependenciesRecursively: false` for the reason given on
+            // `fields-date-picker`.
+            {
+              name: 'fields-rich-editor',
+              test: /[\\/](?:packages[\\/]fields[\\/]src[\\/]widgets[\\/]rich-text-editor[\\/]|node_modules[\\/](?:@tiptap[\\/]|prosemirror-[a-z-]+[\\/]|orderedmap[\\/]|rope-sequence[\\/]|w3c-keyname[\\/]|linkifyjs[\\/]|fast-equals[\\/]))/,
+              priority: 82,
+              includeDependenciesRecursively: false,
+            },
             // `$initial`: see the note on `framework` above (objectstack#39937).
             { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80, tags: ['$initial'] },
             { name: 'ui-layout', test: /[\\/]packages[\\/]layout[\\/]/, priority: 80 },
@@ -1636,7 +1663,7 @@ export default defineConfig({
             // (`evaluateLazyChatChunks` in `scripts/check-eager-closure-budget.mjs`).
             {
               name: 'plugin-chatbot-core',
-              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn|chat[\\/]composerAttachments|chat[\\/]composerNotices|tool-display)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

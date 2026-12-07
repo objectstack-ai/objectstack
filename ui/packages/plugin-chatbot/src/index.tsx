@@ -246,6 +246,8 @@ export { Chatbot, TypingIndicator }
 export { useObjectChat } from './useObjectChat';
 export type { UseObjectChatOptions, UseObjectChatReturn } from './useObjectChat';
 export type { ChatFilePart, ChatFileJsonValue } from './useObjectChat';
+/** objectstack#40046 — what `useObjectChat({ onStopped })` is told after the person's Stop. */
+export type { StoppedTurn } from './chat/stoppedTurn';
 // objectstack#39249 — what a user turn carries besides the person's words.
 export {
   MODEL_NOTE_PROVIDER_METADATA,

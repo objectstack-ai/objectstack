@@ -545,6 +545,25 @@ const en = {
       format: 'Format: {{format}}',
       basicEditorHint: 'Rich text editor (basic)',
       placeholder: 'Enter text…',
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: 'Formatting',
+        bold: 'Bold',
+        italic: 'Italic',
+        strike: 'Strikethrough',
+        heading2: 'Heading 2',
+        heading3: 'Heading 3',
+        bulletList: 'Bulleted list',
+        orderedList: 'Numbered list',
+        quote: 'Quote',
+        code: 'Inline code',
+        link: 'Link',
+        linkAddress: 'Link address',
+        linkApply: 'Apply',
+        linkRemove: 'Remove',
+        clearFormatting: 'Clear formatting',
+        sourceNotice: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
+      },
     },
     // objectui#3231 — the "this option list cannot be filled" copy shared by
     // the fixed-option widgets (select / multiselect / radio / checkboxes) AND
@@ -741,7 +760,7 @@ const en = {
     // is empty. The author-declared `field.placeholder` always wins over this.
     tags: {
       placeholder: 'Type and press Enter to add…',
-      add: 'Add "{{value}}"',
+      add: 'Add {{value}}',
     },
     color: {
       swatches: 'Colors',
@@ -1748,6 +1767,16 @@ const en = {
     saving: 'Saving…',
     editFieldsInline: 'Edit fields',
     editInlineHint: 'Double-click to edit',
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Editor mode',
+    longContentWrite: 'Write',
+    longContentPreview: 'Preview',
+    longContentSource: 'Source',
+    longContentExpand: 'Expand',
+    longContentHint: '{{modifier}}↵ to save · Esc to cancel',
+    longContentDiscardPrompt: 'Discard changes?',
+    longContentKeepEditing: 'Keep editing',
+    longContentDiscard: 'Discard',
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
@@ -2739,6 +2768,14 @@ const en = {
     },
   },
   console: {
+    // objectstack#39927 — the quiet line under a route skeleton still up after
+    // about 10 s, and the error state that replaces it when the server stops
+    // answering. The retry wording only while the data adapter reports a retry.
+    routeLoad: {
+      stillLoading: 'Still loading',
+      retrying: 'Loading slowly, retrying…',
+      failed: 'The server did not answer, so this page could not be loaded.',
+    },
     // The fixed crumb `AppHeader`'s `studio` variant draws on the Studio front
     // door (objectui#11863), as `organizations.title` is the `orgs` variant's.
     // A product name (ADR-0084): App Studio, which a Chinese pack writes as
@@ -4001,8 +4038,7 @@ const en = {
     },
     verifyEmail: {
       title: 'Verify your email address',
-      description:
-        'We sent a verification link to your email address. Please click the link to verify your account.',
+      description: 'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.',
       sentTo: 'Sent to:',
       verifyingTitle: 'Verifying…',
       verifyingDescription: 'Hang tight while we confirm your email.',
@@ -4019,7 +4055,12 @@ const en = {
         'Your email address has not been verified yet. Send a verification link to {{email}}, then click the link to verify your account.',
       sendButton: 'Send verification email',
       resending: 'Sending…',
-      resent: 'Email sent! Check your inbox',
+      codeLabel: 'Or enter the 6-digit code from the email',
+      codeInvalid: 'That code is not correct. Check the email and try again.',
+      codeExpired: 'That code has expired. Send a new email to get a new code.',
+      codeAttemptsExhausted: 'Too many wrong codes. Use the link in the email, or send a new email later.',
+      codeFailed: 'The code could not be checked. Try again, or use the link in the email.',
+      resendIn: 'Resend in {{seconds}}s',
       resentSuccess: 'Verification email sent!',
       resentDescription: 'Please check your inbox and click the verification link.',
       resendFailed: 'Cannot resend verification email',
@@ -4606,12 +4647,26 @@ const en = {
     // objectui#12601 — the field in Home's top bar that opens the command palette.
     search: 'Search apps, records, pages…',
     // objectui#12601 — the line under the greeting that sums up what is
-    // waiting: the approvals count, or `none` at zero.
+    // waiting: the approvals count, or `none` at zero. objectstack#39873 —
+    // the open tasks assigned to the person join it: `tasks*` alone, or the
+    // `andTasks*` tail (joiner included) after the approvals sentence.
     summary: {
       approvals: 'You have {{count}} approval(s) waiting today',
       approvals_one: 'You have {{count}} approval waiting today',
       approvals_other: 'You have {{count}} approvals waiting today',
       none: 'Nothing is waiting for you today',
+      tasks: 'You have {{count}} open task(s)',
+      tasks_one: 'You have {{count}} open task',
+      tasks_other: 'You have {{count}} open tasks',
+      tasksOverdue: 'You have {{count}} open task(s), {{overdue}} overdue',
+      tasksOverdue_one: 'You have {{count}} open task, {{overdue}} overdue',
+      tasksOverdue_other: 'You have {{count}} open tasks, {{overdue}} overdue',
+      andTasks: ', and {{count}} open task(s)',
+      andTasks_one: ', and {{count}} open task',
+      andTasks_other: ', and {{count}} open tasks',
+      andTasksOverdue: ', and {{count}} open task(s) ({{overdue}} overdue)',
+      andTasksOverdue_one: ', and {{count}} open task ({{overdue}} overdue)',
+      andTasksOverdue_other: ', and {{count}} open tasks ({{overdue}} overdue)',
     },
     // objectui#12601 — an admin's trailing tile in the apps strip; opens the marketplace.
     addApp: 'Add app',
@@ -5927,6 +5982,13 @@ const en = {
       update_record: 'Change the record',
       validate_expression: 'Check the expression',
       verify_build: 'Check the build',
+      start_app_building: 'Start building the app',
+      read_skill: 'Read a building guide',
+      list_metadata_items: 'List the metadata items',
+      get_metadata_item: 'Read a metadata item',
+      list_drafts: 'List the pending drafts',
+      save_metadata_draft: 'Save a draft',
+      delete_metadata_draft: 'Discard a draft',
     },
     toolState: {
       agentActivity: 'Agent activity',

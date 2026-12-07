@@ -75,7 +75,16 @@ function makeEngine() {
     getSchema() { return undefined; },
     async find(o: string, opts?: any) {
       const f = opts?.filter ?? opts?.where;
-      return ensure(o).filter(r => matches(r, f)).slice(0, opts?.limit ?? 10000);
+      const rows = ensure(o).filter(r => matches(r, f));
+      // A keyset read asks for `id` order and continues with `$gt` from the
+      // last id of each page, as the real engine answers it. Answered in
+      // insertion order, a row inserted out of id order is read twice.
+      const order = opts?.orderBy?.[0];
+      if (order?.field === 'id') {
+        const sign = order.order === 'desc' ? -1 : 1;
+        rows.sort((x, y) => sign * (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+      }
+      return rows.slice(0, opts?.limit ?? 10000);
     },
     async insert(o: string, data: any) { const row = { ...data }; ensure(o).push(row); return row; },
     async update(o: string, idOrData: any, dataOrOpts?: any) {

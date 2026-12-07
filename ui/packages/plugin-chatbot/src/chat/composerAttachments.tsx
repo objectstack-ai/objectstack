@@ -39,6 +39,46 @@ export interface ComposerAttachmentRefusal {
   files?: File[];
 }
 
+/**
+ * A pick made outside `PromptInput` (a host's native file input) sorted the
+ * way `PromptInput` sorts one: a file whose type `acceptedFileTypes` does not
+ * admit is refused with the code `accept`, an admitted file over `maxFileSize`
+ * with `max_file_size`, and the rest are `accepted`. Each refusal names its
+ * files, so it goes straight to {@link useAttachmentRefusalNotice}'s `report`.
+ * `acceptedFileTypes` is read in the HTML `accept` grammar the picker uses: a
+ * `.ext` token matches the end of the file name, a `type/*` token the MIME
+ * prefix, any other token the MIME type exactly, all case-insensitive; an
+ * empty list admits every type.
+ */
+export function sortComposerFiles(
+  files: readonly File[],
+  { acceptedFileTypes, maxFileSize }: { acceptedFileTypes: string; maxFileSize: number },
+): { accepted: File[]; refusals: ComposerAttachmentRefusal[] } {
+  const tokens = acceptedFileTypes
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const admits = (file: File) => {
+    if (tokens.length === 0) return true;
+    const name = file.name.toLowerCase();
+    const mime = (file.type || '').toLowerCase();
+    return tokens.some((token) =>
+      token.startsWith('.') ? name.endsWith(token) : token.endsWith('/*') ? mime.startsWith(token.slice(0, -1)) : mime === token,
+    );
+  };
+  const wrongType = files.filter((f) => !admits(f));
+  const admitted = files.filter(admits);
+  const oversized = admitted.filter((f) => f.size > maxFileSize);
+  const refusals: ComposerAttachmentRefusal[] = [];
+  if (wrongType.length > 0) {
+    refusals.push({ code: 'accept', message: 'Some files do not match the accepted types.', files: wrongType });
+  }
+  if (oversized.length > 0) {
+    refusals.push({ code: 'max_file_size', message: 'Some files exceed the maximum size.', files: oversized });
+  }
+  return { accepted: admitted.filter((f) => f.size <= maxFileSize), refusals };
+}
+
 /** The original `File`s of a submitted `PromptInput` message, in the order they were attached. */
 export function promptMessageFiles(message: PromptInputMessage): File[] {
   return message.files

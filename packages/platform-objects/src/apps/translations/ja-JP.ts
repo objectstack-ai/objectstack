@@ -30,8 +30,14 @@ export const jaJP: TranslationData = {
         grp_account_security: { label: 'セキュリティ' },
         grp_account_developer: { label: '開発者' },
         grp_account_ai_assistant: { label: 'AI アシスタント' },
+        grp_account_menu: { label: 'アカウントメニュー' },
+        grp_account_menu_organization: { label: '組織' },
+        grp_account_menu_admin: { label: '管理' },
+        nav_account_menu_organizations: { label: 'マイ組織' },
+        nav_account_menu_create_organization: { label: '組織を作成' },
+        nav_account_menu_settings: { label: 'アカウント設定' },
+        nav_account_menu_setup: { label: 'セットアップ' },
         nav_account_profile: { label: 'プロフィール' },
-        nav_account_mobile_app: { label: 'モバイルアプリ' },
         nav_account_notifications: { label: '通知' },
         nav_account_notification_settings: { label: '通知設定' },
         nav_account_approvals: { label: '承認待ち' },
@@ -44,6 +50,7 @@ export const jaJP: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI アシスタントを接続' },
+        nav_authorized_assistants: { label: '承認済みの AI アシスタント' },
       },
     },
     setup: {
@@ -257,8 +264,11 @@ export const jaJP: TranslationData = {
     },
     connect_agent: {
       label: 'AI アシスタントを接続',
-      subtitle:
-        'Claude や Doubao などの AI アシスタントからこのシステムを使えます。アシスタントは常にあなたとして動作し、あなたの権限で許された範囲だけを参照・変更します。',
+      subtitle: 'Claude や Doubao などの AI アシスタントから、このシステムのデータを調べたり用事を済ませたりできます。',
+    },
+    authorized_assistants: {
+      label: '承認済みの AI アシスタント',
+      subtitle: 'あなたとして操作することを許可した AI アシスタントです。取り消すと、このシステムにアクセスできなくなります。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

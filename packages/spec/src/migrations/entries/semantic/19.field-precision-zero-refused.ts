@@ -27,7 +27,9 @@ export const entry: SemanticMigration = {
     + 'at `os validate`, `defineStack`, the metadata save door and the publish, with a sentence that names `scale`. '
     + 'A stored object row is not rewritten: an active row keeps loading and keeps its old write behaviour until the '
     + 'object is next saved, and that save, like the publish of a draft stored before this release, is refused until '
-    + 'the declaration is fixed. There is no mechanical rewrite: dropping the key would silently make every value '
+    + 'the declaration is fixed. A stored object extension row declaring it registers the same way, every field it '
+    + 'adds still served, and the boot logs one error-level `[metadata_spec_invalid]` line naming the row, the path '
+    + 'and this entry. There is no mechanical rewrite: dropping the key would silently make every value '
     + 'writable, and only the author knows whether they meant `scale: 0` or a real digit bound',
   acceptanceCriteria:
     'No field declares `precision: 0`; `os validate` passes; each former `precision: 0` field accepts the values the '

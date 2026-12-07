@@ -23,8 +23,11 @@
  *    the connect-an-AI-assistant card.
  *
  * The ask-AI slot and the task column are their own modules so each is filled
- * without touching this page. The page reads what the retired home read; the
- * task column reads its own source (`sys_task`, assigned to me).
+ * without touching this page. The page reads what the retired home read, and
+ * the open tasks assigned to the person (`sys_task`, `useWorkbenchTasks`)
+ * once: that one reading fills the task column, the ask slot's overdue chip
+ * and the greeting's task count (objectstack#39873), so the page asks
+ * `sys_task` once, not once per reader.
  *
  * @module
  */
@@ -45,10 +48,11 @@ import { isProductApp } from '../../utils/homePath.js';
 import { approvalQueueState } from '../../views/approval-decision/approvalQueueAdvance.js';
 import { inboxPagePath } from '../../views/inbox/inboxPageModel.js';
 import { openInboxNotification } from '../../layout/openInboxNotification.js';
+import { RouteMetadataSkeleton } from '../ConsoleBootShell.js';
 import { DeploymentNotice } from '../deployment-notice/DeploymentNotice.js';
 import { RecoveryPasswordReminder } from '../home/RecoveryPasswordReminder.js';
 import { ConnectAssistantCard } from '../home/ConnectAssistantCard.js';
-import { HomeGreeting, homeWorkSummary } from '../home/HomeGreeting.js';
+import { HomeGreeting, homeWorkSummary, type HomeWorkSummaryTasks } from '../home/HomeGreeting.js';
 import { useHomeRecentRows } from '../home/useHomeRecentRows.js';
 import { usePendingDraftsRow } from '../home/HomePage.js';
 import {
@@ -58,7 +62,8 @@ import {
   HomeNotificationsColumn,
 } from '../home/HomeRail.js';
 import { WorkbenchAskSlot } from './WorkbenchAskSlot.js';
-import { WorkbenchTaskColumn } from './WorkbenchTaskColumn.js';
+import { WorkbenchTaskColumn, useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
+import { overdueTaskCount } from './workbenchAskSuggestions.js';
 import { WorkbenchAddApps, WorkbenchAppDock } from './WorkbenchAppDock.js';
 
 export function WorkbenchHomePage() {
@@ -88,6 +93,9 @@ export function WorkbenchHomePage() {
   const recents = useHomeRecentRows(activeApps);
   // objectstack#39948 — from 768 px up the sidebar lists the recent rows.
   const phone = usePhoneViewport();
+  // objectstack#39873 — the one `sys_task` read of the page, handed to every
+  // reader of it below.
+  const tasks = useWorkbenchTasks();
 
   // The app the inbox, activity and approval pages open in: this one while it
   // is active (the retired home's resolution, with the current app known).
@@ -98,13 +106,11 @@ export function WorkbenchHomePage() {
 
   // Held until the admin verdict and the first `/me/apps` read land, as the
   // retired home was, so no admin-gated door or hidden app is drawn and then
-  // taken away.
+  // taken away. While held it draws the home skeleton the route slot and the
+  // module loader drew before it (objectstack#39927), so the home lands from
+  // one shape, not through a line of text.
   if (loading || !isAdminResolved || launcher.pending) {
-    return (
-      <div className="flex flex-1 items-center justify-center py-20" data-testid="workbench-home-loading">
-        <div className="text-muted-foreground">{t('home.loading', { defaultValue: 'Loading…' })}</div>
-      </div>
-    );
+    return <RouteMetadataSkeleton kind="workbench-home" testId="workbench-home-loading" />;
   }
 
   const noProductApp = !launcher.apps.some(isProductApp);
@@ -116,9 +122,12 @@ export function WorkbenchHomePage() {
       <RecoveryPasswordReminder t={t} />
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
-          <HomeGreeting summary={homeWorkSummary(t, pendingApprovalsStatus, pendingApprovalsCount)} t={t} />
+          <HomeGreeting
+            summary={homeWorkSummary(t, pendingApprovalsStatus, pendingApprovalsCount, summaryTasks(tasks))}
+            t={t}
+          />
 
-          <WorkbenchAskSlot />
+          <WorkbenchAskSlot tasks={tasks} />
 
           <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} />
 
@@ -158,7 +167,7 @@ export function WorkbenchHomePage() {
                     t={t}
                   />
                 )}
-                <WorkbenchTaskColumn appSegment={hostAppSegment} />
+                <WorkbenchTaskColumn appSegment={hostAppSegment} tasks={tasks} />
                 {notificationsReadable && (
                   <HomeNotificationsColumn
                     notifications={notifications}
@@ -211,6 +220,17 @@ export function WorkbenchHomePage() {
       </div>
     </div>
   );
+}
+
+/**
+ * The greeting's task count, from the page's task reading. A caller who may
+ * not read `sys_task` gets the approvals-only line, as the column claims no
+ * count for them either. Overdue is counted among the rows the read returned
+ * (its first page, soonest due first).
+ */
+function summaryTasks(tasks: WorkbenchTasksReading): HomeWorkSummaryTasks | undefined {
+  if (!tasks.readable) return undefined;
+  return { status: tasks.status, count: tasks.total, overdue: overdueTaskCount(tasks) };
 }
 
 export default WorkbenchHomePage;

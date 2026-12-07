@@ -459,6 +459,9 @@ When an answer carries a verified record-citations part (the
 `data-record-citations` part, `RecordCitationsSchema` in `@objectstack/spec/ai`),
 the console draws it beside that block, one chip per citation showing the quoted
 passage, and verifies nothing again; a part that does not parse draws nothing.
+Nothing is listed before the turn draws an answer (text, a question card, or,
+once the turn has ended, a chart or a draft review): the list reaches the chat
+before the answer's first word.
 The chips appear on a live answer whose stream carries the part, and are drawn
 again when the conversation is reloaded or reopened: the history rebuild, the
 display cache and the `useObjectChat` store rebuild keep the data parts one
@@ -631,6 +634,47 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 - The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a
   reload from server history and from the message cache.
 - Strings come from the `chatbot.continueTurn.*` keys of `@object-ui/i18n`.
+
+#### After Stop: `onStopped`
+
+The server keeps working after a Stop and stores the turn's final answer
+before it would have streamed it, so an answer the person stopped can still
+land in the conversation. The AI SDK's Stop never reaches `onError`, so in API
+mode `useObjectChat` reports it separately:
+
+```tsx
+import { useObjectChat, type StoppedTurn } from '@object-ui/plugin-chatbot';
+
+export function useChatWithStop(
+  api: string,
+  conversationId: string,
+  lookForStoredAnswer: (turnId: string) => void,
+) {
+  return useObjectChat({
+    api,
+    conversationId,
+    onStopped: ({ turnId }: StoppedTurn) => {
+      if (turnId) lookForStoredAnswer(turnId);
+    },
+  });
+}
+```
+
+- `onStopped` fires after the person's Stop (the `stop` the hook returns)
+  ends a turn. `turnId` is the turn the stopped request was sent for: a
+  resume's `resume.turnId`, otherwise the request's top-level `turnId`;
+  `null` when it named none.
+- It fires from the first render that shows the chat idle (`isLoading`
+  false), so a host that reads its own loading state sees the chat as idle.
+  A new request before that render drops the report.
+- The stop the SDK makes itself when the chat unmounts does not fire it.
+- A host compares the stored answer's `turnId` with it before showing that
+  answer: a stored thread that still ends on an earlier turn's answer is not
+  the stopped turn's. The console's chat pane looks at once and then at about
+  2, 7, 17, 37 and 77 seconds after the Stop, and stops when the person sends
+  again.
+- A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
+  server's per-turn dedup answers from the store when the answer was stored.
 
 ### Diagrams in answers
 

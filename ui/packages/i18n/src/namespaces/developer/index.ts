@@ -77,7 +77,7 @@ export const DEVELOPER_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['con
  * A key every catalogue defines and no pack does: whether an instance can
  * render the namespace in a language is whether it holds this key there.
  */
-export const DEVELOPER_NAMESPACE_PROBE_KEY = 'connectAgent.capabilities.title';
+export const DEVELOPER_NAMESPACE_PROBE_KEY = 'connectAgent.client.title';
 
 /**
  * The catalogues, each fetched on demand — one literal specifier each, so each

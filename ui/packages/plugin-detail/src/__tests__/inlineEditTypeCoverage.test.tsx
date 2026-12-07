@@ -231,7 +231,7 @@ describe('inline-edit type coverage — every type has exactly one decision (#42
     expect(byBucket).toEqual({
       excluded: [
         'auto_number', 'autonumber', 'composite', 'filter-condition', 'formula',
-        'grid', 'html', 'notification-channel', 'notification-topic',
+        'grid', 'notification-channel', 'notification-topic',
         'object', 'object-ref', 'password',
         // objectui#7611: the registry-name pickers, widget hints like
         // `object-ref` — and their fillable arm's two keys above
@@ -241,7 +241,7 @@ describe('inline-edit type coverage — every type has exactly one decision (#42
         'queue-ref',
         // objectstack#31421: the quiet-hours window, a widget hint over `json`.
         'quiet-hours',
-        'recipient-picker', 'record', 'repeater', 'richtext', 'secret',
+        'recipient-picker', 'record', 'repeater', 'secret',
         // objectstack#31217: the sharing-rule object picker, an `object-ref` arm.
         'shareable-object-ref',
         'summary', 'vector',
@@ -262,7 +262,8 @@ describe('inline-edit type coverage — every type has exactly one decision (#42
       // retired spelling can re-enter this set.
       // `markdown` sat in `excluded` until objectui#11541: the detail row now
       // routes it to the multi-line `TextAreaField`, and the grid cell keeps
-      // the shared exclusion. `html` / `richtext` stay excluded, unchanged.
+      // the shared exclusion. `html` / `richtext` joined it in
+      // objectstack#40011: the same `TextAreaField` over their HTML source.
       // `textarea` sat in `benign` until objectui#11562 and is routed to the
       // same `TextAreaField`; the grid cell already edited it with that widget.
       // `date` / `datetime` sat in `routed` (the native date input) until
@@ -270,8 +271,8 @@ describe('inline-edit type coverage — every type has exactly one decision (#42
       // cell draws, so a `datetime` edits its time too.
       routed: [
         'address', 'audio', 'avatar', 'boolean', 'currency',
-        'file', 'geolocation', 'image', 'location', 'lookup', 'markdown',
-        'master_detail', 'multiselect', 'number', 'percent', 'select',
+        'file', 'geolocation', 'html', 'image', 'location', 'lookup', 'markdown',
+        'master_detail', 'multiselect', 'number', 'percent', 'richtext', 'select',
         'signature', 'textarea', 'tree', 'user', 'video',
       ],
       delegated: ['checkboxes', 'code', 'color', 'date', 'datetime', 'json', 'progress', 'qrcode', 'radio', 'rating', 'slider', 'tags', 'time', 'toggle'],
