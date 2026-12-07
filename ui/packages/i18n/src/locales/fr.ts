@@ -1490,6 +1490,7 @@ const fr = {
     longContentDiscardPrompt: 'Abandonner les modifications ?',
     longContentKeepEditing: 'Continuer la modification',
     longContentDiscard: 'Abandonner',
+    editInForm: 'Modifier dans le formulaire',
     systemActor: "Système",
     impersonatedActor: "{{admin}} pour le compte de {{user}}",
     unknownUser: "Inconnu",

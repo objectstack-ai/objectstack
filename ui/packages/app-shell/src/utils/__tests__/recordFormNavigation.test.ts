@@ -23,6 +23,8 @@ import {
   recordFormCreateValues,
   readRecordFormCreateValues,
   RECORD_FORM_CREATE_VALUES_STATE,
+  readRecordFormFocus,
+  RECORD_FORM_FOCUS_STATE,
 } from '../recordFormNavigation';
 
 describe('resolveRecordFormTarget', () => {
@@ -427,5 +429,18 @@ describe('resolvePostCreateTarget (#2604 save invariant: create lands on the rec
     expect(
       resolvePostCreateTarget({ ...base, objectName: '', surface: 'drawer', recordId: 'x' }),
     ).toEqual({ kind: 'none' });
+  });
+});
+
+describe('readRecordFormFocus (objectstack#40011)', () => {
+  it('reads the field an edit opens at off the history entry', () => {
+    expect(readRecordFormFocus({ [RECORD_FORM_FOCUS_STATE]: 'api_key' })).toBe('api_key');
+  });
+
+  it('answers nothing for no state, another state, or an empty name', () => {
+    expect(readRecordFormFocus(null)).toBeUndefined();
+    expect(readRecordFormFocus({ from: '/apps/x' })).toBeUndefined();
+    expect(readRecordFormFocus({ [RECORD_FORM_FOCUS_STATE]: '' })).toBeUndefined();
+    expect(readRecordFormFocus({ [RECORD_FORM_FOCUS_STATE]: 3 })).toBeUndefined();
   });
 });

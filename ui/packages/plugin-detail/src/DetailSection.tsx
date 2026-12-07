@@ -25,7 +25,7 @@ import {
   useIsMobile,
   LazyIcon,
 } from '@object-ui/components';
-import { ChevronDown, ChevronRight, ChevronUp, Copy, Check, Eye, EyeOff, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Copy, Check, Eye, EyeOff, Pencil, SquarePen } from 'lucide-react';
 import {
   SchemaRenderer,
   toRenderableSchema,
@@ -56,6 +56,7 @@ import {
 } from '@object-ui/fields';
 import type { DetailViewSection as DetailViewSectionType, DetailViewField, FieldMetadata } from '@object-ui/types';
 import { applyDetailAutoLayout, isWideDetailField } from './autoLayout';
+import { RecordFormOpenerContext } from './recordFormOpener';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
@@ -71,6 +72,7 @@ import { useRecordFieldList, useReportEmptyFields } from './recordFieldList';
 import {
   enrichDetailField,
   isComputedDetailField,
+  isEditInFormDetailFieldType,
   isInlineExcludedDetailFieldType,
   isMaskedDetailFieldType,
 } from './fieldEnrichment';
@@ -310,7 +312,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
    * `<InlineEditProvider>` — a bare / read-only `DetailSection` simply has no
    * session to read, exactly as it has no draft.
    */
-  const serverFieldErrors = useInlineEdit()?.fieldErrors ?? null;
+  const inlineSession = useInlineEdit();
+  const serverFieldErrors = inlineSession?.fieldErrors ?? null;
   /**
    * The caller's permissions, for the field question in-place edit asks of each
    * field (objectui#12103). With no provider mounted `isLoaded` is false and
@@ -331,6 +334,19 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
    */
   const [fieldsInPlace, setFieldsInPlace] = React.useState<string[]>([]);
   const recordCtx = useRecordContext();
+  /**
+   * The record form, opened at one field, for the rows the page cannot edit
+   * in place (objectstack#40011). Read only for this section's record: the
+   * host names the record its form opens for.
+   */
+  const formOpener = React.useContext(RecordFormOpenerContext);
+  const openFormAt =
+    formOpener &&
+    objectName === formOpener.objectName &&
+    recordCtx?.recordId != null &&
+    String(recordCtx.recordId) === formOpener.recordId
+      ? formOpener.open
+      : null;
   const inPlaceWriter = React.useMemo<FieldInPlaceWriter | null>(() => {
     if (!recordCtx?.dataSource || recordCtx.recordId == null) return null;
     if (objectName && recordCtx.objectName !== objectName) return null;
@@ -680,6 +696,15 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     const fieldEditable =
       !isReadonly && !isComputedField && !isSystemField && !isInlineExcluded && isWriteGranted;
     const canInlineEditField = fieldEditable && !!onEnterInlineEdit;
+    // A credential or a container the reader may change but the page cannot
+    // edit in place (objectstack#40011): every gate of `fieldEditable` but the
+    // type's. Its row offers the record form at this field, never an editor
+    // here; the edit state draws no input for it either. Not while an inline
+    // draft is live: the form is not stacked on it, as the header's Edit is not.
+    const editInForm =
+      !isEditing && !inlineSession?.editing && !!openFormAt &&
+      !isReadonly && !isComputedField && !isSystemField && isWriteGranted &&
+      isEditInFormDetailFieldType(field.type, objectDefField?.type);
     // On the field face a value is edited alone and saved on its own
     // (objectstack#36475); elsewhere, and where the page's record cannot be
     // written from here, the gesture enters the whole-record session.
@@ -1105,6 +1130,31 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
               />
             )}
           </div>
+          {editInForm && openFormAt && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    // Drawn on hover and focus at every face: the value's own
+                    // click does nothing on this row, so this is the only way
+                    // in for a pointer too.
+                    className={PENCIL_CLASS}
+                    data-detail-edit-in-form=""
+                    aria-label={t('detail.editInForm')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openFormAt(field.name);
+                    }}
+                  >
+                    <SquarePen className="h-3 w-3" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t('detail.editInForm')}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
           {canInlineEditField && (
             <TooltipProvider>
               <Tooltip>

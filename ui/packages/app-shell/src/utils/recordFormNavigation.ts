@@ -87,6 +87,29 @@ export function readRecordFormCreateValues(state: unknown): Record<string, unkno
 }
 
 /**
+ * The history-state key naming the field an edit form opens at
+ * (objectstack#40011): a record page row's "Edit in form" opens the record
+ * form scrolled to that field, with focus on it. History state for the reason
+ * {@link RECORD_FORM_CREATE_VALUES_STATE} gives: where focus lands is not
+ * something anyone shares or bookmarks. Read by the overlay and by the
+ * full-page form (`RecordFormPage`).
+ */
+export const RECORD_FORM_FOCUS_STATE = 'recordFormFocus';
+
+/** How a host opens the record form (`RecordDetailView`'s `onEdit`). */
+export interface RecordFormOpenOptions {
+  /** The field the form opens scrolled to, with focus on it. */
+  focusField?: string;
+}
+
+/** The field a history entry opens its edit form at, if any. */
+export function readRecordFormFocus(state: unknown): string | undefined {
+  if (!state || typeof state !== 'object') return undefined;
+  const name = (state as Record<string, unknown>)[RECORD_FORM_FOCUS_STATE];
+  return typeof name === 'string' && name !== '' ? name : undefined;
+}
+
+/**
  * Build a record-form navigation target.
  *
  * Returns:

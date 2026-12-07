@@ -1595,6 +1595,7 @@ const ar = {
     longContentDiscardPrompt: 'تجاهل التغييرات؟',
     longContentKeepEditing: 'متابعة التحرير',
     longContentDiscard: 'تجاهل',
+    editInForm: 'تعديل في النموذج',
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
     unknownUser: "غير معروف",

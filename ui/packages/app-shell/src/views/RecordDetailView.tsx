@@ -10,9 +10,11 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
-import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
+import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount } from '@object-ui/plugin-detail';
+import type { RecordFormOpener } from '@object-ui/plugin-detail';
+import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, PageHeaderActions, PageHeaderPhoneContext, PageHeaderTrailingContext, PanelToggles, ObjectIconTile, RecordHeaderBarContext, RecordHeaderStateContext, RecordTopBar, RecordTopBarButton, cn, useRecordStepKeys, type PanelToggleItem, type RecordHeaderBar, type RecordHeaderGroupParts, type RecordHeaderState, type RecordTopBarStepper } from '@object-ui/components';
 import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
@@ -140,9 +142,11 @@ interface RecordDetailViewProps {
   /**
    * Opens the record form for `record`. `objectName` names the object the
    * record belongs to, which inside a drawer level is the level's and not
-   * always the route's (objectstack#33111).
+   * always the route's (objectstack#33111). `options.focusField` names the
+   * field the form opens scrolled to and focused on, when a row's "Edit in
+   * form" asked for it (objectstack#40011).
    */
-  onEdit: (record: any, objectName?: string) => void;
+  onEdit: (record: any, objectName?: string, options?: RecordFormOpenOptions) => void;
   /**
    * When provided, this object name overrides the value derived from the
    * current URL (`useParams()`). Used when rendering the detail inside a
@@ -4577,6 +4581,23 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const paletteEdit = embedded
     ? undefined
     : (synthSystemActions.find((action) => action.name === 'sys_edit') as RecordHeaderEditEntry | undefined);
+  // objectstack#40011 — a row the page cannot edit in place (a credential or a
+  // container) offers "Edit in form": the record form the header's Edit opens,
+  // at that field. Offered exactly while that Edit is offered and pressable,
+  // and on a page drawing body tables too, where Edit enters the edit state
+  // instead: the edit state draws no input for these rows, so the form is
+  // their one way in there as well.
+  const headerEdit = synthSystemActions.find((action) => action.name === 'sys_edit') as
+    | RecordHeaderEditEntry
+    | undefined;
+  const recordFormOpener: RecordFormOpener | null =
+    headerEdit && !headerEdit.disabled && objectName && pureRecordId
+      ? {
+          objectName,
+          recordId: String(pureRecordId),
+          open: (fieldName) => onEdit({ id: pureRecordId }, objectName, { focusField: fieldName }),
+        }
+      : null;
 
   // The synth path hands ONLY business actions (authored on objectDef and
   // routed to the record_page location, e.g. Lead.convert) to the page
@@ -5212,6 +5233,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           })}
         >
         <PublishRecordEditCommand edit={paletteEdit} />
+        <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -5612,6 +5634,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </DiscussionContextProvider>
         </HighlightFieldsProvider>
         </RecordEditStateController>
+        </RecordFormOpenerContext.Provider>
         </InlineEditProvider>
       </RecordContextProvider>
 

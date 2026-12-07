@@ -1492,6 +1492,7 @@ const zhHant = {
     longContentDiscardPrompt: '放棄更改？',
     longContentKeepEditing: '繼續編輯',
     longContentDiscard: '放棄',
+    editInForm: '在表單中編輯',
     lockedByApproval: '審批中已鎖定',
     lockedTooltip: '該記錄有待審批的請求，編輯已被鎖定',
     lockedByState: '當前狀態下不可編輯',
