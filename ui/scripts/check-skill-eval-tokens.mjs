@@ -141,6 +141,12 @@
  * narrow the entry to what a wrong answer writes (`fuzzy:`, not `fuzzy`), or drop
  * it. Plain substring, case-sensitive: that is how the assertion is graded.
  *
+ * ⭐ This one refusal is taken over the WHOLE published catalog, every
+ * `skills/BUNDLE/evals/*.json`, and not only over the bundle this gate scores.
+ * It reads a case against itself and no guide, so it holds for any bundle; the
+ * taught-token oracle does not, and `skill-eval-own-answer.mjs` says why. A bundle read that way is counted in the
+ * summary and scored on nothing else.
+ *
  * ## `must_contain_any`: the any-of form, read the way the runner reads it
  *
  * The skill-evals runner (`packages/qa/scenarios/src/skill-evals/cases.ts`,
@@ -208,6 +214,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from './invoked-as.mjs';
 import { skillsWalk } from './skill-bundle-root.mjs';
+import { ownAnswerFinding, ownAnswerHits, ownAnswerSelfTestCases, scanCatalogOwnAnswer } from './skill-eval-own-answer.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -225,9 +232,10 @@ export const SCAN_ROOTS = ['skills'];
  * A skill BUNDLE is any directory under a scan root that contains an `evals/`
  * directory. The oracle corpus is every `.md` under THAT bundle — which is what
  * "the answering agent loads the whole skill" means when there is more than one
- * skill. Today there is exactly one bundle, `skills/objectui`, so this is
- * identical to "every `.md` under `skills/`"; it is written per-bundle so it
- * stays correct rather than accidentally right.
+ * skill. The scored population is one bundle, `skills/objectui`, and each
+ * bundle is scored against its own `.md` only, never the catalog's. The other
+ * bundles of the published catalog are read for `forbids-own-answer` alone
+ * (`skill-eval-own-answer.mjs`) and are no population for this oracle.
  */
 export const ORACLE = 'bundle-wide';
 
@@ -496,17 +504,7 @@ export function analyze({ root, baseline = KNOWN_UNTAUGHT_EVAL_TOKENS }) {
 
         // A forbidden entry the case's own reference answer writes fails that
         // answer: refused, so the entry is narrowed or dropped (header).
-        const expected = typeof item.expected_output === 'string' ? item.expected_output : '';
-        for (const token of Array.isArray(mustNotContain) ? mustNotContain : []) {
-          if (typeof token !== 'string' || token === '' || !expected.includes(token)) continue;
-          shapeFindings.push({
-            site: `${evalPath} eval ${item.id}`,
-            reason: 'forbids-own-answer',
-            detail:
-              `must_not_contain holds ${JSON.stringify(token)}, which this case's own expected_output ` +
-              'contains — narrow it to what a wrong answer writes, or drop it',
-          });
-        }
+        for (const token of ownAnswerHits(item)) shapeFindings.push(ownAnswerFinding(evalPath, item.id, token));
 
         // ⛔ `must_not_contain` stops at the checks above and is NEVER scored
         // against the guides. The header states why; the self-test pins that an
@@ -553,6 +551,13 @@ export function analyze({ root, baseline = KNOWN_UNTAUGHT_EVAL_TOKENS }) {
     });
   }
 
+  // The rest of the published catalog, on the one axis that holds for any
+  // bundle (header). After the population verdict above on purpose: a bundle
+  // read here is scored on nothing, so it is no population for the oracle.
+  const catalog = scanCatalogOwnAnswer({ root, covered: new Set(bundles.map((b) => b.rel)) });
+  shapeFindings.push(...catalog.findings);
+  preconditions.push(...catalog.preconditions);
+
   const redBundle = rows.filter((r) => r.bundleWhole === 0);
   const redPerGuide = rows.filter((r) => !r.perGuideExists || r.perGuideWhole === 0);
   const red = ORACLE === 'bundle-wide' ? redBundle : redPerGuide;
@@ -561,7 +566,7 @@ export function analyze({ root, baseline = KNOWN_UNTAUGHT_EVAL_TOKENS }) {
   const redKeys = new Set(red.map((r) => r.key));
   const stale = [...baseline].filter((key) => !redKeys.has(key)).sort();
 
-  return { bundles, rows, preconditions, shapeFindings, red, redBundle, redPerGuide, fresh, stale };
+  return { bundles, rows, preconditions, shapeFindings, red, redBundle, redPerGuide, fresh, stale, catalog: catalog.bundles };
 }
 
 // ── Verdict ──────────────────────────────────────────────────────────────────
@@ -621,6 +626,11 @@ function report(result) {
       "token (case-sensitive) somewhere in its own bundle's markdown. `must_not_contain` is shape-checked, " +
       "refused when its own case's expected_output " +
       'contains it, and never scored against the guides.',
+  );
+  console.log(
+    `Read for forbids-own-answer alone: ${result.catalog.length} more bundle(s) of the published catalog, ` +
+      `${result.catalog.reduce((n, b) => n + b.evalFiles.length, 0)} eval file(s), ` +
+      `${result.catalog.reduce((n, b) => n + b.evalCount, 0)} eval(s). Their tokens are not scored against their guides.`,
   );
   console.log(
     `Baseline: ${KNOWN_UNTAUGHT_EVAL_TOKENS.size} row(s) declared in KNOWN_UNTAUGHT_EVAL_TOKENS (⛔ SHRINK-ONLY).`,
@@ -924,6 +934,9 @@ export function selfTest() {
       }).preconditions.some((p) => p.reason === 'unparseable'),
     );
 
+    // ── forbids-own-answer over the rest of the catalog ─────────────────────
+    ownAnswerSelfTestCases({ t, tree, analyze });
+
     // ── the row key is the unit a per-row fix removes ───────────────────────
     t(
       'the row key names file, eval and token, and keeps a token containing spaces whole',
@@ -942,7 +955,8 @@ export function selfTest() {
   console.log(
     `OK check-skill-eval-tokens self-test: ${cases.length} cases pass (the whole-token rule on all three ` +
       'measured false positives, both oracles on the sibling-taught row, must_not_contain never scored ' +
-      'against the guides but refused when its own expected_output writes it, ' +
+      'against the guides but refused when its own expected_output writes it, in the scored bundle and in the ' +
+      'rest of the catalog, ' +
       'the shrink-only baseline in both directions, must_contain_any shape, every-member teaching and the ' +
       'EMPTY tally each in both directions, and every precondition that must not read as a pass).',
   );

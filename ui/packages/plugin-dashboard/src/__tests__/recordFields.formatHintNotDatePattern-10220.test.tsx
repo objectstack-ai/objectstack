@@ -113,7 +113,8 @@ describe('renderFieldValue — a renderer hint is not a date pattern (objectui#1
       label: 'Opens at',
       def: { type: 'time', format: 'HH:mm' },
     });
-    expect(paint('14:30', meta).textContent).toBe('14:30');
+    // The `time` cell's clock face (objectstack#39988), not `formatDate`'s dash.
+    expect(paint('14:30', meta).textContent).toBe('2:30 pm');
   });
 
   it("CONTROL: a date field's `format: 'YYYY-MM-DD'` still takes the date face", () => {

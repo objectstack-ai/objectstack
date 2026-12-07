@@ -20,7 +20,8 @@
  *  - read-only by the VIEW field's `readonly`, and separately by the OBJECT
  *    definition's `readonly`, draws the word for `true` and for `false`, in
  *    `en` and `zh-CN`, with no checkbox in the row;
- *  - an editable boolean keeps today's checkbox face;
+ *  - an editable boolean keeps today's face, the control its form draws: a
+ *    `boolean` the checkbox, a `toggle` the switch (objectstack#39988);
  *  - a value that is not a boolean on a read-only boolean row keeps the shared
  *    "No value" affordance (objectui#8582): it is never read as `false`.
  *
@@ -80,6 +81,9 @@ const rowOf = (label: string): HTMLElement => {
 };
 const valueText = (label: string) => rowOf(label).textContent?.replace(label, '');
 const checkboxIn = (label: string) => rowOf(label).querySelector('[role="checkbox"]');
+const switchIn = (label: string) => rowOf(label).querySelector('[role="switch"]');
+/** Either boolean control: a read-only row draws neither. */
+const controlIn = (label: string) => rowOf(label).querySelector('[role="checkbox"], [role="switch"]');
 
 const DATA = { sso_enabled: true, mfa_required: false, region: 'eu-west-1' };
 
@@ -93,8 +97,8 @@ describe.each<[ReadonlyOn, string]>([
     expect(valueText('Region')).toBe('eu-west-1');
     expect(valueText('SSO Enabled')).toBe('Yes');
     expect(valueText('MFA Required')).toBe('No');
-    expect(checkboxIn('SSO Enabled'), 'no checkbox on the read-only true row').toBeNull();
-    expect(checkboxIn('MFA Required'), 'no checkbox on the read-only false row').toBeNull();
+    expect(controlIn('SSO Enabled'), 'no control on the read-only true row').toBeNull();
+    expect(controlIn('MFA Required'), 'no control on the read-only false row').toBeNull();
   });
 
   it('zh-CN: the word for true and for false, with no checkbox', () => {
@@ -102,8 +106,8 @@ describe.each<[ReadonlyOn, string]>([
     expect(valueText('Region')).toBe('eu-west-1');
     expect(valueText('SSO Enabled')).toBe('是');
     expect(valueText('MFA Required')).toBe('否');
-    expect(checkboxIn('SSO Enabled')).toBeNull();
-    expect(checkboxIn('MFA Required')).toBeNull();
+    expect(controlIn('SSO Enabled')).toBeNull();
+    expect(controlIn('MFA Required')).toBeNull();
   });
 
   it('a non-boolean value keeps the shared "No value" affordance, never read as false', () => {
@@ -111,18 +115,21 @@ describe.each<[ReadonlyOn, string]>([
     for (const label of ['SSO Enabled', 'MFA Required']) {
       expect(rowOf(label).querySelector('[data-slot="empty-value"]'), `"${label}" draws "No value"`).not.toBeNull();
       expect(valueText(label), `"${label}" draws no word`).not.toMatch(/Yes|No$/);
-      expect(checkboxIn(label)).toBeNull();
+      expect(controlIn(label)).toBeNull();
     }
   });
 });
 
 describe('an editable boolean keeps today\'s face (objectui#12933)', () => {
-  it('draws the checkbox, checked for true and unchecked for false, and no word', () => {
+  it('draws its form control, checked for true and unchecked for false, and no word', () => {
     renderSection('none', DATA, 'en');
+    // `boolean` reads as its checkbox, `toggle` as its switch (objectstack#39988).
     const on = checkboxIn('SSO Enabled');
-    const off = checkboxIn('MFA Required');
-    expect(on, 'the editable true row keeps its checkbox').not.toBeNull();
-    expect(off, 'the editable false row keeps its checkbox').not.toBeNull();
+    const off = switchIn('MFA Required');
+    expect(on, 'the editable boolean row keeps its checkbox').not.toBeNull();
+    expect(off, 'the editable toggle row draws its switch').not.toBeNull();
+    expect(switchIn('SSO Enabled'), 'the boolean row draws no switch').toBeNull();
+    expect(checkboxIn('MFA Required'), 'the toggle row draws no checkbox').toBeNull();
     expect(on!.getAttribute('data-state')).toBe('checked');
     expect(off!.getAttribute('data-state')).toBe('unchecked');
     expect(valueText('SSO Enabled')).toBe('');

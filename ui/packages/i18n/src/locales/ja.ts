@@ -4203,7 +4203,7 @@ const ja = {
     },
     page: {
       title: "ごみ箱",
-      subtitle: "オブジェクトを選ぶと、削除されたレコードの表示、復元、ごみ箱を空にする操作ができます。削除されたレコードは表示された日付まで保持され、その後完全に削除されます。",
+      subtitle: "管理しているごみ箱の削除済みレコードをすべて、新しい順に表示します。オブジェクトを選ぶと、そのレコードだけを表示したり、ごみ箱を空にしたりできます。削除されたレコードは表示された日付まで保持され、その後完全に削除されます。",
       objectsList: "オブジェクト",
       objectsFilter: "オブジェクトを絞り込む",
       noObjectsTitle: "管理できるごみ箱はありません",
@@ -4228,6 +4228,13 @@ const ja = {
       emptied_one: "削除されたレコード {{count}} 件を完全に削除しました",
       emptied_other: "削除されたレコード {{count}} 件を完全に削除しました",
       emptyFailed: "{{object}}のごみ箱を空にできませんでした。",
+      allTitle: "削除済みのすべてのレコード",
+      colObject: "オブジェクト",
+      overviewEmpty: "管理しているごみ箱に削除済みのレコードはありません。",
+      overviewLoadFailed: "ごみ箱を読み込めませんでした。",
+      entryCount: "削除済みレコード {{count}} 件",
+      entryCount_one: "削除済みレコード {{count}} 件",
+      entryCount_other: "削除済みレコード {{count}} 件",
     },
   },
   objectActions: {

@@ -334,6 +334,16 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'RUNTIME SLOT (objectstack#35688) — a host-supplied function (the grid cell editor\'s commit); JSON has no '
       + 'function value (the objectui#6124 shape).',
   },
+  // objectstack#39988 — the side the in-cell figure sits on: the list grid
+  // hands its column's; the record page hands none.
+  inCellAlign: {
+    readers: [
+      'props@fields/src/widgets/CurrencyField.tsx', 'props@fields/src/widgets/NumberField.tsx',
+      'props@fields/src/widgets/PercentField.tsx',
+    ],
+    why: 'RUNTIME SLOT (objectstack#39988) — host plumbing: the side of the cell the host draws the value on is the '
+      + 'host\'s fact, not something a form document authors.',
+  },
   // ── runtime-only, by an existing ruling ─────────────────────────────────
   field: {
     readers: [
