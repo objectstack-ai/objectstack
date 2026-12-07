@@ -83,8 +83,10 @@ function renderCell(type: string, value: unknown, field: Record<string, unknown>
 
 const affordance = (root: HTMLElement) =>
   root.querySelector<HTMLElement>('[data-slot="empty-value"]');
+// The two-state control the cell draws: a checkbox for `boolean`, a switch for
+// `toggle` (objectstack#39988). Both carry `aria-checked`.
 const checkbox = (root: HTMLElement) =>
-  root.querySelector<HTMLElement>('[role="checkbox"]');
+  root.querySelector<HTMLElement>('[role="checkbox"], [role="switch"]');
 const completionIndicator = (root: HTMLElement) =>
   root.querySelector<HTMLElement>('[data-testid="completion-indicator"]');
 const offBadge = (root: HTMLElement) =>

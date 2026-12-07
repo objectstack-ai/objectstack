@@ -114,7 +114,8 @@ describe('objectui#8490 — an empty array is not a cell value, and these render
       it(`THE DEFECT — \`${type}\` holding [] draws no checkbox (a checked box was a fabricated \`true\`)`, () => {
         const { container } = renderCell(type, []);
         expect(
-          container.querySelector('[role="checkbox"]'),
+          // A `toggle` draws a switch (objectstack#39988): either control is the artefact.
+          container.querySelector('[role="checkbox"], [role="switch"]'),
           `${type}: a checked checkbox is a fabricated value for []`,
         ).toBeNull();
         expectAffordance(container, type);
