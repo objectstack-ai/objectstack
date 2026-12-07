@@ -33,7 +33,8 @@ interface ObjectSchemaFields {
  *   text.
  * - A whole line, `Label: old → new` with an empty side as the pack's word for
  *   empty: the record page's stream entry and the workbench home feed draw a
- *   change with this one composition.
+ *   change with this one composition. `fitSide` cuts a non-empty side for a
+ *   surface with less room (the home feed); absent, each side is whole.
  */
 export function useFieldChangeWording(objectName: string | undefined, objectSchema: unknown) {
   const { t } = useDetailTranslation();
@@ -76,10 +77,14 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
   );
 
   const changeLineText = React.useCallback(
-    (change: FieldChangeEntry): string => {
+    (change: FieldChangeEntry, fitSide: (text: string) => string = (text) => text): string => {
       const label = t('detail.fieldChangeLabel', { field: change.fieldLabel || labelOfField(change.field) });
       const empty = t('detail.fieldChangeEmpty');
-      return `${label} ${changeSideText(change, 'old') ?? empty} → ${changeSideText(change, 'new') ?? empty}`;
+      const side = (which: 'old' | 'new') => {
+        const text = changeSideText(change, which);
+        return text === null ? empty : fitSide(text);
+      };
+      return `${label} ${side('old')} → ${side('new')}`;
     },
     [labelOfField, changeSideText, t],
   );

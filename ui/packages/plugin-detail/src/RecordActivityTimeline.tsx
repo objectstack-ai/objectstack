@@ -732,7 +732,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // change itself, then who and when. 「状态 新建 → 已联系 · Dev Admin · 昨天」.
   // Each change reads as its line under a row does (objectstack#36290): the
   // same label, the same sides, the same word for empty.
-  const changesText = (item: FeedItem): string => (item.fieldChanges ?? []).map(changeLineText).join('; ');
+  const changesText = (item: FeedItem): string => (item.fieldChanges ?? []).map((change) => changeLineText(change)).join('; ');
   // An activity row paired with its audit entry (objectstack#30122) reads as
   // its own summary; the before and after values sit on the same row.
   const systemLineText = (item: FeedItem): string => {

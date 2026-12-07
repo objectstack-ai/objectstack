@@ -671,6 +671,27 @@ export function HomeContinue({
  * between rows); each row the actor (13 px / 500), the verb and target muted,
  * and a 12 px line of time and object; "View all activity →" the last, 40 px row.
  */
+/** How much of one side of a change a Home row shows: its first lines, then a cut mark. */
+const GLANCE_SIDE_LINES = 2;
+const GLANCE_SIDE_CHARS = 120;
+
+/**
+ * One side of a change as a Home row shows it: its line breaks kept, at most
+ * its first {@link GLANCE_SIDE_LINES} lines and {@link GLANCE_SIDE_CHARS}
+ * characters, `…` where more follows, so a long old side cannot push the new
+ * side out of the row. The record page's 动态 tab draws the side whole.
+ */
+function glanceSide(text: string): string {
+  const lines = text.split('\n');
+  let shown = lines.slice(0, GLANCE_SIDE_LINES).join('\n');
+  let cut = lines.length > GLANCE_SIDE_LINES;
+  if (shown.length > GLANCE_SIDE_CHARS) {
+    shown = shown.slice(0, GLANCE_SIDE_CHARS - 1).trimEnd();
+    cut = true;
+  }
+  return cut && !shown.endsWith('\u2026') ? `${shown}\u2026` : shown;
+}
+
 /**
  * One row's line of Home's activity card: the actor, then what happened, at
  * most three lines tall with the whole text as the line's title.
@@ -680,7 +701,8 @@ export function HomeContinue({
  * change through `useFieldChangeWording`, the one wording both surfaces share,
  * so an empty side is the pack's word for empty (never the audit writer's
  * empty marker) and a `markdown` / `html` / `richtext` side is plain text with
- * its line breaks kept (never its tags or markdown syntax). The words come from
+ * its line breaks kept (never its tags or markdown syntax), cut to a glance
+ * ({@link glanceSide}). The words come from
  * the row object's definition, read as `ActivityObjectLabel` reads it; until
  * that definition holds the object's fields, and for every other row, the line
  * is the server's sentence as served. Drawn as text either way: nothing stored
@@ -693,7 +715,7 @@ function HomeActivityLine({ item }: { item: ActivityItem }) {
   const { changeLineText } = useFieldChangeWording(item.objectName, def);
   const what =
     item.fieldChanges && fields && typeof fields === 'object'
-      ? item.fieldChanges.map(changeLineText).join('; ')
+      ? item.fieldChanges.map((change) => changeLineText(change, glanceSide)).join('; ')
       : item.description;
   return (
     <p className="line-clamp-3 whitespace-pre-line break-words" title={`${item.user} ${what}`} data-testid="home-activity-line">

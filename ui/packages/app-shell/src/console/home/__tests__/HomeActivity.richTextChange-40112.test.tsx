@@ -11,6 +11,8 @@
  * it (objectstack#40112): an empty side as the pack's word for empty, never the
  * audit writer's empty marker, and a `richtext` / `html` / `markdown` side as
  * plain text with its line breaks kept, never its tags or markdown syntax.
+ * Each side is cut to its first two lines (and 120 characters) so a long old
+ * side cannot push the new one out of the row; the record tab draws it whole.
  *
  * The rows are `sys_activity` rows as plugin-audit serves them, read by the
  * real `activityRowToActivityItem`: the served summary is the server's sentence
@@ -131,12 +133,20 @@ describe("Home's activity card draws a field change as the record tab does (obje
     expect(whats()).toEqual(['Description: Empty → 回电要点：报价\n• 确认交期']);
   });
 
-  it('a markdown change keeps its line breaks and drops its syntax; the line keeps them as line breaks', () => {
+  it('a markdown change drops its syntax and keeps its line breaks, a side cut to its first two lines', () => {
     renderCard('zh-CN', [item(served('a2', 'biz_article', 'body', '正文', '∅', MARKDOWN))]);
-    expect(whats()).toEqual(['正文： 空 → 欢迎\n这是加粗文字。\n• 第一项']);
+    expect(whats()).toEqual(['正文： 空 → 欢迎\n这是加粗文字。\u2026']);
     const line = screen.getByTestId('home-activity-line');
     expect(line).toHaveClass('whitespace-pre-line');
     expect(line).toHaveClass('line-clamp-3');
+  });
+
+  it('a long old side is cut to a glance, so the new side still shows in the row', () => {
+    const longOld = `# Set up\n\n${'word '.repeat(60)}\n\n## More`;
+    renderCard('en', [item(served('a6', 'biz_article', 'body', 'Body', longOld, 'new **text**'))]);
+    const [what] = whats();
+    expect(what).toMatch(/^Body: Set up\nword word .*\u2026 → new text$/);
+    expect(what!.length).toBeLessThan(160);
   });
 
   it('an html side: a stored script is dropped and never runs, an event attribute goes with its tag', () => {
