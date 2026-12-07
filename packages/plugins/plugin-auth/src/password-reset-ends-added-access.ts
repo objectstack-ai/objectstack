@@ -131,8 +131,10 @@
  * deployment holds no `sys_api_key`, `sys_oauth_application` or
  * `sys_scim_connection_credential` store, so there is no key, registered app
  * or minted credential to end; the sign-in accounts are read through the
- * vendor's adapter either way, and so are the OAuth grants, which live in
- * better-auth's own in-memory store then, where their plugins are mounted.
+ * vendor's adapter either way, and the OAuth grants, which live in
+ * better-auth's own in-memory store then, are ended through that adapter
+ * where their plugins are mounted ({@link resetOAuthGrantStore}), by every
+ * reset that hands it.
  */
 
 import { isExpired } from '@objectstack/core';
@@ -404,10 +406,11 @@ async function endGrantRows(store: OAuthGrantRows, model: string, userId: string
  * End every OAuth grant and approved device sign-in of `userId`, in
  * {@link OAUTH_GRANT_STORES} order, in each store whose plugin `oauth` says is
  * mounted; no `oauth`, nothing. The arm a completed self-service reset and the
- * forced resets (`forced-reset-revocation.ts`) share; each hands the project
- * database's stores ({@link storedOAuthGrants}), which count every plugin as
- * mounted, so a reset ends every grant whatever plugins are mounted now (only
- * a manager with no data engine hands the vendor's own adapter). Counts each row into
+ * forced resets (`forced-reset-revocation.ts`) share; each hands the store
+ * {@link resetOAuthGrantStore} chooses: the project database's stores
+ * ({@link storedOAuthGrants}), which count every plugin as mounted, so a reset
+ * ends every grant whatever plugins are mounted now, or, with no data engine
+ * that can read, the vendor's own adapter. Counts each row into
  * `ended` as it is deleted, so a caller that hands its own tally still holds
  * what was ended when a later store fails. Throws when a read or a delete
  * fails, a mounted plugin's store cannot be reached, or a row survives its
@@ -478,6 +481,36 @@ export function storedOAuthGrants(engine: OAuthGrantEngine): MountedOAuthGrants 
       },
     },
   };
+}
+
+/**
+ * The account's OAuth grants as better-auth's own storage adapter holds them,
+ * each store read only where its plugin is mounted, read off the vendor's own
+ * plugin registry (`getPlugin`). The store a reset falls back to when it has
+ * no data engine that can read ({@link resetOAuthGrantStore}).
+ */
+export function vendorOAuthGrants(
+  context: { adapter?: unknown; getPlugin?(pluginId: string): unknown } | null | undefined,
+): MountedOAuthGrants {
+  return {
+    store: context?.adapter as OAuthGrantRows | undefined,
+    mounted: (pluginId: string) => typeof context?.getPlugin === 'function' && Boolean(context.getPlugin(pluginId)),
+  };
+}
+
+/**
+ * Where a reset ends the account's OAuth grants: the one choice every reset
+ * makes, the self-service doors and the forced resets alike
+ * (`forced-reset-revocation.ts`). The project database
+ * ({@link storedOAuthGrants}) when `engine` can read, whatever plugins are
+ * mounted now; otherwise the vendor's adapter the caller hands (`fallback`,
+ * {@link vendorOAuthGrants}), where it has one. Neither, no grant is read.
+ */
+export function resetOAuthGrantStore(
+  engine: Partial<OAuthGrantEngine> | null | undefined,
+  fallback?: MountedOAuthGrants,
+): MountedOAuthGrants | undefined {
+  return engine && typeof engine.find === 'function' ? storedOAuthGrants(engine as OAuthGrantEngine) : fallback;
 }
 
 /**

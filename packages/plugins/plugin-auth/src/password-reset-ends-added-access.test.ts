@@ -21,7 +21,9 @@
  *    access tokens) and its approved device sign-ins, and no other
  *    account's, whatever plugins are mounted now: where the OAuth provider
  *    and device authorization are mounted, and where neither is, by every
- *    reset;
+ *    reset; every reset chooses the store the same way, so a forced reset
+ *    with no data engine that can read ends them through better-auth's own
+ *    adapter, as a self-service reset does;
  *  - a reset that does not complete ends nothing;
  *  - a password change ends none of these, and mails the account
  *    `auth.password_changed_notice` listing what stays active (not a revoked
@@ -64,6 +66,7 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { setOperatorPassword } from './operator-password-reset.js';
+import { runAdminSetUserPassword, type AdminUserEndpointDeps } from './admin-user-endpoints.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
 import { inviteForAudienceGate } from './audience-gate-test-support';
@@ -566,6 +569,46 @@ describe('a password reset ends every OAuth grant the account holds, whatever pl
     expect(await grantsOf(s, s.userId)).toEqual(NONE);
     expect(await grantStands(), 'the MCP door refuses a token of the grant after it').toBe(false);
     // The control: the administrator's own grants stay.
+    expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
+  }, 60_000);
+
+  it("an administrator's forced reset with no data engine that can read ends them through better-auth's own adapter; another account keeps its own", async () => {
+    const s = await stage({ plugins: { oidcProvider: true, deviceAuthorization: true } });
+    await authorize(s, s.userId, 'user');
+    await authorize(s, s.adminUserId, 'admin');
+    const m = s.manager;
+    const quiet = { warn() {}, info() {}, error() {}, debug() {} };
+    // The deps the auth plugin hands the forced-reset door, from the same
+    // manager, but with no data engine to read through.
+    const deps = {
+      getAuthApi: () => m.getApi(),
+      getAuthContext: () => m.getAuthContext(),
+      getDataEngine: () => undefined,
+      assertPasswordComplexity: (pw: string) => m.checkPasswordComplexity(pw),
+      noteMustChangePasswordIssued: () => m.noteMustChangePasswordIssued(),
+      phoneNumberEnabled: () => m.isPhoneNumberEnabled(),
+      getMembershipPolicy: () => m.getMembershipPolicy(),
+      logger: quiet,
+    } as unknown as AdminUserEndpointDeps;
+    expect(await grantsOf(s, s.userId)).toEqual(ALL);
+
+    const forced = await runAdminSetUserPassword(
+      deps,
+      new Request(`${ORIGIN}${BASE}/admin/set-user-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', origin: ORIGIN },
+        body: JSON.stringify({ userId: s.userId, newPassword: SECOND, mustChangePassword: false }),
+      }),
+      { id: s.adminUserId, email: ADMIN_EMAIL },
+    );
+
+    expect(forced.status, JSON.stringify(forced.body)).toBe(200);
+    // What it could not read keeps the outcome incomplete; the grants it could reach are ended.
+    expect((forced.body as { data?: { revoked?: Record<string, unknown> } }).data?.revoked).toMatchObject({
+      authorizedApps: 1,
+      complete: false,
+    });
+    expect(await grantsOf(s, s.userId)).toEqual(NONE);
     expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
   }, 60_000);
 

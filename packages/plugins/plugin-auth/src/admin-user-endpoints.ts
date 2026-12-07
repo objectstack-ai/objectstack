@@ -74,6 +74,13 @@ export interface AuthContextLike {
       password: string;
     }): Promise<unknown>;
   };
+  /**
+   * better-auth's storage adapter and plugin registry: where the forced
+   * reset's revocation ends the user's OAuth grants when the data engine
+   * cannot read (`resetOAuthGrantStore`, `forced-reset-revocation.ts`).
+   */
+  adapter?: OAuthGrantRows;
+  getPlugin?(pluginId: string): unknown;
 }
 
 export interface AdminUserEndpointDeps {
@@ -238,6 +245,7 @@ export interface EndpointResult {
 import { generatePlaceholderEmail } from './placeholder-email.js';
 import { authSystemWriteContext, runAttributedToUser } from './auth-actor-attribution.js';
 import { revokeSessionsAndApiKeys, type ForcedResetRevocationOutcome } from './forced-reset-revocation.js';
+import { vendorOAuthGrants, type OAuthGrantRows } from './password-reset-ends-added-access.js';
 import { reconcileMembership, type MembershipPolicy } from './reconcile-membership.js';
 import { resolveDefaultOrgId } from './tenancy-service.js';
 import type { AddMemberCapableApi } from './organization-add-member.js';
@@ -1277,7 +1285,11 @@ export async function runAdminSetUserPassword(
   // ran and then a failed password write would sign the user out with their
   // old password still the valid one.
   const revocation: ForcedResetRevocationOutcome | undefined = revokeSessionsAndKeys
-    ? await revokeSessionsAndApiKeys(deps.getDataEngine(), userId, { logger: deps.logger, auditActorId: actor.id })
+    ? await revokeSessionsAndApiKeys(deps.getDataEngine(), userId, {
+        logger: deps.logger,
+        oauthFallback: vendorOAuthGrants(authCtx),
+        auditActorId: actor.id,
+      })
     : undefined;
 
   await writeAdminAudit(deps, {
