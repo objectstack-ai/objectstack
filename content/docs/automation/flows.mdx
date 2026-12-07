@@ -1959,6 +1959,17 @@ scope and the ending step's, never the wider, whichever agent ended the child.
 A parent woken bounded whose next steps fail stays bounded when it is restored
 and its continuation re-sent.
 
+An agent never moves another person's run. A run belongs to the user it acts
+for when it runs as an agent's delegation, else to its own user. An approval
+decision (a vote included) or a recall an agent asks for inside a `subflow`
+child or a `map` item is refused `403 PERMISSION_DENIED`, with nothing
+recorded, when any parent run above the child belongs to another person than
+the user the agent acts for; that person acts in person. When a child's ending
+step was taken for another person all the same (a record delete, which has
+already landed, or a continuation re-sent after a repair), the parent continues
+as its own person on an empty consented scope, keeping its own agent when it
+runs as a delegation, and so does each parent above it.
+
 A child that fails terminally after the pause fails every waiting ancestor, so
 none of them is left stranded as resumable-forever. **When the child's failure
 is a strand** — its resume consumed the pause and a downstream node threw —

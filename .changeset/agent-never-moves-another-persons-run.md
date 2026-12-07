@@ -3,13 +3,18 @@
 '@objectstack/service-automation': patch
 ---
 
-feat(approvals): an agent never moves another person's run
+fix(approvals)!: an agent never moves another person's run
 
-Clause-②: no
+Clause-②: yes (narrowing)
 Metadata-protocol: none
+Skills-docs: updated here — the published skills teach no delegated-agent approval or parent-run identity behaviour; the flows and approvals docs teach the rule
 
-Rule: an agent acting for a person never moves a nested run that belongs to another person. A person is the one a run acts for when it runs as an agent's delegation, else its own user.
+<!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain three optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
 
-- **Decide and recall:** when an OAuth-delegated agent decides or recalls an approval request inside a `subflow` child or a `map` item, and the parent run that the child would wake belongs to someone other than the person the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and the parent is not woken. An approver who decides in person is unchanged. An approver's agent on a run the approver started is unchanged too.
-- **Record delete:** a delete has already landed when it voids a pending `map` item, so it cannot be refused. When another person's agent made the delete, the batch above the item now continues as its own person on an empty ceiling. Before, it continued as the deleting agent.
-- **Engine:** when a child's ending act is for another person than the one its parent belongs to, the parent now continues as its own person on an empty ceiling. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes) and `person` (the person the run belongs to).
+**BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
+
+- **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
+- **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end is refused.
+- **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation.
+- **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to) and `clientId` (the agent client a run that runs as its person's delegation acts through). That is the widening half of this change.
+- **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
