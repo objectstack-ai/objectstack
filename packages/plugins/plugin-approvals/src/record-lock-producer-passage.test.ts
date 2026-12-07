@@ -28,7 +28,7 @@
  *
  * A stand-in engine over in-memory rows: `getSchema` answers the declared
  * objects and `find` filters by the `where` shapes the producer's reads send
- * (equality, `$in`, `$null`). The real-engine rig for the pending arm is
+ * (equality, `$in`, `$null`), and `limit` after the filter. The real-engine rig for the pending arm is
  * `record-lock-one-read-37770.integration.test.ts`; this file holds the arm it
  * does not drive.
  */
@@ -67,6 +67,8 @@ const SCHEMAS: Record<string, any> = {
 
 function matches(row: Record<string, unknown>, where: Record<string, unknown> | undefined): boolean {
   for (const [key, cond] of Object.entries(where ?? {})) {
+    // The producer's reads send no combinator; refuse one rather than read it as a field.
+    if (key.startsWith('$')) throw new Error(`stand-in engine: combinator ${key} is not implemented`);
     const value = row[key];
     if (cond && typeof cond === 'object' && !Array.isArray(cond)) {
       const c = cond as Record<string, unknown>;
@@ -84,9 +86,10 @@ function engineOver(tables: Record<string, Array<Record<string, unknown>>>) {
   const reads: string[] = [];
   const engine = {
     getSchema: (name: string) => SCHEMAS[name],
-    find: async (object: string, opts: { where?: Record<string, unknown> } = {}) => {
+    find: async (object: string, opts: { where?: Record<string, unknown>; limit?: number } = {}) => {
       reads.push(object);
-      return (tables[object] ?? []).filter((row) => matches(row, opts.where));
+      const rows = (tables[object] ?? []).filter((row) => matches(row, opts.where));
+      return typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
     },
   };
   return { engine: engine as any, reads };
