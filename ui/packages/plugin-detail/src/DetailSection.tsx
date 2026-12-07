@@ -596,7 +596,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // A frameless section (objectstack#27055) takes 1–3 columns by the fields it
   // shows, never the object-wide count, and at most two beside the right
   // column of the two-column tier (objectstack#27524).
-  const framelessColumns = framelessSectionColumns(visibleFields.length, framelessColumnCap);
+  // #39711 — a field group's declared count (`fieldGroups[].columns`) decides
+  // in place of the cap and the field count.
+  const framelessColumns = framelessSectionColumns(visibleFields.length, framelessColumnCap, section.fieldGroupColumns);
   const effectiveColumns = frameless
     ? framelessColumns
     : Math.min(rawColumns, Math.max(1, visibleFields.length));
@@ -992,6 +994,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           // The field list (objectstack#36147): one row under the other, a
           // hairline between them.
           listFace && 'border-b border-border/50 py-1.5 last:border-b-0',
+          // #39711 — a two-column field list (a group declaring `columns: 2`)
+          // ends on a row of two cells: the left one drops its hairline too,
+          // where the container is wide enough to draw two.
+          listFace && framelessColumns === 2 && '@xl:[&:nth-last-child(2):nth-child(odd)]:border-b-0',
         )}
         data-detail-field-row={frameless ? '' : undefined}
         // The field this row draws: how a page finds a field's place, e.g. to

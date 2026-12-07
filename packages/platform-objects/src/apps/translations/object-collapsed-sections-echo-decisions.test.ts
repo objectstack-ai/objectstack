@@ -1029,7 +1029,11 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // page's field tabs) — the row and its `key` and `groups` sub-rows, six
     // leaves (three labels, three help texts), authored in every translated
     // locale, so `openEchoes` stays at zero.
-    expect(OPEN_LEAVES.length).toBe(140);
+    // 142 since the `fieldGroups` repeater gained its `columns` sub-row (how
+    // many columns the group lays its fields out in on the record page) —
+    // label and help text, authored in every translated locale, so
+    // `openEchoes` stays at zero.
+    expect(OPEN_LEAVES.length).toBe(142);
     expect(PANEL_LEAVES.some((l) => l.path === 'fields.placeholder')).toBe(false);
     expect(OPEN_LEAVES.some((l) => l.path === 'fields.placeholder')).toBe(true);
     for (const path of ['name', 'label', 'fields', 'fields.valueDomain', 'fields.deleteBehavior', 'fields.expression']) {
