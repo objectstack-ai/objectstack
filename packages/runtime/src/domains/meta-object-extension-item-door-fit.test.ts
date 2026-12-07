@@ -130,7 +130,7 @@ describe('an object_extension item\'s override refusals fit the item door (#2883
             + 'it adds to the object it extends and is stored under that object\'s name. '
             + `Remove \`overrides\` and edit the object_extension '${TARGET}' itself.`,
         );
-        expect(e.message).not.toMatch(/new name|new similar/);
+        expect(e.message).not.toMatch(/new name|new similar|Save as new/);
         expect(await rows()).toEqual([]);
     });
 
@@ -158,7 +158,7 @@ describe('an object_extension item\'s override refusals fit the item door (#2883
         expect(envelope(e)).toEqual(REFUSED);
         expect(e.message).toBe(
             '\'permission/crm_perm\' carries `overrides`, but a permission takes no override (ADR-0146 D6). '
-            + 'Remove `overrides` and create your own permission under a new name ("new similar").',
+            + 'Remove `overrides` and create your own permission under a new name ("Save as new").',
         );
         expect(await rows()).toEqual([]);
     });

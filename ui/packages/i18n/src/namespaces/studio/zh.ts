@@ -204,14 +204,14 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.readOnly.artifact': '只读（该权限集由代码包提供）',
   // objectui#5987 — 见 EN 表同键注释：裁定的路径（新建类似）放在最前。
   'perm.readOnly.artifact.hint':
-    '该权限集由代码包提供，因此在此处被锁定：在环境作用域下编辑它属于覆盖（overlay）已打包的条目，而元数据类型注册表对 permission 声明 allowEnvironmentOverlay 为 false（ADR-0131 D6 禁止对已打包权限集做环境覆盖：会造成权限静默漂移）。服务端会以 403 not_overridable 拒绝该写入。请「新建类似」：服务端以新名称把副本存入存放你的修改的软件包（只读包则为其配对的 .custom 包），并说明存在哪里；你编辑副本，升级会继续流向这个基线。其他途径：修改源工件后重新部署，或新建一个运行时权限集。OS_METADATA_WRITABLE 逃生阀不会开放由包提供的权限集（ADR-0131 D6）。',
+    '该权限集由代码包提供，因此在此处被锁定：在环境作用域下编辑它属于覆盖（overlay）已打包的条目，而元数据类型注册表对 permission 声明 allowEnvironmentOverlay 为 false（ADR-0131 D6 禁止对已打包权限集做环境覆盖：会造成权限静默漂移）。服务端会以 403 not_overridable 拒绝该写入。请「另存为新权限集」：服务端以新名称把副本存入存放你的修改的软件包（只读包则为其配对的 .custom 包），并说明存在哪里；你编辑副本，升级会继续流向这个基线。其他途径：修改源工件后重新部署，或新建一个运行时权限集。OS_METADATA_WRITABLE 逃生阀不会开放由包提供的权限集（ADR-0131 D6）。',
   // objectui#5987 — 见 EN 表同键注释。
-  'perm.clone.action': '新建类似',
+  'perm.clone.action': '另存为新权限集',
   'perm.clone.hint':
     '以你指定的新名称复制该权限集。服务端把副本存放在这个基线旁、存放你的修改的软件包中，并说明存在哪里；升级会继续流向由包提供的基线。',
   'perm.clone.guidance':
-    '已锁定：该权限集由代码包提供，不能在此处原地编辑（升级会继续流向它）。请「新建类似」—— 服务端以新名称把副本存入存放你的修改的软件包，你编辑副本即可。',
-  'perm.clone.dialogTitle': '新建类似权限集',
+    '已锁定：该权限集由代码包提供，不能在此处原地编辑（升级会继续流向它）。请「另存为新权限集」—— 服务端以新名称把副本存入存放你的修改的软件包，你编辑副本即可。',
+  'perm.clone.dialogTitle': '另存为新权限集',
   'perm.clone.dialogBody': '以新的机器名和显示名复制 {name}。副本携带哪些内容由服务端决定，未复制的部分会由服务端说明。',
   'perm.clone.name': '新的机器名',
   'perm.clone.label': '新的显示名',
@@ -231,7 +231,7 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.holder.pick.package': '软件包 {package}',
   'perm.holder.pick.environment': '本环境自己的权限集',
   'perm.save.locked':
-    '保存被拒绝（403 not_overridable）：该权限集由代码包提供，服务端不接受原地编辑。请改用「新建类似」—— 服务端以新名称把副本存入存放你的修改的软件包，升级会继续流向这个基线。',
+    '保存被拒绝（403 not_overridable）：该权限集由代码包提供，服务端不接受原地编辑。请改用「另存为新权限集」—— 服务端以新名称把副本存入存放你的修改的软件包，升级会继续流向这个基线。',
   // Designer wrapper
   'designer.unsavedChanges': '未保存的修改',
   'designer.editingOverlay': '编辑覆盖层',
@@ -2570,9 +2570,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.auto.flowDeleted': '已删除流程「{item}」',
   // objectstack#28567 (ADR-0146 D4) — 流程的「新建类似」：克隆门以新的机器名与标签复制，
   // 副本为关闭状态，落在承载改动的软件包中；服务器的回答与拒绝原样显示。
-  'engine.studio.auto.newSimilar.action': '新建类似',
+  'engine.studio.auto.newSimilar.action': '另存为新流程',
   'engine.studio.auto.newSimilar.hint': '以新名称复制此流程。副本处于关闭状态，开启后才会运行。',
-  'engine.studio.auto.newSimilar.title': '新建类似流程',
+  'engine.studio.auto.newSimilar.title': '另存为新流程',
   'engine.studio.auto.newSimilar.bodyPair':
     '以新的机器名和显示名复制「{item}」。此软件包为只读，服务器会把副本以关闭状态保存到承载你对它所做改动的软件包中，并告诉你副本所在位置。',
   'engine.studio.auto.newSimilar.bodyHere':
@@ -4638,7 +4638,7 @@ const STUDIO_ZH: Record<string, string> = {
   // (The home's four Manage / All packages keys never shipped and are gone.)
   'engine.studio.landingHome': '应用搭建首页',
   'engine.studio.landing.title': '应用构建',
-  'engine.studio.landing.description': '在一个可写软件包里设计对象、表单、自动化与界面;编辑存为草稿,整包一次发布。源码与已安装的软件包为只读：可在此浏览，并用「定制」或「新建类似」修改其条目，修改保存在该软件包的 .custom 定制包中。',
+  'engine.studio.landing.description': '在一个可写软件包里设计对象、表单、自动化与界面;编辑存为草稿,整包一次发布。源码与已安装的软件包为只读：可在此浏览，并用「定制」或「另存为新…」修改其条目，修改保存在该软件包的 .custom 定制包中。',
   'engine.studio.landing.mineHeading': '我的软件包(可写)',
   'engine.studio.landing.noneWritable': '还没有可写软件包 — 新建一个开始。',
   'engine.studio.landing.dup': '复制',
@@ -4646,7 +4646,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.dupGo': '复制并进入构建器',
   'engine.studio.landing.dupCreated': '已复制为可写软件包「{name}」',
   'engine.studio.landing.installedHeading': '已安装(只读 · 可浏览)',
-  'engine.studio.landing.readonlyHint': '源码与已安装的软件包为只读，不能在此编辑或复制。要修改其中一个，请打开条目并选择「定制」或「新建类似」：修改保存在该软件包的 .custom 定制包中，升级仍会到达已安装的软件包。',
+  'engine.studio.landing.readonlyHint': '源码与已安装的软件包为只读，不能在此编辑或复制。要修改其中一个，请打开条目并选择「定制」或「另存为新…」：修改保存在该软件包的 .custom 定制包中，升级仍会到达已安装的软件包。',
   'engine.studio.landing.marketplace': '或从应用市场安装一个模板应用',
   'engine.studio.landing.customizations.customized': '已定制 {customized} 项',
   'engine.studio.landing.customizations.separator': '，',
