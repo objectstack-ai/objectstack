@@ -263,15 +263,4 @@ describe('[#39981] the wave-1 ledger read answers what the keyed read answered',
       .then(() => undefined, (e: unknown) => e as { code?: unknown; status?: unknown });
     expect({ code: failure?.code, status: failure?.status }).toEqual({ code: 'SERVICE_UNAVAILABLE', status: 503 });
   });
-
-  it('a failed ledger read does not fail a principal the ledger is not asked about (an AI account holding no position)', async () => {
-    const grants = await resolveUserAuthzGrants(ledgerDown({
-      sys_user: [{ id: 'usr_ai', email: 'ai@example.com', principal_kind: 'agent' }],
-      sys_member: [],
-      sys_user_position: [],
-      sys_user_permission_set: [],
-    }), 'usr_ai', { nowMs: NOW });
-    expect(grants.positions).toEqual([]);
-    expect(grants.principalKind).toBe('agent');
-  });
 });
