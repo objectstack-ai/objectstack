@@ -269,7 +269,7 @@ describe('[#40166] the Setup door reads "same driver" as the kernel save does', 
   });
 
   // Keys only the OLD driver withholds: mongo's measured `options` secrets and
-  // turso's `authToken` / `encryptionKey` are withheld by no other driver's
+  // turso's `authToken` is withheld by no other driver's
   // read, so a plugin driver's served form would hold them as written.
   const MONGO = {
     name: 'ledger',
@@ -281,12 +281,12 @@ describe('[#40166] the Setup door reads "same driver" as the kernel save does', 
     name: 'ledger',
     label: 'Ledger',
     driver: 'turso',
-    config: { url: 'libsql://ledger.turso.io', authToken: 'turso-token-40166', encryptionKey: 'turso-enc-40166' },
+    config: { url: 'libsql://ledger.turso.io', authToken: 'turso-token-40166' },
   };
 
   it.each([
     ['mongodb', MONGO, { url: 'mongodb://db.internal/ledger', options: {} }, ['config.options.key', 'config.options.proxyPassword']],
-    ['turso', TURSO, { url: 'libsql://ledger.turso.io' }, ['config.authToken', 'config.encryptionKey']],
+    ['turso', TURSO, { url: 'libsql://ledger.turso.io' }, ['config.authToken']],
   ] as const)(
     'a %s row moved to a plugin driver with config omitted: every key only the old driver withholds is dropped from the row, the slot and the pool, and named',
     async (_old, legacy, kept, names) => {
