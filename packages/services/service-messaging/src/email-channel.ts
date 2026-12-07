@@ -18,6 +18,12 @@ import {
 } from './template-renderer.js';
 import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
+import {
+    resolveSenderAvatar,
+    templatePlacesSenderAvatar,
+    type AvatarStorageSurface,
+} from './sender-avatar.js';
+import { SENDER_AVATAR_HOLE } from './platform-inline-image-holes.js';
 
 /** The user identity object a recipient id is resolved to an address against (re-exported from the locale seam, #13881). */
 export { USER_OBJECT };
@@ -42,6 +48,12 @@ export interface EmailSenderSurface {
          * one. Optional: an org-less delivery sends without it.
          */
         organizationId?: string;
+        /**
+         * Structural mirror of `SendEmailInput.attachments` (`EmailAttachment`):
+         * the channel sends at most one, the sender's picture as an inline
+         * part (`cid`) its html references (`sender-avatar.ts`).
+         */
+        attachments?: Array<{ filename: string; content: string | Buffer; contentType?: string; cid?: string }>;
     }): Promise<{ id?: string } | unknown>;
     /**
      * Structural mirror of `IEmailService.isConfigured` — whether mail sent
@@ -174,6 +186,18 @@ export interface EmailChannelOptions {
      * ({@link templateRefusalAfterCurrencyReadFault}).
      */
     getTenantCurrency?(organizationId: string | undefined): Promise<string | undefined>;
+    /**
+     * The `storage` service the sender's picture is read from
+     * (`sender-avatar.ts`). Absent, or answering `undefined`: no picture is
+     * attached and a `{{ sender_avatar }}` hole renders empty.
+     */
+    getStorage?(): AvatarStorageSurface | undefined;
+    /**
+     * Whether the `mail` setting `sender_avatar_outside_recipients` is on:
+     * recipients outside the notification's organization see the sender's
+     * picture only then. Absent or rejecting: off (the default).
+     */
+    showSenderAvatarToOutsideRecipients?(): Promise<boolean>;
 }
 
 /**
@@ -568,12 +592,28 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
             // The row is the recipient organization's: the delivery's own
             // organization keys the read (see NotificationTemplateStore).
             const template = await opts.store.load(n.topic ?? '', 'email', locale, n.organizationId);
+            // [ruling 7473784420, Q1 A] The sender's picture, read only for a
+            // template whose html face places the hole where the judge accepts
+            // it; absent, the hole renders empty.
+            const avatar = templatePlacesSenderAvatar(template)
+                ? await resolveSenderAvatar(ctx, {
+                    getData: opts.getData,
+                    getStorage: opts.getStorage,
+                    showToOutsideRecipients: opts.showSenderAvatarToOutsideRecipients,
+                    userObject,
+                }, {
+                    actorId: n.actorId,
+                    recipient: delivery.recipient,
+                    recipientIsAddress: EMAIL_SHAPE(delivery.recipient),
+                    organizationId: n.organizationId,
+                })
+                : undefined;
             const rendered = renderNotification(template, {
                 topic: n.topic ?? '',
                 payload,
                 title: n.title,
                 body: n.body,
-            });
+            }, avatar ? { [SENDER_AVATAR_HOLE]: avatar.markup } : undefined);
 
             try {
                 const result: any = await email.send({
@@ -581,6 +621,8 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
                     subject: rendered.subject,
                     ...(rendered.html !== undefined ? { html: rendered.html } : {}),
                     ...(rendered.text !== undefined ? { text: rendered.text } : {}),
+                    // The inline part rides only with the html that references it.
+                    ...(avatar && rendered.html !== undefined ? { attachments: [avatar.attachment] } : {}),
                     // Commit b706af987 — same threading as the template arm above.
                     ...(n.organizationId ? { organizationId: n.organizationId } : {}),
                 });
