@@ -35,7 +35,7 @@
 
 import type { FlowParsed, ActionDescriptor, FlowRunSummary } from '@objectstack/spec/automation';
 import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
-import { carryChildEndingDelegation } from './run-parent-delegation.js';
+import { carryChildEndingDelegation, runPersonOf } from './run-parent-delegation.js';
 import type {
     AutomationContext,
     AutomationResult,
@@ -356,6 +356,19 @@ export class ResumeFacet {
         const parent = await this.loadSuspendedRunStrict(parentRunId);
         if (!parent || parent.nodeId !== mapNode || parent.correlation !== `map:${itemRunId}`) return undefined;
         return { runId: parent.runId, flowName: parent.flowName, nodeId: parent.nodeId, correlation: parent.correlation };
+    }
+
+    /** The body of `AutomationEngine#nestedRunOwnerOf`; the method's docblock there is its contract. */
+    static async nestedRunOwnerOf(
+        this: Pick<ResumeHost, 'loadSuspendedRunStrict'>,
+        runId: string,
+    ): Promise<{ parentRunId: string; owner?: string } | undefined> {
+        const run = await this.loadSuspendedRunStrict(runId);
+        const parentRunId = (run?.context as Record<string, unknown> | undefined)?.$parentRunId;
+        if (typeof parentRunId !== 'string' || !parentRunId) return undefined;
+        const parent = await this.loadSuspendedRunStrict(parentRunId);
+        const owner = parent ? runPersonOf(parent.context) : undefined;
+        return { parentRunId, ...(owner ? { owner } : {}) };
     }
 
     /** The body of `AutomationEngine#suspensionOf`; the method's docblock there is its contract. */

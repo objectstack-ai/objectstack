@@ -17,10 +17,18 @@
  * an agent asks for ({@link continuationDelegationOf}), and an approver's
  * send-back an agent asks for is refused ({@link refuseDelegatedSendBack}).
  *
+ * Rule: an agent never moves another person's run. A decision or a recall an
+ * agent asks for on a request inside a nested run (a `subflow` child or a
+ * `map` item) whose parent belongs to another person than the one the agent
+ * acts for is refused ({@link refuseDelegatedMoveOfAnotherPersonsRun}); a
+ * delete an agent makes wakes such a parent as its own person on an empty
+ * ceiling ({@link deletionWakeForRunOwner}).
+ *
  * Read only off the session-resolved context, never off a caller's input.
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { ApprovalResumeSurface } from './options.js';
 
 /** The `ResumeSignal` members that name a decider's delegation. */
 export interface ApprovalDecisionDelegation {
@@ -156,4 +164,86 @@ export function delegatedContinuationRefusal(what: string): Error & { code: 'PER
 export function refuseDelegatedSendBack(context: ExecutionContext | undefined): void {
   const what = 'send an approval request back for revision';
   if (requestDelegationOf(context, what)) throw delegatedContinuationRefusal(what);
+}
+
+/** The request row members that say which run an act moves. */
+type RunOfRequest = { flow_run_id?: unknown; root_run_id?: unknown };
+
+/**
+ * The person the parent of the nested run `runId` belongs to, as the engine
+ * reads it (`nestedRunOwnerOf`): `{ owner }` (`owner` absent when the parent
+ * names no person or is not parked), `undefined` when `runId` is no nested
+ * run, or `'unknown'` when the engine cannot be asked. Rejects when the
+ * store cannot be read.
+ */
+async function parentOwnerOf(
+  automation: ApprovalResumeSurface | undefined,
+  runId: string,
+): Promise<{ owner?: string } | undefined | 'unknown'> {
+  if (typeof automation?.nestedRunOwnerOf !== 'function') return 'unknown';
+  const parent = await automation.nestedRunOwnerOf(runId);
+  if (!parent) return undefined;
+  return typeof parent.owner === 'string' && parent.owner !== '' ? { owner: parent.owner } : {};
+}
+
+/**
+ * Rule: an agent never moves another person's run. Refuse a decision or a
+ * recall (`what`) an OAuth-delegated agent asks for on request `row` when
+ * the request's run is a nested run (a `subflow` child or a `map` item)
+ * whose parent belongs to another person than the one the agent acts for:
+ * ending the child would wake that parent. A person's own identity is their
+ * delegator, else their user, so the person's own agent on a run they
+ * started themselves passes. The send-back's 403 envelope
+ * ({@link delegatedContinuationRefusal}), thrown before anything is written.
+ * A request made in person, and one whose run is no nested run, is not
+ * judged here. Without the engine's read, a request whose row names a root
+ * run other than its own run is refused.
+ */
+export async function refuseDelegatedMoveOfAnotherPersonsRun(
+  context: ExecutionContext | undefined,
+  row: RunOfRequest,
+  automation: ApprovalResumeSurface | undefined,
+  what: string,
+): Promise<void> {
+  const delegation = requestDelegationOf(context, what);
+  const runId = row?.flow_run_id == null ? '' : String(row.flow_run_id);
+  if (!delegation || !runId) return;
+  const refusal = delegatedContinuationRefusal(`${what} in a run that belongs to another person`);
+  const parent = await parentOwnerOf(automation, runId);
+  if (parent === 'unknown') {
+    const root = row?.root_run_id == null ? '' : String(row.root_run_id);
+    if (root !== '' && root !== runId) throw refusal;
+    return;
+  }
+  if (parent?.owner !== undefined && parent.owner !== delegation.onBehalfOf.userId) throw refusal;
+}
+
+/**
+ * What a record delete an OAuth-delegated agent made wakes the batch above
+ * the voided item (`itemRunId`) as ({@link deletionDelegationOf}). The delete
+ * has already landed, so it cannot be refused: when the batch belongs to
+ * another person than the one the agent acts for, the batch continues as
+ * its own person on an empty ceiling, never as the agent. Read before the
+ * item is cancelled, while its suspension still names its parent. A wake
+ * made in person, or for the batch's own person, is returned unchanged; one
+ * whose batch's person cannot be read leaves the batch parked
+ * (`{ unbindable: true }`). Never throws.
+ */
+export async function deletionWakeForRunOwner(
+  wake: DeletionWake,
+  automation: ApprovalResumeSurface | undefined,
+  itemRunId: string,
+): Promise<DeletionWake> {
+  if (!('onBehalfOf' in wake)) return wake;
+  let parent: Awaited<ReturnType<typeof parentOwnerOf>>;
+  try {
+    parent = await parentOwnerOf(automation, itemRunId);
+  } catch {
+    return { unbindable: true };
+  }
+  if (parent === undefined) return wake;
+  if (parent === 'unknown') return { unbindable: true };
+  const owner = parent.owner;
+  if (owner === undefined || owner === wake.onBehalfOf.userId) return wake;
+  return { resumedBy: owner, onBehalfOf: { userId: owner }, permissions: [] };
 }

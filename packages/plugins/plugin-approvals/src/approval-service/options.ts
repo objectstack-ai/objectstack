@@ -328,6 +328,20 @@ export interface ApprovalResumeSurface {
    */
   suspendedMapParentOf?(itemRunId: string): Promise<BatchParent | undefined>;
   /**
+   * The run the parked nested run `runId` (a `subflow` child or a `map`
+   * item) wakes when it ends, and the person that parent belongs to
+   * (`owner`), or `undefined` when `runId` is no parked nested run. Read by
+   * the decide and recall doors and the record-delete wake: rule, an agent
+   * never moves another person's run (`decision-delegation.ts`).
+   *
+   * ⚠️ Declares the method `AutomationEngine` implements publicly
+   * (`nestedRunOwnerOf`). Read-only; rejects when the store cannot be read.
+   * Optional: absent, a delegated agent's act on a request whose row names a
+   * root run other than its own run is refused, and a delegated delete leaves
+   * the batch parked.
+   */
+  nestedRunOwnerOf?(runId: string): Promise<{ parentRunId: string; owner?: string } | undefined>;
+  /**
    * [#15358] Whether the consumed suspension behind a `failed` run SURVIVES —
    * i.e. whether the engine's `restoreConsumedSuspension` would re-arm it.
    * Read by {@link ApprovalService.inspectStrandedRequests}, for `failed` rows
