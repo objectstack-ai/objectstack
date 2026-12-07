@@ -16,29 +16,41 @@
  */
 
 import * as React from 'react';
-import { Skeleton } from '@object-ui/components';
+import { Card, CardContent, CardHeader, CardTitle, Skeleton } from '@object-ui/components';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 
 /** How many placeholder rows stand in for the list. */
 const PLACEHOLDER_ROWS = 3;
 
+/**
+ * Drawn on the loaded list's own frame (`RelatedList`'s `Card`, header and
+ * bordered table box, same classes), so when the rows arrive the card stays
+ * where it is and only its body fills in.
+ */
 export const RelatedListPendingSkeleton: React.FC<{ title?: unknown }> = ({ title }) => {
   const { language } = useObjectTranslation();
   const heading = pickLocalized(title, language);
   return (
-    <div data-testid="record-related-list-pending" className="rounded-md border border-border">
-      <div className="flex items-center gap-2 px-3 py-2">
-        {heading ? (
-          <span className="text-sm font-medium text-foreground">{heading}</span>
-        ) : (
-          <Skeleton className="h-4 w-32" />
-        )}
-      </div>
-      {Array.from({ length: PLACEHOLDER_ROWS }, (_, i) => (
-        <div key={i} data-testid="record-related-list-pending-row" className="border-t border-border px-3 py-2.5">
-          <Skeleton className="h-4 w-2/3" />
+    <Card data-testid="record-related-list-pending" className="shadow-none border-border/60 bg-transparent">
+      <CardHeader className="py-3 px-4 sm:py-3 min-h-12 sm:min-h-0">
+        <CardTitle className="flex items-center gap-2 text-sm font-medium">
+          <Skeleton className="h-5 w-5 shrink-0 rounded-[5px]" />
+          {heading ? <span className="truncate">{heading}</span> : <Skeleton className="h-4 w-32" />}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="pt-0 pb-4 px-4">
+        <div className="overflow-hidden rounded-md border border-border/60">
+          {Array.from({ length: PLACEHOLDER_ROWS }, (_, i) => (
+            <div
+              key={i}
+              data-testid="record-related-list-pending-row"
+              className="flex h-10 items-center border-b border-border/60 px-3 last:border-b-0"
+            >
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+      </CardContent>
+    </Card>
   );
 };
