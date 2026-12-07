@@ -1489,6 +1489,7 @@ const es = {
     longContentMode: 'Modo de edición',
     longContentWrite: 'Escribir',
     longContentPreview: 'Vista previa',
+    longContentSource: 'Código fuente',
     longContentExpand: 'Ampliar',
     longContentHint: '{{modifier}}↵ para guardar · Esc para cancelar',
     longContentDiscardPrompt: '¿Descartar los cambios?',

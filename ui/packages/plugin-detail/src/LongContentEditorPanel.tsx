@@ -14,9 +14,11 @@
  * editor on, at this panel's own size (`LONG_CONTENT_LAYER_CLASS`); the shared
  * width rule of the other faces is not touched. The panel has:
  *
- * - a header: the field's label, a two-segment "Write | Preview" toggle and an
- *   "Expand" button that opens the same editing in the fullscreen dialog;
- * - Write: the type's source editor ({@link LONG_CONTENT_FACES});
+ * - a header: the field's label, the type's mode toggle and an "Expand" button
+ *   that opens the same editing in the fullscreen dialog. `markdown` and `html`
+ *   toggle "Write | Preview"; `richtext` is written in its formatted editor
+ *   and toggles "Source" for its raw HTML (objectstack#40012);
+ * - Write: the type's editor ({@link LONG_CONTENT_FACES});
  * - Preview: the type's READ renderer (`getCellRenderer`, which serves the
  *   rich-text types from `RICH_TEXT_CELL_RENDERERS`), so what the person
  *   previews is what the page will show, and HTML goes through the same
@@ -29,14 +31,13 @@
  * Ctrl/Cmd+Enter saves, Enter is a new line, Esc discards, and an unchanged
  * value writes nothing.
  *
- * The Write face is looked up per type in {@link LONG_CONTENT_FACES}, so a type
- * can be given another editor (objectstack#40012 gives `richtext` a formatted
- * one) by changing its row, without restructuring the panel.
+ * The faces are looked up per type in {@link LONG_CONTENT_FACES}: a type's row
+ * names its Write face and whether it offers Preview or a Source face beside it.
  */
 
 import * as React from 'react';
 import { Button, FullscreenEditor, cn, type FullscreenEditorAria } from '@object-ui/components';
-import { FieldEditWidget, getCellRenderer } from '@object-ui/fields';
+import { getCellRenderer, RichTextField, RichTextSourceField } from '@object-ui/fields';
 import type { FieldMetadata } from '@object-ui/types';
 import { Maximize2 } from 'lucide-react';
 import { useDetailTranslation } from './useDetailTranslation';
@@ -58,7 +59,7 @@ export const LONG_CONTENT_LAYER_CLASS = 'w-[min(40rem,var(--radix-popper-availab
 /** The content area's height bounds. */
 const CONTENT_AREA_CLASS = 'min-h-48 max-h-[60vh] overflow-auto';
 
-export type LongContentMode = 'write' | 'preview';
+export type LongContentMode = 'write' | 'preview' | 'source';
 
 /** What a Write face is handed. */
 export interface LongContentWriteFaceProps {
@@ -72,35 +73,59 @@ export interface LongContentWriteFaceProps {
   aria?: FullscreenEditorAria;
 }
 
+const toText = (next: unknown) => (typeof next === 'string' ? next : String(next ?? ''));
+
 /**
- * The source editor: the fields package's `RichTextField` (a text box over the
- * stored markdown or HTML), reached through `FieldEditWidget`'s cell face, which
- * loads it lazily the way every host of the three types does.
+ * The source editor: the fields package's `RichTextSourceField`, a text box
+ * over the stored markdown or HTML. In the fullscreen dialog it fills the
+ * dialog's body down to its footer (`fill`).
  */
 function SourceWriteFace({ field, value, onChange, autoFocus, fill, aria }: LongContentWriteFaceProps) {
   return (
-    <FieldEditWidget
+    <RichTextSourceField
       field={field as unknown as FieldMetadata}
       value={value}
-      onChange={(next: unknown) => onChange(typeof next === 'string' ? next : String(next ?? ''))}
-      inCell
+      onChange={(next: unknown) => onChange(toText(next))}
       autoFocus={autoFocus}
-      className={fill ? 'min-h-[50vh] resize-none' : 'min-h-44 resize-y'}
+      fill={fill}
+      className={fill ? undefined : 'min-h-44 resize-y'}
       {...(aria ?? {})}
     />
   );
 }
 
-/** One row per type: its Write face, and whether a Preview is offered beside it. */
+/**
+ * The formatted editor: the fields package's `RichTextField`, which edits
+ * `richtext` with a toolbar and loads its editor lazily (objectstack#40012).
+ */
+function FormattedWriteFace({ field, value, onChange, autoFocus, fill, aria }: LongContentWriteFaceProps) {
+  return (
+    <RichTextField
+      field={field as unknown as FieldMetadata}
+      value={value}
+      onChange={(next: unknown) => onChange(toText(next))}
+      autoFocus={autoFocus}
+      fill={fill}
+      {...(aria ?? {})}
+    />
+  );
+}
+
+/**
+ * One row per type: its Write face, whether a Preview is offered beside it,
+ * and the Source face its "Source" toggle shows, if it has one.
+ */
 export interface LongContentFace {
   Write: React.ComponentType<LongContentWriteFaceProps>;
   preview: boolean;
+  Source?: React.ComponentType<LongContentWriteFaceProps>;
 }
 
 export const LONG_CONTENT_FACES: Readonly<Record<string, LongContentFace>> = {
   markdown: { Write: SourceWriteFace, preview: true },
   html: { Write: SourceWriteFace, preview: true },
-  richtext: { Write: SourceWriteFace, preview: true },
+  // The formatted editor is its own preview; the raw HTML is one toggle away.
+  richtext: { Write: FormattedWriteFace, preview: false, Source: SourceWriteFace },
 };
 
 function faceFor(type: string): LongContentFace {
@@ -143,7 +168,34 @@ function ModeToggle({ mode, onModeChange }: { mode: LongContentMode; onModeChang
   );
 }
 
-/** The Write or Preview face for the current mode. */
+/** `richtext`'s "Source" toggle: on, the raw HTML; off, the formatted editor. */
+function SourceToggle({ mode, onModeChange }: { mode: LongContentMode; onModeChange: (mode: LongContentMode) => void }) {
+  const { t } = useDetailTranslation();
+  const on = mode === 'source';
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      data-long-content-mode="source"
+      onClick={() => onModeChange(on ? 'write' : 'source')}
+      className={cn(
+        'shrink-0 rounded-md px-2 py-0.5 text-xs font-medium transition-colors',
+        on ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+      )}
+    >
+      {t('detail.longContentSource')}
+    </button>
+  );
+}
+
+/** The type's toggle: "Write | Preview", or "Source", or none. */
+function FaceToggle({ face, mode, onModeChange }: { face: LongContentFace; mode: LongContentMode; onModeChange: (mode: LongContentMode) => void }) {
+  if (face.preview) return <ModeToggle mode={mode} onModeChange={onModeChange} />;
+  if (face.Source) return <SourceToggle mode={mode} onModeChange={onModeChange} />;
+  return null;
+}
+
+/** The Write, Preview or Source face for the current mode. */
 function LongContentBody({
   type,
   field,
@@ -171,7 +223,7 @@ function LongContentBody({
       </div>
     );
   }
-  const Write = face.Write;
+  const Write = face.Source && mode === 'source' ? face.Source : face.Write;
   return <Write field={field} value={value} onChange={onChange} autoFocus fill={fill} aria={aria} />;
 }
 
@@ -222,7 +274,7 @@ export function LongContentEditorPanel({
     <div data-long-content-editor={type} className="flex flex-col">
       <div className="flex items-center gap-2 border-b px-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
-        {face.preview && <ModeToggle mode={mode} onModeChange={onModeChange} />}
+        <FaceToggle face={face} mode={mode} onModeChange={onModeChange} />
         <Button
           type="button"
           variant="ghost"
@@ -328,9 +380,9 @@ export function LongContentFullscreen({
     >
       {(draft, setDraft, _disabled, aria) => (
         <div className="flex h-full flex-col gap-2">
-          {face.preview && (
+          {(face.preview || face.Source) && (
             <div className="flex justify-end">
-              <ModeToggle mode={mode} onModeChange={onModeChange} />
+              <FaceToggle face={face} mode={mode} onModeChange={onModeChange} />
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-auto">

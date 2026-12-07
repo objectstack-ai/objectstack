@@ -1589,6 +1589,7 @@ const ar = {
     longContentMode: 'وضع المحرر',
     longContentWrite: 'كتابة',
     longContentPreview: 'معاينة',
+    longContentSource: 'المصدر',
     longContentExpand: 'توسيع',
     longContentHint: '{{modifier}}↵ للحفظ · Esc للإلغاء',
     longContentDiscardPrompt: 'تجاهل التغييرات؟',

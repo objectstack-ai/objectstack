@@ -65,6 +65,7 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'detail.longContentMode': 'Editor mode',
   'detail.longContentWrite': 'Write',
   'detail.longContentPreview': 'Preview',
+  'detail.longContentSource': 'Source',
   'detail.longContentExpand': 'Expand',
   'detail.longContentHint': '{{modifier}}↵ to save · Esc to cancel',
   'detail.longContentDiscardPrompt': 'Discard changes?',

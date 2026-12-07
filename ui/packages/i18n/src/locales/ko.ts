@@ -1452,6 +1452,7 @@ const ko = {
     longContentMode: '편집 모드',
     longContentWrite: '작성',
     longContentPreview: '미리 보기',
+    longContentSource: '소스',
     longContentExpand: '펼치기',
     longContentHint: '{{modifier}}↵ 저장 · Esc 취소',
     longContentDiscardPrompt: '변경 사항을 버릴까요?',

@@ -1486,6 +1486,7 @@ const zh = {
     longContentMode: '编辑模式',
     longContentWrite: '编辑',
     longContentPreview: '预览',
+    longContentSource: '源码',
     longContentExpand: '展开',
     longContentHint: '{{modifier}}↵ 保存 · Esc 取消',
     longContentDiscardPrompt: '放弃更改？',

@@ -229,9 +229,13 @@ footer with the keyboard hint. Preview draws the value with the field's read
 renderer, so HTML is sanitized exactly as on the page. Enter is a new line;
 Cmd/Ctrl+Enter, Save or a click outside saves. Esc over a changed value asks
 "Discard changes?" in the footer first. Expand moves the editing into the
-fullscreen editor dialog with the same toggle; Save there writes once, and
-Cancel returns to the page without writing. In the header's Edit these three
-types are edited as a multi-line source text box.
+fullscreen editor dialog with the same toggle, where the editor fills the
+dialog down to its footer; Save there writes once, and Cancel returns to the
+page without writing. A `richtext` value is written in its formatted editor
+(toolbar, no tags) instead of a source box, and its toggle is **Source** at the
+header's right, which shows the raw HTML; the same save keys work inside the
+editor. In the header's Edit these three types are edited as a multi-line
+source text box.
 
 The write carries that one field, guarded by the record's version. A refused
 save keeps the editor open with the typed value and the server's reason under

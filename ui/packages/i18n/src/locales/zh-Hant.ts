@@ -1486,6 +1486,7 @@ const zhHant = {
     longContentMode: '編輯模式',
     longContentWrite: '編輯',
     longContentPreview: '預覽',
+    longContentSource: '原始碼',
     longContentExpand: '展開',
     longContentHint: '{{modifier}}↵ 儲存 · Esc 取消',
     longContentDiscardPrompt: '放棄更改？',
