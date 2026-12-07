@@ -21,6 +21,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection: the source under test reaches a dynamic import of it (check:test-source-alias).
+import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
