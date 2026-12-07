@@ -609,6 +609,35 @@ With D1/D2, the spec sharing-rule **`condition` (CEL) is compiled** to `criteria
 
 Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the same canonical compiler and enforce it on the **write pre-image path** that already exists for by-id writes (ADR-0056/`#1994`) and on the AST-injected bulk path. A `check` that the compiler cannot lower is a compile error (D2). This closes the declared-but-unenforced `check` gap (ADR-0049).
 
+> **Note (2026-12-07, [#39467](https://github.com/objectstack-ai/objectstack/issues/39467) and
+> [#39510](https://github.com/objectstack-ai/objectstack/issues/39510), rulings of record 7403226966 and
+> 7403479935, route B each; the owner term by ruling of record 7403225870, route A, on
+> [#39464](https://github.com/objectstack-ai/objectstack/issues/39464); built by
+> [#40143](https://github.com/objectstack-ai/objectstack/pull/40143)) — on an `update`, the `using` that
+> stands in for a missing `check` is the composition the row was admitted by.** D4 is left as written: a
+> declared `check` is compiled and enforced on every row an insert or an update writes, and where no
+> applicable policy declares one, each applicable `using` stands in. This note records which composition
+> stands in on an `update`, now that record access is a term beside an app-authored `update` policy (the
+> 2026-12-07 note under [ADR-0066](./0066-unified-authorization-model.md), precedence step 3).
+>
+> - **A row record access admitted gets no stand-in.** Where the sharing service's `allow` (the owner,
+>   write depth, an `edit` share, the record's queue) or, on a `public_read_write` object, the model's
+>   edit grant admitted the row, the composition it was admitted by has a term that admits every row. The
+>   stand-in is inert there, as on the same object without the policy, so the owner may move such a row
+>   out of the policy's predicate. A declared `check` still bounds every row written.
+> - **On a `private` or `public_read` object, a `modifyAllRecords` holder's stand-in carries the owner
+>   term.** That holder is kept out of the `allow` term and is admitted by the platform floor, an
+>   authored `using` or the owner term (`owner_id == current_user.id`). With no declared `check`, the
+>   holder's post-image is checked against the same three, floor OR authored `using` OR owner term: the
+>   stored image must match a policy's `using` or remain a row the holder owns or created. A declared
+>   `check` bounds alone; the owner term is no part of it.
+> - **By id and by filter alike.** An update by filter holds each row it writes to the check that row's
+>   single-record update gets.
+>
+> Code: `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
+> `packages/plugins/plugin-security/src/modify-all-owner-delete-term.ts#modifyAllOwnerWriteTerm`. Insert
+> is unchanged, and so is the fail-closed answer for a `check` that cannot be evaluated.
+
 ### D5 — One fail-policy matrix for the whole expression surface
 
 Today each surface invents its own behavior. Standardize on **three tiers keyed by (when) × (security-relevance)**:
