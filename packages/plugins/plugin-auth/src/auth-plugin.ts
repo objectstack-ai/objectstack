@@ -3174,6 +3174,29 @@ export class AuthPlugin implements Plugin {
                 : declaredAudience?.selfRegistrationPermissionSet;
               if (set !== undefined) audience.selfRegistrationPermissionSet = set;
             }
+            // A sibling stored alone under a DECLARED posture that does not
+            // read it (a domain list under `open` / `invite_only`, a permission
+            // set under `invite_only`) is left out of the patch above. Say so,
+            // at `error` as the no-posture arm says it: an operator who set the
+            // domain list alone believes a wall stands that does not.
+            // A posture stored beside it chose the posture on purpose (closing
+            // the wall leaves the hidden field's text behind), so no line then.
+            if (!isExplicit('audience_posture')) {
+              const unread = [
+                ...(rawPosture !== 'email_domain' && isExplicit('audience_allowed_email_domains')
+                  ? ['audience_allowed_email_domains'] : []),
+                ...(!audiencePermitsSelfRegistration(rawPosture) && isExplicit('audience_self_registration_permission_set')
+                  ? ['audience_self_registration_permission_set'] : []),
+              ];
+              if (unread.length > 0) {
+                ctx.logger.error(
+                  `[auth] audience settings IGNORED — ${unread.map((k) => `auth.${k}`).join(' and ')} ${unread.length > 1 ? 'are' : 'is'} stored ` +
+                    `without a posture, and the deployment declares the '${rawPosture}' posture, which does not read ${unread.length > 1 ? 'them' : 'it'}. ` +
+                    `The '${rawPosture}' posture keeps ruling. ` +
+                    `Set auth.audience_posture (or OS_AUTH_AUDIENCE_POSTURE) to a posture that reads ${unread.length > 1 ? 'them' : 'it'}.`,
+                );
+              }
+            }
             try {
               this.authManager.applyConfigPatch({ audience });
             } catch (audienceErr: any) {
