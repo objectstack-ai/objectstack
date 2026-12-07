@@ -55,6 +55,8 @@ import { groupNotifications } from './inboxGrouping.js';
 import type { InboxNotification, NotificationGroup } from './inboxGrouping.js';
 import { openInboxNotification } from './openInboxNotification.js';
 import { ActivityObjectLabel } from './ActivityObjectLabel.js';
+import { useActivityLineText } from './activityLineText.js';
+import type { ActivityItem } from './activityItemType.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { RECORD_DRAWER_PARAM } from '../urlParams.js';
 import { InboxApprovalItem } from './InboxApprovalItem.js';
@@ -198,6 +200,24 @@ export interface InboxPopoverProps {
    * keeps the panel at every width.
    */
   opensPageOnDesktop?: boolean;
+}
+
+/**
+ * One row's line of the Activity tab: the actor, then what happened, one line
+ * cut with an ellipsis, the whole text as the line's title. What happened is
+ * `useActivityLineText`, the reading Home's activity card draws for the same row
+ * (objectstack#40137): a field change worded as the record page's 动态 tab
+ * words it, an empty side as the pack's word for empty (never `∅`) and a
+ * rich-content side as plain text (never its tags or markdown syntax).
+ */
+function InboxActivityLine({ item }: { item: ActivityItem }) {
+  const what = useActivityLineText(item);
+  return (
+    <div className="text-sm leading-tight truncate" title={`${item.user} ${what}`} data-testid="inbox-activity-line">
+      <span className="font-medium">{item.user}</span>{' '}
+      <span className="text-muted-foreground" data-testid="inbox-activity-what">{what}</span>
+    </div>
+  );
 }
 
 export function InboxPopover({
@@ -943,10 +963,7 @@ export function InboxPopover({
                       className="px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:duration-200"
                       style={{ animationDelay: `${Math.min(idx, 6) * 20}ms` }}
                     >
-                      <div className="text-sm leading-tight truncate">
-                        <span className="font-medium">{a.user}</span>{' '}
-                        <span className="text-muted-foreground">{a.description}</span>
-                      </div>
+                      <InboxActivityLine item={a} />
                       <div className="text-xs text-muted-foreground mt-0.5">
                         {timeAgo(a.timestamp, displayLocale)} · <ActivityObjectLabel objectName={a.objectName} />
                       </div>
