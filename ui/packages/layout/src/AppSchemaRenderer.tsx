@@ -336,7 +336,7 @@ function MobileBottomNav({
     >
       {leaves.map((item) => {
         const NavIcon = resolveIcon(item.icon);
-        const { href, external } = resolveHref(item, basePath);
+        const { href, external, server } = resolveHref(item, basePath);
         const className = `relative flex flex-col items-center gap-0.5 px-2 py-1.5 transition-colors min-w-[44px] min-h-[44px] justify-center ${
           item.id === activeId ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
         }`;
@@ -377,6 +377,11 @@ function MobileBottomNav({
         // An `external` answer opens in a new tab, the way the sidebar draws it.
         return external ? (
           <a key={item.id} href={href} target="_blank" rel="noopener noreferrer" className={className}>
+            {content}
+          </a>
+        ) : server ? (
+          // A server path: a full-page load in this tab, as the sidebar row draws it (objectstack#40204).
+          <a key={item.id} href={href} className={className}>
             {content}
           </a>
         ) : (

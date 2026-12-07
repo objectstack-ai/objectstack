@@ -76,6 +76,7 @@ import {
 } from '@object-ui/components';
 import type { NavigationItem, NavigationEntryItem, KeyedI18nLabel } from '@object-ui/types';
 import { isElementApiDataSourceShape } from '@object-ui/react';
+import { isServerPath } from '@object-ui/core';
 // Aliased on import, following PR #4169's convention (as `AppSchemaRenderer`
 // does): this file has its OWN `resolveLabel` over the KEYED vocabulary, and
 // the spec's resolver reads the INLINE locale map — neither accepts the other's
@@ -1103,11 +1104,26 @@ function resolveDocHref(book: string | undefined, doc: string | undefined, baseP
  * instead of constructing URLs ad-hoc — otherwise features like
  * `recordId` / `recordMode` / `componentRef` will silently regress.
  */
+export interface ResolvedNavHref {
+  href: string;
+  /** `href` leaves the console: the row opens it in a new tab. */
+  external: boolean;
+  /**
+   * `href` is a rooted path the SERVER answers (`isServerPath` from
+   * `@object-ui/core`: `/api/…`, `/_auth/…`, `/_account/…`), opened in the same
+   * tab: the row draws a plain link, a full-page load, never a router `Link`,
+   * which would resolve it inside the console and show 「页面不存在」
+   * (objectstack#40204). Set only on a `url` entry that does not open in a new
+   * tab; the same rule as a button's `url` action.
+   */
+  server?: true;
+}
+
 export function resolveHref(
   item: NavigationItem,
   basePath: string,
   templateContext?: NavTemplateContext,
-): { href: string; external: boolean } {
+): ResolvedNavHref {
   switch (item.type) {
     case 'object': {
       const objectPath = `${basePath}/${item.objectName ?? ''}`;
@@ -1186,8 +1202,13 @@ export function resolveHref(
       // No `reportName` is the app's report index (objectstack#27525), the
       // `reports` route; a named report its own route.
       return { href: item.reportName ? `${basePath}/report/${item.reportName}` : `${basePath}/reports`, external: false };
-    case 'url':
-      return { href: item.url ?? '#', external: item.target === '_blank' };
+    case 'url': {
+      const external = item.target === '_blank';
+      // A server path in the same tab is a full-page load, by the url action's
+      // own rule (objectstack#40204).
+      if (!external && isServerPath(item.url)) return { href: item.url as string, external, server: true };
+      return { href: item.url ?? '#', external };
+    }
     case 'component': {
       // Phase 3b: `componentRef` is colon-joined (e.g. `metadata:resource`).
       // We map it to `/component/<ns>/<name>` so URLs stay clean and
@@ -2170,7 +2191,7 @@ function NavigationItemRow({
     item.type === 'object' && item.objectName ? { kind: 'object', objectName: item.objectName } : null;
   const iconName = objectTarget ? resolveNavItemIcon(item, resolveTargetIcon) : resolveNavKindIcon(item) ?? resolveNavItemIcon(item);
   const Icon = resolveIcon(iconName);
-  const { href, external } = resolveHref(item, basePath, templateContext);
+  const { href, external, server } = resolveHref(item, basePath, templateContext);
   const isActive = activeNavId !== null && item.id === activeNavId;
   const itemLabel = resolveNavItemLabel(item, tProp, resolveTargetLabel, locale);
 
@@ -2211,6 +2232,11 @@ function NavigationItemRow({
       >
         {external ? (
           <a href={href} target="_blank" rel="noopener noreferrer" {...activatorProps}>
+            {content}
+          </a>
+        ) : server ? (
+          // A server path: a full-page load in this tab, not the router (objectstack#40204).
+          <a href={href} {...activatorProps}>
             {content}
           </a>
         ) : (
