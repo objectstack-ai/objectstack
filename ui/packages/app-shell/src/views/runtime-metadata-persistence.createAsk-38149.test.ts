@@ -116,6 +116,7 @@ describe('the create writes name the package, or write nothing (objectstack#3814
       mode: 'draft',
       packageId: 'app.chosen',
       ifNoneMatch: '*',
+      createOnly: true,
     });
   });
 

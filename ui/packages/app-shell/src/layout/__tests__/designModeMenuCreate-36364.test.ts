@@ -45,6 +45,7 @@ const TEXTS = {
   notWritable: 'not writable',
   itemPendingDraft: 'item pending draft',
   itemLeft: 'item left',
+  itemTaken: async (name: string, packageId: string) => `taken ${name} in ${packageId}`,
 };
 const ITEM: NewMenuItem = { kind: 'dashboard', name: 'hui_kuan_fen_xi', label: '回款分析' };
 const ENTRY = { id: 'nav_item_1', type: 'dashboard', dashboardName: 'hui_kuan_fen_xi' };
@@ -111,7 +112,7 @@ describe('a new dashboard from the design mode (objectstack#36364)', () => {
     const { d, calls } = doors({ writable: true });
     await saveAppMenuWithNewItem(input, TEXTS, d);
     expect(calls.map(([verb, type]) => `${verb} ${type}`)).toEqual(['save dashboard', 'publish dashboard', 'save app', 'publish app']);
-    expect(calls[0]).toEqual(['save', 'dashboard', 'hui_kuan_fen_xi', body, { mode: 'draft', ifNoneMatch: '*', packageId: 'com.acme.crm' }]);
+    expect(calls[0]).toEqual(['save', 'dashboard', 'hui_kuan_fen_xi', body, { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: 'com.acme.crm' }]);
     expect(calls[1]).toEqual(['publish', 'dashboard', 'hui_kuan_fen_xi', { packageId: 'com.acme.crm' }]);
     expect((calls[2][3] as { navigation: Menu }).navigation).toEqual(NAVIGATION);
     expect(calls[2][4]).toEqual({ mode: 'draft', packageId: 'com.acme.crm', ifNoneMatch: '*' });
@@ -128,7 +129,7 @@ describe('a new dashboard from the design mode (objectstack#36364)', () => {
       'publish app',
     ]);
     // A new dashboard declares no override: it is the pair's own, not a customization of the base's.
-    expect(calls[1]).toEqual(['save', 'dashboard', 'hui_kuan_fen_xi', body, { mode: 'draft', ifNoneMatch: '*', packageId: 'com.acme.crm.custom' }]);
+    expect(calls[1]).toEqual(['save', 'dashboard', 'hui_kuan_fen_xi', body, { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: 'com.acme.crm.custom' }]);
     expect(calls[2]).toEqual(['publish', 'dashboard', 'hui_kuan_fen_xi', { packageId: 'com.acme.crm.custom' }]);
     expect(calls[3][4]).toEqual({ mode: 'draft', packageId: 'com.acme.crm.custom', ifNoneMatch: '*' });
   });
@@ -177,7 +178,8 @@ describe('a new dashboard from the design mode (objectstack#36364)', () => {
   it('a draft already pending under the new name is refused before the menu is written', async () => {
     const conflict = Object.assign(new Error('conflict'), { status: 409, code: 'METADATA_CONFLICT' });
     const { d, calls } = doors({ writable: true, refuse: ([verb, type]) => (verb === 'save' && type === 'dashboard' ? conflict : null) });
-    await expect(saveAppMenuWithNewItem(input, TEXTS, d)).rejects.toThrow('item pending draft');
+    // objectstack#40125 — the create says it is one, so its 409 is the taken name, published or draft.
+    await expect(saveAppMenuWithNewItem(input, TEXTS, d)).rejects.toThrow('taken hui_kuan_fen_xi in com.acme.crm');
     expect(calls.map(([verb, type]) => `${verb} ${type}`)).toEqual(['save dashboard']);
   });
 });
@@ -401,5 +403,21 @@ describe('a new dashboard is created without a reminder that it is empty (object
     await c.client.publish('dashboard', ITEM.name, { packageId: 'com.acme.crm' });
     expect(c.toasts).toHaveLength(1);
     expect(c.toasts[0].description).toContain(`[${EMPTY.rule}]`);
+  });
+});
+
+describe('objectstack#40125 — the new dashboard is a create: a name its package holds is taken', () => {
+  it('a 409 on the create (a published dashboard of the name) says the taken-name sentence; nothing is published and the menu is not written', async () => {
+    const conflict = Object.assign(new Error('dashboard/hui_kuan_fen_xi: this save is a create (createOnly)'), { status: 409, code: 'METADATA_CONFLICT' });
+    const { d, calls } = doors({ writable: true, refuse: ([verb, type]) => (verb === 'save' && type === 'dashboard' ? conflict : undefined) });
+    await expect(saveAppMenuWithNewItem(input, TEXTS, d)).rejects.toThrow('taken hui_kuan_fen_xi in com.acme.crm');
+    expect(calls.map(([verb, type]) => `${verb} ${type}`)).toEqual(['save dashboard']);
+    expect((calls[0][4] as { createOnly?: unknown }).createOnly).toBe(true);
+  });
+
+  it('CONTROL — any other refusal of the create is thrown as it came', async () => {
+    const refused = Object.assign(new Error('forbidden'), { status: 403, code: 'PERMISSION_DENIED' });
+    const { d } = doors({ writable: true, refuse: ([verb, type]) => (verb === 'save' && type === 'dashboard' ? refused : undefined) });
+    await expect(saveAppMenuWithNewItem(input, TEXTS, d)).rejects.toBe(refused);
   });
 });
