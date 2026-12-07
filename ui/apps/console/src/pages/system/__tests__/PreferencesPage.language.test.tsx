@@ -17,7 +17,6 @@
  *  6. **A failed row read hides the section** rather than guess the value.
  */
 
-import React from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -65,6 +64,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
 }));
 
 const { PreferencesPage } = await import('../PreferencesPage');
+const { useRegisterUnsavedEdits } = await import('@object-ui/app-shell');
 
 async function renderPage() {
   render(<PreferencesPage />);
@@ -146,7 +146,6 @@ describe('Preferences — this account’s language (objectstack#39902)', () => 
   });
 
   it('with unsaved edits elsewhere a pick asks first; Cancel writes nothing', async () => {
-    const { useRegisterUnsavedEdits } = await import('@object-ui/app-shell');
     function Dirty() {
       useRegisterUnsavedEdits(true, 'Leave?');
       return null;
