@@ -617,7 +617,7 @@ const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?${p
 });
 ```
 
-- A correct code works once.
+- A correct code works once, also when two checks carrying it arrive together.
 - `400 VERIFICATION_CODE_INVALID`: a wrong code, a malformed one, or an address
   that holds no code (all three answer the same).
 - `400 VERIFICATION_CODE_EXPIRED`: the code outlived the link's expiry.
@@ -629,8 +629,9 @@ const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?${p
 - An expired code, a malformed one, or an address that holds no code uses no
   check.
 - Where better-auth's rate limiter is on (production by default), code requests
-  are limited to 10 a minute per client address. Link clicks keep the limit they
-  had. `rateLimit.customRules['/verify-email']` overrides both.
+  are limited to 10 a minute per client address, counted apart from link
+  clicks, which keep the limit they had. `rateLimit.customRules['/verify-email']`
+  overrides both, each still counted on its own.
 
 The mail confirming an email **change** carries no code; it is rendered from its
 own template, `auth.confirm_email_change`.

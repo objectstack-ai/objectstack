@@ -25,6 +25,7 @@ import {
   isEmailChangeToken,
   issueVerificationCode,
   redeemVerificationCode,
+  verificationCodeAttemptIdentifier,
   verificationCodeIdentifier,
   vendorSeal,
   type VerificationCodeSeal,
@@ -78,7 +79,7 @@ const rigLimiterStorage = () => {
   };
 };
 
-const arrange = async (opts: { rateLimit?: boolean | Record<string, unknown> } = {}) => {
+const arrange = async (opts: { rateLimit?: boolean | Record<string, unknown>; vendorLimiterStore?: boolean } = {}) => {
   // A real store: the SQL driver keeps the primary key a reservation forces,
   // which is what makes an attempt slot taken once and only once.
   const engine = new ObjectQL();
@@ -114,7 +115,7 @@ const arrange = async (opts: { rateLimit?: boolean | Record<string, unknown> } =
           rateLimit: { enabled: true, ...(opts.rateLimit === true ? {} : opts.rateLimit) },
           // Counters of this rig's own: the vendor's memory store lives in the
           // module, so one case's requests would count against the next.
-          rateLimitStorage: rigLimiterStorage(),
+          ...(opts.vendorLimiterStore ? {} : { rateLimitStorage: rigLimiterStorage() }),
         }
       : {}),
     emailVerification: { autoSignInAfterVerification: true, sendOnSignUp: true },
@@ -291,6 +292,30 @@ describe('guessing is capped per address', () => {
     }
   });
 
+  it('code requests are counted apart from link clicks, on the vendor\'s own store: a link among them buys no more codes in the minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    try {
+      // The vendor's default limiter store (memory, one count per client
+      // address and path, its window taken from the request in hand). Only
+      // this case in the file uses it.
+      const rig = await arrange({ rateLimit: true, vendorLimiterStore: true });
+      const codeStatus = async (i: number) => (await rig.redeem(`mixed-${i}@example.com`, '123456')).status;
+      const statuses: number[] = [];
+      const half = VERIFICATION_CODE_DOOR_RATE_LIMIT.max / 2;
+      for (let i = 0; i < half; i++) statuses.push(await codeStatus(i));
+      // Past the vendor's default 10-second window, well inside the code's minute.
+      vi.setSystemTime(Date.now() + 11_000);
+      expect((await rig.get('/verify-email?token=not-a-token')).status).not.toBe(429);
+      for (let i = half; i < VERIFICATION_CODE_DOOR_RATE_LIMIT.max; i++) statuses.push(await codeStatus(i));
+      expect(statuses).toEqual(Array(VERIFICATION_CODE_DOOR_RATE_LIMIT.max).fill(400));
+      expect(await codeStatus(VERIFICATION_CODE_DOOR_RATE_LIMIT.max)).toBe(429);
+      // And the link keeps its own count: it is not refused for the codes.
+      expect((await rig.get('/verify-email?token=not-a-token-2')).status).not.toBe(429);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a deployment\'s own rule for /verify-email wins over the code rule', async () => {
     const rig = await arrange({ rateLimit: { customRules: { '/verify-email': { window: 60, max: 2 } } } });
     expect((await rig.redeem('nobody-1@example.com', '123456')).status).toBe(400);
@@ -298,7 +323,7 @@ describe('guessing is capped per address', () => {
     expect((await rig.redeem('nobody-3@example.com', '123456')).status).toBe(429);
   });
 
-  it(`${VERIFICATION_CODE_MAX_ATTEMPTS} wrong guesses end the code: the right one is then refused too, and the link still verifies`, async () => {
+  it(`${VERIFICATION_CODE_MAX_ATTEMPTS} wrong guesses end the code for the hour (the link's own default expiry): the right one is then refused too, and the link still verifies`, async () => {
     const rig = await arrange();
     const mail = await rig.signUp('mallory@example.com');
     const right: string = mail.data.verificationCode;
@@ -474,6 +499,60 @@ describe('attempts follow the address, not the code', () => {
       ok: false,
       code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED',
     });
+  });
+
+  it('two checks carrying the same correct code at once spend it once', async () => {
+    const base = memoryVerificationStore();
+    const seal = await vendorSeal(SECRET);
+    const email = 'quinn@example.com';
+    const code = await issueVerificationCode(base, seal, { email, token: 'tok', expiresInSeconds: 3600, now: T0 });
+    // Both checks have read the code before either goes on.
+    let reads = 0;
+    let release!: () => void;
+    const bothRead = new Promise<void>((resolve) => (release = resolve));
+    const store: VerificationStore = {
+      ...base,
+      async findVerificationValue(identifier) {
+        const row = await base.findVerificationValue(identifier);
+        if (identifier === verificationCodeIdentifier(email)) {
+          if (++reads === 2) release();
+          await bothRead;
+        }
+        return row;
+      },
+    };
+    const answers = await Promise.all([
+      redeemVerificationCode(store, seal, { email, code, now: T0 + 1000 }),
+      redeemVerificationCode(store, seal, { email, code, now: T0 + 1000 }),
+    ]);
+    expect(answers).toContainEqual({ ok: true, token: 'tok' });
+    expect(answers).toContainEqual({ ok: false, code: 'VERIFICATION_CODE_INVALID' });
+  });
+
+  it('at an hour\'s edge, a check of the old hour and one of the new cannot both be compared past the cap', async () => {
+    const base = memoryVerificationStore();
+    const seal = await vendorSeal(SECRET);
+    const email = 'nina@example.com';
+    const hour = T0 / HOUR_MS;
+    const code = await issueVerificationCode(base, seal, { email, token: 'tok', expiresInSeconds: 2 * 3600, now: T0 });
+    await wrongGuesses(base, seal, email, code, VERIFICATION_CODE_MAX_ATTEMPTS - 1, T0 + HOUR_MS - 10_000);
+    // The old hour's last check writes its slot only after a check of the new
+    // hour has run whole, having read the old hour without that slot.
+    let newHour: unknown;
+    const store: VerificationStore = {
+      ...base,
+      async reserveVerificationValue(data) {
+        if (newHour === undefined && data.identifier === verificationCodeAttemptIdentifier(email, hour, VERIFICATION_CODE_MAX_ATTEMPTS)) {
+          newHour = await redeemVerificationCode(base, seal, { email, code: wrongOf(code), now: T0 + HOUR_MS + 1 });
+        }
+        return base.reserveVerificationValue(data);
+      },
+    };
+    const oldHour = await redeemVerificationCode(store, seal, { email, code, now: T0 + HOUR_MS - 1000 });
+    // The new hour's check took the one attempt left and was compared; the old
+    // hour's, carrying the right code, finds the cap reached beside it.
+    expect(newHour).toEqual({ ok: false, code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED' });
+    expect(oldHour).toEqual({ ok: false, code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED' });
   });
 
   it('a code past its expiry answers expired without taking an attempt, and one inside it answers its token once', async () => {
