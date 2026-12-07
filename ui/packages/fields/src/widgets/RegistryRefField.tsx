@@ -621,9 +621,19 @@ function preferenceText(
       value: item.name,
     });
   }
-  if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: item.name });
-  // A registered topic reads as its label beside its value, as a registry item does.
-  return itemText(item);
+  // A channel reads as its name in the reader's language beside its id
+  // (`notificationChannels.<id>`, objectstack#40048); one the pack does not
+  // name reads as its id. A registered topic reads as its label beside its
+  // value, as a registry item does.
+  const text = list === 'topics' ? itemText(item) : channelText(item.name, t);
+  if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: text });
+  return text;
+}
+
+/** A notification channel by its name beside its id, or its id when the pack names none. */
+function channelText(id: string, t: (key: string, params?: Record<string, unknown>) => string): string {
+  const name = t(`notificationChannels.${id}`, { defaultValue: id });
+  return name && name !== id ? `${name} (${id})` : id;
 }
 
 interface FillableOption {

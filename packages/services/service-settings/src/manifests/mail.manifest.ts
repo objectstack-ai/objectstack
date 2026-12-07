@@ -139,7 +139,7 @@ const manifest = {
     { type: 'toggle', key: 'sender_avatar_outside_recipients', label: 'Show the sender\'s picture to outside recipients',
       required: false, default: false,
       description: 'A notification mail shows the picture of the person who acted, attached inside the message. '
-        + 'Members of the organization always see it; recipients outside the organization see it only when this is on.' },
+        + 'Members of the organization see it whenever there is one; recipients outside the organization see it only when this is on.' },
 
     { type: 'action_button', id: 'test', label: 'Send test email', required: false, icon: 'Send',
       handler: { kind: 'http', method: 'POST', url: '/api/settings/mail/test' } },

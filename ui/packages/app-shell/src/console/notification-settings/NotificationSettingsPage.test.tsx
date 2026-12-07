@@ -375,7 +375,7 @@ describe('NotificationSettingsPage', () => {
       expect(screen.getByTestId('notification-settings-topic-description-task.assigned')).toHaveTextContent('有任务分配给你时。');
       expect(screen.getByTestId('notification-settings-cell-task.assigned-email')).toHaveAttribute(
         'aria-label',
-        '«notificationSettings.toggleLabel»(任务已分配|email)',
+        '«notificationSettings.toggleLabel»(任务已分配|«notificationChannels.email»(email))',
       );
       // `*` keeps the page's own text, and has no description line.
       expect(screen.getByTestId('notification-settings-topic-label-*')).toHaveTextContent(/^«notificationSettings\.allTopics»$/);
@@ -437,6 +437,48 @@ describe('NotificationSettingsPage', () => {
         expect(placeholders(pack.notificationSettings![key]), `${locale}.notificationSettings.${key}`).toEqual(placeholders(en[key]));
       }
     }
+  });
+});
+
+describe('channel names and unconfigured switches (objectstack#40048)', () => {
+  it('each channel header and switch name reads the channel name from the pack, the id only as its fallback', async () => {
+    const apiFetch = vi.fn(async () => json(answer(false)));
+    const adapter = { create: vi.fn(), update: vi.fn() };
+    render(<NotificationSettingsPage />, { wrapper: host(apiFetch, adapter) });
+
+    await screen.findByTestId('notification-settings-cell-task.assigned-email');
+    expect(screen.getByTestId('notification-settings-channel-email')).toHaveTextContent('«notificationChannels.email»(email)');
+    expect(screen.getByTestId('notification-settings-channel-slack')).toHaveTextContent('«notificationChannels.slack»(slack)');
+    expect(screen.getByTestId('notification-settings-cell-task.assigned-email')).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining('«notificationChannels.email»(email)'),
+    );
+  });
+
+  it('an unconfigured channel draws its switches off, whatever the stored preference says', async () => {
+    const apiFetch = vi.fn(async () => json(answer(true)));
+    const adapter = { create: vi.fn(), update: vi.fn() };
+    render(<NotificationSettingsPage />, { wrapper: host(apiFetch, adapter) });
+
+    // Both cells are stored `enabled: true`; only the configured channel draws on.
+    const slack = await screen.findByTestId('notification-settings-cell-task.assigned-slack');
+    expect(slack).toBeDisabled();
+    expect(slack).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('notification-settings-cell-task.assigned-email')).toHaveAttribute('aria-checked', 'true');
+    // A mandatory topic on a configured channel still draws on.
+    expect(screen.getByTestId('notification-settings-cell-security.login-email')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('every built-in locale names the same channels, each in its own words', () => {
+    type Pack = { notificationChannels?: Record<string, string> };
+    const packs = builtInLocales as Record<string, Pack>;
+    const ids = Object.keys(packs.en.notificationChannels!).sort();
+    expect(ids).toEqual(['email', 'inbox', 'push', 'slack', 'sms']);
+    for (const [locale, pack] of Object.entries(packs)) {
+      expect(Object.keys(pack.notificationChannels ?? {}).sort(), locale).toEqual(ids);
+      for (const id of ids) expect(pack.notificationChannels![id], `${locale}.${id}`).not.toBe('');
+    }
+    expect(packs['zh-Hans'].notificationChannels).toMatchObject({ inbox: '站内', email: '邮件', sms: '短信', push: '推送' });
   });
 });
 

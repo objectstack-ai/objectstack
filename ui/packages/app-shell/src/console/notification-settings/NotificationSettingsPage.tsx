@@ -33,9 +33,12 @@
  * build warns once per key), and `*` by the page's own "all topics" text.
  *
  * Channels are columns as the door lists them, so a channel the deployment
- * adds later (Slack, …) appears without a change here; a channel the
+ * adds later (Slack, …) appears without a change here. Each is named in the
+ * reader's language (`notificationChannels.<id>`, objectstack#40048); a
+ * channel with no name in the pack is named by its id. A channel the
  * deployment cannot send on yet says so in its header, and its switches are
- * disabled, each naming that note as its description: nothing is sent there.
+ * disabled and drawn off, each naming that note as its description: nothing
+ * is sent there, whatever the stored preference says.
  * Where the door lists `slack` (connector-slack is composed), the page also
  * draws the person's own Slack link (`SlackLinkSection`): Slack delivers only
  * to a confirmed link.
@@ -234,6 +237,8 @@ export function NotificationSettingsPage() {
   const topicLabel = (topic: PreferenceTopic) =>
     topic.topic === PREFERENCE_WILDCARD ? t('notificationSettings.allTopics') : (topic.label ?? topic.topic);
 
+  const channelLabel = (channel: string) => t(`notificationChannels.${channel}`, { defaultValue: channel });
+
   // An unconfigured channel's note is the description of every switch in its column.
   const notConfiguredId = (channel: string) => `${notConfiguredIdBase}-${channel}`;
   const describedBy = (...ids: Array<string | undefined>) => ids.filter(Boolean).join(' ') || undefined;
@@ -357,7 +362,7 @@ export function NotificationSettingsPage() {
                     <TableHead>{t('notificationSettings.topic')}</TableHead>
                     {prefs.channels.map((c) => (
                       <TableHead key={c.channel} data-testid={`notification-settings-channel-${c.channel}`}>
-                        <span>{c.channel}</span>
+                        <span>{channelLabel(c.channel)}</span>
                         {!c.configured && (
                           <Badge id={notConfiguredId(c.channel)} variant="outline" className="ml-2">
                             {t('notificationSettings.notConfigured')}
@@ -389,14 +394,14 @@ export function NotificationSettingsPage() {
                       {prefs.channels.map((c) => {
                         const cell = cellFor(topic, c.channel);
                         if (!cell) return <TableCell key={c.channel} />;
-                        const label = t('notificationSettings.toggleLabel', { topic: topicLabel(topic), channel: c.channel });
+                        const label = t('notificationSettings.toggleLabel', { topic: topicLabel(topic), channel: channelLabel(c.channel) });
                         return (
                           <TableCell key={c.channel}>
                             <div className="flex items-center gap-2">
                               <Switch
                                 aria-label={label}
                                 data-testid={`notification-settings-cell-${topic.topic}-${c.channel}`}
-                                checked={cell.enabled}
+                                checked={c.configured && cell.enabled}
                                 disabled={!canWrite || topic.mandatory || !c.configured}
                                 aria-describedby={describedBy(
                                   readOnlyDescribedBy,

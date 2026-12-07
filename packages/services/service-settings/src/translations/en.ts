@@ -63,7 +63,7 @@ export const en: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: 'Show the sender\'s picture to outside recipients',
-          help: 'A notification mail shows the picture of the person who acted, attached inside the message. Members of the organization always see it; recipients outside the organization see it only when this is on.',
+          help: 'A notification mail shows the picture of the person who acted, attached inside the message. Members of the organization see it whenever there is one; recipients outside the organization see it only when this is on.',
         },
       },
       actions: {

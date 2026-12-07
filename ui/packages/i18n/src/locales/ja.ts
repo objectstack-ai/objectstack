@@ -329,6 +329,14 @@ const ja = {
       enlarge: "{{name}} を拡大",
       preview: "画像プレビュー",
       cropPreview: "画像の切り抜きプレビュー",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "画像の切り抜きと回転",
+      cropDescription: "ハイライトされた枠をドラッグして切り抜く位置を調整します。回転ボタンで画像を 90° ずつ回転できます。",
+      cropLoading: "画像を読み込み中…",
+      cropSize: "切り抜き: {{width}} × {{height}} px",
+      cropRotation: "回転: {{degrees}}°",
+      cropRotate: "90° 回転",
+      cropApply: "切り抜きを適用",
       previous: "前の画像",
       next: "次の画像",
       counter: "{{current}} / {{total}}",
@@ -6197,6 +6205,16 @@ const ja = {
     insecureBody: "このサーバーのアドレスは {{address}} です。モバイルアプリはこのアドレスを通じてサインインするため HTTPS が必要で、コードは表示されません。サーバーを HTTPS で提供し、{{setting}} を https:// のアドレス（例: {{example}}）に設定して、サーバーを再起動してください。",
     unpublishedTitle: "このサーバーは公開アドレスを公開していません",
     unpublishedBody: "コードは表示されません。このサーバーはまだ公開アドレスをモバイルアプリに提供していません。対応するバージョンにサーバーを更新してください。",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "アプリ内",
+    email: "メール",
+    sms: "SMS",
+    push: "プッシュ",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "通知設定",

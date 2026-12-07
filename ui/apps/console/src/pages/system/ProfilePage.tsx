@@ -30,7 +30,7 @@ import {
   Alert,
   AlertDescription,
 } from '@object-ui/components';
-import { useUpload } from '@object-ui/fields';
+import { useUpload, ImageCropperDialog } from '@object-ui/fields';
 import { ConsolePageHeader, passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import { useDisplayLocale, useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
 import {
@@ -81,6 +81,18 @@ function useResolvedAccessLabel(t: TranslateFn): string | null {
   return t(label.key, { defaultValue: label.defaultValue });
 }
 
+/**
+ * The stored profile picture (objectstack#39752, ruling C): a square, its edge
+ * at most {@link AVATAR_EDGE} pixels, as JPEG. Whatever photo is picked, the
+ * person crops it to a square and the browser shrinks it before upload, so a
+ * stored avatar is a few kilobytes: small enough for a notification mail to
+ * carry inline (the mail leaves out a picture over 64 KiB) and quick to load
+ * wherever an avatar is drawn.
+ */
+const AVATAR_EDGE = 256;
+const AVATAR_TYPE = 'image/jpeg';
+const AVATAR_NAME = 'avatar.jpg';
+
 export function ProfilePage() {
   const { t } = useObjectTranslation();
   const { user, updateUser, isLoading, changePassword, setInitialPassword, hasLocalPassword } = useAuth();
@@ -92,6 +104,8 @@ export function ProfilePage() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  // The picked photo, as an object URL, while the crop dialog is open.
+  const [cropSource, setCropSource] = useState<string | null>(null);
 
   // Sync local `name` state when the user object arrives or changes.
   // useState's initial value is only evaluated on first render, so when
@@ -115,14 +129,26 @@ export function ProfilePage() {
     }
   };
 
-  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // The picked photo is never uploaded as it is: it opens the crop dialog.
+  const handleAvatarFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (avatarInputRef.current) avatarInputRef.current.value = '';
     if (!file) return;
+    setAvatarError(null);
+    setCropSource(URL.createObjectURL(file));
+  };
+
+  const closeCrop = () => {
+    if (cropSource) URL.revokeObjectURL(cropSource);
+    setCropSource(null);
+  };
+
+  const handleAvatarCropped = async (blob: Blob) => {
+    closeCrop();
     setAvatarUploading(true);
     setAvatarError(null);
     try {
-      const result = await upload(file);
+      const result = await upload(new File([blob], AVATAR_NAME, { type: AVATAR_TYPE }));
       await updateUser({ image: result.url });
     } catch (err) {
       setAvatarError(err instanceof Error ? err.message : String(err));
@@ -222,6 +248,18 @@ export function ProfilePage() {
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>{avatarError}</AlertDescription>
             </Alert>
+          )}
+          {cropSource && (
+            <ImageCropperDialog
+              open
+              onOpenChange={(o) => !o && closeCrop()}
+              src={cropSource}
+              aspectRatio={1}
+              maxOutputSize={AVATAR_EDGE}
+              outputType={AVATAR_TYPE}
+              outputName={AVATAR_NAME}
+              onConfirm={handleAvatarCropped}
+            />
           )}
         </CardContent>
       </Card>

@@ -366,6 +366,14 @@ const zhHant = {
       enlarge: '放大 {{name}}',
       preview: '圖片預覽',
       cropPreview: '圖片裁剪預覽',
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "裁剪與旋轉圖片",
+      cropDescription: "拖動高亮框調整裁剪位置。點選旋轉按鈕可將圖片每次旋轉 90°。",
+      cropLoading: "正在載入圖片…",
+      cropSize: "裁剪：{{width}} × {{height}} 畫素",
+      cropRotation: "旋轉：{{degrees}}°",
+      cropRotate: "旋轉 90°",
+      cropApply: "應用裁剪",
       previous: '上一張',
       next: '下一張',
       counter: '{{current}} / {{total}}',
@@ -6242,6 +6250,16 @@ const zhHant = {
     insecureBody: "此伺服器的地址是 {{address}}。移動應用會通過它登入，因此它必須使用 HTTPS，此處不顯示二維碼。請讓此伺服器通過 HTTPS 提供服務，將 {{setting}} 設為它的 https:// 地址（例如 {{example}}），然後重啟伺服器。",
     unpublishedTitle: "此伺服器未公佈其公開地址",
     unpublishedBody: "不顯示二維碼：此伺服器尚未向移動應用提供其公開地址。請將伺服器升級到支援此功能的版本。",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "站內",
+    email: "郵件",
+    sms: "簡訊",
+    push: "推送",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "通知設定",

@@ -366,6 +366,14 @@ const zh = {
       enlarge: '放大 {{name}}',
       preview: '图片预览',
       cropPreview: '图片裁剪预览',
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "裁剪与旋转图片",
+      cropDescription: "拖动高亮框调整裁剪位置。点击旋转按钮可将图片每次旋转 90°。",
+      cropLoading: "正在加载图片…",
+      cropSize: "裁剪：{{width}} × {{height}} 像素",
+      cropRotation: "旋转：{{degrees}}°",
+      cropRotate: "旋转 90°",
+      cropApply: "应用裁剪",
       previous: '上一张',
       next: '下一张',
       counter: '{{current}} / {{total}}',
@@ -6242,6 +6250,16 @@ const zh = {
     insecureBody: "此服务器的地址是 {{address}}。移动应用会通过它登录，因此它必须使用 HTTPS，此处不显示二维码。请让此服务器通过 HTTPS 提供服务，将 {{setting}} 设为它的 https:// 地址（例如 {{example}}），然后重启服务器。",
     unpublishedTitle: "此服务器未公布其公开地址",
     unpublishedBody: "不显示二维码：此服务器尚未向移动应用提供其公开地址。请将服务器升级到支持此功能的版本。",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "站内",
+    email: "邮件",
+    sms: "短信",
+    push: "推送",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "通知设置",
