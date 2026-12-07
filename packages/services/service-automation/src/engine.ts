@@ -4457,27 +4457,27 @@ export class AutomationEngine implements IAutomationService {
     /**
      * Seed a `runAs:'user'` run context's authorization facts — `positions`,
      * `permissions` with the posture rung derived from them, the peer list
-     * `org_user_ids` and the user's `email` — for
-     * its `userId`, through the wired grants resolver: the one resolver the
-     * request path seeds a request's envelope through
-     * (`resolveUserAuthzGrants`, bridged by the automation plugin). Mutates
-     * `runContext`; a fact it already carries is kept verbatim, so only the
-     * missing ones are resolved (see the setup comment in
-     * {@link resolveRunContext} for why carried positions and permissions are
-     * never re-broadened).
+     * `org_user_ids` and the user's `email` — for its `userId`, through the wired
+     * grants resolver: the one resolver the request path seeds a request's envelope
+     * through (`resolveUserAuthzGrants`, bridged by the automation plugin). Mutates
+     * `runContext`; a fact it already carries is kept verbatim, so only the missing
+     * ones are resolved (see the setup comment in {@link resolveRunContext} for why
+     * carried positions and permissions are never re-broadened).
      *
      * Two callers, one resolution: run setup for the TRIGGER user
      * ({@link resolveRunContext}), and the decision switch for the DECIDER
      * ({@link resolveDecisionSegmentContext}), which hands this a context whose
-     * trigger-user facts it has already removed — so the decider's segment
-     * carries the decider's own positions, permission sets, peers and email,
-     * resolved exactly as the decider's own request resolves them, and never a
-     * copy of anybody else's.
+     * trigger-user facts it has already removed — so the decider's segment carries
+     * the decider's own positions, permission sets, peers and email, resolved exactly
+     * as the decider's own request resolves them, and never a copy of anybody else's.
      *
-     * A `runAs:'system'` run, a user-less run, a context carrying every fact,
-     * and an engine with no resolver wired resolve nothing. A `runAs:'system'`
-     * run therefore keeps the `principalKind` its launch door forwarded: no
-     * resolution here would re-seed it (ADR-0151 Non-goals).
+     * A `runAs:'system'` run, a user-less run, a context carrying every fact, and an
+     * engine with no resolver wired resolve nothing. A `runAs:'system'` run
+     * therefore keeps the `principalKind` its launch door forwarded: no resolution
+     * here would re-seed it (ADR-0151 Non-goals). [ADR-0090 D10] A run carrying
+     * `onBehalfOf` is the agent principal on the ceiling its launch door forwarded
+     * as `permissions`: it is never resolved from the person's grants, and a
+     * delegated run whose door forwarded no ceiling runs on an empty one.
      */
     private seedRunGrants(
         flowName: string,
