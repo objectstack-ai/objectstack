@@ -118,4 +118,52 @@ describe('markdownToPlainText', () => {
       'quoted\n1. one\n2. two\na · b\n1 · 2\ntag gone',
     );
   });
+
+  it('tag-shaped prose goes as the read face drops it; a less-than sign with a space stays', () => {
+    // CommonMark reads `<b and c>` as an inline tag, and the markdown read face
+    // (react-markdown, no rehype-raw) draws no raw HTML: the record page shows `ad`.
+    expect(markdownToPlainText('a<b and c>d')).toBe('ad');
+    expect(markdownToPlainText('a < b and c > d')).toBe('a < b and c > d');
+  });
+
+  it('a construct that never closes stays as written', () => {
+    expect(markdownToPlainText('**open, [link](x, <a "b, ~~c, __d, <!-- e')).toBe('**open, [link](x, <a "b, ~~c, __d, <!-- e');
+    expect(htmlToPlainText('<p>a</p>b <a "c d')).toBe('a\nb');
+  });
+});
+
+/**
+ * A change side reaches these readings as served: the audit rows on the record
+ * page and the field history card pass it uncut, so a value may be long or
+ * written to be slow. Each shape below is one a reading that searched from every
+ * opener to a missing closer took quadratic time on (a 300,000-character value
+ * took 2 to 25 seconds); read linearly it takes tens of milliseconds. The
+ * bound is generous so a loaded CI box does not trip it; the quadratic reading
+ * misses it many times over.
+ */
+describe('a long or hostile value reads in time linear in its length (objectstack#40112)', () => {
+  const SIZE = 300_000;
+  const BUDGET_MS = 1_000;
+  const repeat = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length));
+  const SHAPES: Array<[string, (text: string) => string, string]> = [
+    ['html: many paragraphs', htmlToPlainText, repeat('<p>x</p>')],
+    ['html: many line breaks', htmlToPlainText, repeat('x<br>')],
+    ['html: tags that never close', htmlToPlainText, repeat('<a ')],
+    ['html: quoted attributes that never close', htmlToPlainText, repeat('<a "')],
+    ['html: doctypes and instructions that never close', htmlToPlainText, repeat('<!x <?y ')],
+    ['markdown: emphasis that never closes', markdownToPlainText, repeat('**a ~~b ')],
+    ['markdown: underscores that never close', markdownToPlainText, repeat(' __a')],
+    ['markdown: links and images that never close', markdownToPlainText, repeat('[a](![b](')],
+    ['markdown: tags that never close', markdownToPlainText, repeat('<a "')],
+    ['markdown: comments that never close', markdownToPlainText, repeat('<!-- ')],
+    ['markdown: autolinks that never close', markdownToPlainText, repeat('<http:')],
+    ['markdown: an address with many dots', markdownToPlainText, `<a@${repeat('.a')}`],
+    ['markdown: a long run of spaces inside a heading', markdownToPlainText, `# a${' '.repeat(SIZE)}b`],
+  ];
+
+  it.each(SHAPES)('%s', (_name, read, text) => {
+    const started = performance.now();
+    read(text);
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+  }, 120_000);
 });
