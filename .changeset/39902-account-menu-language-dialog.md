@@ -1,8 +1,8 @@
 ---
-'@object-ui/app-shell': minor
-'@object-ui/console': minor
+'@object-ui/app-shell': patch
+'@object-ui/console': patch
 '@object-ui/i18n': patch
-'@objectstack/platform-objects': minor
+'@objectstack/platform-objects': patch
 ---
 
 feat(console): the account menu's language becomes one row opening a language dialog, and browser preferences move to an Account Preferences page

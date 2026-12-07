@@ -13,6 +13,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React, { useState } from 'react';
+import userEvent from '@testing-library/user-event';
 import { I18nProvider, useObjectTranslation } from '@object-ui/i18n';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
@@ -179,6 +180,31 @@ describe('a pick', () => {
     fireEvent.click(cell('en'));
     expect(confirmSpy).toHaveBeenCalledWith(QUESTION);
     expect(screen.getByTestId('open').textContent).toBe('true');
+  });
+
+  it('works from the keyboard alone: Tab reaches a language, Enter picks it', async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByTestId('language-dialog');
+    const target = cell('ja');
+    // Tab through the dialog (focus is trapped inside it) until 日本語 holds focus.
+    for (let i = 0; i < 20 && document.activeElement !== target; i += 1) await user.tab();
+    expect(document.activeElement).toBe(target);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(adapter.row.locale).toBe('ja'));
+    expect(screen.getByTestId('language').textContent).toBe('ja');
+    expect(screen.getByTestId('open').textContent).toBe('false');
+  });
+
+  it('Space picks too', async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByTestId('language-dialog');
+    const target = cell('ko');
+    for (let i = 0; i < 20 && document.activeElement !== target; i += 1) await user.tab();
+    expect(document.activeElement).toBe(target);
+    await user.keyboard(' ');
+    await waitFor(() => expect(adapter.row.locale).toBe('ko'));
   });
 
   it('with unsaved edits and OK switches and closes', async () => {

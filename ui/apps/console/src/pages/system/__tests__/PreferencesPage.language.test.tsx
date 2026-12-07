@@ -15,10 +15,21 @@
  *     stored tag the table does not name is still shown.
  *  5. **Read-only follows the field's edit affordance**, with the reason.
  *  6. **A failed row read hides the section** rather than guess the value.
+ *  7. **A pick re-reads the column once the write settles**, so picking the
+ *     language the interface already runs in (no remount) still moves the
+ *     check off "Use the deployment default".
+ *  8. **A failed "Use the deployment default" write says so** in a toast and
+ *     leaves the stored language checked.
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
+vi.mock('sonner', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown> & { toast: Record<string, unknown> }>();
+  return { ...actual, toast: Object.assign(vi.fn(), actual.toast, { error: toastError }) };
+});
 
 const { user, updateUser, findOne, update, offerable, appContent, writable, language, changeLanguage } = vi.hoisted(
   () => ({
@@ -82,9 +93,11 @@ beforeEach(() => {
   user.value = { id: 'usr_1', name: 'Ada', email: 'ada@example.com' };
   findOne.mockReset();
   findOne.mockImplementation(async () => ({ id: 'usr_1' }));
-  update.mockClear();
+  update.mockReset();
+  update.mockImplementation(async () => ({}));
   updateUser.mockClear();
   changeLanguage.mockClear();
+  toastError.mockClear();
   offerable.value = ['en', 'zh-Hans', 'ar', 'ja', 'de'];
   appContent.value = null;
   writable.value = true;
@@ -143,6 +156,49 @@ describe('Preferences — this account’s language (objectstack#39902)', () => 
     fireEvent.click(defaultCell());
     await waitFor(() => expect(update).toHaveBeenCalledWith('sys_user', 'usr_1', { locale: null }));
     await waitFor(() => expect(pressed()).toEqual(['leading']));
+  });
+
+  it('picking the language already in use, with the column unset, checks it once the write settles', async () => {
+    // A stateful row: the page must read back what it wrote, not assume it.
+    let stored: string | null = null;
+    findOne.mockImplementation(async () => ({ id: 'usr_1', locale: stored }));
+    update.mockImplementation(async (_r, _id, data) => {
+      stored = (data as { locale: string | null }).locale;
+      return {};
+    });
+    await renderPage();
+    expect(pressed()).toEqual(['leading']);
+    // `en` is the interface language: the console does not remount the page.
+    fireEvent.click(cell('en'));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('sys_user', 'usr_1', { locale: 'en' }));
+    await waitFor(() => expect(pressed()).toEqual(['en']));
+  });
+
+  it('a pick whose write fails leaves the stored value checked', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    update.mockImplementation(async () => {
+      throw new Error('403 Forbidden');
+    });
+    await renderPage();
+    fireEvent.click(cell('en'));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    await waitFor(() => expect(findOne).toHaveBeenCalledTimes(2));
+    expect(pressed()).toEqual(['leading']);
+    warn.mockRestore();
+  });
+
+  it('a failed “Use the deployment default” write shows an error toast and keeps the language checked', async () => {
+    findOne.mockImplementation(async () => ({ id: 'usr_1', locale: 'de' }));
+    update.mockImplementation(async () => {
+      throw new Error('locale is read-only');
+    });
+    await renderPage();
+    await waitFor(() => expect(pressed()).toEqual(['de']));
+    fireEvent.click(defaultCell());
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastError).toHaveBeenCalledWith('Failed to save', { description: 'locale is read-only' });
+    expect(pressed()).toEqual(['de']);
+    await waitFor(() => expect(defaultCell()).not.toBeDisabled());
   });
 
   it('with unsaved edits elsewhere a pick asks first; Cancel writes nothing', async () => {

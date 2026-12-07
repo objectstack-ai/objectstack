@@ -4269,12 +4269,7 @@ const en = {
       save: 'Save Changes',
     },
     language: {
-      title: 'Language',
-      description: 'The language of the interface and of the notifications and messages sent to you. It is the same setting as the globe menu, so changing one changes the other.',
-      label: 'Preferred language',
       systemDefault: 'Use the deployment default',
-      save: 'Save',
-      saved: 'Language preference updated.',
       readOnly: 'Your administrator manages the language for your account.',
     },
     appLock: {

@@ -3685,12 +3685,7 @@ const zh = {
       save: '保存更改',
     },
     language: {
-      title: '语言',
-      description: '界面以及发送给您的通知和消息所使用的语言。它与地球图标菜单是同一项设置，更改其中一处，另一处也会随之更改。',
-      label: '首选语言',
       systemDefault: '使用部署默认值',
-      save: '保存',
-      saved: '语言偏好已更新。',
       readOnly: '您账户的语言由管理员管理。',
     },
     appLock: {

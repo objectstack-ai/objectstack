@@ -3685,12 +3685,7 @@ const zhHant = {
       save: '儲存更改',
     },
     language: {
-      title: '語言',
-      description: '介面以及傳送給您的通知和訊息所使用的語言。它與地球圖示選單是同一項設定，更改其中一處，另一處也會隨之更改。',
-      label: '首選語言',
       systemDefault: '使用部署預設值',
-      save: '儲存',
-      saved: '語言偏好已更新。',
       readOnly: '您賬戶的語言由管理員管理。',
     },
     appLock: {
@@ -4634,14 +4629,14 @@ const zhHant = {
     theme: '主題',
     language: '語言',
     languageSearch: '搜尋語言',
-    languageDialogDescription: '介面以及傳送給您的訊息所使用的語言。',
+    languageDialogDescription: '介面以及發給您的訊息所使用的語言。',
     // objectstack#39902 — the Account app's Preferences page.
     preferencesPage: {
       subtitle: '您的語言、主題和通知',
-      accountTitle: '本帳戶',
-      accountDescription: '介面以及傳送給您的通知和訊息所使用的語言，在任何地方登入都生效。',
+      accountTitle: '本賬戶',
+      accountDescription: '介面以及發給您的通知和訊息所使用的語言，在任何地方登入都生效。',
       browserTitle: '本瀏覽器',
-      browserDescription: '只儲存在這個瀏覽器中，其他瀏覽器或裝置各自儲存。',
+      browserDescription: '只儲存在這個瀏覽器裡，其他瀏覽器或裝置各自儲存。',
     },
   },
   organizations: {

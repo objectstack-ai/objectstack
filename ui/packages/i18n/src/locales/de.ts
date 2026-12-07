@@ -3548,12 +3548,7 @@ const de = {
       save: "Änderungen speichern",
     },
     language: {
-      title: "Sprache",
-      description: "Die Sprache der Oberfläche und der Benachrichtigungen und Nachrichten, die an Sie gesendet werden. Es ist dieselbe Einstellung wie im Globus-Menü – ändern Sie eine, ändert sich auch die andere.",
-      label: "Bevorzugte Sprache",
       systemDefault: "Standard der Bereitstellung verwenden",
-      save: "Speichern",
-      saved: "Spracheinstellung aktualisiert.",
       readOnly: "Die Sprache Ihres Kontos wird von Ihrer Administration verwaltet.",
     },
     appLock: {

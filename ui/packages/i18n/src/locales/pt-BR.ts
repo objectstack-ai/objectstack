@@ -3623,12 +3623,7 @@ const pt = {
       save: "Salvar alterações",
     },
     language: {
-      title: "Idioma",
-      description: "O idioma da interface e das notificações e mensagens enviadas para você. É a mesma configuração do menu do globo, então alterar um altera o outro.",
-      label: "Idioma preferido",
       systemDefault: "Usar o padrão da implantação",
-      save: "Salvar",
-      saved: "Preferência de idioma atualizada.",
       readOnly: "O idioma da sua conta é gerenciado pelo seu administrador.",
     },
     appLock: {

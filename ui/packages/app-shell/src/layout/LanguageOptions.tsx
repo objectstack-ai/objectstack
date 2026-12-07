@@ -85,8 +85,13 @@ export interface LanguageOptionsState {
    * the app's list is not known (signed out): "not known" marks none.
    */
   appContentInDefault: ReadonlySet<string>;
-  /** Pick a language: asks a page holding unsaved edits first, then switches and stores it. */
-  pick: (code: string, afterConfirm?: () => void) => void;
+  /**
+   * Pick a language: asks a page holding unsaved edits first, then switches and
+   * stores it. `afterConfirm` runs once the person has said yes, before the
+   * switch; `afterWrite` once the switch and the column write have settled
+   * (a failed write has already shown its toast by then).
+   */
+  pick: (code: string, afterConfirm?: () => void, afterWrite?: () => void) => void;
 }
 
 /** What every language shell offers, and what picking does. */
@@ -116,10 +121,11 @@ export function useLanguageOptions(): LanguageOptionsState {
   // runs once the person has said yes, before the switch: the dialog closes
   // there, so a Cancel leaves it open. The promise is returned so the
   // tab-close prompt does not ask a second time while the switch is under way.
-  const pick = (code: string, afterConfirm?: () => void) =>
+  const pick = (code: string, afterConfirm?: () => void, afterWrite?: () => void) =>
     confirmUnsavedLeave(() => {
       afterConfirm?.();
-      return selectLanguage(code);
+      const switching = selectLanguage(code);
+      return afterWrite ? switching.then(afterWrite) : switching;
     });
 
   return { codes, current, appContentInDefault, pick };

@@ -23,7 +23,7 @@
  * @module
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, cn } from '@object-ui/components';
@@ -52,7 +52,8 @@ export function PreferencesPage() {
         title={t('user.preferences', { defaultValue: 'Preferences' })}
         subtitle={t('user.preferencesPage.subtitle', { defaultValue: 'Your language, theme and notifications' })}
       />
-      <div className="flex max-w-3xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+      {/* The same column as the profile page beside it (`ProfilePage`), so the two read as one app. */}
+      <div className="flex flex-col gap-4 sm:gap-6 p-4 sm:p-6 max-w-2xl" data-testid="preferences-body">
         <AccountLanguageCard />
         <BrowserPreferencesCard />
       </div>
@@ -72,17 +73,25 @@ function AccountLanguageCard() {
   const [stored, setStored] = useState<StoredLocale | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
+  // Reads the stored column. A stored spelling of a table language (`zh-CN`)
+  // is read as its table tag (`zh-Hans`), the value the list carries; any
+  // other tag stays.
+  const readStored = useCallback(
+    () =>
+      adapter && userId
+        ? adapter.findOne('sys_user', userId).then((row) => {
+            const raw = (row as { locale?: unknown } | null)?.locale;
+            return typeof raw === 'string' && raw.length > 0 ? (resolveBuiltInLanguage(raw) ?? raw) : null;
+          })
+        : Promise.resolve(undefined),
+    [adapter, userId],
+  );
+
   useEffect(() => {
-    if (!adapter || !userId) return;
     let cancelled = false;
-    adapter
-      .findOne('sys_user', userId)
-      .then((row) => {
-        if (cancelled) return;
-        const raw = (row as { locale?: unknown } | null)?.locale;
-        // A stored spelling of a table language (`zh-CN`) is read as its table
-        // tag (`zh-Hans`), the value the list carries; any other tag stays.
-        setStored(typeof raw === 'string' && raw.length > 0 ? (resolveBuiltInLanguage(raw) ?? raw) : null);
+    readStored()
+      .then((value) => {
+        if (!cancelled && value !== undefined) setStored(value);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -91,7 +100,20 @@ function AccountLanguageCard() {
     return () => {
       cancelled = true;
     };
-  }, [adapter, userId]);
+  }, [readStored]);
+
+  // A pick of the language the interface already runs in does not remount the
+  // page, so the page reads the column again once the write has settled: an
+  // unset column picked to the current language must stop checking "Use the
+  // deployment default", and a failed write must leave the old value checked.
+  const pickLanguage = (code: string) =>
+    pick(code, undefined, () => {
+      readStored()
+        .then((value) => {
+          if (value !== undefined) setStored(value);
+        })
+        .catch((err) => console.warn('[preferences] Could not read your language preference:', err));
+    });
 
   if (!adapter || !userId || stored === undefined) return null;
 
@@ -135,7 +157,7 @@ function AccountLanguageCard() {
           codes={listed}
           current={stored}
           appContentInDefault={appContentInDefault}
-          onPick={(code) => pick(code)}
+          onPick={pickLanguage}
           leading={{
             label: t('profile.language.systemDefault', { defaultValue: 'Use the deployment default' }),
             selected: stored === null,

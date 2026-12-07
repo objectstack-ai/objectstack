@@ -3628,12 +3628,7 @@ const es = {
       save: "Guardar cambios",
     },
     language: {
-      title: "Idioma",
-      description: "El idioma de la interfaz y de las notificaciones y los mensajes que se le envían. Es el mismo ajuste que el del menú del globo terráqueo, así que cambiar uno cambia el otro.",
-      label: "Idioma preferido",
       systemDefault: "Usar el valor predeterminado del despliegue",
-      save: "Guardar",
-      saved: "Preferencia de idioma actualizada.",
       readOnly: "El idioma de su cuenta lo gestiona su administrador.",
     },
     appLock: {
