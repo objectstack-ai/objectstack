@@ -98,7 +98,13 @@ import { SidebarWidthHandle } from './SidebarWidthHandle.js';
 import { useWorkspacePreference } from '../utils/workspacePreference.js';
 import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './SidebarItemMenu.js';
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
-import { CompactFavoriteButton, sidebarContentFavorites, useCompactFavoriteFace } from './sidebarContentFavorites.js';
+import {
+  CompactFavoriteButton,
+  INERT_FAVORITE_ROW_BUTTON_CLASS,
+  preventInertRowAuxClick,
+  sidebarContentFavorites,
+  useCompactFavoriteFace,
+} from './sidebarContentFavorites.js';
 import { useChatDockControl } from './chatDockControl.js';
 import {
   conversationFavoritePage,
@@ -746,11 +752,16 @@ export function UnifiedSidebar({
             isMobile={isMobile}
           />
         ) : (
-        <SidebarMenuButton asChild tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}>
+        <SidebarMenuButton
+          asChild
+          tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}
+          className={unavailable ? INERT_FAVORITE_ROW_BUTTON_CLASS : undefined}
+        >
           <Link
             to={item.href}
             {...(drag ?? {})}
             onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
+            onAuxClick={unavailable ? preventInertRowAuxClick : undefined}
             aria-disabled={unavailable || undefined}
             data-unavailable={unavailable || undefined}
             className={unavailable ? 'text-muted-foreground line-through decoration-muted-foreground/60' : undefined}

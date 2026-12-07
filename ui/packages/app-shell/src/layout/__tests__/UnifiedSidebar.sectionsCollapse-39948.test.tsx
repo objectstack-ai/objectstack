@@ -125,6 +125,7 @@ import { UnifiedSidebar } from '../UnifiedSidebar';
 import { UserStateAdaptersProvider } from '../../context/UserStateAdapters';
 import { SidebarSectionsProvider, SIDEBAR_SECTIONS_PREFERENCE_KEY } from '../../context/SidebarSectionsProvider';
 import { autoTileColor } from '../appTileColors';
+import { installSidebarPointerRules } from './sidebarButtonPointerRules';
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 const record = (app: string, id: string, label: string, minutes: number) => ({
@@ -361,16 +362,26 @@ describe('Favorites: a business app lists its own; the workbench aggregates ever
     expect(gone).toHaveAttribute('aria-disabled', 'true');
     expect(gone.className).toMatch(/opacity-50/);
     expect(within(gone).getByTestId('workbench-recent-tile')).toHaveAttribute('data-app-tile', 'neutral');
-    // A click goes nowhere.
+    // A click goes nowhere, nor does a middle click (its default is prevented).
     fireEvent.click(gone);
+    expect(fireEvent(gone, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
     expect(screen.getByTestId('location')).toHaveTextContent('/apps/workbench');
     // CONTROL: the live row's click opens it.
     expect(live).not.toHaveAttribute('data-unavailable');
+    expect(fireEvent(live, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(true);
     fireEvent.click(live);
     expect(screen.getByTestId('location')).toHaveTextContent('/apps/hr/dashboard/headcount');
 
-    await user.hover(gone);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Old board · App unavailable');
+    // The mouse reaches it: the sidebar button's own aria-disabled rule would
+    // set pointer-events none, and the tooltip would open by keyboard alone.
+    const removeRules = installSidebarPointerRules();
+    try {
+      expect(getComputedStyle(gone).pointerEvents).toBe('auto');
+      await user.hover(gone);
+      expect((await screen.findByRole('tooltip')).textContent).toBe('Old board · App unavailable');
+    } finally {
+      removeRules();
+    }
 
     // This harness's `t` returns the default text uninterpolated.
     const goneItem = gone.closest('[data-sidebar="menu-item"]') as HTMLElement;

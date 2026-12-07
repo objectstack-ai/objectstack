@@ -167,6 +167,27 @@ export function useCompactFavoriteFace(
   };
 }
 
+/**
+ * The sidebar button classes an inert favorite row adds: one that opens
+ * nothing (its app is unavailable, or its conversation is gone) and says why
+ * in its tooltip.
+ *
+ * Such a row carries `aria-disabled`, so a screen reader announces it
+ * unavailable. The shared sidebar button reads that attribute as
+ * `aria-disabled:pointer-events-none`, which would also stop the mouse: the
+ * row is its own tooltip trigger, so the hover that opens the tooltip never
+ * reaches it and only keyboard focus shows why the row is dimmed. Passed as the
+ * button's `className`, these replace that class (the button merges its
+ * classes), so the pointer reaches the row again. Its own click handler and
+ * {@link preventInertRowAuxClick} keep it opening nothing.
+ */
+export const INERT_FAVORITE_ROW_BUTTON_CLASS = 'aria-disabled:pointer-events-auto aria-disabled:cursor-default';
+
+/** A middle click on an inert row opens nothing either (no new tab). */
+export function preventInertRowAuxClick(event: React.MouseEvent) {
+  event.preventDefault();
+}
+
 export interface CompactFavoriteButtonProps {
   favorite: FavoriteItem;
   face: CompactFavoriteFace;
@@ -193,17 +214,19 @@ export function CompactFavoriteButton({ favorite, face, drag, onClick, goneNote,
     <SidebarMenuButton
       asChild
       tooltip={{ children: note ? `${favorite.label} · ${note}` : face.tooltip, hidden: isMobile }}
+      className={note ? INERT_FAVORITE_ROW_BUTTON_CLASS : undefined}
     >
       <Link
         to={favorite.href}
         {...(drag ?? {})}
         onClick={unavailable ? (event) => event.preventDefault() : onClick}
+        onAuxClick={note ? preventInertRowAuxClick : undefined}
         aria-disabled={note ? true : undefined}
         data-testid="workbench-favorite-row"
         data-favorite-type={favorite.type}
         data-unavailable={note ? true : undefined}
         className={cn(
-          unavailable && 'cursor-default opacity-50',
+          unavailable && 'opacity-50',
           !unavailable && goneNote && 'text-muted-foreground line-through decoration-muted-foreground/60',
         )}
       >
