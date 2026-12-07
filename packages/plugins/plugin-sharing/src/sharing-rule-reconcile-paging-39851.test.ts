@@ -32,8 +32,10 @@
  * The cap under test was 5,000 rows, so only a fixture past it can tell the
  * paged read from the capped one; the page size (shared with the declared-rule
  * reconcile, which has no smaller seam) then gives six pages. The seeding goes
- * through the driver's `bulkCreate`, and each case asserts on a pass that
- * writes only the grants past the old cap, which keeps the file fast. A real
+ * through the driver's `bulkCreate`, and a pass that creates grants writes
+ * only a few, all past the old cap: each grant written goes through the
+ * sharing service and was most of a case's time. The cases that build the
+ * volume carry an explicit timeout sized to a loaded CI shard. A real
  * `SqlDriver` behind a real `ObjectQL` answers the keyset read (`$gt` on
  * `id`, ordered by `id`) the way production does, which a fake would have to
  * imitate.
@@ -58,8 +60,15 @@ const RECIPIENT = 'usr_39851_team';
 const OWNER = 'usr_39851_owner';
 /** Past the old 5,000-row cap, and more than one page. */
 const MATCHES = 5_250;
+/**
+ * Matching records a creating pass finds without a grant: all of them past the
+ * old cap, and few, because each grant the pass writes costs a few ms.
+ */
+const MISSING = 10;
 /** Records the rule's criteria do not match, in the same organization. */
 const NON_MATCHES = 40;
+/** Every case that boots builds 5,000+ rows: <=0.4 s locally, ~6x that in a loaded merge-queue shard. */
+const VOLUME_TIMEOUT = 15_000;
 const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
 const DEAL_FIELDS: Record<string, Record<string, unknown>> = {
@@ -222,7 +231,7 @@ async function boot(
   };
 }
 
-describe('a sharing rule matching more than 5,000 records in one organization', () => {
+describe('a sharing rule matching more than 5,000 records in one organization', { timeout: VOLUME_TIMEOUT }, () => {
   it('evaluateRule keeps the grant on every matching record: none past 5,000 is revoked', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES);
@@ -239,21 +248,22 @@ describe('a sharing rule matching more than 5,000 records in one organization', 
 
   it('evaluateRule grants every matching record past 5,000 that holds no grant yet', async () => {
     const h = await boot('user');
-    await h.seedGrants(5_000);
+    // Every grant past the old cap kept, and the last MISSING records granted.
+    await h.seedGrants(MATCHES - MISSING);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
 
-    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MISSING, grantsRevoked: 0 });
     expect(await h.granted()).toEqual(matchingIds);
   });
 
   it('a `field` rule reads every matching row too: its owner keeps every grant and gains the missing ones', async () => {
     const h = await boot('field');
-    await h.seedGrants(5_000);
+    await h.seedGrants(MATCHES - MISSING);
 
     const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
 
-    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MATCHES - 5_000, grantsRevoked: 0 });
+    expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsCreated: MISSING, grantsRevoked: 0 });
     expect(await h.granted()).toEqual(matchingIds);
   });
 
@@ -268,7 +278,7 @@ describe('a sharing rule matching more than 5,000 records in one organization', 
   });
 });
 
-describe('a page an `afterFind` hook shortens is not the last page', () => {
+describe('a page an `afterFind` hook shortens is not the last page', { timeout: VOLUME_TIMEOUT }, () => {
   it('evaluateRule keeps reading past it: only the record the hook hides loses its grant', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES);
@@ -290,7 +300,7 @@ describe('a page an `afterFind` hook shortens is not the last page', () => {
   });
 });
 
-describe('the rule\'s grants are read page by page, every page', () => {
+describe('the rule\'s grants are read page by page, every page', { timeout: VOLUME_TIMEOUT }, () => {
   // More grants than one page, and the grant under test sorts after all of
   // them, so it is on the last page of the grant read.
   const NOT_MATCHING = `${dealId(0)}_lost`;
@@ -347,7 +357,7 @@ describe('the rule\'s grants are read page by page, every page', () => {
   });
 });
 
-describe('a criteria the engine refuses with a declared client error matches nothing', () => {
+describe('a criteria the engine refuses with a declared client error matches nothing', { timeout: VOLUME_TIMEOUT }, () => {
   const GRANTED = 30;
 
   it('a criteria naming a field the object lacks: evaluateRule revokes the rule\'s grants and reports it once', async () => {
@@ -453,7 +463,7 @@ describe('a criteria the engine refuses with a declared client error matches not
   });
 });
 
-describe('the declared-rule pass across organizations splits a criteria read failure the same way', () => {
+describe('the declared-rule pass across organizations splits a criteria read failure the same way', { timeout: VOLUME_TIMEOUT }, () => {
   const ORG_B = 'org_39851_b';
   const GRANTED = 20;
 
@@ -542,7 +552,7 @@ describe('the declared-rule pass across organizations splits a criteria read fai
   });
 });
 
-describe('a criteria read that fails part-way revokes nothing', () => {
+describe('a criteria read that fails part-way revokes nothing', { timeout: VOLUME_TIMEOUT }, () => {
   it('evaluateRule rejects with the read error, every grant stays, and the failure is reported', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES);
