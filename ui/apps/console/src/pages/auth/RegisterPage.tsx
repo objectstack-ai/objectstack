@@ -43,10 +43,15 @@
  *    every exit of the post-signup step, as `/login` does (#30338). *  - On a deployment with no account yet (the server's `hasOwner: false`), the
  *    card says the account being created owns the deployment, the way `/login`
  *    leads that visitor here.
+ *  - For an ordinary sign-up, draws the host's sign-up offer
+ *    (`features.signUpOffer`: what the account gets) under the card's
+ *    description; never for an invitation sign-up or the first owner
+ *    (objectstack#40020).
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Check } from 'lucide-react';
 import { useAuth, RegisterForm, AuthFormHeader, AUTH_LINK_CLASS } from '@object-ui/auth';
 import type { AuthPublicConfig } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -85,6 +90,36 @@ function RouterLink(props: { href: string; className?: string; children: React.R
     <Link to={props.href} className={props.className}>
       {props.children}
     </Link>
+  );
+}
+
+/** What the host says an account created here gets (`features.signUpOffer`). */
+type HostSignUpOffer = NonNullable<NonNullable<AuthPublicConfig['features']>['signUpOffer']>;
+
+/**
+ * objectstack#40020 — the host's sign-up offer, drawn as given under the
+ * card's description: the title as one short bold line, the lines as a
+ * compact check list. The host resolved both in the request language; the
+ * page adds no words of its own (ADR-0060: the renderer stays product-neutral).
+ */
+function SignUpOfferNote({ offer }: { offer: HostSignUpOffer }) {
+  return (
+    <div
+      data-testid="register-sign-up-offer"
+      className="rounded-lg border border-border/60 bg-muted/40 px-4 py-3 text-left"
+    >
+      <p id="register-sign-up-offer-title" className="text-sm font-semibold text-foreground">
+        {offer.title}
+      </p>
+      <ul aria-labelledby="register-sign-up-offer-title" className="mt-2 space-y-1.5">
+        {offer.lines.map((line, index) => (
+          <li key={index} className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
+            <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <span>{line}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -331,6 +366,11 @@ export function RegisterPage() {
   // A hand-off `redirect` returns to the "go back to the app" landing instead
   // (#30157, `./handoffRedirect` rule 6).
   const mailCallbackURL = verificationCallbackURL(redirect);
+  // objectstack#40020 — what the host says the account gets, for an ordinary
+  // sign-up only: an invitee joins an organization that exists, and the first
+  // owner creates the deployment; neither is the account the offer describes.
+  const hostOffer =
+    !invitationRedirect && !firstOwner ? authConfig?.features?.signUpOffer : undefined;
 
   // #27509 — the server no longer knows this invitation: no form to fill.
   if (invitationRedirect && invitationArrival.gone) {
@@ -475,6 +515,7 @@ export function RegisterPage() {
         consent={legalLinks.privacyUrl || legalLinks.termsUrl
           ? <RegisterConsent privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />
           : undefined}
+        intro={hostOffer ? <SignUpOfferNote offer={hostOffer} /> : undefined}
       />
       </Card>
       <AuthFooter privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />
