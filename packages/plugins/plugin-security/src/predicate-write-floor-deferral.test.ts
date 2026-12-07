@@ -586,8 +586,11 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
       // Where an authored write-class policy remains once the floor is
       // replaced, replacing it admits no row the floor refused (policies
       // compose by OR, so such a row fails the authored policy too), and no
-      // verdict is asked: before, r1 and r4 were each asked one for nothing.
-      expect(asked).toEqual([]);
+      // verdict is asked about r1 or r4. The open r2 and r3 the floored Layer
+      // 1 admits are asked for their post-image alone: a Modify All holder's
+      // by-id write whose floor its `allow` replaced is checked with its owner
+      // term (ruling of record 7403226966, B).
+      expect(asked).toEqual(['edit:r2', 'edit:r3']);
     });
   });
 
@@ -661,7 +664,7 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
   });
 
   describe('the relief only ever adds rows', () => {
-    it('an owner-creator under an authored widener still writes the closed row she created and owns, and no verdict is asked', async () => {
+    it('an owner-creator under an authored widener still writes the closed row she created and owns; verdicts are asked for the post-image alone', async () => {
       // [#35917] The by-id write of r1 is admitted as well: replacing the
       // floor never takes it out of an OR an authored term stands in, so the
       // floor still admits r1, which she created, closed or not. By id, the
@@ -674,7 +677,11 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
       const copy = await seedDeals(overrides);
       const from = verdictCalls.length;
       await predicateWrite(DEAL, 'update', copy.batch, caller);
-      expect(verdictsAsked(from, copy.ids)).toEqual([]);
+      // Every row is admitted by the floored Layer 1, so none is added; each
+      // is asked its by-id verdict for the check its new image is held to
+      // (no stand-in where the `allow` replaces the floor, ruling of record
+      // 7403226966, B), as its by-id write is.
+      expect(verdictsAsked(from, copy.ids)).toEqual(['edit:r1', 'edit:r2', 'edit:r3', 'edit:r4']);
       expect(await changedRows(DEAL, copy.ids, 'update')).toEqual(['r1', 'r2', 'r3', 'r4']);
 
       const byIdCopy = await seedDeals(overrides);
