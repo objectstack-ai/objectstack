@@ -161,6 +161,7 @@ import {
   FlowNodeAction,
   flowNodeTextSlotSources,
   flowNodeValueTemplateRefusals,
+  isExpressionEnvelopeShaped,
   isFlowTextEnvelopeShaped,
   textSlotTemplateRefusal,
   VALUE_SLOT_TEMPLATE_REFUSAL,
@@ -1787,6 +1788,32 @@ function storedInputsByObject(stack: AnyRec): StoredInputIndex {
 }
 
 /**
+ * Does a flow `filter` pin `id` to ONE value by equality, so the write matches
+ * at most one row? Read as the filter grammar reads it
+ * ({@link flowFilterOperands}): the top-level keys of a condition and the
+ * members of an `$and` list are a conjunction, so an `id` pinned in any of
+ * them bounds the whole match. Pinned means `id: V` or `id: { $eq: V, … }`
+ * where `V` is a scalar literal or a CEL value envelope (one operand, which an
+ * array cannot replace: an array in the equality slot is refused by the query).
+ * Not pinned, so still judged: an `id` under `$or` or `$not`, `$in` / `$ne`, a
+ * cross-field `{ $field }` comparand, a nested-relation object.
+ */
+function filterPinsId(filter: unknown, seen: Set<object> = new Set()): boolean {
+  if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) return false;
+  if (seen.has(filter)) return false;
+  seen.add(filter);
+  const cond = filter as AnyRec;
+  const oneValue = (v: unknown): boolean =>
+    (v !== null && v !== undefined && typeof v !== 'object') || isExpressionEnvelopeShaped(v);
+  const id = cond.id;
+  if (oneValue(id)) return true;
+  if (id !== null && typeof id === 'object' && !Array.isArray(id) && '$eq' in id && oneValue((id as AnyRec).$eq)) {
+    return true;
+  }
+  return Array.isArray(cond.$and) && cond.$and.some((member: unknown) => filterPinsId(member, seen));
+}
+
+/**
  * An `update_record` that DECLARES `multi: true` and whose `fields` set an input
  * of a stored computed field on its target object.
  *
@@ -1827,6 +1854,9 @@ function scanBulkUpdatesMovingStoredInputs(
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) continue;
     const moving = Object.keys(fields).filter((key) => byInput.has(key)).sort();
     if (moving.length === 0) continue;
+    // A filter pinning `id` by equality matches at most one row, so the
+    // computed value cannot differ between rows: the compare-and-set form.
+    if (filterPinsId(cfg.filter)) continue;
     const stored = [...new Set(moving.flatMap((key) => byInput.get(key) ?? []))].sort();
     const quote = (names: readonly string[]): string => names.map((n) => `\`${n}\``).join(', ');
     findings.push({

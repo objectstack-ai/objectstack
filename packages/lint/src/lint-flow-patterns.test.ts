@@ -2234,6 +2234,7 @@ describe('lintFlowPatterns — a multi update moving a stored expression input (
     expect(text).toContain('never split into single-row writes');
     expect(text).toContain('`filter: { id: item.id }`');
     expect(text).toContain('warning, not a gate');
+    expect(text).toContain('compare-and-set');
   });
 });
 
