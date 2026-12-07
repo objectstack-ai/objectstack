@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-06T08:14:33Z",
-  "updated_at": "2026-12-06T09:25:13Z",
+  "updated_at": "2026-12-06T21:43:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39876",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台向导和项目管理上线后，下线起步示例 `examples/app-starter`（公司、联系人、知识文章）及其应用市场发布流程；文档、技能、测试里引用它的地方一并清理。\n- 已装过 Starter 的环境手里是自己的副本，不受影响，不做迁移。\n\nParent: objectstack-ai/objectstack#39871.\n\n## What to change\n- Remove (or archive per repo convention) `examples/app-starter`, `scripts/ci/publish-starter-marketplace.mjs`, `.github/workflows/publish-starter-staging.yml` / `publish-starter-production.yml`, and their tests.\n- Unlist the Starter on staging/production marketplaces (a maintainer action if it needs production credentials — say so on the card).\n- Sweep docs/skills/README references (`git grep -n \"app-starter\\|com.example.starter\"`).\n- The help articles the Starter carried may move into a later scenario app; not required here.\n\n## Acceptance\n- No reference to `com.example.starter` outside changelogs; CI green; the marketplace no longer lists it.\n\nBlocked by: the workbench wizard card, the project-management app card, the cloud first-run card.\n\n\n## 2026-12-06 修订（维护者已确认，2026-12-06T09:25Z）\n- 跨仓清理归属：cloud 里的 `PLATFORM_STARTER_MANIFEST_ID`（`packages/service-cloud/src/signup-template.ts:294`）由 objectstack-ai/cloud#5479 清理，本卡只管本仓的 `examples/app-starter` 与发布脚本。\n- 预估：约 0.5 人日。\n"

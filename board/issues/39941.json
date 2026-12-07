@@ -2,8 +2,8 @@
   "number": 39941,
   "kind": "issue",
   "title": "Workbench home: an untitled app dock under the greeting replaces the 「我的应用」 right rail — product apps in default order, as many as fit, then a 全部应用 tile",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-06T15:08:38Z",
-  "updated_at": "2026-12-06T20:11:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T20:54:21Z",
+  "closed_at": "2026-12-06T20:39:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39941",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台首页右栏的「我的应用」改成问候语下方一条无标题的应用 Dock（像 Mac 底部的程序坞）：大图标 + 名字，只放业务应用，按默认顺序，放得下几个显示几个，最后一个是「全部应用」宫格图标。右栏取消，今日三列和下面的列表改为通栏。\n- 一期只读：不拖拽、不右键、不存个人顺序（二期 #39943）。约 1.5 人日，p1。\n- 维护者 2026-12-06 在会话中经效果图和 Fable 评审后确认（「可以，立卡」）；这推翻了工作台定稿里「右栏 我的应用」那一条。\n\nParent: objectstack-ai/objectstack#39871\n\n## Why\n- The rail sits beside the main column only from 1280 px (`ui/packages/app-shell/src/console/workbench/WorkbenchHomePage.tsx:123-124`, `xl:grid-cols-4`); below that it drops to the bottom of the page, so a new user (empty 今日) scrolls to the end to find any app.\n- The maintainer asked for apps as large icons at the top, Dock-style, without a title.\n\n## What to build\n1. **Placement.** Directly under the greeting line (and under the ask-AI box when one is served), above 今日. It scrolls with the page; not pinned to the viewport bottom. No section title; the strip's accessible name is 「应用」.\n2. **Content.** The launcher apps the member may open, restricted to product apps (`isProductApp`, `ui/packages/app-shell/src/utils/homePath.ts:109-112`): the workbench itself, Setup and Studio are left out (they are listed in the 全部应用 panel, #39942). Account is already hidden (`hidden: true`) and never listed.\n3. **Order.** The switcher's order, which is the `/meta/app` order filtered by `filterActiveApps` (`ui/packages/app-shell/src/utils/appRoute.ts:26-28`): there is no app-level sort key, so it is effectively install/registration order. State it in the code comment; no new ordering rule in this card.\n4. **Count.** As many tiles as fit the main column's width, at most 8, then the fixed last tile 「全部应用」 (grid icon, after a thin divider). Narrower widths show fewer; nothing wraps to a second row.\n5. **Tiles.** Reuse the old home's launcher pieces: `LauncherAppIcon` (`ui/packages/app-shell/src/console/home/HomeAppsStrip.tsx:64`), `TILE_CLASSES` / `ICON_BOX_CLASSES` (`ui/packages/app-shell/src/console/home/launcherTile.ts:28-31`), and `appAddressSegment` for the address of a package's non-first app (`HomeAppsStrip.tsx:239`). The icon box may shrink from `size-14` if 8+1 tiles do not fit at 1280 px; pick the size that fits and say so in the PR. Name on one line, truncated, full name on hover. Click opens the app (as the rail's `Link` does today, `WorkbenchAppsRail.tsx:68`).\n6. **Empty states.**\n   - Member with no product app: a dashed box 「管理员还没有为你开通应用」 / \"No apps have been set up for you yet\", with the 全部应用 tile still at the end.\n   - A member who may add apps and has none: the existing add entries (`WorkbenchAddApps`, `WorkbenchHomePage.tsx:198`) stay where they are; the Dock shows only 全部应用.\n7. **Remove the rail.** Delete `WorkbenchAppsRail` from the home (`WorkbenchHomePage.tsx:211`) and the `xl:grid-cols-4` split, so 今日, 最近访问 and 活动动态 take the full width. The admin 「添加应用」 block moves into the 全部应用 panel (#39942).\n8. **Remove a dead read.** `HomeAppsStrip.tsx:175` still sorts apps by `app:`-prefixed favorites, whose only writer (`AppCard.tsx:55`) is no longer mounted. Drop that read; do not reuse `ui.favorites` for the Dock (it shares a 20-item cap with content favorites, `FavoritesProvider.tsx:152`).\n9. **No Dock where the workbench is not served** (e.g. the cloud control plane, which keeps its own home).\n\nClicking a Dock app writes `ui.app.last` like any app open, so that member's next sign-in lands in that app, not the workbench: this is the agreed landing order (#39872), noted here so nobody treats it as a bug.\n\n## Acceptance\n- At 1280 px and 1440 px, the Dock shows under the greeting with up to 8 product apps and 全部应用 last; at 768 px it shows fewer, on one row.\n- The right rail is gone at every width; 今日 spans the full main width.\n- A member whose permission sets show no product app sees the empty box; an admin with none sees the existing add entries.\n- Setup and Studio never appear in the Dock.\n- Tests cover the product-app filter, the width cap and both empty states; zh-Hans and en strings added.\n"

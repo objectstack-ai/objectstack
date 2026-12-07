@@ -1,0 +1,32 @@
+{
+  "number": 40005,
+  "kind": "issue",
+  "title": "Studio: a flow's \"New similar\" copy opens with no landing notice (arrival state dropped by the package redirect)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T21:24:18Z",
+  "updated_at": "2026-12-06T21:29:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40005",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding\n\nMeasured on the showcase app (local live stack) during the end-to-end walk of #36910's card thread (zone ost-T). Public UI; not a security lead.\n\n**Symptom:** on a flow's Studio page, header ⋯ → New similar → Create makes the copy (`POST /api/v1/automation/<flow>/clone` → 200) and opens it in the `.custom` package, but no landing strip (`auto-new-similar-strip`), notice or toast appears. The user gets no word that they are now on a copy.\n\n**Cause as read (code reading):** `AutomationsPillar#onFlowCopied` passes the arrival as router state (`FLOW_COPIED_ARRIVAL_STATE`). `StudioMetadataArea`'s `areaLocationRedirect` then appends `?package=` through a `Navigate replace` that carries no state, so `readFlowCopiedArrival` finds nothing.\n\n**Seam:** `renderer:AutomationsPillar#onFlowCopied` → `renderer:StudioMetadataArea`.\n\n**Contract:** checklist `automation.setup-packaged-automation-board` acceptance[6].\n\n**Taker:** zone ost-T of `repo:objectstack@os-steve` can take it once triaged.\n\nDedupe words: flow New similar · copy strip missing · auto-new-similar-strip · arrival state dropped · package query redirect."
+}

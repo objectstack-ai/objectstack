@@ -1,0 +1,32 @@
+{
+  "number": 40030,
+  "kind": "issue",
+  "title": "Dashboard route shows an empty content area for 80-110 ms between its skeleton and the dashboard",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T22:53:08Z",
+  "updated_at": "2026-12-06T22:56:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40030",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 打开仪表盘（直接打开、经应用根或经 /home）时，骨架和仪表盘之间有 80–110 毫秒的空白。\n- 已存在于 main，不是本专题新引入的。\n\nParent: objectstack-ai/objectstack#39925 (found on #39928, dev report comment 7466459655)\n\n## Reading\n20 ms + animation-frame sampling of the console's `main` landmark (headless Chromium, method as in PR #39951's frame ledger), route `/_console/apps/com.objectstack.setup/dashboard/system_overview` of the showcase example, directly, via the app root `setup`, or via `/home`: frames go `route-metadata-skeleton kind=dashboard` → `EMPTY content area` (80-110 ms) → the dashboard. Seen on `origin/main` e8b5040c (rows K1, K2, K3, C2) and with PR #40019 applied.\n\n## Likely place (not ruled)\nThe hand-off from the route slot's dashboard skeleton to `DashboardView`'s first frame.\n\n## Re-check\nRe-run the frame sampling on that route; the empty frames are the finding."
+}

@@ -2,9 +2,9 @@
   "number": 39979,
   "kind": "pull_request",
   "title": "feat(plugin-auth): the auth SMS topics read in 11 languages and declare the variables they send",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T19:02:18Z",
-  "updated_at": "2026-12-06T20:04:01Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 3,
+  "updated_at": "2026-12-06T21:30:31Z",
+  "closed_at": "2026-12-06T21:30:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T21:30:29Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39979",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9B6K5f8HhTP6pSLkMGtNifg)_\n\nFixes #39647\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:\"手机验证码\"\"手机账号邀请\"两个主题的名称、说明和变量说明收进了 11 种语言词库,并列出可用变量;列出主题的接口暂未按读者语言取用(#39969),眼下仍显示英文。\n- 为什么做:落实\"发通知的功能自己登记\"的裁决,这是登录与账号这一块的那一张。\n- 出错会怎样:最坏情况是主题说明退回英文;短信照常发出。顺带修好了按表单提示写的模板会把验证码丢掉的问题,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThe auth package sends exactly two notification topics, `auth.phone_otp` and `auth.phone_invite` (the SMS sends in `auth-manager-email-sms-delivery.ts`). Both were already registered with the messaging topic registry with English fallbacks only and no variables. This PR:\n\n- gives the package its first translation bundle, `src/translations/` (`messages` group only, hand-authored in 11 locales, `en` entries = the descriptors' fallbacks), loaded into the `i18n` service on the same `kernel:ready` hook that registers the topics;\n- keys every label, description and variable description of both descriptors to that catalog;\n- declares the variables each send really hands its template: `auth.phone_otp` = `code`, `appName`, `minutes`; `auth.phone_invite` = `appName`, `baseUrl`, `loginUrl`;\n- **renders an auth SMS template row through the messaging renderer's own plain-text `interpolate`**, over the context `renderNotification` builds (members at the top level and under `payload`). Before, auth used a private flat lookup that read only `{{ name }}`, so a stored row written as `{{ payload.code }}` (the spelling the template form's help text and the registry's variable contract offer) sent an OTP SMS with an empty code. Declaring the variables under the registry's two-spelling contract would have advertised a spelling this renderer dropped, so the fix is in this PR (producer side, no consumer alias). For the payloads auth sends (flat members only) the `{{ name }}` output is byte-identical; the seed-parity and organization tests still pass unchanged.\n\nHow the topic list was enumerated: grep of `plugin-auth/src` for topic literals and sends. The only sends keyed by a `sys_notification_template` topic are the two SMS paths (`PHONE_SMS_TOPICS`). The `template: 'auth.*'` sends (password reset, verify email, magic link, invitations, notices) are **email templates** (`sys_email_template`, `email.sendTemplate`), not notification topics, and the package has no `messaging.emit`.\n\n## Tests\n\n`src/phone-sms-notification-topics.test.ts`:\n- the bundle holds exactly the English ids in each of its 11 locales, every catalog id is named by a descriptor, and every descriptor text is a `messages.auth*` key whose English entry is its fallback;\n- per locale: `loadAuthTranslations` into the core in-memory i18n, real `MessagingService` registry render, label/description/variables equal the catalog entries (control: non-English differs from the fallback);\n- per topic: the real `deliverPhoneOtp` / `sendPhoneInviteSms` bodies over the real `renderPhoneSmsBody`, with a stored row naming every declared variable in both spellings; the members sent equal the declared names and the SMS body carries each value twice.\n\n<details><summary>Readings (head ea28e3fb, then the changeset commit)</summary>\n\n- `vitest run` whole plugin-auth package: 299 files passed, 6382 tests passed, 10 skipped.\n- `pnpm --filter @objectstack/plugin-auth typecheck`: exit 0 (tsc, examples program, test-typecheck ledger held).\n- Ablation: the old flat interpolation put back on disk, the two variable tests went red (2 failed, 18 passed), restored with `git checkout HEAD`.\n- `dispatch-gates --commands` derived 79 commands: 77 exit 0; 2 NOT MEASURED locally (prerequisites, CI runs them): `check-plugin-teardown-shape --self-test` (shallow clone cannot reach its pinned control commit), `check:dual-build-cjs-loads` (needs the whole workspace built).\n</details>\n\n## Acceptance notes\n\n- `{{ topic }}` is not in an auth SMS render context (the messaging renderer adds it, and `title` / `body`); the form's help text lists them for every topic. Not declared by these topics, so nothing here advertises it.\n- Known and filed elsewhere: the preference options door does not read the caller's language yet, so through the door the texts still read in English until that lands.\n\n## Verification\n\nFiles to read first: `phone-sms-texts.ts` (the interpolation change, the one behavioural hunk), `phone-sms-notification-topics.ts`, `translations/phone-sms-topics.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/phone-sms-notification-topics.test.ts` — expect 20 tests passing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk -->\n"

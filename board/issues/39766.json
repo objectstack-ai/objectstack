@@ -14,17 +14,17 @@
     "area:fleet",
     "domain:skills",
     "pm:queue",
-    "priority:p3"
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-05T01:21:40Z",
-  "updated_at": "2026-12-05T02:13:36Z",
+  "updated_at": "2026-12-06T21:34:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39766",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer, 2026-12-05, verbatim: 「同意，14 个专题都开，内部卡并清扫卡」, on triage's proposal to fold internal engineering cards (no direct customer effect, small) into the weekly sweep cards; the sweep mechanism itself is the maintainer's 「同意」 of 2026-11-20 (see #35765). Replaces the empty week-of-2026-11-20 card for this area where one existed. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：开发团队工具与流程的本周扫尾卡。团队内部的小改动集中在这里，由本区座位每周认领、一个 PR 做完。\n- 为什么：每张小卡单独开发都要走一遍会话、测试、审核和排队；合起来走一次，省掉大部分固定开销。\n- 收什么：小、风险低、不急、对客户没有直接影响的 p3 和小 p2；不收 p1、错数据、安全项、每天碰到的问题、专题子卡和大改动。\n- 要你做什么：无（涉及受管文件时照常批）。\n\n## How it ships\n- Once a week the lane's seat claims this card and ships **one PR** of at most ~10 rows touching unrelated, low-risk spots. Rows it does not reach roll to next week's card of this name.\n- Each row names its source card; the source card was closed as folded (`duplicate` of this card) and its body stays the detail. The PR lists the rows it closes.\n- The card closes when its last row ships; rows left over roll forward.\n\n## Rows (21)\n- [ ] #39119 (p2) cli: the nightly json-stdout-purity family roster lacks `migrate protocol`, so its family-coverage assertion fails\n- [ ] #38900 (p3) pm: check a contract review record against its template when it is written, so off-template verdict phrasing i\n- [ ] #38874 (p3) pm-dispatch decision-analysis: settle the tier-line rule gaps left by #38492 (N1–N4, plus the reader notes N-a\n- [ ] #38773 (p3) AGENTS.md item 9 prescribes a whole-workspace `pnpm build` after every merge of main, while .claude/agents/os-\n- [ ] #38757 (p3) dispatch-gates: a member-value reader so a tombstone set changed by an in-place retiredKey retirement derives \n- [ ] #38737 (p3) dogfood lane drift: nothing pins dogfood-optin.yml to ci.yml's dogfood job, or land-dogfood-lane.mjs's label, \n- [ ] #38561 (p3) metadata-protocol activation-ledger live-dialects test is never handed a live server: its path matches neither\n- [ ] #38467 (p3) ADR-0087 registration gate: at a protocol move, refuse an unreleased migration entry left below the new major,\n- [ ] #38379 (p3) ADR-0087 runtime-member-retyped: predicate 1 compares a member type that rests on an unresolved name without l\n- [ ] #38313 (p3) fleet: scheduled Action that deletes landed claude/issue-N-SLUG-wip backup branches (ruling #36920 c7239649077\n- [ ] #38122 (p3) dispatch-gates：改了 *.metadata-form.ts 时没有派生出对应的 lint 测试\n- [ ] #37776 (p3) pm-dispatch: a stateless tracking parent cannot be written — label-write and seat-lifecycle disagree\n- [ ] #37482 (p3) lint.yml: the step whose ledgered-closure premise named knowledge-ragflow now guards an empty ledger (DEBT and\n- [ ] #37068 (p3) CI: no guard catches a package whose types resolve only through pnpm's hidden hoist (the #37015 Mac build fail\n- [ ] #36736 (p3) pm: os-regen-merge.sh's rerun path cannot keep \"main's side\" and the regeneration as two commits, because the \n- [ ] #36684 (p3) fleet-write workflow: the note-key comments name both of its consumers\n- [ ] #36433 (p3) test: the drawer-control harness test does not record whether the More actions menu was present\n- [ ] #36429 (p3) checklist: the record page related list's column-header menu has no checklist item\n- [ ] #36384 (p3) first-touch-sweep --self-test runs in no CI job (no alias, no lint.yml step)\n- [ ] #36356 (p3) label-write --handoff: review paging, login case, ACCEPT author, exit-2 reading and a stale header (nits left \n- [ ] #34118 (p3) pm: open eval-run records have no reader after they left the triage sweeps"

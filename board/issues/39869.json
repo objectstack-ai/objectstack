@@ -2,8 +2,8 @@
   "number": 39869,
   "kind": "issue",
   "title": "New-user sign-up and onboarding: the trial is never explained, the organization name defaults to romanized email domain, the setup checklist counts items it hides, and the empty-state actions dead-end",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T07:46:00Z",
-  "updated_at": "2026-12-06T19:56:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T00:54:54Z",
+  "closed_at": "2026-12-07T00:54:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39869",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 新用户从注册到第一次进环境，每一步都看不出「我在试用什么、接下来做什么」；几个页面让人困惑或走进死胡同。\n- 本卡是体验合集（维护者定级 p1）；起步应用落地页、中文翻译、验证码各有单独的卡。\n- 部分页面在 cloud 控制台（注册、建组织），部分在环境内控制台（初始设置清单、空状态、应用市场）；改动落在哪个仓由开发核实，cloud 侧的条目开配套卡。\n\n## Summary\n\nLocal `run-stack.sh --with-ui`, cloud `main` @ 99f9eba5cd over objectstack `main` @ 2f640d9fd6, browser in 简体中文, two fresh sign-ups (陈试用 @xingchen.test, 林试用 @yuehai.test). Screenshots are kept locally (no evidence branch pushed).\n\n1. **Register page says nothing about the trial.** 「创建账户 · 创建账号，开始搭建。」 — no word of what the person gets (plan, limits, duration, that an environment with a sample app is created), and no terms/privacy consent line next to the button (the links sit in the footer only).\n2. **Create-organization dialog.** It pops open on first sign-in prefilled with the email domain romanized and capitalized (`Xingchen`, `Yuehai`) for a person who signed up as 陈试用 in a Chinese UI. It does not say an environment will be created from it. Expected: an empty field (or the person's company if known) with a one-line explanation of organization vs environment.\n3. **Dropped into the environment with no hand-off.** Creating the organization jumps straight into `os-25eaqz.localhost` — a random host, not derived from the organization — with no \"your workspace is ready\" moment.\n4. **Setup checklist counts what it hides.** The environment home shows 「完成初始设置 · 已完成 2/4」 listing only two open items (组织基本信息, 连接外部 AI 助手); the two completed ones are invisible, so 2/4 reads as wrong.\n5. **Empty home dead-ends.** On an environment with no app, 「从模板开始」 and 「应用市场」 both open the same marketplace page; with no approved listing it says 「应用市场暂无已通过审核的应用。」 and offers nothing else. 「新建空白应用」 opens the developer packages page (`/setup/component/developer/packages?face=admin&new=package`), a developer surface, for a first-time business user.\n6. **Marketplace listing for a first-timer.** The Starter's listing in a Chinese UI shows the English description and README, the manifest id `com.example.starter`, the publisher badge, and a required choice between 「托管 / 非托管副本」 with metadata-ownership wording, plus a disabled 「安装到云端…」 button that never says why it is disabled.\n\n## Expected\nA first-time user can tell at each step what they are getting and what to do next; no step shows internal identifiers, unexplained jargon or a disabled control without a reason; no empty-state action leads to an empty page.\n\n## Acceptance\n- Each numbered item is fixed or explicitly ruled out on this card with a reason.\n- A browser walkthrough of sign-up → first environment on a fresh stack, in zh-Hans and en, posted with screenshots.\n\nRelated: the first-open landing card (cloud), the zh-CN/zh-Hans translation card, the verification-code card, #39751 (AI answer sources show record ids — seen again here)."

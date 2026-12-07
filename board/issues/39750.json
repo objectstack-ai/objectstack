@@ -14,18 +14,20 @@
     "area:ai",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T23:54:56Z",
-  "updated_at": "2026-12-05T00:16:35Z",
+  "updated_at": "2026-12-06T23:59:16Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39750",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nTwo interaction defects in the same component family (`ui/packages/plugin-chatbot`).\n\n## 1. The step line reads finished before the answer starts\n\n**What happens.** At the end of a turn with tools, the step line shows its completed state and \"N steps\"; the first words of the answer arrive 5–15 s later. Nothing in between says the answer is being written. Seen on five of sixteen data questions; the reply looks empty.\n\n**Where (objectstack `main` @ f7c60e5b86).**\n- `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx:885-891` — `isEmptyAssistantStreaming` requires `summaryTools.length === 0`, so the in-message dots never show once a tool ran.\n- `ui/packages/plugin-chatbot/src/chat/toolSummary.tsx:285-292` — the line is `completed` as soon as no tool is running.\n- `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx:1206` — the thinking row shows only while no message is streaming.\n\n**Cause.** A streaming message with finished tools and no prose yet matches neither indicator.\n\n**Expected.** While the turn streams and no answer text has arrived, the message shows a \"writing the answer\" state; the step line does not read as the turn's end.\n\n## 2. One-question card: Send stays, and Stop takes its place\n\n**What happens.** On a clarifying card with one question, clicking an option sends at once, but the card also shows Send. The card closes and the composer's Stop button is where the pointer is. \"Pick, then Send\" stops the request just sent (`ERR_ABORTED`).\n\n**Where.** `ui/packages/plugin-chatbot/src/QuestionCard.tsx:151-161` (`pick` answers when `total === 1`), `:321-323` (Send drawn regardless).\n\n**Cause.** The card's stated invariant (one question answers on pick) together with a Send button that only the typed row needs.\n\n**Expected.** Either a pick selects and Send sends, or Send is not offered until the typed row has text; and a click that follows a pick within a short moment does not land on Stop.\n\n## Open question (needs a maintainer call, not asserted as a bug)\n\nAfter that accidental Stop the server still produced the answer, and after a reload the thread held two answers. The client stop closes the stream only; cloud's `packages/service-ai/src/routes/agent-routes.ts:612-617` notes that no abort reaches the adapter. If Stop is meant to end the turn, this is a second defect across both repos; if the turn is meant to survive a dropped client, Stop needs wording and reconcile behaviour that match.\n\n## Acceptance\n\n- [ ] A streaming message with tools done and no prose shows a writing indicator (test on the message state).\n- [ ] One-question card: no path where two quick clicks send and then stop.\n- [ ] Decision recorded on what Stop means; follow-up card filed if it is a defect.\n\nPart of objectstack-ai/objectstack#39746 (AI inquiry epic)."

@@ -1,0 +1,32 @@
+{
+  "number": 40004,
+  "kind": "issue",
+  "title": "marketplace: an unmanaged copy's installed state is lost on hosted redeploy (copy record in container tmpdir)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T21:17:20Z",
+  "updated_at": "2026-12-07T02:20:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40004",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxba5KWjW8X9oi5KUSoQ\n\nFollow-up of #39881 (PR #39949, contract review 7461574930 S1). On hosted, the marketplace listing now reads \"installed as a copy\" from the environment's install-local door record (`UnmanagedCopyRecord`). That record lives in a container-local tmpdir (cloud `packages/objectos-runtime/src/artifact-kernel-factory.ts` ~2641), so after a redeploy, or on a replica that did not make the copy, the listing falls back to the install picker and an Install that fails with 409.\n\nExpected: the installed-as-copy state survives redeploys and is the same on every replica — either the copy record moves to durable storage, or the read takes a durable source (objectstack-ai/cloud#5491, the control plane writing an installation row for the first-open install, may become that source).\n\nSource: fleet (seat L1 7465091604 on PR #39949)."
+}

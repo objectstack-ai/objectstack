@@ -1,0 +1,32 @@
+{
+  "number": 39999,
+  "kind": "issue",
+  "title": "Skills docs: teach fieldGroups[].columns (one or two columns per field group on the record page)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T21:00:59Z",
+  "updated_at": "2026-12-06T21:07:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39999",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Skills-docs follow-up\n\nOwed by PR #39993 (card #39711, `Metadata-protocol: added`): its PR body line reads `Skills-docs: follow-up owed — skills/objectstack-ui/SKILL.md, skills/objectstack-data/references/examples-objects.md`. Area of the follow-up: domain:skills (`skills/**` is governed).\n\n**What the authoring surface gained:** `ObjectFieldGroupSchema.columns`, `1` or `2`, optional, no default. A declared value is a ceiling (a narrow container still draws one column; a wide field such as long text, rich text, a repeater or a multi-file field takes the whole row of a two-column group). Absent keeps today's rendering. It is refused on a group that places a related list (`relatedList`). The record page honours it; create and edit forms do not read it. The name follows the page-level precedent (`record:details` `sections[].columns`, the form view section's `columns`).\n\n**Owed:**\n- `skills/objectstack-ui/SKILL.md`: teach the key where field groups and the record page are taught, with the ceiling rule and the `relatedList` refusal.\n- `skills/objectstack-data/references/examples-objects.md`: one example object whose field group declares `columns: 2`.\n- Evals that exercise it, per the skills lane's rules.\n\nProduct docs already teach it in `content/docs/ui/field-grouping-and-order.mdx` (PR #39993). Lands after #39993 merges."
+}

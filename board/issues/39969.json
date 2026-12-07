@@ -2,8 +2,8 @@
   "number": 39969,
   "kind": "issue",
   "title": "notification preference options: topic names always come back in English, because the door never reads the caller's language",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "domain:server",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T17:51:36Z",
-  "updated_at": "2026-12-06T18:13:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T00:20:54Z",
+  "closed_at": "2026-12-07T00:19:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39969",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk\n\nFiling gate: (b) violates a declared contract · Source: fleet · found by the os-dev of #39642 (PR #39960, report comment 7461494506), outside that card's scope.\n\n## Business rationale\n\nThe topic-registration cards (#39642 #39644 #39646 #39647 #39649 #39650) give every notification topic a name, a description and variable notes in 11 languages, so an administrator picks a topic by a name in their own language. Through the door the console reads, every one of those texts is served in English, whatever language the administrator uses. The translation work of those six cards does not reach anyone until this is fixed.\n\n## Declared contract\n\n`packages/services/service-messaging/src/preference-options-routes.ts:54` (header): labels come \"in the caller's language (`ExecutionContext.locale`: the request's `Accept-Language`, …)\". `:121` passes `context.locale` to `readPreferenceOptions`.\n\n## What happens\n\n`packages/services/service-messaging/src/messaging-request-caller.ts:57-58`: `resolveMessagingCaller` asks `resolveRequestExecutionContext` with `localization: 'withhold'` and `requestLocale: undefined`, so `context.locale` is always undefined and `NotificationTopicRegistry.render(i18n, locale)` serves only the English fallbacks.\n\nreach: `GET /api/v1/messaging/preference-options` with `Accept-Language: zh-CN` and the approvals bundle loaded into `i18n` answers label `Request approved` (measured by the #39642 dev in the composed MessagingServicePlugin + ApprovalsServicePlugin harness; read again by the seat in the two files above at origin/main b9be2514, not re-run).\n\nSeam: spec:none → runtime:service-messaging `resolveMessagingCaller` / `handlePreferenceOptions` → `NotificationTopicRegistry.render(i18n, locale)`\n\n## Expected\n\nThe door resolves the caller's language the way the other localized doors do (the request's `Accept-Language`, else the localization settings), and topic texts come back in it. A pin: `Accept-Language: zh-CN` answers a registered topic's zh-CN label.\n\nDedupe words: preference-options locale, Accept-Language, topic label language, resolveMessagingCaller withhold.\n\nRequest: triage (first-touch audit). Suggested-grade: p2 · same area and reach as the topic-registration cards it unblocks."

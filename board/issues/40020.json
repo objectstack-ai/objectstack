@@ -1,0 +1,32 @@
+{
+  "number": 40020,
+  "kind": "issue",
+  "title": "auth: a host-resolved sign-up offer on the register page (`features.signUpOffer`), so a host can say what the account gets",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T22:00:06Z",
+  "updated_at": "2026-12-06T22:14:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40020",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nParent: #39869 · blocks objectstack-ai/cloud#5513 item 1\n\n## 维护者速读\n- 问题：云端注册页要写明「注册后得到什么」（免费版、最多 3 人、每周约 30 次 AI 问答、1 GB 存储、不限时、会为你建好一个环境、首开进工作台），但注册页的文案全在框架控制台里，服务端没有能填字的位置；未登录时控制台也不读服务端翻译，cloud 没法改。\n- 做什么：和建组织弹窗的 `organizationEditions` 一样，让宿主按请求语言返回一段「注册后得到什么」的文字，注册页画在表单标题下面。框架本身不写任何产品文案，不设就什么都不画。\n- 风险：只多一个可选字段，不设时页面一字不变；可直接撤回。\n\n## Why\n\n#39869 item 1 (the trial is never explained) was split: the consent line landed here (#39989), and the trial explanation is the cloud's to state (its plan, limits, duration). The cloud cannot state it today:\n\n- `RegisterPage.tsx` draws `auth.register.description` from the console's built-in packs, and signed out the console requests no server translations (`loadLanguage.ts`, objectui#12034), so a host bundle cannot reword it.\n- `/api/v1/auth/config` carries no display text for the register page. The one precedent for host-resolved display text there is `features.organizationEditions` (label + hint resolved by the host in the request language; ADR-0060: the renderer stays product-neutral).\n\n## Proposal (follow the `organizationEditions` precedent)\n\n1. **spec** `AuthFeaturesConfigSchema.signUpOffer` (optional): `{ title: string (non-blank), lines: string[] (1–6, each non-blank) }`, \"already resolved by the host in the request language; the register page shows it as given\". Classified in `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`; the registry-to-schema pin updated.\n2. **plugin-auth** host option `AuthManagerOptions.signUpOffer?: (request: { acceptLanguage?: string }) => SignUpOffer | undefined`, validated against the schema like `organizationEditions` (a bad answer is reported once and dropped, never fails `/auth/config`). Served only when the host sets it.\n3. **console** `RegisterPage.tsx`: for an ordinary sign-up only (not an invitation sign-up, not the first-owner card), draw `features.signUpOffer` inside the card under the description: the title as a short bold line and the lines as a compact check list, muted, theme tokens only. Absent: nothing drawn, page unchanged.\n   - The config read should carry the page's current language (the footer's locale pick), so the offer follows a language switch; if that is not cheap, `Accept-Language` is acceptable for the first cut (same as `organizationEditions`).\n\n## Tests\n\n- spec: schema accepts a well-formed offer, refuses blank title/lines and more than 6 lines.\n- plugin-auth: host function answer served; a malformed answer is dropped and reported once; no option → key absent.\n- console: offer drawn under the description for an ordinary sign-up; not drawn for an invitation sign-up or the first-owner card; absent → unchanged (CONTROL).\n\n## Acceptance\n\n- A host that sets `signUpOffer` sees its title and lines on `/_console/register`, in the request language.\n- A host that does not is unchanged.\n\n## Cloud side (not this card)\n\ncloud#5513 item 1 sets the option on the control plane from the Free plan's numbers (the Billing page's `FREE_MEMBER_LIMIT_SHOWN`, `FREE_WEEKLY_QUESTIONS_ESTIMATE`, 1 GB, no time limit) plus \"we create an environment for you; it opens on the Workbench\", in en / zh-CN / ja-JP / es-ES, after a pin carries this card."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 40060,
+  "kind": "pull_request",
+  "title": "feat(service-messaging): serve the notification template channel list on the preference options door",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T01:04:24Z",
+  "updated_at": "2026-12-07T01:51:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40060",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9B6K5f8HhTP6pSLkMGtNifg)_\n\nFixes #39659\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员此刻在通知模板表单上看不到变化；服务端开始提供「模板可用渠道」清单（邮件、短信），下拉框要等后续界面卡（模板表单的渠道下拉）落地后才出现。\n- 为什么做：让模板表单的渠道下拉从服务端唯一一处取值，而不是在界面里再抄一份，属于通知模板配置体验的改进。\n- 出错会怎样：只多返回一个清单，不改任何保存规则；即使清单有误，保存时原有的拒收照常生效，可直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n\n`GET /api/v1/messaging/preference-options` answers a third list, `templateChannels`, beside `topics` and `channels`: the values a notification template's `channel` accepts.\n\n- **Source.** `readPreferenceOptions` maps `TEMPLATE_CHANNELS` (`objects/notification-template.object.ts`), the one spelling the `channel_renders_template` rule's CEL condition is built from. No second copy exists: the constant was already exported (not on the package index); its doc comment now names this reader.\n- **Shape, and its precedent.** Each entry is a `PreferenceChannelOption` (`value`, `wildcard`, `configured`), the element type of the existing `channels` member. The name follows the answer's own plural list nouns (`topics`, `channels`), qualified by the field it serves, as the template's `topic` field reads `topics`. Reusing the element type means the console's existing reader (`ui/packages/fields/src/widgets/preferenceOptions.ts`, `listOf`) reads it unchanged when the ui card wires it.\n- `wildcard` is `false` on every entry and `*` is never listed (a template row naming `*` is refused). `configured` comes from the same `knownChannels()` read as `channels`; a template channel the deployment does not know at all answers `configured: false`.\n- **Untouched:** the `channel` field's type (`text`), its `maxLength: 64`, the `cross_field` rule and its published `rule_violation` refusal, and stored rows naming another channel. The locale resolution PR #40022 added to `preference-options-routes.ts` is unchanged; only that file's doc comment moved.\n\nGoverning text: ruling 6670386759 (E) and its steps 6670396132 (served list first, ui after); analysis 7408971705, question (2).\n\n## Tests\n\nNew top-level `describe` in the door's existing harness, `preference-options-routes.integration.test.ts` (the template channels):\n\n1. Through the real handler: `templateChannels` values equal `[...TEMPLATE_CHANNELS]`, in order, no `*`, no `inbox`; full shape pinned (`email` configured false, `sms` configured true in the harness).\n2. A deployment that knows no channel: every entry `configured: false`.\n3. Derivation pin: with `TEMPLATE_CHANNELS` mocked to carry a third channel (`vi.doMock` + fresh import), the third channel is served.\n\n<details><summary>Ablation (committed fix first, restored to HEAD blob, scripts/ablation-replace.mjs)</summary>\n\n- Mutation A, a hard-coded copy `(['email', 'sms'] as const).map(...)` in place of `TEMPLATE_CHANNELS.map(...)`: pin 3 red (`expected [ 'email', 'sms' ] to deeply equal [ 'email', 'sms', 'whatsapp' ]`), pins 1-2 green, 1 failed / 14 passed. That is the direction intended: only the derivation pin can tell a copy from the source.\n- Mutation B, every known channel served instead: pins 1, 2, 3 red, 3 failed / 12 passed.\n- Restore after each: blob after restore == HEAD blob `a060ac11155e`, `git diff HEAD` empty.\n</details>\n\n<details><summary>Package runs</summary>\n\n- `pnpm --filter @objectstack/service-messaging test`: 90 files, 1186 tests passed.\n- `pnpm --filter @objectstack/service-messaging typecheck`: exit 0 (the package tsconfig compiles its `*.test.ts`; a first run caught an `Array.prototype.at` in the new pin, fixed).\n</details>\n\n## Acceptance notes\n\n- The console does not use `templateChannels` yet: the `widget` hint on the template's `channel` and the dropdown are #39660 (Blocked-by this card), so no administrator-visible change ships here.\n- `configured` is informational for a template channel: a template for `sms` can be saved on a deployment with no SMS transport (unchanged), it is simply never sent.\n- `GET /api/v1/messaging/me/preferences` reads `readPreferenceOptions` too and takes only `topics` and `channels`; its answer is unchanged.\n\n## Verification\n\nFirst read (by risk):\n1. `packages/services/service-messaging/src/preference-options.ts`, the `templateChannels` hunk at the end of `readPreferenceOptions`.\n2. `packages/services/service-messaging/src/preference-options-routes.integration.test.ts`, the new `describe` (the derivation pin).\n\nTwo-minute check: `pnpm --filter @objectstack/service-messaging exec vitest run src/preference-options-routes.integration.test.ts` shows 15 passed, including the three `the template channels` cases.\n\n<details><summary>Derived gates (dispatch-gates --commands, 69 families, at HEAD 58a8f4b993)</summary>\n\nAll 69 exit 0; `dispatch-gates --ran` reconciliation: 69 derived, 69 run, 0 NOT-MEASURED (a derived zero, every line carries its exit code). Three families first exited non-zero on the batch run and were re-run alone: `check:i18n` and `check:dual-build-cjs-loads` exited 3 (prerequisite refusal, nothing checked) and exited 0 re-run; `check:query-options-erasure` hit the batch's 240 s per-command timeout (124) and exited 0 with a longer budget. CI families are read from this PR's check-runs.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk)_\n"
+}

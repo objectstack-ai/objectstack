@@ -2,9 +2,9 @@
   "number": 39977,
   "kind": "pull_request",
   "title": "feat(service-messaging): the Slack link removal topic reads in 11 languages and declares its payload variables",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T18:52:16Z",
-  "updated_at": "2026-12-06T20:02:19Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-06T21:35:43Z",
+  "closed_at": "2026-12-06T21:35:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T21:35:41Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39977",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9B6K5f8HhTP6pSLkMGtNifg)_\n\nFixes #39649\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：「Slack 关联被移除」主题的名称、说明和变量说明收进了 11 种语言词库，并列出模板可用的变量；列出主题的接口暂未按读者语言取用（#39969），眼下仍显示英文。\n- 为什么做：落实「发通知的功能自己登记」的裁决，这一张负责消息服务自带的 Slack 关联移除通知。\n- 出错会怎样：最坏是这个主题的名称或变量说明显示不对或显示英文，通知本身照常发送；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `packages/services/service-messaging/src/slack-links.ts`: `SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR` (already registered by `MessagingServicePlugin` with English fallbacks only, landed with the registry) now carries a catalog key on every text and declares its `variables`. Each text is `messages.KEY` from this package's own catalog; its fallback is the catalog's English entry, so the two cannot drift. Registration itself is unchanged (same call, same registry instance, in `MessagingServicePlugin`). No new export, and the export's declared type is unchanged, so `Clause-②: no` holds.\n- `packages/services/service-messaging/src/translations/messages.ts`: 4 new keys (label, description, 2 variable descriptions) in all 11 languages, translated values hand-written. The description is widened to say the notice also goes out when an administrator removes the whole Slack install (`uninstall` sends it for every link).\n\n### The topic, and how it was found\nEvery `notify(` / `topic:` in the package's Slack link code: one send, `removeLink` in `slack-links.ts`, reached from `removeByAdmin` (one link) and `uninstall` (every link of the install). One topic: `messaging.slack_link_removed`. `slack-link-routes.ts` sends nothing itself.\n\n### The variables\nRead off the payload `removeLink` builds: `title` and `body` (English literals of the catalog entries; the keyed text carries the recipient-language rendering). Both are declared.\n\n## Tests\n- New `slack-link-notification-topic.integration.test.ts` (ObjectQL over SQLite, the real `SlackLinkStore`):\n  - An administrator removes one link, then removes the install (which removes the other). For both notices, the set of payload members sent equals the declared variables, and each declared member renders through the package's own `interpolate`, as both a bare hole and a `payload.` hole, in the context `renderNotification` builds, to the value sent.\n  - For each of the 11 catalog languages, the registry's `render(i18n, locale)` serves the label, description and both variable descriptions from that language's catalog. Outside `en`, none of them is the English fallback.\n- The existing `slack-channel-composition.test.ts` pin (the plugin registers the topic and the options door serves it) stays green unchanged.\n\n## Acceptance notes\n- The Slack workspace name reaches the notice only through the keyed text's `workspace` param, not the payload, so a template cannot use it as its own hole (only inside `body`). Declared as sent; not changed here.\n\n## Verification\nTwo-minute check: `pnpm --filter @objectstack/service-messaging exec vitest run --maxWorkers=2 src/slack-link-notification-topic.integration.test.ts` should report 2 passed.\n\nRead first: `slack-links.ts` (the descriptor and the catalog-key helper), then `translations/messages.ts` (the 11 language blocks).\n\n<details><summary>Local readings at f835656d</summary>\n\n- `pnpm --filter @objectstack/service-messaging typecheck && pnpm --filter @objectstack/service-messaging test` (under the verify lock, at 72d2e5ad, before the new test moved onto a real engine): VERDICT command-exit 0; Test Files 89 passed, Tests 1176 passed. The final test file alone at f835656d: 2 passed.\n- Reverse check (mutation on disk, then restored from HEAD): with `body` dropped from the declared variables, the payload pin went red (`expected [ 'body', 'title' ] to deeply equal [ 'title' ]`).\n- `node scripts/pm/dispatch-gates.mjs --ran`: 71 derived, 66 run (each exit 0), 5 NOT MEASURED. NOT MEASURED, reason: `check:query-options-erasure`, `check:slot-lookup` and `check:type-check-debt` hit a 150 s timeout on the shared box; `check:dual-build-cjs-loads` exits 3 (PREREQUISITE NOT MET: no whole-workspace dist); `check-plugin-teardown-shape --self-test` cannot reach its pinned control on a shallow clone. CI runs all five. `check:engine-double-contract` and `check:objectql-double-limit` were red on a first in-memory engine double and are green on the real-engine test.\n\n</details>\n\nrepo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk -->\n"

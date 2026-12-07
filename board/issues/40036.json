@@ -1,0 +1,32 @@
+{
+  "number": 40036,
+  "kind": "issue",
+  "title": "Studio flow header: the caption \"Off by default · review before enabling\" stays after the flow is switched on",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T23:17:40Z",
+  "updated_at": "2026-12-06T23:24:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40036",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding\n\nFrom the end-to-end walk of #36910 (zone ost-T, PR #40018, dev report 7465913998, class a, measured on the showcase app).\n\n**Symptom (public UI):** on a new flow's Studio header, after the switch is turned on, the caption \"Off by default · review before enabling\" stays beside \"Switched on\", so the header contradicts itself. The caption should only show while the flow is off.\n\nTaker: zone `ost-T` of `repo:objectstack@os-steve` once triaged.\n\nDedupe words: Off by default caption · flow header switched on · review before enabling."
+}

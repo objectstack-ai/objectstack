@@ -1,0 +1,34 @@
+{
+  "number": 40009,
+  "kind": "issue",
+  "title": "A related list has no Actions column: a row's actions appear at its right edge on hover or focus, and an overflowing list grid does the same instead of moving the column after the first one",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T21:25:19Z",
+  "updated_at": "2026-12-07T01:54:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40009",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：相关列表去掉「操作」列，行操作改为悬停或聚焦时出现在行右缘的浮层；列表页表格溢出时也用浮层，不再把操作列冻结到第二列（更替 objectstack-ai/objectstack#35446 的摆放方式，但同样解决其遮挡问题）。\n- 约 2.5 人日，p2。无依赖。\n- 依据：`ObjectGrid.tsx:2758-2793` 溢出时把操作列插到冻结列之后，窄栏里夹在姓名和职位之间；对照 Attio 相关列表无操作列。\n- 来源：维护者 2026-12-07 在桌面会话 `session_2d709547c1624199b93584a53fbaaca2` 中指示「用 fable 分析后 全部立专题卡，并通知 steve 处理」；设计结论来自维护者要求的 Fable 分析（读代码核实）。专题共 7 张：objectstack-ai/objectstack#40007 objectstack-ai/objectstack#40008 objectstack-ai/objectstack#40009 objectstack-ai/objectstack#40010 objectstack-ai/objectstack#40011 objectstack-ai/objectstack#40012 objectstack-ai/objectstack#40006。\n\n## Why\nWhile the table overflows, `ObjectGrid` draws the Actions column right after the frozen columns (`ui/packages/plugin-grid/src/ObjectGrid.tsx:2758-2793`, decided in `objectGridInlineActionFold.ts`). That placement came from objectstack-ai/objectstack#35446, to stop the right-pinned column covering a data column at rest. In a related list in the narrow right rail (`RelatedList.tsx:3810-3840`, the `object-grid` face) the table almost always overflows, so \"Actions\" sits second, between the name and the next data column, and takes a column's width where there is least to spare. An overlay that is absent at rest solves #35446's problem without the odd placement.\n\n## What to build\n1. In `objectGridActionsColumn.tsx`, add a placement `overlay` for the `_actions` column: a right-pinned column of zero width, empty header (no \"Actions\" text, `aria-label` kept), cell `w-0 p-0 relative overflow-visible`. Inside: `absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded-md border bg-background shadow-sm px-0.5`, holding the row's \"⋮\" trigger (`size-7`) and, when the row has a primary action, its icon button before it.\n2. Visibility: `opacity-0` at rest; `opacity-100` on `tr:hover`, `tr:focus-within`, while the row's menu is open (`data-state=open`), and always under `@media (hover: none)`. Never `display: none` — the trigger stays in the tab order.\n3. Where `overlay` applies:\n   - a host prop on the grid, `rowActionsPlacement: 'column' | 'overlay'` (host channel, not an authorable schema key); `RelatedList`'s enlarged face passes `'overlay'`;\n   - any grid whose table overflows its scroll box, replacing the frozen-zone placement. A grid that fits keeps the right-edge column with inline buttons.\n4. Remove `actionsFrozen` from `useInlineRowActionFold` and the `actionsInFrozenZone` branch (`ObjectGrid.tsx:2764-2793`); `effectiveFrozenColumns` is `declaredFrozenColumns` again. Keep `folded`: the overlay's inline budget is one primary icon, the rest in the menu.\n5. The overlay's primary action is icon-only with a tooltip carrying its label; an action without an icon goes to the menu.\n6. Author right-pinned columns are untouched; the overlay sits over the last visible column's right edge only while shown.\n\n## Acceptance\n- Related list in the right rail (showcase account → contacts): no \"Actions\" header; hover shows the action cluster at the row's right edge; leaving hides it.\n- Tab into a row: the cluster becomes visible and focusable; Enter opens the same menu with the same items.\n- With the menu open, the cluster stays visible when the pointer leaves the row.\n- List page narrowed until overflow: no column appears after the name column; actions are the overlay. Widened: the right-edge column returns, without flicker.\n- Touch emulation (`hover: none`): \"⋮\" always visible.\n- No action is lost: per-row reachable actions equal the set before.\n- Tests: update the tests pinning #35446's frozen placement to pin the overlay; zero-width column (no header text, `aria-label` present); visibility on focus-within and while open; `RelatedList` enlarged face passes `rowActionsPlacement: 'overlay'`; dogfood screenshots at 1280 light and dark.\n\n## Not in this card\n- The related list's compact card and body `data-table` faces (`RelatedList.tsx:3878-3895`).\n- A right-click context menu; bulk actions and the selection column.\n- Phone card rows (under 768px).\n"
+}

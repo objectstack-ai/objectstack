@@ -14,18 +14,20 @@
     "area:data",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-06T11:17:56Z",
-  "updated_at": "2026-12-06T19:24:47Z",
+  "updated_at": "2026-12-07T01:22:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39905",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：管理员关掉 MCP 后，连接页和它的授权列表一起消失，普通用户没处撤销自己授权的助手。在账户「安全」组加「已授权的 AI 助手」（和活动会话并列），并让连接页在读不到地址时也显示授权列表。\n- 第二阶段（p2），约 3.5–4 人日。维护者 2026-12-06 确认 Fable 推荐的方案 B + C。\n\nParent: objectstack-ai/objectstack#39900\n\n## Facts\n- Withdrawing an assistant does not need MCP: `POST /api/v1/auth/authorized-clients/withdraw` (`packages/plugins/plugin-auth/src/auth-plugin.ts:5956`) deletes the grant (`authorized-clients-withdraw.ts:164`). API keys revoke through the data API (`AuthorizedAccessList.tsx:21-24`) and already have 开发者 → API 密钥 (`packages/platform-objects/src/apps/account.app.ts:236-239`, row actions `sys-api-key.object.ts:143-188`). Admins already revoke anyone's grants on the user page (`ManagedPersonAssistants.tsx:3-20`).\n- The connect page lives and dies with the capability by design (`packages/mcp/src/plugin.ts:1030`, `packages/mcp/src/connect-ui.ts:10-13`); that principle stays.\n- The gap: a member's own assistant grants once MCP is off. 安全 holds only 已关联账户 and 活动会话 (`account.app.ts:207-219`).\n\n## What to build\n0. **Verify first (½ day):** the OAuth provider toggle follows the MCP toggle (`auth-manager-plugin-list.ts:235-237`). Confirm the withdraw route still answers with MCP off; if not, decouple withdraw from the provider toggle.\n1. **B:** a 「已授权的 AI 助手」 entry in the account app's 安全 group, provided from the plugin-auth side (it owns grants), reusing the authorized-clients list component; register the component type in the spec vocabulary, nav, i18n. The connect page rail stays the primary entry while MCP is on.\n2. **C:** `ConnectAgentWidget.tsx:377` returns an explanation card when there is no connect URL and skips the list (`:644`); render the list in that branch too.\n\n## Acceptance\n- With `OS_MCP_SERVER_ENABLED=false` a member opens 账户 → 安全 → 已授权的 AI 助手 and withdraws a grant; the grant is gone server-side.\n- With MCP on, both places list the same grants.\n- Connect page with an unreadable URL still lists and revokes."

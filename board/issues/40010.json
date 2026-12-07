@@ -1,0 +1,32 @@
+{
+  "number": 40010,
+  "kind": "issue",
+  "title": "Time, code, JSON and location fields edit with the app's own controls: an hour-and-minute picker, a highlighted editor sized to its content, and two coordinate inputs",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T21:25:22Z",
+  "updated_at": "2026-12-06T21:50:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40010",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：time 换成应用内时分选择器；code / json 共用一个带高亮、随内容增高的轻量编辑面；location 拆成纬度、经度两个输入框。\n- 约 4 人日，p2。依赖 objectstack-ai/objectstack#40001、objectstack-ai/objectstack#39988（显示格式以后者为准）。\n- 依据：`TimeField.tsx:45-47` 原生输入；`CodeField.tsx:25-33` 固定 12 行无高亮；`ObjectField.tsx:141-150` 固定 6 行；`LocationField.tsx:624-627` 单个文本框。\n- 来源：维护者 2026-12-07 在桌面会话 `session_2d709547c1624199b93584a53fbaaca2` 中指示「用 fable 分析后 全部立专题卡，并通知 steve 处理」；设计结论来自维护者要求的 Fable 分析（读代码核实）。专题共 7 张：objectstack-ai/objectstack#40007 objectstack-ai/objectstack#40008 objectstack-ai/objectstack#40009 objectstack-ai/objectstack#40010 objectstack-ai/objectstack#40011 objectstack-ai/objectstack#40012 objectstack-ai/objectstack#40006。\n\n## Why\n`date` and `datetime` edit with the platform picker (`ui/packages/fields/src/widgets/date-picker/DatePickerField.tsx`) while `time` is a native `<input type=\"time\">` (`TimeField.tsx:45-47`), whose look and digit order follow the browser/OS locale, not the console's. `CodeField` is a 12-row `Textarea` whatever the content (`CodeField.tsx:25-33`); its header claims syntax highlighting and there is none. `ObjectField` (JSON) is 6 rows of `text-xs` (`ObjectField.tsx:141-150`). One is far too tall when empty, the other too short for real values. `LocationField` is one free-text box for \"lat, lng\" (`LocationField.tsx:624-627`).\n\n## What to build\n1. **Time**\n   - Extract the hour/minute controls of the `datetime` popover into `date-picker/TimeColumns.tsx`, used by both.\n   - `TimeField` becomes a text box in the console locale's time format with a clock button and a popover holding `TimeColumns`. Typing is parsed on blur and Enter. Stored value stays `HH:mm` (or `HH:mm:ss` when the stored value had seconds).\n   - With `inCell`, the columns are drawn open under the box, as the date face does.\n   - Lazy, in the existing `fields-date-picker` chunk; registered in `LAZY_EDIT_WIDGETS` (`FieldEditWidget.tsx`).\n2. **Code surface**: `widgets/CodeSurface.tsx`, one component for edit and read.\n   - A `pre` with highlighted tokens under a transparent-text `textarea` in the same box (`font-mono text-[13px] leading-5`, `white-space: pre`, `tab-size: 2`).\n   - Grows with content from 3 to 16 lines, then the box scrolls as one (no scroll sync between layers).\n   - Tab inserts two spaces; Shift+Tab outdents; Esc is left to the host.\n   - Highlighting: `lowlight` (already in the tree via `rehype-highlight`) with `json`, `javascript`, `typescript`, `sql`, `python`, `html`, `css`, `yaml`, `bash`, lazy-loaded in its own chunk; plain text until loaded and for unknown languages.\n   - Token colours from CSS variables defined once for light and dark in `ui/packages/fields/src/index.css`.\n   - No Monaco: `plugin-editor`'s Monaco is too heavy for the fields package.\n3. `CodeField` uses `CodeSurface` with `field.language`; its read face uses the same component read-only. In the in-place popover it asks for `min-w-[28rem]`.\n4. `ObjectField` (JSON) uses `CodeSurface` with `language=\"json\"`. On blur, valid text is re-formatted with two-space indent; invalid text is kept with the existing parse error. Font size goes from `text-xs` to the shared 13px.\n5. **Location**\n   - Two inputs side by side, \"Latitude\" and \"Longitude\": `inputMode=\"decimal\"`, each `w-32`, labelled.\n   - Pasting or typing a \"lat, lng\" pair into either splits it.\n   - The existing range refusal and message stay, shown under the pair.\n   - One trailing icon button \"Use my location\" (`navigator.geolocation`), hidden where unavailable.\n   - Emitted value shape unchanged.\n\n## Acceptance\n- `f_time` in place and in the form: no native time control; the hour/minute controls are the same components as `datetime`'s; typing `9:5` then Enter stores `09:05`.\n- Empty `f_code` in place opens 3 lines tall; a 30-line value opens 16 lines and scrolls; JSON is coloured in edit and read.\n- `f_json`: `{\"a\":1}` blurred becomes two-space indented; invalid text stays with the error and writes nothing.\n- `f_location`: two inputs; pasting `31.23, 121.47` fills both; latitude 95 is refused with the existing message.\n- `scripts/check-eager-closure-budget.mjs` passes: `lowlight` is not in the eager chunk.\n- Tests: `TimeField` parse/format/seconds preserved/in-cell columns; `CodeSurface` grow limits, Tab/Shift+Tab, read-only face, fallback without highlighter; `ObjectField` format on blur / invalid kept; `LocationField` paste split / refusal kept; date-picker tests updated for the extracted `TimeColumns`.\n\n## Not in this card\n- Read-face time/date formats: objectstack-ai/objectstack#39988.\n- Markdown, HTML, rich text editors: objectstack-ai/objectstack#40011, objectstack-ai/objectstack#40012.\n- A map picker for location; the address field.\n- Monaco in any field widget.\n- Popover corner and width: objectstack-ai/objectstack#40001.\n"
+}

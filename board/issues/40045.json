@@ -1,0 +1,32 @@
+{
+  "number": 40045,
+  "kind": "issue",
+  "title": "fix(console): marketplace package page — install dialog never shows the default namespace the control plane answers; README list items drop their wrapped lines",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T23:58:21Z",
+  "updated_at": "2026-12-07T00:16:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40045",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 问题：应用市场详情页两个可复现缺陷。① 以「非托管副本」安装时，对话框总说「未能读取默认命名空间」、输入框空着，要用户自己填一个技术名词；其实云端已经算好了默认值（如 `baihebiz`），只是前端读错了字段名。② README 里折行的列表项被拆开：每项只剩第一行在圆点后，后面几行变成列表外的独立段落。\n- 影响：所有从市场装非托管副本的管理员（新组织首个市场动作就会遇到）；所有 README 里写了折行列表的包（示例 Starter 就是）。\n- 修法：① 前端改读控制面实际返回的字段；② 列表解析接受缩进续行。约 1 个 PR，p2。\n- 来源：维护者 2026-12-07 要求「更新最新的代码，再测试」，本地 cloud 栈（cloud `ba400ac68f` + framework `d769237c76`）实测发现。\n\n## Defect 1 — install dialog: default namespace is always \"unavailable\"\n\n**Repro** (local stack, Free org `Baihe Labs`, Setup → 应用市场 → Starter → 非托管副本 → 安装到云端…):\n- Dialog hint reads 「未能读取默认命名空间。请输入这份副本要使用的命名空间。」, field empty.\n- Same tab, `GET /api/v1/cloud-connection/install-namespace?package_id=pkg_…` answers 200:\n  `{\"success\":true,\"data\":{\"package_id\":\"…\",\"environment_id\":\"…\",\"package_version_id\":\"…\",\"app_code\":\"biz\",\"customer_code\":\"baihe\",\"customer_code_fixed\":false,\"target_namespace\":\"baihebiz\"}}`\n\n**Cause**: `getInstallNamespace` reads `payload.data.namespace` (`ui/packages/app-shell/src/console/marketplace/marketplaceApi.ts:620-622`). The control plane answers `data.target_namespace` (cloud `packages/service-cloud/src/routes/package-install/install.ts:2713-2721`, since cloud#3648). The runtime route relays the body as it came, and the relay pin fixture uses `{ namespace: 'crm_copy' }` (`packages/cloud-connection/src/cloud-connection-plugin.test.ts:931`), so both tests pass against a shape the real control plane never sends.\n\n**Fix**\n1. `getInstallNamespace` reads `data.target_namespace` (keep accepting `data.namespace` only if a shipped control plane still sends it — check cloud history; otherwise read the one field).\n2. Update the relay test fixture and `MarketplacePackagePage.installMode-12288.test.tsx` to the real shape, and the JSDoc at `marketplaceApi.ts:597-611`.\n\n## Defect 2 — README bullet items lose their continuation lines\n\n**Repro**: Starter's listing page (`examples/app-starter/README.md:7-21`). Each item is written as CommonMark with two-space-indented continuation lines; the page shows only the first line after the bullet, and the rest as a separate paragraph outside the list (e.g. \"address) and `biz_contact` (name, …\" stands alone under the `src/objects/` item).\n\n**Cause**: `parseBlocks` collects a bullet list only from lines matching `^[-*]\\s+` (`ui/packages/app-shell/src/console/marketplace/MarkdownText.tsx:242-250`); the numbered list has the same loop (`:253-261`). An indented continuation line ends the list.\n\n**Fix**: in both loops, a following non-blank line that is indented (≥ 2 spaces for `-`/`*`, ≥ the marker width for `1.`) and does not start a new item is appended to the current item, joined by a space. Blank lines still end the list (single-level lists, as the header comment says). Update the header comment's list bullets.\n\n## Acceptance\n- Unmanaged install dialog for Starter on a bound environment shows `baihebiz` (the control plane's value) prefilled and editable; the \"no default\" hint appears only when the route refuses or omits the field.\n- Starter's README renders each of its bullets as one item with its full text; numbered lists likewise.\n- Tests: `getInstallNamespace` against the real control-plane shape; relay fixture updated; `MarkdownText` cases for indented continuation in `-`, `*` and `1.` lists, and a blank line still ending the list.\n\n## Not in this card\n- The listing card in the grid does not mark an installed copy (only the detail page does since #39949) — design question, not filed.\n- Starter's listing description and README are English, developer-facing (`src/…` paths) and carry no listing translations — package content, not platform."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 40050,
+  "kind": "pull_request",
+  "title": "feat(plugin-chatbot): composer accept list, size limit and refusal notice on the core entry; the workbench ask box refuses in the composer's words",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T00:13:50Z",
+  "updated_at": "2026-12-07T01:49:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40050",
+  "body": "Refs #39878\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在工作台首页的问 AI 输入框里选了不支持的文件或超过 10 MB 的文件时，输入框下方会出现与 AI 侧栏相同的提示，说明哪些文件没加上；其余文件照常附上。\n- 为什么做：工作台首页「问 AI」入口的收尾项，让输入框与侧栏用同一份可接受文件清单和大小上限，不再各写一份。\n- 出错会怎样：最坏是提示文字没出现或文件被误拒，只影响工作台输入框的附件，可直接撤回本改动。\n- 要你做什么：无\n\n## What changes\n- `@object-ui/plugin-chatbot/core` (the eager-safe entry) now re-exports `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and the `ComposerAttachmentRefusal` type, plus a new `sortComposerFiles(files, { acceptedFileTypes, maxFileSize })` in `chat/composerAttachments.tsx` that sorts a native pick the way `PromptInput` does (`accept` refusals first, then `max_file_size` among the admitted files) and returns refusals ready for the notice's `report`.\n- `ui/apps/console/vite.config.ts`: the `plugin-chatbot-core` chunk group's pattern gains `chat/composerAttachments`, `chat/composerNotices` and `tool-display` (the closure `composerAttachments` reaches; its `prompt-input` edge is type-only and erased). Measured in the console build: the group holds 12 `plugin-chatbot` modules, and the chat chunks stay lazy.\n- `WorkbenchAskSlot.tsx`: `WORKBENCH_ASK_ACCEPTED_FILE_TYPES` (the mirror) is deleted; the box reads the composer's accept list for the picker, sorts each pick with `sortComposerFiles` against the composer's accept list and size limit, reports refusals through `useAttachmentRefusalNotice`, and draws `AttachmentRefusedNotice` under the box. A send, or the notice's close button, clears it.\n- Changeset: `@object-ui/plugin-chatbot` patch (new exports on a published entry), `@object-ui/app-shell` patch, `@object-ui/console` patch (the chunk-group pattern in `vite.config.ts` changes its shipped chunks).\n\nStill open on the card: zh-Hans/en screenshots, and the shared `sys_task` read (it rides another card).\n\n## Tests\n- `WorkbenchHomePage.test.tsx` (the slot's harness): the accept-list equality pin is gone (nothing left to mirror); new cases: a pick of a PDF, an over-size PNG and a CSV attaches only the CSV and shows the refusal band naming both refusal kinds, closed by its button; a send clears the band.\n- New `plugin-chatbot/src/__tests__/composerAttachments.test.ts`: `sortComposerFiles` admits by extension (case-insensitive) and MIME prefix, sizes only admitted files, and an empty accept list admits everything.\n\n## Acceptance notes\n- `sortComposerFiles` spells the HTML `accept` grammar a second time beside `fileMatchesAccept` in `elements/prompt-input.tsx` (outside this claim's file surface). Having `PromptInput` call the one in `composerAttachments` would leave one copy. Noted, not filed.\n- The new export is on `/core` only. The package root does not re-export it (`index.tsx` is outside the file surface).\n\n## Verification\nRead first: `WorkbenchAskSlot.tsx` (the picker's `onChange` and the notice under the form), then `composerAttachments.tsx` (`sortComposerFiles`), then the vite chunk-group pattern line.\n\nTwo-minute check: on the workbench home, click the paperclip in the ask box, switch the picker to \"All files\" and pick a PDF. Expected: the amber band under the box says the file is not an accepted type, and no attachment chip appears.\n\n<details><summary>Local results at head 949d22fb28</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-chatbot/ packages/app-shell/src/console/workbench/`: VERDICT command-exit 0, 98 files, 977 tests passed.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/` (includes the `plugin-chatbot-core` pin in `check-eager-closure-budget.test.ts`): VERDICT command-exit 0, 172 files passed, 2 skipped.\n- `pnpm --filter @object-ui/app-shell type-check` and `pnpm --filter @object-ui/plugin-chatbot run type-check`: exit 0.\n- Console build (`turbo run build --filter=@object-ui/console`, exit 0), then `pnpm --dir ui check:eager-closure`: exit 0. Eager closure 1836.2 KB gzipped against a 2172.1 KB budget. Chat chunks stay lazy. The `plugin-chatbot-core` chunk is 6,915 gzipped bytes and holds 12 modules.\n- Reverse check, with the fix committed: dropping the refusal reports in the box and `chat/composerAttachments` from the group pattern turned exactly three cases red (the two refusal cases and the core-group pin). Restored with `git checkout HEAD --`, and porcelain was clean afterwards.\n- `dispatch-gates --commands`: 49 families, 48 exit 0. `check:dual-build-cjs-loads` exited 3 (PREREQUISITE NOT MET: unrelated packages are unbuilt), so it is NOT MEASURED locally and left to CI. `--ran` reconciliation: 49 derived, 48 run, 1 NOT-MEASURED, 0 UNRUN. `check:new-line-citations`: 0 new.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPhvd5XT8WTQ6Lu6ic\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPhvd5XT8WTQ6Lu6ic -->\n\n"
+}

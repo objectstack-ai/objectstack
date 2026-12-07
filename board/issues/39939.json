@@ -2,9 +2,9 @@
   "number": 39939,
   "kind": "pull_request",
   "title": "docs(spec,mcp): the uiReadonly hand lock binds the in-app assistant too",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T15:02:58Z",
-  "updated_at": "2026-12-06T17:22:41Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 4,
+  "updated_at": "2026-12-06T23:34:57Z",
+  "closed_at": "2026-12-06T23:34:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T23:34:55Z",
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39939",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8XRF93ZN71f1LyjvcsGTHFM)_\n\nFixes #37898\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 搭建者在字段设置的帮助文字、字段参考文档和外部 AI 读到的对象说明里,不再看到「应用内助手暂不遵守手工只读锁」这句过时说明,改为说明它同样受锁约束。\n- 属于字段只读锁两级模型的收尾:云端助手已经开始遵守这把锁,这里把说明文字跟上。\n- 只改文字,不改任何行为;写错只会让说明不准确,随时可以直接撤回。\n- 无。\n\n## What changes\n\nThe cloud AI service now judges the `uiReadonly` / `uiReadonlyWhen` hand lock on the record writes the in-app assistant makes for a person (objectstack-ai/cloud PR 5425, which closed the cloud card the premise comment names). The descriptions in this repo still said the assistant \"does not honour it yet\". This PR rewrites that caveat. The new wording says the lock binds people and the in-app assistant acting for a person alike.\n\n- `packages/spec/src/data/field.zod.ts`: the `uiReadonly` TSDoc and `.describe()`.\n- `packages/spec/src/data/field.metadata-form.ts` (`uiReadonly`, `uiReadonlyWhen` help texts) and `packages/spec/src/data/object.metadata-form.ts` (object `uiReadonlyWhen` help text).\n- `packages/mcp/src/mcp-http-tools.ts`: the `describe_object` tool description and the comment above it. The clause that an MCP caller's own write may still set the field, judged by the validations, is unchanged.\n- Regenerated with the repo's generators: `content/docs/references/data/{field,object}.mdx` and `packages/spec/docs/references/system/migration*.md` (`gen:docs`), and the `en` metadata-form bundle (`check-i18n-bundles.mjs --write`).\n- Translated metadata-form bundles (ar, de, es-ES, fr, ja-JP, ko, pt-BR, ru, zh-CN, zh-Hant): these values are hand-written per AGENTS.md. The same closing sentence in each was rewritten (3 strings per locale, 30 in all). No keys were added or dropped.\n- Added beyond the claim's file list, same stale sentence: `packages/spec/liveness/field.json` (`uiReadonly` note). This is a mechanical text fix, the same defect, and stays in the same gate family (`check:liveness`).\n\nOut of surface, left for the seat's follow-ups: the same sentence in `skills/objectstack-ai/evals/skills-tools-knowledge.json` and in ADR-0163. The released `CHANGELOG.md` entries and `.changeset/pre/37448-*.md` also say \"Not yet covered\". They are release-owned and were true when written, so this PR does not touch them.\n\n**Read first:** `packages/mcp/src/mcp-http-tools.ts` (the `describe_object` clause; the only text an AI client reads at runtime), then `packages/spec/src/data/field.zod.ts` (the `uiReadonly` describe).\n\n**Two-minute check:** run `git grep -n \"honour it yet\" -- packages content`. It should print nothing.\n\n## Tests\n\n<details><summary>Local runs on head 44ce838c</summary>\n\n- `pnpm --filter @objectstack/spec build`: exit 0.\n- `pnpm --filter @objectstack/mcp exec vitest run --maxWorkers=2`: 89 files, 1662 tests passed.\n- `pnpm --filter @objectstack/platform-objects exec vitest run --maxWorkers=2 src/apps/translations`: 30 files, 717 tests passed.\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/data`: 196 files, 6991 passed, 1 todo.\n- `pnpm --filter @objectstack/spec typecheck` and `pnpm --filter @objectstack/mcp typecheck`: exit 0.\n\nNo behaviour changed, so there is no ablation.\n</details>\n\n## Live check\n\nNOT MEASURED. The diff changes the `describe_object` description, so a live check is owed. This container has no subscription login (`claude auth status` reports `loggedIn: false`), and an API-billed key is not allowed. The question to ask once someone can run it is whether a model connected over MCP still sets a `uiReadonly` field when asked to, now that the description names the in-app assistant. The text keeps \"your write may still set it\". Owner: the verification seat, or the release smoke.\n\n## Acceptance notes\n\n- The body order follows the dispatch order: the attribution comment, the requested-by line, then the closing keyword.\n\n## Verification\n\n<details><summary>Gates derived by dispatch-gates.mjs on head 44ce838c</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` derived 115 commands. All 115 ran locally with their exit codes recorded.\n- `--ran` reconciliation: \"115 derived famil(ies) accounted for — 113 run, 2 NOT-MEASURED\".\n- The 2 NOT MEASURED: `pnpm --filter @objectstack/spec run check:skill-examples` and `pnpm check:dual-build-cjs-loads`. Both stopped at PREREQUISITE NOT MET (exit 3) on missing `dist/` for packages this diff does not touch (client-react, studio, scenarios and others). CI runs them.\n- `node scripts/check-plugin-teardown-shape.mjs --self-test` first exited 3 because this checkout is shallow and lacked its pinned fixture commit. After fetching that commit it exited 0.\n- Every other command exited 0, including `check:generated`, `check:docs`, `check:liveness`, `check:i18n`, `check:i18n-stale-fill`, `check:nul-bytes` and `check:doc-authoring`.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxba5KWjW8X9oi5KUSoQ\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxba5KWjW8X9oi5KUSoQ -->\n"

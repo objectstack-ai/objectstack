@@ -24,11 +24,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T14:04:30Z",
-  "updated_at": "2026-12-06T18:41:34Z",
+  "updated_at": "2026-12-06T23:33:48Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39711",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\n#39350 (the Studio field-layout designer) was closed with three of its items fixed. A fourth was left out as \"noted, not filed\": a column-count control for field groups. The reason given was that `ObjectFieldGroupSchema` (`packages/spec/src/data/object.zod.ts`) declares no column key, so the control would be a capability addition (`Metadata-protocol: added`) and not a canvas defect. This card files it so the decision is made, not lost.\n\n## The need\n\nA new company lays out its repair-order record. Some groups are a few short values (设备型号, 紧急程度, 状态, 预估费用), and others hold one long text (故障描述). Today:\n\n- The Studio canvas draws the groups in **two** columns.\n- The record page (and the design-mode 字段布局 preview) draws the details in **one** label–value column.\n- No setting connects the two, or lets the admin choose.\n\nSo what the admin designs is not what the user sees, and a group of eight short fields takes eight rows. Mainstream record layouts let you choose one or two columns per section. Page-level sections in this repo already have it: `record:details` sections take `columns: 2` (for example `examples/app-showcase/src/ui/pages/project-detail.page.ts`), but the object's own field groups do not.\n\nHow often it matters: every object with more than a handful of fields, on every record page that uses the synthesized details instead of a hand-written page. The workaround is writing a full record page in code just to get two columns, which a Studio-only admin cannot do.\n\n## Ask\n\n- Add an optional column count (1 or 2) to the object field group. Absent keeps today's rendering.\n- Make the synthesized record details honour it.\n- Give the field-layout designer, in Studio and in design mode, a control for it, with the canvas drawing what the record page will draw.\n\nBoundary to decide: whether absent means \"follow the renderer's default\" or a fixed 1, and how a field marked full-width behaves in a two-column group.\n\nRelated: #39350, #39376."

@@ -12,20 +12,18 @@
   },
   "labels": [
     "area:cloud",
-    "pm:dispatched",
+    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [
-    "os-warren"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T08:43:09Z",
-  "updated_at": "2026-12-06T16:14:17Z",
+  "updated_at": "2026-12-06T23:36:23Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39881",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjMMDJHLa8hM56qcaHc\n\n## 维护者速读\n- 用户看到什么：应用已经以「非托管副本」装进环境（比如新工作区首开自动装好的起步应用），再打开它在应用市场的详情页，页面仍像没装过一样：「托管 / 非托管副本」二选一、一个灰掉的「安装到云端…」按钮，没有一句「已安装」。\n- 期望：详情页认出本环境已有这个包的非托管副本，直接说「已安装（副本：副本包名）」并给「打开应用」，不再给安装选择。\n- 来源：objectstack-ai/cloud#5475 的走查。cloud#5475 已修好首开落地（首开不再落到详情页），但详情页仍可达：安装被拒、超过 60 秒、或用户自己从菜单点进去。\n\n## Summary\n\nFound in the new-user walkthrough of objectstack-ai/cloud#5475 (local `run-stack.sh` stack, Starter published with `scripts/ci/publish-starter-marketplace.mjs`). After the first open installed `com.example.starter` unmanaged — package `com.example.starter-copy`, app `CUSTOMERbiz_app`, sample rows loaded — the listing page `/_console/apps/com.objectstack.setup/system/marketplace/PKG_ID` showed the managed/unmanaged picker and a disabled 「安装到云端…」 button, with no installed state. A second `POST /api/v1/cloud-connection/install` for the same package answers 409 `Package 'com.example.starter-copy' already exists`, so the page offers an action that can only fail.\n\nLikely cause (read from the code, not traced line by line): the page reads the installed state of the package id (`GET /api/v1/cloud-connection/installation`, the control plane's install row) and of the managed install; an unmanaged copy is the environment's own base under another id (`MANIFEST-copy`, ADR-0131 D6) and carries its source only as provenance (`installedFrom`, the install-local door's copy record), so the page never matches it.\n\n## Expected\n- On a hosted environment that holds an unmanaged copy of the listed package, the listing says it is installed as a copy (naming the copy's base and, when known, its app), offers 「打开应用」, and shows no install mode picker or install button.\n- Reinstalling as a second copy, if it stays possible at all, is an explicit secondary action with the namespace it would take, not the default.\n\n## Acceptance\n- A console test: a listing whose package the environment holds as an unmanaged copy renders the installed-as-copy state, an open-app action, and no picker / install button.\n- Same for the managed case unchanged.\n\nRelated: objectstack-ai/cloud#5475, objectstack#39871 (the start wizard's scenario-app installs land on the same page when they fall back), objectstack#39874.\n"

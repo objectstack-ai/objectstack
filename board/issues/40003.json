@@ -1,0 +1,30 @@
+{
+  "number": 40003,
+  "kind": "issue",
+  "title": "hand lock: the formula, runtime and MCP comments still say the AI assistant ignores uiReadonly",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T21:15:14Z",
+  "updated_at": "2026-12-06T22:47:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40003",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxba5KWjW8X9oi5KUSoQ\n\nFollow-up of #37898 (PR #39939). Since objectstack-ai/cloud#5395 (cloud PR #5425) the in-app AI assistant acting for a person honours the `uiReadonly` / `uiReadonlyWhen` hand lock, and the verdict `fieldReadOnlyByHand` lives in `@objectstack/formula`. PR #39939 fixes the spec, form and `describe_object` text. The same stale sentence (\"the AI service does not read this verdict yet\" / \"locks a person at the console only\") remains outside that PR's surface:\n\n- `packages/formula/src/field-hand-lock.ts` (~26-31, published TSDoc: \"does not read this verdict yet … waits for the cloud pin (cloud#5395)\")\n- `packages/runtime/src/domains/mcp.ts` (~802) and `packages/mcp/src/mcp-server-runtime.ts` (~217): \"locks a person at the console only\"\n- `skills/objectstack-ai/evals/skills-tools-knowledge.json` (needs a `domain:skills` card per the fleet rule)\n- ADR-0163 (an ADR revisions week row, not this card's code surface)\n\nExpected: each reads that the lock binds people at the console and the in-app assistant acting for a person; REST, import, action, flow and MCP writes keep the field, judged by validations.\n\nSource: fleet (seat L1 7459701633 and contract review on PR #39939)."
+}

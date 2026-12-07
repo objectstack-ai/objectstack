@@ -2,8 +2,8 @@
   "number": 39751,
   "kind": "issue",
   "title": "console(ai-chat): authoring step titles, the page chip and source filters show internal names",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:ai",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T23:55:27Z",
-  "updated_at": "2026-12-05T00:17:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T02:10:31Z",
+  "closed_at": "2026-12-07T02:10:31Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39751",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nThree places in the chat where an internal name is shown in a zh-CN session.\n\n## 1. Authoring step titles are English\n\n**What happens.** In Setup the steps read `Start app building`, `List metadata items`, `Get metadata item`, `Read skill`, `Save metadata draft`, `List drafts`, `Delete metadata draft`, beside Chinese titles for the data tools.\n\n**Where (objectstack `main` @ f7c60e5b86).** `ui/packages/i18n/src/locales/zh-Hans.ts:5096-5144` (`chatbot.tool.*`) has no entry for `start_app_building`, `list_metadata_items`, `get_metadata_item`, `read_skill`, `save_metadata_draft`, `list_drafts`, `delete_metadata_draft`; `ui/packages/plugin-chatbot/src/tool-display.ts:62-90` falls back to the English title-case.\n\n**Expected.** Every tool the in-app assistant can call has a title in every shipped locale; a check fails when a registered tool has none.\n\n## 2. The page chip shows `type · name`\n\n**What happens.** On the Setup home page the chip reads 「正在看：dashboard · system_overview」. While a page loads it flashes 「object · crm_account」. On a record page, in a conversation already under way, it reads 「正在看：客户」 with no record name.\n\n**Where.** `ui/packages/app-shell/src/layout/ConsoleLayout.tsx:259-264` resolves a label only for `artifact.type === 'object'`, and only once the object list is loaded; `ui/packages/app-shell/src/console/ai/ChatPane.tsx:823-831` falls back to the pair.\n\n**Expected.** Dashboards, reports and pages show their label; the chip waits for a label instead of flashing the pair. The record-page case follows the focus rule (a sent conversation keeps the page chip) — naming the record there is a small request, not a defect.\n\n## 3. Answer sources show record ids\n\n**What happens.** A source line reads 「所属客户 = A8klYHlRkGZOrvGD」.\n\n**Where.** `ui/packages/plugin-chatbot/src/AnswerSource.tsx:221-260` draws a filter's comparands as served.\n\n**Expected.** A lookup comparand shows the record's name (the id stays on the tooltip). The name may come from the source block the server sends or from a client read as the user; pick one.\n\n## Acceptance\n\n- [ ] The seven titles exist in every locale pack; a gate covers tool-title coverage for the tools the door registers.\n- [ ] Chip: no `type · name` text for dashboard, report or page surfaces with a label, and none during load.\n- [ ] Source filter on a lookup shows a name; a record the user cannot read keeps the id.\n\nPart of objectstack-ai/objectstack#39746 (AI inquiry epic)."

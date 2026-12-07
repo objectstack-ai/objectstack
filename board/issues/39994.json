@@ -1,0 +1,34 @@
+{
+  "number": 39994,
+  "kind": "pull_request",
+  "title": "fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T20:27:56Z",
+  "updated_at": "2026-12-07T01:41:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39994",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JrQrhK2ugqc6XXHBPRXdNs)_\n\nStacked on #39984 (itself on #39952): lands after both; until then this diff shows their commits too.\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — skills/objectstack-automation teaches that the segment after an approval runs as the decider; that stays true, and no skill teaches an agent deciding through OAuth\n\n## 维护者速读\n\n- 用户能看到什么变化:由用户授权的 AI 助手替审批人做出审批决定后,流程在决定之后的步骤只按该助手被授予的范围和审批人本人权限的交集执行;审批人本人亲自审批不变。\n- 为什么做:属于“AI 代理按委托范围受限”这一安全收口,补上委托 AI 在审批决定后的执行身份。\n- 出错会怎样:若规则过严,经 AI 助手批准的流程在决定后的写入会失败,审批本身仍记为已通过;撤回此改动即恢复原行为。\n- 要你做什么:无\n\n## What changes\n\n- **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the nodes after the decision run as the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. The decision itself is not refused.\n- **Contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members, named after the `ExecutionContext` fields they carry: `onBehalfOf`, `performedBy`, `permissions`. Honoured only beside `resumedBy` on a signal carrying the in-process service marker; they only narrow (a delegation with no ceiling runs on an empty one).\n- **Engine** (`service-automation`): the decider segment is bounded by that delegation, for a decider who is or is not the run's current user, on `runAs: 'user'` and (for the hooks its writes fire) `runAs: 'system'`. New module `run-decision-delegation.ts`; `run-resume.ts` only calls it.\n- **Approvals door** (`plugin-approvals`): the approve / reject decision reads the delegation off the decision request's own session context, never off the input; the stranded-continuation journal keeps it, so a repair replay is bounded the same way. New module `approval-service/decision-delegation.ts`.\n- **Decider paths checked.** approve and reject (`decide`, also the action-link and escalation paths through it) and the repair replay name a decider and now carry the delegation. Send-back, resubmit, recall, the revision-limit auto-reject and the SLA auto-decision name no decider, so the run keeps its identity; reassign resumes nothing.\n- **Unchanged.** A decision the decider makes in person; an AI service account's decision.\n- **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's (#40034, which also carries this wording into this PR's changeset).\n\n- `decisionDelegationOf` fails closed: a resume signal whose delegator is not its decider (or is unreadable) runs the decider's segment as an agent on an empty ceiling, with no client.\n- The changeset names `ResumeSignal` and plugin-approvals' `ApprovalResumeSurface` and `StrandedContinuationSignal` as the three interfaces gaining optional members (`Clause-②: yes`), and places send-back, resubmit, recall and the SLA auto-decision outside this rule.\n- The `runAs` docs row and `FlowSchema.runAs` `.describe()` state the OAuth-delegated bound (the agent's consented scope intersected with the decider's permissions); the generated reference rows are regenerated.\n\n## Tests\n\n- Dogfood, real OAuth tokens over MCP (`delegated-agent-flow-run.dogfood.test.ts`, new top-level describe): an approver's write agent decides over MCP. Red before the fix: the beyond-the-ceiling pin failed (1 failed, 4 passed). After: 20 of 20 in the file pass, including beyond the ceiling refused, beyond the delegator refused, within both admitted, the person herself unchanged.\n- Engine pins (`run-agent-account-kind.test.ts`, new describe, 7 cases) and approvals pins (`restored-approval-continuation.test.ts`, 4 cases).\n- Per-limb ablation, each limb removed on disk then restored from the commit: switch binding 3 red; same-user binding 1 red; decide door carrying the delegation 3 red; journal 1 red; replay 1 red.\n\n<details><summary>Suite readings at b9164ac8</summary>\n\n- service-automation: 308 files, 4643 tests passed\n- plugin-approvals: 150 files, 2452 tests passed\n- spec contracts: 58 files, 517 tests passed\n- typecheck spec, service-automation, plugin-approvals, dogfood: Done\n- dispatch-gates derived families: 128 derived, 126 exit 0, 2 NOT MEASURED (plugin teardown self-test needs an unshallow clone; dual-build CJS loads needs dist of packages outside this diff)\n\n</details>\n\n- Fail-closed pin (`run-agent-account-kind.test.ts`): a delegation whose delegator is not the decider runs the decider's segment on an empty ceiling; ablating the equality check turns exactly this pin red (23 passed with it).\n\n## Acceptance notes\n\n- The rule is enforced where the segment is built, so it holds whichever door carries a delegated decision to the approvals service.\n\n## Verification\n\nRead first, by risk: `packages/services/service-automation/src/run-resume.ts` (the decider segment hunk), `packages/services/service-automation/src/run-decision-delegation.ts`, `packages/plugins/plugin-approvals/src/approval-service.ts` (decide and replay hunks).\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run src/run-agent-account-kind.test.ts` — expect 23 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n<!-- signed: security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb -->\n\n\n"
+}

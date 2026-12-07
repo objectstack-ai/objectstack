@@ -1,0 +1,32 @@
+{
+  "number": 40066,
+  "kind": "pull_request",
+  "title": "test(plugin-sharing): the 5,000+ record reconcile cases fit a loaded merge-queue shard",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T01:40:56Z",
+  "updated_at": "2026-12-07T01:48:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40066",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8VWwnDuEw7mMSu6pGQxbnrT)_\n\nFixes #40058\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只改一个测试文件；合并队列不再因为共享规则大数据量测试超时而把无关的 PR 整组踢出。\n- 为什么做：昨天合入的共享规则五千条以上分页修复带来的测试，在合并队列高负载下跑过五秒默认超时，24 小时内踢了两个无关 PR。\n- 出错会怎样：只影响测试；测试仍证明五千条之后的记录不丢授权，换回旧实现照样变红，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`packages/plugins/plugin-sharing/src/sharing-rule-reconcile-paging-39851.test.ts` only.\n\n- **Cheaper harness, same boundary.** The two creating passes (\"grants every matching record past 5,000…\" and \"a `field` rule reads every matching row too…\") seeded 5,000 grants and made the pass write the other 250 through the sharing service. Those writes were ~0.55 s of a ~0.85 s case. They now seed `MATCHES - MISSING` (5,240) and the pass writes `MISSING` = 10 grants, all past the old 5,000 cap. Records 5,000–5,239 now also hold grants the pass must keep, so a capped read fails these cases in two ways: it misses the 10 and revokes the 240. `MATCHES` is still 5,250, six pages.\n- **Explicit timeout on the volume cases.** Every describe whose cases call `boot()` (which builds the 5,290-row fixture) gets `{ timeout: VOLUME_TIMEOUT }` = 15 s, with a one-line comment giving the measured cost. The two pure-predicate describes keep the default.\n- Nothing is skipped, marked `.todo` or quarantined, and `MATCHES` is unchanged.\n\n## Tests\n\n<details><summary>Measured per-case wall time (local, 3 runs each, 4-core container, --maxWorkers=2)</summary>\n\n| case | before (r1 / r2 / r3) | after (r1) |\n|---|---|---|\n| grants every matching record past 5,000… | 859 / 857 / 861 ms | 287 ms |\n| a `field` rule reads every matching row too… | 794 / 839 / 791 ms | 297 ms |\n| keeps the grant on every matching record… | 377 / 329 / 409 ms | 375 ms |\n| slowest other boot case | ~270 ms | ~277 ms |\n| file `tests` total | 5.98 / 5.91 / 5.94 s | 4.92 / 4.74 / 4.98 s |\n\nBreakdown of the creating case before the change (one instrumented run): boot 198 ms, seed 5,000 grants 119 ms, `evaluateRule` 580 ms, almost all of it the 250 grant writes.\n\nCI shard (Test Core 6/12): the whole file took 37,024 ms (run 47712235253, job 146281430856) and 36,615 ms (run 47723389383, job 146317031858), against ~6 s locally. That is about 6× slower, which puts an ~0.85 s case past 5 s. After the change the slowest boot case is ≤0.4 s locally, about 2.4 s at 6×. The 15 s timeout gives about 6× headroom over that and is about 40× the local time.\n\n</details>\n\n<details><summary>Commands at a8418357</summary>\n\n- `pnpm exec vitest run --maxWorkers=2 --reporter=verbose src/sharing-rule-reconcile-paging-39851.test.ts` (plugin-sharing), 3 runs: `Tests 43 passed (43)`, exit 0 each time.\n- Timeout reach probe: `VOLUME_TIMEOUT` set to 50 temporarily gives exit 1 with 25 × `Test timed out in 50ms`. That is every boot case in all six describes, so the option takes effect. Restored to 15 s afterwards.\n- Ablation: with `sharing-rule-service.ts` restored to its pre-#39866 version (e8b5040c^), 18 of 43 fail. Among them are both changed cases: `grantsCreated: 0, grantsRevoked: 240, matchedRecords: 5000` against expected `10 / 0 / 5250`. File restored afterwards.\n- `pnpm --filter @objectstack/plugin-sharing typecheck`: VERDICT command-exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Changeset: none. The change is test-only and nothing published moves, so the PR carries `skip-changeset`.\n- The \"criteria refused\" and \"across organizations\" describes also boot the 5,290-row fixture (≤0.28 s locally), so they carry the same timeout. The fixture's size is inherent to `boot()`, and slimming it for the refusal cases is outside this card's scope.\n\n## Verification\n\nRead first: the two `seedGrants(MATCHES - MISSING)` hunks, then the `VOLUME_TIMEOUT` constant.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run --reporter=verbose src/sharing-rule-reconcile-paging-39851.test.ts`. Expect 43 passed, with the two creating cases near 0.3 s.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaXEV1jt4iBeMDLjfr\n"
+}

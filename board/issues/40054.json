@@ -1,0 +1,33 @@
+{
+  "number": 40054,
+  "kind": "pull_request",
+  "title": "fix(fields): a toggle reads as a switch, a tag reads as it is stored (record page and list)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T00:28:29Z",
+  "updated_at": "2026-12-07T02:10:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40054",
+  "body": "Fixes #39988\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：记录页和列表里，开关字段从勾选框变成开关样式；标签按存储原文显示（alpha 不再显示成 Alpha）。数字编辑跳位、日期与日期时间格式统一、时间字段本地化这三项还没做，等认领范围扩大。\n- 为什么做：就地编辑时显示面和编辑面不一致，属于记录页就地编辑体验专题。\n- 出错会怎样：只影响只读显示，不改数据；回退这个改动即可恢复原样。\n- 要你做什么：无。\n\n## What changes\nTwo of the card's five read/edit mismatches, the two that sit inside the claimed file surface. The other three need files outside it; this PR stays draft until the claim is amended (see Acceptance notes).\n\n- **Toggle reads as a switch.** `BooleanCellRenderer` asks `resolveBooleanControl` (the one type-to-widget map `BooleanField` already reads) which control to draw: `toggle` draws a disabled `Switch`, `boolean` keeps the `Checkbox`, and an explicit boolean `widget` decides both faces the same way. `toggle` still maps to `BooleanCellRenderer`, so hosts that match the renderer by identity keep working (a read-only record row still draws the Yes / No word).\n- **A tag reads as it is stored.** `SelectCellRenderer` no longer runs `humanizeLabel` over a `tags` value that names no declared option: the spec lists `tags` as free-form text, and the editor lists the stored text. A tag that names a declared option still reads as the label; `select` / `multiselect` codes keep their humanized words.\n\n## Tests\n- New `ui/packages/fields/src/__tests__/readEditFaces-39988.test.tsx`: toggle draws a switch (checked / unchecked, named by the field); read face and `BooleanField` draw the same control for both types; an explicit `widget` decides both; tags read `alpha`, not `Alpha`; read words equal the in-cell editor's option words; a declared option keeps its label; controls for `boolean` and `multiselect`.\n- The boolean cell pins that looped over `boolean` and `toggle` now expect the switch role for `toggle` (`booleanCell.accessibleName-12584`, `booleanCell.statusNameNeutral-13412`, `booleanCell.nonBooleanScalar-8582`, `cellRenderers.fabricatedValue-8490`).\n\n## Acceptance notes\n- Not done here, each needs a file outside the claimed surface (reported to the seat for a claim amendment):\n  1. **Numbers jump right.** The editor's alignment depends on the host: the list grid's number column is right-aligned (the in-cell editor's `align=\"end\"` is correct there), the record page's read face is left-aligned. The widget cannot tell the two apart, so a host has to say which. That needs a declared widget prop (`widgets/types.ts`, `widgets/toHostProps.ts`) and the grid's `renderCellEditor` (`plugin-grid/src/ObjectGrid.tsx`) passing `end` from its column alignment, with the record page getting the start default.\n  2. **Date vs date/time.** The datetime face's date half comes from `formatDateTimeCompactParts` in `ui/packages/core/src/utils/date-display.ts` (numeric `2026/6/17`), while the date face is `formatDate`'s (`2026年6月17日`). Making them one face belongs in that module so the grid cell and every string caller of the compact face stay equal.\n  3. **Time.** The time face should take the datetime's time-half rule from the same core module rather than a copy of its option bag.\n- `ui/packages/plugin-detail/src/__tests__/DetailSection.readonlyBooleanText-12933.test.tsx` pins the editable `toggle` row as a checkbox and is red against this branch. It is outside the claimed surface and is part of the amendment request.\n\n## Verification\nTwo-minute check: `pnpm --dir ui exec vitest run packages/fields/src/__tests__/readEditFaces-39988.test.tsx` — expect all cases passing.\n\nRead first: `ui/packages/fields/src/index.tsx` — the new `resolveBooleanControl` branch in `BooleanCellRenderer`, and the `freeFormText` arm of the label in `SelectCellRenderer`.\n\n<details><summary>Local run (head 98d0b04d)</summary>\n\nFields tests touching the changed renderers: 6 files passed, plus the plugin-detail consumer file red as noted above. Derived gate subset: adr-0087-registration, changeset-no-major, empty-changeset, closing-keyword-parity, sdui-manifest, nul-bytes, cross-package-test-inputs, undeclared-dep-imports, test-source-alias, published-files, gitlink-declared, closed-ceremony-text all exit 0. Type Check UI is left to CI.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwW33hrGWckkk2LL\n"
+}

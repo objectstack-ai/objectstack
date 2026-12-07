@@ -1,0 +1,34 @@
+{
+  "number": 39998,
+  "kind": "issue",
+  "title": "App Studio's create page silently overwrites a published item of the same name (permission set loses its grants live)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T20:59:47Z",
+  "updated_at": "2026-12-07T02:18:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39998",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding\n\nMeasured once on the showcase app at `54f3450e`, during the end-to-end walk of #36910's card thread (zone ost-T).\n\n**Symptom:** in App Studio, the create page (`/studio/<package>/metadata/<type>/new`) accepts the name of an item that is already **published** in the same package and saves over it, live, with no notice. For a permission set this means every holder loses its grants at once.\n\n**Repro (permission set):**\n1. A writable package holds permission set `walk_reader` with an object grant.\n2. Open `/studio/<package>/metadata/permission/new`, enter Name `walk_reader`, Save.\n3. `PUT /api/v1/meta/permission/walk_reader?mode=draft&package=<package>` → 200, then `POST …/publish` → 200.\n4. A live read now returns `objects: {}` and the new label: the existing grants are gone.\n\nSame result for an app (`walk_app`).\n\n**Cause as read (code reading, not yet confirmed by a test):** the create flow pins `If-None-Match: *` in `ResourceEditPage.tsx`, which the server refuses only when a **draft** holds the name. A published item with no pending draft passes. The retired pillar dialog checked for this first (`findTakenIdentifier`, i18n key `engine.studio.access.createTaken`, now unused). `MetadataListCreateDialog` (object, flow) still checks.\n\n**Checklist:** breaks `studio-authoring.access-permission-set-lifecycle` acceptance[1] and negative[0].\n\n**Grade note:** silent loss of live grants reads as p1 to the reporting zone. Grading is triage's.\n\n**Taker:** zone ost-T of `repo:objectstack@os-steve` can take the fix (surface `ui/**`, `ResourceEditPage.tsx`) once triaged.\n\nScope: the same name in a SAME package only. A same-named set in a second package is by design (ADR-0150 D2/D9: a set is (package, name)).\n\nDedupe words: create page overwrite · taken identifier · If-None-Match published · createTaken unused.\n"
+}

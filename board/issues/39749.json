@@ -2,8 +2,8 @@
   "number": 39749,
   "kind": "issue",
   "title": "console(ai-chat): a chart in the docked chat is wider than its column and is clipped",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:ai",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T23:54:27Z",
-  "updated_at": "2026-12-05T00:15:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T23:49:09Z",
+  "closed_at": "2026-12-06T23:49:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39749",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nIn the docked chat: 「用图表展示各阶段商机金额」. The bar chart's card is 520px wide inside a 387px content column, with no horizontal scroll. The last two bars (closed won, closed lost) are outside the visible area, while the text under the chart quotes their amounts.\n\n## Where (objectstack `main` @ f7c60e5b86)\n\n`ui/packages/plugin-chatbot/src/chat/answerLayout.tsx:86` — `style={{ width: 'min(520px, 80vw)' }}`.\n\n## Cause\n\nThe width is definite on purpose (the bubble is `w-fit` and the chart is `width:100%`, a cycle), but it is taken from the viewport. In the dock the column is far narrower than 80vw.\n\n## Expected\n\nThe chart never exceeds the chat column, at any dock width and on the full-page chat; every category stays readable or reachable.\n\n## Acceptance\n\n- [ ] Width is bounded by the message column (container query or a measured column width), keeping a definite width for the chart.\n- [ ] Checked at the dock's narrowest and widest widths, the full-page chat, and a phone width; 7 categories all visible or scrollable.\n- [ ] A test pins that the chart box is not wider than its column.\n\nPart of objectstack-ai/objectstack#39746 (AI inquiry epic)."

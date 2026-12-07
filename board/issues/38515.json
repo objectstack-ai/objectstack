@@ -2,8 +2,8 @@
   "number": 38515,
   "kind": "issue",
   "title": "Security model: should every plain member read their own primary business-unit chain by default (asker identity for #38503's arm 2)?",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-29T06:52:44Z",
-  "updated_at": "2026-12-05T22:41:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T00:47:38Z",
+  "closed_at": "2026-12-07T00:47:38Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38515",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\nRuled: 7252551540 · letter D · 2026-11-29T07:34Z\n\nFiling gate: ② a decision the seat cannot make (a security-model change: what a plain member may read by default). Raised by the seat's answer to #38363 open question 2 (option A for #38363: no permission change there; this card asks the question on its own).\nGrading: area:ai · domain:server · p2 · needs-user-decision · evidence: measured on PR #38513's live probe (showcase app), read from the default permission sets.\nRelated: #38363, #38503, #38412\nPart of #38346.\n\n## 维护者速读\n\n- 要定什么：普通成员是否默认能读到自己的主部门及其上级链（像 sys_user_self 只让人读自己那一行一样，只开自己的链）。\n- 为什么现在问：#38363 的 get_current_user 只用调用者自己的权限读。普通成员默认没有 sys_business_unit 的读权限，所以模型只能得到「你的主部门无权读取」。\n- 影响：#38503 验收要实测三组对照，第 2 组是「告诉模型是谁在问」。没有部门信息，第 2 组和第 3 组（按部门就近排序）的对比会被削弱。\n- 不挡什么：#38363（PR #38513）照现状落地，不改任何权限。\n\n## What is measured\n\nPR #38513's live probe through the real `/api/v1/mcp` route (showcase app; the script is in the PR body):\n\n- With no permission set granting `sys_business_unit` read, every member gets their user and organization plus the note \"Your primary business unit is not readable with your permissions.\" No error.\n- With a set granting it (`showcase_field_ops_delegate`), each member gets their own full chain. A unit whose parent sits in another organization stops at the boundary, with the note \"The chain ends here: the next unit up is not readable with your permissions.\"\n\n## The question\n\nShould the platform's default sets give every user read on their own primary business unit and its ancestors, scoped to that chain only?\n\n- **A: no change (today's rule).** The chain reaches the model only where an app grants `sys_business_unit` read. #38503's arm 2 runs on an app that grants it, and the record says so.\n- **B: a self-chain row scope in the default sets.** Every user reads their own primary unit and its parents, and nothing beside them. This is a security-model change: it needs its own build card, a security read, and a contract-tier review.\n- **C: no default; a documented opt-in set.** Apps that want asker-aware retrieval assign one shipped set. #38503's docs name it.\n\n## Relation to #38503\n\n#38503's acceptance compares (1) no identity, (2) the model told who asks, (3) told plus a declared `nearest`. Under A, arm 2 carries no unit facts for plain members unless the test app grants the read. Arm 3's ordering is resolved by the platform from the asker and is unaffected. The decision changes what arm 2 can show and what a deployment gets by default, not whether #38503 can be built.\n\nDedupe: `business unit self read default permission` 0 open."

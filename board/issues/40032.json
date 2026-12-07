@@ -1,0 +1,32 @@
+{
+  "number": 40032,
+  "kind": "issue",
+  "title": "Studio: the unknown-section message still names the retired pillars (Data, Automations, Interfaces, Access)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T23:16:17Z",
+  "updated_at": "2026-12-06T23:24:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40032",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding\n\nFrom the end-to-end walk of #36910 (zone ost-T, PR #40018, dev report 7465913998, class a, measured on the showcase app).\n\n**Symptom (public UI):** opening `/studio/<package>/<unknown section>` (e.g. `bogus_pillar`) shows a message that reads \"pick Data, Automations, Interfaces, Access or All metadata above\", naming pillars the Studio redesign retired. The message should point at the current left menu.\n\nTaker: zone `ost-T` of `repo:objectstack@os-steve` once triaged.\n\nDedupe words: unknown section message · pick Data Automations Interfaces Access · page does not exist · retired pillar names."
+}

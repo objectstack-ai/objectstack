@@ -1,0 +1,32 @@
+{
+  "number": 40048,
+  "kind": "issue",
+  "title": "Notification settings page shows raw topic keys and untranslated channel names",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T00:07:38Z",
+  "updated_at": "2026-12-07T00:16:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40048",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## 维护者速读\n- 问题：账户 › 通知设置页面（zh-CN）里，主题列直接显示内部键名（approval.abandoned、approval.approved、approval.comment、approval.escalated …），渠道表头显示 inbox / email / sms / push 英文原名；sms、push 标着「未配置」却仍显示为开启。客户看不懂，不能给客户看。\n- 期望：每个主题显示可读的名称（如「审批被放弃」「审批已通过」），渠道显示「站内」「邮件」「短信」「推送」，按界面语言翻译；未配置的渠道开关置灰或说明不可用。\n- 发现方式：2026-12-07 在本地栈（cloud main ba400ac6，框架 pin 0dafdd86）走新用户注册全流程时截图核对。\n\n## Evidence\nSeen on a fresh environment, zh-CN, desktop and phone: the topic column renders the topic key, the channel headers render the channel id, and channels marked 未配置 still render an \"on\" switch.\n\n## Acceptance\n- Topic rows show a translated display name in every shipped locale (fallback to the key only when a topic has no label, with a dev warning).\n- Channel headers are translated.\n- An unconfigured channel's switch is disabled (or hidden) with the 未配置 note explaining why.\n- Desktop + phone screenshots in the PR (UI quality gate, objectstack#39921)."
+}

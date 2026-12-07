@@ -1,0 +1,38 @@
+{
+  "number": 40001,
+  "kind": "issue",
+  "title": "Inline field editors: the popover takes a 20 px corner around 6 px contents, the input border is blue-grey, and the date popover is twice the calendar's width with mixed quick-pick buttons",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T21:11:11Z",
+  "updated_at": "2026-12-07T00:19:54Z",
+  "closed_at": "2026-12-07T00:19:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40001",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：记录详情页点字段就地编辑时弹出的面板，修三处外观：圆角回到和菜单一样的 8px（现在被一条全局规则改成 20px，和里面 6px 的搜索框、选中行不配套）；输入框边框改成和面板一样的中性灰（现在偏蓝）；日期面板宽度贴合日历（现在被值格撑到两倍宽，右半边空着），底部「今天 / 明天 / 下周 / 清空」统一成同一种浅色文字按钮。\n- 约 0.5–1 人日，p2。\n- 维护者 2026-12-07 在桌面会话里看过浏览器内的实时改动后定稿（「可以，定稿」）。\n\nFound in a walkthrough (2026-12-07, framework `39a9781fe2`, local `os dev`, showcase 字段动物园 → Specimen — Full, dark theme; the same holds in light). The changes below were tried live in the browser (CSS only) before this card was filed.\n\n## What happens\n1. **Corner.** Every inline field editor (`ui/packages/plugin-detail/src/FieldInPlaceEditor.tsx:223-232`, a Radix `PopoverContent` with `rounded-md`, 8 px) renders with a **20 px** corner. The rule `[data-radix-popper-content-wrapper] > [role=\"dialog\"] { border-radius: 1.25rem !important }` in `ui/apps/console/src/index.css:517-526` matches it, because a Radix popover's content carries `role=\"dialog\"`. With 4 px padding, the search box and the selected row inside (`rounded-sm`, 6 px) sit against a much larger arc, so the corners are not concentric and the inset looks uneven. Menus (`role=\"menu\"` / `listbox`: the ⋯ menu, `Select`) are not matched and keep 8 px, so one page shows two popup corners.\n2. **Input border.** The search box (and every `border-input` control) draws `--input` = `217.2 32.6% 17.5%` in dark / `214.3 31.8% 91.4%` in light (`index.css:207,300`), a blue-grey left over from the stock palette, while the theme layer's `--border` beside it is neutral (`240 5% 18%` / `240 16% 90%`). Inside the popover the two borders read as different colours.\n3. **Date popover width.** The editor's popover has `min-w-[max(var(--radix-popper-anchor-width),12rem)]` (`FieldInPlaceEditor.tsx:230`), so it is at least as wide as the value cell it covers. Right for a text face that replaces the value in place; wrong for the calendar, which has a fixed width: on the record page the popover is ~475 px while the input and calendar take ~240 px, leaving the right half empty.\n4. **Quick picks.** The date panel's footer (`ui/packages/fields/src/widgets/date-picker/DatePickerField.tsx:379-396`) draws 今天 / 明天 / 下周 as `variant=\"outline\"` buttons and 清空 as `variant=\"ghost\"`: two styles in one row, at 36 px height.\n\n## Expected (the version the maintainer approved)\n1. Inline editor popovers keep their own 8 px corner, with 6 px inside, like the menus. Narrow the global 20 px rule so it no longer reaches them: drop the `[data-radix-popper-content-wrapper] > [role=\"dialog\"]` part, or exclude `[data-field-in-place-editor]`. Keep the bottom drawer's corner (`[data-vaul-drawer]`). Update `ui/apps/console/src/__tests__/edgeSheetSquareCorners-35411.test.tsx`, which asserts the selector names the popper wrapper.\n2. `--input` equals `--border` in the console theme layer for both themes (`index.css`, the `:root` / `.dark` blocks of the iOS layer), so input borders are the same neutral grey as every other border.\n3. The popover is anchor-wide only for faces that replace the value in place (text, number, the textarea faces). Calendar and option-list faces size to their content (`w-max`, no anchor minimum; 12rem floor kept). Tried live: the date popover becomes ~263 px and hugs the calendar.\n4. The four quick picks share one quiet style: text buttons, muted colour, 28 px high (phone touch height unchanged), a background on hover only, spread across the row. Attio's date editor (Today / Tomorrow / Next week / No date) is the reference.\n\nNot in this card: the read/edit date format mismatch (2026年6月17日 vs 2026/06/17) is objectstack#39988; the option and picker redesign (coloured badges, check on the right) and the wider review of the console's iOS override layer are still under discussion.\n\n## Acceptance\n- Select, multi-select, tags, lookup, user, date and date/time inline editors open with an 8 px corner; their inner rows are 6 px; the ⋯ menu is unchanged; the bottom drawer keeps its rounded top.\n- An input's border colour equals the popover's border colour in light and dark.\n- On a record page at 1280 px the date and date/time popovers are no wider than their calendar panel plus padding; a text-field editor still covers its value cell.\n- The quick-pick row has one button style; tests pin the variant and the popover width rule per face."
+}

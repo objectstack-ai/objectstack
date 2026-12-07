@@ -1,0 +1,34 @@
+{
+  "number": 40034,
+  "kind": "pull_request",
+  "title": "fix(approvals)!: a continuation a delegated agent asks for runs as that delegation, or is refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T23:16:37Z",
+  "updated_at": "2026-12-07T01:51:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40034",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JrQrhK2ugqc6XXHBPRXdNs)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no authorable key or value changes; the published automation skill teaches the send-back and resubmit flow shape, which is unchanged, and says nothing about what an agent acting for a user may ask the approvals doors for\n\n**Stacked.** This branch sits on #39994, which sits on #39984 and #39952. It lands after them; until they merge, the diff against main shows their commits too. The commits this PR adds are the six after `3a069251`.\n\n## 维护者速读\n\n- 用户无感:本人亲自撤回、重新提交或退回审批照旧;只有经授权的智能助手代人操作时,后续流程步骤改按「助手授权范围与本人权限的交集」运行,退回则直接拒绝。\n- 属于智能助手代人操作的权限边界收口,替让助手代办审批的用户把住权限。\n- 若判断有误,助手代人撤回或重新提交后的流程步骤可能被拒;本人亲自操作即可绕开,改动可整体撤回。\n- 无\n\n## What changes\n\nThe rule: **a continuation a delegated agent asks for runs as that delegation, or is refused** (ADR-0090 D10), the same rule #39994 applies to a decision.\n\n- `recall` and `resubmit` asked for by an OAuth-delegated agent (an MCP client, or an AI-exposed `api` action it runs) run the flow's next steps as that delegation: the agent's consented scope intersected with the person's own grants. A replay of a stranded recall is bounded the same way.\n- `revise` (send back) asked for by a delegated agent is refused `403 PERMISSION_DENIED` before anything is recorded: its next steps would not run as the approver the agent acts for.\n- A delegation that names no requester is refused (fail closed).\n- Unchanged: the same verbs asked for by the person in person, by an AI service account, by a system context and by the SLA sweep.\n- `ResumeSignal.resumedBy` docs (`@objectstack/spec/contracts`) say it also names the requester of a delegated recall or resubmit; its shape is unchanged. `content/docs/automation/approvals.mdx` states the rule in the verbs table.\n- A decide, recall, resubmit or send-back whose delegation link names no person is refused `403 PERMISSION_DENIED` before anything is written; it is never read as made in person (`requestDelegationOf`).\n- The decision-segment changeset's outside clause now points at this continuation rule.\n\n## Tests\n\n- `packages/qa/dogfood/test/delegated-agent-flow-run.dogfood.test.ts` (real stack, real OAuth agent tokens, the agent reaching each door through an AI-exposed `api` action): recall, resubmit and send-back, each with a target beyond the agent's ceiling, a positive target within the ceiling and the person's grants, and an in-person control.\n- `packages/plugins/plugin-approvals/src/restored-approval-continuation.test.ts`: service-level pins for each door (bound or refused; refusals assert `code` + `status`), the stranded-recall replay, in-person controls, and the fail-closed helper.\n- `restored-approval-continuation.test.ts`: an unreadable delegation (four shapes) is refused at every door with code and status, and the row, the actions and the parked run stay as they were; CONTROL: an agent principal with no delegation link decides as itself. Ablation (fail-closed branch disabled): 4 red, restored. plugin-approvals 150 files / 2466 tests + typecheck green on 41d16a9c58.\n\n## Acceptance notes\n\n- Red before green on the real stack: with the fix's two source files reverted to the #39994 tip, 4 of the 10 new dogfood cases fail; positives and controls stay green. With the fix, 30/30 in the file pass.\n- Per-limb ablation (service pins): recall resume members removed: 1 red; stranded-recall journal members removed: 1 red; resubmit resume members removed: 1 red; send-back refusal removed: 1 red; fail-closed throw turned into an empty bound: 1 red.\n- Release text uses `(narrowing)` with `fix(approvals)!`: a step an agent's continuation runs is admitted only when both the agent's scope and the person's grants admit it.\n- Docs: approvals.mdx states the unreadable-delegation refusal at the rule level.\n\n## Verification\n\n<details><summary>Local reads at 4d1bf511</summary>\n\n- `pnpm --filter @objectstack/dogfood exec vitest run --maxWorkers=2 test/delegated-agent-flow-run.dogfood.test.ts`: 30 passed, VERDICT command-exit 0.\n- Same file, fix source reverted, `-t \"continuation a delegated agent\"`: 4 failed, 6 passed, VERDICT command-exit 1.\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2`: 150 files, 2461 tests passed.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` and `pnpm --filter @objectstack/dogfood typecheck`: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --commands` families: 131 derived; 130 run at exit 0; `check:dual-build-cjs-loads` NOT MEASURED locally (PREREQUISITE NOT MET: studio and scenarios dists absent, needs a full build), left to CI. `--ran` reconciliation: 0 UNRUN.\n\n</details>\n\n**Read first:** `packages/plugins/plugin-approvals/src/approval-service/decision-delegation.ts` (the two new helpers and the fail-closed arm); the `sendBack` / `recall` / `resubmit` hunks in `approval-service.ts`; the new dogfood block.\n\n**Two-minute check:** `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/restored-approval-continuation.test.ts -t \"ADR-0090 D10\"`: expect 14 passed.\n\nhttps://claude.ai/code/session_01ADHkmPa955GQ7VScPywWWb\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n<!-- signed: security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb -->\n\n"
+}

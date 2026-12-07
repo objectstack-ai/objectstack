@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T01:31:49Z",
-  "updated_at": "2026-12-06T20:15:17Z",
+  "updated_at": "2026-12-06T21:17:10Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 11,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39474",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nRuled on #39409 item 1 (maintainer, 2026-12-04T01:30Z, option A of the analysis in https://github.com/objectstack-ai/objectstack/issues/39409#issuecomment-7397866372): the recycle bin requires picking an object first.\n\n## Ask\nA cross-object recycle-bin overview with per-object counts, within the analysis's boundary conditions: only objects whose bin the admin manages, unreadable objects omitted, field-level masking applied, no purge-all.\n\nParent: #39409\n\nBlocked-by: #39443\n"

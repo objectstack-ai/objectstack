@@ -2,7 +2,7 @@
   "number": 39968,
   "kind": "pull_request",
   "title": "feat(studio): email-template preview shows the server render door's answer, browser substitution deleted",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T17:45:32Z",
-  "updated_at": "2026-12-06T20:14:35Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-06T20:39:14Z",
+  "closed_at": "2026-12-06T20:39:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T20:39:12Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39968",

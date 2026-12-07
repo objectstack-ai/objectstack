@@ -1,0 +1,34 @@
+{
+  "number": 40007,
+  "kind": "issue",
+  "title": "A select, multi-select, tags, radio or checkboxes field edited in place lists its options as the same coloured badges the read view shows, with the check on the right",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T21:25:12Z",
+  "updated_at": "2026-12-07T02:00:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40007",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：就地编辑的选项列表改成和只读面一致的彩色徽章，勾在右侧，多选已选项置顶；radio / checkboxes 改用同一个列表。\n- 约 2 人日，p1。依赖 objectstack-ai/objectstack#40001（同一个弹层）。\n- 依据：`InCellOptionList.tsx:183` 勾在左、`:8-11` 选项不带颜色；`RadioField` / `CheckboxesField` 没有 `inCell` 分支；对照 Attio。\n- 来源：维护者 2026-12-07 在桌面会话 `session_2d709547c1624199b93584a53fbaaca2` 中指示「用 fable 分析后 全部立专题卡，并通知 steve 处理」；设计结论来自维护者要求的 Fable 分析（读代码核实）。专题共 7 张：objectstack-ai/objectstack#40007 objectstack-ai/objectstack#40008 objectstack-ai/objectstack#40009 objectstack-ai/objectstack#40010 objectstack-ai/objectstack#40011 objectstack-ai/objectstack#40012 objectstack-ai/objectstack#40006。\n\n## Why\nIn the in-place editor (record page and list cell), `InCellOptionList` draws each option as plain text with a leading check (`ui/packages/fields/src/widgets/InCellOptionList.tsx:178-185`), while the read face draws the same option as a coloured badge, so the list a reader picks from does not look like the value they get. `InCellOption` carries only `value` and `label` (`:8-11`), so `SelectField.tsx:194-205` drops the option colour before the list sees it. Rows are in declared order (`:159`), so in a long multi-select the chosen options are scattered. `radio` and `checkboxes` have no `inCell` branch (`FieldEditWidget.tsx:140-141`, `RadioField.tsx:125`), so the same popover shows a form radio group / checkbox group instead of the list.\n\n## What to build\n1. `InCellOption` gains `color?: string` (the option's declared colour, named or hex). `SelectField`, `MultiSelectField`, `TagsField` pass it through from the option definition.\n2. Extract the read face's badge into one exported component, `OptionBadge` in `ui/packages/fields/src`, built on the existing `getBadgeColorClasses` / `getBadgeHexAppearance` (`ui/packages/fields/src/index.tsx:1571-1710`). The select cell renderer and `InCellOptionList` both render through it. An option with no colour renders the neutral badge the read face uses for it.\n3. Row anatomy: `h-8 px-2 gap-2 rounded-sm`; badge left, truncating; `Check` `size-4 text-muted-foreground ml-auto shrink-0` on the right. Unselected rows reserve no leading space, so the badge's left edge is the same in every row.\n4. Order:\n   - `multiple: true` (multiselect, tags, checkboxes): options selected when the list opens are drawn first (declared order), then a `border-t` separator, then the rest. Computed once per open; does not change as rows are toggled.\n   - `multiple: false`: declared order, unchanged; the active row starts on the current value and scrolls into view.\n5. `RadioField` and `CheckboxesField` get an `inCell && !disabled` branch returning `InCellOptionList` (`multiple: false` / `true`). `radio` commits on pick, as `select` does (already in `DISCRETE_EDIT_TYPES`). Form faces unchanged.\n6. Search box stays on top, as a borderless row: `h-8 border-0 border-b rounded-none bg-transparent` with a leading `Search` icon `size-3.5`.\n7. The tags \"Add «text»\" row keeps its leading position and `Plus` icon; the text it would add is drawn as a neutral `OptionBadge`.\n\n## Acceptance\n- In Field Zoo, `select`, `multiselect`, `tags`, `radio`, `checkboxes` edited in place show the same badge colour and label as their read face.\n- The check is the last element of a selected row; no row has a leading icon column.\n- Multi-select with options 2 and 5 selected: opening shows 2, 5, separator, 1, 3, 4, 6…; toggling 3 moves no row until reopened.\n- Single select: declared order; the current value is the active row.\n- `radio` in place: one click picks, saves, closes. `checkboxes`: toggles stay open; click outside saves.\n- Keyboard and ARIA unchanged: `role=listbox` / `option`, `aria-selected`, arrows, Enter, IME guard.\n- Tests: `InCellOptionList` colour pass-through, check position, pinned order frozen across toggles; `inCell` tests for `RadioField` and `CheckboxesField`; the read cell and the option row render the same `OptionBadge` classes for one option.\n\n## Not in this card\n- Popover corner, border and width: objectstack-ai/objectstack#40001.\n- Tag text case and other read/edit format mismatches: objectstack-ai/objectstack#39988.\n- Record and person pickers: objectstack-ai/objectstack#40008.\n- Creating or reordering options from the picker.\n"
+}

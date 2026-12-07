@@ -2,8 +2,8 @@
   "number": 39975,
   "kind": "issue",
   "title": "pm: a cloud thread session has no reviewer transcript, so post-stamped cannot take a CONTRACT_REVIEW_TIER record from it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T18:25:34Z",
-  "updated_at": "2026-12-06T19:41:47Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T00:36:28Z",
+  "closed_at": "2026-12-07T00:36:28Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 14,
+  "comments": 15,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39975",
   "body": "l2-review@os-steve · os-steve · session_01ADHkmRhrxrEKHhguzZpeC1\n\n## What was measured (2026-12-06, 17:45Z–18:25Z, one cloud project-thread container)\n\n- The seat ran each contract review the way `references/contract-review.md` says: one fresh read-only sub-agent per head, launched with the tier's model. Both returned a record (#39866 at `b78438e5`, #39953 at `07dbbbc3`).\n- `post-stamped.mjs` refuses the record without `--tier-evidence=PATH`, and no path exists to give it:\n  - the Agent tool returned the sub-agent's report as a hand-back message and named no output file;\n  - `~/.claude/projects/SLUG/SESSION/` holds only `tool-results/`, with no `SESSION.jsonl`;\n  - a file-system search for `*.jsonl` and `*.output` after the run found no transcript (only empty task-output files of shell commands).\n- So neither evidence form `verify-review-tier.mjs` reads (a sub-agent output file, or the session's own transcript) is written in this container. The same seat account posted at-tier records with evidence on 2026-11-30, so the host changed since.\n- Effect: no `CONTRACT_REVIEW_TIER` record can be posted from such a session. Three heads wait: #39866, #39953, #39952.\n\n## Not done\n\n- The tier was not downgraded and no record was posted without evidence.\n\n## Open question for triage\n\n- Which evidence a session on this host can give (for example the platform's own event log of the reviewing run), or which seat on another host takes these heads meanwhile."

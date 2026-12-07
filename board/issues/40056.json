@@ -1,0 +1,32 @@
+{
+  "number": 40056,
+  "kind": "issue",
+  "title": "Permission-set editor after the Studio move: an operator with only setup.access can no longer open it (bootstrap of studio.access)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "pm:awaiting-maintainer",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T00:42:19Z",
+  "updated_at": "2026-12-07T00:44:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40056",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Question for the maintainer (analysis to follow)\n\nSurfaced by the L2 contract review of governed PR #40053 (card #36910, finding M1), read against `origin/main` `2c7d4948`.\n\n**What changed:** objectui ADR-0056 Decision 3 solved the \"who can grant Studio access\" bootstrap by placing the permission-set editor's environment entry point inside Setup, behind `setup.access` (`/apps/com.objectstack.setup/metadata/permission/:name`). Its Consequences say an operator who lacks `studio.access` can still design a set at environment scope, including granting `studio.access` itself.\n\nSince ADR-0146 D1 (\"Setup carries no metadata editor and no metadata catalog\"), the old Setup address redirects to `/studio/~all/metadata/permission/NAME` (`setupMetadataRedirect.ts:43-53`), which sits under `StudioRoute` and its `RequireStudioAccess` gate (`StudioRoute.tsx:171/187/337`). Setup keeps no other way in. So an operator holding `setup.access` alone can no longer open the structured permission-set editor, and Decision 3's bootstrap resolution no longer holds. ADR-0146 names neither `studio.access` nor the bootstrap; no ruling covers it.\n\n**The question:** should editing permission sets stay Studio-only (and the bootstrap be accepted as lost, or solved another way), or should `setup.access` reach the permission-set editor again?\n\nPR #40053 only records that Decision 3's bootstrap conclusion is overtaken; it does not pick a replacement. The seat's decision analysis (options, costs, recommendation) follows on this card from the L2 seat at the contract-review tier, with `needs-user-decision`.\n\nDedupe words: setup.access permission editor · studio.access bootstrap · ADR-0056 Decision 3 · ADR-0146 D1 · RequireStudioAccess."
+}

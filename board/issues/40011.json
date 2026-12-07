@@ -1,0 +1,34 @@
+{
+  "number": 40011,
+  "kind": "issue",
+  "title": "Markdown, HTML and rich text fields are edited from the record page in an editor panel with a preview, and a field only the form can edit says so with a button that opens it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T21:25:25Z",
+  "updated_at": "2026-12-07T02:15:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40011",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：markdown / html / richtext 在记录页点击即开编辑面板（源码 + 预览，可展开全屏，保存 / 取消明确）；password 和容器类字段悬停显示「在表单中编辑」入口。\n- 约 3 人日，p1。依赖 objectstack-ai/objectstack#40001（本卡只加按类型的尺寸类，不动通用宽度规则）。\n- 依据：`FieldEditWidget.tsx:194` 把三者排除，记录页只豁免了 markdown（`fieldEnrichment.ts:137-145`）；markdown 现在是盖住下方几行的裸文本框；排除类型在行上没有任何入口（`DetailSection.tsx:678-680`）。\n- 来源：维护者 2026-12-07 在桌面会话 `session_2d709547c1624199b93584a53fbaaca2` 中指示「用 fable 分析后 全部立专题卡，并通知 steve 处理」；设计结论来自维护者要求的 Fable 分析（读代码核实）。专题共 7 张：objectstack-ai/objectstack#40007 objectstack-ai/objectstack#40008 objectstack-ai/objectstack#40009 objectstack-ai/objectstack#40010 objectstack-ai/objectstack#40011 objectstack-ai/objectstack#40012 objectstack-ai/objectstack#40006。\n\n## Why\nOn the record page `html` and `richtext` cannot be edited where they are read: `isInlineExcludedDetailFieldType` keeps them out (`ui/packages/plugin-detail/src/fieldEnrichment.ts:137-177`; shared set `ui/packages/fields/src/FieldEditWidget.tsx:188-204`). `markdown` is exempt, but its editor is the generic in-place layer sized for a one-line value (`FieldInPlaceEditor.tsx:223-233`): a bare source textarea over the rows below, no preview, no visible save. For every excluded type (`password`, containers) the row shows no edit affordance at all (`DetailSection.tsx:678-680`, pencil at `:1101`), so a reader cannot tell the value is editable in the form.\n\n## What to build\n1. `DETAIL_ROUTED_INLINE_TYPES` (`fieldEnrichment.ts:137`) gains `html` and `richtext`. The grid's rule is unchanged (it already edits the three in its cell panel, `FieldEditWidget.tsx:230-233`).\n2. `LongContentEditorPanel` in `plugin-detail/src`, used by `FieldInPlaceEditor` when the type is in `MULTI_LINE_TYPES` minus `textarea` (`FieldInPlaceEditor.tsx:73`). Same popover layer with its own size class, not a change to the shared rule at `:230`:\n   - `w-[min(40rem,var(--radix-popper-available-width))]`, content area `min-h-48 max-h-[60vh]`;\n   - header: the field label; a two-segment toggle \"Write | Preview\"; an \"Expand\" icon button;\n   - Write: the existing `RichTextField` source editor (`RichTextField.tsx:133`), filling the area;\n   - Preview: the type's read renderer from `RICH_TEXT_CELL_RENDERERS` (`richTextDisplay.ts:311-315`), so HTML goes through the same sanitizer as the read face;\n   - footer `border-t`: hint \"⌘↵ to save · Esc to cancel\" left; \"Cancel\" (ghost) and \"Save\" (primary), `size=\"sm\"`, right.\n3. Expand opens the existing fullscreen editor dialog (`FullscreenEditorAria`, used by `RichTextField` for `mobile_fullscreen`) with the same toggle and Save/Cancel; closing returns to the page.\n4. Save rules: click outside saves; Ctrl/Cmd+Enter saves; Enter is a new line. Esc discards; when text differs from the saved value, Esc first asks \"Discard changes?\" inline in the footer. An unchanged value writes nothing.\n5. \"Edit in form\" affordance:\n   - for a field writable by every other gate (not readonly/computed/system, write granted) but inline-excluded, the row shows on hover and focus a ghost icon button (`SquarePen`, the pencil's position) with tooltip and `aria-label` \"Edit in form\";\n   - it calls `onEnterInlineEdit(field.name)`, entering whole-record edit with that field focused;\n   - applies to `password`, `secret`, and the container family (`object`, `grid` and aliases `composite`, `record`, `repeater`); clicking the value itself does nothing, as today;\n   - not for `vector`, `formula`, `summary`, `auto_number`.\n6. Extend `__tests__/inlineCredentialGate.test.tsx`'s table for `html` and `richtext`.\n\n## Acceptance\n- Field Zoo `f_markdown`, `f_html`, `f_richtext`: one click opens the panel at the stated size; Preview matches the read face; Save writes and the read face updates; Esc with changes asks first.\n- `<script>` typed into `f_html` and saved is not executed in Preview or on the read face.\n- Expand opens fullscreen with the typed text; Save there writes once.\n- `f_password` and a composite field: hover shows \"Edit in form\"; click opens record edit focused on that field; no in-place editor opens.\n- `vector`, `formula`, `auto_number` rows show no edit button.\n- List grid behaviour for the three rich types unchanged.\n- Tests: `fieldEnrichment` new exemptions; `LongContentEditorPanel` toggle, save paths, Esc confirm, unchanged writes nothing; `DetailSection` \"Edit in form\" presence per type and its call; extended `inlineCredentialGate.test.tsx`.\n\n## Not in this card\n- WYSIWYG for `richtext`: objectstack-ai/objectstack#40012.\n- Popover corner, border and the shared width rule: objectstack-ai/objectstack#40001.\n- Code and JSON editors: objectstack-ai/objectstack#40010.\n- In-place editing of `password` / `secret` and containers; source highlighting for markdown/HTML.\n"
+}

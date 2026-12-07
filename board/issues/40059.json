@@ -1,0 +1,34 @@
+{
+  "number": 40059,
+  "kind": "issue",
+  "title": "pm: an at-tier decision analysis cannot post from a cloud thread session (no transcript); #39986 covered review records only",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "finding",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T01:03:01Z",
+  "updated_at": "2026-12-07T02:16:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40059",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding\n\nFollow-up of #39975 / PR #39986 (merged 2026-12-07T00:36Z). #39986 lets a `## Contract review` record stand on a declared tier, but its analysis half was withdrawn before merge. So a decision analysis declaring `Served-tier: CONTRACT_REVIEW_TIER` still needs `--tier-evidence=` (a reviewer transcript that `verify-review-tier.mjs` accepts), and a cloud thread session has none on disk.\n\n**Measured today:** the L2 seat `l2-review@os-steve` wrote the at-tier analysis for #40056 (fable, in-house per the maintainer's 2026-12-06T21:35Z word 「你们自己都有 fable，契约评审不需要找 分诊」). `post-stamped.mjs` refused it for lack of transcript evidence. Records on #39997, #40015, #39993, #40021, #40053, #40044 and #40039 posted fine under #39986.\n\n**Effect:** every maintainer decision card that needs an at-tier analysis stalls on this host. `references/decision-analysis.md` then parks the card and forbids presenting it, so the maintainer never sees the question.\n\n**Ask:** extend #39986's declared-tier form to the analysis half (`analysisTierEvidenceRefusal` in `post-stamped.mjs` / `issue-create.mjs`, and the decision-analysis.md line), with the same pins #39986 added for records. Governed (`.claude/**`, `scripts/pm/**` text): draft until a GOVERNED_APPROVERS approval.\n\nDedupe words: decision analysis tier evidence · declared tier analysis · analysisTierEvidenceRefusal · #39986 analysis half."
+}

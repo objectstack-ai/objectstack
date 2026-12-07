@@ -1,0 +1,37 @@
+{
+  "number": 40043,
+  "kind": "pull_request",
+  "title": "perf(app-shell): approval panels and the action parameters dialog load when first used (−17 KB gzip eager)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T23:46:03Z",
+  "updated_at": "2026-12-07T01:43:42Z",
+  "closed_at": "2026-12-07T01:43:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T01:43:38Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40043",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Fh2kFsyTgYhaUietggEVQo)_\n\nPart of #39937 (second PR, after #39992; the card stays open for the English-catalogue step and the spec share listed under Acceptance notes)\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 所有打开控制台的用户：首次加载再少下载约 17 KB（gzip）；记录页的审批面板、审批请求的决策面板和动作参数弹窗改为用到时才加载，显示和行为不变。\n- 属于「控制台启动与刷新加载」专题，是首屏加载瘦身卡的第二步。\n- 若有问题，表现为这两个面板第一次出现时稍晚一拍，或动作参数弹窗第一次打开稍慢；可直接撤回。\n- 无。\n\n## What changes\n\n- **`record:approvals`** (`ui/packages/app-shell/src/views/record-approvals-renderer.tsx`): the registration is unchanged (same type, namespace and meta). The registered face is now a `React.lazy` wrapper with a null Suspense fallback. The old body moved verbatim to `RecordApprovalsRendererBody.tsx`. The approval panel, its self-fetch hook and the approval-progress modules that only it reads load on the first node that draws one.\n- **`record:approval_decision`** (`record-approval-decision-renderer.tsx`): same shape. The leaf registers a lazy face over `ApprovalDecisionPanel`'s `ApprovalDecisionRenderer`. Both panels have to move together: they share the approval-progress modules, and moving only `record:approvals` measured +1,400 bytes (the shared code stayed eager under a new chunk).\n- **The action parameters dialog** (`hooks/useConsoleActionRuntime.tsx`): `ActionParamDialog` is loaded through `React.lazy` inside a null Suspense boundary. Only its `ParamDialogState` type is still imported statically. The dialog is closed until an action asks for parameters. `RecordDetailView` and `MetadataTypeActions` keep their static imports, and neither is in the first load.\n\n| first load (gzip bytes, same container, `CI=true pnpm exec vite build` in `ui/apps/console`) | `main` 2a04f4d6 | this branch | delta |\n|---|---:|---:|---:|\n| eager closure | 1,876,999 (151 chunks) | 1,859,898 (151 chunks) | −17,101 |\n\n**Measured and not taken.** These measurements are recorded so the next pass does not repeat them:\n- **Command palette:** loading it on first open measured +2,143. Shared modules re-chunked into new eager chunks.\n- **First-run checklist:** an eager provider shares its logic module.\n- **The `form` renderer through `registerLazy`:** it would turn every synchronous form render in the repository's tests into an async placeholder. That is a design decision of its own, not a use-site move.\n\n## Tests\n\n- New `ui/packages/app-shell/src/__tests__/first-load-lazy-faces-39937.test.ts`: for each of the three sites it pins that the body is reached through `import('…')` and that any static import of it is `import type`. Ablation: putting back the static `ActionParamDialog` import turns it red (1 failed, 5 passed), and the restored file is green again.\n- `ApprovalDecisionPanel.test.tsx`: the registry now holds the leaf's lazy face, so the identity assertion names that face. The \"renders through the real SchemaRenderer\" case awaits the panel (`findByTestId`).\n\n## Acceptance notes\n\nThe card's bar is −25% from 1,929,718. #39992 took −61,281 and this PR takes −17,101. What remains:\n- **Step 3:** make the English catalogue eager only for English members. It starts after #39971 lands.\n- **`vendor-objectstack`, about 390 KB of spec code that only lazy chunks use:** this needs a new spec browser entry. The zone has taken it to the seat for a decision.\n- **No ceiling moves here.** The aggregate keeps 355.8 KB of headroom (0.51x of a regression) on this build. The re-pin is owed once at the end of the card (step 4), so one more re-pin is not spent on a small step.\n\n## Verification\n\n<details><summary>Gate on the branch build</summary>\n\n```\n✅ Console eager closure is 1816.3 KB gzipped across 151 of 2710 chunks (budget: 2172.1 KB, headroom: 355.8 KB).\n✅ Per-chunk eager budgets (4 chunks weighed): vendor-objectstack 661.5 / 823.0 · ui-components 333.1 / 415.1 · framework 76.1 / 106.7 · i18n-locale-en 72.1 / 78.7 (KB)\n✅ Chunk membership: 5 budgeted package(s) each landed exactly where declared\n```\n</details>\n\n<details><summary>Tests and gates</summary>\n\n- **Targeted suites, run together on this head (23 files):** 196 passed and 1 failed. The failure was `ApprovalDecisionPanel.fullRecord-34588` acceptance 1, at 1124 ms under parallel load. That test imports the panel directly, not through the registry. Re-run alone three times on this head: 12/12 each time.\n- **Earlier wider runs, on the same diff over the previous base:** `packages/app-shell/src/hooks/__tests__/` 951/951; the 10 `RecordDetailView` param/confirm/undo files 61/61; the four console and app-shell dialog files 27/27.\n- **`dispatch-gates --commands`:** 39 commands for this diff. The first 15 exited 0, including `pnpm --dir ui exec vitest run scripts/`. The rest are running and will be recorded on the head comment.\n- **`overlap-check.mjs`:** clean against `origin/main` and every open PR.\n</details>\n\nTwo-minute check: from the repository root, run `pnpm --dir ui exec vitest run packages/app-shell/src/__tests__/first-load-lazy-faces-39937.test.ts`. Expect 6 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmNvUfRypCbwxVoccaA)_\n"
+}
