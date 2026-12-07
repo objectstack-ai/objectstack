@@ -15,6 +15,7 @@ export * from './PageCard';
 export * from './SidebarNav';
 export * from './ResponsiveGrid';
 export * from './NavigationRenderer';
+export * from './NavTargetLink';
 export * from './AppSchemaRenderer';
 
 /**

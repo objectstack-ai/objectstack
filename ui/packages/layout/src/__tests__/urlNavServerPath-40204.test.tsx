@@ -136,6 +136,9 @@ describe('objectstack#40204 — one rule for a url nav entry and a url action', 
     '/_account/profile',
     '/apps/crm/page/home',
     '/apps/api/page/home',
+    // A console route whose query names a server path: a console route (the
+    // runner's old unanchored test read it as a server path).
+    '/apps/crm/page/home?next=/api/v1/x',
     '/api',
     './api/x',
   ];
@@ -158,6 +161,27 @@ describe('objectstack#40204 — one rule for a url nav entry and a url action', 
     const navFullPage = resolveHref(urlItem('n', 'N', url), BASE).server === true;
     expect(actionFullPage).toBe(navFullPage);
     expect(navFullPage).toBe(isServerPath(url));
+  });
+
+  it.each([
+    [SERVER_URL, true],
+    ['/apps/crm/page/home', false],
+    ['/apps/crm/page/home?next=/api/v1/x', false],
+  ])('with `apiBase` set, %s: the action loads the document exactly when the nav entry does', async (url, server) => {
+    // `apiBase` (a split SPA + backend host) prefixes the action's server path;
+    // the decision is read on the target before the prefix, so it is the nav rule.
+    const nav = vi.fn();
+    const runner = new ActionRunner({ apiBase: 'http://api.example.test' } as never);
+    runner.setNavigationHandler(nav as never);
+    runner.setToastHandler(vi.fn() as never);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await runner.execute({ type: 'url', target: url })).success).toBe(true);
+    } finally {
+      err.mockRestore();
+    }
+    expect(nav.mock.calls.length === 0).toBe(server);
+    expect(resolveHref(urlItem('n', 'N', url), BASE).server === true).toBe(server);
   });
 
   it('both navigators call `isServerPath`; neither keeps a rooted server-path list of its own', () => {

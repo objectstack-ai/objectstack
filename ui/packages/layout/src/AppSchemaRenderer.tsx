@@ -20,7 +20,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Layers } from 'lucide-react';
 import {
   Sidebar,
@@ -57,6 +57,7 @@ import {
   type CapabilityChecker,
   type DocTargetChecker,
 } from './NavigationRenderer';
+import { NavTargetLink } from './NavTargetLink';
 
 /**
  * The classes this file's sidebar group label carries so that, once the
@@ -336,7 +337,7 @@ function MobileBottomNav({
     >
       {leaves.map((item) => {
         const NavIcon = resolveIcon(item.icon);
-        const { href, external, server } = resolveHref(item, basePath);
+        const { href, external } = resolveHref(item, basePath);
         const className = `relative flex flex-col items-center gap-0.5 px-2 py-1.5 transition-colors min-w-[44px] min-h-[44px] justify-center ${
           item.id === activeId ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
         }`;
@@ -379,15 +380,11 @@ function MobileBottomNav({
           <a key={item.id} href={href} target="_blank" rel="noopener noreferrer" className={className}>
             {content}
           </a>
-        ) : server ? (
-          // A server path: a full-page load in this tab, as the sidebar row draws it (objectstack#40204).
-          <a key={item.id} href={href} className={className}>
-            {content}
-          </a>
         ) : (
-          <Link key={item.id} to={href} className={className}>
+          // A server path draws a plain link, a full-page load in this tab, as the sidebar row does (objectstack#40204).
+          <NavTargetLink key={item.id} to={href} className={className}>
             {content}
-          </Link>
+          </NavTargetLink>
         );
       })}
     </div>

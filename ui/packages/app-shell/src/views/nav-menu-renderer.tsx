@@ -116,7 +116,7 @@
 
 import * as React from 'react';
 import { useCallback, useMemo } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { ComponentRegistry } from '@object-ui/core';
 import { useMetadata } from '@object-ui/react';
 import { useAuth } from '@object-ui/auth';
@@ -126,6 +126,7 @@ import { Badge, NeutralIconTile, ObjectIconTile, Separator, cn } from '@object-u
 import {
   hasVisibleNavigationItems,
   resolveActiveNavItem,
+  NavTargetLink,
   resolveHref,
   resolveNavItemIcon,
   resolveNavKindIcon,
@@ -421,9 +422,9 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
               {body}
             </a>
           ) : (
-            <Link to={href} className={rowClass} aria-current={isActive ? 'page' : undefined}>
+            <NavTargetLink to={href} className={rowClass} aria-current={isActive ? 'page' : undefined}>
               {body}
-            </Link>
+            </NavTargetLink>
           )}
         </li>
       );

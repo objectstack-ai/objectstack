@@ -27,7 +27,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import {
   ChevronRight,
   FileText,
@@ -77,6 +77,7 @@ import {
 import type { NavigationItem, NavigationEntryItem, KeyedI18nLabel } from '@object-ui/types';
 import { isElementApiDataSourceShape } from '@object-ui/react';
 import { isServerPath } from '@object-ui/core';
+import { NavTargetLink } from './NavTargetLink';
 // Aliased on import, following PR #4169's convention (as `AppSchemaRenderer`
 // does): this file has its OWN `resolveLabel` over the KEYED vocabulary, and
 // the spec's resolver reads the INLINE locale map — neither accepts the other's
@@ -1115,6 +1116,12 @@ export interface ResolvedNavHref {
    * which would resolve it inside the console and show 「页面不存在」
    * (objectstack#40204). Set only on a `url` entry that does not open in a new
    * tab; the same rule as a button's `url` action.
+   *
+   * The href is the authored path, with no `apiBase` prefix (the url action
+   * adds one for a split SPA + backend host): a served console is mounted by
+   * the server it talks to, so a rooted path is same-origin, and the console's
+   * dev server proxies these prefixes to the backend. A nav entry never took
+   * that prefix, before this card or after.
    */
   server?: true;
 }
@@ -2191,7 +2198,7 @@ function NavigationItemRow({
     item.type === 'object' && item.objectName ? { kind: 'object', objectName: item.objectName } : null;
   const iconName = objectTarget ? resolveNavItemIcon(item, resolveTargetIcon) : resolveNavKindIcon(item) ?? resolveNavItemIcon(item);
   const Icon = resolveIcon(iconName);
-  const { href, external, server } = resolveHref(item, basePath, templateContext);
+  const { href, external } = resolveHref(item, basePath, templateContext);
   const isActive = activeNavId !== null && item.id === activeNavId;
   const itemLabel = resolveNavItemLabel(item, tProp, resolveTargetLabel, locale);
 
@@ -2234,15 +2241,11 @@ function NavigationItemRow({
           <a href={href} target="_blank" rel="noopener noreferrer" {...activatorProps}>
             {content}
           </a>
-        ) : server ? (
-          // A server path: a full-page load in this tab, not the router (objectstack#40204).
-          <a href={href} {...activatorProps}>
-            {content}
-          </a>
         ) : (
-          <Link to={href} {...activatorProps}>
+          // A server path draws a plain link, a full-page load in this tab (objectstack#40204).
+          <NavTargetLink to={href} {...activatorProps}>
             {content}
-          </Link>
+          </NavTargetLink>
         )}
       </SidebarMenuButton>
       {renderItemAction

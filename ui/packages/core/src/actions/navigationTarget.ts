@@ -63,14 +63,17 @@ export function classifyNavigationTarget(url: unknown): NavigationTargetKind | n
  *
  * - the action runner's `type: 'url'` action and its `navigation` alias
  *   (`navigateTo`), which also uses it to decide when to prefix `apiBase`;
- * - `@object-ui/layout`'s `resolveHref`, case `url`, behind the sidebar row
- *   and the phone bottom bar.
+ * - `@object-ui/layout`'s `resolveHref`, case `url` (its `server` answer), and
+ *   `NavTargetLink`, the same-tab link every menu surface draws with: the
+ *   sidebar row, the phone bottom bar, the `nav:menu` block, the design-mode
+ *   menu, the search results page and the favourites rows; the ⌘K palette and
+ *   the account menu read `server` and load the document.
  *
  * ⛔ No navigator keeps a server-path list of its own: two lists are how a nav
  * entry and a button with the same target came to behave differently.
  *
  * Only a ROOTED path counts: `/api/…` deeper in a path (`/apps/api/…`, an app
- * named `api`) is a console route.
+ * named `api`) or in a query string (`/apps/x?next=/api/…`) is a console route.
  */
 export function isServerPath(url: unknown): boolean {
   return typeof url === 'string' && /^\/(api|_auth|_account)\//.test(url);
