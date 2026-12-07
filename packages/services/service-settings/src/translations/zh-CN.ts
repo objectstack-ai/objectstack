@@ -26,6 +26,7 @@ export const zhCN: PlatformTranslationData = {
         api_key: { title: 'API 密钥' },
         from_address: { title: '发件地址' },
         delivery: { title: '投递方式', description: '邮件以何种方式交给服务商。' },
+        notifications: { title: '通知邮件', description: '通知邮件向收件人展示的内容。' },
       },
       keys: {
         provider: {
@@ -50,6 +51,10 @@ export const zhCN: PlatformTranslationData = {
           label: '持久化队列投递',
           help: '把每封邮件交给任务队列而不是内联发送:投递失败由 worker 按退避重试,进程重启也不会丢失。'
             + '需要挂载具备持久化适配器的队列能力。「发送测试邮件」始终走内联发送。',
+        },
+        sender_avatar_outside_recipients: {
+          label: '向组织外收件人显示发送人头像',
+          help: '通知邮件会显示触发通知的人的头像（随邮件内嵌发送）。组织成员始终可见；组织外的收件人仅在开启此项后可见。',
         },
       },
       actions: {

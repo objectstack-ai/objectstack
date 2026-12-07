@@ -5,6 +5,7 @@ import chalk from 'chalk';
 // [#22161] The long-form author-time rule explanations, from the data-only
 // entry — `os explain object` does not pay for loading the rule engine.
 import { RULE_EXPLANATIONS, explainRule, type RuleExplanation } from '@objectstack/lint/rule-explanations';
+import { OBJECT_COLORS } from '@objectstack/spec/data';
 import {
   printHeader,
   printSuccess,
@@ -41,6 +42,12 @@ export const SCHEMAS: Record<string, SchemaInfo> = {
       { name: 'ownership', type: "'user' | 'business_unit' | 'org' | 'none'", description: 'Record-ownership model: user (default, injects a reassignable owner_id plus owning_business_unit_id) | business_unit (owned by an org unit, not a person: owning_business_unit_id only, no owner_id) | org | none (no per-record owner). Distinct from the package own/extend contribution kind.' },
       { name: 'enable', type: 'ObjectCapabilities', description: 'Feature flags (trackHistory, apiEnabled, etc.)' },
       { name: 'icon', type: 'string', description: 'Icon identifier for UI display' },
+      // The palette is spec's own list, so a name added there shows here too.
+      {
+        name: 'color',
+        type: OBJECT_COLORS.map((c) => `'${c}'`).join(' | '),
+        description: `Tile colour, one palette name (no hex): the console draws the icon as a white glyph on a square of this colour. Omitted, the object is drawn in the default, gray`,
+      },
     ],
     example: `{
   name: 'project_task',

@@ -153,7 +153,7 @@ describe('the exact faces the ruling named, in en', () => {
   });
 
   it('the sub-grid cell renders the compact face the sibling datetime cell renders', () => {
-    expect(renderCell('en', INSTANT)).toBe(`7/4/${CURRENT_YEAR} 7:00 am`);
+    expect(renderCell('en', INSTANT)).toBe(`Jul 4, ${CURRENT_YEAR} 7:00 am`);
   });
 
   it('neither face keeps the seconds the removed bare pair showed', () => {
@@ -175,7 +175,7 @@ describe('the year is NOT dropped (objectui#7620 rules formatDate, not this card
   it('a past-year value carries its own year at both sites, unchanged', () => {
     expect(renderWidget('en', PAST_INSTANT)).toBe('Jul 4, 2024, 07:00 AM');
     cleanup();
-    expect(renderCell('en', PAST_INSTANT)).toBe('7/4/2024 7:00 am');
+    expect(renderCell('en', PAST_INSTANT)).toBe('Jul 4, 2024 7:00 am');
   });
 });
 

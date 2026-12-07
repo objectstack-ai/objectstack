@@ -27,6 +27,14 @@ import { describe, expect, it } from 'vitest';
 //      starts with a live entry label. A retired group name ("Diagnostics",
 //      "Configuration", …), the retired settings hub ("Settings") or a removed
 //      entry name ("Localization", "SMS Delivery", …) fails here.
+//   3. A path that does not start with the app name is read too: a former
+//      name (a retired group or entry name, the retired settings hub, the
+//      Setup app's former name) on either side of an arrow fails, so
+//      "Settings → Branding", "Einstellungen → Lokalisierung" and
+//      "设置 → …" do not slip past rule 2.
+//   4. Every place a location names one of its row's entries after an arrow
+//      is the whole path: app, group, entry. One correct occurrence does not
+//      cover a second one that drops the app or the group.
 //
 // A row with `only` is read at the lines that contain that text and nowhere
 // else: the file names other Setup paths this table does not carry yet.
@@ -56,6 +64,19 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_settings_auth: PLATFORM_NAV,
   nav_settings_access_policy: PLATFORM_NAV,
   nav_connector_credentials: CONNECTOR_NAV,
+  nav_settings_branding: 'packages/services/service-settings/src/settings-service-plugin.ts',
+};
+
+/**
+ * Former names a locale's bundle does not carry as a `keywords` entry: the
+ * retired settings hub, and the Setup app's former name. Each is read as a
+ * former name only where no live label of that locale ends or starts with it
+ * ("Company Settings", "系统设置").
+ */
+const FORMER_HUB_NAMES: Record<string, string[]> = {
+  en: ['Settings'],
+  de: ['Einstellungen'],
+  'zh-CN': ['设置'],
 };
 
 /** The translated bundles: each carries the API-key, timezone and access-policy help in its own words. */
@@ -65,7 +86,12 @@ const TRANSLATED_LOCALES = ['ar', 'de', 'es-ES', 'fr', 'ja-JP', 'ko', 'pt-BR', '
 const arrowOf = (locale: string): string => (locale === 'ar' ? '←' : '→');
 
 /** Entries the objects bundles name. es-ES and ja-JP keep a business-unit timezone help that names no path. */
-const OBJECTS_BUNDLE_ENTRIES = ['nav_settings_auth', 'nav_settings_localization', 'nav_settings_access_policy'];
+const OBJECTS_BUNDLE_ENTRIES = [
+  'nav_settings_auth',
+  'nav_settings_localization',
+  'nav_settings_access_policy',
+  'nav_settings_branding',
+];
 
 /** Every location that names a Setup path, and the entries it must name. */
 const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: string; only?: string }> = [
@@ -96,8 +122,12 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'packages/core/src/security/api-key.ts', entries: ['nav_settings_auth'] },
   {
     file: 'packages/platform-objects/src/identity/sys-organization.object.ts',
-    entries: ['nav_settings_localization', 'nav_settings_access_policy'],
+    entries: ['nav_settings_localization', 'nav_settings_access_policy', 'nav_settings_branding'],
   },
+  // The rate direction: the home currency is the localization page's Default currency.
+  { file: 'packages/platform-objects/src/system/sys-exchange-rate.object.ts', entries: ['nav_settings_localization'] },
+  // The boot refusal of a non-transport SMS provider names the SMS settings page.
+  { file: 'packages/services/service-sms/src/capability-arg.ts', entries: ['nav_settings_sms'] },
   { file: 'packages/platform-objects/src/identity/sys-business-unit.object.ts', entries: ['nav_settings_localization'] },
   { file: 'packages/platform-objects/src/system/sys-work-calendar.object.ts', entries: ['nav_settings_localization'] },
   // Two-factor turns on with the auth settings page's multi-factor requirement.
@@ -135,6 +165,24 @@ function liveLabels(locale = 'en'): Map<string, string> {
   return labels;
 }
 
+/**
+ * A locale's former Setup names: the `keywords` its Setup app block keeps for
+ * a renamed group or entry (and, for `en`, the source-language keywords of
+ * `setup.app.ts`), with {@link FORMER_HUB_NAMES}, less every live label.
+ */
+function formerNames(locale = 'en'): string[] {
+  const bundle = read(`${BUNDLE_DIR}/${locale}.ts`);
+  const start = bundle.indexOf('\n    setup: {');
+  const next = bundle.slice(start + 1).search(/\n {4}\w+: \{/);
+  const block = next === -1 ? bundle.slice(start) : bundle.slice(start, start + 1 + next);
+  const sources = locale === 'en' ? [block, read(SETUP_APP), read(PLATFORM_NAV)] : [block];
+  const keywords = sources.flatMap((source) =>
+    [...source.matchAll(/keywords: \[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((k) => k[1])),
+  );
+  const live = new Set(liveLabels(locale).values());
+  return [...new Set([...keywords, ...(FORMER_HUB_NAMES[locale] ?? [])])].filter((name) => !live.has(name));
+}
+
 /** Each group node of `setup.app.ts`: its id, the ids it took over, and its former names. */
 function setupGroups(): Array<{ id: string; renamedFrom: string[]; keywords: string[] }> {
   const strings = (list: string | undefined) => [...(list ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
@@ -153,7 +201,10 @@ function groupOf(entry: string): string {
   const source = read(CONTRIBUTOR[entry]);
   const at = source.indexOf(`id: '${entry}'`);
   expect(at, `${entry} must be contributed by ${CONTRIBUTOR[entry]}`).toBeGreaterThan(-1);
-  const declared = [...source.slice(0, at).matchAll(/group: '(\w+)'/g)].at(-1)?.[1];
+  // A contribution names its group before its items; a plugin that builds its
+  // items first (service-settings' Branding) names it on the push that follows.
+  const declared =
+    [...source.slice(0, at).matchAll(/group: '(\w+)'/g)].at(-1)?.[1] ?? /group: '(group_\w+)'/.exec(source.slice(at))?.[1];
   expect(declared, `${entry} must sit under a group in ${CONTRIBUTOR[entry]}`).toBeDefined();
   const group = setupGroups().find((g) => g.id === declared || g.renamedFrom.includes(declared!));
   expect(group, `${declared} must be a Setup group or a retired id one took over`).toBeDefined();
@@ -193,6 +244,46 @@ function staleSetupPaths(
   return stale;
 }
 
+/** True when `text` ends with `label` as a whole label: no Latin letter or digit runs into it from the left. */
+function endsWithLabel(text: string, label: string): boolean {
+  return text.endsWith(label) && !/[A-Za-z0-9]$/.test(text.slice(0, text.length - label.length));
+}
+
+/**
+ * Every arrow in `text` with a former name on either side of it, whether or
+ * not the path starts with the app name (rule 3). A step that is, or ends or
+ * starts with, a live label is not a former name: "Company Settings →" ends
+ * with the live group, not the retired hub.
+ */
+function formerNamePaths(text: string, former: string[], live: string[], arrow = '→'): string[] {
+  const stale: string[] = [];
+  for (const line of text.split('\n')) {
+    let at = line.indexOf(arrow);
+    while (at !== -1) {
+      const before = line.slice(0, at).trimEnd();
+      const after = line.slice(at + arrow.length).trimStart();
+      const beforeFormer = former.some((f) => endsWithLabel(before, f)) && !live.some((l) => endsWithLabel(before, l));
+      const afterFormer = former.some((f) => startsWithLabel(after, f)) && !live.some((l) => startsWithLabel(after, l));
+      if (beforeFormer || afterFormer) stale.push(line.trim());
+      at = line.indexOf(arrow, at + arrow.length);
+    }
+  }
+  return [...new Set(stale)];
+}
+
+/** Every place `text` names `entry` after an arrow without the whole `app → group → entry` before it (rule 4). */
+function partialPaths(text: string, app: string, group: string, entry: string, arrow = '→'): string[] {
+  const whole = `${app} ${arrow} ${group} ${arrow} `;
+  const partial: string[] = [];
+  for (const m of text.matchAll(new RegExp(`${escapeRegExp(arrow)}\\s*(?=${escapeRegExp(entry)})`, 'g'))) {
+    if (!startsWithLabel(text.slice(m.index + m[0].length), entry)) continue;
+    if (!text.slice(0, m.index + m[0].length).endsWith(whole)) {
+      partial.push(text.slice(Math.max(0, m.index - 40), m.index + m[0].length + entry.length).trim());
+    }
+  }
+  return partial;
+}
+
 const groupLabelsOf = (labels: Map<string, string>) =>
   [...labels].filter(([id]) => id.startsWith('group_')).map(([, l]) => l);
 const entryLabelsOf = (labels: Map<string, string>) =>
@@ -220,7 +311,15 @@ describe('runtime text names the Setup path Setup shows', () => {
       const expected = [local.get('app'), local.get(group), local.get(entry)].join(` ${arrow} `);
       expect(local.get(group) && local.get(entry), `${locale ?? 'en'} labels ${group} and ${entry}`).toBeTruthy();
       expect(text, `${file} must name ${expected}`).toContain(expected);
+      expect(
+        partialPaths(text, local.get('app')!, local.get(group)!, local.get(entry)!, arrow),
+        `${file} names ${local.get(entry)} without the whole path ${expected}`,
+      ).toEqual([]);
     }
+    expect(
+      formerNamePaths(text, formerNames(locale), [...local.values()], arrow),
+      `${file} names a former Setup name in a path`,
+    ).toEqual([]);
     expect(
       staleSetupPaths(text, groupLabelsOf(local), entryLabelsOf(local), local.get('app'), arrow),
       `${file} names a Setup path Setup does not show`,
@@ -261,5 +360,39 @@ describe('runtime text names the Setup path Setup shows', () => {
     const arCheck = (text: string) => staleSetupPaths(text, groupLabelsOf(ar), entryLabelsOf(ar), ar.get('app'), '←');
     expect(arCheck('في الإعداد ← المصادقة ← مفاتيح API')).toHaveLength(1);
     expect(arCheck('في الإعداد ← تسجيل الدخول والأمان ← طرق تسجيل الدخول ← مفاتيح API')).toEqual([]);
+  });
+
+  it('reads a path without the app name: a former name on either side of an arrow fails (rule 3)', () => {
+    const live = [...labels.values()];
+    const former = formerNames();
+    expect(former).toEqual(expect.arrayContaining(['Settings', 'Localization', 'SMS Delivery', 'Diagnostics']));
+    for (const control of [
+      'You can change it in Settings → Localization.',
+      '(Settings → SMS Delivery → Provider)',
+      "home currency (Localization → Default currency) = Rate",
+      'Settings → Branding',
+    ]) {
+      expect(formerNamePaths(control, former, live), control).toHaveLength(1);
+    }
+    for (const live of [
+      'set in Setup → Company Settings → Branding.',
+      '(Setup → Company Settings → Language & Region → Default currency)',
+      'a flow runs A → B',
+    ]) {
+      expect(formerNamePaths(live, former, [...labels.values()]), live).toEqual([]);
+    }
+    const de = liveLabels('de');
+    expect(formerNamePaths('Einstellungen → Lokalisierung', formerNames('de'), [...de.values()])).toHaveLength(1);
+    expect(formerNamePaths('Setup → Unternehmenseinstellungen → Sprache und Region', formerNames('de'), [...de.values()])).toEqual([]);
+    const zh = liveLabels('zh-CN');
+    expect(formerNamePaths('在 设置 → 品牌 中设置', formerNames('zh-CN'), [...zh.values()])).toHaveLength(1);
+    expect(formerNamePaths('在 系统设置 → 公司设置 → 品牌 中设置', formerNames('zh-CN'), [...zh.values()])).toEqual([]);
+  });
+
+  it('holds every occurrence of an entry to the whole path, not only one (rule 4)', () => {
+    const whole = 'Setup → Company Settings → Branding';
+    expect(partialPaths(`set in ${whole}.`, 'Setup', 'Company Settings', 'Branding')).toEqual([]);
+    expect(partialPaths(`set in ${whole}. Or Company Settings → Branding.`, 'Setup', 'Company Settings', 'Branding')).toHaveLength(1);
+    expect(partialPaths(`set in ${whole}. Or Setup → Branding.`, 'Setup', 'Company Settings', 'Branding')).toHaveLength(1);
   });
 });

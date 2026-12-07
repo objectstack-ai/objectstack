@@ -33,8 +33,19 @@ import type { ApprovalBuiltinTemplate } from './approval-service.js';
  *  - ⛔ No ADR-0043 action link and no token: the link opens the request page
  *    for a signed-in reader and decides nothing (#24564: a notification
  *    payload is kept at rest, so it carries no bearer credential).
- *  - plain text: a mail client turns the bare URL into a link, and a text
- *    body has no markup for a record title to break.
+ *  - html (maintainer ruling 7473784420, Q3 = A): the picture of the person
+ *    who acted first (`{{sender_avatar}}`, the platform-built inline image,
+ *    empty when there is none), then the body in a `white-space:pre-line`
+ *    paragraph so its line breaks survive, then the link line. Every value is
+ *    HTML-escaped by the renderer, so a record title cannot break the markup.
+ *  - the link stays a bare URL in element text, never an anchor built from the
+ *    hole: the save-time judge refuses a hole in a URL attribute, and a mail
+ *    client turns the bare URL into a link.
+ *  - the text part is derived from the html by the mail service, so a
+ *    text-only reader still gets the body and the link.
+ *  - an organization copies built-ins, so each body passes the same judge an
+ *    organization's row meets when saved (`registerBuiltinTemplates` refuses
+ *    one that does not).
  */
 
 /** The topics whose notices also go by e-mail. */
@@ -66,6 +77,18 @@ export const APPROVAL_EMAIL_LINK_LINES: Readonly<Record<'en' | 'zh-CN' | 'ja-JP'
   ko: '승인 열기: {{approvalUrl}}',
 };
 
+/**
+ * The html body for one locale's link line: the sender's picture, the body
+ * with its line breaks kept, the link line. The one shape every locale uses.
+ */
+export function approvalEmailBody(line: string): string {
+  return (
+    '<div>{{sender_avatar}}</div>\n'
+    + '<p style="white-space:pre-line">{{body}}</p>\n'
+    + `<p>${line}</p>`
+  );
+}
+
 /** The e-mail templates: every emailed topic in every catalog locale. */
 export const APPROVAL_EMAIL_TEMPLATES: readonly ApprovalBuiltinTemplate[] = Object.freeze(
   [...EMAILED_APPROVAL_TOPICS].flatMap((topic) =>
@@ -74,8 +97,8 @@ export const APPROVAL_EMAIL_TEMPLATES: readonly ApprovalBuiltinTemplate[] = Obje
       channel: 'email',
       locale,
       subject: '{{title}}',
-      body: `{{body}}\n\n${line}`,
-      format: 'text' as const,
+      body: approvalEmailBody(line),
+      format: 'html' as const,
     })),
   ),
 );

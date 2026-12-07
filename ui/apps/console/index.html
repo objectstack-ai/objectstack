@@ -271,6 +271,134 @@
       })();
     </script>
     <!--
+      The boot's data reads, started during parse beside `get-session`
+      (objectstack#39929): `GET /api/v1/auth/me/permissions`, the launcher's
+      apps `GET /api/v1/me/apps`, the app list `GET /api/v1/meta/app`, and on
+      an `/apps/APP/...` route that app's metadata bundle
+      `GET /api/v1/meta/app/APP/bundle`. On every route it also asks the app's
+      translations in the boot language, `GET /api/v1/i18n/translations/LANG`,
+      and the locale list `GET /api/v1/i18n/locales`. The console waits on each
+      of them, and asked from the bundle they left only once the session had
+      answered and the console had rendered far enough to ask (`/me/apps` only
+      once the permissions answer had rendered its provider).
+
+      Each is the request the console's authenticated fetch would send, header
+      for header: the stored Bearer, the language this browser's last load
+      booted in (`os:boot:lang`, kept by `src/main.tsx`, which sets the same
+      value on `<html lang>` before React renders), the stored active
+      organization as `X-Tenant-ID`, and `credentials: 'include'`. All three
+      leave at once: the metadata reads take the client's conventional route,
+      and are dropped (never adopted) if discovery names another one.
+      `@object-ui/auth`'s `earlyBootReads.ts` takes a read once, only when the
+      console's own request is the same question, and only within a minute of
+      it being asked; any difference costs a request, never a wrong answer.
+
+      It asks the shell's reads only on the routes that read them (an app
+      route, `/` and `/home`), and everything only with a stored Bearer and a kept boot language, and never across a
+      session: when `get-session` answers signed out or fails, every read is
+      aborted and dropped, so nothing is adopted. Blocked storage asks nothing.
+
+      `src/__tests__/earlyBootReads-39929.test.ts` executes THIS script's text
+      against the real `createAuthenticatedFetch()`, so a drift between the two
+      spellings fails a test instead of silently restoring the second request.
+    -->
+    <script>
+      (function startEarlyBootReads() {
+        const session = globalThis[Symbol.for('objectui.earlySessionCheck')];
+        const discovery = globalThis[Symbol.for('objectui.earlyDiscovery')];
+        if (!session || !session.token || !discovery) return; // no Bearer: the console asks, as before
+        function read(key) {
+          try {
+            return localStorage.getItem(key);
+          } catch (_) {
+            return null;
+          }
+        }
+        const lang = read('os:boot:lang');
+        if (!lang) return; // no booted language kept yet: a guess would only cost requests
+
+        // The route below the console's mount, as the boot frame reads it: the
+        // leftmost `/apps/APP` names the app; `/` and `/home` land in one.
+        // The translation reads below go out on every route.
+        const path = location.pathname;
+        const appMatch = /\/apps\/([^/]+)(?:\/|$)/.exec(path);
+        let app = null;
+        let shell = false;
+        if (appMatch) {
+          try {
+            app = decodeURIComponent(appMatch[1]);
+            shell = true;
+          } catch (_) { /* an unreadable app id: the shell asks its own reads */ }
+        } else {
+          let mount = '/';
+          try {
+            const baseEl = document.querySelector('base');
+            const href = baseEl && baseEl.getAttribute('href');
+            if (href) mount = new URL(href, location.origin).pathname.replace(/\/$/, '') || '/';
+          } catch (_) { /* an unreadable base is the default one */ }
+          const routed = mount === '/' ? path : path === mount || path.indexOf(mount + '/') === 0 ? path.slice(mount.length) || '/' : null;
+          shell = routed !== null && /^\/(?:home\/?)?$/.test(routed);
+        }
+
+        const injected = '%VITE_SERVER_URL%';
+        const base = (injected.charAt(0) === '%' ? '' : injected).replace(/\/+$/, '');
+        const headers = { Accept: 'application/json', Authorization: 'Bearer ' + session.token, 'Accept-Language': lang };
+        const user = read('auth-session-user-id');
+        const org = user ? read('auth-active-organization-id:u:' + user) : null;
+        if (org) headers['X-Tenant-ID'] = org;
+
+        const slot = { reads: [] };
+        globalThis[Symbol.for('objectui.earlyBootReads')] = slot;
+        const ctrl = new AbortController();
+        let userId;
+        function ask(path) {
+          const url = new URL(base + path, location.href).href;
+          const response = fetch(url, { credentials: 'include', headers: headers, signal: ctrl.signal });
+          // Taken later, or dropped: a failure is never unhandled.
+          response.catch(function () {});
+          const entry = { url: url, headers: headers, response: response, userId: userId, startedAt: performance.now() };
+          slot.reads.push(entry);
+          return entry;
+        }
+
+        // The client's metadata route is discovery's `routes.metadata`, and its
+        // own fallback is this one; asked now, without waiting for discovery.
+        const META = '/api/v1/meta';
+        const metaReads = [];
+        if (shell) {
+          ask('/api/v1/auth/me/permissions');
+          ask('/api/v1/me/apps');
+          metaReads.push(ask(META + '/app'));
+          if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(app) + '/bundle'));
+        }
+        // The app's translations in the language the console boots in (the
+        // value `I18nProvider` hands `loadLanguage`), and the deployment's
+        // locale list that `loadLanguage` and the globe menu share.
+        ask('/api/v1/i18n/translations/' + lang);
+        ask('/api/v1/i18n/locales');
+
+        session.body.then(function (answer) {
+          const id = answer && answer.user && typeof answer.user.id === 'string' ? answer.user.id : '';
+          if (!id) return drop(); // signed out: nothing may be adopted
+          userId = id;
+          slot.reads.forEach(function (entry) { entry.userId = id; });
+        }, drop);
+        discovery.body.then(function (doc) {
+          // `early-discovery.ts` unwraps the envelope.
+          if (doc && typeof doc === 'object' && typeof doc.success === 'boolean' && 'data' in doc) doc = doc.data;
+          const meta = doc && doc.routes ? doc.routes.metadata : undefined;
+          // A deployment that routes metadata elsewhere asks there: these are not its reads.
+          if (typeof meta === 'string' && meta !== META) {
+            slot.reads = slot.reads.filter(function (entry) { return metaReads.indexOf(entry) === -1; });
+          }
+        }, function () { /* discovery failed: the reads stay; the client then asks the same route */ });
+        function drop() {
+          slot.reads.length = 0;
+          ctrl.abort();
+        }
+      })();
+    </script>
+    <!--
       The language seed's `GET /api/v1/auth/me/localization`, started during
       parse as soon as `discovery` above answers (objectstack#35534).
 

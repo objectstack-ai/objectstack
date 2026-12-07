@@ -17,11 +17,21 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: mockUser.current, isAuthenticated: !!mockUser.current, isLoading: false }),
 }));
 
+// objectstack#39947 — the eviction toast, read off the module binding.
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  toast: toastMock,
+}));
+
 // Imported after the mock is set up.
 import { ActiveOrganizationStorage } from '@object-ui/auth';
 import {
   FavoritesProvider,
+  MAX_FAVORITES,
   useFavorites,
+  withEvictionUndone,
+  withStarredFavorite,
 } from '../FavoritesProvider';
 import {
   UserStateAdaptersProvider,
@@ -507,5 +517,79 @@ describe('FavoritesProvider — kept per organization (objectstack#36244)', () =
 
     // Adopted by one organization only: a second one starts empty.
     expect(bootIn('org_b').firstPaint).toEqual([]);
+  });
+});
+
+describe('FavoritesProvider — a star past the cap says which favorite left, with undo (objectstack#39947)', () => {
+  const item = (i: number) => ({ id: `record:account:${i}`, label: `Account ${i}`, href: `/apps/crm/account/record/${i}`, type: 'record' as const });
+  const stored = (i: number): FavoriteItem => ({ ...item(i), favoritedAt: `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00.000Z` });
+  const NAV: FavoriteItem = { id: 'nav:crm:leads', label: 'Leads', href: '', type: 'nav', navId: 'crm:leads', pinned: true, favoritedAt: '2026-11-01T00:00:00.000Z' };
+  /** Twenty content favorites, newest first, with a nav pin among them. */
+  const full = (): FavoriteItem[] => [...Array.from({ length: 10 }, (_, i) => stored(i)), NAV, ...Array.from({ length: 10 }, (_, i) => stored(i + 10))];
+  const ids = (items: readonly FavoriteItem[]) => items.map((f) => f.id);
+
+  beforeEach(() => {
+    localStorage.clear();
+    mockUser.current = { id: 'user-1', name: 'Alice', email: 'a@x' } as any;
+    toastMock.mockClear();
+  });
+
+  it('the 21st star lands, and one toast names the favorite that left and offers 撤销', () => {
+    localStorage.setItem('objectui-favorites:u:user-1', JSON.stringify(full()));
+    const { result } = renderHook(() => useFavorites(), { wrapper });
+    expect(MAX_FAVORITES).toBe(20);
+
+    act(() => result.current.toggleFavorite(item(99)));
+
+    expect(result.current.isFavorite(item(99).id)).toBe(true);
+    expect(result.current.isFavorite(stored(19).id)).toBe(false);
+    expect(result.current.favorites.filter((f) => f.type !== 'nav')).toHaveLength(20);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    const [message, options] = toastMock.mock.calls[0];
+    expect(message).toBe('Reached the limit of 20 favorites: “Account 19” was removed from favorites');
+    expect(options.action.label).toBe('Undo');
+  });
+
+  it('撤销 restores the previous set and un-stars the new one', () => {
+    const before = full();
+    localStorage.setItem('objectui-favorites:u:user-1', JSON.stringify(before));
+    const { result } = renderHook(() => useFavorites(), { wrapper });
+    act(() => result.current.addFavorite(item(99)));
+    const [, options] = toastMock.mock.calls[0];
+
+    act(() => options.action.onClick());
+
+    expect(ids(result.current.favorites)).toEqual(ids(before));
+    expect(result.current.isFavorite(item(99).id)).toBe(false);
+    expect(ids(JSON.parse(localStorage.getItem('objectui-favorites:u:user-1')!))).toEqual(ids(before));
+  });
+
+  it('CONTROL: a star under the cap, or an un-star, says nothing', () => {
+    localStorage.setItem('objectui-favorites:u:user-1', JSON.stringify(full().slice(1)));
+    const { result } = renderHook(() => useFavorites(), { wrapper });
+    act(() => result.current.toggleFavorite(item(99)));
+    act(() => result.current.toggleFavorite(item(99)));
+    expect(result.current.favorites.filter((f) => f.type !== 'nav')).toHaveLength(19);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it('withStarredFavorite reports the content favorite pushed out, never a nav pin', () => {
+    const items = full();
+    const { next, eviction } = withStarredFavorite(items, { ...item(99), favoritedAt: '2026-12-01T00:00:00.000Z' });
+    expect(eviction).toMatchObject({ added: { id: item(99).id }, evicted: { id: stored(19).id }, index: 20 });
+    expect(next[0].id).toBe(item(99).id);
+    expect(withStarredFavorite(items, { ...NAV, id: 'nav:crm:accounts', navId: 'crm:accounts' }).eviction).toBeUndefined();
+  });
+
+  it('withEvictionUndone never adds a favorite twice, nor past the cap', () => {
+    const before = full();
+    const { next, eviction } = withStarredFavorite(before, { ...item(99), favoritedAt: '2026-12-01T00:00:00.000Z' });
+    expect(withEvictionUndone(next, eviction!)).toEqual(before);
+    // Starred again meanwhile: the new one leaves, the old one is not doubled.
+    const restarred = [stored(19), ...next.filter((f) => f.id !== stored(18).id)];
+    expect(ids(withEvictionUndone(restarred, eviction!)).filter((id) => id === stored(19).id)).toHaveLength(1);
+    // The new one already un-starred and the list full again: nothing is pushed out to make room.
+    const refilled = [{ ...stored(50) }, ...next.filter((f) => f.id !== item(99).id)];
+    expect(withEvictionUndone(refilled, eviction!)).toBe(refilled);
   });
 });

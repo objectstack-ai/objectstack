@@ -4440,7 +4440,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "レート",
-        help: "組織の基準通貨 1 単位（ローカリゼーション → 既定の通貨）= この通貨のレート単位。例：基準通貨 USD、通貨 EUR、レート 0.92 は 1 USD = 0.92 EUR を意味します。"
+        help: "組織の基準通貨 1 単位（セットアップ → 会社設定 → 言語と地域 → 既定の通貨）= この通貨のレート単位。例：基準通貨 USD、通貨 EUR、レート 0.92 は 1 USD = 0.92 EUR を意味します。"
       },
       effective_date: {
         label: "適用開始日",
@@ -4459,7 +4459,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "すべて",
-        description: "組織の基準通貨 1 単位（ローカリゼーション → 既定の通貨）= この通貨のレート単位。例：基準通貨 USD、通貨 EUR、レート 0.92 は 1 USD = 0.92 EUR を意味します。",
+        description: "組織の基準通貨 1 単位（セットアップ → 会社設定 → 言語と地域 → 既定の通貨）= この通貨のレート単位。例：基準通貨 USD、通貨 EUR、レート 0.92 は 1 USD = 0.92 EUR を意味します。",
         emptyState: {
           title: "為替レートはまだありません",
           message: "通貨ごとに、レートが変わる日付ごとに 1 行追加します。例：毎月初めに通貨ごとに 1 行。"

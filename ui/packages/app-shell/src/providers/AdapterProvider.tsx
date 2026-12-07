@@ -7,7 +7,7 @@
  * @module
  */
 
-import { useState, useEffect, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -17,6 +17,7 @@ import { installSettleSignalGlobal, withSettleSignal } from '../observability/se
 import { emitWriteWarning, type TranslateFn } from './writeWarningToast.js';
 import { emitSaveAdvisories } from './saveAdvisoryToast.js';
 import { emitMetadataReadWarning } from './metadataReadWarningToast.js';
+import { BootConnectionCtx, type BootConnection } from './bootConnection.js';
 
 export { useAdapter } from '@object-ui/react';
 
@@ -28,10 +29,17 @@ interface AdapterProviderProps {
 
 /**
  * Creates an ObjectStackAdapter, connects to the API, then provides it to children.
- * Shows nothing (returns null) until the adapter is ready.
+ * Provides no adapter until it is connected; while that first connection is
+ * out, the connecting adapter and a retry ride `BootConnectionCtx` instead
+ * (objectstack#40028), so the boot frame can say the connection failed.
  */
 export function AdapterProvider({ children, adapter: externalAdapter }: AdapterProviderProps) {
   const [adapter, setAdapter] = useState<ObjectStackAdapter | null>(externalAdapter ?? null);
+  // objectstack#40028 — the adapter whose first connect() is still out, and
+  // the attempt number a retry bumps to run `init()` again with a new one.
+  const [connecting, setConnecting] = useState<ObjectStackAdapter | null>(null);
+  const [connectAttempt, setConnectAttempt] = useState(0);
+  const retryConnect = useCallback(() => setConnectAttempt((n) => n + 1), []);
   // The warning listener is registered ONCE (the adapter outlives a language
   // switch), so read `t` through a ref instead of capturing it — otherwise a
   // user who switches language mid-session keeps getting the old locale, and
@@ -72,6 +80,9 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
           reconnectDelay: 1000,
           cache: { maxSize: 50, ttl: 300_000 },
         });
+        // Published before connect() so the boot frame reads its retry window
+        // and, once connect() rejects, its `error` state (objectstack#40028).
+        if (!cancelled) setConnecting(a);
 
         // Surface silently-stripped write fields (objectstack-ai/objectstack#3431 / objectstack-ai/objectstack#3455) as a toast so a
         // read-only value the user typed doesn't just vanish on save. The sink
@@ -111,6 +122,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
 
         if (!cancelled) {
           setAdapter(a);
+          setConnecting(null);
         }
       } catch (err) {
         if (!cancelled) {
@@ -126,11 +138,18 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       unsubscribeSaveAdvisory?.();
       unsubscribeMetadataReadWarning?.();
     };
-  }, [externalAdapter]);
+  }, [externalAdapter, connectAttempt]);
+
+  const bootConnection = useMemo<BootConnection | null>(
+    () => (connecting && !adapter ? { adapter: connecting, retry: retryConnect } : null),
+    [connecting, adapter, retryConnect],
+  );
 
   return (
-    <AdapterCtx.Provider value={adapter}>
-      {children}
-    </AdapterCtx.Provider>
+    <BootConnectionCtx.Provider value={bootConnection}>
+      <AdapterCtx.Provider value={adapter}>
+        {children}
+      </AdapterCtx.Provider>
+    </BootConnectionCtx.Provider>
   );
 }

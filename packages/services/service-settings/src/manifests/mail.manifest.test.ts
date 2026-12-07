@@ -201,3 +201,17 @@ describe('mailSettingsManifest — from_name has no default of its own', () => {
     expect(String(spec('from_name').description)).toMatch(/Leave empty to use the product name/);
   });
 });
+
+describe('mailSettingsManifest — the sender picture for outside recipients', () => {
+  it('is an opt-in toggle, off by default, visible for every provider', () => {
+    // 「对外默认不显示」: a recipient outside the organization gets the
+    // sender's picture only once an administrator turns this on. The key is
+    // read by service-messaging's email channel (SENDER_AVATAR_OUTSIDE_SETTING).
+    const toggle = spec('sender_avatar_outside_recipients');
+    expect(toggle.type).toBe('toggle');
+    expect(toggle.default).toBe(false);
+    expect(toggle.required).not.toBe(true);
+    expect(toggle.visible).toBeUndefined();
+    expect(group('notifications')).toBeDefined();
+  });
+});

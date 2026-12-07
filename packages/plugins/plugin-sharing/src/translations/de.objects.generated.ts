@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Datensatzfreigabe",
-    pluralLabel: "Datensatzfreigaben",
+    label: "Freigabedetails",
+    pluralLabel: "Freigabedetails",
     description: "Über den Eigentümer hinaus geteilte Datensätze, eine Zeile pro Gewährung.",
     fields: {
       id: {

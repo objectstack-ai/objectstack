@@ -176,8 +176,10 @@ export interface HttpDispatcherResult {
         /**
          * [#37864] The sentence the operator's fault log prints for this
          * answer when it is not the body's `error.message`. Never written to
-         * the wire. A `501` whose body is in the caller's language sets it to
-         * the English, so the one line a declared capability absence earns per
+         * the wire. [#38139] Every `501` whose body is in the caller's language
+         * (`localizedNotImplemented`, `domains/own-door-bridge.ts`: the catalog
+         * `501`s, `capabilityUnavailable` and the own-door bridges among them)
+         * sets it to the English, so the one line a declared capability absence earns per
          * route per process (`logServerFault`, `@objectstack/types`) does not
          * take the language of whichever request reached the route first.
          */
