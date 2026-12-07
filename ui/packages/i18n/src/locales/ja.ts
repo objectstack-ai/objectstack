@@ -2276,7 +2276,7 @@ const ja = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
+      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「セットアップ → アクセスと共有 → 権限セットの付与」で権限セットを使って付与できます。",
     },
     saveAdvisoryTitle: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     saveAdvisoryTitle_one: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
@@ -2702,7 +2702,7 @@ const ja = {
       },
       connectAssistant: {
         title: '外部の AI アシスタントを接続',
-        todo: 'MCP 経由で、Claude や Doubao などのアシスタントから、あなた自身としてこのシステムを使えます。内蔵 AI は別途「セットアップ → AI と Embedder」で設定します。',
+        todo: 'MCP 経由で、Claude や Doubao などのアシスタントから、あなた自身としてこのシステムを使えます。内蔵 AI は別途「セットアップ → アプリと AI → AI モデルサービス」で設定します。',
         done: 'あなたの AI アシスタントまたは API キーが接続されています。',
         action: '接続',
       },
@@ -3356,7 +3356,7 @@ const ja = {
       phoneSuccessTitle: "パスワードをリセットしました",
       phoneSuccessDescription: "パスワードをリセットしました。新しいパスワードでサインインできます。",
       noDeliveryTitle: "ここではリセットリンクをメールで送信できません",
-      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「設定 → ユーザー」で新しいパスワードを設定できます。",
+      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「セットアップ → ユーザーと組織 → ユーザー」で新しいパスワードを設定できます。",
     },
     resetPassword: {
       title: "新しいパスワードを設定",
@@ -4736,7 +4736,7 @@ const ja = {
     remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「設定 → ローカリゼーション」で変更できます。",
+    seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「セットアップ → 会社設定 → 言語と地域」で変更できます。",
   },
   deploymentNotice: {
     title: "このサーバーは、データとシークレットを自身のディスクに保存しています",

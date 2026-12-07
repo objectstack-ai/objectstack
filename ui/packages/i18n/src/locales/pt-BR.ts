@@ -2333,7 +2333,7 @@ const pt = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Você precisa de acesso ao App Studio para abrir o App Studio. Um administrador pode concedê-lo com um conjunto de permissões em Configuração → Atribuição de conjuntos de permissões.",
+      accessRequired: "Você precisa de acesso ao App Studio para abrir o App Studio. Um administrador pode concedê-lo com um conjunto de permissões em Configuração → Acesso e compartilhamento → Concessões de conjuntos de permissões.",
     },
     saveAdvisoryTitle: "Salvo — a verificação de criação gerou {{count}} recomendação(ões)",
     saveAdvisoryTitle_one: "Salvo — a verificação de criação gerou {{count}} recomendação",
@@ -2769,7 +2769,7 @@ const pt = {
       },
       connectAssistant: {
         title: 'Conectar um assistente de IA externo',
-        todo: 'Trabalhe neste sistema como você mesmo pelo Claude, Doubao e assistentes semelhantes, via MCP. A IA integrada é configurada à parte, em Configuração → IA e Embedder.',
+        todo: 'Trabalhe neste sistema como você mesmo pelo Claude, Doubao e assistentes semelhantes, via MCP. A IA integrada é configurada à parte, em Configuração → Apps e IA → Serviço de modelos de IA.',
         done: 'Um assistente de IA ou uma chave de API sua está conectada.',
         action: 'Conectar',
       },
@@ -3429,7 +3429,7 @@ const pt = {
       phoneSuccessTitle: "Senha redefinida",
       phoneSuccessDescription: "Sua senha foi redefinida. Agora você pode entrar com a nova senha.",
       noDeliveryTitle: "Não é possível enviar um link de redefinição por e-mail aqui",
-      noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de redefinição de senha pode chegar até você. Peça a um administrador: ele pode definir uma nova senha para você em Configuração → Usuários.",
+      noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de redefinição de senha pode chegar até você. Peça a um administrador: ele pode definir uma nova senha para você em Configuração → Usuários e organização → Usuários.",
     },
     resetPassword: {
       title: "Definir nova senha",
@@ -4830,7 +4830,7 @@ const pt = {
     remedy: 'Este usuário não pode abrir nenhum registro de {{object}}: nenhum dos seus conjuntos de permissões concede leitura em {{object}}, então compartilhar registros com ele não tem efeito. Atribua a ele um conjunto de permissões que conceda leitura em {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "O fuso horário do ambiente foi definido como {{zone}} com base no seu navegador quando ele foi criado. Você pode alterá-lo em Configurações → Localização.",
+    seeded: "O fuso horário do ambiente foi definido como {{zone}} com base no seu navegador quando ele foi criado. Você pode alterá-lo em Configuração → Configurações da empresa → Idioma e região.",
   },
   deploymentNotice: {
     title: "Este servidor guarda seus dados e segredos no próprio disco",

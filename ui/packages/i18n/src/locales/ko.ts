@@ -2276,7 +2276,7 @@ const ko = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 권한 집합 할당'에서 권한 세트로 부여할 수 있습니다.",
+      accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 액세스 및 공유 → 권한 세트 부여'에서 권한 세트로 부여할 수 있습니다.",
     },
     saveAdvisoryTitle: "저장되었습니다 — 작성 검사에서 {{count}}건의 권장 사항이 발견되었습니다",
     saveAdvisoryTitle_one: "저장되었습니다 — 작성 검사에서 {{count}}건의 권장 사항이 발견되었습니다",
@@ -2700,7 +2700,7 @@ const ko = {
       },
       connectAssistant: {
         title: '외부 AI 어시스턴트 연결',
-        todo: 'MCP를 통해 Claude, Doubao 같은 어시스턴트에서 본인으로서 이 시스템을 사용하세요. 내장 AI는 설정 → AI 및 Embedder에서 따로 설정합니다.',
+        todo: 'MCP를 통해 Claude, Doubao 같은 어시스턴트에서 본인으로서 이 시스템을 사용하세요. 내장 AI는 \'설정 → 앱 및 AI → AI 모델 서비스\'에서 따로 설정합니다.',
         done: 'AI 어시스턴트 또는 API 키가 연결되어 있습니다.',
         action: '연결',
       },
@@ -3354,7 +3354,7 @@ const ko = {
       phoneSuccessTitle: "비밀번호가 재설정되었습니다",
       phoneSuccessDescription: "비밀번호가 재설정되었습니다. 이제 새 비밀번호로 로그인할 수 있습니다.",
       noDeliveryTitle: "여기서는 재설정 링크를 이메일로 보낼 수 없습니다",
-      noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 비밀번호 재설정 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 '설정 → 사용자'에서 새 비밀번호를 설정해 줄 수 있습니다.",
+      noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 비밀번호 재설정 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 '설정 → 사용자 및 조직 → 사용자'에서 새 비밀번호를 설정해 줄 수 있습니다.",
     },
     resetPassword: {
       title: "새 비밀번호 설정",
@@ -4733,7 +4733,7 @@ const ko = {
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. 설정 → 현지화에서 변경할 수 있습니다.",
+    seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",
   },
   deploymentNotice: {
     title: "이 서버는 데이터와 시크릿을 자체 디스크에 보관하고 있습니다",

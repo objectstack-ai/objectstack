@@ -83,7 +83,7 @@ export function ForgotPasswordPage() {
           }),
           noDeliveryDescription: t('auth.forgotPassword.noDeliveryDescription', {
             defaultValue:
-              "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users.",
+              "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
           }),
           rememberPasswordText: t('auth.forgotPassword.rememberPasswordText', {
             defaultValue: 'Remember your password?',

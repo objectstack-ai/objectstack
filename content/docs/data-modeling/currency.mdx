@@ -414,7 +414,7 @@ Each refusal is answered before anything is written, and the row is not stored:
 | Refusal | When | Fix |
 |:---|:---|:---|
 | **`ERR_EXCHANGE_RATE_MISSING` / 400** | No rate row for the record's currency has an effective date on or before its document date. The message names the currency and the date. | Add a rate for that currency effective on or before that date, then write again. The engine never stores a rate of 1, a later rate or an empty home amount in its place. |
-| **`ERR_HOME_CURRENCY_UNSET` / 400** | The organization has no home currency: `localization.currency` is not set. | Set **Localization → Default currency**, then write again. The platform never assumes a home currency. |
+| **`ERR_HOME_CURRENCY_UNSET` / 400** | The organization has no home currency: `localization.currency` is not set. | Set **Setup → Company Settings → Language & Region → Default currency**, then write again. The platform never assumes a home currency. |
 | `VALIDATION_FAILED` / 400, `required` on the date field | A foreign-currency amount has a blank document date. | Write the document date in the same write. |
 
 The `validate()` preview, and an import's dry run, answer the same refusals for the same
