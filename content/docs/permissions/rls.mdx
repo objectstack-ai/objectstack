@@ -361,9 +361,12 @@ Five ways a policy denies rather than leaks:
    policy: when any of them declares a `check`, only the declared checks
    decide, and a USING-only sibling's `using` is not part of the check. An
    `update` that record access admitted (the owner, write depth, an `edit`
-   share, the record's queue, a `public_read_write` model) gets no stand-in,
-   except for a `modifyAllRecords` holder: only a declared `check` judges its
-   stored image.
+   share, the record's queue, a `public_read_write` model) gets no stand-in.
+   On a `private` or `public_read` object a `modifyAllRecords` holder's
+   update still gets one: with no declared `check`, its stored image must
+   match a policy's `using` or remain a row the holder owns or created. A
+   single-record update and an update by filter hold each row to the same
+   check.
 
 <Callout type="warn">
 **The one non-obvious case: no applicable policy means *no restriction*, not
