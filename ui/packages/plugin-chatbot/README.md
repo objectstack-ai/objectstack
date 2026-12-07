@@ -640,11 +640,21 @@ land in the conversation. The AI SDK's Stop never reaches `onError`, so in API
 mode `useObjectChat` reports it separately:
 
 ```tsx
-const chat = useObjectChat({
-  api,
-  conversationId,
-  onStopped: ({ turnId }) => lookForStoredAnswer(turnId),
-});
+import { useObjectChat, type StoppedTurn } from '@object-ui/plugin-chatbot';
+
+export function useChatWithStop(
+  api: string,
+  conversationId: string,
+  lookForStoredAnswer: (turnId: string) => void,
+) {
+  return useObjectChat({
+    api,
+    conversationId,
+    onStopped: ({ turnId }: StoppedTurn) => {
+      if (turnId) lookForStoredAnswer(turnId);
+    },
+  });
+}
 ```
 
 - `onStopped` fires after the person's Stop (the `stop` the hook returns)
