@@ -114,6 +114,13 @@ export function DatePickerField(props: FieldWidgetComponentProps<string>) {
  */
 const DATE_TIME_MINUTE_STEP = 5;
 
+/**
+ * The quick picks under the calendar (today, tomorrow, next week, no date):
+ * one quiet style for all of them, text in the muted colour with a background
+ * on hover only, 28px high. Below `sm` they keep the phone's touch height.
+ */
+const QUICK_PICK = cn('h-7 px-2 font-normal text-muted-foreground hover:text-foreground', PHONE_TOUCH_HEIGHT);
+
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 /** The `datetime` face of {@link DatePickerField}. */
@@ -376,20 +383,20 @@ function TemporalPicker({
           </Select>
         </div>
       ) : null}
-      <div className="flex items-center gap-2 border-t p-2">
-        <Button type="button" variant="outline" size="sm" className={PHONE_TOUCH_HEIGHT} onClick={() => shortcut(0)}>
+      <div className="flex items-center justify-between gap-1 border-t p-2" data-testid="date-picker-quick-picks">
+        <Button type="button" variant="ghost" size="sm" className={QUICK_PICK} onClick={() => shortcut(0)}>
           {t('fields.datePicker.today')}
         </Button>
-        <Button type="button" variant="outline" size="sm" className={PHONE_TOUCH_HEIGHT} onClick={() => shortcut(1)}>
+        <Button type="button" variant="ghost" size="sm" className={QUICK_PICK} onClick={() => shortcut(1)}>
           {t('fields.datePicker.tomorrow')}
         </Button>
         {inCell ? (
           <>
             {/* Seven days from today (ruling of record 7057128455). */}
-            <Button type="button" variant="outline" size="sm" className={PHONE_TOUCH_HEIGHT} onClick={() => shortcut(7)} data-testid="date-picker-next-week">
+            <Button type="button" variant="ghost" size="sm" className={QUICK_PICK} onClick={() => shortcut(7)} data-testid="date-picker-next-week">
               {t('fields.datePicker.nextWeek')}
             </Button>
-            <Button type="button" variant="ghost" size="sm" className={PHONE_TOUCH_HEIGHT} onClick={clearAndCommit} data-testid="date-picker-clear-pick">
+            <Button type="button" variant="ghost" size="sm" className={QUICK_PICK} onClick={clearAndCommit} data-testid="date-picker-clear-pick">
               {t('fields.datePicker.clearPick')}
             </Button>
           </>

@@ -25,7 +25,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { ActionProvider, RecordContextProvider, SchemaRenderer } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { ComponentRegistry } from '@object-ui/core';
@@ -51,6 +51,7 @@ const OBJECT = {
 interface HostFavorite {
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
+  favoriteElsewhere?: { appLabel: string; onOpen: () => void; onRemove: () => void } | null;
 }
 
 function renderHeader(host: HostFavorite, node: Record<string, unknown> = { type: 'page:header' }) {
@@ -166,5 +167,55 @@ describe('page:header: an authored showStar changes nothing — the host toggle 
     // Non-vacuous: the sibling chip switch is still published.
     expect(inputs).toContain('showCopyId');
     expect(inputs).not.toContain('showStar');
+  });
+});
+
+describe('page:header: a record starred in another app offers that app instead of toggling (objectstack#39945)', () => {
+  function elsewhereHost() {
+    return {
+      isFavorite: true,
+      onToggleFavorite: vi.fn(),
+      favoriteElsewhere: { appLabel: 'CRM', onOpen: vi.fn(), onRemove: vi.fn() },
+    };
+  }
+
+  it('the star is lit and named for the owning app, and is no toggle', () => {
+    const { header } = renderHeader(elsewhereHost());
+    expect(stars(header)).toHaveLength(0);
+    const star = header.querySelector<HTMLButtonElement>('button[data-favorite-elsewhere]');
+    expect(star?.getAttribute('aria-label')).toBe('Starred in CRM');
+    expect(star?.querySelector('svg')?.classList.contains('fill-yellow-400')).toBe(true);
+  });
+
+  it('its press opens 「Starred in X」 with Open in X, which leaves for X and toggles nothing', async () => {
+    const host = elsewhereHost();
+    const { header } = renderHeader(host);
+    fireEvent.click(header.querySelector('button[data-favorite-elsewhere]')!);
+    expect((await screen.findByTestId('favorite-elsewhere-popover')).textContent).toContain('Starred in CRM');
+    const open = screen.getByTestId('favorite-elsewhere-open');
+    expect(open.textContent).toBe('Open in CRM');
+    fireEvent.click(open);
+    expect(host.favoriteElsewhere.onOpen).toHaveBeenCalledTimes(1);
+    expect(host.favoriteElsewhere.onRemove).not.toHaveBeenCalled();
+    expect(host.onToggleFavorite).not.toHaveBeenCalled();
+  });
+
+  it('Remove from favorites removes the one favorite and toggles nothing', async () => {
+    const host = elsewhereHost();
+    const { header } = renderHeader(host);
+    fireEvent.click(header.querySelector('button[data-favorite-elsewhere]')!);
+    fireEvent.click(await screen.findByTestId('favorite-elsewhere-remove'));
+    expect(host.favoriteElsewhere.onRemove).toHaveBeenCalledTimes(1);
+    expect(host.onToggleFavorite).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: a null reading draws the plain toggle', () => {
+    const onToggleFavorite = vi.fn();
+    const { header } = renderHeader({ isFavorite: true, onToggleFavorite, favoriteElsewhere: null });
+    const [star] = stars(header);
+    expect(star?.getAttribute('aria-label')).toBe('Remove from favorites');
+    expect(header.querySelector('button[data-favorite-elsewhere]')).toBeNull();
+    fireEvent.click(star);
+    expect(onToggleFavorite).toHaveBeenCalledTimes(1);
   });
 });

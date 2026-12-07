@@ -47,22 +47,57 @@ import { CONSOLE_BELOW_TOP_BAR } from '../layout/consoleTopBar.js';
 import { primeConsoleSidebarOpen } from '../layout/consoleSidebarRail.js';
 import { isAppDocsPath, isRecordPagePath } from '../layout/consoleRoutePaths.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { SkeletonDashboard, SkeletonDetail, SkeletonGrid } from '../skeletons/index.js';
-import { metadataReadsForAppRoute } from './appRouteMetadataReads.js';
+import {
+  RouteSlowLoad,
+  SkeletonDashboard,
+  SkeletonDetail,
+  SkeletonGrid,
+  SkeletonHome,
+  SkeletonPage,
+} from '../skeletons/index.js';
+import { skeletonKindForPath, type SkeletonKind } from './skeletonKindForPath.js';
 
 /** An app route: `/apps/:app` and everything under it. */
 const APP_ROUTE = /^\/apps\/[^/]+(?:\/|$)/;
 
 /**
- * The route slot while its metadata loads, shaped like what will land there
- * (objectui#12809). `boot` marks it as the boot wait (see the file header):
- * set while the first route of this page load has not drawn yet.
+ * The skeleton drawn for one {@link SkeletonKind} (objectstack#39927): `page`
+ * draws the page skeleton, `workbench-home` the home one (greeting, app tiles,
+ * list cards). `home` (an app's root, whose landing entry the URL does not
+ * name) keeps the grid one, the shape most landings draw, so an app root that
+ * lands on a list keeps one shape from its first skeleton frame to the list.
  */
-export function RouteMetadataSkeleton({ reads, boot = false }: { reads: string; boot?: boolean }) {
-  const types = reads.split(',');
+function RouteSkeletonShape({ kind }: { kind: SkeletonKind }) {
+  if (kind === 'dashboard') return <SkeletonDashboard />;
+  if (kind === 'detail') return <SkeletonDetail />;
+  if (kind === 'page') return <SkeletonPage />;
+  if (kind === 'workbench-home') return <SkeletonHome />;
+  return <SkeletonGrid />;
+}
+
+/**
+ * The route slot while its metadata loads, shaped like what will land there
+ * (objectui#12809). The shape is `kind`, which every caller takes from the
+ * URL (`skeletonKindForPath`, objectstack#39926), never from the reads still
+ * out, so it does not change while they land. `boot` marks it as the boot
+ * wait (see the file header): set while the first route of this page load has
+ * not drawn yet. `testId` names the site that draws it.
+ */
+export function RouteMetadataSkeleton({
+  kind,
+  boot = false,
+  testId = 'route-metadata-skeleton',
+}: {
+  kind: SkeletonKind;
+  boot?: boolean;
+  testId?: string;
+}) {
   return (
-    <div data-testid="route-metadata-skeleton" data-boot-splash={boot ? '' : undefined} className="h-full">
-      {types[0] === 'dashboard' ? <SkeletonDashboard /> : types.includes('page') ? <SkeletonDetail /> : <SkeletonGrid />}
+    <div data-testid={testId} data-skeleton-kind={kind} data-boot-splash={boot ? '' : undefined} className="h-full">
+      {/* objectstack#39927 — past ~10 s, a line under the skeleton. */}
+      <RouteSlowLoad>
+        <RouteSkeletonShape kind={kind} />
+      </RouteSlowLoad>
     </div>
   );
 }
@@ -79,9 +114,10 @@ export function ConsoleBootShell() {
   // (objectstack#28077): a narrow window's first frame is already the rail,
   // so the frame and the chrome draw the sidebar at the same width.
   useState(primeConsoleSidebarOpen);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const appSubPath = pathname.split('/').filter(Boolean).slice(2).join('/');
-  const reads = metadataReadsForAppRoute(appSubPath, []);
+  // objectstack#39926 — the slot's shape from the URL, as `AppContent` draws it.
+  const skeletonKind = skeletonKindForPath(appSubPath, search);
   // The shape the chrome will have on this route, from the same predicates
   // `ConsoleLayout` reads, so nothing the frame draws is removed when the
   // chrome lands. From 768 px up an app draws no top bar: the app menu, the
@@ -150,7 +186,7 @@ export function ConsoleBootShell() {
         className="!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 lg:flex lg:flex-col"
       >
         <div className="h-full lg:min-h-0">
-          <RouteMetadataSkeleton reads={reads.join(',') || 'object'} />
+          <RouteMetadataSkeleton kind={skeletonKind} />
         </div>
       </AppShell>
     </div>

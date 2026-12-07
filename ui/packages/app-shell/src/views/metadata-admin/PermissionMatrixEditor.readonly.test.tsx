@@ -127,6 +127,7 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { t } from './i18n';
+import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 
 afterEach(() => {
   cleanup();
@@ -528,5 +529,78 @@ describe('PermissionMatrixEditPage — every locked control says why (objectstac
     } finally {
       server.set = { ...server.set, fields: {} };
     }
+  });
+});
+
+describe('PermissionMatrixEditPage — a customizable read-only package keeps the read-only reason (objectstack#39472)', () => {
+  const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en-US');
+  const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en-US');
+
+  /**
+   * Studio's permission-set page inside the All metadata area, whose host
+   * carries the package's verdict. `pairCreate` is the area's gate: a read-only
+   * package that is listed, not a kernel package, with the ensure door open to
+   * this caller (StudioMetadataArea.routes-28561 pins that a kernel package and
+   * a walled door get none).
+   *
+   * Unlike a flow, a base permission set has no in-place customize: only Clone
+   * and New similar, which make an editable copy. So the flow designer's
+   * customization reason ("your changes are saved as this environment's
+   * customization") would be untrue here, and the matrix keeps the read-only
+   * reason even on a customizable package. Wording of its own is a remainder
+   * of objectstack#39472.
+   */
+  async function renderInArea(host: MetadataAreaHost) {
+    clientImpl = makeClient();
+    render(
+      <MemoryRouter>
+        <MetadataAreaHostContext.Provider value={host}>
+          <PermissionMatrixEditPage
+            type="permission"
+            name="sales_perms"
+            packageId="app.a"
+            studio={{ tab: 'objects', onTabChange: () => {} }}
+          />
+        </MetadataAreaHostContext.Provider>
+      </MemoryRouter>,
+    );
+    await screen.findByTestId('perm-row-a_account', undefined, { timeout: 5000 });
+  }
+  const area = (extra: Partial<MetadataAreaHost>): MetadataAreaHost => ({
+    packageId: 'app.a',
+    readOnly: true,
+    basePath: '/studio/app.a/metadata',
+    ...extra,
+  });
+  const lockGroup = () => screen.getByTestId('perm-lock-reason');
+
+  it('a customizable read-only package: every locked control keeps the read-only reason, never the customization one', async () => {
+    expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
+    expect(READ_ONLY).not.toBe('engine.studio.pkg.readonlyHint');
+    await renderInArea(area({ pairCreate: true }));
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
+    const box = screen.getByLabelText('a_account Read');
+    expect(box).toBeDisabled();
+    expect(box).toHaveAccessibleDescription(READ_ONLY);
+    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(READ_ONLY);
+    expect(screen.queryByText(CUSTOMIZABLE)).toBeNull();
+  });
+
+  it('CONTROL: a kernel package, or a walled door, takes no customization: the read-only reason stays', async () => {
+    await renderInArea(area({}));
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
+    expect(screen.getByLabelText('a_account Read')).toHaveAccessibleDescription(READ_ONLY);
+  });
+
+  it('CONTROL: outside an area (Setup) the host readOnly keeps the read-only reason', async () => {
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
+  });
+
+  it('CONTROL: a writable package gives no reason, whatever the host says of pairs', async () => {
+    await renderInArea(area({ readOnly: false, pairCreate: true }));
+    expect(screen.getByLabelText('a_account Read')).toBeEnabled();
+    expect(lockGroup()).not.toHaveAccessibleDescription(CUSTOMIZABLE);
   });
 });

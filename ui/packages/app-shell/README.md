@@ -527,7 +527,7 @@ See the full table in [ADR-0059](../../docs/adr/0059-action-params-shared-field-
 
 ## Product-page blocks
 
-Six generic blocks for the pages a product composes as metadata (a product's
+Seven generic blocks for the pages a product composes as metadata (a product's
 welcome page, a CRM's sales home), registered by this package and named for
 what they draw. Each reads its props from the node's `properties`; copy is a
 string or an inline translation map (`{ en, "zh-CN" }`), resolved in the
@@ -535,12 +535,13 @@ viewer's language.
 
 | `type` | Draws | Props |
 |---|---|---|
-| `hero` | the page-top card | `title`, `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
+| `hero` | the page-top card | `title`, `avatar?: { name, src? }` (the picture, else the name's first letter), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
 | `stat` | one labelled figure | `label`, `value` (a number is formatted in the viewer's locale), `hint?` |
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
-| `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]`, `addTile?: { label, href }` |
+| `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
 | `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum? }]`, `emptyLabel?` |
+| `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
 answer through `${…}` holes:
@@ -575,6 +576,48 @@ block cannot draw, draws the binding's error panel instead of an empty table:
       { "path": "lastRun.at", "label": "Last run", "format": "datetime" }
     ],
     "emptyLabel": { "en": "No agents yet" }
+  }
+}
+```
+
+`tile-grid` wraps its 112 px tiles to the container's width; with `columns` it
+lays them out in columns that fill the row instead — a count at every width, or
+counts keyed by breakpoint, so `{ "xs": 3, "md": 4 }` draws three on a phone and
+four from `md`. A tile with no `icon` draws a generic icon, or the first letter
+of its label with `fallback: "letter"`. An empty list draws `empty` (a node, or
+a string drawn as one muted line) in place of the tiles and the add tile; with
+no `empty` it draws the add tile alone. `avatar-stack` draws the first
+`maxVisible` avatars, overlapping, then `+N`: `total` (the list's length when
+omitted) minus the avatars drawn. An avatar is its picture at `src`, else the
+person's initials; `hero`'s `avatar` draws the first letter of its `name`. Both
+colour the letters by the name, on the launcher tiles' palette. A `tile-grid` or
+`avatar-stack` whose `items` hole resolves to anything but a list draws the
+binding's error panel, never the empty state:
+
+```json
+{
+  "type": "flex",
+  "properties": {
+    "direction": "col",
+    "gap": 4,
+    "children": [
+      {
+        "type": "tile-grid",
+        "dataSource": { "provider": "api", "read": { "url": "/api/v1/cloud/home" }, "path": "data" },
+        "properties": {
+          "items": "${data.apps}",
+          "columns": { "xs": 3, "md": 4 },
+          "fallback": "letter",
+          "addTile": { "label": "Add app", "href": "/marketplace" },
+          "empty": "No apps yet"
+        }
+      },
+      {
+        "type": "avatar-stack",
+        "dataSource": { "provider": "api", "read": { "url": "/api/v1/cloud/home" }, "path": "data" },
+        "properties": { "items": "${data.members.first}", "total": "${data.members.count}", "maxVisible": 4, "label": "Members" }
+      }
+    ]
   }
 }
 ```
@@ -624,6 +667,31 @@ instead of forking; a generic `/ai/:agent` visit with no package degrades to the
 product alone (`build` / `ask`). Enablement is the single access-filtered
 agent-catalog gate (`useAiSurfaceEnabled`, ADR-0068): a seat-less user's empty
 catalog hides the whole AI surface.
+
+### Workbench ask box
+
+The workbench home draws an ask-AI box under its greeting
+(`src/console/workbench/WorkbenchAskSlot.tsx`; on a phone the same slot sits
+above the workbench's menu in `PhoneAppHome`). It is drawn only where the runtime
+serves the `ask` agent (`useHomeAiAvailability`); with none the slot collapses
+and nothing behind it is read.
+
+- **Asking.** Enter or the send button calls `useOpenAssistant` with a fresh `ask`
+  conversation and the question as the drawer handoff (`BuilderHandoffState`),
+  never the address or storage. The workbench is a built-in app, so the drawer is
+  app-less: the conversation is filed under *All*, and `ChatDockConversation`
+  draws the **Scope: all apps** label (`console.ai.scopeAllApps`) above the chat.
+  Inside a product app nothing changes.
+- **Suggestions** (`workbenchAskSuggestions.ts`, React-free and unit-tested): at
+  most four chips, in order — an overdue `sys_task` assigned to the person (the
+  task column's own reader, `useWorkbenchTasks`), a pending approval (the shared
+  `useHomeInbox` feed, counted only once it is `ready`), the `suggestions` of each
+  product app's `ai:chat` navigation entry (`readAiChatPageCopy`), and one building
+  chip for an administrator who may author where the build agent is served, which
+  opens the build agent. No chip when there is no product app.
+- **Attachments.** The paperclip offers the drawer composer's accept list; the
+  picked files ride the same handoff, and the drawer's composer sends them with
+  the thread's first message, the question or a chip's.
 
 ### App → Studio reverse bridge
 

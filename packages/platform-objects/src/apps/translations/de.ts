@@ -30,8 +30,14 @@ export const de: TranslationData = {
         grp_account_security: { label: 'Sicherheit' },
         grp_account_developer: { label: 'Entwickler' },
         grp_account_ai_assistant: { label: 'KI-Assistent' },
+        grp_account_menu: { label: 'Kontomenü' },
+        grp_account_menu_organization: { label: 'Organisation' },
+        grp_account_menu_admin: { label: 'Verwaltung' },
+        nav_account_menu_organizations: { label: 'Meine Organisationen' },
+        nav_account_menu_create_organization: { label: 'Organisation erstellen' },
+        nav_account_menu_settings: { label: 'Kontoeinstellungen' },
+        nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profil' },
-        nav_account_mobile_app: { label: 'Mobile-App' },
         nav_account_notifications: { label: 'Benachrichtigungen' },
         nav_account_notification_settings: { label: 'Benachrichtigungseinstellungen' },
         nav_account_approvals: { label: 'Meine ausstehenden Genehmigungen' },
@@ -271,9 +277,7 @@ export const de: TranslationData = {
     },
     connect_agent: {
       label: 'KI-Assistenten verbinden',
-      subtitle:
-        'Arbeiten Sie in diesem System über Claude, Doubao und andere KI-Assistenten. '
-        + 'Jeder handelt als Sie: Er sieht und ändert nur, was Ihre eigenen Berechtigungen erlauben.',
+      subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

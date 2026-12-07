@@ -110,7 +110,7 @@
 - 五、桌面 `start_session`(`target: cloud`)实测六异。① 克隆发起会话所记分支,已删即开局死:
 - 先推同名指针分支(= `origin/main`),⛔ 不提交其上;复核 `get_session`→`branch`、`ls-remote --heads`。
 - ② `model`/`effort` 同 trigger 流不可指:继承发起席位档,认领写明;低于定档节给卡值 ⇒ 从达值会话发起或不走此流。
-- ③ 中继凭会话 id 自选 `dispatch`,⛔ 不传 `--session`;④ 席位 `list_sessions` 只列本地,不见它。
+- ③ 容器带会话 id,中继自选 `dispatch`,⛔ 不传 `--session`(无则照 `rest-channel.md`);④ 席位 `list_sessions` 只列本地,不见它。
 - ⑤ Claude GitHub App 的 PR 后推送不触发工作流(复核 check-suites):末推后开 PR 或用户令牌重推。
 - ⑥ 收不到 poke 也发不了消息,只经 PR 与报告评论交回;REWORK 由本地 os-dev 同分支同认领接。
 

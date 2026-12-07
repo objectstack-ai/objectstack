@@ -3017,6 +3017,7 @@ function lowRiskRecordLineReasons(record, legDeferred = false) {
   const line = record.securityTouching;
   if (record.carried && record.carried.ok !== true) reasons.push(`${which} ${record.carried.reason ?? 'was carried from an older head over hops that could not be read'}`);
   if (!legDeferred) reasons.push(...recordLegReasons(record.recordLeg, which));
+  reasons.push(...declaredTierReasons(record.tierDeclared, which));
   if (!line || line.state === 'missing') reasons.push(`${which} carries no \`${key}:\` line`);
   else if (line.state !== 'read') reasons.push(`the \`${key}:\` line of ${which} is unreadable: ${line.reason ?? 'no reason recorded'}`);
   else if (line.value !== 'no') reasons.push(`${which} reads \`${key}: ${String(line.value)}\``);
@@ -3223,6 +3224,20 @@ function recordLegReasons(leg, which) {
 }
 
 /**
+ * Why a record whose tier stands on the posting session's word keeps a no-human arm at Tier H, or []: the record
+ * stage's `tierDeclared` (the guard reads it off the chosen comment with `readsTierDeclared`, record-recognisers) —
+ * `true` when it carries the `Tier-evidence: declared` line (ruling record 7463159328), `false` when it does not.
+ * ⛔ Fail closed (review 7463721907, S3): no transcript was judged for such a record, so the low-risk skills arm and
+ * the `.claude/**` declaration split land nothing on it; the pull waits for an approver. Unread is a reason too. Pure.
+ */
+function declaredTierReasons(tierDeclared, which) {
+  if (tierDeclared === false) return [];
+  return [tierDeclared === true
+    ? `${which} carries the \`Tier-evidence: declared\` line: its tier stands on the posting session's word, not a transcript, so it lands nothing without an approver`
+    : `whether ${which} declares its tier (the \`Tier-evidence: declared\` line) was not read, so it lands nothing without an approver`];
+}
+
+/**
  * Why the record keeps the split at Tier H, or [] — the split's last conjunct. Pure.
  *
  * `record` is the reading the low-risk arm's record stage already takes (`lowRiskRecordStage`, the queue guard),
@@ -3250,6 +3265,7 @@ export function ruleChangeRecordReasons(record, declared) {
   if (carried && carried.ok !== true) reasons.push(`${which} ${carried.reason ?? 'was carried from an older head over hops that could not be read'}`);
   // The queue's record leg on the same comment: ⛔ a caller that hands no leg reading gets no Tier S (N1 of #35610).
   reasons.push(...recordLegReasons(record.recordLeg, which));
+  reasons.push(...declaredTierReasons(record.tierDeclared, which));
   const line = record.ruleChangeVerified;
   if (!line || line.state === 'missing') reasons.push(`${which} carries no \`${RULE_CHANGE_VERIFIED_KEY}:\` line`);
   else if (line.state !== 'read') reasons.push(`the \`${RULE_CHANGE_VERIFIED_KEY}:\` line of ${which} is unreadable: ${line.reason ?? 'no reason recorded'}`);
@@ -7738,7 +7754,7 @@ async function selfTest() {
   const REPO = SELF_REPO_ID;
   // The reading the `.claude/**` declaration split (2026-11-19) lands Tier S on: the body's one bare line, and a
   // record FOUND on this head whose own line verifies it. `ruleReading` moves one half at a time for the controls.
-  const ruleRecord = (value = 'none', over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 7, carried: null, ruleChangeCarried: null, ruleChangeVerified: value === null ? { state: 'missing' } : { state: 'read', value }, recordLeg: { state: 'stands', reason: null }, ...over });
+  const ruleRecord = (value = 'none', over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 7, carried: null, tierDeclared: false, ruleChangeCarried: null, ruleChangeVerified: value === null ? { state: 'missing' } : { state: 'read', value }, recordLeg: { state: 'stands', reason: null }, ...over });
   const ruleReading = (body = 'Rule-change: none', record = ruleRecord()) => ({ measured: true, reason: null, body, ...(record === null ? {} : { record }) });
   const RULE_NONE = ruleReading();
   // Report fixtures take a REAL window from the real resolver, never a
@@ -8036,7 +8052,7 @@ async function selfTest() {
     // The arm's RECORD STAGE, read and favourable: a record on this head whose one line reads `no`, and a card that
     // never carried `security`. Every reading below carries it, so a row that pins Tier S pins it on the whole
     // conjunction, and the record-stage rows further down each drop one piece.
-    const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 9001, carried: null, securityTouching: { state: 'read', value: 'no' }, recordLeg: { state: 'stands', reason: null }, ...over });
+    const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 9001, carried: null, securityTouching: { state: 'read', value: 'no' }, tierDeclared: false, recordLeg: { state: 'stands', reason: null }, ...over });
     // `others`: every OTHER card the pull names, each read like the first; none here unless a row says so.
     const stageCard = (over = {}) => ({ measured: true, reason: null, card: 1, labels: [], timeline: { measured: true, reason: null, events: [] }, others: { measured: true, reason: null, cards: [] }, ...over });
     const read = (paths, over = {}) => ({
@@ -8142,6 +8158,15 @@ async function selfTest() {
       lowRiskRecordStageReasons(stageRecord({ recordLeg: undefined }), stageCard(), { legDeferred: true }).length === 0 &&
       lowRiskRecordStageReasons(stageRecord({ recordLeg: undefined }), stageCard()).length === 1 &&
       stageTier({ record: stageRecord({ recordLeg: { state: 'not-pass', reason: 'x' }, securityTouching: { state: 'read', value: 'yes' } }), recordLeg: RULE_CHANGE_RECORD_LEG_DEFERRED }) === GOVERNED_TIER_H);
+    // S3 of review 7463721907: the low-risk arm lands nothing on a record whose tier stands on the posting session's
+    // word (`Tier-evidence: declared`, ruling 7463159328), nor on one whose reading of that line is missing; the same
+    // record with the line read absent stays Tier S — both ways, on the register and on the queue leg it defers to.
+    assert('⛔ S3 a-record-DECLARING-its-tier-keeps-the-low-risk-arm-at-Tier-H-and-an-unread-declaration-too-and-the-same-record-read-undeclared-stays-S',
+      recordH(stageRecord({ tierDeclared: true }), /^its contract-review record \(PR comment 9001\) carries the `Tier-evidence: declared` line: its tier stands on the posting session's word, not a transcript, so it lands nothing without an approver$/) === true &&
+      recordH(stageRecord({ tierDeclared: undefined }), /declares its tier \(the `Tier-evidence: declared` line\) was not read/) === true &&
+      recordH(stageRecord({ tierDeclared: null }), /was not read/) === true &&
+      lowRiskRecordStageReasons(stageRecord({ tierDeclared: true }), stageCard(), { legDeferred: true }).length === 1 &&
+      stageTier({ record: stageRecord({ tierDeclared: false }) }) === GOVERNED_TIER_S);
     // ⛔ Fail closed on SHAPE: only a measured record FOUND on this head whose line was READ as exactly `no` passes,
     // so no stand-in, partial or mistyped reading — whatever built it — can read `no`.
     assert('⛔ RECORD-LINE no-reading-short-of-a-measured-found-record-whose-line-was-READ-as-no-passes-whatever-its-shape',
@@ -8607,6 +8632,9 @@ async function selfTest() {
       'a record that reads FAIL': ruleRecord('none', { recordLeg: { state: 'not-pass', reason: 'it reads FAIL' } }),
       'a record below its tier': ruleRecord('none', { recordLeg: { state: 'below-tier', reason: null } }),
       'a record whose leg was not read': ruleRecord('none', { recordLeg: undefined }),
+      // S3 of review 7463721907: a record whose tier stands on the posting session's word lands nothing without an approver.
+      'a record declaring its tier (no transcript judged)': ruleRecord('none', { tierDeclared: true }),
+      'a record whose declared-tier reading is missing': ruleRecord('none', { tierDeclared: undefined }),
     };
     for (const [name, record] of Object.entries(unverified)) {
       assert(`⛔ unverified-is-Tier-H: ${name}`, tier([WORDING], ruleReading('Rule-change: none', record)) === GOVERNED_TIER_H && split([WORDING], ruleReading('Rule-change: none', record)).reasons.length === 1, why([WORDING], ruleReading('Rule-change: none', record)));
@@ -11317,7 +11345,7 @@ async function selfTest() {
       changesets: { measured: true, reason: null, files: paths.filter((p) => LOW_RISK_CHANGESET_PATH.test(p)).map((path) => ({ path, text: CS_TEXT })) },
       catalogFiles: { measured: true, reason: null, files: catalog },
       // The arm's record stage, read and favourable (the skills battery pins each piece of it).
-      record: { measured: true, reason: null, located: 'found', where: 'PR', id: 9001, carried: null, securityTouching: { state: 'read', value: 'no' }, recordLeg: { state: 'stands', reason: null } },
+      record: { measured: true, reason: null, located: 'found', where: 'PR', id: 9001, carried: null, securityTouching: { state: 'read', value: 'no' }, tierDeclared: false, recordLeg: { state: 'stands', reason: null } },
       cardLabels: { measured: true, reason: null, card: 1, labels: [], timeline: { measured: true, reason: null, events: [] }, others: { measured: true, reason: null, cards: [] } },
       ...over,
     });

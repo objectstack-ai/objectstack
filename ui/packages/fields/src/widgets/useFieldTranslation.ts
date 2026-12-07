@@ -147,6 +147,15 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.preferenceOption.notConfigured': '{{value}} (not configured)',
   'fields.preferenceOption.notInList': '{{value}} (not in the list)',
   'fields.preferenceOption.useTyped': 'Use "{{value}}"',
+  // objectstack#39651 — the chosen topic's template variables (`NotificationTopicVariables`).
+  'fields.notificationTopicVariables.declared': 'Values this topic sends',
+  'fields.notificationTopicVariables.none': 'This topic sends no values of its own.',
+  'fields.notificationTopicVariables.alwaysToo': 'Every template can also use',
+  'fields.notificationTopicVariables.generic': 'Values any template can use',
+  'fields.notificationTopicVariables.genericTitle': "The notification's own title",
+  'fields.notificationTopicVariables.genericBody': "The notification's own text",
+  'fields.notificationTopicVariables.genericTopic': 'The topic it was sent under',
+  'fields.notificationTopicVariables.genericPayload': 'Any other value its topic sends, by its key',
   // `quiet-hours`: the window's three part labels, its readonly line, the
   // two notes about what the window holds, the refusal of a half-entered
   // window, the unreadable-value note and its replace button, and the mark on
@@ -277,7 +286,9 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // author declared no `placeholder` of their own (author declaration wins).
   'fields.tags.placeholder': 'Type and press Enter to add…',
   // objectstack#35688 — the grid cell editor's tag list and colour swatches.
-  'fields.tags.add': 'Add "{{value}}"',
+  // No quotes round the value: the list draws it as the badge it becomes
+  // (objectstack#40007).
+  'fields.tags.add': 'Add {{value}}',
   'fields.color.swatches': 'Colors',
   'fields.color.custom': 'Custom color',
   // objectui#4028 — `AddressField`'s five sub-labels. The parts of an address

@@ -81,6 +81,10 @@ const pt = {
     collapse: 'Recolher',
     addToFavorites: "Adicionar aos favoritos",
     removeFromFavorites: "Remover dos favoritos",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favoritado em {{app}}",
+    openInApp: "Abrir em {{app}}",
+    unstar: "Remover dos favoritos",
     loading: "Carregando…",
     save: "Salvar",
     discard: "Descartar",
@@ -367,6 +371,25 @@ const pt = {
       format: "Formato: {{format}}",
       basicEditorHint: "Editor de texto rico (básico)",
       placeholder: "Digite algo…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Formatação",
+        bold: "Negrito",
+        italic: "Itálico",
+        strike: "Tachado",
+        heading2: "Título 2",
+        heading3: "Título 3",
+        bulletList: "Lista com marcadores",
+        orderedList: "Lista numerada",
+        quote: "Citação",
+        code: "Código embutido",
+        link: "Link",
+        linkAddress: "Endereço do link",
+        linkApply: "Aplicar",
+        linkRemove: "Remover",
+        clearFormatting: "Limpar formatação",
+        sourceNotice: "Este texto tem uma formatação que o editor não consegue mostrar, por isso ele abre como HTML. Nada é removido ao salvar.",
+      },
     },
     options: {
       empty: "Nenhuma opção disponível",
@@ -394,6 +417,16 @@ const pt = {
       notConfigured: "{{value}} (não configurado)",
       notInList: "{{value}} (fora da lista)",
       useTyped: 'Usar "{{value}}"',
+    },
+    notificationTopicVariables: {
+      declared: 'Valores que este tópico envia',
+      none: 'Este tópico não envia valores próprios.',
+      alwaysToo: 'Todo modelo também pode usar',
+      generic: 'Valores que qualquer modelo pode usar',
+      genericTitle: 'O título da própria notificação',
+      genericBody: 'O texto da própria notificação',
+      genericTopic: 'O tópico com que foi enviada',
+      genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
     },
     quietHours: {
       timeZone: "Fuso horário",
@@ -487,7 +520,7 @@ const pt = {
     },
     tags: {
       placeholder: "Digite e pressione Enter para adicionar…",
-      add: "Adicionar “{{value}}”",
+      add: "Adicionar {{value}}",
     },
     color: {
       swatches: "Cores",
@@ -1447,6 +1480,15 @@ const pt = {
   },
   detail: {
     editInlineHint: "Clique duas vezes para editar",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Modo de edição',
+    longContentWrite: 'Escrever',
+    longContentPreview: 'Visualizar',
+    longContentExpand: 'Expandir',
+    longContentHint: '{{modifier}}↵ para salvar · Esc para cancelar',
+    longContentDiscardPrompt: 'Descartar alterações?',
+    longContentKeepEditing: 'Continuar editando',
+    longContentDiscard: 'Descartar',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} em nome de {{user}}",
     unknownUser: "Desconhecido",
@@ -2276,6 +2318,11 @@ const pt = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Ainda carregando',
+      retrying: 'O carregamento está lento, tentando novamente…',
+      failed: 'O servidor não respondeu, então esta página não pôde ser carregada.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Você precisa de acesso ao App Studio para abrir o App Studio. Um administrador pode concedê-lo com um conjunto de permissões em Configuração → Atribuição de conjuntos de permissões.",
@@ -2533,6 +2580,7 @@ const pt = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Perguntas sugeridas',
       discussing: "Vendo: {{target}}",
+      scopeAllApps: "Escopo: todos os apps",
       focus: {
         pinned: "Perguntando sobre: {{target}}",
         remove: "Parar de perguntar sobre este registro",
@@ -3320,6 +3368,15 @@ const pt = {
       socialButton: "Cadastre-se com {provider}",
       orText: "ou continue com e-mail",
       captchaRetry: "Tentar novamente",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Ao criar uma conta, você concorda com os {{terms}} e a {{privacy}}.",
+        termsOnly: "Ao criar uma conta, você concorda com os {{terms}}.",
+        privacyOnly: "Ao criar uma conta, você declara ter lido a {{privacy}}.",
+        terms: "Termos de Serviço",
+        privacy: "Política de Privacidade",
+      },
       errors: {
         userExists: "Já existe uma conta com esse e-mail. Tente fazer login.",
         selfRegistrationClosed: "O cadastro por conta própria não está aberto neste sistema. Peça um convite a um administrador.",
@@ -3382,7 +3439,7 @@ const pt = {
     },
     verifyEmail: {
       title: "Verificar endereço de e-mail",
-      description: "Enviamos um link de verificação para seu endereço de e-mail. Clique no link para verificar sua conta.",
+      description: "Enviamos um link de verificação e um código de 6 dígitos para seu endereço de e-mail. Clique no link ou digite o código abaixo.",
       sentTo: "Enviado para:",
       verifyingTitle: "Verificando…",
       verifyingDescription: "Estamos verificando seu e-mail. Por favor, aguarde.",
@@ -3399,7 +3456,12 @@ const pt = {
         "Seu endereço de e-mail ainda não foi verificado. Envie um link de verificação para {{email}} e depois clique no link para verificar sua conta.",
       sendButton: "Enviar e-mail de verificação",
       resending: "Enviando…",
-      resent: "E-mail enviado! Verifique sua caixa de entrada",
+      codeLabel: "Ou digite o código de 6 dígitos do e-mail",
+      codeInvalid: "Esse código não está correto. Confira o e-mail e tente novamente.",
+      codeExpired: "Esse código expirou. Envie um novo e-mail para receber um novo código.",
+      codeAttemptsExhausted: "Muitos códigos incorretos. Use o link do e-mail ou envie um novo e-mail mais tarde.",
+      codeFailed: "Não foi possível verificar o código. Tente novamente ou use o link do e-mail.",
+      resendIn: "Reenviar em {{seconds}} s",
       resentSuccess: "E-mail de verificação enviado!",
       resentDescription: "Por favor, verifique sua caixa de entrada e clique no link de verificação.",
       resendFailed: "Não é possível reenviar o e-mail de verificação",
@@ -3609,7 +3671,8 @@ const pt = {
     default: "Minha organização",
     switch: "Trocar de organização",
     createTitle: "Criar uma organização",
-    createDescription: "Uma organização é um espaço compartilhado para colaboração da equipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Uma organização é o espaço compartilhado da sua equipe. Ao criá-la, o ambiente dela também é preparado, onde ficam os apps e os dados da equipe.",
     createButton: "Criar organização",
     nameLabel: "Nome da organização",
     namePlaceholder: "p.ex., Acme Inc",
@@ -3876,16 +3939,32 @@ const pt = {
       empty: 'Nenhuma tarefa atribuída a você ainda',
       overdue: 'Atrasada · {{when}}',
       untitled: 'Tarefa sem título',
+      emptyInvite: 'Nada na sua lista ainda. Adicione sua primeira tarefa abaixo.',
+      quickAdd: {
+        open: 'Adicionar uma tarefa',
+        titleLabel: 'Título da tarefa',
+        titlePlaceholder: 'O que precisa ser feito?',
+        due: 'Prazo',
+        assignee: 'Responsável',
+        submit: 'Adicionar tarefa',
+        added: 'Tarefa adicionada.',
+        addedElsewhere: 'Tarefa adicionada. Ela está atribuída a outra pessoa, por isso não aparece aqui.',
+        failed: 'Não foi possível adicionar a tarefa.',
+      },
     },
-    apps: {
-      title: 'Meus aplicativos',
-    },
-    noApps: {
-      member: 'Seu administrador ainda não instalou nenhum aplicativo.',
+    dock: {
+      label: 'Aplicativos',
+      allApps: 'Todos os aplicativos',
+      empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
       send: 'Perguntar',
+      suggestions: {
+        overdueTasks: 'Quais das minhas tarefas estão atrasadas?',
+        pendingApprovals: 'O que está aguardando minha aprovação?',
+        addField: 'Ajude-me a adicionar um campo a um app',
+      },
     },
   },
   home: {
@@ -3985,7 +4064,7 @@ const pt = {
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abertos recentemente",
+      title: "Recente",
       itemType: {
         object: "Objeto",
         dashboard: "Painel",
@@ -5035,6 +5114,13 @@ const pt = {
       update_record: "Alterar o registro",
       validate_expression: "Verificar a expressão",
       verify_build: "Verificar o resultado da construção",
+      start_app_building: "Começar a construir o aplicativo",
+      read_skill: "Consultar um guia de construção",
+      list_metadata_items: "Listar os itens de metadados",
+      get_metadata_item: "Ler um item de metadados",
+      list_drafts: "Listar os rascunhos pendentes",
+      save_metadata_draft: "Salvar um rascunho",
+      delete_metadata_draft: "Descartar um rascunho",
     },
     toolState: {
       agentActivity: "Atividade do agente",
@@ -5054,6 +5140,8 @@ const pt = {
       stepCount_other: "{{count}} etapas",
       expand: "Mostrar etapas",
       collapse: "Ocultar etapas",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Escrevendo a resposta…",
     },
     build: {
       issuesSummary: "Algumas partes desta construção precisam ser corrigidas antes de ficarem prontas. Responda \"corrija os problemas\" e o assistente vai repará-las.",
