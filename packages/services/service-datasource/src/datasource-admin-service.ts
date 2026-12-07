@@ -1137,12 +1137,9 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // config as the read SERVED it under the old driver, exactly as an edit
     // that sends the served config back: the author never saw the old
     // driver's withheld material and one driver's credential is not evidence
-    // about another's. Without this the stored cleartext rode the merge into
-    // the new pool, and a key only the old driver withholds reached the save
-    // as if authored, so the row kept it and the answer did not name it. Now
-    // the save drops each such position and names it, and the pool, the row
-    // and the registry slot agree. Before the gates below, so they judge the
-    // body the author is in effect sending.
+    // about another's. The save then drops each withheld position and names
+    // it, and the pool, the row and the registry slot agree. Before the gates
+    // below, so they judge the body the author is in effect sending.
     if (patch.config === undefined && !driverUnchanged && existing.config) {
       merged.config = redactDatasourceConfig(existing.driver, existing.config).config;
     }
