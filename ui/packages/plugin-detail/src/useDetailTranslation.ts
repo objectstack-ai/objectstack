@@ -71,6 +71,7 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'detail.longContentDiscardPrompt': 'Discard changes?',
   'detail.longContentKeepEditing': 'Keep editing',
   'detail.longContentDiscard': 'Discard',
+  'detail.editInForm': 'Edit in form',
   'detail.cancel': 'Cancel',
   'detail.cancelEdit': 'Discard changes',
   'detail.openInNewTab': 'Open in new tab',

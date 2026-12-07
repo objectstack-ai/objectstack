@@ -1777,6 +1777,7 @@ const en = {
     longContentDiscardPrompt: 'Discard changes?',
     longContentKeepEditing: 'Keep editing',
     longContentDiscard: 'Discard',
+    editInForm: 'Edit in form',
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',

@@ -1492,6 +1492,7 @@ const zh = {
     longContentDiscardPrompt: '放弃更改？',
     longContentKeepEditing: '继续编辑',
     longContentDiscard: '放弃',
+    editInForm: '在表单中编辑',
     lockedByApproval: '审批中已锁定',
     lockedTooltip: '该记录有待审批的请求，编辑已被锁定',
     lockedByState: '当前状态下不可编辑',

@@ -1458,6 +1458,7 @@ const de = {
     longContentDiscardPrompt: 'Änderungen verwerfen?',
     longContentKeepEditing: 'Weiter bearbeiten',
     longContentDiscard: 'Verwerfen',
+    editInForm: 'Im Formular bearbeiten',
     systemActor: "System",
     impersonatedActor: "{{admin}} im Auftrag von {{user}}",
     unknownUser: "Unbekannt",

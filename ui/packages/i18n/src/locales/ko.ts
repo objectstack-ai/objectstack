@@ -1458,6 +1458,7 @@ const ko = {
     longContentDiscardPrompt: '변경 사항을 버릴까요?',
     longContentKeepEditing: '계속 편집',
     longContentDiscard: '버리기',
+    editInForm: '폼에서 편집',
     systemActor: "시스템",
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
     unknownUser: "알 수 없음",

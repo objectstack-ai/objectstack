@@ -1458,6 +1458,7 @@ const ja = {
     longContentDiscardPrompt: '変更を破棄しますか？',
     longContentKeepEditing: '編集を続ける',
     longContentDiscard: '破棄',
+    editInForm: 'フォームで編集',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
     unknownUser: "不明",

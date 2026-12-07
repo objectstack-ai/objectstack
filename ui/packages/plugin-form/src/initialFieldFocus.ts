@@ -28,7 +28,7 @@
  * host's body that loads late, so it is this host that knows to wait.
  */
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
 /**
  * A control inside a field row. The same selector the form renderer's
@@ -70,6 +70,48 @@ export function findFirstEditableField(root: ParentNode): HTMLElement | null {
 }
 
 /**
+ * The row the form draws for field `name` (`[data-field]`, `FormItem`), or
+ * `null` while it is not drawn.
+ */
+function fieldRow(root: ParentNode, name: string): HTMLElement | null {
+  for (const row of Array.from(root.querySelectorAll<HTMLElement>('[data-field]'))) {
+    if (row.getAttribute('data-field') === name) return row;
+  }
+  return null;
+}
+
+/**
+ * Focus the control of field `name` under `root`, scrolled to the middle of
+ * its scroll container (objectstack#40011: a record page row's "Edit in form"
+ * opens the form at that field). True only when focus really moved there.
+ */
+export function focusNamedField(root: HTMLElement, name: string): boolean {
+  const row = fieldRow(root, name);
+  if (!row) return false;
+  for (const control of Array.from(row.querySelectorAll<HTMLElement>(FIELD_CONTROL_SELECTOR))) {
+    if (!isEditableControl(control)) continue;
+    control.focus({ preventScroll: true });
+    if (control.ownerDocument.activeElement !== control) return false;
+    row.scrollIntoView?.({ block: 'center' });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Where a form opening at field `name` puts focus now: `'done'` once that
+ * field has it; `'wait'` while its row is drawn but its control is not yet
+ * reachable (a lazy widget still loading); `'first'` when the form draws
+ * fields but not that one (not on this form, or hidden by a rule), so the
+ * first editable field takes it as it would with no name.
+ */
+function focusTarget(root: HTMLElement, name: string | undefined): 'done' | 'wait' | 'first' {
+  if (!name) return 'first';
+  if (focusNamedField(root, name)) return 'done';
+  return fieldRow(root, name) ? 'wait' : 'first';
+}
+
+/**
  * Focus the first editable field under `root`. True only when focus really
  * moved there: an element hidden by layout (a suspended subtree React keeps
  * with `display: none`) refuses focus in a browser, and the caller keeps
@@ -87,10 +129,15 @@ export function focusFirstEditableField(root: HTMLElement): boolean {
  * body loads after it opens. Pass both to the dialog content; the observer the
  * open handler may start is stopped on close, on the next open and on unmount.
  */
-export function useInitialFieldFocus(): {
+export function useInitialFieldFocus(focusField?: string): {
   onOpenAutoFocus: (event: Event) => void;
   onCloseAutoFocus: (event: Event) => void;
 } {
+  // The field the dialog opens at (objectstack#40011), read when it opens.
+  const focusFieldRef = useRef(focusField);
+  useLayoutEffect(() => {
+    focusFieldRef.current = focusField;
+  }, [focusField]);
   // The live watch's disconnect. Everything below reaches it through this
   // ref, so no correctness rests on the identity of a memoised callback
   // (objectui AGENTS.md §5 #10): Radix reads both handlers through its own
@@ -118,7 +165,16 @@ export function useInitialFieldFocus(): {
       // Radix would focus the first tabbable element now; while the body
       // loads, that is the Close button.
       event.preventDefault();
-      if (focusFirstEditableField(content)) return;
+      const name = focusFieldRef.current;
+      // Opened at a named field: that field, once its control is drawn; the
+      // first editable field only when the form draws no row for it.
+      const settle = (): boolean => {
+        const target = focusTarget(content, name);
+        if (target === 'done') return true;
+        if (target === 'wait') return false;
+        return focusFirstEditableField(content);
+      };
+      if (settle()) return;
       content.focus({ preventScroll: true });
 
       const doc = content.ownerDocument;
@@ -130,7 +186,7 @@ export function useInitialFieldFocus(): {
           stop();
           return;
         }
-        if (focusFirstEditableField(content)) stop();
+        if (settle()) stop();
       });
       observer.observe(content, {
         childList: true,
@@ -157,4 +213,32 @@ export function useInitialFieldFocus(): {
 
     return { onOpenAutoFocus, onCloseAutoFocus };
   }, []);
+}
+
+/**
+ * Focus field `name` under `root` once its control is drawn, for a form that
+ * is not a dialog (the full-page record form, objectstack#40011). Watches the
+ * form as it loads and stops when the field has focus, when the person has
+ * put focus somewhere themselves, or after `timeoutMs`. Returns the stop.
+ */
+export function watchNamedFieldFocus(root: HTMLElement, name: string, timeoutMs = 10_000): () => void {
+  const doc = root.ownerDocument;
+  const view = doc.defaultView;
+  const untouched = () => doc.activeElement === null || doc.activeElement === doc.body;
+  if (focusNamedField(root, name) || !view || typeof view.MutationObserver !== 'function') return () => {};
+  const observer = new view.MutationObserver(() => {
+    if (!untouched() || focusNamedField(root, name)) stop();
+  });
+  const timer = view.setTimeout(() => stop(), timeoutMs);
+  function stop() {
+    observer.disconnect();
+    view?.clearTimeout(timer);
+  }
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['disabled', 'readonly', 'hidden', 'inert', 'style', 'tabindex', 'data-state', 'aria-disabled', 'aria-readonly', 'aria-hidden'],
+  });
+  return stop;
 }
