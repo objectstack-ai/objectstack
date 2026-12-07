@@ -298,7 +298,8 @@ export function registerMetaItemWriteRoutes(this: MetaItemWriteRouteHost, scope:
                 //
                 // [#24395] …and `?surface=` (`studio` | `api`; `copilot` is
                 // refused there), the authoring surface a draft save stamps
-                // on each key path it changes.
+                // on each key path it changes. [#39998] …and `?createOnly=`
+                // (`true` | `false`), the save's create intent.
                 //
                 // The multiplicity guard runs FIRST: it refuses a repeated
                 // `force`, `package`, `mode` or `surface` (see the `force` read below
@@ -312,7 +313,7 @@ export function registerMetaItemWriteRoutes(this: MetaItemWriteRouteHost, scope:
                 // located 400 here, before anything is written, never
                 // dropped while the body's own member is saved.
                 if (refuseUnknownQueryParams(req, res, META_ITEM_SAVE_PARAMS)) return;
-                if (refuseRepeatedQueryParams(req, res, ['force', 'package', 'mode', 'surface'])) return;
+                if (refuseRepeatedQueryParams(req, res, ['force', 'package', 'mode', 'surface', 'createOnly'])) return;
                 const saveOptions = metaSaveRequestOptions({ headers: req.headers, query: req.query });
                 if (!saveOptions.ok) {
                     res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: saveOptions.message } });
@@ -386,9 +387,9 @@ export function registerMetaItemWriteRoutes(this: MetaItemWriteRouteHost, scope:
                     // a client cannot smuggle a face in.
                     writeFace: 'meta-envelope',
                     ...(environmentId ? { environmentId } : {}),
-                    // `parentVersion` and `mode`, each only when asked —
-                    // a closed two-key object read off the headers and the
-                    // query, never the body.
+                    // `parentVersion`, `mode`, `surface` and `createOnly`,
+                    // each only when asked — a closed object read off the
+                    // headers and the query, never the body.
                     ...saveOptions.request,
                     ...(actor ? { actor } : {}),
                     ...(force ? { force: true } : {}),

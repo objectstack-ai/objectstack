@@ -125,7 +125,7 @@ const DOORS = [
 
 describe('[#23072] each by-name /meta door outside the ruling\'s list declares a closed query set', () => {
     it('the measured sets — none carries the member selector but [#26699] `/layers`', () => {
-        expect([...META_ITEM_SAVE_PARAMS].sort()).toEqual(['force', 'mode', 'package', 'surface']);
+        expect([...META_ITEM_SAVE_PARAMS].sort()).toEqual(['createOnly', 'force', 'mode', 'package', 'surface']);
         expect([...META_ITEM_REFERENCES_PARAMS]).toEqual([]);
         expect([...META_ITEM_LAYERS_PARAMS]).toEqual(['package', 'member']);
         expect([...META_ITEM_AUDIT_PARAMS]).toEqual(['limit']);

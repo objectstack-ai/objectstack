@@ -45,11 +45,13 @@ describe('[#23072] metaItemQueryRefusal — each door\'s closed set', () => {
         expect([...META_ITEM_LAYERS_PARAMS]).toEqual(['package', 'member']);
         expect([...META_ITEM_PUBLISHED_PARAMS]).toEqual([]);
         // RestServer's own save door reads `force`; the dispatcher's does not.
-        // [#24395] `surface` joined both save doors' sets.
-        expect([...META_ITEM_SAVE_PARAMS].sort()).toEqual(['force', 'mode', 'package', 'surface']);
+        // [#24395] `surface` joined both save doors' sets; [#39998] so did `createOnly`.
+        expect([...META_ITEM_SAVE_PARAMS].sort()).toEqual(['createOnly', 'force', 'mode', 'package', 'surface']);
         expect(metaItemQueryRefusal('save', { force: 'true' })).toEqual(refusal(
-            'unknown-parameter', unknownQueryParamMessage(['force'], ['mode', 'package', 'surface']),
+            'unknown-parameter', unknownQueryParamMessage(['force'], ['createOnly', 'mode', 'package', 'surface']),
         ));
+        expect(metaItemQueryRefusal('save', { createOnly: 'true', mode: 'draft' })).toBeUndefined();
+        expect(metaItemQueryRefusal('save', { createOnly: ['true', 'true'] })?.rule).toBe('repeated-parameter');
         expect(metaItemQueryRefusal('save', { surface: 'studio', mode: 'draft' })).toBeUndefined();
         expect(metaItemQueryRefusal('save', { surface: ['studio', 'api'] })?.rule).toBe('repeated-parameter');
     });
