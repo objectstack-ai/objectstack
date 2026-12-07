@@ -48,6 +48,25 @@
  *   writers in the database file. MySQL has no transaction-scoped named lock
  *   (`GET_LOCK` is session-scoped and would outlive the transaction on a
  *   pooled connection), so it is not covered here.
+ *
+ * ## One writer, several names: one order ([#40196])
+ *
+ * A transaction that writes several names (a package publish promotes every
+ * draft of the package in ONE transaction) takes one lock per name, and holds
+ * each to its commit. Two such transactions that share two names and reach
+ * them in opposite orders wait on each other: PostgreSQL breaks the cycle by
+ * aborting one with `40P01` (deadlock detected), and that publish fails.
+ * Measured on PostgreSQL 16 by `sys-metadata-name-lock.live-postgres.test.ts`.
+ * The order they reach them in is not theirs to choose: a publish promotes in
+ * the order its drafts are listed, which is the store's row order.
+ *
+ * So such a writer takes every lock it will need FIRST, in one global order,
+ * before it writes anything ({@link lockMetadataNames}): the order of the
+ * keys themselves. Two overlapping writers then ask for their shared names in
+ * the same order, the second waits on the first's first shared name, and
+ * neither ever holds a lock the other is waiting for. A lock taken again by
+ * the put inside is the same transaction's own lock: PostgreSQL grants it at
+ * once.
  */
 
 import { createHash } from 'node:crypto';
@@ -88,4 +107,35 @@ export async function lockMetadataName(
     if (typeof execute !== 'function') return false;
     await execute.call(driver, METADATA_NAME_LOCK_SQL, [metadataNameLockKey(ref)], { transaction: options.transaction });
     return true;
+}
+
+/**
+ * [#40196] Take the locks of several names inside the open transaction, all of
+ * them, in ascending key order, each key once: the order every multi-name
+ * writer shares, so two of them never wait on each other in a cycle (see
+ * "One writer, several names" above). Answers how many locks were taken: 0
+ * where {@link lockMetadataName} takes none (no transaction, a store that
+ * needs none).
+ */
+export async function lockMetadataNames(
+    engine: unknown,
+    refs: Iterable<{ type: string; name: string }>,
+    context?: unknown,
+): Promise<number> {
+    const byKey = new Map<string, { type: string; name: string }>();
+    for (const ref of refs) {
+        const key = metadataNameLockKey(ref);
+        if (!byKey.has(key)) byKey.set(key, ref);
+    }
+    const keys = [...byKey.keys()].sort((a, b) => {
+        const x = BigInt(a);
+        const y = BigInt(b);
+        return x < y ? -1 : x > y ? 1 : 0;
+    });
+    let taken = 0;
+    for (const key of keys) {
+        if (!(await lockMetadataName(engine, byKey.get(key)!, context))) return taken;
+        taken += 1;
+    }
+    return taken;
 }

@@ -104,7 +104,7 @@ import type { MetadataAuthoringClient, MetadataAuthoringSurface } from '@objects
 import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftChangeStamp } from './draft-changes.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
-import { lockMetadataName } from './sys-metadata-name-lock.js';
+import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
 
 /**
  * Canonicalise a driver-materialised timestamp into the ISO-8601 string the
@@ -1305,6 +1305,17 @@ export class SysMetadataRepository implements MetadataRepository {
   async lockName(ref: Pick<MetaRef, 'type' | 'name'>): Promise<void> {
     this.assertOpen();
     await lockMetadataName(this.engine, ref);
+  }
+
+  /**
+   * [#40196] {@link lockName} for every name a multi-name write will put, all
+   * taken before the first put, in the one order every such writer shares
+   * (`lockMetadataNames`), so two overlapping writers queue instead of
+   * deadlocking. Same transaction rules as {@link lockName}.
+   */
+  async lockNames(refs: Iterable<{ type: string; name: string }>): Promise<void> {
+    this.assertOpen();
+    await lockMetadataNames(this.engine, refs);
   }
 
   async put(

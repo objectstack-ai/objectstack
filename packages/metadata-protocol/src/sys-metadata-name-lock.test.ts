@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { lockMetadataName, metadataNameLockKey, METADATA_NAME_LOCK_SQL } from './sys-metadata-name-lock.js';
+import { lockMetadataName, lockMetadataNames, metadataNameLockKey, METADATA_NAME_LOCK_SQL } from './sys-metadata-name-lock.js';
 
 function engineWith(dialectName: string, ambient?: unknown) {
     const execute = vi.fn(async () => []);
@@ -70,5 +70,45 @@ describe('metadataNameLockKey', () => {
         expect(metadataNameLockKey({ type: 'form', name: 'account_list' })).not.toBe(key);
         // An unambiguous spelling: the boundary between type and name cannot move.
         expect(metadataNameLockKey({ type: 'a', name: 'b:c' })).not.toBe(metadataNameLockKey({ type: 'a:b', name: 'c' }));
+    });
+});
+
+describe('[#40196] lockMetadataNames', () => {
+    const REFS = [
+        { type: 'view', name: 'b_list' },
+        { type: 'object', name: 'account' },
+        { type: 'view', name: 'a_list' },
+        { type: 'object', name: 'account' },
+    ];
+    const keysCalled = (execute: ReturnType<typeof vi.fn>) =>
+        execute.mock.calls.map((c) => (c as unknown as [string, [string]])[1][0]);
+
+    it('takes each name once, in ascending key order, whatever order the batch lists them in', async () => {
+        const { engine, execute } = engineWith('postgres', { trx: 'ambient' });
+        expect(await lockMetadataNames(engine, REFS)).toBe(3);
+        const expected = [...new Set(REFS.map(metadataNameLockKey))].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+        expect(keysCalled(execute)).toEqual(expected);
+
+        // The reverse listing asks for the same keys in the same order.
+        const reversed = engineWith('postgres', { trx: 'ambient' });
+        await lockMetadataNames(reversed.engine, [...REFS].reverse());
+        expect(keysCalled(reversed.execute)).toEqual(expected);
+    });
+
+    it('orders by the signed 64-bit value, not by its decimal spelling', async () => {
+        const all = Array.from({ length: 40 }, (_, i) => ({ type: 'view', name: `n_${i}` }));
+        const { engine, execute } = engineWith('postgres', { trx: 'ambient' });
+        await lockMetadataNames(engine, all);
+        const keys = keysCalled(execute).map((k) => BigInt(k));
+        expect(keys.some((k) => k < 0n) && keys.some((k) => k > 0n)).toBe(true);
+        for (let i = 1; i < keys.length; i++) expect(keys[i - 1]! < keys[i]!).toBe(true);
+    });
+
+    it('where no lock is taken (no transaction, MySQL), runs nothing and answers 0', async () => {
+        for (const [dialect, ambient] of [['postgres', undefined], ['mysql', { trx: 'ambient' }]] as const) {
+            const { engine, execute } = engineWith(dialect, ambient);
+            expect(await lockMetadataNames(engine, REFS)).toBe(0);
+            expect(execute).not.toHaveBeenCalled();
+        }
     });
 });
