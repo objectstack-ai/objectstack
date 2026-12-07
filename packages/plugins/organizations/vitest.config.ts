@@ -1,9 +1,67 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
+import { readFile } from 'node:fs/promises';
 import path from 'path';
 
+// ## Why the workspace `dist/` bundles load WITHOUT their own source maps
+//
+// This suite's memory is dominated by module loading, not by test bodies. The
+// files boot real stacks (`bootStack`, `ObjectQL`, `RestServer`), so every
+// test file pulls in roughly 1,400 modules, and vitest INLINES every module
+// that does not sit under `node_modules` — which includes the other workspace
+// packages' built `dist/` bundles (pnpm links them, vite resolves the real
+// path). Inlined means vite transforms the bundle in the main process and
+// ships the result to the fork as a string.
+//
+// For a `dist/` bundle that carries a `.map`, vite's load step then reads
+// every TypeScript file the map names and injects it as `sourcesContent`
+// (the build drops that field on purpose: `scripts/tsup-drop-sources-content.mjs`),
+// combines the map with its own SSR map, and vitest appends the result to the
+// module as an inline base64 source map. So each fork received, per bundle,
+// the whole original source of that package a second time, base64-encoded,
+// and the main process held the decoded maps of all of them.
+//
+// Measured on 2c7d4948, 4 cores / 15 GB, `VITEST_MAX_WORKERS=3` (what CI
+// exports on a 4-core runner), RSS summed over the vitest process tree:
+//
+//   whole suite      main process   each fork   tree peak   wall
+//   maps kept           2.2 GB       1.3 GB      6.06 GB     79 s
+//   maps dropped        1.0 GB       0.8 GB      3.48 GB     68 s
+//
+// One file alone (`organization-create-seed-founder.wall.test.ts`): tree peak
+// 3.33 GB → 1.88 GB. No single file dominated before: every file that boots a
+// stack cost 1.2–1.4 GB per fork, so the lever had to be per-module.
+// Keeping the maps' positions and dropping only the injected content was also
+// measured, and saves about half as much (2.53 GB for that file): the cost is
+// the map combine itself, not just its content.
+//
+// What this changes: nothing about WHICH module a specifier resolves to — the
+// aliases below are untouched, and every bundle is still inlined, so its own
+// workspace imports still go through them. Only the stack-trace positions
+// inside another package's `dist/` bundle change: such a frame names the
+// bundle file rather than that package's TypeScript source. Frames in this
+// package's own source and in every aliased source keep their maps.
+const WORKSPACE_PACKAGES_DIR = `${path.resolve(__dirname, '../..').split(path.sep).join('/')}/`;
+const BUILT_BUNDLE = /\/dist\/[^?]+\.m?js$/;
+
+const workspaceDistWithoutSourceMaps: Plugin = {
+  name: 'organizations-test:workspace-dist-without-source-maps',
+  enforce: 'pre',
+  async load(id) {
+    if (!id.startsWith(WORKSPACE_PACKAGES_DIR) || id.includes('/node_modules/') || !BUILT_BUNDLE.test(id)) {
+      return null;
+    }
+    const code = await readFile(id, 'utf8');
+    // `mappings: ''` is vite's "this module has no map" signal: its SSR
+    // transform then keeps the empty map instead of building and combining
+    // one, and vitest inlines nothing (it inlines only a map with a version).
+    return { code: code.replace(/^\/\/# sourceMappingURL=.*$/gm, ''), map: { mappings: '' } };
+  },
+};
+
 export default defineConfig({
+  plugins: [workspaceDistWithoutSourceMaps],
   resolve: {
     // Every workspace dependency this package's tests reach AS A VALUE is
     // aliased to source, which is `pnpm check:test-source-alias`'s prescribed
