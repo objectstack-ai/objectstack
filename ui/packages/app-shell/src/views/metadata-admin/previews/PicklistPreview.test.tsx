@@ -15,7 +15,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
@@ -66,11 +66,11 @@ const packages = vi.hoisted(() => ({ answer: null as null | (() => Promise<unkno
 /** objectstack#39536 — the pair's `picklist_extension` doors and the ensure door, recorded. */
 const pairDoors = vi.hoisted(() => ({
   stored: null as unknown,
-  get: null as unknown as ReturnType<typeof vi.fn>,
-  save: null as unknown as ReturnType<typeof vi.fn>,
-  publish: null as unknown as ReturnType<typeof vi.fn>,
-  reset: null as unknown as ReturnType<typeof vi.fn>,
-  ensure: null as unknown as ReturnType<typeof vi.fn>,
+  get: null as unknown as Mock<(...args: unknown[]) => Promise<unknown>>,
+  save: null as unknown as Mock<(...args: unknown[]) => Promise<unknown>>,
+  publish: null as unknown as Mock<(...args: unknown[]) => Promise<unknown>>,
+  reset: null as unknown as Mock<(...args: unknown[]) => Promise<unknown>>,
+  ensure: null as unknown as Mock<(...args: unknown[]) => Promise<unknown>>,
 }));
 
 vi.mock('../useMetadata', async (importOriginal) => {

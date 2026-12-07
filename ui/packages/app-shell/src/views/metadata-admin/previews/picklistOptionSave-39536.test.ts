@@ -71,7 +71,7 @@ describe('[#39536] the 「添加选项」 write', () => {
       })),
     });
     await add(doors);
-    expect(client.save.mock.calls[0][2]).toEqual({
+    expect(vi.mocked(client.save).mock.calls[0][2]).toEqual({
       extend: LIST,
       options: [
         { label: 'Webinar', value: 'webinar__c', color: '#00f' },
