@@ -267,8 +267,8 @@ describe('[#40166] the Setup door reads "same driver" as the kernel save does', 
     expect(omittedAnswer.droppedWithheldKeys).toEqual(['config.password']);
     expect(sentAnswer.droppedWithheldKeys).toEqual(omittedAnswer.droppedWithheldKeys);
   });
+
   // Keys only the old driver withholds: mongo's `options` secrets and turso's `authToken`.
-  // read, so a plugin driver's served form would hold them as written.
   const MONGO = {
     name: 'ledger',
     label: 'Ledger',
