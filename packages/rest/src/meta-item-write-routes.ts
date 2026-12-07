@@ -302,10 +302,10 @@ export function registerMetaItemWriteRoutes(this: MetaItemWriteRouteHost, scope:
                 // (`true` | `false`), the save's create intent.
                 //
                 // The multiplicity guard runs FIRST: it refuses a repeated
-                // `force`, `package`, `mode` or `surface` (see the `force` read below
-                // for why that one is sharp) and UNWRAPS one occurrence
-                // encoded as an array, so `?mode=` reaches the mapping as
-                // the string it reads.
+                // `force`, `package`, `mode`, `surface` or `createOnly` (see
+                // the `force` read below for why that one is sharp) and
+                // UNWRAPS one occurrence encoded as an array, so `?mode=`
+                // reaches the mapping as the string it reads.
                 //
                 // [#23072] …and RECOGNITION before it, over the measured
                 // closed set: a name this door does not read — `member`

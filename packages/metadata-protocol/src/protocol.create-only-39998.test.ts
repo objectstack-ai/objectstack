@@ -313,6 +313,18 @@ describe('createOnly: a create is refused over a row of its name in the target p
         ]);
     });
 
+    it('beside a string parentVersion and no row of the name, a create is refused 409 by the ordinary version conflict, nothing written', async () => {
+        const h = makeProtocol();
+        const { error } = await attempt(() => h.protocol.saveMetaItem({
+            type: 'permission', name: SET, item: perm(SET), packageId: OWNER_A,
+            mode: 'draft', parentVersion: 'v-stale-token', createOnly: true,
+        }));
+
+        expectCreateRefused(error);
+        expect(error.message).not.toContain('createOnly');
+        expect(stored(h, 'permission')).toEqual([]);
+    });
+
     it('CONTROL: a create of a name nobody holds saves, draft then publish', async () => {
         const h = makeProtocol();
         const res = await h.protocol.saveMetaItem({
