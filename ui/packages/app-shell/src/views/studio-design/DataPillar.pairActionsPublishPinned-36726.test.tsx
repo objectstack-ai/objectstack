@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@object-ui/components';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 
 const BASE = 'com.example.crm';
@@ -62,7 +63,9 @@ const srv = vi.hoisted(() => ({
   activeVersions: new Map<string, string>(),
   drafts: new Map<string, { body: Record<string, unknown>; version: string }>(),
   servesPublishedVersion: true,
-  saves: [] as Array<{ name: string; body: Record<string, unknown>; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
+  /** objectstack#40125 — another writer published the new row's name after the panel's read: a create of it is taken. */
+  takenSinceRead: false,
+  saves: [] as Array<{ name: string; body: Record<string, unknown>; ifMatch: string | undefined; ifNoneMatch: string | undefined; createOnly?: boolean }>,
   publishes: [] as Array<{ name: string; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   seq: 0,
 }));
@@ -124,11 +127,13 @@ const mockClient = {
     return row ? { type, name, item: { ...copy(row.body), _packageId: PAIR }, version: row.version } : null;
   }),
   get: vi.fn(async () => null),
-  save: vi.fn(async (type: string, name: string, item: unknown, opts?: { packageId?: string; ifMatch?: string; ifNoneMatch?: string }) => {
+  save: vi.fn(async (type: string, name: string, item: unknown, opts?: { packageId?: string; ifMatch?: string; ifNoneMatch?: string; createOnly?: boolean }) => {
     if (type !== 'action' || opts?.packageId !== PAIR) return { ok: true, version: 'v-other', state: 'draft' };
     const body = copy(item) as Record<string, unknown>;
-    srv.saves.push({ name, body, ifMatch: opts.ifMatch, ifNoneMatch: opts.ifNoneMatch });
+    srv.saves.push({ name, body, ifMatch: opts.ifMatch, ifNoneMatch: opts.ifNoneMatch, ...(opts.createOnly ? { createOnly: true } : {}) });
     const head = srv.drafts.get(name)?.version ?? null;
+    // objectstack#40125 — a create is refused over a row of its name, published or draft.
+    if (opts.createOnly && (head !== null || srv.active.has(name) || srv.takenSinceRead)) throw await conflictRefusal(name, head);
     if (opts.ifMatch !== undefined && opts.ifMatch !== head) throw await conflictRefusal(name, head);
     if (opts.ifNoneMatch !== undefined && head !== null) throw await conflictRefusal(name, head);
     srv.seq += 1;
@@ -245,6 +250,7 @@ beforeEach(() => {
   srv.activeVersions.clear();
   srv.drafts.clear();
   srv.servesPublishedVersion = true;
+  srv.takenSinceRead = false;
   srv.saves.length = 0;
   srv.publishes.length = 0;
   srv.seq = 0;
@@ -363,6 +369,28 @@ describe('Pair actions — two Saves over one published action are not last-writ
     await save();
     await waitFor(() => expect(srv.publishes).toHaveLength(1), WAIT);
     expect(srv.publishes[0]).toMatchObject({ ifMatch: undefined, ifNoneMatch: '*' });
+    // objectstack#40125 — and its save says it is a create.
+    expect(srv.saves[0]).toMatchObject({ ifNoneMatch: '*', createOnly: true });
+  }, 30_000);
+
+  it('objectstack#40125 — a new row whose name the pair holds is refused in the taken-name sentence; nothing is drafted or published', async () => {
+    srv.takenSinceRead = true;
+    // The Save bar says a refusal in its toast (the panel's own line is cleared by the re-read that follows a save).
+    const said = vi.spyOn(toast, 'error');
+    await mountOnActions();
+    fireEvent.click(screen.getByRole('button', { name: L('engine.studio.new') }));
+    fireEvent.click(await screen.findByTestId('action-preset-change_choice'));
+    await save();
+    await waitFor(() => expect(srv.saves).toHaveLength(1), WAIT);
+    const name = srv.saves[0]!.name;
+    expect(srv.saves[0]).toMatchObject({ createOnly: true });
+    await waitFor(() => expect(said).toHaveBeenCalled(), WAIT);
+    const description = String((said.mock.calls[0]![1] as { description?: unknown } | undefined)?.description ?? '');
+    expect(description).toContain(`“${name}”`);
+    expect(description).toContain('Open it, or choose another identifier.');
+    said.mockRestore();
+    expect(srv.publishes).toHaveLength(0);
+    expect(srv.drafts.has(name)).toBe(false);
   }, 30_000);
 
   it('control: a server that serves no `overlayVersion` gets an unpinned publish, as before', async () => {

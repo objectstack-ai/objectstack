@@ -23,6 +23,7 @@
  * is pinned in `ObjectView.viewConfigSaveWiring-10210.test.tsx`.
  */
 
+import { isRuntimeCreateTaken, type RuntimeCreateTaken } from './runtimeCreateTaken';
 import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
@@ -86,6 +87,8 @@ interface SentPut {
   name: string;
   ifMatch: string | null;
   ifNoneMatch: string | null;
+  /** objectstack#40125 — the save's create intent (`?createOnly=true`). */
+  createOnly?: boolean;
   label: unknown;
   status: number;
 }
@@ -160,10 +163,13 @@ function viewDoor(start: { draft?: Record<string, unknown> } = {}) {
     const ifNoneMatch = headers.get('If-None-Match');
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     const head = drafts.get(name)?.version ?? null;
+    // objectstack#40125 — a create (`createOnly`) is refused over a row of the name in either lifecycle.
+    const createOnly = url.searchParams.get('createOnly') === 'true';
     const refused =
       (ifMatch !== null && (head === null || ifMatch.replace(/^"|"$/g, '') !== head)) ||
-      (ifNoneMatch !== null && head !== null);
-    puts.push({ name, ifMatch, ifNoneMatch, label: body.label, status: refused ? 409 : 200 });
+      (ifNoneMatch !== null && head !== null) ||
+      (createOnly && (head !== null || published.has(name)));
+    puts.push({ name, ifMatch, ifNoneMatch, ...(createOnly ? { createOnly } : {}), label: body.label, status: refused ? 409 : 200 });
     if (refused) {
       return json(409, {
         error: `view/${name} has been modified since you loaded it.`,
@@ -416,19 +422,30 @@ describe('a view create carries the first-write pin (objectstack#36137)', () => 
     const door = viewDoor({ draft: pending });
     const env = viewEnvelope(OBJECT, { type: 'grid', columns: ['name'] }, { name: 'all', label: 'All' });
     expect(env.name).toBe(VIEW_ID);
-    await expect(createRuntimeMetadata('view', env.name, env, { metadataClient: door.client })).rejects.toMatchObject({
-      status: 409,
-      code: 'METADATA_CONFLICT',
-    });
-    expect(door.puts).toEqual([expect.objectContaining({ ifNoneMatch: '*', status: 409 })]);
+    // objectstack#40125 — refused as the taken name, the door's 409 its cause.
+    const refusal = await createRuntimeMetadata('view', env.name, env, { metadataClient: door.client }).catch((e: unknown) => e);
+    expect(isRuntimeCreateTaken(refusal)).toBe(true);
+    expect((refusal as RuntimeCreateTaken).cause).toMatchObject({ status: 409, code: 'METADATA_CONFLICT' });
+    expect(door.puts).toEqual([expect.objectContaining({ ifNoneMatch: '*', createOnly: true, status: 409 })]);
     expect(door.draftOf(VIEW_ID)?.body).toEqual(pending);
+  });
+
+  it('objectstack#40125 — is refused over a name only PUBLISHED (no pending draft): no draft is written, the published view is untouched', async () => {
+    const door = viewDoor();
+    const env = viewEnvelope(OBJECT, { type: 'grid', columns: ['name'] }, { name: 'all', label: 'Over the published' });
+    const refusal = await createRuntimeMetadata('view', env.name, env, { metadataClient: door.client }).catch((e: unknown) => e);
+    expect(isRuntimeCreateTaken(refusal)).toBe(true);
+    expect((refusal as RuntimeCreateTaken).itemName).toBe(VIEW_ID);
+    expect(door.puts).toEqual([expect.objectContaining({ name: VIEW_ID, createOnly: true, status: 409 })]);
+    expect(door.draftOf(VIEW_ID)).toBeUndefined();
+    expect(door.publishedOf(VIEW_ID)).toEqual(PUBLISHED);
   });
 
   it('writes a new name (control)', async () => {
     const door = viewDoor();
     const env = viewEnvelope(OBJECT, { type: 'grid', columns: ['name'] }, { name: 'mine', label: 'Mine' });
     await expect(createRuntimeMetadata('view', env.name, env, { metadataClient: door.client })).resolves.toBe(env.name);
-    expect(door.puts).toEqual([expect.objectContaining({ name: `${OBJECT}.mine`, ifNoneMatch: '*', status: 200 })]);
+    expect(door.puts).toEqual([expect.objectContaining({ name: `${OBJECT}.mine`, ifNoneMatch: '*', createOnly: true, status: 200 })]);
   });
 });
 

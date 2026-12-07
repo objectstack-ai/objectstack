@@ -2879,8 +2879,13 @@ async function registerAndSaveFlow(
                 // engine's collision probe cannot see (a row that failed to
                 // register, or one stored and never bound) — is refused, never
                 // overwritten by the copy. Answered as the taken-name refusal
-                // ({@link flowWriteRefusal}).
-                ...(door === 'clone' ? { parentVersion: null } : {}),
+                // ({@link flowWriteRefusal}). [#40125] And it states it is a
+                // create (`createOnly`): the pin alone asks only for no row of
+                // the written lifecycle, so a pending DRAFT of the new name in
+                // the target package passed it and the copy was published
+                // beside it. With `createOnly` that draft refuses the clone
+                // too, with the same taken-name refusal, and nothing is stored.
+                ...(door === 'clone' ? { parentVersion: null, createOnly: true } : {}),
                 ...(packageId !== undefined ? { packageId } : {}),
                 ...(actor ? { actor } : {}),
             });

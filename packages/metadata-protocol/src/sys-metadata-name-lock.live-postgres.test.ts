@@ -383,4 +383,56 @@ describe.skipIf(!PG_URL)('sys_metadata writers of one name, interleaved on a LIV
             { state: 'draft', package_id: PKG_B, label: 'B' },
         ]);
     });
+
+    /**
+     * [#40196] Two package publishes sharing two names, each promoting them in
+     * the opposite order inside its one transaction, as `publishPackageDrafts`
+     * does: the batch's names locked first (`repo.lockNames`), then one
+     * promotion per draft in the order the drafts were listed.
+     */
+    function publish(packageId: string, names: readonly string[], afterFirst?: { reached: () => void; hold: Promise<void> }) {
+        return engine.transaction(async () => {
+            await repo.lockNames(names.map((name) => ({ type: 'view', name })));
+            let first = true;
+            for (const name of names) {
+                await repo.promoteDraft(refOf(name), { actor: null, packageId });
+                if (first && afterFirst) {
+                    first = false;
+                    afterFirst.reached();
+                    await afterFirst.hold;
+                }
+            }
+        });
+    }
+
+    it('two multi-name publishes sharing two names in opposite orders both land: the second waits, no 40P01', async () => {
+        const x = freshName();
+        const y = freshName();
+        for (const packageId of [PKG_A, PKG_B]) {
+            for (const name of [x, y]) {
+                await repo.put(refOf(name), body(name, packageId), { parentVersion: null, actor: null, state: 'draft', packageId });
+            }
+        }
+        const hold = gate();
+        const reached = gate();
+        // A promotes x and is held there; B, the other package, promotes y then x.
+        const a = outcome(publish(PKG_A, [x, y], { reached: reached.open, hold: hold.wait }));
+        await reached.wait;
+        const b = outcome(publish(PKG_B, [y, x]));
+        const bWaited = await blockedOnLock(b);
+        hold.open();
+        const [ra, rb] = await Promise.all([a, b]);
+
+        const failure = (r: typeof ra) => (r.ok ? null : String((r.error as { code?: string }).code ?? r.error));
+        // Before the batch lock: B promoted y, then waited on A's x; A, released,
+        // waited on B's y, and PostgreSQL aborted one of them with 40P01.
+        expect({ bWaited, a: failure(ra), b: failure(rb) }).toEqual({ bWaited: true, a: null, b: null });
+        const active = await pool.query<{ name: string; package_id: string }>(
+            "SELECT name, package_id FROM sys_metadata WHERE state = 'active' AND name IN ($1, $2) ORDER BY name, package_id", [x, y],
+        );
+        expect(active.rows).toEqual([
+            { name: x, package_id: PKG_A }, { name: x, package_id: PKG_B },
+            { name: y, package_id: PKG_A }, { name: y, package_id: PKG_B },
+        ].sort((p, q) => (p.name === q.name ? p.package_id.localeCompare(q.package_id) : p.name.localeCompare(q.name))));
+    });
 });

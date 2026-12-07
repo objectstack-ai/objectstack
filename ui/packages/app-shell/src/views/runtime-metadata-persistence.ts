@@ -38,6 +38,7 @@
  * one ({@link announceDraftLedgerWrite}).
  */
 
+import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { MetadataConflictErrorSchema } from '@objectstack/spec/api';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
@@ -171,6 +172,12 @@ export interface RuntimePersistCtx {
    * before.
    */
   publishPin?: DraftPin | null;
+  /**
+   * objectstack#40125 — this write is a CREATE: sent as `createOnly`, so a name
+   * the package holds (published or draft) throws {@link RuntimeCreateTaken} and
+   * nothing is written. Absent, an edit that upserts: ⛔ never the default.
+   */
+  createOnly?: boolean;
 }
 
 /**
@@ -567,12 +574,20 @@ export async function createRuntimeMetadata(
   const packageId = ctx.app ? await pickRuntimeCreatePackage(ctx.app, type) : null;
   // objectstack#36137 — the first-write pin: a create over a name that already
   // holds a pending draft is refused `409 METADATA_CONFLICT`, never written over it.
-  await ctx.metadataClient.save(
-    type,
-    name,
-    body,
-    packageId ? { mode: 'draft', packageId, ifNoneMatch: '*' } : { mode: 'draft', ifNoneMatch: '*' },
-  );
+  // objectstack#40125 — and says it is a create: a PUBLISHED holder is refused too.
+  try {
+    await ctx.metadataClient.save(
+      type,
+      name,
+      body,
+      packageId
+        ? { mode: 'draft', packageId, ifNoneMatch: '*', createOnly: true }
+        : { mode: 'draft', ifNoneMatch: '*', createOnly: true },
+    );
+  } catch (err) {
+    if (isCreateConflict(err)) throw new RuntimeCreateTaken(type, name, packageId, err);
+    throw err;
+  }
   invalidateViewCaches(type, name, ctx);
   announceDraftLedgerWrite();
   return name;
@@ -727,14 +742,20 @@ export async function saveAndPublishRuntimeMetadata(
   const packageId = ctx.app ? await pickRuntimeCreatePackage(ctx.app, type) : null;
   let draftVersion: string | undefined;
   try {
+    // objectstack#40125 — a create says so (`createOnly`), per call, never by default.
+    const intent = ctx.createOnly ? { createOnly: true } : {};
     const receipt = await ctx.metadataClient.save(
       type,
       name,
       body,
-      packageId ? { mode: 'draft', ifNoneMatch: '*', packageId } : { mode: 'draft', ifNoneMatch: '*' },
+      packageId ? { mode: 'draft', ifNoneMatch: '*', packageId, ...intent } : { mode: 'draft', ifNoneMatch: '*', ...intent },
     );
     draftVersion = receiptVersion(receipt);
   } catch (err) {
+    // objectstack#40125 — for a create, the save's 409 is the name taken in
+    // that package (published, or a pending draft somebody else owns), not a
+    // draft of this item to review: nothing was written.
+    if (ctx.createOnly && isCreateConflict(err)) throw new RuntimeCreateTaken(type, name, packageId, err);
     if (isDraftVersionConflict(err)) {
       return 'pending-draft';
     }
@@ -953,6 +974,10 @@ export function saveAndPublishInPackage(
   return saveAndPublishRuntimeMetadata(type, name, body, {
     ...ctx,
     metadataClient: boundToPackage(ctx.metadataClient, packageId),
+  }).catch((err: unknown) => {
+    // The package was bound into the client, so the taken-name marker names it here.
+    if (isRuntimeCreateTaken(err) && err.packageId === null) throw new RuntimeCreateTaken(type, name, packageId, err.cause);
+    throw err;
   });
 }
 
