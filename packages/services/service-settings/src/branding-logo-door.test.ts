@@ -189,6 +189,14 @@ describe('the branding.logo_url write predicate', () => {
       .toMatchObject({ constraint: { reason: 'not_found' } });
   });
 
+  it('a stored-file logo is saved only by the person who uploaded it: a write with no acting person is refused it', async () => {
+    const system = (next: unknown) => brandingLogoWritePredicate(() => readerOver({ f: image('image/png', PNG_BYTES) }))({
+      namespace: 'branding', key: 'logo_url', next, current: null, organizationId: 'org_1', ctx: { enforced: false },
+    });
+    expect(await system('/api/v1/storage/files/f')).toMatchObject({ constraint: { reason: 'not_yours' } });
+    expect(await system('https://cdn.example.com/l.png')).toBeUndefined();
+  });
+
   it('leaves a value that is not a stored logo to the url grammar', async () => {
     expect(await ask(undefined, 'https://cdn.example.com/l.png')).toBeUndefined();
     expect(await ask(undefined, null)).toBeUndefined();

@@ -222,8 +222,10 @@ function logoRefusal(reason: string): SettingsWriteRefusal {
 /**
  * The write predicate on `branding.logo_url`: a stored logo is saved only when
  * the door would serve it, it is in the organization the setting is written
- * to, and the person saving uploaded it. A value that is not a stored logo is
- * left to the key's own `url` grammar.
+ * to, and the person saving uploaded it: a stored-file logo is saved only by
+ * the person who uploaded it, so a write with no acting person (`ctx.userId`
+ * unset) never saves one. A value that is not a stored logo, an external
+ * `http(s)` URL among them, is left to the key's own `url` grammar.
  */
 export function brandingLogoWritePredicate(reader: () => BrandingLogoImageReader | undefined): SettingsWritePredicate {
   return async ({ next, ctx, organizationId }) => {
@@ -236,6 +238,9 @@ export function brandingLogoWritePredicate(reader: () => BrandingLogoImageReader
     const fileOrg = read.image.organizationId;
     // Another organization's file reads as one that does not exist.
     if (organizationId && fileOrg && fileOrg !== organizationId) return logoRefusal('not_found');
+    // A stored-file logo is saved only by the person who uploaded it: a write
+    // with no acting person cannot be that person.
+    if (!ctx.userId) return logoRefusal('not_yours');
     if (ctx.userId && read.image.ownerId !== ctx.userId) return logoRefusal('not_yours');
     return undefined;
   };
