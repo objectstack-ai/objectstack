@@ -20,8 +20,8 @@
  *  - it ends the apps authorized to the account (consents, refresh and
  *    access tokens) and its approved device sign-ins, and no other
  *    account's, whatever plugins are mounted now: where the OAuth provider
- *    and device authorization are mounted, and where neither is (the rows an
- *    earlier mount left are ended all the same, by every reset);
+ *    and device authorization are mounted, and where neither is, by every
+ *    reset;
  *  - a reset that does not complete ends nothing;
  *  - a password change ends none of these, and mails the account
  *    `auth.password_changed_notice` listing what stays active (not a revoked
@@ -497,10 +497,8 @@ describe('a password reset ends every OAuth grant the account holds, whatever pl
   }, 60_000);
 
   /**
-   * A stage on which neither plugin is mounted (the provider is on by default,
-   * so it is turned off), the grant rows of
-   * the account and of another account written straight to the stores, as an
-   * earlier mount would have left them.
+   * A stage on which neither plugin is mounted, the grant rows of the account
+   * and of another account written straight to the stores.
    */
   async function unmountedStage() {
     const s = await stage({ plugins: { oidcProvider: false } });
@@ -519,7 +517,7 @@ describe('a password reset ends every OAuth grant the account holds, whatever pl
     return s;
   }
 
-  it('where neither plugin is mounted, a completed reset ends them all the same; another account keeps its own', async () => {
+  it('where neither plugin is mounted, a completed reset ends every grant the account holds; another account keeps its own', async () => {
     const s = await unmountedStage();
     expect(await grantsOf(s, s.userId)).toEqual(ALL);
 
@@ -584,7 +582,7 @@ describe('a password reset ends every OAuth grant the account holds, whatever pl
     expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
   }, 60_000);
 
-  it("where neither plugin is mounted, the administrator's forced reset ends them all the same and reports the app; another account keeps its own", async () => {
+  it("where neither plugin is mounted, the administrator's forced reset ends every grant the account holds and reports the app; another account keeps its own", async () => {
     const s = await unmountedStage();
 
     const forced = await s.fire(
