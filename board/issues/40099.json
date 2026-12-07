@@ -1,0 +1,36 @@
+{
+  "number": 40099,
+  "kind": "pull_request",
+  "title": "test(dogfood): explicit per-case timeout on wall-package-refusal install round-trip cases",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T05:11:20Z",
+  "updated_at": "2026-12-07T06:20:14Z",
+  "closed_at": "2026-12-07T06:20:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T06:20:12Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40099",
+  "body": "Fixes #40079\nFixes #40078\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只调整一个内部回归测试的等待时长,产品行为不变。\n- 为合并队列解决偶发踢出:这条测试在长时间运行的分片上超时,两次把排队中的改动整组踢出。\n- 出错也只影响测试本身,可直接撤回,不影响任何用户数据或功能。\n- 无\n\n## What changes\n\n`packages/qa/dogfood/test/wall-package-refusal.dogfood.test.ts` only. The three cases that complete real install-local and `/packages` round trips (install, upgrade, uninstall, delete) get an explicit per-case timeout, `PACKAGE_ROUND_TRIP_CASE_TIMEOUT = 60_000`, with the measurement and the reason in a code comment beside the constant:\n\n- the walled CONTROL case (`CONTROL: the platform operator installs, upgrades and uninstalls a catalog-carrying package, and deletes one at /packages`), both `isolated` and `group`: the case that timed out in the queue;\n- the `single` CONTROL case (the same install, upgrade, uninstall and delete, by the `manage_metadata` holder);\n- the ADR-0131 D12 items 7-8 case (one real operator install and a `/packages` create among the refused calls).\n\nEvery other case completes no install round trip (refused calls and grant reads only, 9-31 ms) and keeps vitest's 5 s default. No skip, no quarantine, no file- or config-wide timeout raise, no assertion touched.\n\nWhy 60 s: it is the per-case value the sibling `wall-environment-metadata-refusal.dogfood.test.ts` gives its install and `/packages` cases (`}, 60_000);`). It is about 11x the queue reading and still stops a hung install well inside the shard.\n\nThe queue reading: merge-queue Dogfood Regression Gate run 47738542884 (#40041) ran the walled CONTROL at 5413 ms on an 835 s shard and failed with `Test timed out in 5000ms`, no assertion failing; run 47736730599 (#40015) carried the same signature. That points to load on a long shard, not to product behaviour.\n\n## Tests\n\nMeasurement table: per-case durations, verbose reporter, local container, `origin/main` 2ac80ad65 (baseline) and branch head 18d69c49c (fix), lock-held, shared box.\n\n| case | baseline runs 1-3 | fix runs 1-3 | share of the 5 s default (local max) | queue reading |\n|---|---|---|---|---|\n| isolated CONTROL | 2310 / 2074 / 2188 ms | 2228 / 2139 / 2306 ms | 46% | 5413 ms (timeout) |\n| group CONTROL | 2463 / 2610 / 2217 ms | 2536 / 2367 / 2665 ms | 53% | |\n| single CONTROL | 2307 / 2279 / 2172 ms | 2118 / 2340 / 2692 ms | 54% | |\n| isolated D12 items 7-8 | 926 / 1008 / 939 ms | 914 / 988 / 1054 ms | 21% | |\n| group D12 items 7-8 | 881 / 952 / 995 ms | 871 / 846 / 1061 ms | 21% | |\n| every other case (14) | 9-31 ms | similar | under 1% | |\n\nEvery run: `Tests  19 passed (19)` (3 baseline, 3 fix).\n\n<details><summary>Ablation: a tiny testTimeout shows the per-case timeouts carry the heavy cases</summary>\n\n`pnpm exec vitest run --maxWorkers=2 --reporter=verbose --testTimeout=500 test/wall-package-refusal.dogfood.test.ts` in `packages/qa/dogfood`:\n\n- at the fix (18d69c49c): exit 0, `Tests  19 passed (19)`; the five heavy cases ran 1018-2707 ms, past the 500 ms default, because their per-case timeout governs them; the 14 light cases passed under 500 ms.\n- with the file restored to the baseline (`git restore --source=2ac80ad65`, then restored to HEAD; `git status --porcelain` empty): exit 1, `Tests  5 failed | 14 passed (19)`, 5 times `Test timed out in 500ms.`: exactly the two walled CONTROL cases, the single CONTROL and the two D12 cases.\n\n</details>\n\n## Acceptance notes\n\n- Test-only, private package (`@objectstack/dogfood` is `private: true`), so `skip-changeset`.\n- The other route triage named (splitting install from upgrade into separate cases) was not taken: the CONTROL pins one install-upgrade-uninstall sequence on shared state, and splitting it would make later cases depend on earlier ones.\n\n## Verification\n\nTwo-minute check: `cd packages/qa/dogfood && pnpm exec vitest run --testTimeout=500 test/wall-package-refusal.dogfood.test.ts` passes 19/19 on this branch and fails 5 timeouts on `main` (after the dependency closure is built).\n\nFiles to read first: the constant and its comment near the top of the test file, then the three `}, PACKAGE_ROUND_TRIP_CASE_TIMEOUT);` closers.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN\n"
+}

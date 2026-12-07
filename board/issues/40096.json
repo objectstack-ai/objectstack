@@ -1,0 +1,37 @@
+{
+  "number": 40096,
+  "kind": "pull_request",
+  "title": "feat(account-menu): a host opts in with features.hostOrganizationMenu; built-in organization rows and switcher yield (#40089)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T04:38:18Z",
+  "updated_at": "2026-12-07T06:27:02Z",
+  "closed_at": "2026-12-07T06:27:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T06:27:00Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40096",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSNQ8rjDuEMf2DGkvenk4YBM)_\n\nFixes #40089\n\n## What changes\n\nThe host opts in, and package metadata cannot. This reworks the first head (`ee059905`), whose \"any non-built-in id is a host row\" rule failed L2: S1/S2, any package row removed the built-ins and the switcher. That id rule is reverted in full.\n\n- **`packages/spec`**:\n  - `AuthFeaturesConfigSchema` declares `hostOrganizationMenu: boolean` (optional).\n  - `PUBLIC_AUTH_FEATURES` classifies it: surface `shell`, `hide-when-on`, exempt (no spec input gates it), with its readers named.\n  - Generated references and `authorable-surface/api.json` are regenerated (`check:generated --fix`, 1 stale artifact).\n- **`packages/plugins/plugin-auth`**:\n  - New host option `AuthManagerOptions.hostOrganizationMenu?: boolean`.\n  - `getPublicConfig()` serves `features.hostOrganizationMenu`, always as a boolean (`=== true`). It must always be present because the built-in rows' predicate names it, and a predicate naming an absent key withholds the row.\n- **`packages/platform-objects` `account.app.ts`**: the two built-in rows' `visible` becomes `features.multiOrgEnabled != false && features.cloudManaged != true && features.hostOrganizationMenu != true`. The comment above `grp_account_menu` says a package's row is still only added.\n- **`ui/packages/app-shell` `useOrgMenuPosture.ts`**: `readOrgMenuPosture` reads `hostOrganizationMenu`. `offersOrganizationSwitcher` is false while it is on.\n- **`ui/packages/auth` `types.ts`**: the served `features` type declares the key.\n- The #39901 texts stay true as they stand: a package can add rows and cannot remove the platform's.\n\n## Why\n\nThe cloud control plane is multi-organization but never cloud-managed: `OS_CLOUD_MANAGED` is off there, and with it on the plane's open sign-up audience refuses to boot. Its own 我的组织 page covers entering an organization and creating one. Without a host signal, contributing that row draws two My Organizations rows. This unblocks the control-plane half of objectstack-ai/cloud#5494, which sets the option in the control plane's auth config.\n\n## Review findings\n\n- **S1 / S2:** the yield is a host option (`AuthManagerOptions`), not anything a package writes. Pinned by the test \"a package's row in the organization group without the host flag is added beside the built-in rows, which stay with the switcher\".\n- **S3:** declared `Clause-②: yes (widening)` and `Metadata-protocol: added`, with `minor` on all five moved packages. A new public flag widens the served contract and the host options, and `requiresFeature` accepts the new value (the regenerated `object.mdx` / `action.mdx` show it). The meaning of existing metadata is unchanged.\n- **N1:** moot. The shell no longer lists built-in ids. The rows read the flag in their own `visible`, which `account-menu-group.test.ts` pins.\n- **N2:** new test. With the host flag on and the host row's API read never answering, neither the host row nor the built-in rows are drawn in that window.\n- **N3:** moot. Nothing is judged on served-vs-declared rows any more.\n- **N4:** the cloud-managed + host-row case was already pinned (\"cloud-managed: the cloud's row … renders, first\").\n\n## Verification\n\n- `vitest run packages/app-shell/src/layout/ packages/app-shell/src/hooks/`: 303 files, 2814 tests pass. This run surfaced three menu fixtures serving no `hostOrganizationMenu`, which were updated.\n- `AppHeader.myOrganizations.test.tsx` has three cases for this card:\n  - Host flag on, plus the host row: only the host row, no built-in rows, no switcher, and the row navigates.\n  - Package row without the flag: added beside the built-in rows, with the switcher.\n  - Host flag on with the row's read pending: nothing is drawn in the organization section.\n- `plugin-auth` `public-feature-registry.test.ts` (served boolean key set ≡ registry, stable across configs) and `auth-config-request-language.test.ts`: 7 pass.\n- `platform-objects`: 139 files, 2502 tests pass, including `account-menu-group.test.ts` and the feature-gate completeness guard.\n- `spec` `src/kernel` + `src/api`: 130 files pass after updating the registry count pin (15 → 16) and the served-fixture key list.\n- `pnpm --filter @objectstack/spec build` + `check:generated`: 14/14 artifacts fresh after `--fix`.\n- Browser screenshots (`objectstack dev` app-showcase, isolated posture, admin in two organizations; en/zh-CN × desktop 1280×800 / phone 390×844) are in the seat's evidence folder `evidence/objectstack-40089/`:\n  - `control-*` is main today: 我的组织 · 创建组织, with the switcher on the phone.\n  - `after-*` was taken on the first head with a local-only demo host row, and shows the rendering this head produces when the host sets the option: the host's row with ↗ only, no built-in rows, no switcher.\n  - `os dev` has no way to set an `AuthManagerOptions` field, so the option itself is browser-verified on the real host in the cloud#5494 control-plane follow-up.\n\nClause-②: yes (widening)\nMetadata-protocol: added\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; lint passes on the changed files.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: generated artifacts regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/` (the references are regenerated, not hand-edited).\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjMg6r6nVfcAADVPeFv\n<!-- signed: repo:cloud@hotlong · hotlong · session_01Q4EjjMg6r6nVfcAADVPeFv -->"
+}

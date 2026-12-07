@@ -1,0 +1,35 @@
+{
+  "number": 40093,
+  "kind": "pull_request",
+  "title": "fix(pm): bounce reading exempts an unrelated queue red only at the pull's current head",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T04:32:58Z",
+  "updated_at": "2026-12-07T05:13:21Z",
+  "closed_at": "2026-12-07T05:13:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T05:13:19Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40093",
+  "body": "Fixes #39974\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:车队巡检与交棒工具读合并队列失败评论的方式变了,与本 PR 改动目录无关、且停在当前提交上的失败,不再把 PR 判为被退回。\n- 属于「合并队列失败分诊」这张卡的第二步(读取方),替席位解决无关失败也要重走复审的空转。\n- 读错的后果只是多一轮复审或少挂一次标签;提交一旦移动就照旧判退回,改动可直接撤回。\n- 无\n\n## What changes\n\n`scripts/pm/bounce-reading.mjs` is the one reading of \"was this pull sent back for changes\" that the H48 patrol row (`check-half-states.mjs`) and `label-write.mjs --handoff` both ask. PR 1 of this card (pull 40021, merged) made the merge-queue triage workflow end every comment whose pull head it read with one class marker, `merge-queue-CLASS|pr=N|head=SHA40|run=RUN` inside an HTML comment, CLASS one of `infra:no-runner`, `unrelated`, `failure`. This PR is the reader, per ruling record 7465337021 item (2):\n\n- A triage comment is NOT a queue-red trigger when its one class marker reads `infra:no-runner` (unchanged), or `unrelated` AND its `head` equals the `headSha` handed in, the pull's current head.\n- `unrelated` at an older head still bounces: the head moved, so the fix push owes its re-review, which is what keeps the ruling's re-review-before-relabel property. `failure`, no marker (the workflow writes none when its head read failed) and any marker the reading refuses all stay bounces, exactly as before.\n- A `headSha` that is not a 40-hex sha (undefined, empty) exempts nothing through `unrelated` (fail closed).\n- Contract review 7468964318 nit N3: a JS `m`-flag anchor treats U+2028/U+2029 as line ends, so text inside the comment (a turbo DIR, a log line) could open a forged marker line. The reader is now literal: the body is split on newline only (one trailing CR per line dropped); each marker grammar is a whole-line regex with no `m` flag, so a line holding any other character (control, separator, space) is no marker; the class-marker spelling may occur once in the whole body, anywhere, or the class is refused; and the one marker must sit below the comment's one per-run marker line and name the same run. A refused class reads as a plain queue-red, a bounce.\n- `MERGE_QUEUE_NO_RUNNER_MARKER` loses its `m` flag (it is now applied per line) and gains head/run captures; new exports `MERGE_QUEUE_UNRELATED_MARKER`, `mergeQueueClassOf`, `queueRedExempt`; `queueRedRemovals(rows, headSha)` takes the head. The header paragraph that said the queue-red trigger is not narrowed to the current head is rewritten as \"The queue-red exemptions\".\n- Callers need no change: `label-write.mjs --handoff` passes the `headSha` it read the pull at, and both `check-half-states.mjs` sweeps pass `String(pr.head?.sha ?? '')`, where an empty string fails closed.\n\nNo changeset: `scripts/pm` is not a published package (fast-track path), so this declares `skip-changeset`.\n\nRead first, by risk:\n1. `scripts/pm/bounce-reading.mjs`, `mergeQueueClassOf`: the order of the refusals (spelling count, per-run line count, line match, placement, run).\n2. `scripts/pm/bounce-reading.mjs`, `queueRedExempt`: the head equality and the full-sha guard.\n3. `scripts/pm/check-half-states.mjs`, battery `H48 bounced pull`: the ten new rows and the pin 34 to 44.\n\nTwo-minute verification: `node scripts/pm/check-half-states.mjs --self-test` prints `H48 bounced pull 44/44` in its final line and exits 0.\n\n## Tests\n\n<details><summary>Self-test rows (battery H48 bounced pull, 34 to 44, pin raised to 44)</summary>\n\n- `unrelated` at the current head: reading `clear`, the H48 finding stands.\n- `unrelated` at an older head: `bounced`, no finding.\n- `failure` marker, and no class marker: both `bounced`.\n- headSha undefined, empty, or not lower-case hex: `unrelated` exempts nothing; `infra:no-runner` stays exempt on any head.\n- Two class markers in one comment (unrelated+failure, unrelated+unrelated, no-runner+failure): `bounced`.\n- N3: the old `m`-flag grammar does find a marker forged behind U+2028 (the hazard is real); behind U+2028 or U+2029, alone, beside the real `failure` marker, and for `infra:no-runner`: `bounced`.\n- A marker line ending in BEL, U+2028, a space or NBSP: `bounced`; a CRLF line end is still a marker (`clear`).\n- Marker above the per-run line, naming another run, or two per-run lines: `bounced`.\n- A newer real red after an exempt one: `bounced`, dated from the newer one.\n- Source pin: the workflow still prints the class marker, below the per-run marker.\n\n</details>\n\n<details><summary>Ablations (each on the committed tree, restored by checkout, hash-object equal to HEAD after)</summary>\n\n- Head equality removed: 1 red, the `unrelated` at an OLDER head row (got `clear,string`).\n- Split on newline OR U+2028/U+2029: 2 red, the N3 row (got `true,clear,clear,bounced,clear`) and the stray-character row (got `bounced,clear,bounced,bounced,clear`).\n- The more-than-one-spelling refusal removed: 1 red, the two-marker row (got `clear,clear,clear`).\n\n</details>\n\n## Acceptance notes\n\n- `pnpm check:i18n-coverage` (derived for these paths as a whole-tree family) exits 3, PREREQUISITE NOT MET: it runs the built CLI and the examples build closure, absent in this worktree. Not measured locally; CI builds them.\n\n## Verification\n\n<details><summary>Local gates at head 4cb487abc</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 69 commands for the two changed paths; 68 ran with exit 0 at 4cb487abc, including `pnpm check:pm-half-states` (5539 cases pass, `H48 bounced pull 44/44`), `check:pm-label-write`, `check:pm-governed-merges`, `check:pm-dispatch-gates`, `check:entry-guard`, `check:parse-guard`, `check:agent-test-spelling`, `check:issue-citations`, `check:closing-target-claim`, `check:nul-bytes`, `check:commit-card-trailers`. `--ran` reconciliation: `69 derived famil(ies) accounted for — 68 run, 1 NOT-MEASURED`. Also run (named by the dispatch, not derived for these paths): `pnpm check:pm-skill-id-lint`, exit 0, `135 file(s) clean`. CI runs the full farm.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSFoLpCi353M1e3SuD\n"
+}

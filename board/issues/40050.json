@@ -2,7 +2,7 @@
   "number": 40050,
   "kind": "pull_request",
   "title": "feat(plugin-chatbot): composer accept list, size limit and refusal notice on the core entry; the workbench ask box refuses in the composer's words",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-07T00:13:50Z",
-  "updated_at": "2026-12-07T01:49:00Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-07T02:31:42Z",
+  "closed_at": "2026-12-07T02:31:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T02:31:40Z",
   "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40050",

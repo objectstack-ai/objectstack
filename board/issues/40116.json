@@ -1,0 +1,31 @@
+{
+  "number": 40116,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): a password reset ends every OAuth grant the account holds, whatever plugins are mounted now",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T07:17:17Z",
+  "updated_at": "2026-12-07T07:53:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40116",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:任何账户重置密码后(邮件链接、短信验证码、管理员强制重置、运维命令),该账户持有的全部 OAuth 授权与设备登录都被结束,无论当前装载了哪些插件。\n- 为什么做:让重置密码的规则对所有入口一致,与它已经结束的应用注册和 SCIM 凭据走同一条项目数据库路径。\n- 出错会怎样:最坏情况是重置后某个已授权的应用需要重新授权;其他账户的授权不受影响,可直接撤回本改动。\n- 要你做什么:无\n\n## What changes\n\nA password reset ends every OAuth grant the account holds, whatever plugins are mounted now.\n\n- Every reset door (the self-service doors, the administrator's forced reset with revocation on, `os user set-password`, and leaving development mode for the seed accounts) ends the account's `sys_oauth_consent`, `sys_oauth_refresh_token`, `sys_oauth_access_token` and `sys_device_code` rows through the project database (`storedOAuthGrants`), the same path the operator's reset already used. The rows of every other account are untouched.\n- `forced-reset-revocation.ts`: `revokeSessionsAndApiKeys` now builds the grant store from the engine it already holds, so its `oauth` option is gone, and so are the callers' adapter/registry plumbing (`admin-user-endpoints.ts`, `dev-seed-credential-retirement.ts`, `operator-password-reset.ts`). With no data engine it reports the authorized apps among what it could not find.\n- `auth-manager-after-hook.ts`: the completed self-service reset hands `storedOAuthGrants(engine)`; only a manager with no data engine (better-auth's in-memory store) still hands better-auth's own adapter.\n\nRead first:\n1. `packages/plugins/plugin-auth/src/auth-manager-after-hook.ts` `resetOAuthGrantsOf`: which store the self-service reset ends grants through.\n2. `packages/plugins/plugin-auth/src/forced-reset-revocation.ts` (the `endAuthorizedApps` call): the forced and operator resets.\n3. `packages/plugins/plugin-auth/src/password-reset-ends-added-access.test.ts`, the `whatever plugins are mounted now` describe block.\n\nTwo-minute check: `cd packages/plugins/plugin-auth && pnpm exec vitest run --maxWorkers=2 src/password-reset-ends-added-access.test.ts` prints `Tests  38 passed (38)`.\n\n## Tests\n\n- `password-reset-ends-added-access.test.ts`: with neither the OAuth provider nor device authorization mounted, the account's grant rows and another account's are written to the stores; the self-service reset, the administrator's forced reset and the operator's reset each end the account's rows and leave the other account's in place. The mounted-case pins stay as they were. The store-failure pin now fails the engine's delete.\n\n<details><summary>Readings at 2ba460eddc</summary>\n\n- `pnpm --filter @objectstack/plugin-auth test`: Test Files 302 passed (302), Tests 6419 passed, 10 skipped (6429).\n- `pnpm --filter @objectstack/plugin-auth typecheck`: exit 0, `check:test-typecheck: OK`.\n- Ablation (`scripts/ablation-replace.mjs`, restored to the HEAD blob each time):\n  - the self-service reset handed better-auth's adapter again (`auth-manager-after-hook.ts`): 1 failed / 37 passed, the failure being the neither-mounted self-service pin (rows `{ consents: 1, ... }` where none were expected); mounted pins green.\n  - the forced reset handed no grant store (`forced-reset-revocation.ts`): 5 failed / 33 passed, the forced and operator pins in both the mounted and the neither-mounted case.\n\n</details>\n\n## Acceptance notes\n\n- With no data engine, the administrator's forced reset now ends no OAuth grant (it previously read better-auth's adapter there) and its warning names the authorized apps among what was not revoked; such a deployment holds no session, key, application or credential store either.\n\n## Verification\n\n<details><summary>Local gates at 2ba460eddc</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands`: 74 families, all run, each exit 0. `check:dts-closure` and `check:dual-build-cjs-loads` first read red because the dependency closure had been built with `OS_SKIP_DTS=1` (missing `@objectstack/organizations` declarations); after `pnpm --filter @objectstack/organizations build` both exit 0.\n- `dispatch-gates.mjs --ran`: 74 derived, 74 run, 0 NOT-MEASURED, 0 UNRUN.\n- `node scripts/check-platform-checklist.mjs --changed-from origin/main`: exit 0, 0 anchors lost.\n- `test:repo` and the full CI farm are left to CI.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPa955GQ7VScPywWWb\n\n<!-- signed: security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb -->\n"
+}

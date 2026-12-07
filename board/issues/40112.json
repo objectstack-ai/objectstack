@@ -1,0 +1,32 @@
+{
+  "number": 40112,
+  "kind": "issue",
+  "title": "Activity feeds print a rich text or markdown change as raw markup (record Activity tab and the workbench home feed)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T06:33:11Z",
+  "updated_at": "2026-12-07T07:15:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40112",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\nSince #40041 / #40063 a `richtext` value is written as HTML from a toolbar, and `markdown` / `html` values are edited in a panel. When such a field changes, both activity surfaces print the stored markup as the change text:\n\n- Record page → 动态 tab (`sys_task` 说明, a `richtext` field):\n  `说明: 空 → <p>回电要点：<strong>报价</strong></p><ul><li><p>确认交期</p></li></ul>`\n- Workbench home → 活动动态 (same change):\n  `说明: ∅ → <p>回电要点：<strong>报价</strong></p>…`\n- A `markdown` change (Starter `article.body`) prints `# 欢迎 这是**加粗**文字。 - 第一项 …` with the newlines collapsed.\n\nThe workbench feed also prints the audit writer's empty marker `∅` literally, where the record tab already reads it as 空 (`WRITER_EMPTY_VALUE_TEXT` in `ui/packages/plugin-detail/src/renderers/recordActivityFeed.ts:504`); `HomeActivity` (`ui/packages/app-shell/src/console/home/HomeRail.tsx:669`) does not share that reading.\n\n## Repro (local stack, latest main 6e9dd2807a)\n1. Open any `sys_task` record and click 说明. In the toolbar editor, type text, make one word bold, add a bullet item, and save.\n2. Open the record's 动态 tab and the workbench home.\n\n## Expected\n- A change to a `richtext` / `html` / `markdown` field is shown as plain text: tags stripped (or rendered through the same sanitizer as the read face), newlines kept, and truncated with the existing 展开.\n- Never print raw tags or markdown syntax.\n- The workbench feed reads an empty side the same way as the record tab (空 / \"empty\"), not `∅`.\n\n## Acceptance\n- The repro above shows `说明: 空 → 回电要点：报价 · 确认交期` (or an equivalent plain-text face) on both surfaces.\n- A `<script>` stored in an `html` field never executes in either feed.\n- Tests: the change-text formatter strips markup per field type, and the workbench feed and the record tab agree on the empty side."
+}

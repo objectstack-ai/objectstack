@@ -2,8 +2,8 @@
   "number": 40003,
   "kind": "issue",
   "title": "hand lock: the formula, runtime and MCP comments still say the AI assistant ignores uiReadonly",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -19,9 +19,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-06T21:15:14Z",
-  "updated_at": "2026-12-06T22:47:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T05:31:33Z",
+  "closed_at": "2026-12-07T05:31:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 1,
   "locked": false,

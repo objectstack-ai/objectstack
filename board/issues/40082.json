@@ -1,0 +1,36 @@
+{
+  "number": 40082,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot): do not list cited passages before the answer has begun",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T03:32:27Z",
+  "updated_at": "2026-12-07T04:31:59Z",
+  "closed_at": "2026-12-07T04:31:57Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "merged_at": "2026-12-07T04:31:57Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40082",
+  "body": "Fixes #40077\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：AI 对话里，答复还没写出第一个字时，不再先冒出一大片「引自记录」的引用原文；答复写完后，没被正文引用到的原文照常列在下面。\n- 为什么做：模型先核对引用、再写答复，页面把核对好的原文提前全列出来，答复一出来又消失，看着像出错。\n- 出错会怎样：最坏是某个回合该列的引用没列出来，答复本身不受影响；撤回本次合并即可恢复。\n- 要你做什么：无\n\n## What changes\n\n- `ChatbotEnhanced.tsx`, `citationHosts`: a turn's citations get a place to be drawn only once the turn draws an answer. That is visible text or a question card, or, once the message has stopped streaming, a chart or a draft review. The \"(called a tool)\" placeholder of a stored step is not an answer.\n- The package README and `content/docs/frontend/plugins/plugin-chatbot.mdx` say so.\n\n## Why\n\n`cite_records` verifies the list before the answer is written, so the list reaches the chat ahead of the first word. The chip list meant for a turn that ends without prose was also drawn for a turn that had not started its prose.\n\n## Verification\n\nFive new tests in `ChatbotEnhanced.recordCitations-37365.test.tsx`, under \"no citation is listed before the turn draws an answer\":\n\n- Live, before the first word: none listed; once the answer has ended, a citation it does not quote is listed.\n- Live, with a chart drawn before the first word: none listed; a turn that ends on the chart lists them.\n- A turn that ends on a question card lists them (unchanged behaviour; passes without the fix too).\n- A draft review: listed once the turn has ended, not while it streams.\n- Opened from history while the turn still runs: none listed, whichever step was stored last; listed once the stored answer arrives.\n\nWithout the fix, the other four fail.\n\nRun locally at 6e12fa3de5:\n\n- `pnpm --dir ui exec vitest run packages/plugin-chatbot/`: 95 files, 944 tests passed.\n- `pnpm run type-check` in the package: clean. eslint on the two changed source files: 0 errors.\n- 57 repository gates, 55 of them from `dispatch-gates.mjs --commands`: 56 exit 0. `check:skill-examples` measured nothing, because a package it reads has no built declarations here; CI runs it.\n- Not run locally: the gates' own self-tests, `check:type-check-debt`, `vitest run scripts/` under `ui/`, and a browser check of the fix.\n\n## Acceptance notes\n\n- Intended change: a turn that has ended with no answer at all (no text, question card, chart or draft review) no longer lists its citations.\n- Known limit: when a conversation is opened from history while its turn still runs, and a stored step already carries a chart, the citations are still listed early. A stored message does not say whether its turn has ended.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

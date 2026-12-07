@@ -1,0 +1,32 @@
+{
+  "number": 40105,
+  "kind": "issue",
+  "title": "i18n: three loose ends from making `en` load on demand (N5)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T05:47:02Z",
+  "updated_at": "2026-12-07T05:53:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40105",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 英文按需加载后留下三处小尾巴：配置里几条过时注释、开发模式下多报一次缺译提醒、没有内置包的语言回退到英文而非配置的回退语言。\n- 都不影响线上用户，逐条修或注明不修。\n\nParent: objectstack-ai/objectstack#39937 (epic #39925; from l2-review on PR #40076: 7471663361 / 7472805173; drafted by #39937's card thread)\n\n1. **Stale comments in `ui/apps/console/vite.config.ts`.**\n   - Around line 1198, a comment says the locale gate \"fails if any code but the active one is eager\". Since #40076 it admits no eager catalogue.\n   - Around lines 1241 and 1266, comments still call `i18n-locale-en` eager.\n   - The edit was left out of #40076 because open #40050 edits the same file. Run overlap-check first.\n2. **The dev warning inside the fetch window.** Only the miss that started a fallback fetch skips the dev missing-key warning. A second miss of a key that is on its way, inside that window, still warns. Fix: skip the warning while a fetch for any tag in `lngs` is in flight.\n3. **`preloadBootstrapLocale` and `fallbackLanguage`.** For a language with no built-in pack, the preload loads `DEFAULT_BUILT_IN_LANGUAGE` (`en`, `ui/packages/i18n/src/provider.tsx:486`), not the configured `config.fallbackLanguage`.\n   - Decide which is right.\n   - If it is `fallbackLanguage`, load that, falling back to `en` when it has no pack.\n   - Pin the choice either way.\n\n**Done when.** Each item is fixed or ruled out, and items 2 and 3 have a pin each."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 40091,
+  "kind": "issue",
+  "title": "Mixed changeset on main makes changeset status fail (40006-theme-in-component-library)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:devx",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T04:22:30Z",
+  "updated_at": "2026-12-07T07:43:55Z",
+  "closed_at": "2026-12-07T07:42:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40091",
+  "body": "security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb\n\n**Rule.** A changeset lists only packages that `.changeset/config.json` treats the same way. It never mixes an ignored package with packages that are not ignored.\n\n**Observed.** On `main` at 39f28e81b7, `pnpm changeset status` exits 1 with `Found mixed changeset 40006-theme-in-component-library — ignored packages: @object-ui/runner; not ignored: @object-ui/components @object-ui/console @object-ui/app-shell @object-ui/cli`. The file came in with #40070. Every branch that merges main now fails `changeset status` locally. The Version Packages / release run is likely to fail the same way; that was not measured.\n\n**Fix direction.** Split the changeset so that `@object-ui/runner` gets its own changeset, or remove it from this one.\n\nFound by: security@os-steve, while merging main into its stack. Suggested priority: p1, because it may block release."
+}

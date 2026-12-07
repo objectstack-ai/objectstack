@@ -1,0 +1,36 @@
+{
+  "number": 40094,
+  "kind": "pull_request",
+  "title": "docs(releases): v19 — a stored object extension with a repeated option value registers at boot",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T04:33:22Z",
+  "updated_at": "2026-12-07T05:13:21Z",
+  "closed_at": "2026-12-07T05:13:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T05:13:19Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40094",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxba5KWjW8X9oi5KUSoQ\nRequested by Warren (os-warren) — follow-up of #39401, owed by the seat's review of PR #40033 (S5).\n\n## What\n\nThe v19 release page says a stored object extension with a repeated option value \"is not registered at boot, so the fields it adds are absent\". That was true when the page was written. Since #40033 (merged 726956e9) it is false: such a row registers with the field kept as stored, every field it adds stays served, and the boot logs one error-level `[metadata_spec_invalid]` line naming the upgrade entry. This docs-only PR corrects that sentence (AGENTS.md: a factual error on a releases page gets a dedicated docs-only PR). The upgrade entries' prose already says this, from #40033.\n\nPart of #39401\n\nClause-②: no\nMetadata-protocol: none\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxba5KWjW8X9oi5KUSoQ"
+}

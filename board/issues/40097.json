@@ -1,0 +1,37 @@
+{
+  "number": 40097,
+  "kind": "pull_request",
+  "title": "fix: area:cloud sweep, week of 2026-12-01 — audience IGNORED line, hosted settings pins, hand-lock prose",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T04:40:13Z",
+  "updated_at": "2026-12-07T05:31:33Z",
+  "closed_at": "2026-12-07T05:31:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T05:31:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40097",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8CM48jGWVFo12kafqDxjtME)_\n\nPart of #39771\nCloses #40003\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：自托管部署的运维人员，在只存了允许的邮箱域名（或自助注册权限集）而部署声明的注册方式并不读它时，服务器日志重新出现一行“已忽略”的提示；其余只是说明文字与测试，用户无感。\n- 为什么做：本周云端衔接扫尾卡，把三张内部小卡（登录注册范围的后续修整、托管环境设置隐藏的补测、手动锁定字段的过时说明）合成一次交付。\n- 出错会怎样：最坏是多一行或少一行错误日志，注册方式本身不变；可直接撤回。\n- 要你做什么：无。\n\n## Rows\n\n| Row | Card | Shipped here | Left on the card |\n|---|---|---|---|\n| 1 | #38614 (folded, closed) | N8 the IGNORED line restored, N9 both comments reworded, N12 (a) and (b) cases | N11 (pass ordering): stopped, see Acceptance notes |\n| 2 | #34288 (open, stays open) | S2 the read-envelope PUT body pinned hosted; N1 every ai action classified and driven; N2 the hosted read door over both settings audit trails | S1 (census of settings-history readers): stopped, see Acceptance notes |\n| 3 | #40003 | the three stale hand-lock sentences | the skills eval JSON (a `skills/**` row) and ADR-0163, both named off this card's surface by the card itself |\n\n## What changes\n\n- `packages/plugins/plugin-auth/src/auth-plugin.ts`: in the audience composition, when no posture is stored and the declared posture does not read a stored sibling (a domain list under `open` / `invite_only`, a permission set under `invite_only`), log one `error` line `[auth] audience settings IGNORED`, naming the key(s) and the declared posture. The running audience is unchanged. A posture stored beside the sibling logs nothing (closing the wall leaves the hidden field's text behind on purpose).\n- `auth-settings-declared.ts`, `manifests/auth.manifest.ts`: comments state the rule as it now runs (stored posture, else the declared one).\n- `packages/formula/src/field-hand-lock.ts`, `packages/mcp/src/mcp-server-runtime.ts`, `packages/runtime/src/domains/mcp.ts`: the hand lock binds a person at the console and through the in-app assistant acting for one (cloud#5395 merged as cloud PR 5425 on 2026-12-04); REST, import, action, flow and MCP agent writes still set the field.\n\n## Tests\n\n- `auth-settings-live-status.test.ts`: four new cases: a domain list alone under declared `open` (line asserted), a permission set alone under declared `invite_only` (line asserted), CONTROL posture stored beside a list it does not read (no line), the posture cleared while the permission set stays stored (declared `email_domain` returns and reads the stored set).\n- `cloud-managed-settings.pin.test.ts`: the read-envelope body shape hosted and self-hosted; every ai `action_button` equals the refused list; the POST refusal loop now drives all twelve ai action ids.\n- `settings-read-door.pin.test.ts`: the hosted loop runs over `sys_setting_audit` and `sys_platform_setting_audit` as well.\n\n## Acceptance notes\n\n- **#38614 N11 stopped.** Running the passes in order inside plugin-auth does not stop a pass from reading a half-written batch: `SettingsService.setMany` emits a change after each row with awaited writes between rows, so a pass started by the first row can read the posture without the new set. The cause is in `packages/services/service-settings/src/settings-service.ts` (emit once after the batch, or hold the emits until the last row), which is outside this sweep's file surface. Proposed for its own row or card.\n- **#34288 S1 stopped, census reading.** `sys_audit_log` `config_change` rows written by `config-change-audit.ts` carry the readable before and after value of a non-secret key (`auditReadable`), and no reader of `sys_audit_log` consults `CLOUD_MANAGED_HIDDEN_SETTINGS` (grep: only `settings-read-door.ts` uses `cloudManagedRowScope`). So on a hosted process that mounts plugin-audit, a hidden non-secret `ai` key (for example `provider`, `default_model`, `openai_base_url`) or a `storage` key written in-process would be readable in that trail. Secrets stay masked digests. Closing it touches `config-change-audit.ts` or plugin-audit, outside this sweep's surface.\n- File surface: the order named the source files plus same-name tests; two test files the cards name for their items (`auth-settings-live-status.test.ts` for N12, `settings-read-door.pin.test.ts` for N2) were added, test-only.\n\n## Verification\n\nRead first: `auth-plugin.ts` (the new IGNORED block, after the permission-set composition), then `cloud-managed-settings.pin.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/auth-settings-live-status.test.ts -t 'ignored with an error line'` shows 2 passed.\n\n<details><summary>Local readings (head a58631e2)</summary>\n\n- `vitest run src/auth-settings-live-status.test.ts`: 42 passed.\n- Ablation: with the new `if (unread.length > 0)` forced false, the two IGNORED cases fail (2 failed), restored green.\n- `vitest run src/cloud-managed-settings.pin.test.ts src/settings-read-door.pin.test.ts`: 103 passed.\n- `pnpm --filter @objectstack/plugin-auth typecheck` (after building plugin-auth for its examples), `@objectstack/service-settings typecheck`: exit 0.\n- Derived gate list: see the report on the card; environment exits (shallow clone, no whole-workspace build) recorded NOT-MEASURED.\n\n</details>\n\n## Seat note (roll-forward)\n- #38614 N11 (the per-row emit from `setMany` in settings-service.ts) is outside this sweep's file surface. It rolls to its own card.\n- #34288 S1 (masking `config_change` before/after in `config-change-audit.ts`) is not in this PR. #34288 stays open for it, and this PR names #34288 without a closing keyword.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbY4EDh9xDJ8quaG1in\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxba5KWjW8X9oi5KUSoQ -->\n"
+}

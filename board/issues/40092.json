@@ -1,0 +1,33 @@
+{
+  "number": 40092,
+  "kind": "issue",
+  "title": "dispatch-gates --commands does not derive the spec package's own `test` task, so a spec exports-map change misses export-origins.test.ts until CI",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "finding",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T04:24:24Z",
+  "updated_at": "2026-12-07T04:31:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40092",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 派发前算「该跑哪些检查」的工具，改 spec 包的出口表时漏掉了 spec 包自己的单元测试。\n- 结果是一张 PR 的漏项要等到 CI 才红，多跑一轮。属工具缺口，不影响产品。\n\nParent: objectstack-ai/objectstack#39925 (found on #40029, PR #40074; L2 PASS 7471672262 raised it as a follow-up; dev head record 7471000950)\n\n## Reading\nOn PR #40074 head `3748602c`, `Test Core (4/12)` failed `packages/spec/scripts/export-origins.test.ts` › \"covers exactly the TypeScript entry points package.json publishes\": its hand-written `ENTRY_NAMESPACES` table listed 19 entries against the 20 the `packages/spec/package.json` exports map then published. The dev's pre-push round used `node scripts/pm/dispatch-gates.mjs --commands` over the PR's file surface (`packages/spec/package.json`, `packages/spec/tsup.config.ts`, `packages/spec/src/**`), and the derived command list held no run of the spec package's `test` task, so the table row was missed until CI. Fixed on the PR at `bdc2bb1f`; the gap in the derivation stays.\n\n## Possible change (not ruled)\nWhen the surface touches `packages/spec/package.json` (exports map) or `packages/spec/src/**`, derive the spec package's own `test` task (at least `packages/spec/scripts/*.test.ts`) in `--commands`.\n\n## Re-check\n`node scripts/pm/dispatch-gates.mjs --commands packages/spec/package.json | grep -n \"spec\"`"
+}

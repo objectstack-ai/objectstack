@@ -1,0 +1,35 @@
+{
+  "number": 40089,
+  "kind": "issue",
+  "title": "Account menu: built-in organization rows yield when a host contributes a row to grp_account_menu_organization",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-07T04:11:33Z",
+  "updated_at": "2026-12-07T06:34:59Z",
+  "closed_at": "2026-12-07T06:27:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40089",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nParent: #39900 · follows #39901 (#39923) · unblocks the control-plane half of objectstack-ai/cloud#5494\n\n## 维护者速读\n- 问题：账户菜单的「组织」分组（#39901）里，框架自带「我的组织」「创建组织」两行。云端控制面不能用 `features.cloudManaged` 隐藏它们（那个标志只在托管环境进程上开，控制面开了会拒绝启动），而宿主贡献机制又没有\"隐藏别人的行\"的写法，所以云端一贡献就会出现两个「我的组织」。\n- 做什么：只改壳层——`grp_account_menu_organization` 里一旦出现宿主贡献的行（id 不是那两个内置 id），内置两行就让位不画。不加新的 feature 标志。\n- 风险：没有宿主贡献时页面一字不变；可直接撤回。\n\n## Acceptance\n- No host contribution in the group → the two built-in rows render as today (CONTROL).\n- A host contributes one row to the group → only the host's row renders; the built-in 我的组织 / 创建组织 rows are not drawn.\n- Rows in other groups are unaffected.\n- Tests pin both cases; desktop + phone screenshots in the PR.\n\n## Cloud follow-up (not this card)\nAfter a pin carries this, cloud#5494's follow-up PR contributes 我的组织 on the control plane (same-origin organization_switch page, unconditional; the page offers 创建组织)."
+}

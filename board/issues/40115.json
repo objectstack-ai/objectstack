@@ -1,0 +1,36 @@
+{
+  "number": 40115,
+  "kind": "pull_request",
+  "title": "fix(changeset): drop ignored @object-ui/runner from the 40006 changeset",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T07:15:14Z",
+  "updated_at": "2026-12-07T07:42:56Z",
+  "closed_at": "2026-12-07T07:42:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T07:42:54Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40115",
+  "body": "Fixes #40091\n\nrepo:objectstack@os-steve · os-steve · session_01ADHkmQ51Pup8oM5qeWWPW3\n\nRequested by **Steve** · project thread\n\n## 维护者速读\n\n- 用户无感:只改一份待发布的变更说明,不影响任何已发布的功能。\n- 所属主题:发版流水线;替每六小时一次的版本 PR 任务解除失败。\n- 出错影响:只是一行元数据,可直接撤回;不改它则版本 PR 继续失败。\n- 要你做什么:无。\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nRemoves the `'@object-ui/runner': patch` line from the frontmatter of `.changeset/40006-theme-in-component-library.md`. `@object-ui/runner` is in `ignore` in `.changeset/config.json`, so the changeset mixed an ignored package with four non-ignored ones, which `@changesets/assemble-release-plan` refuses (\"Found mixed changeset\"). Runner releases nothing, so dropping it is the whole fix. The prose is unchanged: it describes runner's `@theme` declaration, not a runner release.\n\n## Tests\n\n`pnpm changeset status` before: exit 1 (mixed changeset), per the card. After, on this branch: exit 0.\n\n## Acceptance notes\n\n- No new changeset: this edits a pending one and ships nothing of its own.\n- Gate blind spot (not edited here): the PR-layer checks on #40070 did not catch the mix; `check-empty-changeset` and `check-changeset-no-major` read only emptiness and bump size, not ignore-list membership. Left to triage as stated.\n\n## Verification\n\nRun `pnpm changeset status`; expect exit 0 and no \"mixed changeset\" text.\n\n🤖 Generated with [Claude Code](https://claude.ai/code)\n\nhttps://claude.ai/code/session_01ADHkmQ51Pup8oM5qeWWPW3\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQ51Pup8oM5qeWWPW3 -->\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 40095,
+  "kind": "pull_request",
+  "title": "feat(fields): a notification template's channel is a dropdown of the served template channels",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T04:37:05Z",
+  "updated_at": "2026-12-07T06:05:22Z",
+  "closed_at": "2026-12-07T06:05:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T06:05:20Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40095",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9B6K5f8HhTP6pSLkMGtNifg)_\n\nPart of #39660\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在通知模板表单里填\"通道\"时，输入框变成下拉，只列服务端支持的通道（邮件、短信）；此前要手打。\n- 属于通知模板表单易用性收口，替写模板的管理员省去猜通道名、被服务端拒收的往返。\n- 出错时最坏是该字段退回普通文本框，服务端校验不变；合并后可直接撤回。\n- 无（语言输入下一步做，仍留在原卡上）。\n\n## What changes\n\nThe CHANNEL half of the card. The LOCALE half stays on the card (see Acceptance notes).\n\n- `sys_notification_template.channel` declares `widget: 'notification-channel'` (service-messaging). The field stays `text`; the `channel_renders_template` refusal and the 64-char bound are unchanged (ruling E on #30527).\n- `withFormObject` now stamps the record form's object on `notification-channel` too (`FORM_OBJECT_READING_WIDGETS` in `permissionSetHolders.ts`), as it already did for `notification-topic`.\n- `NotificationChannelField` reads that stamp: on `sys_notification_template` it lists the door's `templateChannels` (`email`, `sms`, no `*`) and offers no \"Use typed value\" row, since any other value is one the server refuses. Everywhere else it lists the preference `channels` exactly as before.\n- A stored row naming another channel still shows that value, marked \"not in the list\", on the trigger and the read face.\n- `preferenceOptions.ts` reads each list of the door's one shared answer on its own: an answer without `templateChannels` gives only the template channel field the plain text box; the topic and preference channel pickers still list. Still one request per fetch.\n\n### Read first (by risk)\n\n1. `ui/packages/fields/src/widgets/preferenceOptions.ts`: the loader now caches the raw answer and parses per list; the `loadPreferenceOptions` signature changed (its only callers are in `RegistryRefField.tsx`).\n2. `ui/packages/fields/src/widgets/RegistryRefField.tsx`: `NotificationChannelField` list choice and `offersTypedValue`.\n3. `ui/packages/fields/src/widgets/permissionSetHolders.ts`: the one allowlist entry.\n\n### Two-minute check\n\n`cd ui && pnpm exec vitest run packages/fields/src/widgets/__tests__/RegistryRefField.preferenceOptions-31062.test.tsx -t 'objectstack#39660'` - expect 5 passed.\n\n## Tests\n\n- 5 new pins in `RegistryRefField.preferenceOptions-31062.test.tsx` (describe \"objectstack#39660\"): template form lists exactly `templateChannels` in order; no typed row there while the preference channel keeps it; a stored other channel stays shown and marked; an answer without the template list degrades only that field; topic and channel share one request.\n- `notification-preference-topic-channel-help.test.ts` now pins the template channel's `notification-channel` widget (it pinned the old absent widget).\n\nAblations (each via `scripts/ablation-replace.mjs`, mutation landed on disk, restored to the HEAD blob with `git diff HEAD` empty):\n\n| Mutation | Pins red |\n|---|---|\n| drop `'notification-channel'` from `FORM_OBJECT_READING_WIDGETS` | 5 of 5 |\n| `offersTypedValue` always true | 1 (no typed value there) |\n| drop the stored-value-not-in-list unshift | 1 (stored other channel) |\n| parse `templateChannels` for every list | 1 (answer without the template list) |\n| bypass the shared-answer cache | 1 (one request) |\n| drop the template object's `widget: 'notification-channel'` | 1 (service-messaging help test) |\n\n<details><summary>Package runs on b897d49553 tree (+ changeset commit)</summary>\n\n- `cd ui && pnpm exec vitest run --maxWorkers=2 packages/fields/` - Test Files 339 passed, 1 skipped (340); Tests 5170 passed, 7 skipped.\n- `pnpm --filter @object-ui/fields type-check` - exit 0.\n- `pnpm --filter @objectstack/service-messaging test` - Test Files 90 passed (90); Tests 1186 passed (1186).\n- `pnpm --filter @objectstack/service-messaging typecheck` - exit 0.\n\n</details>\n\n## Acceptance notes\n\n- **Remaining on #39660: the LOCALE half.** It needs a new widget key (registration in `ui/packages/fields/src/index.tsx` plus the per-key registries), which waits on the in-flight holders of that file. Served source already identified: `GET /api/settings/localization`.\n- **Docs follow-up:** `content/docs/data-modeling/field-types.mdx`, section \"Notification preference inputs\", still describes `notification-channel` as the preference channel only; it should say that on `sys_notification_template` it lists the template channels with no typed value. Not edited here (outside the claimed surface).\n\n- **Census ledger row (authorised out-of-surface file, rework order on this PR):** `ui/examples/schema-catalog/test/form-field-channel-census-12130.test.tsx` gains one LEDGER row, `formObject` (RUNTIME-ONLY, the record form's object stamp). Root cause of the Test UI red: the `permission-ref` and topic faces read the stamp only once a list is loaded, which a census render never reaches, so the read was never recorded; the channel face reads it on render to choose which list to load, so the census now sees it. No assertion weakened, nothing skipped. Red then green: before, `unexpected: [\"formObject ← entry@fields/src/widgets/permissionSetHolders.ts\"]`, 1 failed | 36 passed; after, census plus `packages/fields/`: Test Files 340 passed | 1 skipped, Tests 5208 passed | 7 skipped, at 1f0604e423.\n\n## Verification\n\n<details><summary>Derived gates (dispatch-gates --commands, 72 families), local run</summary>\n\n- 71 run, exit 0 each. `pnpm check:i18n` first exited 3 (PREREQUISITE NOT MET), then 0 after building its named closure (72/72 turbo-cached).\n- NOT MEASURED: `pnpm check:dual-build-cjs-loads`, reason: exit 3 PREREQUISITE NOT MET (35 packages with no dist, needs a whole-repo build); left to CI.\n- `dispatch-gates --ran`: 72 derived families accounted for, 71 run, 1 NOT-MEASURED, 0 UNRUN.\n- Type-check lanes, artifact rosters and wide-population families are CI's.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk -->\n"
+}

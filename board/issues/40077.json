@@ -1,0 +1,37 @@
+{
+  "number": 40077,
+  "kind": "issue",
+  "title": "console(ai-chat): cited passages are listed as chips before the answer has begun",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T02:58:07Z",
+  "updated_at": "2026-12-07T04:31:58Z",
+  "closed_at": "2026-12-07T04:31:58Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40077",
+  "body": "## What happens\n\nIn the console AI chat, an answer that cites records with `cite_records` first shows every cited passage as a chip list (\"From records\" / 「引自记录」) **before any of the answer is written**. With a dozen citations the list fills the column. When the answer's text arrives, the passages it quotes are marked in place and the list disappears.\n\nTwo ways to see it:\n\n1. **Live.** Ask a question whose answer calls `cite_records` before its final text. From the end of that tool call until the first word of the answer, the message shows only the finished step line and the whole chip list.\n2. **Opened from history while the turn still runs.** Open the same conversation in a second tab during that window: the stored step that called `cite_records` is the last message, and it draws the full list.\n\nReproduced on a local instance with a live model: 13+ chips on screen before the first word of the answer.\n\n## Cause\n\n`ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx` lists the citations as chips whenever the message has no visible prose (`threadQuestion || !answerBlocks || !hasVisibleProse`). That branch is for a turn that ends without prose to mark them in, such as a question card. It does not tell \"this turn ended without prose\" from \"this turn has not written its answer yet\".\n\n`CitedAnswer` already holds back leftover chips while an answer with prose streams. The gap is only the time before the first word.\n\n## Expected\n\n- [ ] While a turn streams and no answer is drawn yet, no citation chips are listed.\n- [ ] A stored step that called `cite_records`, opened while its turn has no answer, lists none.\n- [ ] Unchanged: a turn that ends on a question card, or on a chart without prose, still lists its citations.\n- [ ] Unchanged: once the answer has ended, a citation it does not quote is listed under it.\n\nRelated: #39505, #39507\n"
+}

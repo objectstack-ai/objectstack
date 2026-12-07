@@ -1,0 +1,37 @@
+{
+  "number": 40081,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the Studio create page refuses a name its package already holds",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T03:17:03Z",
+  "updated_at": "2026-12-07T04:29:39Z",
+  "closed_at": "2026-12-07T04:29:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T04:29:37Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40081",
+  "body": "Part of #39998 (this is PR 1 of 2, the UI stop; PR 2, the door-level create-only key, finishes the card)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- Studio 作者在新建页填写本软件包里已有的名称时，保存前就被拦下并看到翻译后的提示；此前会静默覆盖已发布的同名项。\n- 属于「在 Studio 中搭建」，替使用权限集的管理员解决「新建同名权限集让所有持有人瞬间失去授权」的问题。\n- 若出错，新建页可能误拦或漏拦同名项，只影响新建页，本改动可以直接撤回。\n- 无。\n\n## What changes\n\nThe Studio create page (the metadata resource editor in create mode) no longer saves over an item that its target package already holds under the same name.\n\n- **Taken-name check before the write.** After the target package is known and before the draft write, the page calls `findTakenIdentifier` scoped to that package. A name held by a published item or by a draft of that type in the same package is refused with no request sent. The error box shows the translated sentence naming the item. A same-named item in another package is still allowed (ADR-0150 D2/D9), because both reads carry the package.\n- **A real 409 branch.** When the create's first-write pin (`If-None-Match: *`) is refused with `409 METADATA_CONFLICT` (a draft saved after the check read the lists), the page shows the same translated sentence instead of the door's raw English conflict text. The branch fires only while the create's own pinned write is in flight, so no other 409 is relabelled.\n- **Helper.** `findTakenIdentifier` takes an optional `{ packageId }` that scopes both of its reads. Existing callers pass nothing and behave as before. A new `createTakenSentence` picks the sentence: a permission set says `engine.studio.access.createTaken` (the key the ruling names), an object and a flow say their pillars' existing sentences, and every other type says a new type-neutral key, `engine.studio.create.taken` (en, zh, append-only), which names the translated type label.\n\n## Tests\n\n- `ResourceEditPage.createFirstWritePin-11773.test.tsx`: the real page over a real `MetadataClient`. The in-memory door now tracks each row's package and scopes the list reads by `?package=`. A new top-level describe adds three cases: a same-package **published** name is refused before any write and the live item is untouched; the same name in another package still creates; a 409 `METADATA_CONFLICT` shows the translated sentence and not the wire text. The existing draft case now expects the refusal before any write (the pre-check catches it first).\n- `StudioPillarKit.createTaken-39998.test.ts`: the package scope reaches both reads; the unscoped call is unchanged; a permission set says `access.createTaken`; an app says the type-neutral sentence in en and zh.\n\n## Acceptance notes\n\n- The triage acceptance asks for pins for a permission set and an app. The page's create flow is shared by every type, so the page-level pin uses the `doc` editor, as the sibling create tests do. The type-specific part, which sentence is shown, is pinned for a permission set and an app at the helper level.\n- `engine.studio.access.createTaken` names a permission set, so on its own it would mislabel an app or any other type. That is why the type-neutral key was added. It is an append-only key in the studio namespace, which the file surface allows only for a placeholder need. This is declared here as the one stretch of the surface.\n- The check reads both the published and the draft list of the target package, so an older server without the drafts endpoint fails the create closed, with the read error shown. That is the same as `MetadataListCreateDialog`.\n- A race remains: an item published between the check and the write is not refused. The pin refuses only a draft. PR 2 (`createOnly` at the door) is what removes it.\n- The publish step's own conflict refusal (`isPublishConflictKeptEditing`) still shows the door's message. It is outside this ruling's ask and is not changed here.\n\n## Verification\n\nRead first, by risk:\n1. `ResourceEditPage.tsx`, the hunk after the package ask in the save handler (the pre-check and its early return), and the new `METADATA_CONFLICT` branch in the save handler's catch.\n2. `StudioPillarKit.tsx`, `findTakenIdentifier`'s new `packageId` scope.\n3. The test harness's package-scoped list reads in `ResourceEditPage.createFirstWritePin-11773.test.tsx`.\n\nTwo-minute check: in a Studio package that holds a published permission set `walk_reader`, open the package's permission create page, enter Name `walk_reader` and press Save. Expected: the error box reads \"This package already has a permission set with the identifier “walk_reader”: ...\" and no PUT is sent (Network tab); the set keeps its grants.\n\n<details><summary>Local readings at fc79194f8</summary>\n\n- Red first (before the fix, published case): `expected [ { name: 'new_guide', … } ] to deeply equal []`. The create wrote `PUT` with status 200 over the published item.\n- Green: `ResourceEditPage.createFirstWritePin-11773.test.tsx` 5 passed (5). Affected set (`ResourceEditPage*`, `MetadataListCreateDialog*`, `newAppDoor*`, `StudioDesignSurface.createTaken*`, the new helper test): 71 files, 370 passed. Other create-path suites (Studio metadata area routes, app open, trail doors, walled catalog, Setup metadata studio, plus the two files above): 7 files, 229 passed.\n- Ablation: with the pre-check disabled on disk, 2 failed (the published and the draft case; the published one wrote a PUT). With the 409 branch disabled, 1 failed, and the error box received the wire text `doc/new_guide has been modified since you loaded it.` Both were restored with `git checkout HEAD --`.\n- `pnpm --filter @object-ui/app-shell run type-check`: exit 0, 0 `error TS` (both the source and the test projects).\n- `dispatch-gates --commands`: 40 derived commands, all exit 0. `--ran` reconciliation: 40 run, 0 NOT-MEASURED, a derived zero.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPC9UyxNHfB2SRvzsr)_\n"
+}

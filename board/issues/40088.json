@@ -1,0 +1,37 @@
+{
+  "number": 40088,
+  "kind": "pull_request",
+  "title": "fix(mcp): widen the manual-first rule to questions about how work is done here",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T04:08:27Z",
+  "updated_at": "2026-12-07T04:58:41Z",
+  "closed_at": "2026-12-07T04:58:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T04:58:39Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40088",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8EjwFxAM6s5aMLKXNCNNv7o)_\nPart of #39778\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 通过 MCP 接入的 AI 助手，遇到「客户逾期怎么催款」「审批卡住怎么办」这类像通用业务咨询的问题，现在会被提示先查本环境应用的使用手册，不再直接凭常识作答；人在应用里无感。\n- 属于「AI 回答先看手册」这条线：上一轮探针实测 9 题只过 3 题，漏掉的几乎都是助手根本没去查手册。\n- 改动只是服务端发给 AI 的提示文字，不改工具、参数和权限；出问题最坏是 AI 多查一次手册，直接撤回本 PR 即可。\n- 无（合入后由评测席重跑同一组题，记录前后对比）。\n\n## What changes\n- `packageDocAnswerRule` (the `initialize` answer-order rule) now opens: \"For a question about the installed apps or how work is done (customers, sales, approvals, collections, projects, tickets, budgets, who does what, what happens when), even as general advice, read their manuals before you answer: call search_package_docs ...\". The rest of the rule is unchanged.\n- The `search_package_docs` description's lead sentence carries the same trigger: \"... before you answer what a term means, how a process works or how work is done (...), even when the question is phrased as general business advice.\"\n- Both read one module constant, `PACKAGE_DOC_QUESTION_SCOPE` (`mcp-http-tools.ts`, not a barrel export), so the two cannot drift.\n- A host that writes its own `initialize` text from the exported `packageDocAnswerRule` (the cloud build door) picks the new opening up as it is; cloud's tests compare against the function's output, not a copy.\n\n## Card step 1: did the #38830 client receive the rule? Yes, so the fix is wording, not delivery\n- The open server's `initialize` text for #38830's configuration (API key, no authoring registry, doc + dataset + current-user tools) was rebuilt from this tree. `packageDocAnswerRule` and `openServerInstructions` are byte-identical between #38830's pin `0fc9eab9` and `origin/main` `2cb6ba6e`. The text is 3,629 characters, with the rule as paragraph 3 (from character 2,370).\n- That text was served from a stub MCP server to Claude Code 2.1.337 (#38830 used 2.1.333), with `ANTHROPIC_BASE_URL` pointed at a local stub that records the request. No model was called. The recorded request carries the whole text, rule included, under \"MCP Server Instructions\".\n- Two client facts measured the same way bear on this card:\n  - Claude Code cuts server instructions at about 4,096 characters: a 6,000-character test text stopped inside the cell at offset 4,000, followed by \"[truncated]\". The existing bound pin (`initialize-selection-rule-34686.test.ts`, longest default text under 4,096) is real. The longest text was 3,941 characters before this change, which left 154 characters for the trigger. The trigger's wording is short because of that, and the longest text is now 4,085.\n  - The client defers every MCP tool behind ToolSearch: the model sees only `mcp__app__search_package_docs` as a name until it searches. So the instructions are what a turn reads first. The description mirror helps a client that drops instructions, and a ToolSearch keyword match.\n- With this branch's text the same capture again shows the whole instructions (3,773 characters) in the request, with no truncation marker.\n\n## Tests\n- `package-doc-answer-rule-barrel-35633.test.ts`: new case pins the rule's opening sentence word for word, for each definition reader (none, `get_metadata_item`, `describe_metadata`). The existing barrel-equals-served case is unchanged and still green.\n- `mcp-package-doc-tools-35442.test.ts`: new case pins the description's lead sentence and that the served `initialize` text carries the same trigger. `RULE_OPENING` (\"read their manuals before you answer\") still holds.\n- `initialize-selection-rule-34686.test.ts` (unchanged) holds the 4,096 bound. It failed on the first, longer wording (4,248), which is why the wording was cut.\n- `pnpm --filter @objectstack/mcp test`: 89 files, 1,664 tests passed. `pnpm --filter @objectstack/mcp typecheck`: exit 0. Both on c55df5fb.\n\n## Live check\nNOT MEASURED. The dispatch order assigns the live before/after re-run of #38830 to the eval seat after landing, and says not to run live models in this build. The no-model capture above is what this PR measured. The card's acceptance (P3, T2 and T4 reach the manual in at least 2 of 3 turns, no regression on P1, P2, T1, T3 replaced) is still open.\n\n## Acceptance notes\n- Clause-②: no. The instructions and tool descriptions are published text that a model reads. No consumer parses them, no tool, argument, grant or answer shape changes, and nothing is narrowed. The one host that composes the text does so by calling the exported function.\n- `Part of #39778`: this PR is the card's build half (steps 2 and 3). Step 1 is answered above. The re-run acceptance belongs to the eval seat.\n- The trigger list is the card's own wording. No #38830 question is quoted in the server text, so the re-run does not measure a phrase that was taught to it.\n\n## Verification\n<details><summary>Local gates on c55df5fb</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands`: 71 derived families. `--ran`: 70 run, all exit 0. 1 NOT-MEASURED: `pnpm check:dual-build-cjs-loads` exits 3 without a whole-workspace build (\"Run pnpm build first\"); CI runs it.\n- `check-plugin-teardown-shape --self-test` exited 3 on the shallow clone until its fixture commit was fetched, then exit 0.\n- `check:type-check-debt`: exit 0 (re-measure OK, no entry above its number).\n</details>\n\nRead first: `packages/mcp/src/mcp-server-runtime.ts` (`packageDocAnswerRule` return), then `packages/mcp/src/mcp-http-tools.ts` (`PACKAGE_DOC_QUESTION_SCOPE` and the `search_package_docs` description).\n\nTwo-minute check: `pnpm --filter @objectstack/mcp exec vitest run --maxWorkers=2 src/initialize-selection-rule-34686.test.ts src/package-doc-answer-rule-barrel-35633.test.ts src/mcp-package-doc-tools-35442.test.ts`. Expect all green, including the 4,096-character bound.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbYSZ9gjojsRtBs5ZFq\n"
+}
