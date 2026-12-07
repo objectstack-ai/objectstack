@@ -293,6 +293,28 @@ describe('Stop through the chat runtime (objectstack#40047)', () => {
     expect(screen.getAllByTestId('turn-stopped')).toHaveLength(1);
   });
 
+  it('keeps the label after a reload when the stopped turn\'s only message carries a file', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const end = { reason: 'stopped', wrapUp: false, resumable: false, resumesLeft: 0, turnId: 'u1', stopped: true };
+    render(
+      <Host
+        stopBase={AI_BASE}
+        initialMessages={[
+          {
+            id: 'u1',
+            role: 'user',
+            content: 'Summarise this contract.',
+            turnId: 'u1',
+            attachments: [{ url: '/api/v1/files/f1', mediaType: 'application/pdf', filename: 'contract.pdf', fileId: 'f1' }],
+            turnEnd: end,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Summarise this contract.')).toBeInTheDocument();
+    expect(screen.getAllByTestId('turn-stopped')).toHaveLength(1);
+  });
+
   it('keeps the label after a reload, from the stored turn end', () => {
     vi.stubGlobal('fetch', vi.fn());
     render(

@@ -16,12 +16,18 @@ import { strictObject } from '../shared/strict-object';
  *   {@link TurnEndSchema} object. It stores the same object with the turn's
  *   last message, and the conversation routes return it there as
  *   `AiConversationMessageSchema.turnEnd`, so a reloaded conversation knows
- *   it too. A turn replayed by its `turnId` (nothing ran) sends none. A
- *   turn the person stopped (the stop route, `StopAiTurnResponseSchema`) has
- *   no stream left to send the part on: the host stores its turn end with
- *   `stopped: true` and `resumable: false` all the same, on the turn's last
- *   stored message whatever its role (the person's own message, when no
- *   round was stored before the stop), so the stored field says it.
+ *   it too. A turn replayed by its `turnId` (nothing ran) sends none, except
+ *   a stopped turn (below).
+ * - **A stopped turn.** The person's stop (the stop route,
+ *   `StopAiTurnResponseSchema`) closes the stream the turn was running on,
+ *   so the request that ran the turn never carries its end: the host stores
+ *   the turn end with `stopped: true` and `resumable: false` all the same, on
+ *   the turn's last stored message whatever its role (the person's own
+ *   message, when no round was stored before the stop), so the stored field
+ *   says it. A stopped turn never runs again: a later request naming it, by
+ *   its `turnId` or by `resume.turnId`, runs nothing, and its stream sends
+ *   this part with the stored stopped end, then `finish` (the rules are the
+ *   stop route's, `ai-turn-stop.zod.ts`).
  * - **Reader:** the console's chat (`extractTurnEnd` in
  *   `@object-ui/plugin-chatbot`). It reads the part, or the stored field,
  *   through this schema; one the schema refuses is no turn end at all, and the
@@ -39,7 +45,9 @@ import { strictObject } from '../shared/strict-object';
  * answer's id: the resume stream's `start` chunk carries that id or none, or
  * the chat draws the rest as a second answer. Whether a turn may be resumed
  * is the server's decision alone: the chat never infers it from `reason`, and
- * the server refuses a resume it did not offer.
+ * the server refuses a resume it did not offer, except one that names a
+ * stopped turn: that resume is held, not refused, and answers the stopped
+ * turn's end as above.
  */
 
 /**

@@ -56,7 +56,13 @@ per-turn idempotency key), and a resume names it in `resume.turnId`. So:
   model round, calls no tool and draws nothing on the allowance. That held
   request answers `200` with a stream that carries no model output: the
   `data-turn-end` part (`TURN_END_PART_TYPE`) with the stopped turn's end
-  (`stopped: true`, `resumable: false`), then `finish`.
+  (`stopped: true`, `resumable: false`), then `finish`. A held
+  `stream: false` request answers `200` with `AiChatResponseSchema`,
+  `content` the empty string and no `toolCalls` or `usage`; that body has no
+  turn end, so its caller reads the stopped end from the conversation
+  (`AiConversationMessageSchema.turnEnd`). This is the one case where a
+  replay by `turnId` sends a turn end and a resume the server did not offer
+  is not refused.
 - **A turn that ended resumable.** A turn whose end said `resumable: true`
   has not ended for good: a resume may still arrive, or be on its way. A
   stop of such a turn answers `stopped`, never `already_ended`: the server
