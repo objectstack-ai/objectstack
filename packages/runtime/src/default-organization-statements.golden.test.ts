@@ -26,6 +26,8 @@
  *    `default` onto another organization is refused (ADR-0131 D5).
  */
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectKernel, resetPlatformAdminEmailMemo } from '@objectstack/core';
