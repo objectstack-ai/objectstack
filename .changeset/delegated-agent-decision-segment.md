@@ -1,15 +1,15 @@
 ---
-'@objectstack/spec': patch
-'@objectstack/service-automation': patch
-'@objectstack/plugin-approvals': patch
+'@objectstack/spec': minor
+'@objectstack/service-automation': minor
+'@objectstack/plugin-approvals': minor
 ---
 
 fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
 
 Clause-②: yes (narrowing)
-Metadata-protocol: none
+Metadata-protocol: semantic
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; three published runtime interfaces gain optional members, and nothing an author writes is read differently -->
+<!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
 
 **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
 

@@ -30,6 +30,13 @@ export const ko: TranslationData = {
         grp_account_security: { label: '보안' },
         grp_account_developer: { label: '개발자' },
         grp_account_ai_assistant: { label: 'AI 어시스턴트' },
+        grp_account_menu: { label: '계정 메뉴' },
+        grp_account_menu_organization: { label: '조직' },
+        grp_account_menu_admin: { label: '관리' },
+        nav_account_menu_organizations: { label: '내 조직' },
+        nav_account_menu_create_organization: { label: '조직 만들기' },
+        nav_account_menu_settings: { label: '계정 설정' },
+        nav_account_menu_setup: { label: '설정' },
         nav_account_profile: { label: '프로필' },
         nav_account_mobile_app: { label: '모바일 앱' },
         nav_account_notifications: { label: '알림' },
@@ -270,9 +277,7 @@ export const ko: TranslationData = {
     },
     connect_agent: {
       label: 'AI 어시스턴트 연결',
-      subtitle:
-        'Claude, Doubao 및 기타 AI 어시스턴트에서 이 시스템으로 작업하세요. '
-        + '각 어시스턴트는 사용자를 대신해 동작하며, 사용자 본인의 권한이 허용하는 것만 보고 변경합니다.',
+      subtitle: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

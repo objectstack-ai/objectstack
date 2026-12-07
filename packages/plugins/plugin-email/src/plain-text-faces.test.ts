@@ -90,7 +90,7 @@ const USER = { name: 'Alice', email: 'alice@acme.test', id: 'usr_1' };
  * the shape and [#23343] the account invitation's set-password link.
  */
 const LINK_SENDS = [
-  { template: 'auth.verify_email', data: { user: USER, verificationUrl: LINK, appName: 'Acme' } },
+  { template: 'auth.verify_email', data: { user: USER, verificationUrl: LINK, verificationCode: '305417', appName: 'Acme' } },
   { template: 'auth.password_reset', data: { user: USER, resetUrl: LINK, expiresInMinutes: 30, appName: 'Acme' } },
   {
     template: 'auth.invitation',

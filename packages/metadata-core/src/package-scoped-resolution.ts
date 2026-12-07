@@ -335,6 +335,7 @@ export const PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE: Readonly<Partial<Record<Pack
   email_template: Object.freeze([
     'auth.password_reset',
     'auth.verify_email',
+    'auth.confirm_email_change',
     'auth.magic_link',
     'auth.invitation',
     'auth.account_invitation',

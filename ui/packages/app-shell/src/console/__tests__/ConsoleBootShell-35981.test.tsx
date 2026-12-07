@@ -31,7 +31,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
 
 import { ConsoleBootFallback, ConsoleBootShell } from '../ConsoleBootShell';
 import { LoadingFallback } from '../ConsoleShell';
-import { RedirectWithSplash } from '../../chrome/RedirectWithSplash';
+import { RedirectWithRouteSkeleton, RedirectWithSplash } from '../../chrome/RedirectWithSplash';
 
 const RECORD = '/apps/crm/account/record/acc_1';
 
@@ -182,5 +182,58 @@ describe('the console boot fallback (objectstack#35981)', () => {
     render(<ConsoleBootFallback />);
     expect(shell()).toBeNull();
     expect(splashMarker()).not.toBeNull();
+  });
+});
+
+describe('the route slot\'s skeleton comes from the URL alone (objectstack#39926)', () => {
+  const slotKind = () =>
+    document.querySelector('[data-testid="route-metadata-skeleton"]')?.getAttribute('data-skeleton-kind');
+
+  it('the boot frame draws the kind the URL names, whatever the route reads', () => {
+    // A page route reads `page` and `object`, a dashboard `dashboard` and
+    // `object`: the shape is the route's, not the first read still out.
+    for (const [path, kind] of [
+      ['/apps/crm/page/welcome', 'page'],
+      ['/apps/crm/dashboard/pipeline', 'dashboard'],
+      [RECORD, 'detail'],
+      ['/apps/crm/account', 'grid'],
+      ['/apps/crm/account?form=new', 'detail'],
+      ['/apps/crm', 'home'],
+    ] as const) {
+      at(path, <ConsoleBootShell />);
+      expect(slotKind(), path).toBe(kind);
+      cleanup();
+    }
+  });
+
+  it('a redirect inside the chrome paints the destination\'s skeleton at its first commit, then the destination', () => {
+    let atCommit: string | null | undefined;
+    function Probe() {
+      React.useLayoutEffect(() => {
+        atCommit = document
+          .querySelector('[data-testid="route-redirect-skeleton"]')
+          ?.getAttribute('data-skeleton-kind');
+      });
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={['/apps/crm']}>
+        <RedirectWithRouteSkeleton to="/apps/crm/page/welcome" replace />
+        <Probe />
+      </MemoryRouter>,
+    );
+    expect(atCommit).toBe('page');
+    cleanup();
+
+    render(
+      <MemoryRouter initialEntries={['/apps/crm']}>
+        <Routes>
+          <Route path="/apps/crm" element={<RedirectWithRouteSkeleton to="/apps/crm/dashboard/pipeline" replace />} />
+          <Route path="/apps/crm/dashboard/pipeline" element={<div data-testid="dashboard" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(document.querySelector('[data-testid="dashboard"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="route-redirect-skeleton"]')).toBeNull();
   });
 });

@@ -263,6 +263,11 @@ export const AFFORDANCE_GRANTS = {
   calendarReschedule: { crud: 'edit', grant: 'update' },
   /** A kanban's card move: a cross-column drop writes the record's `groupBy` field. */
   kanbanCardMove: { crud: 'edit', grant: 'update' },
+  /**
+   * The workbench home's "Add a task" under My tasks (objectstack#39873):
+   * creates a `sys_task` through the data door, asked of `sys_task`.
+   */
+  workbenchTaskQuickAdd: { crud: 'create', grant: 'create' },
 } as const satisfies Record<string, AffordanceGrantRow>;
 
 /** A console affordance with a row in {@link AFFORDANCE_GRANTS}. */

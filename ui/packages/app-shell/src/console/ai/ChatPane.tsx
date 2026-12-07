@@ -105,8 +105,8 @@ interface ChatPaneProps {
    * "discussing" chip reads it, with the internal `type · name` pair on the
    * chip's tooltip (objectui#7254). Deliberately a SEPARATE prop and never part
    * of `surfaceContext` — that object is the `context.surface` data the agent
-   * receives (cloud#1610), which this must not change. Absent = the chip reads
-   * `type · name`, as before.
+   * receives (cloud#1610), which this must not change. Absent = no page chip:
+   * the internal pair is never drawn as its text.
    */
   surfaceArtifactLabel?: string;
   /**
@@ -382,7 +382,8 @@ export function ChatPane({
 
   // ADR-0013 D2: reconcile a stream-transport failure instead of blindly
   // retrying. Shared across chat surfaces — see useReconcileOnError.
-  const { errorSuppressed, handleChatError, setMessagesRef, resetSuppression } =
+  // objectstack#40046: and after the person's Stop, which never reaches onError.
+  const { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, resetSuppression } =
     useReconcileOnError({ chatApi, conversationId });
 
   // ADR-0028: plan-filtered selectable AI model on the full-page Build/Ask
@@ -431,6 +432,7 @@ export function ChatPane({
     // ADR-0028: the user's picked model (or the env default) rides each request.
     model: effectiveModelId,
     onError: handleChatError,
+    onStopped: handleChatStop,
     body: {
       context: {
         // objectstack#30043 — the app the user has selected, never a constant:
@@ -461,6 +463,9 @@ export function ChatPane({
   useEffect(() => {
     setMessagesRef.current = setMessages;
   }, [setMessages]);
+  // Assigned in render, not in an effect: a look after a Stop must see a
+  // Regenerate that started in this very render as busy.
+  busyRef.current = isLoading;
 
   // ── The one conversion: where the hook's values enter this page's
   // runtime-typed world (objectui#4437) ──────────────────────────────────────
@@ -848,15 +853,16 @@ export function ChatPane({
   );
 
   // objectui#8219 / objectui#7254 — the page chip READS the artifact's display
-  // label when the host has one, and keeps the internal `type · name` pair
-  // REACHABLE on its tooltip. No label → the pair, as before.
+  // label, and keeps the internal `type · name` pair REACHABLE on its tooltip.
+  // No label → no chip: the pair is never the chip's text, so a page whose
+  // label is still loading shows nothing rather than flashing the pair.
   const surfaceChipTitle = surfaceContext?.artifact
     ? `${surfaceContext.artifact.type} · ${surfaceContext.artifact.name}`
     : undefined;
-  const surfaceChipLabel = surfaceContext?.artifact
+  const surfaceChipLabel = surfaceContext?.artifact && surfaceArtifactLabel
     ? t('console.ai.discussing', {
         defaultValue: 'Viewing: {{target}}',
-        target: surfaceArtifactLabel || surfaceChipTitle,
+        target: surfaceArtifactLabel,
       })
     : undefined;
   // objectstack#36999 / objectstack#37861 — while the agent honours a focus,

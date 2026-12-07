@@ -26,8 +26,10 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * channel would be stored and rendered nowhere — a silent no-op, which is why
  * the rule refuses it.
  *
- * Exported for this package's own tests, which iterate it rather than spell the
- * two values again; it is not on the package index.
+ * Exported for this package's own readers, which use it rather than spell the
+ * two values again: its tests, and the preference options door
+ * (`preference-options.ts`), which serves it as `templateChannels` so the
+ * console offers exactly these values. It is not on the package index.
  */
 export const TEMPLATE_CHANNELS = ['email', 'sms'] as const;
 

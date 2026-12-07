@@ -320,8 +320,8 @@ function RecordPickerSpecimen({ autoOpen }: { autoOpen: boolean }) {
 }
 
 /**
- * objectui#12197 — the five product-page blocks (`hero`, `stat`, `usage-bar`,
- * `checklist`, `tile-grid`), each drawn through the real `SchemaRenderer` from
+ * objectui#12197 — the product-page blocks (`hero`, `stat`, `usage-bar`,
+ * `checklist`, `tile-grid`, `avatar-stack`), each drawn through the real `SchemaRenderer` from
  * the node a product page authors. The last row binds the spec's API data
  * source to an in-memory answer (the host fetch on `SchemaRendererContext`),
  * so the bound path draws without a backend too.
@@ -399,6 +399,78 @@ const PRODUCT_BLOCK_SPECIMENS: ReadonlyArray<{ title: string; node: DeclaredNode
         ],
         addTile: { label: 'Add app', href: '/marketplace' },
       },
+    },
+  },
+  {
+    title: 'tile-grid in columns, letter fallback (three on a phone, four from md)',
+    node: {
+      type: 'tile-grid',
+      properties: {
+        columns: { xs: 3, md: 4 },
+        fallback: 'letter',
+        items: [
+          { label: 'CRM', href: '/apps/crm', icon: 'briefcase', caption: 'Sales' },
+          { label: 'Helpdesk', href: '/apps/helpdesk' },
+          { label: 'Projects', href: '/apps/projects', caption: '2 hr. ago' },
+          { label: 'inventory', href: '/apps/inventory' },
+          { label: '财务', href: '/apps/finance' },
+        ],
+        addTile: { label: 'Add app', href: '/marketplace' },
+      },
+    },
+  },
+  {
+    title: 'tile-grid with no items: the empty slot',
+    node: {
+      type: 'tile-grid',
+      properties: {
+        items: [],
+        columns: { xs: 3, md: 4 },
+        addTile: { label: 'Add app', href: '/marketplace' },
+        empty: {
+          type: 'flex',
+          direction: 'col',
+          gap: 2,
+          children: [
+            { type: 'element:text', properties: { content: 'No apps yet.' } },
+            { type: 'element:button', properties: { label: 'Browse apps', size: 'small' } },
+          ],
+        },
+      },
+    },
+  },
+  {
+    title: 'avatar-stack and hero avatar',
+    node: {
+      type: 'flex',
+      direction: 'col',
+      gap: 4,
+      children: [
+        {
+          type: 'hero',
+          properties: {
+            title: 'Acme Corp',
+            avatar: { name: 'Acme Corp' },
+            subtitle: 'Organization · 12 members',
+            primary: { type: 'element:button', properties: { label: 'Invite' } },
+          },
+        },
+        {
+          type: 'avatar-stack',
+          properties: {
+            label: 'Members',
+            maxVisible: 4,
+            total: 12,
+            items: [
+              { name: 'Ada Lovelace' },
+              { name: 'Alan Turing' },
+              { name: '张三' },
+              { name: 'Grace Hopper' },
+              { name: 'Linus Torvalds' },
+            ],
+          },
+        },
+      ],
     },
   },
   {

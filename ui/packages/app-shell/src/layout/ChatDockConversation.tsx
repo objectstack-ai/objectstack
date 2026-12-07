@@ -11,9 +11,11 @@
 
 import * as React from 'react';
 import { ShareDialog } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import {
   useAgents,
   agentRouteName,
+  isAskAgent,
   isBuiltinAgentName,
   resolveAgentParam,
 } from '@object-ui/plugin-chatbot/core';
@@ -148,10 +150,10 @@ export interface ChatDockConversationProps {
   /**
    * The host's held handoff (`ChatDockControl.open`'s second argument, a
    * question asked outside the drawer, e.g. the workbench home's ask box):
-   * its prompt is sent once per `seq`, as the first message of the fresh
-   * thread it was opened with, once that thread is in view with no
-   * conversation yet. It is never sent into a thread that already exists.
-   * Absent → nothing is sent for the user.
+   * its prompt, with the files attached to it, is sent once per `seq`, as the
+   * first message of the fresh thread it was opened with, once that thread is
+   * in view with no conversation yet. It is never sent into a thread that
+   * already exists. Absent → nothing is sent for the user.
    */
   handoff?: ChatDockHandoff;
 }
@@ -159,6 +161,22 @@ export interface ChatDockConversationProps {
 /** The body reader around the chat when the host asks for one. */
 function MaybeRecordReader({ side, children }: { side?: 'left' | 'right'; children: React.ReactNode }) {
   return side ? <RecordReaderHost side={side}>{children}</RecordReaderHost> : <>{children}</>;
+}
+
+/**
+ * objectstack#39878 — the thread's scope, on a line above the chat: the same
+ * chip the composer draws for the page in view, aligned with the chat column.
+ */
+function ChatScopeLabel({ text }: { text: string }) {
+  return (
+    <div className="flex shrink-0 justify-center px-3 pt-2" data-testid="chat-dock-scope">
+      <div className="flex w-full min-w-0 md:max-w-5xl">
+        <span className="inline-flex min-w-0 max-w-full items-center truncate rounded-full border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
+          {text}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
@@ -222,6 +240,7 @@ export function ChatDockConversation({
   recordReaderSide,
   handoff,
 }: ChatDockConversationProps) {
+  const { t } = useObjectTranslation();
   const { agents, isLoading, error } = useAgents({ apiBase });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
   const aiStudioEnabled = isAiStudioEnabled();
@@ -277,6 +296,12 @@ export function ChatDockConversation({
   // a built-in app): a new conversation is recorded as started in it, and the
   // history lists its conversations by default.
   const ambientApp = ambientAppPackage(appPackageId);
+  // objectstack#39878 — an ask thread outside any app (the workbench home,
+  // Home, a built-in app) is bound to no app: it is filed under All in the
+  // history, and the drawer says so above the chat. In an app the pane's page
+  // chip (`console.ai.discussing`) is the only context shown, as before; a
+  // host with its own key (the app's `ai:chat` page) draws its own scope.
+  const allAppsScope = !hostScope && ambientApp === undefined && isAskAgent(activeAgent);
   const scope = activeAgent ? (hostScope?.key ?? chatConversationScope({ product })) : undefined;
   const requestedConversationId = legacyConversationId ? undefined : target?.conversationId;
   const forceNew = Boolean(target?.fresh) && !requestedConversationId;
@@ -390,18 +415,30 @@ export function ChatDockConversation({
   const [handoffSignal, setHandoffSignal] = React.useState(0);
   React.useEffect(() => {
     if (!handoff || sentHandoffSeqRef.current === handoff.seq) return;
-    const content = handoff.state.handoffPrompt?.trim();
-    if (!content) {
+    const content = handoff.state.handoffPrompt?.trim() ?? '';
+    // objectstack#39878 — the files attached where the question was asked go
+    // with it, into the composer's own send (`ChatPane`'s `doSend`).
+    const files = handoff.state.files && handoff.state.files.length > 0 ? handoff.state.files : undefined;
+    if (!content && !files) {
       sentHandoffSeqRef.current = handoff.seq;
       return;
     }
     if (!forceNew || !scopeMatched || paneConversationId) return;
     sentHandoffSeqRef.current = handoff.seq;
     // A first message still held (asked again before the conversation was
-    // created) is joined, never replaced, as a second composer submit is.
+    // created) is joined, never replaced, as a second composer submit is:
+    // the words after its words, the files after its files.
     const held = pendingFirstMessageRef.current;
-    pendingFirstMessageRef.current =
-      held && !held.targetAgentRoute ? { ...held, content: `${held.content}\n\n${content}` } : { content };
+    if (held && !held.targetAgentRoute) {
+      const joinedFiles = [...(held.files ?? []), ...(files ?? [])];
+      pendingFirstMessageRef.current = {
+        ...held,
+        content: held.content && content ? `${held.content}\n\n${content}` : held.content || content,
+        ...(joinedFiles.length > 0 ? { files: joinedFiles } : {}),
+      };
+    } else {
+      pendingFirstMessageRef.current = files ? { content, files } : { content };
+    }
     // The pane's replay keys on this signal: a ref written here re-runs no
     // effect of its own, and the pane's effects ran before this one.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -545,6 +582,9 @@ export function ChatDockConversation({
       <div className="relative flex min-h-0 flex-1" data-testid="chat-dock-body" data-presentation={presentation}>
         {presentation === 'full' ? history : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {allAppsScope ? (
+            <ChatScopeLabel text={t('console.ai.scopeAllApps', { defaultValue: 'Scope: all apps' })} />
+          ) : null}
           <MaybeRecordReader side={recordReaderSide}>
           {showHostStart
             ? renderEmptyState(askFirst, { selectedModelId, onModelChange: setSelectedModelId })

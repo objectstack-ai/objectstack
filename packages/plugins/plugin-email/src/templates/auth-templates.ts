@@ -176,6 +176,9 @@ export const AUTH_PASSWORD_RESET_TEMPLATES: EmailTemplate[] = [
   AUTH_PASSWORD_RESET_TEMPLATE_ES_ES,
 ];
 
+/** The code box of the verification mail (same look as the sign-in code mail). */
+const verifyCodeStyles = 'font-size:32px;font-weight:700;letter-spacing:6px;background:#f3f4f6;padding:16px;text-align:center;border-radius:6px;margin:24px 0';
+
 export const AUTH_VERIFY_EMAIL_TEMPLATE: EmailTemplate = {
   name: 'auth.verify_email',
   label: 'Verify Email Address',
@@ -185,20 +188,28 @@ export const AUTH_VERIFY_EMAIL_TEMPLATE: EmailTemplate = {
 <p>Hi {{user.name}},</p>
 <p>Thanks for signing up for {{appName}}! Please confirm <strong>{{user.email}}</strong> belongs to you.</p>
 <p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">Verify email</a></p>
+<p>Or enter this code on the verification page:</p>
+<p style="${verifyCodeStyles}">{{verificationCode}}</p>
 <p style="font-size:13px;color:#6b7280">Or copy and paste this URL into your browser:<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">The link and the code expire in {{expiresInMinutes}} minutes.</p>
 `),
   bodyText: `Hi {{user.name}},
 
 Please verify your email ({{user.email}}) by opening this link:
-{{verificationUrl}}`,
+{{verificationUrl}}
+
+Or enter this code on the verification page: {{verificationCode}}
+The link and the code expire in {{expiresInMinutes}} minutes.`,
   variables: [
     { name: 'user.name', type: 'string', required: false },
     { name: 'user.email', type: 'string', required: true },
     { name: 'verificationUrl', type: 'url', required: true },
+    { name: 'verificationCode', type: 'string', required: true },
+    { name: 'expiresInMinutes', type: 'number', required: false },
     { name: 'appName', type: 'string', required: false },
   ],
   active: true,
-  description: 'Sent when better-auth needs to verify a newly-registered email address.',
+  description: 'Sent when better-auth needs to verify a newly-registered email address: a link and a 6-digit code, either one verifies.',
 };
 
 export const AUTH_VERIFY_EMAIL_TEMPLATE_ZH_CN: EmailTemplate = {
@@ -210,13 +221,19 @@ export const AUTH_VERIFY_EMAIL_TEMPLATE_ZH_CN: EmailTemplate = {
 <p>{{user.name}} 您好：</p>
 <p>感谢您注册 {{appName}}！请确认 <strong>{{user.email}}</strong> 属于您本人。</p>
 <p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">验证邮箱</a></p>
+<p>或在验证页面输入以下验证码：</p>
+<p style="${verifyCodeStyles}">{{verificationCode}}</p>
 <p style="font-size:13px;color:#6b7280">或将以下链接复制到浏览器中打开：<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">链接和验证码将在 {{expiresInMinutes}} 分钟后失效。</p>
 `, FOOTER_ZH_CN),
   bodyText: `{{user.name}} 您好：
 
 请打开以下链接，验证您的邮箱地址（{{user.email}}）：
-{{verificationUrl}}`,
-  description: '当 better-auth 需要验证新注册的邮箱地址时发送。',
+{{verificationUrl}}
+
+或在验证页面输入验证码：{{verificationCode}}
+链接和验证码将在 {{expiresInMinutes}} 分钟后失效。`,
+  description: '当 better-auth 需要验证新注册的邮箱地址时发送：一个链接和一个 6 位验证码，任选其一即可完成验证。',
 };
 
 export const AUTH_VERIFY_EMAIL_TEMPLATE_JA_JP: EmailTemplate = {
@@ -228,13 +245,19 @@ export const AUTH_VERIFY_EMAIL_TEMPLATE_JA_JP: EmailTemplate = {
 <p>{{user.name}} 様</p>
 <p>{{appName}} にご登録いただきありがとうございます。<strong>{{user.email}}</strong> がご本人のものであることをご確認ください。</p>
 <p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">メールアドレスを確認</a></p>
+<p>または、確認ページで次のコードを入力してください：</p>
+<p style="${verifyCodeStyles}">{{verificationCode}}</p>
 <p style="font-size:13px;color:#6b7280">または、次の URL をブラウザーに貼り付けてください：<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">リンクとコードの有効期限は {{expiresInMinutes}} 分です。</p>
 `, FOOTER_JA_JP),
   bodyText: `{{user.name}} 様
 
 次のリンクを開いて、メールアドレス（{{user.email}}）をご確認ください:
-{{verificationUrl}}`,
-  description: 'better-auth が新規登録されたメールアドレスの確認を必要とするときに送信されます。',
+{{verificationUrl}}
+
+または、確認ページで次のコードを入力してください: {{verificationCode}}
+リンクとコードの有効期限は {{expiresInMinutes}} 分です。`,
+  description: 'better-auth が新規登録されたメールアドレスの確認を必要とするときに送信されます。リンクと 6 桁のコードのどちらでも確認できます。',
 };
 
 export const AUTH_VERIFY_EMAIL_TEMPLATE_ES_ES: EmailTemplate = {
@@ -246,13 +269,19 @@ export const AUTH_VERIFY_EMAIL_TEMPLATE_ES_ES: EmailTemplate = {
 <p>Hola {{user.name}}:</p>
 <p>¡Gracias por registrarte en {{appName}}! Confirma que <strong>{{user.email}}</strong> te pertenece.</p>
 <p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">Verificar correo</a></p>
+<p>O introduce este código en la página de verificación:</p>
+<p style="${verifyCodeStyles}">{{verificationCode}}</p>
 <p style="font-size:13px;color:#6b7280">O copia y pega esta URL en tu navegador:<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">El enlace y el código caducan en {{expiresInMinutes}} minutos.</p>
 `, FOOTER_ES_ES),
   bodyText: `Hola {{user.name}}:
 
 Verifica tu dirección de correo ({{user.email}}) abriendo este enlace:
-{{verificationUrl}}`,
-  description: 'Se envía cuando better-auth necesita verificar una dirección de correo recién registrada.',
+{{verificationUrl}}
+
+O introduce este código en la página de verificación: {{verificationCode}}
+El enlace y el código caducan en {{expiresInMinutes}} minutos.`,
+  description: 'Se envía cuando better-auth necesita verificar una dirección de correo recién registrada: un enlace y un código de 6 dígitos, cualquiera de los dos verifica.',
 };
 
 /** Every locale row of the email-verification template, in one enumerable list. */
@@ -261,6 +290,110 @@ export const AUTH_VERIFY_EMAIL_TEMPLATES: EmailTemplate[] = [
   AUTH_VERIFY_EMAIL_TEMPLATE_ZH_CN,
   AUTH_VERIFY_EMAIL_TEMPLATE_JA_JP,
   AUTH_VERIFY_EMAIL_TEMPLATE_ES_ES,
+];
+
+/**
+ * The confirmation of an email CHANGE, sent to the new address. It carries the
+ * link only: the 6-digit code rides on the sign-up verification mail alone, so
+ * an email change keeps its one door.
+ */
+export const AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE: EmailTemplate = {
+  name: 'auth.confirm_email_change',
+  label: 'Confirm New Email Address',
+  locale: 'en-US',
+  subject: 'Confirm your new {{appName}} email address',
+  bodyHtml: wrap('Confirm your new email', `
+<p>Hi {{user.name}},</p>
+<p>Please confirm <strong>{{user.email}}</strong> as the new email address of your {{appName}} account.</p>
+<p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">Confirm email</a></p>
+<p style="font-size:13px;color:#6b7280">Or copy and paste this URL into your browser:<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">If you didn't ask to change your email address, ignore this email.</p>
+`),
+  bodyText: `Hi {{user.name}},
+
+Please confirm {{user.email}} as the new email address of your {{appName}} account by opening this link:
+{{verificationUrl}}
+
+If you didn't ask to change your email address, ignore this email.`,
+  variables: [
+    { name: 'user.name', type: 'string', required: false },
+    { name: 'user.email', type: 'string', required: true },
+    { name: 'verificationUrl', type: 'url', required: true },
+    { name: 'appName', type: 'string', required: false },
+  ],
+  active: true,
+  description: 'Sent to the new address when a person changes their email address.',
+};
+
+export const AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE_ZH_CN: EmailTemplate = {
+  ...AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE,
+  locale: 'zh-CN',
+  label: '确认新邮箱地址',
+  subject: '确认您的 {{appName}} 新邮箱地址',
+  bodyHtml: wrap('确认您的新邮箱', `
+<p>{{user.name}} 您好：</p>
+<p>请确认将 <strong>{{user.email}}</strong> 设为您 {{appName}} 账号的新邮箱地址。</p>
+<p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">确认邮箱</a></p>
+<p style="font-size:13px;color:#6b7280">或将以下链接复制到浏览器中打开：<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">如果您没有申请更换邮箱地址，请忽略此邮件。</p>
+`, FOOTER_ZH_CN),
+  bodyText: `{{user.name}} 您好：
+
+请打开以下链接，确认将 {{user.email}} 设为您 {{appName}} 账号的新邮箱地址：
+{{verificationUrl}}
+
+如果您没有申请更换邮箱地址，请忽略此邮件。`,
+  description: '当用户更换邮箱地址时，发送到新邮箱。',
+};
+
+export const AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE_JA_JP: EmailTemplate = {
+  ...AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE,
+  locale: 'ja-JP',
+  label: '新しいメールアドレスの確認',
+  subject: '{{appName}} の新しいメールアドレスを確認してください',
+  bodyHtml: wrap('新しいメールアドレスの確認', `
+<p>{{user.name}} 様</p>
+<p><strong>{{user.email}}</strong> を {{appName}} アカウントの新しいメールアドレスとして確認してください。</p>
+<p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">メールアドレスを確認</a></p>
+<p style="font-size:13px;color:#6b7280">または、次の URL をブラウザーに貼り付けてください：<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">メールアドレスの変更を依頼していない場合は、このメールを無視してください。</p>
+`, FOOTER_JA_JP),
+  bodyText: `{{user.name}} 様
+
+次のリンクを開いて、{{user.email}} を {{appName}} アカウントの新しいメールアドレスとして確認してください:
+{{verificationUrl}}
+
+メールアドレスの変更を依頼していない場合は、このメールを無視してください。`,
+  description: 'メールアドレスを変更したときに、新しいアドレスへ送信されます。',
+};
+
+export const AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE_ES_ES: EmailTemplate = {
+  ...AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE,
+  locale: 'es-ES',
+  label: 'Confirmar nueva dirección de correo',
+  subject: 'Confirma tu nueva dirección de correo de {{appName}}',
+  bodyHtml: wrap('Confirma tu nuevo correo', `
+<p>Hola {{user.name}}:</p>
+<p>Confirma <strong>{{user.email}}</strong> como la nueva dirección de correo de tu cuenta de {{appName}}.</p>
+<p style="margin:24px 0"><a href="{{{verificationUrl}}}" style="${buttonStyles}">Confirmar correo</a></p>
+<p style="font-size:13px;color:#6b7280">O copia y pega esta URL en tu navegador:<br><span style="word-break:break-all">{{verificationUrl}}</span></p>
+<p style="font-size:13px;color:#6b7280">Si no has pedido cambiar tu dirección de correo, ignora este mensaje.</p>
+`, FOOTER_ES_ES),
+  bodyText: `Hola {{user.name}}:
+
+Confirma {{user.email}} como la nueva dirección de correo de tu cuenta de {{appName}} abriendo este enlace:
+{{verificationUrl}}
+
+Si no has pedido cambiar tu dirección de correo, ignora este mensaje.`,
+  description: 'Se envía a la nueva dirección cuando una persona cambia su dirección de correo.',
+};
+
+/** Every locale row of the email-change confirmation template, in one enumerable list. */
+export const AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATES: EmailTemplate[] = [
+  AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE,
+  AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE_ZH_CN,
+  AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE_JA_JP,
+  AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATE_ES_ES,
 ];
 
 export const AUTH_MAGIC_LINK_TEMPLATE: EmailTemplate = {
@@ -1501,6 +1634,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATES: EmailTemplate[] = [
 export const BUILTIN_AUTH_TEMPLATES: EmailTemplate[] = [
   ...AUTH_PASSWORD_RESET_TEMPLATES,
   ...AUTH_VERIFY_EMAIL_TEMPLATES,
+  ...AUTH_CONFIRM_EMAIL_CHANGE_TEMPLATES,
   ...AUTH_MAGIC_LINK_TEMPLATES,
   ...AUTH_INVITATION_TEMPLATES,
   ...AUTH_ACCOUNT_INVITATION_TEMPLATES,

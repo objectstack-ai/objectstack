@@ -1480,7 +1480,30 @@ export default defineConfig({
               priority: 82,
               includeDependenciesRecursively: false,
             },
-            { name: 'framework', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 80 },
+            //
+            // ## `framework`, `ui-components` and `infrastructure` claim only what the first screen runs (objectstack#39937)
+            //
+            // These three groups are static imports of the entry, and a group
+            // claims by module ID. So every module of `core`, `react`, `types`,
+            // `components`, `fields`, `auth`, `permissions` and `tenant` was
+            // downloaded on every page load, including one the source reaches
+            // only through `import()`. `fields`' `MarkdownContent` is one: its
+            // only readers are a `recoverableLazy` and an `import()`, yet it sat
+            // in `ui-components`, and its static import of `react-markdown`
+            // made the whole `vendor-react-markdown` chunk eager. The
+            // `$initial` tag is the repair `vendor-objectstack` got in
+            // objectui#11101. Each group now claims only modules statically
+            // reachable from the entry, and a lazily used module follows its
+            // importer into a lazy chunk.
+            //
+            // ⛔ The tag moves nothing the first paint needs, because `$initial`
+            // IS the entry's static closure. The bytes are recorded once, on
+            // `MAX_EAGER_CLOSURE_GZIP_BYTES` in
+            // `scripts/check-eager-closure-budget.mjs`, ⛔ not here. A module of
+            // these packages that now lands in a lazy chunk is no membership
+            // stray: `evaluatePerChunkMembership` judges the eager landings,
+            // and that is where a ceiling can be dodged.
+            { name: 'framework', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 80, tags: ['$initial'] },
             //
             // ## The record-form date picker leaves the eager line (objectui#12622)
             //
@@ -1532,9 +1555,10 @@ export default defineConfig({
               priority: 82,
               includeDependenciesRecursively: false,
             },
-            { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80 },
+            // `$initial`: see the note on `framework` above (objectstack#39937).
+            { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80, tags: ['$initial'] },
             { name: 'ui-layout', test: /[\\/]packages[\\/]layout[\\/]/, priority: 80 },
-            { name: 'infrastructure', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 80 },
+            { name: 'infrastructure', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 80, tags: ['$initial'] },
             // Plugins — one chunk per plugin so dynamic imports cleave cleanly.
             { name: 'plugin-grid', test: /[\\/]packages[\\/]plugin-grid[\\/]/, priority: 70 },
             { name: 'plugin-form', test: /[\\/]packages[\\/]plugin-form[\\/]/, priority: 70 },
@@ -1612,7 +1636,7 @@ export default defineConfig({
             // (`evaluateLazyChatChunks` in `scripts/check-eager-closure-budget.mjs`).
             {
               name: 'plugin-chatbot-core',
-              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn|chat[\\/]composerAttachments|chat[\\/]composerNotices|tool-display)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

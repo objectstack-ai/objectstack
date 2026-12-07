@@ -136,8 +136,11 @@ vi.mock('../PreviewBadge', () => ({ PreviewBadge: () => null }));
  * door, and the top bar's switcher drawing nothing in a browser is what the
  * deployment-posture cases below assert.
  */
+// objectstack#39901: the organization rows are the Account app's declared
+// `grp_account_menu_organization`, served with the app list.
+const served = vi.hoisted(() => ({ apps: [] as Array<Record<string, unknown>> }));
 vi.mock('../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: [], dashboards: [], pages: [], reports: [] }),
+  useMetadata: () => ({ apps: served.apps, dashboards: [], pages: [], reports: [] }),
 }));
 
 const ONE_ORG = { id: 'org_1', name: 'Acme', slug: 'acme' };
@@ -145,7 +148,7 @@ const ONE_ORG = { id: 'org_1', name: 'Acme', slug: 'acme' };
 /** Orgs the mocked `useAuth` reports for the current case. */
 let organizations: Array<Record<string, unknown>> = [ONE_ORG];
 /** The served `features` the mocked auth config resolves with. */
-let features: Record<string, unknown> = { multiOrgEnabled: true };
+let features: Record<string, unknown> = { multiOrgEnabled: true, cloudManaged: false };
 
 vi.mock('@object-ui/auth', async (importOriginal) => {
   /**
@@ -190,11 +193,16 @@ vi.mock('../../providers/AdapterProvider', () => ({
 }));
 
 import { AppHeader } from '../AppHeader';
+import { menuRow, servedAccountApp } from './accountMenu.harness';
+
+const MY_ORGANIZATIONS = menuRow('nav_account_menu_organizations');
+const CREATE_ORGANIZATION = menuRow('nav_account_menu_create_organization');
 
 beforeEach(() => {
   navigate.mockClear();
   organizations = [ONE_ORG];
-  features = { multiOrgEnabled: true };
+  features = { multiOrgEnabled: true, cloudManaged: false };
+  served.apps = [servedAccountApp()];
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}', { status: 404 }))));
 });
 
@@ -203,36 +211,40 @@ afterEach(() => {
 });
 
 describe('AppHeader avatar menu — the single-org door to workspace management (#8096)', () => {
-  it('offers "My Organizations" to a user with exactly one organization', () => {
+  it('offers "My Organizations" to a user with exactly one organization', async () => {
     render(<AppHeader variant="home" />);
+    await settle();
 
-    expect(screen.getByTestId('header-my-organizations')).toBeInTheDocument();
+    expect(screen.getByTestId(MY_ORGANIZATIONS)).toBeInTheDocument();
   });
 
-  it('navigates to /organizations?manage=1 — the query string the manage flow reads', () => {
+  it('navigates to /organizations?manage=1 — the query string the manage flow reads', async () => {
     render(<AppHeader variant="home" />);
+    await settle();
 
-    screen.getByTestId('header-my-organizations').click();
+    screen.getByTestId(MY_ORGANIZATIONS).click();
 
     expect(navigate).toHaveBeenCalledWith('/organizations?manage=1');
   });
 
-  it('is the ONLY door: the workspace switcher renders nothing at one org', () => {
+  it('is the ONLY door: the workspace switcher renders nothing at one org', async () => {
     render(<AppHeader variant="home" />);
+    await settle();
 
     // The precondition that made #8096 bite. If this ever starts rendering,
     // the switcher's single-org early return changed and the premise of this
     // whole file should be re-read — not the assertion silently relaxed.
     expect(screen.queryByTestId('workspace-switcher')).not.toBeInTheDocument();
     expect(screen.queryByTestId('workspace-manage-members')).not.toBeInTheDocument();
-    expect(screen.getByTestId('header-my-organizations')).toBeInTheDocument();
+    expect(screen.getByTestId(MY_ORGANIZATIONS)).toBeInTheDocument();
   });
 
-  it('still offers it to a multi-org user (the switcher is a duplicate, not a replacement)', () => {
+  it('still offers it to a multi-org user (the switcher is a duplicate, not a replacement)', async () => {
     organizations = [ONE_ORG, { id: 'org_2', name: 'Globex', slug: 'globex' }];
     render(<AppHeader variant="home" />);
+    await settle();
 
-    expect(screen.getByTestId('header-my-organizations')).toBeInTheDocument();
+    expect(screen.getByTestId(MY_ORGANIZATIONS)).toBeInTheDocument();
   });
 });
 
@@ -255,9 +267,9 @@ const TWO_ORGS = [ONE_ORG, { id: 'org_2', name: 'Globex', slug: 'globex' }];
 /** Which of the avatar menu's organization entries render, and whether the top bar draws a switcher. */
 function orgEntries() {
   return {
-    myOrganizations: !!screen.queryByTestId('header-my-organizations'),
+    myOrganizations: !!screen.queryByTestId(MY_ORGANIZATIONS),
     switchOrganization: !!screen.queryByTestId('header-switch-organization'),
-    createOrganization: !!screen.queryByTestId('header-create-workspace'),
+    createOrganization: !!screen.queryByTestId(CREATE_ORGANIZATION),
     topBarSwitcher: !!screen.queryByTestId('workspace-switcher'),
   };
 }
@@ -271,7 +283,7 @@ function orgEntries() {
  */
 describe('AppHeader avatar menu — organization entries follow the deployment posture (#34591)', () => {
   it('single-tenant: no organization entry and no top-bar switcher', async () => {
-    features = { multiOrgEnabled: false, tenancyPosture: 'single' };
+    features = { multiOrgEnabled: false, tenancyPosture: 'single', cloudManaged: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -289,7 +301,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('multi-organization, one membership: My Organizations and Create, no Switch organization', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated' };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
     render(<AppHeader variant="home" />);
     await settle();
 
@@ -302,7 +314,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('multi-organization, two memberships: Switch organization joins the menu; the top bar draws none', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated' };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -316,18 +328,43 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(screen.getByTestId('workspace-switcher-org-org_2')).toHaveTextContent('Globex');
   });
 
-  it('cloud-managed: no Create organization (organizations are created on the cloud)', async () => {
+  it('cloud-managed: every built-in organization entry yields, the switcher too (objectstack#39901)', async () => {
     features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: true };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
 
     expect(orgEntries()).toEqual({
-      myOrganizations: true,
-      switchOrganization: true,
+      myOrganizations: false,
+      switchOrganization: false,
       createOrganization: false,
       topBarSwitcher: false,
     });
+    // Counter-probe: the menu itself rendered, with the account rows.
+    expect(screen.getByTestId(menuRow('nav_account_menu_settings'))).toBeInTheDocument();
+  });
+
+  it("cloud-managed: the cloud's row contributed into the organization group renders, first, and leaves the console", async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: true };
+    served.apps = [
+      servedAccountApp({
+        organization: [
+          { id: 'nav_cloud_organizations', type: 'url', label: 'My Organizations', url: 'https://cloud.example.com/organizations', target: '_self', icon: 'building-2' },
+        ],
+      }),
+    ];
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    const row = screen.getByTestId(menuRow('nav_cloud_organizations'));
+    expect(row).toHaveTextContent('My Organizations');
+    const rows = screen.getAllByTestId(/^account-menu-item-/).map((el) => el.getAttribute('data-testid'));
+    expect(rows[0]).toBe(menuRow('nav_cloud_organizations'));
+    row.click();
+    expect(assign).toHaveBeenCalledWith('https://cloud.example.com/organizations');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('cloud-managed single-tenant: nothing', async () => {
@@ -343,21 +380,24 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     });
   });
 
-  it('a server that serves no flags reads the spec defaults: multi-organization on, not managed', async () => {
+  it('a server that serves no flags draws no organization row: the predicates name flags the server always serves (objectstack#39901)', async () => {
     features = {};
     render(<AppHeader variant="home" />);
     await settle();
 
+    // The row's `visible` names both flags; a flag the answer does not carry
+    // withholds the row rather than drawing it for everyone.
     expect(orgEntries()).toEqual({
-      myOrganizations: true,
+      myOrganizations: false,
       switchOrganization: false,
-      createOrganization: true,
+      createOrganization: false,
       topBarSwitcher: false,
     });
+    expect(screen.getByTestId(menuRow('nav_account_menu_settings'))).toBeInTheDocument();
   });
 
   it('group posture: the switcher stays reachable as the write context (ADR-0105) and says so', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'group' };
+    features = { multiOrgEnabled: true, tenancyPosture: 'group', cloudManaged: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -366,18 +406,41 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(screen.getByTestId('workspace-switcher-group-hint')).toBeInTheDocument();
   });
 
-  it('walled posture: the active organization is named under My Organizations; not on a posture-less server', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated' };
+  it('walled posture: the active organization is named in the organization section; not on a posture-less server', async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
     organizations = TWO_ORGS;
     const walled = render(<AppHeader variant="home" />);
     await settle();
-    expect(screen.getByTestId('header-my-organizations-current')).toHaveTextContent('Acme');
+    expect(screen.getByTestId('account-menu-current-organization')).toHaveTextContent('Acme');
     walled.unmount();
 
-    features = { multiOrgEnabled: true };
+    features = { multiOrgEnabled: true, cloudManaged: false };
     render(<AppHeader variant="home" />);
     await settle();
-    expect(screen.getByTestId('header-my-organizations')).toBeInTheDocument();
-    expect(screen.queryByTestId('header-my-organizations-current')).not.toBeInTheDocument();
+    expect(screen.getByTestId(MY_ORGANIZATIONS)).toBeInTheDocument();
+    expect(screen.queryByTestId('account-menu-current-organization')).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * objectstack#39901: a package adds an account-menu row through the ordinary
+ * `navigationContributions` path into the Account app's `grp_account_menu`;
+ * Log out stays shell code, so no row can take it away.
+ */
+describe('AppHeader avatar menu — a contributed account-menu row (objectstack#39901)', () => {
+  it("draws a package's row after Account Settings, and Log out stays", async () => {
+    served.apps = [
+      servedAccountApp({
+        menu: [{ id: 'nav_vendor_billing', type: 'url', label: 'Billing', url: '/apps/vendor_billing', icon: 'credit-card' }],
+      }),
+    ];
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    const rows = screen.getAllByTestId(/^account-menu-item-/).map((el) => el.getAttribute('data-testid'));
+    expect(rows.indexOf(menuRow('nav_vendor_billing'))).toBe(rows.indexOf(menuRow('nav_account_menu_settings')) + 1);
+    screen.getByTestId(menuRow('nav_vendor_billing')).click();
+    expect(navigate).toHaveBeenCalledWith('/apps/vendor_billing');
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
   });
 });

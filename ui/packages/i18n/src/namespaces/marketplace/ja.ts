@@ -56,6 +56,8 @@ const ja = {
     all: "すべて",
     noApprovedYet: "マーケットプレイスにはまだ承認されたアプリがありません。",
     noMatchFilters: "フィルターに一致するアプリがありません。",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "空のアプリから始めて、自分で作ることもできます。",
     noDescription: "説明がありません。",
     back: "マーケットプレイスに戻る",
     browseLink: "マーケットプレイスを参照 →",
@@ -81,6 +83,7 @@ const ja = {
     detail: {
       homepage: "ホームページ",
       installedV: "インストール済み · v{{version}}",
+      installedAsCopy: 'コピーとしてインストール済み · {{base}}',
       upToDate: "最新バージョンです",
       about: "概要",
       noReadme: "READMEがありません。",
