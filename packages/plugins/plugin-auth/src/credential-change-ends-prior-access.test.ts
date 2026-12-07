@@ -240,12 +240,12 @@ async function stage(config: Record<string, unknown> = {}) {
 
   /** The email-change link `/change-email` mails to the new address. */
   const requestEmailChange = async (token: string, newEmail = NEW_ADDRESS): Promise<string> => {
-    const toNew = () => mail.filter((m) => m.template === 'auth.verify_email' && m.to?.address === newEmail).length;
+    const toNew = () => mail.filter((m) => m.template === 'auth.confirm_email_change' && m.to?.address === newEmail).length;
     const before = toNew();
     const res = await fire('/change-email', { newEmail, callbackURL: '/' }, bearer(token));
     expect(res.status, `change-email: ${await res.clone().text()}`).toBe(200);
     await vi.waitFor(() => expect(toNew()).toBe(before + 1));
-    return String(mail.filter((m) => m.template === 'auth.verify_email' && m.to?.address === newEmail)[before].data.token);
+    return String(mail.filter((m) => m.template === 'auth.confirm_email_change' && m.to?.address === newEmail)[before].data.token);
   };
 
   /** What `GET /verify-email` answers a token: status, code, the redirect's error, and whether it opened a session. */
@@ -638,7 +638,7 @@ describe('the clock and the sign-in readings need no data engine', () => {
     const verify = async (token: string) =>
       answer(await app.request(`${ORIGIN}${BASE}/verify-email?token=${encodeURIComponent(token)}`, { headers: { origin: ORIGIN } }));
     const linkTo = async (bearer: string, newEmail: string): Promise<string> => {
-      const sent = () => mail.filter((m) => m.template === 'auth.verify_email' && m.to?.address === newEmail);
+      const sent = () => mail.filter((m) => m.template === 'auth.confirm_email_change' && m.to?.address === newEmail);
       const before = sent().length;
       const res = await fire('/change-email', { newEmail, callbackURL: '/' }, { authorization: `Bearer ${bearer}` });
       expect(res.status, `change-email: ${await res.clone().text()}`).toBe(200);
