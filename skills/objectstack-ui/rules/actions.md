@@ -98,8 +98,9 @@ export const ConvertLeadAction = defineAction({
   icon: 'arrow-right-circle',
   type: 'flow',
   target: 'crm_lead_conversion',
-  visible: P`record.status == "qualified"`,
+  visible: P`record.status == "qualified" && record.is_converted == false`,
   confirmText: 'Convert this lead?',
+  successMessage: 'Lead converted.',
   onSuccess: { navigate: '/apps/crm_enterprise/opportunity/record/${result.output.opportunity_id}' },
   refreshAfter: true,
 });
@@ -117,14 +118,17 @@ export const AddToCampaignAction = defineAction({
   type: 'script',
   execution: 'perRecord',
   params: [{ field: 'campaign_id', objectOverride: 'campaign', required: true }],
+  refusals: { NOT_OWNER: { message: 'Not your campaign.', status: 403 } },
   body: {
     language: 'js',
     source: `
+      const c = await ctx.api.object('campaign').findOne({ where: { id: input.campaign_id } });
+      if (c?.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
       await ctx.api.object('campaign_member').insert({
         campaign_id: input.campaign_id, lead_id: ctx.recordId,
       });
     `,
-    capabilities: ['api.write'],
+    capabilities: ['api.read', 'api.write'],
   },
 });
 ```
@@ -138,7 +142,8 @@ Bodies execute **trusted** (`ctx.api` /
 `ctx.engine` bypass RLS/FLS); an identity-assignment write is refused
 (objectstack-automation → Elevation stops at identity assignment). A record id in the action's own params (a lookup
 param, a handler's custom key) is input: only `recordId` and `_selectedIds` are read as the
-caller, so the body checks it against `ctx.user` before acting on it. `ctx.session.positions` (absent when the caller holds none) is
+caller, so the body reads that row and refuses unless the app's rule for that object lets `ctx.user`
+use it (its owner; an active catalogue row). `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
 
 ### Refusing by code (`refusals`)
@@ -250,7 +255,7 @@ export const AddInvoiceLineAction = defineAction({
     language: 'js',
     source: `
       const product = await ctx.api.object('product').findOne({ where: { id: input.product } });
-      if (!product) throw { code: 'PRODUCT_NOT_FOUND' };
+      if (!product?.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
       await ctx.api.object('invoice_line').insert({
         invoice: ctx.recordId, product: input.product, quantity: input.quantity,
         unit_price: product.list_price,
