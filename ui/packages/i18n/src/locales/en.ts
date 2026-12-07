@@ -2785,7 +2785,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -4021,7 +4021,7 @@ const en = {
       phoneSuccessTitle: 'Password reset',
       phoneSuccessDescription: 'Your password has been reset. You can now sign in with your new password.',
       noDeliveryTitle: "A reset link can't be emailed here",
-      noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users.",
+      noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
     },
     resetPassword: {
       title: 'Set a new password',

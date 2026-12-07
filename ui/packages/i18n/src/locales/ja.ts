@@ -2270,7 +2270,7 @@ const ja = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
+      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「セットアップ → アクセスと共有 → 権限セットの付与」で権限セットを使って付与できます。",
     },
     saveAdvisoryTitle: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     saveAdvisoryTitle_one: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
@@ -3350,7 +3350,7 @@ const ja = {
       phoneSuccessTitle: "パスワードをリセットしました",
       phoneSuccessDescription: "パスワードをリセットしました。新しいパスワードでサインインできます。",
       noDeliveryTitle: "ここではリセットリンクをメールで送信できません",
-      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「設定 → ユーザー」で新しいパスワードを設定できます。",
+      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「セットアップ → ユーザーと組織 → ユーザー」で新しいパスワードを設定できます。",
     },
     resetPassword: {
       title: "新しいパスワードを設定",

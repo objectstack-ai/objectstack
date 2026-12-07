@@ -2327,7 +2327,7 @@ const pt = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Você precisa de acesso ao App Studio para abrir o App Studio. Um administrador pode concedê-lo com um conjunto de permissões em Configuração → Atribuição de conjuntos de permissões.",
+      accessRequired: "Você precisa de acesso ao App Studio para abrir o App Studio. Um administrador pode concedê-lo com um conjunto de permissões em Configuração → Acesso e compartilhamento → Concessões de conjuntos de permissões.",
     },
     saveAdvisoryTitle: "Salvo — a verificação de criação gerou {{count}} recomendação(ões)",
     saveAdvisoryTitle_one: "Salvo — a verificação de criação gerou {{count}} recomendação",
@@ -3423,7 +3423,7 @@ const pt = {
       phoneSuccessTitle: "Senha redefinida",
       phoneSuccessDescription: "Sua senha foi redefinida. Agora você pode entrar com a nova senha.",
       noDeliveryTitle: "Não é possível enviar um link de redefinição por e-mail aqui",
-      noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de redefinição de senha pode chegar até você. Peça a um administrador: ele pode definir uma nova senha para você em Configuração → Usuários.",
+      noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de redefinição de senha pode chegar até você. Peça a um administrador: ele pode definir uma nova senha para você em Configuração → Usuários e organização → Usuários.",
     },
     resetPassword: {
       title: "Definir nova senha",

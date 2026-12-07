@@ -65,6 +65,8 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_settings_access_policy: PLATFORM_NAV,
   nav_connector_credentials: CONNECTOR_NAV,
   nav_settings_branding: 'packages/services/service-settings/src/settings-service-plugin.ts',
+  nav_users: PLATFORM_NAV,
+  nav_permission_set_assignment: 'packages/plugins/plugin-security/src/security-plugin.ts',
 };
 
 /**
@@ -91,6 +93,12 @@ const OBJECTS_BUNDLE_ENTRIES = [
   'nav_settings_localization',
   'nav_settings_access_policy',
   'nav_settings_branding',
+];
+
+/** Each ui pack, with the platform-objects bundle whose Setup labels it writes (`undefined`: the source `en.ts`). */
+const UI_PACK_LOCALES: ReadonlyArray<readonly [string, string | undefined]> = [
+  ['en', undefined], ['ar', 'ar'], ['de', 'de'], ['es', 'es-ES'], ['fr', 'fr'], ['ja', 'ja-JP'],
+  ['ko', 'ko'], ['pt-BR', 'pt-BR'], ['ru', 'ru'], ['zh-Hans', 'zh-CN'], ['zh-Hant', 'zh-Hant'],
 ];
 
 /** Every location that names a Setup path, and the entries it must name. */
@@ -144,6 +152,26 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
     ['ja', 'ja-JP', 'このデプロイでは二要素認証がオフ'],
     ['ko', 'ko', '이 배포에서는 2단계 인증이 꺼져'],
   ] as const).map(([pack, locale, only]) => ({ file: UI_PACK(pack), entries: ['nav_settings_auth'], locale, only })),
+  // The currency-unset refusal and the recompute remedy name the localization page's Default currency.
+  { file: 'packages/objectql/src/home-amount-projection.ts', entries: ['nav_settings_localization'] },
+  { file: 'packages/objectql/src/home-amount-recompute.ts', entries: ['nav_settings_localization'] },
+  { file: 'content/docs/data-modeling/currency.mdx', entries: ['nav_settings_localization'], only: 'ERR_HOME_CURRENCY_UNSET' },
+  { file: 'content/docs/deployment/cli.mdx', entries: ['nav_settings_localization'], only: '`home_currency_unset`' },
+  { file: 'content/docs/ui/apps.mdx', entries: ['nav_settings_localization'], only: 'Language & Region → Default' },
+  { file: 'examples/app-showcase/.env', entries: ['nav_settings_localization'] },
+  // The Studio access refusal names where a permission set is granted; the
+  // forgot-password notice of a deployment without mail names where an
+  // administrator sets a new password (#39381). Each pack, in its own words.
+  // zh-Hant's pack is generated from zh-Hans, and its converter writes 共享
+  // where the platform's hand-written zh-Hant bundle names the group 權限與共用:
+  // that pack's Studio refusal is held by the zh-Hans row instead.
+  ...UI_PACK_LOCALES.flatMap(([pack, locale]) => [
+    ...(pack === 'zh-Hant' ? [] : [{ file: UI_PACK(pack), entries: ['nav_permission_set_assignment'], locale, only: 'accessRequired:' }]),
+    { file: UI_PACK(pack), entries: ['nav_users'], locale, only: 'noDeliveryDescription:' },
+  ]),
+  { file: 'ui/apps/console/src/components/StudioRoute.tsx', entries: ['nav_permission_set_assignment'], only: 'You need App Studio access' },
+  { file: 'ui/apps/console/src/pages/auth/ForgotPasswordPage.tsx', entries: ['nav_users'], only: 'no password reset link can reach you' },
+  { file: 'ui/packages/auth/src/ForgotPasswordForm.tsx', entries: ['nav_users'], only: 'no password reset link can reach you' },
 ];
 
 /**
@@ -276,7 +304,11 @@ function partialPaths(text: string, app: string, group: string, entry: string, a
   const whole = `${app} ${arrow} ${group} ${arrow} `;
   const partial: string[] = [];
   for (const m of text.matchAll(new RegExp(`${escapeRegExp(arrow)}\\s*(?=${escapeRegExp(entry)})`, 'g'))) {
-    if (!startsWithLabel(text.slice(m.index + m[0].length), entry)) continue;
+    const after = text.slice(m.index + m[0].length);
+    if (!startsWithLabel(after, entry)) continue;
+    // The group step of a whole path, where the group's label starts with the
+    // entry's ("用户与组织 → 用户", "Пользователи и организация → Пользователи").
+    if (after.startsWith(`${group} ${arrow} ${entry}`)) continue;
     if (!text.slice(0, m.index + m[0].length).endsWith(whole)) {
       partial.push(text.slice(Math.max(0, m.index - 40), m.index + m[0].length + entry.length).trim());
     }
@@ -394,5 +426,9 @@ describe('runtime text names the Setup path Setup shows', () => {
     expect(partialPaths(`set in ${whole}.`, 'Setup', 'Company Settings', 'Branding')).toEqual([]);
     expect(partialPaths(`set in ${whole}. Or Company Settings → Branding.`, 'Setup', 'Company Settings', 'Branding')).toHaveLength(1);
     expect(partialPaths(`set in ${whole}. Or Setup → Branding.`, 'Setup', 'Company Settings', 'Branding')).toHaveLength(1);
+    // A group whose label starts with the entry's is the group step, not a partial path.
+    expect(partialPaths('在“系统设置 → 用户与组织 → 用户”中', '系统设置', '用户与组织', '用户')).toEqual([]);
+    expect(partialPaths('在“设置 → 用户”中', '系统设置', '用户与组织', '用户')).toHaveLength(1);
+    expect(partialPaths('в разделе «Пользователи и организация → Пользователи»', 'Настройка', 'Пользователи и организация', 'Пользователи')).toHaveLength(1);
   });
 });

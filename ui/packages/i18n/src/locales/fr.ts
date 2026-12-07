@@ -2328,7 +2328,7 @@ const fr = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Attribution des ensembles d’autorisations.",
+      accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Accès et partage → Octroi des ensembles d’autorisations.",
     },
     saveAdvisoryTitle: "Enregistré — le contrôle de création a signalé {{count}} recommandation(s)",
     saveAdvisoryTitle_one: "Enregistré — le contrôle de création a signalé {{count}} recommandation",
@@ -3424,7 +3424,7 @@ const fr = {
       phoneSuccessTitle: "Mot de passe réinitialisé",
       phoneSuccessDescription: "Votre mot de passe a été réinitialisé. Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
       noDeliveryTitle: "Aucun lien de réinitialisation ne peut être envoyé par e-mail ici",
-      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs.",
+      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs et organisation → Utilisateurs.",
     },
     resetPassword: {
       title: "Définir un nouveau mot de passe",

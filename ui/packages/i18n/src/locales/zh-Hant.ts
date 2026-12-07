@@ -2405,7 +2405,7 @@ const zhHant = {
     },
     studio: {
       title: '應用搭建',
-      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“設定 → 權限集分配”中通過權限集授予。',
+      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“系統設定 → 權限與共享 → 權限集授權”中通過權限集授予。',
     },
     saveAdvisoryTitle: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
     saveAdvisoryTitle_one: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
@@ -3471,7 +3471,7 @@ const zhHant = {
       phoneSuccessTitle: '密碼已重置',
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
-      noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“設定 → 使用者”中為你設定新密碼。',
+      noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
     },
     setPassword: {
       title: '設定一個備用密碼',

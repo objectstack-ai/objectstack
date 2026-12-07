@@ -3994,12 +3994,15 @@ export async function translateMetaDocument(
     const { translateMetadataDocument } = await import('@objectstack/spec/system');
     const p = PACKAGED_BASE_ACCESSORS.has(metaType) ? await sources.resolveProtocol() : undefined;
     const packagedBase = packagedObjectBaseOf(p, metaType, (document as any)?.name);
+    // [#38195 N3] One read's cache, by base, as the list read keeps one: the
+    // tab titles and a renamed object's plural ask the same pair once.
+    const pairBundles = new Map<string, Promise<unknown>>();
     // [#30062] A declared override's pair translations: the ruled order's first rank.
     // [#37622] An object has no declared override; its pair's tab-title translations instead.
     const pairBundle = p === undefined
         ? undefined
-        : (await pairTranslationBundleOf(p, metaType, document))
-            ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase));
+        : (await pairTranslationBundleOf(p, metaType, document, pairBundles))
+            ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase, pairBundles));
     // [#33952] Each patching package's own translations: a patched field slot's second rank.
     const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, (document as any)?.name);
     const translated = translateMetadataDocument(metaType, document as any, bundle, {
@@ -4013,7 +4016,7 @@ export async function translateMetaDocument(
         // [#30391] A renamed object's plural.
         return withoutStaleObjectPlural(
             p, document as Record<string, unknown>, translated as Record<string, unknown>, packagedBase,
-            metaTranslateOptions(i18n, locale),
+            metaTranslateOptions(i18n, locale), pairBundles,
         );
     }
     return translated;

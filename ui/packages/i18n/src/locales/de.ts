@@ -2270,7 +2270,7 @@ const de = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn unter Einrichtung → Berechtigungssatz-Zuweisung mit einem Berechtigungssatz erteilen.",
+      accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn mit einem Berechtigungssatz unter „Setup → Zugriff & Freigabe → Vergabe von Berechtigungssätzen“ erteilen.",
     },
     saveAdvisoryTitle: "Gespeichert — die Autorenprüfung ergab {{count}} Hinweis(e)",
     saveAdvisoryTitle_one: "Gespeichert — die Autorenprüfung ergab {{count}} Hinweis",
@@ -3348,7 +3348,7 @@ const de = {
       phoneSuccessTitle: "Passwort zurückgesetzt",
       phoneSuccessDescription: "Ihr Passwort wurde zurückgesetzt. Sie können sich jetzt mit dem neuen Passwort anmelden.",
       noDeliveryTitle: "Hier kann kein Link zum Zurücksetzen per E-Mail gesendet werden",
-      noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Link zum Zurücksetzen des Passworts erreichen. Wenden Sie sich an einen Administrator: Er kann unter Einrichtung → Benutzer ein neues Passwort für Sie festlegen.",
+      noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Link zum Zurücksetzen des Passworts erreichen. Wenden Sie sich an einen Administrator: Er kann unter „Setup → Benutzer & Organisation → Benutzer“ ein neues Passwort für Sie festlegen.",
     },
     resetPassword: {
       title: "Neues Passwort festlegen",

@@ -2405,7 +2405,7 @@ const zh = {
     },
     studio: {
       title: '应用搭建',
-      accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“设置 → 权限集分配”中通过权限集授予。',
+      accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“系统设置 → 权限与共享 → 权限集授权”中通过权限集授予。',
     },
     saveAdvisoryTitle: '已保存 — 编辑检查提出了 {{count}} 条建议',
     saveAdvisoryTitle_one: '已保存 — 编辑检查提出了 {{count}} 条建议',
@@ -3471,7 +3471,7 @@ const zh = {
       phoneSuccessTitle: '密码已重置',
       phoneSuccessDescription: '您的密码已重置，现在可以使用新密码登录了。',
       noDeliveryTitle: '此处无法通过邮件发送重置链接',
-      noDeliveryDescription: '此部署不发送邮件，因此密码重置链接无法送达。请联系管理员：管理员可以在“设置 → 用户”中为你设置新密码。',
+      noDeliveryDescription: '此部署不发送邮件，因此密码重置链接无法送达。请联系管理员：管理员可以在“系统设置 → 用户与组织 → 用户”中为你设置新密码。',
     },
     setPassword: {
       title: '设置一个备用密码',
