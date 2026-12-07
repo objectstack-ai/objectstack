@@ -126,6 +126,8 @@ const HOST_PLUMBING_KEYS = [
   'onCreateNew',
   // objectstack#35688 — the grid cell editor's face and its commit.
   'inCell',
+  // objectstack#39988 — the side the `inCell` face's figure sits on.
+  'inCellAlign',
   'onCommit',
 ] as const;
 

@@ -14,7 +14,7 @@ import { HomeAmountPreview } from './homeAmountPreview.js';
 import { useFollowedParentRecord } from './followedParentRow.js';
 import { useAdornmentInset } from './adornmentInset.js';
 
-export function CurrencyField({ value, onChange, field, readonly, error, className, dependentValues, dataSource, inCell, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<number>) {
+export function CurrencyField({ value, onChange, field, readonly, error, className, dependentValues, dataSource, inCell, inCellAlign, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<number>) {
   const currencyField = field as any;
   // Shared precedence: field currency → currencyConfig → tenant default (ADR-0053).
   // A `record`-mode amount (ADR-0144 D2) reads the code its record holds —
@@ -205,14 +205,14 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   };
 
   // objectstack#36023 — in a list cell the cell itself is the input: the
-  // currency's code, then the raw amount right-aligned (the cell formats it
-  // again once saved).
+  // currency's code, then the raw amount on the side the host's read face
+  // draws it (objectstack#39988); the cell formats it again once saved.
   if (inCell) {
     return (
       <InCellTextInput
         {...domProps}
         type="number"
-        align="end"
+        align={inCellAlign}
         leading={currency}
         value={value ?? ''}
         onChange={(e) => {

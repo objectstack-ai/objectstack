@@ -34,6 +34,11 @@
  * the runner. The `en-US` literal from the card is asserted alongside them, on
  * the same instant, so a silent redesign cannot pass by moving both sides.
  *
+ * objectstack#39988 moved the DATE half onto `formatDate`'s face with the year
+ * always written (`Jul 4, 2024`, not `7/4/2024`), so a `date` and a `datetime`
+ * on one record page write one day one way. The date bag below is that face's;
+ * the time bag is unchanged.
+ *
  * ── The call shape (maintainer ruling B, objectui#7443) ──────────────────
  * `'compact'` rides INSIDE `options` — `formatDateTime(v, { style: 'compact',
  * locale })` — and the published signature stays `(value, options?)`. A
@@ -67,12 +72,13 @@ import {
 const INSTANT = '2024-07-04T07:00:00.000Z';
 
 /**
- * The two option bags `DateTimeCellRenderer` inlined before this change,
- * copied verbatim from `origin/main`. Every "byte-identical" claim below is
- * measured against THESE, not against a literal typed by hand.
+ * The two option bags of the cell face: the time bag `DateTimeCellRenderer`
+ * inlined before objectui#7443, copied verbatim, and the date bag of
+ * `formatDate`'s face with the year (objectstack#39988). Every "byte-identical"
+ * claim below is measured against THESE, not against a literal typed by hand.
  */
 const FORMER_DATE_BAG: Intl.DateTimeFormatOptions = {
-  month: 'numeric',
+  month: 'short',
   day: 'numeric',
   year: 'numeric',
 };
@@ -114,7 +120,7 @@ function renderSession(locale: string, node: React.ReactElement) {
 
 afterEach(() => cleanup());
 
-describe("formatDateTime's 'compact' style is the former cell face, byte-identical", () => {
+describe("formatDateTime's 'compact' style is the cell face, byte-identical", () => {
   it.each(LOCALES)('%s — the joined face', (locale) => {
     const former = formerCellFace(INSTANT, locale);
     expect(formatDateTime(INSTANT, { style: 'compact', locale })).toBe(
@@ -128,7 +134,7 @@ describe("formatDateTime's 'compact' style is the former cell face, byte-identic
   });
 
   it('the en-US face is the one the card recorded', () => {
-    expect(formatDateTime(INSTANT, { style: 'compact', locale: 'en-US' })).toBe('7/4/2024 7:00 am');
+    expect(formatDateTime(INSTANT, { style: 'compact', locale: 'en-US' })).toBe('Jul 4, 2024 7:00 am');
   });
 
   it('the joined face is exactly the two halves and one space', () => {
@@ -265,7 +271,7 @@ describe('field.format now works for datetime, the way it already did for date',
     expect(container.textContent).toBe('Jul 4, 2024, 07:00 AM');
     // Before this change the renderer never saw `field` at all, so this string
     // was unreachable from metadata however it was authored.
-    expect(container.textContent).not.toBe('7/4/2024 7:00 am');
+    expect(container.textContent).not.toBe('Jul 4, 2024 7:00 am');
   });
 
   it('an absent field is tolerated — the compact face is the default', () => {
@@ -273,7 +279,7 @@ describe('field.format now works for datetime, the way it already did for date',
       'en-US',
       <DateTimeCellRenderer value={INSTANT} field={undefined as any} />,
     );
-    expect(container.textContent).toBe('7/4/2024 7:00 am');
+    expect(container.textContent).toBe('Jul 4, 2024 7:00 am');
   });
 });
 

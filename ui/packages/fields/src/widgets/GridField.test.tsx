@@ -298,7 +298,10 @@ describe('GridField / LineItemsField — editable line items', () => {
      * know whether to show a day or a day plus a time.
      */
     describe('read-only display formats each temporal type as itself', () => {
-      const row = { merchant: 'Chipotle', incurred_on: '2026-06-17T00:00:00.000Z', incurred_at: STORED_ISO, started_at: '14:30' };
+      // The `date` names the day BEFORE the `datetime`: since objectstack#39988
+      // the `datetime` face writes its day as the `date` face does, so on one
+      // shared day the day face would be found inside the instant face.
+      const row = { merchant: 'Chipotle', incurred_on: '2026-06-16T00:00:00.000Z', incurred_at: STORED_ISO, started_at: '14:30' };
       // Spelled `'en'` rather than a bare `toLocale*` call (objectui#4468): the
       // bare call reads the MACHINE's locale, so these pins agreed with the
       // widget only by the accident of a CI runner set to en-US — and they
@@ -311,7 +314,7 @@ describe('GridField / LineItemsField — editable line items', () => {
       // renders is pinned by `fields-date-widget-convention-8194.test.tsx` and
       // `datetime-widget-faces-8209.test.tsx`, while this block's own claim is
       // that the three temporal types render as three DIFFERENT things.
-      const expectedDay = formatDate(new Date(2026, 5, 17), undefined, { locale: 'en' });
+      const expectedDay = formatDate(new Date(2026, 5, 16), undefined, { locale: 'en' });
       const dt = new Date(STORED_ISO);
       // objectui#8209 — the sub-grid `datetime` cell took `'compact'`, the face
       // of its register. Before it, this column composed a bare
@@ -339,7 +342,7 @@ describe('GridField / LineItemsField — editable line items', () => {
         expect(table.textContent).toContain(expectedInstant);
         expect(table.textContent).toContain('14:30');
         // The raw stored ISO must never reach the screen.
-        expect(table.textContent).not.toContain('2026-06-17T00:00:00.000Z');
+        expect(table.textContent).not.toContain('2026-06-16T00:00:00.000Z');
         expect(table.textContent).not.toContain(STORED_ISO);
       });
 

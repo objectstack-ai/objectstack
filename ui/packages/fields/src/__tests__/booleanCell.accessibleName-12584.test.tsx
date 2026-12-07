@@ -26,7 +26,7 @@
  * boolean. The words the badge printed are the box's accessible name, which
  * the status-field cases below pin for both states.
  *
- * Every naming case is found by `getByRole('checkbox', { name })`, so it reads
+ * Every naming case is found by `getByRole(ROLE[type], { name })`, so it reads
  * the name off the element that carries the role (Radix's button), not off a
  * wrapper. Every case renders through the registry exactly as a grid host
  * resolves a read-mode cell, for both types that map to this renderer.
@@ -46,6 +46,10 @@ afterEach(() => cleanup());
 
 const TYPES = ['boolean', 'toggle'] as const;
 
+// The control each type draws (objectstack#39988): a `toggle` reads as the
+// switch its form draws, a `boolean` as a checkbox. The name rules are one.
+const ROLE = { boolean: 'checkbox', toggle: 'switch' } as const;
+
 /** Resolve + render exactly the way a consumer builds a read-mode cell. */
 function renderCell(type: string, value: unknown, field: Record<string, unknown>) {
   const Renderer = getCellRenderer(resolveCellRendererType({ type }) || type);
@@ -57,42 +61,42 @@ describe('objectui#12584 — the boolean cell checkbox is named by its field', (
     describe(`\`${type}\``, () => {
       it('a labelled field: a checked box is named by the label', () => {
         renderCell(type, true, { name: 'is_preferred', label: 'Preferred' });
-        const box = screen.getByRole('checkbox', { name: 'Preferred' });
+        const box = screen.getByRole(ROLE[type], { name: 'Preferred' });
         expect(box).toBeChecked();
       });
 
       it('a labelled field: an unchecked box is named by the label', () => {
         renderCell(type, false, { name: 'is_preferred', label: 'Preferred' });
-        const box = screen.getByRole('checkbox', { name: 'Preferred' });
+        const box = screen.getByRole(ROLE[type], { name: 'Preferred' });
         expect(box).not.toBeChecked();
       });
 
       it('an unlabelled field falls back to the humanized name', () => {
         renderCell(type, true, { name: 'is_preferred' });
-        expect(screen.getByRole('checkbox', { name: 'Is Preferred' })).toBeChecked();
+        expect(screen.getByRole(ROLE[type], { name: 'Is Preferred' })).toBeChecked();
       });
 
       it('an unlabelled mixed-case name keeps the spelling it was authored with', () => {
         // The renderer matches on the lower-cased name; the words it draws
         // read the name as authored, or this read `Ispreferred`.
         renderCell(type, false, { name: 'IsPreferred' });
-        expect(screen.getByRole('checkbox', { name: 'IsPreferred' })).not.toBeChecked();
+        expect(screen.getByRole(ROLE[type], { name: 'IsPreferred' })).not.toBeChecked();
       });
 
       it('a status field that is on draws the box, named by the label (the measured HotCRM `is_active` cell)', () => {
         renderCell(type, true, { name: 'is_active', label: 'Active' });
-        expect(screen.getByRole('checkbox', { name: 'Active' })).toBeChecked();
+        expect(screen.getByRole(ROLE[type], { name: 'Active' })).toBeChecked();
       });
 
       it('a status field that is off draws an unchecked box named by the label, not a badge (objectui#13412)', () => {
         const { container } = renderCell(type, false, { name: 'is_active', label: 'Active' });
-        expect(screen.getByRole('checkbox', { name: 'Active' })).not.toBeChecked();
+        expect(screen.getByRole(ROLE[type], { name: 'Active' })).not.toBeChecked();
         expect(container.querySelector('[data-testid="boolean-warning-badge"]')).toBeNull();
       });
 
       it('an unlabelled status field that is off falls back to the humanized name', () => {
         renderCell(type, false, { name: 'is_active' });
-        expect(screen.getByRole('checkbox', { name: 'Is Active' })).not.toBeChecked();
+        expect(screen.getByRole(ROLE[type], { name: 'Is Active' })).not.toBeChecked();
       });
     });
   }

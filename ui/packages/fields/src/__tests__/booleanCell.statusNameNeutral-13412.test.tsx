@@ -52,13 +52,13 @@ describe('objectui#13412 — a false on a status-like name is the neutral unchec
           const { container } = renderCell(type, false, { name, label: 'Verified' });
           expect(badge(container), `${name}: false must draw no boolean-warning-badge`).toBeNull();
           expect(destructive(container), `${name}: false must draw no destructive colour`).toBeNull();
-          const box = screen.getByRole('checkbox', { name: 'Verified' });
+          const box = screen.getByRole(type === 'toggle' ? 'switch' : 'checkbox', { name: 'Verified' });
           expect(box, `${name}: false must be an unchecked box`).not.toBeChecked();
         });
 
         it(`CONTROL — \`${name}\` holding true still draws the checked box`, () => {
           const { container } = renderCell(type, true, { name, label: 'Verified' });
-          expect(screen.getByRole('checkbox', { name: 'Verified' })).toBeChecked();
+          expect(screen.getByRole(type === 'toggle' ? 'switch' : 'checkbox', { name: 'Verified' })).toBeChecked();
           expect(badge(container)).toBeNull();
         });
       }
