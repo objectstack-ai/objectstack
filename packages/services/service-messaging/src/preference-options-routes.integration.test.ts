@@ -29,6 +29,8 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { createMemoryI18n, currentCredentialUseClient, hashApiKey } from '@objectstack/core';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
 import { MessagingService } from './messaging-service.js';
+import { readPreferenceOptions } from './preference-options.js';
+import { TEMPLATE_CHANNELS } from './objects/notification-template.object.js';
 import type { MessagingChannel } from './channel.js';
 import type { NotificationTopicDescriptor, NotificationTopicI18n } from './notification-topic-registry.js';
 
@@ -379,6 +381,64 @@ describe('the preference options door — refusals, before anything is read', ()
         expect(envelope(answer)).toEqual(['INTERNAL_ERROR', 500]);
         expect(answer.body.data).toBeUndefined();
         error.mockRestore();
+    });
+});
+
+/**
+ * [#39659] The template channel list: `templateChannels` is exactly
+ * `TEMPLATE_CHANNELS`, the one spelling the template's
+ * `channel_renders_template` rule is built from, so the console offers the
+ * values that rule accepts and no copy of them exists in the answer's maker.
+ */
+describe('the preference options door — the template channels', () => {
+    it('serves exactly TEMPLATE_CHANNELS, in its order, no wildcard, each with whether it can send', async () => {
+        const ql = await boot();
+        const answer = await door({ ql }).call({ bearer: 'alice' });
+        expect(answer.status).toBe(200);
+        const { templateChannels } = answer.body.data;
+
+        expect(valuesOf(templateChannels)).toEqual([...TEMPLATE_CHANNELS]);
+        // The harness mounts sms and knows email without a transport, so the
+        // `configured` bit is read from the same known-channel read as `channels`.
+        expect(templateChannels).toEqual([
+            { value: 'email', wildcard: false, configured: false },
+            { value: 'sms', wildcard: false, configured: true },
+        ]);
+        // `inbox` is a known, mounted channel, but no template is read for it.
+        expect(valuesOf(templateChannels)).not.toContain('inbox');
+        expect(valuesOf(templateChannels)).not.toContain('*');
+    });
+
+    it('a template channel the deployment does not know answers configured: false', async () => {
+        const { templateChannels } = await readPreferenceOptions(
+            { knownChannels: () => [], getData: () => undefined, readFlows: async () => undefined },
+            undefined,
+        );
+        expect(templateChannels).toEqual(TEMPLATE_CHANNELS.map((value) => ({ value, wildcard: false, configured: false })));
+    });
+
+    it('is read from TEMPLATE_CHANNELS, never a copy: a third channel added there is served', async () => {
+        vi.resetModules();
+        vi.doMock('./objects/notification-template.object.js', async (importOriginal) => {
+            const original = await importOriginal<typeof import('./objects/notification-template.object.js')>();
+            return { ...original, TEMPLATE_CHANNELS: [...original.TEMPLATE_CHANNELS, 'whatsapp'] };
+        });
+        try {
+            const fresh = await import('./preference-options.js');
+            const { templateChannels } = await fresh.readPreferenceOptions(
+                {
+                    knownChannels: () => [{ id: 'whatsapp', configured: true }],
+                    getData: () => undefined,
+                    readFlows: async () => undefined,
+                },
+                undefined,
+            );
+            expect(valuesOf(templateChannels)).toEqual([...TEMPLATE_CHANNELS, 'whatsapp']);
+            expect(templateChannels.at(-1)).toEqual({ value: 'whatsapp', wildcard: false, configured: true });
+        } finally {
+            vi.doUnmock('./objects/notification-template.object.js');
+            vi.resetModules();
+        }
     });
 });
 
