@@ -18,7 +18,8 @@ import type { SettingsWritePredicate, SettingsWriteRefusal } from './settings-se
  * ## What it answers
  *
  *  - `branding.logo_url` is this deployment's storage file,
- *    `/api/v1/storage/files/ID` exactly: the image's bytes, read server-side
+ *    `/api/v1/storage/files/ID` exactly, and the person who saved the setting
+ *    uploaded it: the image's bytes, read server-side
  *    through the storage service's standalone-image reader
  *    (`@objectstack/service-storage` `standalone-image-read.ts`), which serves
  *    only a committed, record-free PNG, JPEG, WebP or SVG of at most 1 MB whose
@@ -27,6 +28,17 @@ import type { SettingsWritePredicate, SettingsWriteRefusal } from './settings-se
  *    and a replaced logo stops being served on the next request.
  *  - an absolute `http(s)` URL: a `302` to it. The door never fetches it.
  *  - nothing set, any other value, or a file the reader refuses: `404`.
+ *
+ * The door serves a stored file only when the person who saved the setting
+ * uploaded it. That is judged here, on every read, from the stored setting
+ * row's writer and organization ({@link SavedBrandingLogo}) and the file's
+ * uploader and organization, not taken from the save: a row written without
+ * the save's check, a value from an `OS_*` override or a declared default (no
+ * row, so no writer), a file another person uploaded, or a file of an
+ * organization other than the row's all answer the `404` an unset logo does,
+ * with one warning per value. {@link judgeSavedLogo} is the one judgment the
+ * door and its address service ({@link createBrandingLogoAddressService})
+ * share, so the address is never handed out for a value the door refuses.
  *
  * Every image answer carries `Content-Security-Policy` with `sandbox` and no
  * script source, `X-Content-Type-Options: nosniff`, the content type sniffed
@@ -69,10 +81,28 @@ export interface BrandingLogoImageReader {
   >;
 }
 
+/**
+ * The saved `branding.logo_url` and the stored setting row that holds it.
+ *
+ * `savedBy` is the row's writer (`updated_by`) and `organizationId` its
+ * organization. Both are `null` when no stored row answers the value (an
+ * `OS_*` override in force, or a declared default), and `savedBy` is `null`
+ * for a row that names no writer.
+ */
+export interface SavedBrandingLogo {
+  value: string;
+  savedBy: string | null;
+  organizationId: string | null;
+}
+
 /** The address the anonymous readers are handed, registered by the settings plugin. */
 export interface BrandingLogoAddressService {
-  /** The door's absolute address for `logoUrl` at `origin`, or `undefined` when the value is not a stored logo. */
-  publicAddress(logoUrl: string, origin: string): string | undefined;
+  /**
+   * The door's absolute address for `logoUrl` at `origin`; `undefined` when
+   * the value is not a stored logo (it is served as saved); `null` when it is
+   * a stored logo the door does not serve (no logo is handed out).
+   */
+  publicAddress(logoUrl: string, origin: string): Promise<string | null | undefined>;
 }
 
 /** The `sys_file` id a logo value names, when it is this deployment's storage file. */
@@ -91,10 +121,69 @@ export function brandingLogoPublicAddress(logoUrl: string, origin: string): stri
   return `${origin.replace(/\/+$/, '')}${BRANDING_LOGO_DOOR_PATH}?v=${key}`;
 }
 
-/** The address service the settings plugin registers. */
-export const brandingLogoAddressService: BrandingLogoAddressService = {
-  publicAddress: brandingLogoPublicAddress,
-};
+/** What the door answers for a saved logo. */
+export type SavedLogoVerdict =
+  | { kind: 'none' }
+  | { kind: 'external'; url: string }
+  | { kind: 'image'; image: { contentType: string; bytes: Uint8Array } }
+  | { kind: 'withheld'; warning: string };
+
+/**
+ * The one judgment of a saved logo, shared by the door and its address
+ * service. A stored file is served only when the person who saved the setting
+ * uploaded it and its organization does not differ from the row's.
+ */
+export async function judgeSavedLogo(
+  saved: SavedBrandingLogo | undefined,
+  reader: BrandingLogoImageReader | undefined,
+): Promise<SavedLogoVerdict> {
+  if (saved === undefined || saved.value === '') return { kind: 'none' };
+  const fileId = storedLogoFileId(saved.value);
+  if (fileId === undefined) {
+    const url = externalLogoUrl(saved.value);
+    return url === undefined ? { kind: 'none' } : { kind: 'external', url };
+  }
+  if (!reader) {
+    return { kind: 'withheld', warning: 'Branding logo door: the saved logo is an uploaded file, but this deployment has no '
+      + 'storage service to read it from, so the sign-in page shows no logo. Mount the storage service, '
+      + 'or set the logo to an image address.' };
+  }
+  const read = await reader.read(fileId);
+  if (!read.ok) {
+    return { kind: 'withheld', warning: `Branding logo door: the saved logo file is not served (${read.refusal}), so the sign-in `
+      + 'page shows no logo. Upload a PNG, JPG, WebP or SVG image of at most 1 MB on the Branding page.' };
+  }
+  // The logo door serves a stored file only when the person who saved the
+  // setting uploaded it: a value no stored row holds has no such person.
+  const { ownerId, organizationId: fileOrg } = read.image;
+  const uploaderSaved = saved.savedBy !== null && ownerId !== null && ownerId === saved.savedBy;
+  const orgDiffers = saved.organizationId !== null && fileOrg !== null && fileOrg !== saved.organizationId;
+  if (!uploaderSaved || orgDiffers) {
+    return { kind: 'withheld', warning: 'Branding logo door: the saved logo file is not served, because it was not '
+      + 'uploaded by the person who saved the setting in the same organization, so the sign-in page shows no logo. '
+      + 'Upload the logo on the Branding page and save it there.' };
+  }
+  return { kind: 'image', image: { contentType: read.image.contentType, bytes: read.image.bytes } };
+}
+
+/**
+ * The address service the settings plugin registers: the door's address for
+ * a stored logo the door serves, `null` for one it does not, judged by
+ * {@link judgeSavedLogo} over the same sources the door reads.
+ */
+export function createBrandingLogoAddressService(
+  sources: Pick<BrandingLogoDoorOptions, 'readLogo' | 'reader'>,
+): BrandingLogoAddressService {
+  return {
+    async publicAddress(logoUrl, origin) {
+      if (storedLogoFileId(logoUrl) === undefined) return undefined;
+      const saved = await sources.readLogo();
+      if (saved === undefined || saved.value !== logoUrl.trim()) return null;
+      const verdict = await judgeSavedLogo(saved, sources.reader());
+      return verdict.kind === 'image' ? brandingLogoPublicAddress(logoUrl, origin) ?? null : null;
+    },
+  };
+}
 
 /** An absolute `http(s)` URL, or `undefined`. */
 function externalLogoUrl(value: string): string | undefined {
@@ -107,8 +196,8 @@ function externalLogoUrl(value: string): string | undefined {
 }
 
 export interface BrandingLogoDoorOptions {
-  /** The saved `branding.logo_url`, trimmed; `undefined` when nobody set one or the namespace is not offered. */
-  readLogoUrl(): Promise<string | undefined>;
+  /** The saved `branding.logo_url`, trimmed, with its row; `undefined` when nobody set one or the namespace is not offered. */
+  readLogo(): Promise<SavedBrandingLogo | undefined>;
   /** The storage reader, read per request; `undefined` when the kernel has none. */
   reader(): BrandingLogoImageReader | undefined;
   logger?: { warn?(message: string): void };
@@ -150,51 +239,31 @@ export function registerBrandingLogoDoor(http: IHttpServer, opts: BrandingLogoDo
         return;
       }
 
-      const value = await opts.readLogoUrl();
-      if (value === undefined || value === '') {
-        notFound(res);
-        return;
-      }
-
-      const fileId = storedLogoFileId(value);
-      if (fileId === undefined) {
-        const external = externalLogoUrl(value);
-        if (external === undefined) {
-          notFound(res);
-          return;
-        }
+      const saved = await opts.readLogo();
+      const verdict = await judgeSavedLogo(saved, opts.reader());
+      if (verdict.kind === 'external') {
         // A client redirect: the browser fetches the URL, this server never does.
         res.status(302);
-        res.header('Location', external);
+        res.header('Location', verdict.url);
         res.header('Cache-Control', `public, max-age=${BRANDING_LOGO_MAX_AGE_SECONDS}`);
         res.send('');
         return;
       }
-
-      const reader = opts.reader();
-      if (!reader) {
-        warnOnce(value, 'Branding logo door: the saved logo is an uploaded file, but this deployment has no '
-          + 'storage service to read it from, so the sign-in page shows no logo. Mount the storage service, '
-          + 'or set the logo to an image address.');
+      if (verdict.kind !== 'image') {
+        if (verdict.kind === 'withheld' && saved) warnOnce(saved.value, verdict.warning);
         notFound(res);
         return;
       }
-      const read = await reader.read(fileId);
-      if (!read.ok) {
-        warnOnce(value, `Branding logo door: the saved logo file is not served (${read.refusal}), so the sign-in `
-          + 'page shows no logo. Upload a PNG, JPG, WebP or SVG image of at most 1 MB on the Branding page.');
-        notFound(res);
-        return;
-      }
+      const image = verdict.image;
 
       res.status(200);
-      res.header('Content-Type', read.image.contentType);
-      res.header('Content-Length', String(read.image.bytes.byteLength));
+      res.header('Content-Type', image.contentType);
+      res.header('Content-Length', String(image.bytes.byteLength));
       res.header('Content-Security-Policy', BRANDING_LOGO_CSP);
       res.header('X-Content-Type-Options', 'nosniff');
       res.header('Cache-Control', `public, max-age=${BRANDING_LOGO_MAX_AGE_SECONDS}`);
       res.header('Content-Disposition', 'inline');
-      res.send(read.image.bytes);
+      res.send(image.bytes);
     } catch (err) {
       sendServerFault(res, 500, 'INTERNAL', 'Failed to read the branding logo', err);
     }

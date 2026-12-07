@@ -14,10 +14,19 @@ import {
   BRANDING_LOGO_DOOR_PATH,
   brandingLogoPublicAddress,
   brandingLogoWritePredicate,
+  createBrandingLogoAddressService,
   registerBrandingLogoDoor,
   storedLogoFileId,
+  STANDALONE_IMAGE_SERVICE_NAME,
+  BRANDING_LOGO_ADDRESS_SERVICE,
+  type BrandingLogoAddressService,
+  type BrandingLogoDoorOptions,
   type BrandingLogoImageReader,
+  type SavedBrandingLogo,
 } from './branding-logo-door.js';
+import { brandingLogoDoorOptions, offerBrandingLogo } from './branding-logo-mount.js';
+import { SettingsService } from './settings-service.js';
+import { brandingSettingsManifest } from './manifests/branding.manifest.js';
 
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1]);
 const SVG_BYTES = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -35,10 +44,22 @@ function readerOver(files: Record<string, Image | string>) {
   return { read } satisfies BrandingLogoImageReader;
 }
 
-function mount(state: { logo?: string }, reader: BrandingLogoImageReader | undefined) {
+/** The saved setting the door reads: written by `u_admin` in `org_1` unless the state says otherwise. */
+type LogoState = { logo?: string; savedBy?: string | null; organizationId?: string | null };
+
+function mount(state: LogoState, reader: BrandingLogoImageReader | undefined, logger = { warn: vi.fn() }) {
+  const readLogo = async (): Promise<SavedBrandingLogo | undefined> => state.logo === undefined ? undefined : {
+    value: state.logo,
+    savedBy: state.savedBy === undefined ? 'u_admin' : state.savedBy,
+    organizationId: state.organizationId === undefined ? 'org_1' : state.organizationId,
+  };
+  return mountDoor({ readLogo, reader: () => reader, logger });
+}
+
+function mountDoor(opts: BrandingLogoDoorOptions) {
   let handler: RouteHandler | undefined;
   const http: any = { get: vi.fn((path: string, h: RouteHandler) => { if (path === BRANDING_LOGO_DOOR_PATH) handler = h; }) };
-  registerBrandingLogoDoor(http, { readLogoUrl: async () => state.logo, reader: () => reader, logger: { warn: vi.fn() } });
+  registerBrandingLogoDoor(http, opts);
   return async (query: Record<string, string> = {}) => {
     const res: any = {
       _status: 200, _headers: {} as Record<string, string>, _body: undefined as unknown,
@@ -201,5 +222,93 @@ describe('the branding.logo_url write predicate', () => {
     expect(await ask(undefined, 'https://cdn.example.com/l.png')).toBeUndefined();
     expect(await ask(undefined, null)).toBeUndefined();
     expect(await ask(undefined, '/api/v1/storage/files/f')).toMatchObject({ constraint: { reason: 'no_storage' } });
+  });
+});
+
+describe('the logo door serves a stored file only when the person who saved the setting uploaded it', () => {
+  const STORED = '/api/v1/storage/files/f_logo';
+  /** `f_logo`, uploaded by `u_admin` in `org_1`. */
+  const files = () => readerOver({ f_logo: image('image/png', PNG_BYTES) });
+
+  /** The settings service, the door and its address service, composed as the settings plugin composes them. */
+  function composed(reader: BrandingLogoImageReader, env: Record<string, string> = {}) {
+    const svc = new SettingsService({ env });
+    svc.registerManifest(brandingSettingsManifest);
+    const services: Record<string, unknown> = { [STANDALONE_IMAGE_SERVICE_NAME]: reader };
+    const logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const ctx: any = {
+      logger,
+      getService: (name: string) => { if (name in services) return services[name]; throw new Error(`no ${name}`); },
+      registerService: (name: string, impl: unknown) => { services[name] = impl; },
+    };
+    offerBrandingLogo(ctx, svc);
+    const get = mountDoor(brandingLogoDoorOptions(ctx, svc));
+    const address = services[BRANDING_LOGO_ADDRESS_SERVICE] as BrandingLogoAddressService;
+    /** A row put in the store directly, as a row written before the save checked the uploader would be. */
+    const seed = (value: string, updatedBy: string | null) => (svc as any).memory.push({
+      namespace: 'branding', key: 'logo_url', scope: 'tenant', user_id: null, organization_id: null,
+      value, value_enc: null, encrypted: false, updated_by: updatedBy,
+    });
+    return { svc, get, address, logger, seed };
+  }
+
+  it('a stored row naming a file another person uploaded is not served, and is warned about once', async () => {
+    const { get, address, logger, seed } = composed(files());
+    seed(STORED, 'u_other');
+    const first = await get();
+    expect(first._status).toBe(404);
+    expect(first._body.error.code).toBe('RESOURCE_NOT_FOUND');
+    expect(first._headers['Cache-Control']).toBe('no-store');
+    expect((await get())._status).toBe(404);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(await address.publicAddress(STORED, 'https://acme.test')).toBeNull();
+  });
+
+  it('the uploader\'s own saved logo is served, and its address is handed out', async () => {
+    const { svc, get, address } = composed(files());
+    await svc.set('branding', 'logo_url', STORED, { userId: 'u_admin' });
+    const res = await get();
+    expect(res._status).toBe(200);
+    expect(res._body).toBe(PNG_BYTES);
+    expect(await address.publicAddress(STORED, 'https://acme.test')).toMatch(/^https:\/\/acme\.test\/api\/v1\/branding\/logo\?v=/);
+  });
+
+  it('a stored file set by an environment override has no person who saved it and is not served', async () => {
+    const { get, address } = composed(files(), { OS_BRANDING_LOGO_URL: STORED });
+    const res = await get();
+    expect(res._status).toBe(404);
+    expect(res._body.error.code).toBe('RESOURCE_NOT_FOUND');
+    expect(await address.publicAddress(STORED, 'https://acme.test')).toBeNull();
+  });
+
+  it('a row that names no writer is not served', async () => {
+    const { get, seed } = composed(files());
+    seed(STORED, null);
+    expect((await get())._status).toBe(404);
+  });
+
+  it('a file of an organization other than the setting row\'s is not served', async () => {
+    const res = await mount({ logo: STORED, savedBy: 'u_admin', organizationId: 'org_2' }, files())();
+    expect(res._status).toBe(404);
+    expect(res._body.error.code).toBe('RESOURCE_NOT_FOUND');
+    expect(res._headers['Cache-Control']).toBe('no-store');
+  });
+
+  it('an external logo still redirects, whoever saved it', async () => {
+    const { get, address, seed } = composed(files());
+    seed('https://cdn.example.com/logo.svg', null);
+    const res = await get();
+    expect(res._status).toBe(302);
+    expect(res._headers.Location).toBe('https://cdn.example.com/logo.svg');
+    expect(await address.publicAddress('https://cdn.example.com/logo.svg', 'https://acme.test')).toBeUndefined();
+  });
+
+  it('the address service hands out nothing for a stored value the door does not read', async () => {
+    const reader = files();
+    const service = createBrandingLogoAddressService({
+      readLogo: async () => ({ value: '/api/v1/storage/files/f_other', savedBy: 'u_admin', organizationId: 'org_1' }),
+      reader: () => reader,
+    });
+    expect(await service.publicAddress(STORED, 'https://acme.test')).toBeNull();
   });
 });

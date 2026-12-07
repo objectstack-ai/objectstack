@@ -232,4 +232,4 @@ export {
   brandingLogoPublicAddress,
   registerBrandingLogoDoor,
 } from './branding-logo-door.js';
-export type { BrandingLogoAddressService, BrandingLogoDoorOptions, BrandingLogoImageReader } from './branding-logo-door.js';
+export type { BrandingLogoAddressService, BrandingLogoDoorOptions, BrandingLogoImageReader, SavedBrandingLogo } from './branding-logo-door.js';

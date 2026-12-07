@@ -1390,10 +1390,15 @@ export class RuntimeConfigPlugin implements Plugin {
             // An uploaded logo is a private storage file no anonymous reader
             // may open: hand out the settings plugin's anonymous logo door
             // instead (`branding-logo-door.ts`, `@objectstack/service-settings`),
-            // absolute at the origin this request addressed. No door on this
-            // kernel: the value is served as saved.
+            // absolute at the origin this request addressed. The door serves a
+            // stored file only when the person who saved the setting uploaded
+            // it; for a value it does not serve (`null`) no logo is handed
+            // out, so the deployment's own is. No door on this kernel: the
+            // value is served as saved.
             if (saved.logoUrl !== undefined && c) {
-                let door: { publicAddress?(logoUrl: string, origin: string): string | undefined } | undefined;
+                let door: {
+                    publicAddress?(logoUrl: string, origin: string): Promise<string | null | undefined> | string | null | undefined;
+                } | undefined;
                 try { door = ctx.getService('settings.branding-logo-door'); } catch { door = undefined; }
                 let origin: string | undefined;
                 try {
@@ -1401,10 +1406,13 @@ export class RuntimeConfigPlugin implements Plugin {
                     const forwarded = String(c.req.header('x-forwarded-proto') ?? '').split(',')[0].trim().toLowerCase();
                     origin = `${forwarded === 'http' || forwarded === 'https' ? `${forwarded}:` : url.protocol}//${url.host}`;
                 } catch { origin = undefined; }
-                const address = origin && typeof door?.publicAddress === 'function'
-                    ? door.publicAddress(saved.logoUrl, origin)
-                    : undefined;
-                if (address !== undefined) saved.logoUrl = address;
+                let address: string | null | undefined;
+                if (origin && typeof door?.publicAddress === 'function') {
+                    // A door that cannot answer hands out no stored logo.
+                    try { address = await door.publicAddress(saved.logoUrl, origin); } catch { address = null; }
+                }
+                if (address === null) delete saved.logoUrl;
+                else if (address !== undefined) saved.logoUrl = address;
             }
             this.reportedBrandingReadFailure = false;
             return saved;

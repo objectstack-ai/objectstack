@@ -4,8 +4,8 @@ import type { PluginContext } from '@objectstack/core';
 import {
   BRANDING_LOGO_ADDRESS_SERVICE,
   STANDALONE_IMAGE_SERVICE_NAME,
-  brandingLogoAddressService,
   brandingLogoWritePredicate,
+  createBrandingLogoAddressService,
   type BrandingLogoDoorOptions,
   type BrandingLogoImageReader,
 } from './branding-logo-door.js';
@@ -48,20 +48,23 @@ export function offerBrandingLogo(ctx: PluginContext, service: SettingsService):
     offered = false;
   }
   if (offered) service.registerWritePredicate(BRANDING_NAMESPACE, LOGO_KEY, brandingLogoWritePredicate(standaloneImageReaderOf(ctx)));
-  ctx.registerService(BRANDING_LOGO_ADDRESS_SERVICE, brandingLogoAddressService);
+  ctx.registerService(BRANDING_LOGO_ADDRESS_SERVICE, createBrandingLogoAddressService(brandingLogoDoorOptions(ctx, service)));
 }
 
 /** The door's sources on this kernel. */
 export function brandingLogoDoorOptions(ctx: PluginContext, service: SettingsService): BrandingLogoDoorOptions {
   return {
-    async readLogoUrl() {
+    async readLogo() {
       try {
         // No caller: under `single` this resolves the deployment's one
-        // organization, the read the runtime-config door makes.
-        const resolved = await service.get(BRANDING_NAMESPACE, LOGO_KEY, {});
+        // organization, the read the runtime-config door makes. The row comes
+        // with it: the door serves a stored file only when the person who
+        // saved the setting uploaded it.
+        const { resolved, row } = await service.getWithRow(BRANDING_NAMESPACE, LOGO_KEY, {});
         if (resolved.source === 'default') return undefined;
         const value = typeof resolved.value === 'string' ? resolved.value.trim() : '';
-        return value === '' ? undefined : value;
+        if (value === '') return undefined;
+        return { value, savedBy: row?.updatedBy ?? null, organizationId: row?.organizationId ?? null };
       } catch (err) {
         // Not offered (a walled posture) or not declared: no logo here.
         if (err instanceof UnknownNamespaceError || err instanceof UnknownKeyError) return undefined;

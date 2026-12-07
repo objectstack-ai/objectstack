@@ -274,6 +274,14 @@ describe('RuntimeConfigPlugin — an uploaded logo is handed out as the branding
         expect((await serve({ url: 'http://acme.test/api/v1/runtime/config' })).logoUrl).toBe('https://cdn.test/l.png');
     });
 
+    it('a stored logo the door does not serve is not handed out, as its address or as the storage path', async () => {
+        const withheld = { publicAddress: async () => null };
+        const { serve } = await mount({ settings: uploaded(), services: { 'settings.branding-logo-door': withheld } });
+        const branding = await serve({ url: 'http://acme.test/api/v1/runtime/config' });
+        expect(branding.logoUrl ?? '').not.toContain('/storage/files/');
+        expect(branding.logoUrl ?? '').not.toContain('/branding/logo');
+    });
+
     it('with no door on the kernel, the saved value is served as before', async () => {
         const { serve } = await mount({ settings: uploaded() });
         expect((await serve({ url: 'http://acme.test/api/v1/runtime/config' })).logoUrl).toBe('/api/v1/storage/files/f_logo');
