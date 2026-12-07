@@ -272,12 +272,13 @@ const ISO_INSTANT_RE =
  * names a real instant. The shape alone admits a day its month does not have
  * (`2026-02-30T10:00:00Z`), which the engine would roll into March, so the
  * date is read back through the display path's own `isRealCalendarDate`, the
- * check its `toDisplayDate` refuses such a day with.
+ * check its `toDisplayDate` refuses such a day with. The clock and the offset
+ * are range-checked by the pattern itself (no hour 24 or 25, no minute 60).
  */
 function isIsoInstant(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const match = ISO_INSTANT_RE.exec(value);
-  return match !== null && isRealCalendarDate(match[1]) && !Number.isNaN(Date.parse(value));
+  return match !== null && isRealCalendarDate(match[1]);
 }
 
 /** A plain object: the only element a column `path` is read in. */
