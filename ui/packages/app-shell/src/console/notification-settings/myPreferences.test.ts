@@ -58,11 +58,24 @@ describe('parseMyPreferences', () => {
     expect(prefs.general.ownRowId).toBeUndefined();
   });
 
+  it("keeps a topic's registered label and description, and leaves them absent where the door sent none", () => {
+    const body = structuredClone(ANSWER);
+    Object.assign(body.data.topics[2], { label: 'Task assigned', description: 'When a task is assigned to you.' });
+    const prefs = parseMyPreferences(body);
+    expect(prefs.topics[2]).toMatchObject({ label: 'Task assigned', description: 'When a task is assigned to you.' });
+    for (const topic of prefs.topics.slice(0, 2)) {
+      expect(Object.keys(topic), topic.topic).not.toContain('label');
+      expect(Object.keys(topic), topic.topic).not.toContain('description');
+    }
+  });
+
   it.each([
     ['no data', {}],
     ['a cell with an unknown source', { data: { ...ANSWER.data, topics: [{ topic: 'x', channels: [{ channel: 'email', enabled: true, source: 'guess' }] }] } }],
     ['a digest outside the set', { data: { ...ANSWER.data, general: { ...ANSWER.data.general, digest: { value: 'hourly', source: 'own' } } } }],
     ['a general setting marked mandatory', { data: { ...ANSWER.data, general: { ...ANSWER.data.general, enabled: { value: true, source: 'mandatory' } } } }],
+    ['a topic label that is not a string', { data: { ...ANSWER.data, topics: [{ topic: 'x', channels: [], label: 7 }] } }],
+    ['a topic description that is not a string', { data: { ...ANSWER.data, topics: [{ topic: 'x', channels: [], label: 'X', description: {} }] } }],
   ])('refuses %s', (_what, body) => {
     expect(() => parseMyPreferences(body)).toThrow(MyPreferencesReadError);
   });

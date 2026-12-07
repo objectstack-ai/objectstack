@@ -7,7 +7,8 @@
  * topic cannot be switched, and a failed read says so instead of drawing a
  * guess.
  *
- * `t` echoes the KEY, so the assertions read which string the page asked for.
+ * `t` echoes the KEY, so the assertions read which string the page asked for;
+ * a string asked with parameters echoes their values after it, in order.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -17,7 +18,11 @@ import type { ReactNode } from 'react';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useObjectTranslation: () => ({ t: (key: string) => `«${key}»`, language: 'en' }),
+  useObjectTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `«${key}»(${Object.values(params).join('|')})` : `«${key}»`,
+    language: 'en',
+  }),
 }));
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -298,7 +303,7 @@ describe('NotificationSettingsPage', () => {
       expect(await screen.findByTestId('notification-settings-digest-source')).toHaveTextContent('«notificationSettings.sourceOwn»');
       const follow = screen.getByTestId('notification-settings-digest-follow');
       expect(follow).toHaveTextContent('«notificationSettings.followOrganization»');
-      expect(follow).toHaveAttribute('aria-label', '«notificationSettings.followOrganizationFor»');
+      expect(follow).toHaveAttribute('aria-label', '«notificationSettings.followOrganizationFor»(«notificationSettings.digest»)');
       fireEvent.click(follow);
 
       await waitFor(() =>
@@ -352,6 +357,72 @@ describe('NotificationSettingsPage', () => {
       expect(await screen.findByTestId('notification-settings-digest-follow')).toBeInTheDocument();
       expect(screen.queryByTestId('notification-settings-quiet-hours-follow')).toBeNull();
     });
+  });
+
+  describe('a topic row is named by its registered label, never its key where one exists', () => {
+    /** The door's answer with `task.assigned` registered under a label in the reader's language. */
+    const labelled = () => {
+      const body = answer(false);
+      Object.assign(body.data.topics[2], { label: '任务已分配', description: '有任务分配给你时。' });
+      return body;
+    };
+
+    it('draws the label with the description beneath it, and names the switch by the label', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      render(<NotificationSettingsPage />, { wrapper: host(vi.fn(async () => json(labelled())), { create: vi.fn(), update: vi.fn() }) });
+
+      expect(await screen.findByTestId('notification-settings-topic-label-task.assigned')).toHaveTextContent(/^任务已分配$/);
+      expect(screen.getByTestId('notification-settings-topic-description-task.assigned')).toHaveTextContent('有任务分配给你时。');
+      expect(screen.getByTestId('notification-settings-cell-task.assigned-email')).toHaveAttribute(
+        'aria-label',
+        '«notificationSettings.toggleLabel»(任务已分配|email)',
+      );
+      // `*` keeps the page's own text, and has no description line.
+      expect(screen.getByTestId('notification-settings-topic-label-*')).toHaveTextContent(/^«notificationSettings\.allTopics»$/);
+      expect(screen.queryByTestId('notification-settings-topic-description-*')).toBeNull();
+      // The labelled topic does not warn; the unlabelled one does, below.
+      expect(warn.mock.calls.flat().join('\n')).not.toContain("'task.assigned'");
+    });
+
+    it('a topic with no registered label shows its key, and a development build warns once for it', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const apiFetch = vi.fn(async () => json(labelled()));
+      render(<NotificationSettingsPage />, { wrapper: host(apiFetch, { create: vi.fn(), update: vi.fn() }) });
+
+      expect(await screen.findByTestId('notification-settings-topic-label-security.login')).toHaveTextContent(/^security\.login$/);
+      expect(screen.queryByTestId('notification-settings-topic-description-security.login')).toBeNull();
+      await waitFor(() => expect(warn.mock.calls.flat().join('\n')).toContain("Topic 'security.login' has no registered label"));
+      const warned = () => warn.mock.calls.filter((c) => String(c[0]).includes("'security.login'")).length;
+      expect(warned()).toBe(1);
+
+      // Drawn again, the same key does not warn again.
+      cleanup();
+      render(<NotificationSettingsPage />, { wrapper: host(apiFetch, { create: vi.fn(), update: vi.fn() }) });
+      await screen.findByTestId('notification-settings-topic-label-security.login');
+      expect(warned()).toBe(1);
+    });
+  });
+
+  it("an unconfigured channel's switches are disabled, each described by the column's note; a configured one's are not", async () => {
+    const apiFetch = vi.fn(async () => json(answer(false)));
+    const adapter = { create: vi.fn(), update: vi.fn() };
+    render(<NotificationSettingsPage />, { wrapper: host(apiFetch, adapter) });
+
+    await screen.findByTestId('notification-settings-cell-task.assigned-slack');
+    const note = screen.getByTestId('notification-settings-channel-slack').querySelector('[id]')!;
+    expect(note).toHaveTextContent('«notificationSettings.notConfigured»');
+    for (const topic of ['*', 'task.assigned']) {
+      const slack = screen.getByTestId(`notification-settings-cell-${topic}-slack`);
+      expect(slack, topic).toBeDisabled();
+      expect(slack, topic).toHaveAttribute('aria-describedby', note.id);
+      fireEvent.click(slack);
+    }
+    expect(adapter.create).not.toHaveBeenCalled();
+    expect(adapter.update).not.toHaveBeenCalled();
+
+    const email = screen.getByTestId('notification-settings-cell-task.assigned-email');
+    expect(email).not.toBeDisabled();
+    expect(email).not.toHaveAttribute('aria-describedby');
   });
 
   it('every built-in locale carries the same keys and placeholders', () => {
