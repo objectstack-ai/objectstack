@@ -3749,6 +3749,8 @@ const es = {
     starred: "Destacados",
     removeFromFavorites: "Quitar {{name}} de favoritos",
     conversationUnavailable: "Esta conversación ya no está disponible",
+    appUnavailable: "Aplicación no disponible",
+    starredWhen: "Añadido a favoritos {{time}}",
     allReports: "Todos los informes",
     collapse: 'Contraer la barra lateral',
     expand: 'Expandir la barra lateral',
@@ -4096,6 +4098,7 @@ const es = {
         view: "Vista de lista",
         record: "Registro",
         metadata: "Metadatos",
+        conversation: "Conversación",
       },
     },
     starredApps: {

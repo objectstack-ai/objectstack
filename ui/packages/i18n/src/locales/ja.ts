@@ -3669,6 +3669,8 @@ const ja = {
     starred: "スター付き",
     removeFromFavorites: "お気に入りから {{name}} を削除",
     conversationUnavailable: "この会話はもう利用できません",
+    appUnavailable: "アプリは利用できません",
+    starredWhen: "{{time}}にお気に入り登録",
     allReports: "すべてのレポート",
     collapse: 'サイドバーを折りたたむ',
     expand: 'サイドバーを展開',
@@ -4010,6 +4012,7 @@ const ja = {
         view: "リストビュー",
         record: "レコード",
         metadata: "メタデータ",
+        conversation: "会話",
       },
     },
     starredApps: {

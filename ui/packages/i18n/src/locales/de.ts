@@ -3667,6 +3667,8 @@ const de = {
     starred: "Markiert",
     removeFromFavorites: "{{name}} aus Favoriten entfernen",
     conversationUnavailable: "Diese Unterhaltung ist nicht mehr verfügbar",
+    appUnavailable: "App nicht verfügbar",
+    starredWhen: "Als Favorit markiert {{time}}",
     allReports: "Alle Berichte",
     collapse: 'Seitenleiste einklappen',
     expand: 'Seitenleiste ausklappen',
@@ -4008,6 +4010,7 @@ const de = {
         view: "Listenansicht",
         record: "Datensatz",
         metadata: "Metadaten",
+        conversation: "Unterhaltung",
       },
     },
     starredApps: {
