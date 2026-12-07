@@ -58,4 +58,27 @@ describe('[#40196] a package publish locks its whole batch first', () => {
             'promote view:cases', 'promote object:case', 'promote view:leads',
         ]);
     });
+
+    it('a form draft adds the old-shape view rows its promotion re-saves or deletes, read without writing', async () => {
+        const { protocol, events } = makeProtocol([
+            { type: 'view', name: 'cases' },
+            { type: 'form', name: 'case_edit', packageId: 'app.edu' } as { type: string; name: string },
+        ]);
+        // One active view row of the package, under ANOTHER name, carrying the form `case_edit`.
+        const rows = [
+            { name: 'legacy_case_form', package_id: 'app.edu', checksum: 'h1', version: 1 },
+            { name: 'other_pkg_form', package_id: 'app.other', checksum: 'h2', version: 1 },
+        ];
+        (protocol as any).readActiveOverlayRows = async () => rows;
+        (protocol as any).storedOverlayEntries = (_q: unknown, rs: typeof rows) => rs.map((r) => ({
+            name: r.name,
+            packageId: r.package_id,
+            data: { name: 'case_edit', viewKind: 'form', object: 'case', config: { sections: [] } },
+        }));
+
+        const res: any = await protocol.publishPackageDrafts({ packageId: 'app.edu' });
+
+        expect(res.outcome).toBe('published');
+        expect(events.filter((e) => !e.startsWith('judge'))[0]).toBe('lock view:cases,form:case_edit,view:legacy_case_form');
+    });
 });

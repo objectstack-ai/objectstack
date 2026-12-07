@@ -4,7 +4,7 @@
 
 fix(metadata-protocol): two overlapping package publishes that share names queue instead of one failing with a database deadlock
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: anyone on PostgreSQL who publishes two packages (or one package twice) at the same moment, when both batches contain drafts of the same two or more names.

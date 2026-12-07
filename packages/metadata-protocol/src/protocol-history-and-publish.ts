@@ -23,7 +23,7 @@
  * not move.
  */
 
-import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
+import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, oldShapeFormRowNames, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { DraftConflictError, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
@@ -1749,7 +1749,7 @@ export class ProtocolHistoryAndPublishFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#publishPackageDrafts`; the method's docblock there is its contract. */
-    static async publishPackageDrafts(this: Pick<ProtocolHost, 'applyPublishBackfill' | 'applyRegistryWriteThrough' | 'applySeedBodies' | 'classifyObjectContribution' | 'collectBatchPendingDeclarations' | 'engine' | 'ensureOverlayIndex' | 'facade' | 'findEnvironmentRow' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'planPublishBackfill' | 'promoteDraftForPublish' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPackageCommit' | 'recordPendingDenialAudit' | 'restoreArtifactRegistryView' | 'runPublishSideEffects'>, request: {
+    static async publishPackageDrafts(this: Pick<ProtocolHost, 'applyPublishBackfill' | 'applyRegistryWriteThrough' | 'applySeedBodies' | 'classifyObjectContribution' | 'collectBatchPendingDeclarations' | 'engine' | 'ensureOverlayIndex' | 'expandStoredViewContainers' | 'facade' | 'findEnvironmentRow' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'planPublishBackfill' | 'promoteDraftForPublish' | 'readActiveOverlayRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPackageCommit' | 'recordPendingDenialAudit' | 'restoreArtifactRegistryView' | 'runPublishSideEffects' | 'storedOverlayEntries'>, request: {
         packageId: string;
         actor?: string;
         /**
@@ -2435,10 +2435,21 @@ export class ProtocolHistoryAndPublishFacet {
                 // the type each promotion's put locks it by: another publish
                 // sharing two of these names then waits for this one instead
                 // of deadlocking with it (PostgreSQL's `40P01`).
-                await repo.lockNames?.(ordered.map((d) => {
+                // A `form` promotion also deletes or re-saves the old-shape
+                // `view` rows that carry the form (`applyOldShapeFormRowRemovals`),
+                // so their names join the set, read here without writing.
+                const lockRefs: Array<{ type: string; name: string }> = [];
+                for (const d of ordered) {
                     const type = canonicalMetaType(d.type);
-                    return { type: PLURAL_TO_SINGULAR[type] ?? type, name: d.name };
-                }));
+                    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+                    lockRefs.push({ type: singular, name: d.name });
+                    if (singular === 'form' && typeof repo.lockNames === 'function') {
+                        for (const view of await oldShapeFormRowNames(this, { name: d.name, packageId: d.packageId ?? null })) {
+                            lockRefs.push({ type: 'view', name: view });
+                        }
+                    }
+                }
+                await repo.lockNames?.(lockRefs);
                 for (const d of ordered) {
                     try {
                         if (d.type === 'seed') {
