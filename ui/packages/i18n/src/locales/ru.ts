@@ -82,6 +82,10 @@ const ru = {
     collapse: 'Свернуть',
     addToFavorites: "Добавить в избранное",
     removeFromFavorites: "Удалить из избранного",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "В избранном в {{app}}",
+    openInApp: "Открыть в {{app}}",
+    unstar: "Убрать из избранного",
     loading: "Загрузка…",
     save: "Сохранить",
     discard: "Отменить",
@@ -401,6 +405,16 @@ const ru = {
       notConfigured: "{{value}} (не настроен)",
       notInList: "{{value}} (нет в списке)",
       useTyped: "Использовать «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "Значения, которые отправляет эта тема",
+      none: "Эта тема не отправляет собственных значений.",
+      alwaysToo: "Любой шаблон также может использовать",
+      generic: "Значения, доступные любому шаблону",
+      genericTitle: "Собственный заголовок уведомления",
+      genericBody: "Собственный текст уведомления",
+      genericTopic: "Тема, под которой оно отправлено",
+      genericPayload: "Любое другое значение, отправляемое темой, по его ключу",
     },
     quietHours: {
       timeZone: "Часовой пояс",
@@ -2612,6 +2626,7 @@ const ru = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Предлагаемые вопросы',
       discussing: "Просмотр: {{target}}",
+      scopeAllApps: "Область: все приложения",
       focus: {
         pinned: "Вопросы о записи: {{target}}",
         remove: "Больше не спрашивать об этой записи",
@@ -3968,6 +3983,18 @@ const ru = {
       empty: 'Вам пока не назначено задач',
       overdue: 'Просрочено · {{when}}',
       untitled: 'Задача без названия',
+      emptyInvite: 'Ваш список пока пуст. Добавьте первую задачу ниже.',
+      quickAdd: {
+        open: 'Добавить задачу',
+        titleLabel: 'Название задачи',
+        titlePlaceholder: 'Что нужно сделать?',
+        due: 'Срок',
+        assignee: 'Исполнитель',
+        submit: 'Добавить задачу',
+        added: 'Задача добавлена.',
+        addedElsewhere: 'Задача добавлена. Она назначена другому человеку, поэтому здесь не отображается.',
+        failed: 'Не удалось добавить задачу.',
+      },
     },
     dock: {
       label: 'Приложения',
@@ -4084,7 +4111,7 @@ const ru = {
     appOpened: "{{time}}",
     open: "Открыть",
     recentApps: {
-      title: "Недавно открытые",
+      title: "Недавние",
       itemType: {
         object: "Объект",
         dashboard: "Панель",
@@ -5172,6 +5199,8 @@ const ru = {
       stepCount_other: "{{count}} шага",
       expand: "Показать шаги",
       collapse: "Скрыть шаги",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Пишется ответ…",
     },
     build: {
       issuesSummary: "Часть этой сборки нужно исправить, прежде чем ею можно будет пользоваться. Ответьте «исправь проблемы», и ассистент всё починит.",

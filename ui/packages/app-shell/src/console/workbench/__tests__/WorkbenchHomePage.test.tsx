@@ -4,7 +4,8 @@
  * The workbench home (`workbench:home`): the component the built-in workbench
  * app's Home menu entry mounts. Pins the section order the design fixes —
  * greeting, ask-AI slot, the app Dock, today's three columns (approvals, tasks,
- * notifications), recents, the empty environment's 「Add app」 doors — the
+ * notifications), recents on a phone only (from 768 px up the sidebar lists
+ * them, objectstack#39948), the empty environment's 「Add app」 doors — the
  * Dock itself (product apps only, in the switcher's order, as many as fit, then
  * 「All apps」), that no right rail is drawn, and what an administrator and a
  * member read on an environment with no product app.
@@ -122,7 +123,8 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
-import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { WorkbenchAskSlot, WORKBENCH_ASK_ACCEPTED_FILE_TYPES } from '../WorkbenchAskSlot';
+import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES } from '@object-ui/plugin-chatbot';
 import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
@@ -165,7 +167,16 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  setViewportWidth(1024);
 });
+
+/** The window's width; the test DOM starts at 1024 px, a desktop. */
+function setViewportWidth(width: number) {
+  (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM.setViewport({
+    width,
+    height: 900,
+  });
+}
 
 /** The `data-testid`s of the page's sections, in document order. */
 function sectionOrder(): string[] {
@@ -188,7 +199,20 @@ describe('WorkbenchHomePage', () => {
     expect(getAppComponent('workbench:home')).toBeTruthy();
   });
 
-  it('draws greeting, ask-AI slot, the app Dock, today, then recents', () => {
+  it('draws greeting, ask-AI slot, the app Dock, then today; from 768 px up no recents block (objectstack#39948)', () => {
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual([
+      'home-work-summary',
+      'workbench-ask-slot',
+      'workbench-app-dock',
+      'workbench-today',
+    ]);
+    // The ask slot holds the ask-AI box (objectstack#39878).
+    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
+  });
+
+  it('a phone keeps the recents block, after today (objectstack#39948)', () => {
+    setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
@@ -197,8 +221,13 @@ describe('WorkbenchHomePage', () => {
       'workbench-today',
       'home-recent',
     ]);
-    // The ask slot holds the ask-AI box (objectstack#39878).
-    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
+    expect(within(screen.getByTestId('home-recent')).getAllByTestId('home-recent-row')).toHaveLength(1);
+  });
+
+  it('the breakpoint is 768 px: at exactly 768 px the block is gone (objectstack#39948)', () => {
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
   });
 
   it("draws today's three columns: approvals, tasks, notifications", () => {
@@ -232,8 +261,9 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
   });
 
-  it('draws no 「Recently accessed」 strip until there is a recent item', () => {
+  it('draws no 「Recent」 strip on a phone until there is a recent item', () => {
     recentFixture = [];
+    setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
     expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock', 'workbench-today']);
@@ -258,7 +288,7 @@ describe('WorkbenchHomePage', () => {
     );
     expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
-    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('home-recent') + 1);
+    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('workbench-today') + 1);
     const dock = screen.getByTestId('workbench-app-dock');
     expect(within(dock).queryAllByRole('link')).toHaveLength(0);
     expect(within(dock).queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
@@ -561,5 +591,90 @@ describe('WorkbenchAskSlot: suggested questions from the person\'s own state (ob
     render(<WorkbenchAskSlot />);
     expect(screen.getByTestId('workbench-ask-slot')).toBeEmptyDOMElement();
     expect(taskFind).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkbenchAskSlot: files attached in the box go with the question (objectstack#39878)', () => {
+  const sheet = new File(['a,b'], 'deals.csv', { type: 'text/csv' });
+  const photo = new File(['png'], 'receipt.png', { type: 'image/png' });
+
+  function renderInDrawerHost() {
+    const control: ChatDockControl = { expanded: false, fullWindow: false, toggle: vi.fn(), open: vi.fn() };
+    render(
+      <ChatDockControlProvider value={control}>
+        <WorkbenchAskSlot />
+      </ChatDockControlProvider>,
+    );
+    return control;
+  }
+  const input = () => screen.getByTestId('workbench-ask-input') as HTMLTextAreaElement;
+  const attach = (...files: File[]) =>
+    fireEvent.change(screen.getByTestId('workbench-ask-file-input'), { target: { files } });
+  const attached = () => screen.queryAllByTestId('workbench-ask-attachment').map((el) => el.textContent);
+
+  beforeEach(() => {
+    approvalsWaiting = 0;
+    viewer.isAdmin = false;
+  });
+
+  it("offers the drawer composer's files: its accept list, several at a time, behind a named attach button", () => {
+    renderInDrawerHost();
+    expect(WORKBENCH_ASK_ACCEPTED_FILE_TYPES).toBe(CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
+    const picker = screen.getByTestId('workbench-ask-file-input');
+    expect(picker).toHaveAttribute('accept', CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
+    expect(picker).toHaveAttribute('multiple');
+    expect(screen.getByTestId('workbench-ask-attach')).toHaveAccessibleName('«chatbot.composer.addAttachment»');
+    const opened = vi.spyOn(picker, 'click');
+    fireEvent.click(screen.getByTestId('workbench-ask-attach'));
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the attached files, each removable, and sends the rest with the question', () => {
+    const control = renderInDrawerHost();
+    attach(sheet);
+    attach(photo);
+    expect(attached()).toEqual(['deals.csv', 'receipt.png']);
+    fireEvent.click(screen.getAllByTestId('workbench-ask-attachment-remove')[0]);
+    expect(attached()).toEqual(['receipt.png']);
+    fireEvent.change(input(), { target: { value: 'What does this receipt say?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: 'What does this receipt say?', files: [photo] },
+    );
+    // They left with the question: the box is empty again.
+    expect(attached()).toEqual([]);
+    expect(input().value).toBe('');
+  });
+
+  it('files alone send nothing: the box asks a question', () => {
+    const control = renderInDrawerHost();
+    attach(sheet);
+    expect(screen.getByTestId('workbench-ask-send')).toBeDisabled();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).not.toHaveBeenCalled();
+    expect(attached()).toEqual(['deals.csv']);
+  });
+
+  it('a suggested question takes the attached files with it', async () => {
+    approvalsWaiting = 1;
+    const control = renderInDrawerHost();
+    attach(sheet);
+    fireEvent.click(await screen.findByTestId('workbench-ask-suggestion'));
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: '«workbench.ask.suggestions.pendingApprovals»', files: [sheet] },
+    );
+    expect(attached()).toEqual([]);
+  });
+
+  it('under a layout with no drawer, the files ride navigation state with the question', () => {
+    render(<WorkbenchAskSlot />);
+    attach(sheet);
+    fireEvent.change(input(), { target: { value: 'Import this?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(navigate).toHaveBeenCalledWith('/ai/ask?new=1', {
+      state: { handoffPrompt: 'Import this?', files: [sheet] },
+    });
   });
 });

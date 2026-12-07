@@ -59,14 +59,24 @@ export const CHANNEL_USER_LINK_OBJECT = 'sys_channel_user_link';
 export const SLACK_CHANNEL_ID = 'slack';
 /** The topic of the notice a person gets when an administrator removes their link (rider 2). */
 export const SLACK_LINK_REMOVED_TOPIC = 'messaging.slack_link_removed';
+/** A topic text: the `messages.<id>` catalog key, its fallback the catalog's English entry. */
+const topicText = (id: MessagingMessageId) => ({ key: `messages.${id}`, fallback: enMessages[id] });
 /**
  * {@link SLACK_LINK_REMOVED_TOPIC} as the topic registry describes it to an
- * administrator picking a topic; registered by `MessagingServicePlugin`.
+ * administrator picking a topic; registered by `MessagingServicePlugin`. Its
+ * texts are this package's own catalog entries (`translations/messages.ts`).
+ * The variables are the payload members `removeLink` sends under the topic,
+ * on both of its paths (one link removed, and every link of an uninstalled
+ * workspace): `slack-link-notification-topic.integration.test.ts` holds the two equal.
  */
 export const SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR: NotificationTopicDescriptor = {
     topic: SLACK_LINK_REMOVED_TOPIC,
-    label: { fallback: 'Slack link removed' },
-    description: { fallback: "An administrator removed the link between a person's account and their Slack user." },
+    label: topicText('slackLinkRemovedTopicLabel'),
+    description: topicText('slackLinkRemovedTopicDescription'),
+    variables: [
+        { name: 'title', description: topicText('slackLinkRemovedTopicTitleVariable') },
+        { name: 'body', description: topicText('slackLinkRemovedTopicBodyVariable') },
+    ],
 };
 const TOKEN_FIELD = 'bot_token';
 const USER_OBJECT = 'sys_user';

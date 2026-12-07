@@ -122,6 +122,10 @@ const en = {
     clearAll: 'Clear All',
     addToFavorites: 'Add to favorites',
     removeFromFavorites: 'Remove from favorites',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: 'Starred in {{app}}',
+    openInApp: 'Open in {{app}}',
+    unstar: 'Remove from favorites',
     noData: 'No data',
     noResults: 'No results found',
     required: 'Required',
@@ -572,6 +576,16 @@ const en = {
       notConfigured: '{{value}} (not configured)',
       notInList: '{{value}} (not in the list)',
       useTyped: 'Use "{{value}}"',
+    },
+    notificationTopicVariables: {
+      declared: 'Values this topic sends',
+      none: 'This topic sends no values of its own.',
+      alwaysToo: 'Every template can also use',
+      generic: 'Values any template can use',
+      genericTitle: "The notification's own title",
+      genericBody: "The notification's own text",
+      genericTopic: 'The topic it was sent under',
+      genericPayload: 'Any other value its topic sends, by its key',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -3263,6 +3277,7 @@ const en = {
       hideChats: 'Hide chats',
       showChats: 'Show chats',
       discussing: 'Viewing: {{target}}',
+      scopeAllApps: 'Scope: all apps',
       // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
         pinned: 'Asking about: {{target}}',
@@ -4522,6 +4537,18 @@ const en = {
       empty: 'No tasks assigned to you yet',
       overdue: 'Overdue · {{when}}',
       untitled: 'Untitled task',
+      emptyInvite: 'Nothing on your list yet. Add your first task below.',
+      quickAdd: {
+        open: 'Add a task',
+        titleLabel: 'Task title',
+        titlePlaceholder: 'What needs doing?',
+        due: 'Due',
+        assignee: 'Assignee',
+        submit: 'Add task',
+        added: 'Task added.',
+        addedElsewhere: 'Task added. It is assigned to someone else, so it is not listed here.',
+        failed: 'The task could not be added.',
+      },
     },
     dock: {
       label: 'Apps',
@@ -4645,7 +4672,7 @@ const en = {
       systemSettingsDesc: 'Configure your system',
     },
     recentApps: {
-      title: 'Recently Accessed',
+      title: 'Recent',
       itemType: {
         object: 'Object',
         dashboard: 'Dashboard',
@@ -5908,6 +5935,8 @@ const en = {
       stepCount_other: '{{count}} steps',
       expand: 'Show steps',
       collapse: 'Hide steps',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: 'Writing the answer…',
     },
     build: {
       issuesSummary: 'Some parts of this build need fixing before it is ready. Reply "fix the problems" and the assistant will repair them.',

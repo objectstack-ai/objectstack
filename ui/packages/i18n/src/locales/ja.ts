@@ -80,6 +80,10 @@ const ja = {
     collapse: '折りたたむ',
     addToFavorites: "お気に入りに追加",
     removeFromFavorites: "お気に入りから削除",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}} でお気に入り登録済み",
+    openInApp: "{{app}} で開く",
+    unstar: "お気に入りを解除",
     loading: "読み込み中…",
     save: "保存",
     discard: "破棄",
@@ -390,6 +394,16 @@ const ja = {
       notConfigured: "{{value}}（未設定）",
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
+    },
+    notificationTopicVariables: {
+      declared: "このトピックが送る値",
+      none: "このトピックは独自の値を送りません。",
+      alwaysToo: "どのテンプレートでも次も使えます",
+      generic: "どのテンプレートでも使える値",
+      genericTitle: "通知自体のタイトル",
+      genericBody: "通知自体の本文",
+      genericTopic: "送信に使われたトピック",
+      genericPayload: "このトピックが送るその他の値（キー名で指定）",
     },
     quietHours: {
       timeZone: "タイムゾーン",
@@ -2468,6 +2482,7 @@ const ja = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'おすすめの質問',
       discussing: "表示中: {{target}}",
+      scopeAllApps: "範囲: すべてのアプリ",
       focus: {
         pinned: "質問対象: {{target}}",
         remove: "このレコードについての質問をやめる",
@@ -3801,6 +3816,18 @@ const ja = {
       empty: '割り当てられたタスクはまだありません',
       overdue: '期限切れ · {{when}}',
       untitled: '無題のタスク',
+      emptyInvite: 'まだタスクはありません。下から最初のタスクを追加しましょう。',
+      quickAdd: {
+        open: 'タスクを追加',
+        titleLabel: 'タスクのタイトル',
+        titlePlaceholder: '何をしますか？',
+        due: '期限',
+        assignee: '担当者',
+        submit: 'タスクを追加',
+        added: 'タスクを追加しました。',
+        addedElsewhere: 'タスクを追加しました。他のユーザーに割り当てられているため、ここには表示されません。',
+        failed: 'タスクを追加できませんでした。',
+      },
     },
     dock: {
       label: 'アプリ',
@@ -3912,7 +3939,7 @@ const ja = {
     appOpened: "{{time}}に起動",
     open: "開く",
     recentApps: {
-      title: "最近アクセスしたもの",
+      title: "最近",
       itemType: {
         object: "オブジェクト",
         dashboard: "ダッシュボード",
@@ -4965,6 +4992,8 @@ const ja = {
       stepCount_other: "{{count}} ステップ",
       expand: "ステップを表示",
       collapse: "ステップを隠す",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "回答を作成しています…",
     },
     build: {
       issuesSummary: "この構築には、使えるようになる前に修正が必要な部分があります。「問題を修正して」と返信すると、アシスタントが修正します。",

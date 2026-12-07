@@ -81,6 +81,10 @@ const es = {
     collapse: 'Contraer',
     addToFavorites: "Añadir a favoritos",
     removeFromFavorites: "Quitar de favoritos",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "En favoritos de {{app}}",
+    openInApp: "Abrir en {{app}}",
+    unstar: "Quitar de favoritos",
     loading: "Cargando…",
     save: "Guardar",
     discard: "Descartar",
@@ -399,6 +403,16 @@ const es = {
       notConfigured: "{{value}} (no configurado)",
       notInList: "{{value}} (no está en la lista)",
       useTyped: "Usar «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "Valores que envía este tema",
+      none: "Este tema no envía valores propios.",
+      alwaysToo: "Toda plantilla también puede usar",
+      generic: "Valores que cualquier plantilla puede usar",
+      genericTitle: "El título propio de la notificación",
+      genericBody: "El texto propio de la notificación",
+      genericTopic: "El tema con el que se envió",
+      genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
     },
     quietHours: {
       timeZone: "Zona horaria",
@@ -2538,6 +2552,7 @@ const es = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Preguntas sugeridas',
       discussing: "Viendo: {{target}}",
+      scopeAllApps: "Alcance: todas las apps",
       focus: {
         pinned: "Preguntando sobre: {{target}}",
         remove: "Dejar de preguntar sobre este registro",
@@ -3881,6 +3896,18 @@ const es = {
       empty: 'Aún no tienes tareas asignadas',
       overdue: 'Vencida · {{when}}',
       untitled: 'Tarea sin título',
+      emptyInvite: 'Todavía no hay nada en tu lista. Añade tu primera tarea abajo.',
+      quickAdd: {
+        open: 'Añadir una tarea',
+        titleLabel: 'Título de la tarea',
+        titlePlaceholder: '¿Qué hay que hacer?',
+        due: 'Vence',
+        assignee: 'Responsable',
+        submit: 'Añadir tarea',
+        added: 'Tarea añadida.',
+        addedElsewhere: 'Tarea añadida. Está asignada a otra persona, por lo que no aparece aquí.',
+        failed: 'No se pudo añadir la tarea.',
+      },
     },
     dock: {
       label: 'Aplicaciones',
@@ -3994,7 +4021,7 @@ const es = {
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abiertos recientemente",
+      title: "Reciente",
       itemType: {
         object: "Objeto",
         dashboard: "Panel",
@@ -5063,6 +5090,8 @@ const es = {
       stepCount_other: "{{count}} pasos",
       expand: "Mostrar pasos",
       collapse: "Ocultar pasos",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Redactando la respuesta…",
     },
     build: {
       issuesSummary: "Algunas partes de esta construcción deben corregirse antes de poder usarse. Responde «corrige los problemas» y el asistente las reparará.",
