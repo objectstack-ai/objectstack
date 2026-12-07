@@ -14,12 +14,19 @@
  *
  * Kept apart from `cli.ts` on purpose: that file loads the runner and the
  * browser for the export, which a check pays nothing for.
+ *
+ * It also carries `gallery-publish` (`publish-cli.ts`) to the published bin:
+ * the bin's lazy imports resolve to the built entries `tsup.config.ts` names,
+ * and this is the one whose graph the publish shares (the index schema and the
+ * spec), so the bin reaches it without a build entry of its own.
  */
 
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { checkGallery, npmPublishedVersions, renderFinding } from './check.js';
+
+export { main as mainPublish } from './publish-cli.js';
 
 export const CHECK_USAGE = 'Usage: export-gallery --check DIR   check a gallery tree (index.json, apps/) before it is merged';
 

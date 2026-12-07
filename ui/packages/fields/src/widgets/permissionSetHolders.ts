@@ -116,12 +116,22 @@ export const PERMISSION_SET_GRANT_COLUMNS = Object.freeze({
  */
 export const FORM_OBJECT_KEY = 'formObject';
 
-/** The widgets that read {@link FORM_OBJECT_KEY}. */
-const FORM_OBJECT_READING_WIDGETS: ReadonlySet<string> = new Set(['permission-ref']);
+/**
+ * The widgets that read {@link FORM_OBJECT_KEY}: `permission-ref`;
+ * `notification-topic`, which lists the chosen topic's template variables on a
+ * notification template's form only (objectstack#39651); and
+ * `notification-channel`, which on that form lists the channels a template is
+ * read for instead of the preference's (objectstack#39660).
+ */
+const FORM_OBJECT_READING_WIDGETS: ReadonlySet<string> = new Set([
+  'permission-ref',
+  'notification-topic',
+  'notification-channel',
+]);
 
 /**
  * `def` with `objectName` stamped under {@link FORM_OBJECT_KEY} when `def`
- * declares a widget that reads it (`permission-ref`), else `def` itself. Every
+ * declares a widget that reads it ({@link FORM_OBJECT_READING_WIDGETS}), else `def` itself. Every
  * other field definition is handed on untouched — including one whose author
  * wrote the key, when no object name is given; a form that knows its object
  * stamps over it. Only the record form's two field builders call this, so an

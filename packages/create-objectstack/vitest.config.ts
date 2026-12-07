@@ -25,6 +25,12 @@ export default defineConfig({
         find: /^@objectstack\/spec\/marketplace$/,
         replacement: path.resolve(HERE, '../spec/src/marketplace/index.ts'),
       },
+      // `blank-template-locales.test.ts` pins the blank template's language
+      // list and files to the platform locale table (`PLATFORM_LOCALE_TAGS`).
+      {
+        find: /^@objectstack\/spec\/system$/,
+        replacement: path.resolve(HERE, '../spec/src/system/index.ts'),
+      },
       {
         find: /^@objectstack\/spec\/migrations$/,
         replacement: path.resolve(HERE, '../spec/src/migrations/index.ts'),

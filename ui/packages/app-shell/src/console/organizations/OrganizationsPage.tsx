@@ -152,7 +152,18 @@ export function OrganizationsPage() {
     );
   }, [orgList, query]);
 
+  // A select ends in a full-page navigation, so the page selects at most once.
+  // The first-run create calls `handleSelect` from its success callback, and the
+  // refreshed one-org list then fires the auto-skip below; a second card click
+  // can land while the first switch is in flight. A second navigation to the
+  // console root aborts the first, and the hosted cloud spends its first-open
+  // work on that aborted request. Cleared only when the switch fails, so the
+  // user can pick again.
+  const selectingRef = useRef(false);
+
   const handleSelect = async (org: AuthOrganization) => {
+    if (selectingRef.current) return;
+    selectingRef.current = true;
     setSwitchingId(org.id);
     try {
       if (org.id !== activeOrganization?.id) {
@@ -165,6 +176,7 @@ export function OrganizationsPage() {
       window.location.href = resolveRootUrl();
     } catch (err) {
       console.error('[OrganizationsPage] Failed to switch:', err);
+      selectingRef.current = false;
       setSwitchingId(null);
     }
   };
@@ -187,6 +199,7 @@ export function OrganizationsPage() {
   const autoSelectedRef = useRef(false);
   useEffect(() => {
     if (autoSelectedRef.current) return;
+    if (selectingRef.current) return; // already leaving the page (first-run create)
     if (isOrganizationsLoading || invitationsLoading) return;
     if (wantsCreate) return; // came to create — don't bounce
     if (hasPendingInvitations) return; // a pending invitation is a choice to make here

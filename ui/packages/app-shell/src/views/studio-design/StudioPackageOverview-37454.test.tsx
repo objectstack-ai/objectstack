@@ -79,6 +79,12 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }));
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
+// objectstack#39472 — whether the customization door is walled off for this caller; open unless a case says so.
+let walledFixture = false;
+vi.mock('./customizeOverride', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCustomizeDoorWalled: () => walledFixture,
+}));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
 
 /** Each mounted panel's latest props: the top bar's sheet, and the Pending tab's (`embedded`). */
@@ -171,6 +177,7 @@ let doors: string[] = [];
 
 beforeEach(() => {
   localeFixture = 'en-US';
+  walledFixture = false;
   adapterFixture = {};
   panels.sheet = null;
   panels.embedded = null;
@@ -302,7 +309,8 @@ describe('the overview header: name, two chips, the description, and the ⋯ men
     const chip = within(overviewHeader()).getByTestId('studio-overview-chip-access');
     expect(chip).toHaveTextContent(t('engine.studio.overview.chip.readOnly', locale));
     expect(chip.querySelector('svg')).not.toBeNull();
-    expect(chip).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', locale));
+    // objectstack#39472 — an installed package Studio customizes: its edits are saved as this environment's customization.
+    expect(chip).toHaveAttribute('title', t('engine.studio.pkg.customizableHint', locale));
     if (locale === 'zh-CN') expect(chip).toHaveTextContent('系统自带');
   });
 
@@ -914,12 +922,13 @@ describe('on a read-only package with a pair, Export, the history and the revert
     expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.packageMenu.noChanges', 'en-US'));
   });
 
-  it('CONTROL: a read-only package with no pair exports itself, lists its own publishes, and its revert is greyed as read-only', async () => {
+  it('CONTROL: a read-only package with no pair exports itself, lists its own publishes, and its revert is greyed: nothing to revert', async () => {
     listed = PACKAGE_LIST.data;
     drafts = {};
     renderAt(`/studio/${INSTALLED}/overview?tab=history`);
     await headerNamed('Vendor CRM');
-    await waitFor(() => expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.pkg.readonlyHint', 'en-US')), { timeout: 8000 });
+    // objectstack#39472 — the package takes a customization, and none exists yet.
+    await waitFor(() => expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.packageMenu.noChanges', 'en-US')), { timeout: 8000 });
     expect(revertButton()).toHaveAttribute('aria-disabled', 'true');
     expect(await screen.findByText('the base’s own')).toBeInTheDocument();
     expect(screen.getByTestId('studio-overview-history')).toHaveAttribute('data-target', INSTALLED);
@@ -939,7 +948,8 @@ describe('a read-only package’s Pending tab says why nothing can be published 
   it.each(['en-US', 'zh-CN'] as const)('%s: the tab is described by the reason before it is opened, and the open tab says it in words', async (locale) => {
     localeFixture = locale;
     drafts = {};
-    const reason = t('engine.studio.pkg.readonlyHint', locale);
+    // objectstack#39472 — an installed package Studio customizes: the reason says where an edit goes.
+    const reason = t('engine.studio.pkg.customizableHint', locale);
     renderAt(`/studio/${INSTALLED}/overview`);
     await overviewRead('Vendor CRM');
     // Found by role, name and description: what a screen reader announces at the tab.
@@ -977,5 +987,41 @@ describe('a read-only package’s Pending tab says why nothing can be published 
     await waitFor(() => expect(panels.embedded?.onPublish).toBeTypeOf('function'), { timeout: 8000 });
     expect(screen.getByTestId('studio-overview-tab-pending')).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByTestId('studio-overview-pending-readonly')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack#39472 — the read-only reason on a package Studio customizes
+// ---------------------------------------------------------------------------
+
+describe('a read-only package Studio customizes says its edits are saved as a customization (objectstack#39472)', () => {
+  const KERNEL = 'com.objectstack.system';
+  const KERNEL_ROW = {
+    manifest: { id: KERNEL, name: 'System', namespace: 'sys', version: '1.0.0', type: 'module', scope: 'system' },
+    writable: false,
+    enabled: true,
+    source: 'code',
+  };
+  const chip = () => screen.getByTestId('studio-overview-chip-access');
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: an installed package: the reason says the edit is saved as this environment’s customization', async (locale) => {
+    renderPage(`/studio/${INSTALLED}/overview`, { packageId: INSTALLED, packageName: 'Vendor CRM', writable: false, publishReadOnly: true, locale });
+    await waitFor(() => expect(chip()).toHaveAttribute('title', t('engine.studio.pkg.customizableHint', locale)), { timeout: 8000 });
+    expect(chip().getAttribute('title')).not.toBe(t('engine.studio.pkg.readonlyHint', locale));
+  });
+
+  it('CONTROL: a kernel package takes no customization: the true read-only reason stays', async () => {
+    listed = [...PACKAGE_LIST.data, KERNEL_ROW];
+    renderPage(`/studio/${KERNEL}/overview`, { packageId: KERNEL, packageName: 'System', writable: false, publishReadOnly: true });
+    // The row is read (its version shows) before the verdict is judged.
+    await waitFor(() => expect(screen.getByTestId('studio-overview-field-version')).toHaveTextContent('1.0.0'), { timeout: 8000 });
+    expect(chip()).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', 'en-US'));
+  });
+
+  it('CONTROL: where the customization door is walled off for this caller, the true read-only reason stays', async () => {
+    walledFixture = true;
+    renderPage(`/studio/${INSTALLED}/overview`, { packageId: INSTALLED, packageName: 'Vendor CRM', writable: false, publishReadOnly: true });
+    await waitFor(() => expect(screen.getByTestId('studio-overview-field-version')).toHaveTextContent('2.0.0'), { timeout: 8000 });
+    expect(chip()).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', 'en-US'));
   });
 });

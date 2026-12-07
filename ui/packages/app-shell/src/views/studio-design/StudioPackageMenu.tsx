@@ -102,6 +102,7 @@ export function StudioPackageMenu({
 
   const readOnly = writable === false;
   const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
+  const idBase = React.useId();
 
   // The Edit dialog reads the package's manifest as `/api/v1/packages` lists
   // it, the row the development face's sheet opens it on.
@@ -135,24 +136,43 @@ export function StudioPackageMenu({
     }
   };
 
+  // A greyed item states its reason as a visible second line, named apart from
+  // its label and pointed at by `aria-describedby` (`DeclaredActionsBar`'s
+  // menu form): the menu primitive makes a disabled item
+  // `pointer-events: none` and skips it on arrow keys, so a `title` on it is
+  // never shown, by hover or by keyboard (objectstack#39742).
   const item = (
     id: StudioPackageMenuItem,
     icon: React.ReactNode,
     label: string,
     onSelect: () => void,
     disabledReason: string | null = null,
-  ) => (
-    <DropdownMenuItem
-      data-testid={`studio-package-menu-${id}`}
-      disabled={busy !== null || disabledReason !== null}
-      data-disabled-reason={disabledReason ?? undefined}
-      title={disabledReason ?? undefined}
-      onSelect={onSelect}
-    >
-      {icon}
-      {label}
-    </DropdownMenuItem>
-  );
+  ) => {
+    const labelId = `${idBase}-${id}-label`;
+    const reasonId = `${idBase}-${id}-reason`;
+    return (
+      <DropdownMenuItem
+        data-testid={`studio-package-menu-${id}`}
+        disabled={busy !== null || disabledReason !== null}
+        data-disabled-reason={disabledReason ?? undefined}
+        aria-labelledby={disabledReason ? labelId : undefined}
+        aria-describedby={disabledReason ? reasonId : undefined}
+        onSelect={onSelect}
+      >
+        {icon}
+        {disabledReason ? (
+          <span className="flex min-w-0 flex-col">
+            <span id={labelId}>{label}</span>
+            <span id={reasonId} className="text-xs text-muted-foreground" data-testid={`studio-package-menu-${id}-reason`}>
+              {disabledReason}
+            </span>
+          </span>
+        ) : (
+          label
+        )}
+      </DropdownMenuItem>
+    );
+  };
   const iconClass = 'mr-2 h-3.5 w-3.5';
 
   return (

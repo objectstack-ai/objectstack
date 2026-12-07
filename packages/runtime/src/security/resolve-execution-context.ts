@@ -28,7 +28,7 @@ import type { IAuthService, ServiceSlotContract, ServiceSlotContracts } from '@o
 import { scopesToAgentPermissionSets, MCP_OAUTH_SCOPE_ACTIONS } from '@objectstack/spec/ai';
 import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 
-import { resolveRequestExecutionContext, type RequestAdmission } from '@objectstack/core';
+import { resolveRequestExecutionContext, rethrowAuthzStoreUnavailable, type RequestAdmission } from '@objectstack/core';
 import { presentedForwardCredential, redeemForwardCredential, type ForwardAgentProvenance } from '@objectstack/rest';
 import { isOAuthSubjectBanned } from './oauth-subject-ban.js';
 
@@ -152,8 +152,11 @@ export async function resolveExecutionContext(opts: ResolveOptions): Promise<Exe
   const ql = await opts.getQl();
   // The `auth` service, looked up once for every reader below: the OAuth
   // verifier, the session read and the key-admission seam's posture and
-  // lifecycle sources. A lookup that rejects is a host with no auth service.
-  const authService = await Promise.resolve(opts.getService('auth')).catch(() => undefined);
+  // lifecycle sources. A lookup that rejects is a host with no auth service,
+  // except the authorization-store outage (an `auth` that is registered and
+  // failed to resolve), which is re-raised: identity is never judged with an
+  // input that could not be read.
+  const authService = await Promise.resolve(opts.getService('auth')).catch(rethrowAuthzStoreUnavailable);
 
   // ── OAuth 2.1 access-token provenance (MCP surface only, #2698) ──
   // Verified BEFORE session resolution so the presented credential decides

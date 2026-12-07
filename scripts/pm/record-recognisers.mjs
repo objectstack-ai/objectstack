@@ -2234,12 +2234,16 @@ export function contractReviewRecordLines(values = {}) {
   if (values.faceId !== undefined && face === null) {
     throw new Error(`record-recognisers: unknown face '${values.faceId}' — known: ${REVIEW_FACES.map((f) => f.id).join(', ')}`);
   }
+  if (values.declared === true && tierName !== CONTRACT_REVIEW_TIER_NAME) {
+    throw new Error(`record-recognisers: --declared prints the \`${TIER_DECLARED_LINE}\` line, which only a ${CONTRACT_REVIEW_TIER_NAME} record carries — this face is ${tierName}`);
+  }
   const designJudgment = recordCarriesDesignJudgment(face, tierName);
   const scopeHits = values.scopeHits === undefined ? RECORD_SCOPE_PLACEHOLDERS.hits : values.scopeHits.join(', ');
   return [
     '## Contract review',
     '',
     `Served-tier: \`${tierName}\``,
+    ...(values.declared === true ? [TIER_DECLARED_LINE] : []),
     `Head-sha: \`${headSha}\``,
     'Local-runs: none',
     ...(tierName === CONTRACT_REVIEW_TIER_NAME ? [`Scope: ${scopeHits} + ${RECORD_SCOPE_PLACEHOLDERS.cited}`] : []),
@@ -2258,6 +2262,51 @@ export function contractReviewRecordLines(values = {}) {
     '',
     '**VERDICT: PASS**',
   ];
+}
+
+/**
+ * ⭐ The record's DECLARED tier (ruling record 7463159328, 「自述就够了」): on a host that keeps no transcript, a
+ * `Served-tier: CONTRACT_REVIEW_TIER` stands on the posting session's own declaration, and the record says so in this
+ * one machine-read line. `--template --declared` prints it — ⛔ ONLY on request, so a seat that pastes the plain
+ * template owes `--tier-evidence` as before. The line means exactly "no transcript was judged": the stamped writers
+ * (`post-stamped.mjs`'s tier judge, which `label-write.mjs` and the relay's door import) refuse it beside
+ * `--tier-evidence`, and refuse it with none on a host that holds a session transcript (`hostTranscriptHeld`,
+ * `verify-review-tier.mjs`). A record carrying it lands nothing on the two no-human arms (the low-risk skills arm and
+ * the `.claude/**` declaration split): those stay Tier H for an approver. A DECISION ANALYSIS at the tier may carry it
+ * too, on the same three refusals (the same ruling, applied to the analysis half by ruling record 7471244792):
+ * directly under the analysis's own `Served-tier:` line, read by `readsTierDeclared(text, { analysis: true })` — and
+ * never on a text carrying a `## Contract review` heading line the queue guard reads as a record (`post-stamped.mjs`,
+ * `analysisDeclarationStands`). The analysis is typed by hand; no template prints it.
+ */
+export const TIER_DECLARED_LINE = 'Tier-evidence: declared — not transcript-verified';
+
+/**
+ * Does this text declare its tier — `TIER_DECLARED_LINE`, EXACTLY, on the line directly under the first
+ * `Served-tier:` line after the record's `## Contract review` heading? Read with fenced code, HTML comments and
+ * `details` blocks blanked first (an unclosed one runs to the end), so a line a reader of the rendered comment cannot
+ * see, a quoted record, a line further down, or any other wording (`declared` alone, `declared — transcript-verified`)
+ * declares nothing — and a record that declares nothing owes a transcript. Pure.
+ *
+ * `{ analysis: true }` reads a DECISION ANALYSIS instead, which has no heading: the anchor is the `Served-tier:` line
+ * `readDecisionAnalysisTier` reads (the first one outside fenced code, the line the listing grades), and it must
+ * itself be visible — one hidden in an HTML comment or a `details` block anchors nothing, so a hidden tier claim with
+ * a visible declaration further down declares nothing.
+ */
+export function readsTierDeclared(text, { analysis = false } = {}) {
+  const blank = (s) => s.replace(/[^\n]/g, '');
+  const prose = stripMarkdownCode(String(text ?? '').replace(/\r\n?/g, '\n'), { inline: false });
+  const visible = prose
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
+    .replace(/<details\b[\s\S]*?(?:<\/details\s*>|$)/gi, blank);
+  const lines = visible.split('\n');
+  if (analysis) {
+    const served = prose.split('\n').findIndex((line) => SERVED_TIER_LINE.test(line));
+    return served >= 0 && SERVED_TIER_LINE.test(lines[served] ?? '') && (lines[served + 1] ?? '').trimEnd() === TIER_DECLARED_LINE;
+  }
+  const heading = lines.findIndex((line) => /^## Contract review\b/.test(line));
+  if (heading < 0) return false;
+  const served = lines.findIndex((line, i) => i > heading && SERVED_TIER_LINE.test(line));
+  return served > 0 && (lines[served + 1] ?? '').trimEnd() === TIER_DECLARED_LINE;
 }
 
 /** Where the copyable region starts and ends, so "copy it" names a boundary. */
@@ -2513,6 +2562,12 @@ export function contractReviewTemplateLines(values = {}) {
     `                    the review owed by the \`Clause-②: yes\` line alone ⇒ ${TIER_DEFAULT_NAME} (--face declaration).`,
     faceLine,
     '                    An at-tier/total stamp control may precede it — 75/75, then the constant.',
+    ...(recordValues.declared === true ? [
+      '  · Tier-evidence   printed because you asked (--declared): the line, exactly, right under Served-tier,',
+      '                    says no transcript was judged. Only on a host that keeps no session transcript; the',
+      '                    writers refuse it beside --tier-evidence or where one is kept, and the record lands',
+      '                    nothing on a no-human arm: the PR stays Tier H for an approver.',
+    ] : []),
     '  · Head-sha        the head you reviewed, 7 to 40 hex in a span of ITS OWN, on THIS line, plain and',
     '                    BELOW the heading: it is the only place the head is read, so a sha in the heading',
     '                    or in the prose names nothing; a span holding the key as well is not a sha, and a',
@@ -3286,6 +3341,21 @@ export async function selfTest() {
   t('…read off `reviewFace` itself, on every face — never a second classification', [MIXED, DECL_PATHS, [RULES_PATH], [SCHEMA_PATH, SCHEMA_TEST_PATH]].every((list) => { const { hits } = reviewFace(list); return reviewScopeHits(list).join() === [...new Set([...hits.schema, ...hits.rules])].join(); }));
   t('⛔ the declaration face has NO floor — its whole review is the lane seat\'s own', reviewScopeHits(DECL_PATHS).length === 0 && reviewScopeHits([SCHEMA_TEST_PATH]).length === 0);
   t('⭐ the at-tier record carries ONE `Scope:` line, right after `Local-runs:`, with both slots as placeholders', (() => { const rec = contractReviewRecordLines(); const i = rec.indexOf(`Scope: ${RECORD_SCOPE_PLACEHOLDERS.hits} + ${RECORD_SCOPE_PLACEHOLDERS.cited}`); return i > 0 && rec[i - 1] === 'Local-runs: none' && scopeLineOf(rec.join('\n')).length === 1; })());
+  // Ruling record 7463159328, as narrowed by review 7463721907 (S1, S2 item 1): the declared line is printed only on
+  // request, and read only exactly, right under `Served-tier:`, where a reader of the rendered comment sees it.
+  {
+    const DECL_REC = contractReviewRecordLines({ declared: true });
+    const declaredAt = DECL_REC.indexOf(TIER_DECLARED_LINE);
+    const DECL = DECL_REC.join('\n');
+    const under = (line) => DECL.replace(TIER_DECLARED_LINE, line);
+    t('⭐ `declared: true` prints the line right under `Served-tier:`, and `readsTierDeclared` reads it there (CRLF too); ⛔ the plain record and template carry none', declaredAt > 0 && DECL_REC[declaredAt - 1].startsWith('Served-tier:') && readsTierDeclared(DECL) && readsTierDeclared(DECL.replace(/\n/g, '\r\n')) && !contractReviewRecordLines().includes(TIER_DECLARED_LINE) && !contractReviewTemplateLines().join('\n').includes('Tier-evidence') && !readsTierDeclared(contractReviewRecordLines().join('\n')));
+    t('⛔ not below tier: `declared` on a TIER_DEFAULT record throws, so `--declared` cannot print a line no writer reads', (() => { try { contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME, declared: true }); return false; } catch (e) { return String(e.message).includes('only a CONTRACT_REVIEW_TIER record'); } })());
+    t('⛔ S1: the line HIDDEN — in an HTML comment (closed or not) or a `details` block — declares nothing', [under(`<!-- ${TIER_DECLARED_LINE} -->`), under(`<!--\n${TIER_DECLARED_LINE}\n-->`), DECL.replace(TIER_DECLARED_LINE, '<!--').concat(`\n${TIER_DECLARED_LINE}`), under(`<details><summary>x</summary>\n\n${TIER_DECLARED_LINE}\n</details>`), under(`<details>\n${TIER_DECLARED_LINE}`)].every((text) => !readsTierDeclared(text)));
+    t('⛔ S1: any other wording declares nothing — `declared` alone, `declared — transcript-verified`, a code span, a trailing word', ['Tier-evidence: declared', 'Tier-evidence: declared — transcript-verified', 'Tier-evidence: `declared`', `${TIER_DECLARED_LINE} (really)`, `- ${TIER_DECLARED_LINE}`, `> ${TIER_DECLARED_LINE}`, `    ${TIER_DECLARED_LINE}`, `\`${TIER_DECLARED_LINE}\``].every((line) => !readsTierDeclared(under(line))) && readsTierDeclared(under(`${TIER_DECLARED_LINE}  `)));
+    t('⛔ S1: the line anywhere but directly under `Served-tier:` declares nothing — after the verdict, after `Head-sha:`, above the heading, or with no record heading', [`${contractReviewRecordLines().join('\n')}\n${TIER_DECLARED_LINE}`, contractReviewRecordLines().join('\n').replace(/^(Head-sha: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`), `${TIER_DECLARED_LINE}\n${contractReviewRecordLines().join('\n')}`, DECL.replace('## Contract review', '## Review')].every((text) => !readsTierDeclared(text)));
+    t('⛔ S1: a record quoted in a fence (backtick or tilde) declares nothing, and a fenced `Served-tier:` above the real one is not the one read', ['```', '~~~'].every((f) => !readsTierDeclared(["A quoted record:", f, DECL, f].join('\n'))) && readsTierDeclared(DECL.replace('## Contract review\n', `## Contract review\n\n\`\`\`\nServed-tier: \`${TIER_DEFAULT_NAME}\`\n\`\`\`\n`)));
+    t('⭐ `--template --declared` prints exactly the function output; ⛔ `--declared` on `--brief-template`, below tier, twice or not last is REFUSED with the usage, exit 1', (() => { const r = faceCli(['--template', '--declared']); const p = faceCli(['--template', '--paths', RULES_PATH, '--declared']); return r.status === 0 && r.stdout === `${contractReviewTemplateLines({ declared: true }).join('\n')}\n` && r.stdout.includes(`\n${TIER_DECLARED_LINE}\n`) && p.status === 0 && p.stdout.includes(`\n${TIER_DECLARED_LINE}\n`) && [['--brief-template', '--declared'], ['--template', '--face', 'declaration', '--declared'], ['--template', '--declared', '--declared'], ['--template', '--declared', '--face', 'rules']].every((args) => { const x = faceCli(args); return x.status === 1 && says(x.stderr, 'usage:'); }); })());
+  }
   t('⛔ the declaration face\'s record carries none — no hits to floor, and no tier to scope', scopeLineOf(DECL_TPL).length === 0 && scopeLineOf(contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME }).join('\n')).length === 0);
   t('⛔ the slots carry no angle bracket and no path separator, so a placeholder never reads as a path', Object.values(RECORD_SCOPE_PLACEHOLDERS).every((p) => !/[<>/]/.test(p)));
   t('⛔ the line is plain text, never a code span — a span is where the head is looked for', scopeLineOf(contractReviewTemplateLines({ paths: MIXED }).join('\n')).every((line) => !line.includes('`')));
@@ -3513,6 +3583,21 @@ export async function selfTest() {
   t('⛔ a model identifier on `Analysed-by:` reads `unreadable` and is NEVER quoted back — the template forbids it', (() => { const r = readAnalysedBy(`Analysed-by: \`${CONTRACT_REVIEW_TIER}\``); return r.state === 'unreadable' && r.line === null && !JSON.stringify(r).includes(CONTRACT_REVIEW_TIER) && readAnalysedBy('Analysed-by: claude-example-9-9').state === 'unreadable'; })());
   t('an empty `Analysed-by:` is started-and-unreadable and quoted through the shared helper; no line is `missing`', readAnalysedBy('Analysed-by:').state === 'unreadable' && readAnalysedBy('Analysed-by:').line.includes('Analysed-by') && readAnalysedBy('no line').state === 'missing');
   t('the line is read anywhere in the text, as on a record — the template asks the AUTHOR for the top', da(`${DA(null, null)}\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``).state === 'at-tier');
+
+  // Ruling record 7471244792 (7463159328 applied to the analysis half): the declared line reads on an analysis exactly as on a
+  // record (S1 one for one) — exactly, directly under the visible `Served-tier:` line the listing grades.
+  {
+    const DA_DECL = DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
+    const aRead = (text) => readsTierDeclared(text, { analysis: true });
+    const under = (line) => DA_DECL.replace(TIER_DECLARED_LINE, line);
+    t('⭐ analysis: the line directly under `Served-tier:` reads declared (CRLF too), the pair still reads at tier, and ⛔ the plain analysis declares nothing', aRead(DA_DECL) && aRead(DA_DECL.replace(/\n/g, '\r\n')) && da(DA_DECL).state === 'at-tier' && da(DA_DECL).analysedBy.state === 'read' && !aRead(DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)));
+    t('⛔ analysis S1: the line HIDDEN — in an HTML comment (closed or not) or a `details` block — declares nothing', [under(`<!-- ${TIER_DECLARED_LINE} -->`), under(`<!--\n${TIER_DECLARED_LINE}\n-->`), DA_DECL.replace(TIER_DECLARED_LINE, '<!--').concat(`\n${TIER_DECLARED_LINE}`), under(`<details><summary>x</summary>\n\n${TIER_DECLARED_LINE}\n</details>`), under(`<details>\n${TIER_DECLARED_LINE}`)].every((text) => !aRead(text)));
+    t('⛔ analysis S1: any other wording declares nothing — `declared` alone, `declared — transcript-verified`, a code span, a trailing word, a bullet, a quote, an indent', ['Tier-evidence: declared', 'Tier-evidence: declared — transcript-verified', 'Tier-evidence: `declared`', `${TIER_DECLARED_LINE} (really)`, `- ${TIER_DECLARED_LINE}`, `> ${TIER_DECLARED_LINE}`, `    ${TIER_DECLARED_LINE}`, `\`${TIER_DECLARED_LINE}\``].every((line) => !aRead(under(line))) && aRead(under(`${TIER_DECLARED_LINE}  `)));
+    t('⛔ analysis S1: the line anywhere but directly under `Served-tier:` declares nothing — after `Analysed-by:`, at the end, above the pair', [DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace(/^(Analysed-by: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`), `${DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)}\n${TIER_DECLARED_LINE}`, DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace('## 维护者速读', `${TIER_DECLARED_LINE}\n## 维护者速读`)].every((text) => !aRead(text)));
+    t('⛔ analysis S1: a pair quoted in a fence (backtick or tilde) declares nothing, and a fenced `Served-tier:` above the real one is not the one read', ['```', '~~~'].every((f) => !aRead(['A quoted analysis:', f, DA_DECL, f].join('\n'))) && aRead(DA_DECL.replace('## 维护者速读\n', `## 维护者速读\n\n\`\`\`\nServed-tier: \`${TIER_DEFAULT_NAME}\`\n\`\`\`\n`)));
+    t('⛔ analysis: a `Served-tier:` hidden in an HTML comment or a `details` block anchors nothing, though the listing reads the tier off it — the visible declaration right under it declares nothing', [`<!--\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` -->\n${TIER_DECLARED_LINE}\n${DA(null)}`, `<details>\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` </details>\n${TIER_DECLARED_LINE}\n${DA(null)}`].every((text) => da(text).state === 'at-tier' && !aRead(text)));
+    t('⛔ the record reading is unchanged: a declared analysis, with no `## Contract review` heading, declares nothing to the record reader', !readsTierDeclared(DA_DECL) && readsTierDeclared(contractReviewRecordLines({ declared: true }).join('\n')));
+  }
 
   // -- the `Contract-review-handoff:` line --------------------------------------
   //
@@ -4334,9 +4419,11 @@ export async function selfTest() {
  */
 export function usageLines() {
   return [
-    'usage: node scripts/pm/record-recognisers.mjs [--template|--brief-template [--face FACE | --paths PATH...]] [--mailbox-keys] [--self-test] [--help]',
+    'usage: node scripts/pm/record-recognisers.mjs [--template|--brief-template [--face FACE | --paths PATH...]] [--declared] [--mailbox-keys] [--self-test] [--help]',
     '',
     '  --template   print the copyable contract-review record and exit 0 -- no board is read',
+    `  --declared   last, after --template only: print \`${TIER_DECLARED_LINE}\` under \`Served-tier:\` — for a host`,
+    '               that keeps no session transcript; the writers refuse it beside --tier-evidence or where one is kept.',
     "  --brief-template   print the copyable reviewer's brief, read-only shape built in, and exit 0 -- no board is read",
     `  --face FACE  the face that made the review owed, one of: ${REVIEW_FACES.map((f) => `${f.id} (${f.tierName})`).join(', ')};`,
     `               the record's \`Served-tier:\` names that tier. Without it: ${CONTRACT_REVIEW_TIER_NAME}.`,
@@ -4359,7 +4446,12 @@ export function usageLines() {
  * refused too, so `--paths a --face rules` can never print one face's tier
  * beside another's scope.
  */
-function templateArgsOf(rest) {
+function templateArgsOf(rest, { declarable = false } = {}) {
+  // `--declared` (the `--template` line only, once, last): print `TIER_DECLARED_LINE` under `Served-tier:`.
+  if (declarable && rest.at(-1) === '--declared') {
+    const asked = templateArgsOf(rest.slice(0, -1));
+    return asked === null ? null : { ...asked, declared: true };
+  }
   if (rest.length === 0) return {};
   if (rest.length === 2 && rest[0] === '--face' && reviewFaceById(rest[1]) !== null) return { face: rest[1] };
   const paths = rest.slice(1);
@@ -4392,10 +4484,10 @@ if (isEntrypoint(import.meta.url)) {
         process.exit(1);
       },
     );
-  } else if ((argv[0] === '--template' || argv[0] === '--brief-template') && templateArgsOf(argv.slice(1)) !== null) {
+  } else if ((argv[0] === '--template' || argv[0] === '--brief-template') && templateArgsOf(argv.slice(1), { declarable: argv[0] === '--template' }) !== null) {
     // ⛔ `--face` takes one of the table's ids or the whole line is refused below — a face this file does
     // not map would print a tier no reader accepts.
-    const asked = templateArgsOf(argv.slice(1));
+    const asked = templateArgsOf(argv.slice(1), { declarable: argv[0] === '--template' });
     let lines;
     try {
       lines = argv[0] === '--template' ? contractReviewTemplateLines(asked) : contractReviewBriefLines(asked);

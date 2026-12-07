@@ -34,6 +34,7 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
 
@@ -88,6 +89,7 @@ describe("a runAs:'user' flow sees the acting user and their organisation's memb
     await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');

@@ -21,8 +21,9 @@
  */
 
 import React from 'react';
-import { Star, Copy, Check } from 'lucide-react';
+import { Star, StarOff, Copy, Check, ArrowUpRight } from 'lucide-react';
 import { Button } from '../ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import {
   Tooltip,
   TooltipContent,
@@ -66,11 +67,83 @@ export interface RecordTitleChipProps {
    * this is given: a star with nothing to call would store nothing.
    */
   onToggleFavorite?: (next: boolean) => void;
+  /**
+   * The record is a favorite starred in another app (objectstack#39945): the
+   * star draws lit, and its press opens 「已收藏于 X」 with 「在 X 中打开」 and
+   * 「取消收藏」 in place of the toggle, so a press never stars it a second
+   * time nor moves it. Read only where the star draws (`onToggleFavorite`).
+   */
+  favoriteElsewhere?: RecordTitleChipFavoriteElsewhere | null;
   /** Extra classes for the outer flex column. */
   className?: string;
   /** Optional inline action node rendered after the title (e.g. badges). */
   inlineExtras?: React.ReactNode;
 }
+
+/** What the star offers for a record starred in another app. */
+export interface RecordTitleChipFavoriteElsewhere {
+  /** The owning app's display name, the X of 「已收藏于 X」. */
+  appLabel: string;
+  /** 「在 X 中打开」. */
+  onOpen: () => void;
+  /** 「取消收藏」: removes the one favorite, in every app. */
+  onRemove: () => void;
+}
+
+/**
+ * The lit star of a record starred in another app, and the small popover its
+ * press opens: the owning app's name and its two choices.
+ */
+const FavoriteElsewhereStar: React.FC<{ elsewhere: RecordTitleChipFavoriteElsewhere }> = ({ elsewhere }) => {
+  const { t } = useObjectTranslation();
+  const [open, setOpen] = React.useState(false);
+  const title = t('common.starredInApp', { defaultValue: 'Starred in {{app}}', app: elsewhere.appLabel });
+  const item =
+    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11';
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 min-h-[44px] min-w-[44px] shrink-0 sm:min-h-0 sm:min-w-0"
+              aria-label={title}
+              data-favorite-elsewhere=""
+            >
+              <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{title}</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="start" className="w-56 p-1" data-testid="favorite-elsewhere-popover">
+        <p className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{title}</p>
+        <button
+          type="button"
+          data-testid="favorite-elsewhere-open"
+          className={item}
+          onClick={() => { setOpen(false); elsewhere.onOpen(); }}
+        >
+          <ArrowUpRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {t('common.openInApp', { defaultValue: 'Open in {{app}}', app: elsewhere.appLabel })}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid="favorite-elsewhere-remove"
+          className={item}
+          onClick={() => { setOpen(false); elsewhere.onRemove(); }}
+        >
+          <StarOff className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span>{t('common.unstar', { defaultValue: 'Remove from favorites' })}</span>
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+};
 
 export const RecordTitleChip: React.FC<RecordTitleChipProps> = ({
   title,
@@ -82,6 +155,7 @@ export const RecordTitleChip: React.FC<RecordTitleChipProps> = ({
   showCopyId = true,
   isFavorite: isFavoriteProp,
   onToggleFavorite,
+  favoriteElsewhere,
   className,
   inlineExtras,
 }) => {
@@ -176,7 +250,10 @@ export const RecordTitleChip: React.FC<RecordTitleChipProps> = ({
               <TooltipContent>{copyLabel}</TooltipContent>
             </Tooltip>
           )}
-          {onToggleFavorite && (
+          {onToggleFavorite && favoriteElsewhere && (
+            <FavoriteElsewhereStar elsewhere={favoriteElsewhere} />
+          )}
+          {onToggleFavorite && !favoriteElsewhere && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

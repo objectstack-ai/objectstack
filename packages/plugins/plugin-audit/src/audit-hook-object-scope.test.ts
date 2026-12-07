@@ -525,6 +525,12 @@ describe('[#5860] the skip list is declared on the registration face', () => {
       // (ruling 「A 评论也记审计和动态」): it is not on the list.
       expect(excluded).not.toContain('sys_comment');
       expect(excluded).toContain('sys_job_queue');
+      // [#39273 ruling D, #40016] The AI assistant's own record of its turns
+      // is the third reason; the conversation, whose create, rename and delete
+      // are a person's acts, is not on the list.
+      expect(excluded).toContain('ai_messages');
+      expect(excluded).toContain('sys_ai_audit_log');
+      expect(excluded).not.toContain('ai_conversations');
       expect(excluded).not.toContain('biz_task');
       // Commit 69787f07b refuses both of these at registration; a spread of the real skip
       // list can never produce them, and this says so out loud.

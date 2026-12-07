@@ -365,7 +365,9 @@ const IDIOM_SUFFIX = 'WATCH_HINTS';
  * declarers outside `scripts/` sit under `packages/lint/scripts/` or
  * `packages/spec/scripts/` -- two of them were already there, two arrived with
  * the roster -- and naming `packages/**` to reach them is still the costlier
- * error. A self-test case pins the count so the ratio cannot go stale quietly.
+ * error. The same holds for `ui/scripts/`, which gained its first declarer
+ * with objectstack#40122 (the skill eval gate): `ui/**` would name this gate
+ * for the whole objectui tree. A self-test case pins the count so the ratio cannot go stale quietly.
  */
 const ROOT_DIR_WATCH_HINTS = ['scripts/**'];
 
@@ -893,10 +895,10 @@ export function selfTest() {
   t('the declared subtree is where most declarations live',
     ROOT_DIR_WATCH_HINTS.includes('scripts/**')
     && live.filter((r) => r.rel.startsWith('scripts/')).length >= 25);
-  t('every declarer outside the declared subtree sits under a packages/ scripts dir, '
-    + 'which is why naming packages/** to reach them is refused',
+  t('every declarer outside the declared subtree sits under a packages/ scripts dir or the ui '
+    + 'tree scripts dir, which is why naming packages/** or ui/** to reach them is refused',
     live.filter((r) => !r.rel.startsWith('scripts/'))
-      .every((r) => /^packages\/[^/]+\/scripts\//.test(r.rel)),
+      .every((r) => /^(?:packages\/[^/]+|ui)\/scripts\//.test(r.rel)),
     live.filter((r) => !r.rel.startsWith('scripts/')).map((r) => r.rel).join(' · '));
 
   // The floor runs BEFORE the verdict below, so a success line can only be

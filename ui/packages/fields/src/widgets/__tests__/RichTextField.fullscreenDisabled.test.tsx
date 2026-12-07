@@ -32,10 +32,12 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 import { RichTextField } from '../RichTextField';
+// Module scope: `richtext`'s formatted editor sits behind `import()` (objectstack#40012).
+import '../rich-text-editor/RichTextEditor.js';
 import type { FieldMetadata } from '@object-ui/types';
 
 const fieldMeta = (extra: Record<string, unknown> = {}) =>
@@ -210,7 +212,6 @@ describe('RichTextField fullscreen — the states the fix must not have moved (o
   it.each([
     ['markdown', 'Format: markdown'],
     ['html', 'Format: html'],
-    ['richtext', 'Format: html'],
   ])('keeps the dialog holding the REAL editor, disabled and not (%s)', (type, label) => {
     // #3301's acceptance criterion, re-pinned under `disabled`: the dialog
     // shows the same surface as the inline one (same authored placeholder, and
@@ -252,6 +253,34 @@ describe('RichTextField fullscreen — the states the fix must not have moved (o
     ) as HTMLTextAreaElement[];
     expect(textareas).toHaveLength(2);
     expect(textareas.every((el) => el.disabled)).toBe(true);
+  });
+
+  it('keeps the dialog holding the REAL editor, disabled and not (richtext, the formatted editor of objectstack#40012)', async () => {
+    // The same pin for `richtext`, whose editor is the formatted one: both
+    // renderings are that editor (same authored placeholder, as its
+    // `aria-placeholder`), and `disabled` reaches both.
+    const editables = () =>
+      Array.from(document.body.querySelectorAll<HTMLElement>('[contenteditable]'));
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <RichTextField value="" onChange={onChange} field={fieldMeta({ type: 'richtext', placeholder: 'Write the notes' })} />,
+    );
+
+    fireEvent.click(toggle()!);
+    await waitFor(() => expect(editables()).toHaveLength(2));
+    expect(editables().map((el) => el.getAttribute('aria-placeholder'))).toEqual(['Write the notes', 'Write the notes']);
+    expect(document.body.querySelectorAll('textarea')).toHaveLength(0);
+
+    rerender(
+      <RichTextField
+        value=""
+        onChange={onChange}
+        field={fieldMeta({ type: 'richtext', placeholder: 'Write the notes' })}
+        disabled
+      />,
+    );
+    await waitFor(() => expect(editables().every((el) => el.getAttribute('contenteditable') === 'false')).toBe(true));
+    expect(editables()).toHaveLength(2);
   });
 
   it('still renders no affordance at all in readonly mode', () => {

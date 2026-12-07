@@ -248,10 +248,10 @@ package on every item it serves and the metadata door **gates on it**, so
 editing a permission set flows through exactly one of two doors, each writing
 only what it owns:
 
-- **Package door** (studio `/studio/:packageId/access`) — a package's own set is
-  **metadata**, so edits are saved as a **draft** stamped with the `packageId`
-  (`saveMetaItem` `mode:'draft'`) and go live with the package's atomic
-  **Publish**, exactly like Data and Interfaces. On publish, the security
+- **Package door** (studio `/studio/:packageId/metadata/permission/:name`) — a
+  package's own set is **metadata**, so **Save** writes a **draft** stamped with
+  the `packageId` (`saveMetaItem` `mode:'draft'`) and publishes it in the same
+  stroke, exactly like an object or a flow. On publish, the security
   catalog serves the published body from the registry, owned by the package
   (ADR-0131 D3); no row is written for it. The landed publish fires
   `onMetadataMutation`, which runs the audience-binding suggestion reconcile
@@ -331,8 +331,8 @@ the service, so both surfaces share one authorization rule: explaining
 **another** user requires the `manage_users` capability **or** a delegated
 `adminScope` whose business-unit subtree covers that user (ADR-0090 D12) —
 an administrator who can rewire a user's grants may read why they resolve as
-they do. Studio's Access pillar ships a "why can this user access?" panel on
-top of this endpoint.
+they do. Studio ships a "why can this user access?" panel on top of this
+endpoint: **Explain access** on a permission set's page.
 
 Full request/response walkthrough, layer vocabulary, and caller-authorization
 details: **[Explain Engine](/docs/permissions/explain)**.

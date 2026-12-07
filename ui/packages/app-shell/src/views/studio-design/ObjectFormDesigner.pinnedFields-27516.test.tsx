@@ -126,7 +126,7 @@ describe('the form canvas settles the platform’s pinned fields first (objectst
 
     pointerDrag(card('Condition'), ['f:owner_id']);
     // The drop is announced where it lands, under Owner.
-    expect(said()).toBe('Condition moved to Ungrouped, position 2 of 3.');
+    expect(said()).toBe('Condition moved to Other, position 2 of 3.');
     const shown = ungroupedCards();
     expect(shown).toEqual(['Owner', 'Condition', 'Notes']);
     // The settled order is the one the canvas started from, so the drop has
@@ -142,7 +142,7 @@ describe('the form canvas settles the platform’s pinned fields first (objectst
   it('reorders the author’s fields below Owner as before', () => {
     renderDesigner(served({ owner_id: { ...OWNER_FIELD_DEF }, condition, notes }));
     pointerDrag(card('Notes'), ['f:condition']);
-    expect(said()).toBe('Notes moved to Ungrouped, position 2 of 3.');
+    expect(said()).toBe('Notes moved to Other, position 2 of 3.');
     expect(ungroupedCards()).toEqual(['Owner', 'Notes', 'Condition']);
 
     cleanup();
@@ -154,7 +154,7 @@ describe('the form canvas settles the platform’s pinned fields first (objectst
     const owner = { ...OWNER_FIELD_DEF, label: 'Account manager' };
     renderDesigner(served({ owner_id: owner, condition, notes }));
     pointerDrag(card('Condition'), ['f:owner_id']);
-    expect(said()).toBe('Condition moved to Ungrouped, position 1 of 3.');
+    expect(said()).toBe('Condition moved to Other, position 1 of 3.');
     expect(ungroupedCards()).toEqual(['Condition', 'Account manager', 'Notes']);
 
     cleanup();

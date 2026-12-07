@@ -12,6 +12,16 @@ export const ko: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('ko'),
   apps: {
+    workbench: {
+      label: '워크벤치',
+      description: '일상 업무: 작업, 메모, 승인',
+      navigation: {
+        nav_workbench_home: { label: '홈' },
+        nav_workbench_tasks: { label: '작업' },
+        nav_workbench_notes: { label: '메모' },
+        nav_workbench_approvals: { label: '승인' },
+      },
+    },
     account: {
       label: '계정',
       description: '개인 보안 및 ID 설정',
@@ -20,8 +30,15 @@ export const ko: TranslationData = {
         grp_account_security: { label: '보안' },
         grp_account_developer: { label: '개발자' },
         grp_account_ai_assistant: { label: 'AI 어시스턴트' },
+        grp_account_menu: { label: '계정 메뉴' },
+        grp_account_menu_organization: { label: '조직' },
+        grp_account_menu_admin: { label: '관리' },
+        nav_account_menu_organizations: { label: '내 조직' },
+        nav_account_menu_create_organization: { label: '조직 만들기' },
+        nav_account_menu_settings: { label: '계정 설정' },
+        nav_account_menu_setup: { label: '설정' },
         nav_account_profile: { label: '프로필' },
-        nav_account_mobile_app: { label: '모바일 앱' },
+        nav_account_preferences: { label: '환경설정' },
         nav_account_notifications: { label: '알림' },
         nav_account_notification_settings: { label: '알림 설정' },
         nav_account_approvals: { label: '내 승인 대기' },
@@ -34,6 +51,7 @@ export const ko: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI 어시스턴트 연결' },
+        nav_authorized_assistants: { label: '승인된 AI 어시스턴트' },
       },
     },
     setup: {
@@ -113,6 +131,7 @@ export const ko: TranslationData = {
         nav_settings_ai: { label: 'AI 모델 서비스', keywords: ['AI 및 Embedder'] },
         nav_settings_knowledge: { label: '지식' },
         nav_knowledge_sync_states: { label: '지식 동기화 상태' },
+        nav_search_terms: { label: '검색어' },
         nav_settings_lifecycle: { label: '데이터 보존', keywords: ['데이터 수명 주기'] },
         nav_recycle_bin: { label: '휴지통' },
         nav_public_forms: { label: '공개 양식' },
@@ -259,9 +278,11 @@ export const ko: TranslationData = {
     },
     connect_agent: {
       label: 'AI 어시스턴트 연결',
-      subtitle:
-        'Claude, Doubao 및 기타 AI 어시스턴트에서 이 시스템으로 작업하세요. '
-        + '각 어시스턴트는 사용자를 대신해 동작하며, 사용자 본인의 권한이 허용하는 것만 보고 변경합니다.',
+      subtitle: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
+    },
+    authorized_assistants: {
+      label: '승인된 AI 어시스턴트',
+      subtitle: '나로서 작업하도록 허용한 AI 어시스턴트입니다. 철회하면 더 이상 이 시스템에 접근할 수 없습니다.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

@@ -121,6 +121,7 @@ import {
 } from './i18n.js';
 import { isStudioCatalogueLoaded } from '@object-ui/i18n/namespaces/studio';
 import { MatrixScrollPane } from './MatrixScrollPane.js';
+import { PermissionLockReasonControl, PermissionLockReasonScope } from './PermissionLockReason.js';
 import {
   PERM_BULK_COLUMN_WIDTH,
   PERM_FLAT_ONLY_CELL,
@@ -441,35 +442,43 @@ function ScopePicker({
   const lock = scopeLockKey(perm, axis.axis);
   const title = lock ? t(lock) : isHierarchyScope(value) ? `${t(axis.tipKey)} (${hint})` : t(axis.tipKey);
   return (
-    <Select
-      value={value === undefined ? SCOPE_UNSET : known ? value : SCOPE_OUTSIDE}
-      onValueChange={(token) => {
-        if (token === SCOPE_OUTSIDE) return;
-        onChange(objectName, axis.axis, token === SCOPE_UNSET ? undefined : (token as ObjectAccessScope));
-      }}
-      disabled={!writable || lock !== null}
-    >
-      <SelectTrigger
-        data-testid={`perm-scope-${axis.testId}-${objectName}`}
-        aria-label={`${objectName} ${t(axis.labelKey)}`}
-        title={title}
-        data-object-rule={inherited ? 'inherited' : undefined}
-        className={cn('h-7 w-full gap-1 px-2 text-xs', inherited && 'border-dashed border-muted-foreground/60 text-muted-foreground')}
-      >
-        {/* The trigger shows the bare label; the hint lives on the items. */}
-        <SelectValue>{known ? label(value) : value}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {!known && <SelectItem value={SCOPE_OUTSIDE}>{value}</SelectItem>}
-        <SelectItem value={SCOPE_UNSET}>{label(undefined)}</SelectItem>
-        {OBJECT_ACCESS_SCOPES.map((s) => (
-          <SelectItem key={s} value={s} title={isHierarchyScope(s) ? hint : undefined}>
-            {label(s)}
-            {isHierarchyScope(s) && <span className="ml-1.5 text-[11px] text-muted-foreground">· {hint}</span>}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <PermissionLockReasonControl className="flex w-full">
+      {(describedBy) => (
+        <Select
+          value={value === undefined ? SCOPE_UNSET : known ? value : SCOPE_OUTSIDE}
+          onValueChange={(token) => {
+            if (token === SCOPE_OUTSIDE) return;
+            onChange(objectName, axis.axis, token === SCOPE_UNSET ? undefined : (token as ObjectAccessScope));
+          }}
+          disabled={!writable || lock !== null}
+        >
+          <SelectTrigger
+            data-testid={`perm-scope-${axis.testId}-${objectName}`}
+            aria-label={`${objectName} ${t(axis.labelKey)}`}
+            aria-describedby={describedBy}
+            title={title}
+            data-object-rule={inherited ? 'inherited' : undefined}
+            className={cn(
+              'h-7 w-full gap-1 px-2 text-xs disabled:pointer-events-none',
+              inherited && 'border-dashed border-muted-foreground/60 text-muted-foreground',
+            )}
+          >
+            {/* The trigger shows the bare label; the hint lives on the items. */}
+            <SelectValue>{known ? label(value) : value}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {!known && <SelectItem value={SCOPE_OUTSIDE}>{value}</SelectItem>}
+            <SelectItem value={SCOPE_UNSET}>{label(undefined)}</SelectItem>
+            {OBJECT_ACCESS_SCOPES.map((s) => (
+              <SelectItem key={s} value={s} title={isHierarchyScope(s) ? hint : undefined}>
+                {label(s)}
+                {isHierarchyScope(s) && <span className="ml-1.5 text-[11px] text-muted-foreground">· {hint}</span>}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </PermissionLockReasonControl>
   );
 }
 
@@ -2291,6 +2300,21 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       )}
     </>
   );
+  // The badge's hint, said by every control it locks too
+  // (`PermissionLockReasonScope`, objectstack#39742): one reason, one source.
+  const lockReason = writable
+    ? null
+    : readOnly
+      ? t('engine.studio.pkg.readonlyHint')
+      : walledReadOnly
+        ? tFormat('engine.catalog.readOnly.walled', locale, {
+            type: translateMetadataType(type, locale, entry?.label ?? type),
+          })
+        : lockedByArtifactTier
+          ? t('perm.readOnly.artifact.hint')
+          : !typeTierOpen
+            ? t('perm.readOnly.hint')
+            : t('engine.edit.capabilityReadOnly');
   const lockBadgeEl = writable ? null : (
     // Same badge slot, five distinct reasons, and each names the gate
     // that ACTUALLY tripped (objectui#4446, #4518):
@@ -2328,19 +2352,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     <Badge
       variant="secondary"
       className={studio ? 'shrink-0' : 'ml-auto shrink-0'}
-      title={
-        readOnly
-          ? t('engine.studio.pkg.readonlyHint')
-          : walledReadOnly
-            ? tFormat('engine.catalog.readOnly.walled', locale, {
-                type: translateMetadataType(type, locale, entry?.label ?? type),
-              })
-            : lockedByArtifactTier
-              ? t('perm.readOnly.artifact.hint')
-              : !typeTierOpen
-                ? t('perm.readOnly.hint')
-                : t('engine.edit.capabilityReadOnly')
-      }
+      title={lockReason ?? undefined}
     >
       {readOnly
         ? t('engine.studio.pkg.readonly')
@@ -2682,27 +2694,34 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
                 t={t}
               />
               {objectInheritedLegendEl}
-              <MatrixScrollPane className={MATRIX_PANE} testId="perm-matrix-pane">
-                <StudioObjectMatrix
-                  objects={filteredObjects}
-                  draft={draft}
-                  expanded={expanded}
-                  fieldsByObject={fieldsByObject}
-                  baselineFieldKeys={baselineFieldKeys}
-                  writable={writable}
-                  objectActions={OBJECT_ACTIONS}
-                  t={t}
-                  onToggleExpand={toggleExpand}
-                  onObjectPerm={updateObjectPerm}
-                  onObjectScope={updateObjectScope}
-                  onFieldPerm={updateFieldPerm}
-                  onBulkSet={bulkSetObject}
-                  onFieldBulk={bulkSetFields}
-                  onFieldWhen={updateFieldWhen}
-                  onFieldWhenLint={reportFieldWhenLint}
-                  onOpenOwd={onOpenOwd}
-                />
-              </MatrixScrollPane>
+              <PermissionLockReasonScope
+                reason={lockReason}
+                label={t('engine.studio.access.tab.objects')}
+                className="flex-1"
+                testId="perm-lock-reason"
+              >
+                <MatrixScrollPane className={MATRIX_PANE} testId="perm-matrix-pane">
+                  <StudioObjectMatrix
+                    objects={filteredObjects}
+                    draft={draft}
+                    expanded={expanded}
+                    fieldsByObject={fieldsByObject}
+                    baselineFieldKeys={baselineFieldKeys}
+                    writable={writable}
+                    objectActions={OBJECT_ACTIONS}
+                    t={t}
+                    onToggleExpand={toggleExpand}
+                    onObjectPerm={updateObjectPerm}
+                    onObjectScope={updateObjectScope}
+                    onFieldPerm={updateFieldPerm}
+                    onBulkSet={bulkSetObject}
+                    onFieldBulk={bulkSetFields}
+                    onFieldWhen={updateFieldWhen}
+                    onFieldWhenLint={reportFieldWhenLint}
+                    onOpenOwd={onOpenOwd}
+                  />
+                </MatrixScrollPane>
+              </PermissionLockReasonScope>
             </div>
             <div hidden={chrome.tab !== 'capabilities'} data-testid="perm-tabpanel-capabilities" className="min-h-0 flex-1 overflow-auto">
               {capabilitiesEl}
@@ -2883,80 +2902,87 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         {objectInheritedLegendEl}
 
         {/* Matrix */}
-        <MatrixScrollPane className={MATRIX_PANE} testId="perm-matrix-pane">
-          <PermissionTable
-            objects={filteredObjects}
-            draft={draft}
-            expanded={expanded}
-            fieldsByObject={fieldsByObject}
-            baselineFieldKeys={baselineFieldKeys}
-            writable={writable}
-            objectActions={OBJECT_ACTIONS}
-            t={t}
-            onToggleExpand={toggleExpand}
-            onObjectPerm={updateObjectPerm}
-            onObjectScope={updateObjectScope}
-            onFieldPerm={updateFieldPerm}
-            onBulkSet={bulkSetObject}
-            onFieldBulk={bulkSetFields}
-            onFieldWhen={updateFieldWhen}
-            onFieldWhenLint={reportFieldWhenLint}
-            onOpenOwd={onOpenOwd}
-          />
-          {/* Advanced facets (ADR-0056 P3) — RLS / tab visibility / delegated
-              admin scope, structured editors instead of raw JSON. Collapsed by
-              default so they don't crowd the object matrix. */}
-          <DraftVerdictContext.Provider value={servedVerdict}>
-            <DraftVerdictBodyContext.Provider value={servedVerdictBody}>
-              <PermissionAdvancedFacets
-                draft={draft}
-                setDraft={setDraft}
-                writable={writable}
-                allSetNames={allSetNames}
-                loadObjectFields={loadObjectFields}
-                onCelErrorsChange={setCelErrorCount}
-                t={t}
-                packageBound={!!packageId}
-                objectAccessDefault={objectAccessDefault}
-              />
-            </DraftVerdictBodyContext.Provider>
-          </DraftVerdictContext.Provider>
-          {/* ADR-0056 P4 — assigning users is a Setup act, so the DESIGN surface
-              (Studio, embedded) never shows it. objectui#7611 — the Setup catalog
-              IS this editor in the environment scope (ADR-0131 D3), so there the
-              set's holders render under its definition, by name.
-              objectstack#32537 — where more than one package holds the name,
-              by the holder this editor shows (`assignmentsHolding`).
-              objectstack#26885 — in the matrix's own scroll, after the grid: a
-              strip pinned beneath it took up to 35vh off the grid's height, so
-              a laptop showed about five object rows and a phone none. */}
-          {/* objectstack ADR-0146 D1/D7 (#28561) — Studio's "All metadata"
-              area draws no assignment: it links Setup's Permission set
-              assignment page, opened on this set. */}
-          {showAssignments && areaHost && (
-            <div className="mx-4">
-              {/* N-28 (M-1 ruling A) — the set's active switch moved with
-                  the item from Setup's catalog list into Studio. */}
-              {assignmentsHolding !== null && (
-                <CatalogItemActiveSwitch type="permission" name={name} holding={assignmentsHolding} />
-              )}
-              <SetupAssignmentsLink
-                kind="permission"
-                name={name}
-                holderPackage={holdingPackage(assignmentsHolding ?? undefined)}
-              />
-            </div>
-          )}
-          {showAssignments && !areaHost && assignmentsHolding !== null && (
-            <div className="mx-4 my-4 rounded-md border" data-testid="perm-assignments">
-              <AssignedUsersSection
-                permissionSetName={name}
-                holding={assignmentsHolding}
-                onHoldersRead={onHoldersRead}
-              />
-            </div>
-          )}
-        </MatrixScrollPane>
+        <PermissionLockReasonScope
+          reason={lockReason}
+          label={t('engine.studio.access.tab.objects')}
+          className="flex-1"
+          testId="perm-lock-reason"
+        >
+          <MatrixScrollPane className={MATRIX_PANE} testId="perm-matrix-pane">
+            <PermissionTable
+              objects={filteredObjects}
+              draft={draft}
+              expanded={expanded}
+              fieldsByObject={fieldsByObject}
+              baselineFieldKeys={baselineFieldKeys}
+              writable={writable}
+              objectActions={OBJECT_ACTIONS}
+              t={t}
+              onToggleExpand={toggleExpand}
+              onObjectPerm={updateObjectPerm}
+              onObjectScope={updateObjectScope}
+              onFieldPerm={updateFieldPerm}
+              onBulkSet={bulkSetObject}
+              onFieldBulk={bulkSetFields}
+              onFieldWhen={updateFieldWhen}
+              onFieldWhenLint={reportFieldWhenLint}
+              onOpenOwd={onOpenOwd}
+            />
+            {/* Advanced facets (ADR-0056 P3) — RLS / tab visibility / delegated
+                admin scope, structured editors instead of raw JSON. Collapsed by
+                default so they don't crowd the object matrix. */}
+            <DraftVerdictContext.Provider value={servedVerdict}>
+              <DraftVerdictBodyContext.Provider value={servedVerdictBody}>
+                <PermissionAdvancedFacets
+                  draft={draft}
+                  setDraft={setDraft}
+                  writable={writable}
+                  allSetNames={allSetNames}
+                  loadObjectFields={loadObjectFields}
+                  onCelErrorsChange={setCelErrorCount}
+                  t={t}
+                  packageBound={!!packageId}
+                  objectAccessDefault={objectAccessDefault}
+                />
+              </DraftVerdictBodyContext.Provider>
+            </DraftVerdictContext.Provider>
+            {/* ADR-0056 P4 — assigning users is a Setup act, so the DESIGN surface
+                (Studio, embedded) never shows it. objectui#7611 — the Setup catalog
+                IS this editor in the environment scope (ADR-0131 D3), so there the
+                set's holders render under its definition, by name.
+                objectstack#32537 — where more than one package holds the name,
+                by the holder this editor shows (`assignmentsHolding`).
+                objectstack#26885 — in the matrix's own scroll, after the grid: a
+                strip pinned beneath it took up to 35vh off the grid's height, so
+                a laptop showed about five object rows and a phone none. */}
+            {/* objectstack ADR-0146 D1/D7 (#28561) — Studio's "All metadata"
+                area draws no assignment: it links Setup's Permission set
+                assignment page, opened on this set. */}
+            {showAssignments && areaHost && (
+              <div className="mx-4">
+                {/* N-28 (M-1 ruling A) — the set's active switch moved with
+                    the item from Setup's catalog list into Studio. */}
+                {assignmentsHolding !== null && (
+                  <CatalogItemActiveSwitch type="permission" name={name} holding={assignmentsHolding} />
+                )}
+                <SetupAssignmentsLink
+                  kind="permission"
+                  name={name}
+                  holderPackage={holdingPackage(assignmentsHolding ?? undefined)}
+                />
+              </div>
+            )}
+            {showAssignments && !areaHost && assignmentsHolding !== null && (
+              <div className="mx-4 my-4 rounded-md border" data-testid="perm-assignments">
+                <AssignedUsersSection
+                  permissionSetName={name}
+                  holding={assignmentsHolding}
+                  onHoldersRead={onHoldersRead}
+                />
+              </div>
+            )}
+          </MatrixScrollPane>
+        </PermissionLockReasonScope>
       </div>
 
       {dialogsEl}
@@ -2988,6 +3014,14 @@ const STICKY_BULK_CELL =
 /* ────────────────────────────────────────────────────────────────── */
 /* Subcomponent: PermissionTable                                      */
 /* ────────────────────────────────────────────────────────────────── */
+
+/** The page table's row bulk buttons, in their order; each calls `onBulkSet` with its action. */
+const PAGE_BULK: ReadonlyArray<{ action: 'read' | 'crud' | 'all' | 'none'; key: string }> = [
+  { action: 'read', key: 'perm.bulk.read' },
+  { action: 'crud', key: 'perm.bulk.crud' },
+  { action: 'all', key: 'perm.bulk.all' },
+  { action: 'none', key: 'perm.bulk.none' },
+];
 
 interface PermissionTableProps {
   objects: ObjectSummary[];
@@ -3171,43 +3205,23 @@ function PermissionTable({
                   </td>
                 ))}
                 <td className="px-2 py-1.5 text-right space-x-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-xs"
-                    disabled={!writable}
-                    onClick={() => onBulkSet(o.name, 'read')}
-                  >
-                    {t('perm.bulk.read')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-xs"
-                    disabled={!writable}
-                    onClick={() => onBulkSet(o.name, 'crud')}
-                  >
-                    {t('perm.bulk.crud')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-xs"
-                    disabled={!writable}
-                    onClick={() => onBulkSet(o.name, 'all')}
-                    title={t('perm.bulk.allTip')}
-                  >
-                    {t('perm.bulk.all')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-xs"
-                    disabled={!writable}
-                    onClick={() => onBulkSet(o.name, 'none')}
-                  >
-                    {t('perm.bulk.none')}
-                  </Button>
+                  {PAGE_BULK.map((b) => (
+                    <PermissionLockReasonControl key={b.action}>
+                      {(describedBy) => (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-1.5 text-xs"
+                          disabled={!writable}
+                          aria-describedby={describedBy}
+                          onClick={() => onBulkSet(o.name, b.action)}
+                          title={b.action === 'all' ? t('perm.bulk.allTip') : undefined}
+                        >
+                          {t(b.key)}
+                        </Button>
+                      )}
+                    </PermissionLockReasonControl>
+                  ))}
                 </td>
               </tr>
               {open && (
@@ -3652,21 +3666,26 @@ function StudioObjectRow({
         >
           {/* objectstack#35061 — the folded form's one "Bulk" menu: the strip's four actions, in its order. */}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                disabled={!writable}
-                data-testid={`perm-bulk-menu-${o.name}`}
-                data-perm-fold="folded-only"
-                className={cn(
-                  'inline-flex h-6 items-center gap-0.5 whitespace-nowrap rounded px-1 text-[12px] font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent',
-                  PERM_FOLDED_ONLY,
-                )}
-              >
-                {t('perm.col.bulk')}
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              </button>
-            </DropdownMenuTrigger>
+            <PermissionLockReasonControl className={PERM_FOLDED_ONLY}>
+              {(describedBy) => (
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={!writable}
+                    aria-describedby={describedBy}
+                    data-testid={`perm-bulk-menu-${o.name}`}
+                    data-perm-fold="folded-only"
+                    className={cn(
+                      'inline-flex h-6 items-center gap-0.5 whitespace-nowrap rounded px-1 text-[12px] font-medium text-primary hover:bg-muted disabled:pointer-events-none disabled:text-muted-foreground disabled:hover:bg-transparent',
+                      PERM_FOLDED_ONLY,
+                    )}
+                  >
+                    {t('perm.col.bulk')}
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                </DropdownMenuTrigger>
+              )}
+            </PermissionLockReasonControl>
             <DropdownMenuContent align="end">
               {bulk.map((b) => (
                 <DropdownMenuItem
@@ -3692,15 +3711,20 @@ function StudioObjectRow({
                     ·
                   </span>
                 )}
-                <button
-                  type="button"
-                  disabled={!writable}
-                  onClick={() => onBulkSet(o.name, b.action)}
-                  title={b.action === 'all' ? t('perm.bulk.allTip') : undefined}
-                  className="inline-flex h-6 items-center rounded px-1 text-[12px] font-medium text-primary hover:bg-muted hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline disabled:hover:bg-transparent"
-                >
-                  {t(b.key)}
-                </button>
+                <PermissionLockReasonControl>
+                  {(describedBy) => (
+                    <button
+                      type="button"
+                      disabled={!writable}
+                      aria-describedby={describedBy}
+                      onClick={() => onBulkSet(o.name, b.action)}
+                      title={b.action === 'all' ? t('perm.bulk.allTip') : undefined}
+                      className="inline-flex h-6 items-center rounded px-1 text-[12px] font-medium text-primary hover:bg-muted hover:underline disabled:pointer-events-none disabled:text-muted-foreground disabled:no-underline disabled:hover:bg-transparent"
+                    >
+                      {t(b.key)}
+                    </button>
+                  )}
+                </PermissionLockReasonControl>
               </React.Fragment>
             ))}
           </span>
@@ -3843,19 +3867,25 @@ function ObjectRuleBox({
 }) {
   const inherited = source === 'wildcard';
   return (
-    <Checkbox
-      checked={checked}
-      disabled={!writable}
-      onCheckedChange={(v) => onObjectPerm(objectName, action.key, !!v)}
-      aria-label={`${objectName} ${action.tip}`}
-      title={inherited ? t('perm.object.inherited.tip') : undefined}
-      data-object-rule={source}
-      className={cn(
-        className,
-        // The Studio row's own class pins a checked border; the inherited one replaces it.
-        inherited && [INHERITED_BOX_CLASS, 'data-[state=checked]:border-muted-foreground/60'],
+    <PermissionLockReasonControl>
+      {(describedBy) => (
+        <Checkbox
+          checked={checked}
+          disabled={!writable}
+          onCheckedChange={(v) => onObjectPerm(objectName, action.key, !!v)}
+          aria-label={`${objectName} ${action.tip}`}
+          aria-describedby={describedBy}
+          title={inherited ? t('perm.object.inherited.tip') : undefined}
+          data-object-rule={source}
+          className={cn(
+            'disabled:pointer-events-none',
+            className,
+            // The Studio row's own class pins a checked border; the inherited one replaces it.
+            inherited && [INHERITED_BOX_CLASS, 'data-[state=checked]:border-muted-foreground/60'],
+          )}
+        />
       )}
-    />
+    </PermissionLockReasonControl>
   );
 }
 
@@ -3893,16 +3923,25 @@ function FieldRuleBox({
       ? t(bit === 'readable' ? 'perm.field.capped.read' : 'perm.field.capped.edit')
       : undefined;
   return (
-    <Checkbox
-      checked={checked}
-      disabled={!writable}
-      onCheckedChange={(v) => onFieldPerm(objectName, fieldName, bit, !!v)}
-      aria-label={`${objectName}.${fieldName} ${bit}`}
-      title={title}
-      data-field-rule={inherited ? 'inherited' : 'rule'}
-      data-capped={capped || undefined}
-      className={cn(inherited && INHERITED_BOX_CLASS, capped && 'ring-1 ring-amber-500/70 ring-offset-1')}
-    />
+    <PermissionLockReasonControl>
+      {(describedBy) => (
+        <Checkbox
+          checked={checked}
+          disabled={!writable}
+          onCheckedChange={(v) => onFieldPerm(objectName, fieldName, bit, !!v)}
+          aria-label={`${objectName}.${fieldName} ${bit}`}
+          aria-describedby={describedBy}
+          title={title}
+          data-field-rule={inherited ? 'inherited' : 'rule'}
+          data-capped={capped || undefined}
+          className={cn(
+            'disabled:pointer-events-none',
+            inherited && INHERITED_BOX_CLASS,
+            capped && 'ring-1 ring-amber-500/70 ring-offset-1',
+          )}
+        />
+      )}
+    </PermissionLockReasonControl>
   );
 }
 
@@ -4127,20 +4166,27 @@ function FieldsSubTable({
                           —
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={!writable && whenText === ''}
-                          aria-label={`${objectName}.${f.name} when`}
-                          aria-expanded={whenOpen}
-                          title={whenText === '' ? t('perm.field.when.add') : t('perm.field.when.edit')}
-                          onClick={() => toggleWhen(key)}
-                          className={cn(
-                            'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50',
-                            whenText === '' ? 'text-muted-foreground' : 'font-mono text-foreground',
+                        // A row with a condition keeps its chip live on a locked
+                        // matrix, to read it: only the empty "add" is locked.
+                        <PermissionLockReasonControl locked={whenText === ''} className="max-w-full">
+                          {(describedBy) => (
+                            <button
+                              type="button"
+                              disabled={!writable && whenText === ''}
+                              aria-label={`${objectName}.${f.name} when`}
+                              aria-describedby={describedBy}
+                              aria-expanded={whenOpen}
+                              title={whenText === '' ? t('perm.field.when.add') : t('perm.field.when.edit')}
+                              onClick={() => toggleWhen(key)}
+                              className={cn(
+                                'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-left hover:bg-muted disabled:pointer-events-none disabled:opacity-50',
+                                whenText === '' ? 'text-muted-foreground' : 'font-mono text-foreground',
+                              )}
+                            >
+                              <span className="truncate">{whenText === '' ? t('perm.field.when.add') : whenText}</span>
+                            </button>
                           )}
-                        >
-                          <span className="truncate">{whenText === '' ? t('perm.field.when.add') : whenText}</span>
-                        </button>
+                        </PermissionLockReasonControl>
                       )}
                     </td>
                   </tr>

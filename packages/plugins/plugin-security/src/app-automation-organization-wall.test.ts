@@ -47,6 +47,7 @@ function depsFor(
     isFederated: vi.fn((_object: string) => false),
     completeCaller: vi.fn(async (c: Record<string, unknown>) => ({ ...c, permissions: [], accessible_org_ids: ['org_a'] })),
     callerLayer0: vi.fn(async () => answer),
+    delegatorLayer0: vi.fn(async (): Promise<CallerLayer0Answer | null> => null),
     rowInScope: vi.fn(async () => over.inScope ?? true),
     notFound: vi.fn((object: string, id: unknown) => Object.assign(new Error(`not found ${object} ${String(id)}`), { code: 'RECORD_NOT_FOUND', status: 404 })),
     ...over,
@@ -79,6 +80,193 @@ const refusalOf = async (run: () => Promise<unknown>): Promise<{ code?: string; 
   }
   throw new Error('expected a refusal');
 };
+
+describe('on behalf of a delegator, an app-authored elevation is bounded by the delegator’s organization reach as well as the caller’s (ADR-0090 D10)', () => {
+  const CALLER_A_C: TenantLayer0Verdict = { kind: 'organizations', organizationIds: ['org_a', 'org_c'] };
+  const DELEGATOR_A: TenantLayer0Verdict = { kind: 'organizations', organizationIds: ['org_a'] };
+  const delegatorAnswer = (verdict: TenantLayer0Verdict): CallerLayer0Answer => ({ layer0: filterOf(verdict), tenantLayer0Verdict: verdict });
+  const onBehalf = (extra: Record<string, unknown> = {}) =>
+    actionBody({ tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_c'], onBehalfOf: { userId: 'u_delegator' }, ...extra });
+  const delegatedDeps = (delegator: TenantLayer0Verdict = DELEGATOR_A) =>
+    depsFor(CALLER_A_C, { delegatorLayer0: vi.fn(async () => delegatorAnswer(delegator)) });
+
+  it('a read is always judged, and takes both walls: the filters AND-composed, the verdict their intersection', async () => {
+    const deps = delegatedDeps();
+    const opCtx: any = { object: 'task', operation: 'find', context: onBehalf(), ast: { object: 'task', where: { a: 1 } } };
+    await applyAppAutomationOrganizationWall(opCtx, deps);
+    expect(deps.callerLayer0).toHaveBeenCalledTimes(1);
+    expect(deps.delegatorLayer0).toHaveBeenCalledWith(expect.objectContaining({ onBehalfOf: { userId: 'u_delegator' }, isSystem: false }), 'task', 'find');
+    expect(opCtx.ast.where).toEqual({
+      $and: [{ a: 1 }, { $and: [{ organization_id: { $in: ['org_a', 'org_c'] } }, { organization_id: { $in: ['org_a'] } }] }],
+    });
+    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org_a'] });
+  });
+
+  it('a write naming, in its data or its options, an organization the caller holds and the delegator does not is refused 403', async () => {
+    const named = await refusalOf(() =>
+      applyAppAutomationOrganizationWall({ object: 'task', operation: 'insert', context: onBehalf(), data: { name: 'x', organization_id: 'org_c' } }, delegatedDeps()),
+    );
+    expect([named.code, named.status]).toEqual(['PERMISSION_DENIED', 403]);
+    for (const operation of ['insert', 'update', 'delete']) {
+      const bag = await refusalOf(() =>
+        applyAppAutomationOrganizationWall({ object: 'task', operation, context: onBehalf(), options: { tenantId: 'org_c' }, data: { name: 'x' }, ast: {} }, delegatedDeps()),
+      );
+      expect([bag.code, bag.status]).toEqual(['PERMISSION_DENIED', 403]);
+    }
+  });
+
+  it('a by-id write is checked against the composed wall', async () => {
+    const deps = { ...delegatedDeps(), rowInScope: vi.fn(async () => false) };
+    const e = await refusalOf(() =>
+      applyAppAutomationOrganizationWall({ object: 'task', operation: 'update', context: onBehalf(), data: { id: 't_9', name: 'x' } }, deps),
+    );
+    expect([e.code, e.status]).toEqual(['RECORD_NOT_FOUND', 404]);
+    expect(deps.rowInScope).toHaveBeenCalledWith(
+      'task',
+      't_9',
+      { $and: [{ organization_id: { $in: ['org_a', 'org_c'] } }, { organization_id: { $in: ['org_a'] } }] },
+      expect.anything(),
+    );
+  });
+
+  it('two walls with no organization in common are the deny sentinel, by reference', async () => {
+    const opCtx: any = { object: 'task', operation: 'delete', context: onBehalf(), ast: { object: 'task' } };
+    await applyAppAutomationOrganizationWall(opCtx, delegatedDeps({ kind: 'organization', organizationId: 'org_z' }));
+    expect(opCtx.ast.where).toBe(RLS_DENY_FILTER);
+    expect(opCtx.tenantLayer0Verdict).toEqual(DENY);
+  });
+
+  it('the driver check judges every explicit key on an insert’s landing, and by the composed wall', async () => {
+    const opCtx: any = { object: 'task', operation: 'insert', context: onBehalf(), data: { name: 'x' } };
+    await applyAppAutomationOrganizationWall(opCtx, delegatedDeps());
+    expect(opCtx.driverTenantScopeCheck.judgesEveryExplicitKey).toBe(true);
+    const e = await refusalOf(async () => opCtx.driverTenantScopeCheck.judge({ tenantId: 'org_c' }));
+    expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(opCtx.driverTenantScopeCheck.judge({ tenantId: 'org_a' })).toEqual({ tenantId: 'org_a' });
+  });
+
+  it('a refusal of the delegator itself (missing, or not a member of the active organization) refuses the operation, every verb', async () => {
+    const refusal = Object.assign(new Error('delegator refused'), { code: 'PERMISSION_DENIED', status: 403 });
+    for (const operation of ['find', 'insert', 'update', 'delete']) {
+      const deps = depsFor(CALLER_A_C, { delegatorLayer0: vi.fn(async () => { throw refusal; }) });
+      const e = await refusalOf(() =>
+        applyAppAutomationOrganizationWall({ object: 'task', operation, context: onBehalf(), data: { name: 'x' }, ast: { where: { a: 1 } } }, deps),
+      );
+      expect(e).toBe(refusal);
+    }
+  });
+
+  it('a refusal the delegator’s wall decides names the delegator; one the caller’s own wall decides does not', async () => {
+    const byDelegator = await refusalOf(() =>
+      applyAppAutomationOrganizationWall({ object: 'task', operation: 'insert', context: onBehalf(), data: { name: 'x', organization_id: 'org_c' } }, delegatedDeps()),
+    );
+    expect(byDelegator.message).toContain('delegator');
+    const bagByDelegator = await refusalOf(() =>
+      applyAppAutomationOrganizationWall({ object: 'task', operation: 'update', context: onBehalf(), options: { tenantId: 'org_c' }, data: { name: 'x' }, ast: {} }, delegatedDeps()),
+    );
+    expect(bagByDelegator.message).toContain('delegator');
+    const insert: any = { object: 'task', operation: 'insert', context: onBehalf(), data: { name: 'x' } };
+    await applyAppAutomationOrganizationWall(insert, delegatedDeps());
+    expect((await refusalOf(async () => insert.driverTenantScopeCheck.judge({ tenantId: 'org_c' }))).message).toContain('delegator');
+    expect((await refusalOf(async () => insert.driverTenantScopeCheck.judge({ tenantId: 'org_z' }))).message).not.toContain('delegator');
+    const byCaller = await refusalOf(() =>
+      applyAppAutomationOrganizationWall({ object: 'task', operation: 'insert', context: onBehalf(), data: { name: 'x', organization_id: 'org_z' } }, delegatedDeps()),
+    );
+    expect([byCaller.code, byCaller.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(byCaller.message).not.toContain('delegator');
+  });
+
+  it('a delegator’s wall that leaves no organization refuses a write, naming the delegator', async () => {
+    const deps = delegatedDeps({ kind: 'organization', organizationId: 'org_z' });
+    const e = await refusalOf(() => applyAppAutomationOrganizationWall({ object: 'task', operation: 'update', context: onBehalf(), data: { name: 'x' }, ast: { where: { a: 1 } } }, deps));
+    expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(e.message).toContain('delegator');
+    expect(e.message).not.toContain('has no active organization');
+  });
+
+  it('an envelope that names a delegator with no principal of its own is refused, every verb, before any wall is asked', async () => {
+    for (const operation of ['find', 'insert', 'update', 'delete']) {
+      const deps = delegatedDeps();
+      const context = markAppAutomationElevation({ isSystem: true, tenantId: 'org_a', onBehalfOf: { userId: 'u_delegator' } }, 'action');
+      const e = await refusalOf(() => applyAppAutomationOrganizationWall({ object: 'task', operation, context, data: { name: 'x' }, ast: { where: {} } }, deps));
+      expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
+      expect(deps.callerLayer0).not.toHaveBeenCalled();
+      expect(deps.delegatorLayer0).not.toHaveBeenCalled();
+    }
+  });
+
+  it('an envelope that names a delegator with permission sets and no user is bounded by both walls', async () => {
+    const deps = delegatedDeps();
+    const context = markAppAutomationElevation(
+      { isSystem: true, tenantId: 'org_a', permissions: ['member_default'], accessible_org_ids: ['org_a', 'org_c'], onBehalfOf: { userId: 'u_delegator' } },
+      'action',
+    );
+    const opCtx: any = { object: 'task', operation: 'find', context, ast: { object: 'task', where: { a: 1 } } };
+    await applyAppAutomationOrganizationWall(opCtx, deps);
+    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org_a'] });
+  });
+
+  it('a delegator who narrows nothing leaves the caller’s own answer: no predicate composed, no by-id read, the recycle bin’s verbs unrecorded', async () => {
+    const deps = depsFor(CALLER_A_C, { delegatorLayer0: vi.fn(async () => delegatorAnswer(CALLER_A_C)) });
+    const read: any = { object: 'task', operation: 'find', context: onBehalf(), ast: { object: 'task', where: { a: 1 } } };
+    await applyAppAutomationOrganizationWall(read, deps);
+    expect(deps.delegatorLayer0).toHaveBeenCalledTimes(1);
+    expect(read.ast.where).toEqual({ a: 1 });
+    expect(read.tenantLayer0Verdict).toBeUndefined();
+    await applyAppAutomationOrganizationWall({ object: 'task', operation: 'update', context: onBehalf(), data: { id: 't_9', name: 'x' } }, deps);
+    expect(deps.rowInScope).not.toHaveBeenCalled();
+    for (const operation of ['purge', 'restore']) {
+      const bin: any = { object: 'task', operation, context: onBehalf() };
+      await applyAppAutomationOrganizationWall(bin, deps);
+      expect(bin.tenantLayer0Verdict).toBeUndefined();
+    }
+  });
+
+  it('a delegator who narrows the caller’s wall: the recycle bin’s purge takes the composed verdict as recorded, and its restore is refused naming the delegator', async () => {
+    const purge: any = { object: 'task', operation: 'purge', context: onBehalf() };
+    await applyAppAutomationOrganizationWall(purge, delegatedDeps());
+    expect(purge.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org_a'] });
+    const restore = await refusalOf(() => applyAppAutomationOrganizationWall({ object: 'task', operation: 'restore', context: onBehalf() }, delegatedDeps()));
+    expect([restore.code, restore.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(restore.message).toContain('delegator');
+    const denied = await refusalOf(() =>
+      applyAppAutomationOrganizationWall({ object: 'task', operation: 'purge', context: onBehalf() }, delegatedDeps({ kind: 'organization', organizationId: 'org_z' })),
+    );
+    expect([denied.code, denied.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(denied.message).toContain('delegator');
+  });
+
+  it('the delegator’s wall is asked beside the caller’s, from the envelope, not after the caller’s facts resolve', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const deps = depsFor(CALLER_A_C, {
+      delegatorLayer0: vi.fn(async () => delegatorAnswer(DELEGATOR_A)),
+      completeCaller: vi.fn(async (c: Record<string, unknown>) => {
+        await held;
+        return { ...c, permissions: [], accessible_org_ids: ['org_a', 'org_c'] };
+      }),
+    });
+    const opCtx: any = { object: 'task', operation: 'find', context: onBehalf({ accessible_org_ids: undefined }), ast: { object: 'task', where: { a: 1 } } };
+    const running = applyAppAutomationOrganizationWall(opCtx, deps);
+    await vi.waitFor(() => expect(deps.delegatorLayer0).toHaveBeenCalledTimes(1));
+    expect(deps.callerLayer0).not.toHaveBeenCalled();
+    release();
+    await running;
+    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org_a'] });
+  });
+
+  it('control: a caller acting for nobody asks no delegator, and keeps the engine’s projection and its landing judgement', async () => {
+    const deps = delegatedDeps();
+    const read: any = { object: 'task', operation: 'find', context: actionBody({ tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_c'] }), ast: { object: 'task', where: { a: 1 } } };
+    await applyAppAutomationOrganizationWall(read, deps);
+    expect(deps.callerLayer0).not.toHaveBeenCalled();
+    expect(deps.delegatorLayer0).not.toHaveBeenCalled();
+    expect(read.ast.where).toEqual({ a: 1 });
+    const insert: any = { object: 'task', operation: 'insert', context: actionBody({ tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_c'] }), data: { name: 'x' } };
+    await applyAppAutomationOrganizationWall(insert, deps);
+    expect(insert.driverTenantScopeCheck.judgesEveryExplicitKey).toBeUndefined();
+  });
+});
 
 describe('an app-authored elevation is judged by its caller’s organization wall', () => {
   for (const [kind, context] of [

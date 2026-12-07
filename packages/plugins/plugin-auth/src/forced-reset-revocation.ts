@@ -42,14 +42,16 @@
  * - Every app authorized to the user and every device sign-in approved for it
  *   and not yet collected is ended, as a completed self-service reset ends
  *   them, through the same arm (`password-reset-ends-added-access.ts`
- *   {@link endOAuthGrants}): the user's stored consents, refresh tokens and
- *   stored access tokens where the OAuth provider is mounted, and its device
- *   codes where device authorization is mounted. The caller says where the
- *   grants are kept and which plugins are mounted (`opts.oauth`): the
- *   administrator's route hands better-auth's own storage adapter and plugin
- *   registry; the operator's reset, which runs with no auth server, hands the
- *   project database's stores ({@link storedOAuthGrants}). No `opts.oauth`,
- *   no grant is read.
+ *   {@link endOAuthGrants}), in the store every reset chooses the same way
+ *   ({@link resetOAuthGrantStore}): the user's stored consents, refresh
+ *   tokens, stored access tokens and device codes, read and deleted through
+ *   this engine as the project database holds them, whatever plugins are
+ *   mounted now. A grant row is the user's whether or not the plugin that
+ *   wrote it is mounted; a store whose table the database does not hold has
+ *   no row to end. With no engine that can read, they are ended through the
+ *   vendor's adapter the caller hands (`opts.oauthFallback`: the
+ *   administrator's route hands better-auth's own; the operator's reset has
+ *   none), and the outcome stays incomplete.
  * - Every OAuth application the user registered is disabled and every SCIM
  *   connection credential the user minted is revoked, as a completed
  *   self-service reset does, through the same arm
@@ -89,6 +91,7 @@ import {
   type EndedRegistrations,
   type MountedOAuthGrants,
   type RegistrationStore,
+  resetOAuthGrantStore,
 } from './password-reset-ends-added-access.js';
 
 /**
@@ -244,7 +247,12 @@ export async function revokeSessionsAndApiKeys(
   opts: {
     logger?: { warn(msg: string): void };
     maxRowScan?: number;
-    oauth?: MountedOAuthGrants;
+    /**
+     * better-auth's own grant store ({@link vendorOAuthGrants}), where the
+     * user's OAuth grants are ended when the engine cannot read
+     * ({@link resetOAuthGrantStore}). Absent there, no grant is read.
+     */
+    oauthFallback?: MountedOAuthGrants;
     /** Who each revoked SCIM credential's audit row names: the administrator who forced the reset. Absent ⇒ none written. */
     auditActorId?: string;
   } = {},
@@ -260,15 +268,17 @@ export async function revokeSessionsAndApiKeys(
     complete: false,
   };
   if (!engine || typeof engine.find !== 'function' || !userId) {
+    const grants = userId ? resetOAuthGrantStore(engine, opts.oauthFallback) : undefined;
     opts.logger?.warn(
-      '[AuthPlugin] forced reset: the user\'s sessions, API keys, linked sign-in accounts, registered OAuth '
-        + 'applications and minted SCIM credentials were NOT revoked — the data '
+      '[AuthPlugin] forced reset: the user\'s sessions, API keys, linked sign-in accounts, '
+        + (grants ? '' : 'authorized apps, ')
+        + 'registered OAuth applications and minted SCIM credentials were NOT revoked — the data '
         + 'engine offers no read surface, so they could not be found. The password reset itself landed. '
         + 'Remedy: wire the ObjectQL engine into the auth plugin.',
     );
-    // The grants live in their own store, which the caller handed: they are
-    // ended all the same, and the outcome stays incomplete.
-    if (userId) await endAuthorizedApps(outcome, opts.oauth, userId);
+    // The grants are ended all the same in the store the caller handed, and
+    // the outcome stays incomplete.
+    if (grants) await endAuthorizedApps(outcome, grants, userId);
     return outcome;
   }
   const maxScan = opts.maxRowScan ?? DEFAULT_MAX_ROW_SCAN;
@@ -364,7 +374,7 @@ export async function revokeSessionsAndApiKeys(
   }
 
   // ── Authorized apps and device sign-ins ────────────────────────────────
-  await endAuthorizedApps(outcome, opts.oauth, userId);
+  await endAuthorizedApps(outcome, resetOAuthGrantStore(engine, opts.oauthFallback), userId);
 
   // ── Registered OAuth applications and minted SCIM credentials ──────────
   await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);

@@ -51,16 +51,44 @@
  *   values outside the options (`createMissingOptions`, a retired option rows
  *   still hold), so such a literal may match real records. The ruling did not
  *   choose that wider refusal.
+ *
+ * ## [#39722] A field's own rules — `field-rule-option-label`
+ *
+ * The same mistake in the predicates a FIELD carries: its `requiredWhen`,
+ * `readonlyWhen` and `visibleWhen`, and each option's `visibleWhen`. The
+ * server evaluates every one of them against the stored row merged with the
+ * write (`rule-validator.ts`: `requiredWhen` and `readonlyWhen` always,
+ * an option's `visibleWhen` on a write that picks it, a field's own
+ * `visibleWhen` on a `required` field), and the form evaluates them against
+ * the values it holds, which are option values too. So a label comparand
+ * never equals the field: with `==` or `in` the field is never required,
+ * never locked, never shown, the option never offered (and a write picking it
+ * refused); with `!=` or a negated `in` the opposite holds on every row.
+ *
+ * Its own id, so the refusal names the kind of rule it judged; the same
+ * reading, exclusions and roots as above (`record.F`, `previous.F`; the field
+ * rule binds the same two for the record's own fields). Judged on the fields
+ * of each object and on the fields each `objectExtensions` entry adds
+ * ({@link objectExtensionsByTarget}, the entries the stack itself carries).
+ * Not judged, beyond the list above: a `parent.F` read, which is the master
+ * record's field, another object's options; and the display-only predicates
+ * outside a field (`fieldGroups[].visibleWhen`, an object's
+ * `uiReadonlyWhen`). A field rule has no `active: false`: writing the value or
+ * dropping the predicate is the way out for a stored object.
  */
 
 import { indexSelectOptions, optionLabelComparisons, type FieldReads, type SelectOptions } from './flow-select-options.js';
+import { objectExtensionsByTarget, recordsOf } from './object-graph.js';
 import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
 
 export const VALIDATION_CONDITION_OPTION_LABEL = 'validation-condition-option-label';
 
+/** [#39722] The same comparand in a field's own rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`). */
+export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
+
 export interface ValidationRuleOptionLabelFinding {
   severity: 'error';
-  rule: typeof VALIDATION_CONDITION_OPTION_LABEL;
+  rule: typeof VALIDATION_CONDITION_OPTION_LABEL | typeof FIELD_RULE_OPTION_LABEL;
   where: string;
   path: string;
   message: string;
@@ -117,16 +145,27 @@ function branchesOf(rule: AnyRec, depth = 0): AnyRec[] {
 
 /**
  * Refuse every validation-rule predicate that compares a choice field of the
- * rule's object with one of that field's option labels. Pure
- * `(stack) => findings`; never throws.
+ * rule's object with one of that field's option labels, and (#39722) every
+ * field-rule predicate that compares a choice field of the field's object the
+ * same way. Pure `(stack) => findings`; never throws.
  */
 export function validateValidationRuleOptionLabels(stack: unknown): ValidationRuleOptionLabelFinding[] {
   const findings: ValidationRuleOptionLabelFinding[] = [];
   if (!stack || typeof stack !== 'object' || Array.isArray(stack)) return findings;
-  const walked = walkObjectValidationRules(stack);
-  if (walked.length === 0) return findings;
   const optionFields = writableOptionFields(stack as AnyRec);
   if (optionFields.size === 0) return findings;
+  judgeValidationRules(stack, optionFields, findings);
+  judgeFieldRules(stack as AnyRec, optionFields, findings);
+  return findings;
+}
+
+/** The #39441 half: every validation-rule predicate. */
+function judgeValidationRules(
+  stack: unknown,
+  optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
+  findings: ValidationRuleOptionLabelFinding[],
+): void {
+  const walked = walkObjectValidationRules(stack);
 
   // A switched-off rule silences itself and the branches under it, keyed on
   // the walked records themselves, never on their path: the path is built from
@@ -164,5 +203,109 @@ export function validateValidationRuleOptionLabels(stack: unknown): ValidationRu
       }
     }
   }
-  return findings;
+}
+
+/**
+ * [#39722] What a label comparand does to each field-rule slot: with `==` or
+ * `in` (never true), then with `!=` or a negated `in` (always true).
+ */
+const FIELD_RULE_CONSEQUENCE = {
+  requiredWhen: ['the field is never required', 'it is required on every write'],
+  readonlyWhen: ['the field is never locked', 'it is locked on every row'],
+  visibleWhen: ['the field is never shown (nor, on a required field, required)', 'it is shown on every row'],
+  'option visibleWhen': ['the option is never offered and a write that picks it is refused', 'it is offered on every row'],
+} as const;
+
+type FieldRuleSlot = keyof typeof FIELD_RULE_CONSEQUENCE;
+
+/** The three slots a field carries on itself, read literally. */
+const FIELD_SLOTS = ['requiredWhen', 'readonlyWhen', 'visibleWhen'] as const;
+
+/** One field an author declared, with the location strings a finding needs. */
+interface FieldSite {
+  objectName: string;
+  field: AnyRec;
+  where: string;
+  basePath: string;
+}
+
+/**
+ * Every field an author declared: each object's own, then those each
+ * `objectExtensions` entry the stack carries adds (located at the entry, as
+ * the validation-rule walk locates the rules an entry adds).
+ */
+function walkFieldSites(stack: AnyRec): FieldSite[] {
+  const sites: FieldSite[] = [];
+  for (const obj of recordsOf(stack.objects)) {
+    if (typeof obj.name !== 'string' || !obj.name) continue;
+    for (const field of recordsOf(obj.fields)) {
+      const fname = typeof field.name === 'string' ? field.name : '?';
+      sites.push({
+        objectName: obj.name,
+        field,
+        where: `object '${obj.name}' · field '${fname}'`,
+        basePath: `objects.${obj.name}.fields.${fname}`,
+      });
+    }
+  }
+  for (const [target, entries] of objectExtensionsByTarget(stack)) {
+    for (const { path, fields, stored } of entries) {
+      if (stored) continue;
+      for (const field of fields) {
+        const fname = typeof field.name === 'string' ? field.name : '?';
+        sites.push({
+          objectName: target,
+          field,
+          where: `object '${target}' · ${path} · field '${fname}'`,
+          basePath: `${path}.fields.${fname}`,
+        });
+      }
+    }
+  }
+  return sites;
+}
+
+/** The #39722 half: every predicate a field carries. */
+function judgeFieldRules(
+  stack: AnyRec,
+  optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
+  findings: ValidationRuleOptionLabelFinding[],
+): void {
+  const judge = (src: string | undefined, options: ReadonlyMap<string, SelectOptions>, objectName: string, slot: FieldRuleSlot, where: string, path: string) => {
+    if (!src) return;
+    const [never, always] = FIELD_RULE_CONSEQUENCE[slot];
+    for (const hit of optionLabelComparisons(src, options, VALIDATION_RULE_READS)) {
+      findings.push({
+        severity: 'error',
+        rule: FIELD_RULE_OPTION_LABEL,
+        where,
+        path,
+        message:
+          `compares '${objectName}.${hit.field}' with '${hit.label}', which is that option's label; the field ` +
+          `stores the option's value '${hit.value}', not its label: compared with \`==\` or \`in\` ${never}, and ` +
+          `with \`!=\` or a negated \`in\` ${always}`,
+        hint: `Compare with the option's value: write '${hit.value}' in place of '${hit.label}'`,
+      });
+    }
+  };
+  for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
+    const options = optionFields.get(objectName);
+    if (!options) continue;
+    for (const slot of FIELD_SLOTS) {
+      judge(celSourceOf(field[slot]), options, objectName, slot, `${where} ${slot}`, `${basePath}.${slot}`);
+    }
+    if (!Array.isArray(field.options)) continue;
+    field.options.forEach((option: unknown, i: number) => {
+      if (!isRec(option)) return;
+      const label = typeof option.value === 'string' ? option.value : String(i);
+      judge(
+        celSourceOf(option.visibleWhen),
+        options,
+        objectName,
+        'option visibleWhen',
+        `${where} · option '${label}' visibleWhen`,
+        `${basePath}.options[${i}].visibleWhen`,
+      );
+    });
+  }
 }

@@ -119,6 +119,30 @@ export const VALIDATION_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const FIELD_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'field-rule-option-label',
+  covers: 'why field rules use option values',
+  paragraphs: [
+    'A select, radio, multiselect or checkboxes field stores the option\'s `value`, never its `label`, and a ' +
+      'field\'s rules are evaluated against the record as stored (the server on every write, the form against ' +
+      'the values it holds). A rule that compares the field with a quoted label (`record.priority == \'Urgent\'` ' +
+      'where the option is `{ value: \'urgent\', label: \'Urgent\' }`) is false on every record: a ' +
+      '`requiredWhen` never requires the field, a `readonlyWhen` never locks it, a `visibleWhen` never shows it ' +
+      '(and so, on a required field, never requires it), and an option\'s `visibleWhen` never offers the option, ' +
+      'so every write that picks it is refused. Written with `!=` or a negated `in`, it is true on every record.',
+    'Reported in a field\'s `requiredWhen`, `readonlyWhen` and `visibleWhen` and in each option\'s ' +
+      '`visibleWhen`, on the object\'s own fields and on the fields an object extension adds. Only when the label ' +
+      'is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member ' +
+      'of `F in [...]`, with `F` read as `record.F` or `previous.F`. The membership spelling `\'L\' in F` on a ' +
+      'multiselect or checkboxes field is not read.',
+    'Not reported: a `parent.F` read (the master record\'s field, another object\'s options), a label that is ' +
+      'also some option\'s value, a literal that is neither a label nor a value (a stored value may lie outside ' +
+      'the options), a readonly field, a field whose options come from a shared picklist or that two object ' +
+      'extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other than ' +
+      'CEL. Write the option\'s value in place of the label.',
+  ],
+};
+
 export const FLOW_TIME_RELATIVE_SHADOWED_EXPLANATION: RuleExplanation = {
   rule: 'flow-time-relative-shadowed',
   covers: 'which trigger wins on a start with both',

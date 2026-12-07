@@ -41,22 +41,11 @@ export interface ObjectFieldInfo {
    * field, with the one predicate the Data rail uses
    * (`isStudioHiddenSystemField`, objectui#11780). The list-view inspector's
    * field pickers and the flow reference picker's `object-field` suggestions
-   * drop such a field (objectui#13152). Like `required` below, it is the same
-   * served payload read once more; this hook still returns every field, and a
+   * drop such a field (objectui#13152). It is the same served payload read
+   * once more; this hook still returns every field, and a
    * caller that does not read the flag sees the list it always did.
    */
   system?: boolean;
-  /**
-   * `true` when the object declares the field `required` — the write-time
-   * contract the server enforces on every save. Absent otherwise.
-   *
-   * Carried for the view inspector's refusal of a required field placed in a
-   * predicate-gated form section (objectui#6900): the served object document
-   * already holds the flag, so this is the same payload read once more, not a
-   * second data path. Hosts that pass an override catalog and leave it out get
-   * no such refusal.
-   */
-  required?: boolean;
   /**
    * The field's declared choices (`FieldSchema.options`, the spec's
    * `SelectOption` — `{ value, label }`), in declared order. Absent when the
@@ -191,7 +180,6 @@ export function useObjectFields(
             type: typeof e.def.type === 'string' ? (e.def.type as string) : 'text',
             hidden: e.def.hidden === true,
             ...(e.def.system === true ? { system: true } : {}),
-            ...(e.def.required === true ? { required: true } : {}),
             ...(e.def.multiple === true ? { multiple: true } : {}),
             ...(options ? { options } : {}),
           };

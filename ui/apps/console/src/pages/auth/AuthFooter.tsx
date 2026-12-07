@@ -73,3 +73,63 @@ export function AuthFooter({ privacyUrl, termsUrl }: { privacyUrl?: string; term
     </div>
   );
 }
+
+/** Stand-ins for the two links inside the translated consent sentence. */
+const TERMS_SLOT = '\uE000terms\uE000';
+const PRIVACY_SLOT = '\uE000privacy\uE000';
+
+
+/**
+ * The sign-up's consent line, drawn under its submit button (objectstack#39869
+ * item 1): one translated sentence naming what creating the account agrees to,
+ * with the terms and the privacy policy as links, from the same served URLs
+ * the footer reads. The sentence is translated whole (`auth.register.consent.*`),
+ * one per set of links served, so each language orders its own words; the
+ * links are put in where the sentence names them. No link served, no line.
+ */
+export function RegisterConsent({ privacyUrl, termsUrl }: { privacyUrl?: string; termsUrl?: string }) {
+  const { t } = useObjectTranslation();
+  if (!privacyUrl && !termsUrl) return null;
+  // Each sentence by its own literal key, passed only the holes its en value has.
+  const sentence = privacyUrl && termsUrl
+    ? t('auth.register.consent.both', {
+        terms: TERMS_SLOT,
+        privacy: PRIVACY_SLOT,
+        interpolation: { escapeValue: false },
+        defaultValue: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+      })
+    : termsUrl
+      ? t('auth.register.consent.termsOnly', {
+          terms: TERMS_SLOT,
+          interpolation: { escapeValue: false },
+          defaultValue: 'By creating an account, you agree to the {{terms}}.',
+        })
+      : t('auth.register.consent.privacyOnly', {
+          privacy: PRIVACY_SLOT,
+          interpolation: { escapeValue: false },
+          defaultValue: 'By creating an account, you acknowledge the {{privacy}}.',
+        });
+  const linkClass = 'underline underline-offset-4 hover:text-foreground';
+  const parts = sentence.split(/(\uE000terms\uE000|\uE000privacy\uE000)/);
+  return (
+    <span data-testid="register-consent-sentence">
+      {parts.map((part, i) => {
+        if (part === TERMS_SLOT && termsUrl) {
+          return (
+            <a key={i} href={termsUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              {t('auth.register.consent.terms', { defaultValue: 'Terms of Service' })}
+            </a>
+          );
+        }
+        if (part === PRIVACY_SLOT && privacyUrl) {
+          return (
+            <a key={i} href={privacyUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              {t('auth.register.consent.privacy', { defaultValue: 'Privacy Policy' })}
+            </a>
+          );
+        }
+        return part;
+      })}
+    </span>
+  );
+}

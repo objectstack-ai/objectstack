@@ -134,6 +134,7 @@ import {
   useServedOverride,
   type CustomizeBlock,
 } from './StudioCustomizeControls.js';
+import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
 import { toast } from 'sonner';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -300,6 +301,18 @@ export function AutomationsPillar({
     (flowInPair || (customizeBlock === null && !!current && customizeAsked.has(current.name)));
   // The open flow's editors: locked on a read-only package's flow unless it is customized.
   const editLocked = readOnly && !flowUnlocked;
+  // objectstack#39472 — the reason a locked flow gives. On a read-only package
+  // Studio customizes (listed, not a kernel package, the ensure door open to
+  // this caller) an edit is saved as this environment's customization, so it
+  // says that, never "switch packages". The verdict is the area host's
+  // `pairCreate`, the one gate the area computes for exactly that package;
+  // until the list answers, and outside an area, the read-only reason stands.
+  const areaHost = useMetadataAreaHost();
+  const packageCustomizable = packageReadOnly && areaHost?.pairCreate === true;
+  const editLockedReason = t(
+    packageCustomizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint',
+    locale,
+  );
   const flowInPairRef = React.useRef(flowInPair);
   React.useLayoutEffect(() => {
     flowInPairRef.current = flowInPair;
@@ -1106,7 +1119,7 @@ export function AutomationsPillar({
           // the Data pillar threads it (objectui#2259). objectstack#28570 —
           // a customized flow's editors are open.
           readOnly: editLocked,
-          readOnlyReason: editLocked ? t('engine.studio.pkg.readonlyHint', locale) : undefined,
+          readOnlyReason: editLocked ? editLockedReason : undefined,
           locale,
         })}
       </div>
@@ -1277,7 +1290,7 @@ export function AutomationsPillar({
   // end, the slot objectui#12456 gave the Access note for the same reason.
   const autoReadOnlyLinkEl =
     editLocked ? (
-      <StudioReadOnlyLink item={current} title={t('engine.studio.pkg.readonlyHint', locale)} locale={locale} />
+      <StudioReadOnlyLink item={current} title={editLockedReason} locale={locale} />
     ) : null;
   /** The flow's ⋯ menu is drawn (objectstack#28567): the header folds into it (objectstack#29693). */
   const flowMoreShown = !!current && flowLoaded;

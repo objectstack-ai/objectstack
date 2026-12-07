@@ -221,7 +221,7 @@ async function groupPostureMint(
     registerService: vi.fn(),
   };
 
-  const plugin = new SharingServicePlugin({ enforce: false });
+  const plugin = new SharingServicePlugin();
   await plugin.start(ctx);
   for (const handler of hooks['kernel:ready'] ?? []) await handler();
 

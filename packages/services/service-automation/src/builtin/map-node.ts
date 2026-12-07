@@ -9,6 +9,7 @@ import { refuseNode } from '../guard-refusal.js';
 import { foldDropEvents } from '../run-dropped-fields.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
+import { childStartRefusedResult } from '../child-flow-start-admission.js';
 import { collectionNotAList, resolveCollectionSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /** Hard cap on map fan-out — turns a runaway collection into a clean error. */
@@ -74,6 +75,12 @@ export function mapItemCancelledVariable(nodeId: string): string {
  *    (`correlation: 'map:<childRunId>'`); when the child later completes, the
  *    engine **re-enters** this node (it reads `$mapItemOutput` / `$mapItemDone`,
  *    records the item, and starts the next).
+ *
+ * Each item's child flow admits the acting user against the child's
+ * `requiredPermissions`, as a door that starts a flow by name does: asked once
+ * per entry, before the entry starts its first item, so a user missing a named
+ * capability fails the step and no item's child starts
+ * (`child-flow-start-admission.ts`).
  *
  * v1 is **sequential and fail-fast**: items run in order; the first item whose
  * subflow fails fails the map. Concurrent fan-out + partial aggregation is a
@@ -227,6 +234,16 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         const droppedFields = foldDropEvents(itemDrops);
         return droppedFields ? { droppedFields } : {};
       };
+
+      // The child's `requiredPermissions`, asked of the acting user before this
+      // entry starts an item (`child-flow-start-admission.ts`). Once per entry:
+      // every item of one entry starts with this context's identity, and a
+      // re-entry after a paused item (a decision may have moved the acting
+      // user) asks again. A refused start runs no item's child.
+      if (state.started < collection.length) {
+        const refused = await engine.childFlowStartRefusal(flowName, context);
+        if (refused) return childStartRefusedResult(`map '${node.id}': subflow '${flowName}'`, refused);
+      }
 
       // Drive items in order. Synchronous items advance inline; a pausing item
       // suspends the run and is resumed via re-entry.

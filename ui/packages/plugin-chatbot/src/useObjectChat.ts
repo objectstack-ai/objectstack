@@ -6,7 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useContext, useRef, useEffect, useMemo } from 'react';
+import { SchemaRendererContext } from '@object-ui/react';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
@@ -14,8 +15,10 @@ import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
 import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
+import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
+import { useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -246,6 +249,15 @@ export interface UseObjectChatOptions {
    */
   parentConversationId?: string;
   /**
+   * objectstack#40047 — base of the AI service the turn stop route lives under
+   * (e.g. `/api/v1/ai`). With it, Stop (API mode) first sends
+   * `POST {base}/conversations/:id/turns/:turnId/stop` for the turn in flight,
+   * then closes the stream, and a turn the server answers as stopped is
+   * marked `stopped` on its last message. Without it, or for a request that
+   * names no conversation, Stop only closes the stream.
+   */
+  turnStopApiBase?: string;
+  /**
    * System prompt for the assistant.
    */
   systemPrompt?: string;
@@ -270,6 +282,15 @@ export interface UseObjectChatOptions {
    * Error callback.
    */
   onError?: (error: Error) => void;
+  /**
+   * API mode: fired after the person's Stop ended a turn, naming that turn
+   * (objectstack#40046), from the first render that shows the chat idle
+   * (`isLoading` false), so a host reading its own loading state sees it so. The SDK's Stop never reaches `onError`, yet the
+   * server may still store the stopped turn's answer, so a host reconciles
+   * the thread with the store here too. Not fired by the stop the SDK makes
+   * itself when the chat unmounts.
+   */
+  onStopped?: (stopped: StoppedTurn) => void;
   /**
    * Show timestamps on messages.
    */
@@ -340,7 +361,10 @@ export interface UseObjectChatReturn {
     fileParts?: readonly ChatFilePart[],
     extras?: ChatTurnExtras,
   ) => void;
-  /** Stop the current streaming response */
+  /**
+   * Stop the current streaming response. In API mode with `turnStopApiBase`,
+   * the server is told to stop the turn first (objectstack#40047).
+   */
   stop: () => void;
   /** Reload / retry the last assistant message */
   reload: () => void;
@@ -725,12 +749,14 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     initialMessages,
     conversationId,
     parentConversationId,
+    turnStopApiBase,
     systemPrompt,
     model,
     streamingEnabled = true,
     headers,
     body,
     onError,
+    onStopped,
     showTimestamp,
     autoResponse,
     autoResponseText,
@@ -798,7 +824,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
           return {
             id: msg.id || `msg-${idx}`,
             role: 'user',
-            parts: userTurnPartsOf({ ...msg, content }),
+            // objectstack#40047 — with the turn end a turn stopped before any
+            // round was stored keeps on the person's own message.
+            parts: [...userTurnPartsOf({ ...msg, content }), ...storedAnswerParts('', { turnEnd: msg.turnEnd })],
           };
         }
         const normalized = normalizeMessages([msg])[0];
@@ -887,6 +915,17 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   bodyRef.current = body;
   const headersRef = useRef(headers);
   headersRef.current = headers;
+  // objectstack#40047 — the turn of the last chat request sent, and the turns
+  // the server said it stopped in this session (see `stopTurn.ts`).
+  const inFlightTurnRef = useRef<InFlightTurn | undefined>(undefined);
+  const [stoppedTurnIds, setStoppedTurnIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  // Ref so `onError` (fired later, async) can reach the live setMessages/messages
+  // without re-creating useChat — needed to roll back the optimistic user bubble.
+  const chatRef = useRef<any>(null);
+  // objectstack#40046 — which turn the person's Stop ended (see chat/stoppedTurn):
+  // the transport records each request's turn, `onFinish` hears the abort.
+  const stoppedTurn = useStoppedTurn(chatRef, onStopped);
 
   // Build a transport for API mode that posts to the configured endpoint and
   // forwards conversation/system/model metadata in the request body.
@@ -933,6 +972,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
           trigger,
           messageId,
         });
+        stoppedTurn.recordSent(req.body);
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.
         if (modelRef.current) (req.body as Record<string, unknown>).model = modelRef.current;
@@ -950,15 +990,16 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         // exactly as the transport's own `headers` option behaved.
         const sendHeaders = new Headers(headersRef.current ?? {});
         new Headers(reqHeaders ?? {}).forEach((value, key) => sendHeaders.set(key, value));
+        // objectstack#40047 — the turn this request runs is the one Stop stops.
+        inFlightTurnRef.current = inFlightTurnOf(req.body as Record<string, unknown>);
         return { ...req, headers: sendHeaders };
       },
     });
   }, [isApiMode, api, model, systemPrompt, streamingEnabled, conversationId]);
 
   // --- @ai-sdk/react useChat (always called to satisfy Rules of Hooks, but only active in API mode) ---
-  // Ref so `onError` (fired later, async) can reach the live setMessages/messages
-  // without re-creating useChat — needed to roll back the optimistic user bubble.
-  const chatRef = useRef<any>(null);
+  // `chatRef` (declared above the transport) lets `onError`, fired later and
+  // async, reach the live setMessages/messages without re-creating useChat.
   const chatResult = useChat({
     transport,
     // No cast. `aiInitialMessages` is built as `SdkChatMessage[]` and every
@@ -969,6 +1010,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     // object: a mismatch belongs at the producer above, where the branch that
     // caused it is named.
     messages: isApiMode && aiInitialMessages.length > 0 ? aiInitialMessages : undefined,
+    onFinish: isApiMode ? stoppedTurn.onFinish : undefined,
     onError: isApiMode
       ? (err: Error) => {
           // The POST was rejected before any reply streamed (see sendAwareFetch).
@@ -1054,6 +1096,8 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   } = chatResult;
 
   const isLoading = status === 'submitted' || status === 'streaming';
+  // objectstack#40046 — a Stop is reported from the render that shows it idle.
+  useReportStoppedTurn(stoppedTurn, isLoading);
 
   // Vercel AI SDK v6 UIMessage → the runtime `ChatbotEnhancedMessage`. The
   // shared mapper handles parts (text, reasoning, tool-*, source-*),
@@ -1072,11 +1116,15 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // Each message is stamped with its turn (`assignTurnIds`): a restored one
   // with the turn id its history carried, a live one from the user message
   // that started its turn.
-  const apiMessages: ObjectChatMessage[] = assignTurnIds(
-    uiMessagesToChatMessages(aiMessages, {
-      isStreaming: isLoading,
-    }),
-    restoredTurnIds,
+  // A turn the person stopped is marked on its last message (`stopTurn.ts`).
+  const apiMessages: ObjectChatMessage[] = markStoppedTurns(
+    assignTurnIds(
+      uiMessagesToChatMessages(aiMessages, {
+        isStreaming: isLoading,
+      }),
+      restoredTurnIds,
+    ),
+    stoppedTurnIds,
   ).map((m, idx) => ({
     ...m,
     metadata: (aiMessages[idx] as any)?.metadata,
@@ -1134,6 +1182,22 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     },
     [],
   );
+
+  // objectstack#40047 — Stop tells the server first, then closes the stream.
+  // The stop is not awaited: the stream closes at once, and the turn is
+  // marked stopped only once the server says it holds it stopped.
+  // The stop rides the host's authenticated fetch when one is mounted.
+  const stopPersonTurn = stoppedTurn.stop;
+  const apiFetch = useContext(SchemaRendererContext)?.apiFetch;
+  const stopTurn = useCallback(() => {
+    const turn = inFlightTurnRef.current;
+    if (turnStopApiBase && turn && isLoading) {
+      void requestTurnStop(turnStopUrl(turnStopApiBase, turn), headersRef.current, apiFetch).then((held) => {
+        if (held) setStoppedTurnIds((prev) => (prev.has(turn.turnId) ? prev : new Set(prev).add(turn.turnId)));
+      });
+    }
+    stopPersonTurn();
+  }, [turnStopApiBase, isLoading, stopPersonTurn, apiFetch]);
 
   // ---- Local/legacy mode callbacks ----
   const localStop = useCallback(() => {
@@ -1198,7 +1262,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       isLoading,
       error,
       sendMessage,
-      stop,
+      // The person's Stop: tells the server first (objectstack#40047), then
+      // the SDK stop that reports the turn it ended (objectstack#40046).
+      stop: stopTurn,
       reload: regenerate,
       resumeTurn: resumeAvailable ? resumeTurn : undefined,
       clear,

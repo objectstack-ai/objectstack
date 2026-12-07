@@ -15,7 +15,10 @@
  *     (C2/C3: the `?shortcuts=1` URL param);
  *  4. 「Online documentation」 — the public docs site;
  *  5. 「About」 — the ObjectStack version and the console's own build
- *     (objectui#12970, objectstack#35280).
+ *     (objectui#12970, objectstack#35280);
+ *  6. the platform stage — the product name and its Preview / Beta chip,
+ *     while the platform is pre-GA (objectstack#39902; it rode the account
+ *     menu before).
  */
 
 import { useCallback, useState } from 'react';
@@ -36,6 +39,8 @@ import { KEYBOARD_SHORTCUTS_PARAM } from '../urlParams.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { AboutDialog } from './AboutDialog.js';
 import { getConsoleBuild } from '../buildIdentity.js';
+import { getPlatformStage, getProductName } from '../runtime-config.js';
+import { PreviewBadge } from './PreviewBadge.js';
 
 export interface HelpMenuProps {
   /** Inside an app: draws 「Keyboard shortcuts」. */
@@ -60,6 +65,8 @@ export function HelpMenu({ inApp, appPackageId, triggerClassName, triggerTestId 
   // Ephemeral, so component state, not a URL param — nobody shares a link to it.
   const [aboutOpen, setAboutOpen] = useState(false);
   const dataSource = useAdapter();
+  const stage = getPlatformStage();
+  const showsStage = stage === 'preview' || stage === 'beta';
 
   // `null` = not yet loaded, `[]` = loaded-but-empty.
   const [helpDocs, setHelpDocs] = useState<HelpDoc[] | null>(null);
@@ -160,6 +167,18 @@ export function HelpMenu({ inApp, appPackageId, triggerClassName, triggerTestId 
             <Info className="mr-2 h-4 w-4" />
             {t('help.about', { defaultValue: 'About' })}
           </DropdownMenuItem>
+          {showsStage && (
+            <>
+              <DropdownMenuSeparator />
+              <div
+                className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs text-muted-foreground"
+                data-testid="help-menu-stage"
+              >
+                <span className="truncate">{getProductName()}</span>
+                <PreviewBadge />
+              </div>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} build={getConsoleBuild()} />

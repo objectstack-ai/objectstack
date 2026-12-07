@@ -1,5 +1,113 @@
 # @objectstack/plugin-security
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 91f131b: fix(security): the owner of a record deletes it beside an app's own delete rule, whoever created it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an app that authors a row-level `delete` policy (for example "anyone may delete a closed deal") on an object with an owner column (`owner_id`), on `private`, `public_read` and `public_read_write` objects alike.
+  
+  - **The record's owner deletes it again.** Before, beside such a policy the platform's own row gate admitted only the person who created the record, so the owner of a record they did not type in (assigned to them, imported, handed over) was refused with 403 on every record the policy does not admit: a rule written to let more people delete took the delete away from owners. Now the owner, someone above the owner by write depth (`writeScope`), and a holder of write depth `org` delete it, as they do on an object with no authored delete policy. A by-id delete and a predicate (bulk) delete reach the same records, and `security/explain` agrees.
+  - **Unchanged:** Modify All (`modifyAllRecords`) still does not lift an authored delete policy on a business object, so its holder deletes the records the policy admits, the ones they created and the ones they own, and no others. A creator who no longer owns a record is still refused unless the policy admits it. An object with no owner column keeps the creator rule. Edit (update) is not changed by this release.
+- fb9b1a5: fix(security): a Modify All holder deletes the records they own beside an app's own delete rule, as any owner does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an app that authors a row-level `delete` policy (for example "anyone may delete a closed deal") on an object with an owner column (`owner_id`), and a user who holds Modify All (`modifyAllRecords`) on that object, typically a manager.
+  
+  - **Holding Modify All no longer takes a delete away from an owner.** Before, beside such a policy a Modify All holder was refused (403) a record assigned to them that someone else entered, while a plain owner in the same position deleted it. Now the Modify All holder deletes the records they own as well, by id and by a predicate (bulk) delete alike, and `security/explain` agrees.
+  - **Unchanged:** Modify All itself still does not lift an authored delete policy on a business object. Its holder deletes the records the policy admits, the ones they created and the ones they own, and no others: a record of another owner, or one with no owner, stays refused. An object with no owner column keeps the creator rule. Edit (update) is not changed by this release.
+- 0b5a370: fix(security): the pending approver reads the record under review, its attachments and its comments even when no permission set grants them the object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an approver whose permission sets do not grant read on the object they are asked to approve (the usual case when the approver is the submitter's manager).
+  
+  - **While their step is pending**, that approver opens the one record the request is about: by id, in the list (that record alone), its attachments and field-owned files (download), and its comment and activity thread. `security/explain` answers the read as allowed and names the approval request.
+  - **Nothing wider.** Every other row of the object stays refused, by id, in the list, in a count and on its files, also on an object whose rows are readable org-wide. Read only: an edit stays refused, and export stays refused. An agent acting on the approver's behalf, a caller from another organization and anyone not on the slate get nothing.
+  - **It closes with the step.** Once the step is approved, rejected or reassigned, the next read is refused again.
+  - Correction to an earlier release note: the pending-approver read added in an earlier release said "the approver still needs read on the object itself". That is no longer true: being on the pending step's slate (or holding the approval override) is enough, for that one record.
+  
+  No metadata key is added and nothing needs configuring.
+- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  
+  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
+  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
+  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
+  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
+  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
+  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  
+  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
+- 791e151: fix(approvals): a pending approver whose only read of the record comes from the approval sees the submitted fields on the request page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an approver whose permission sets grant no read on the object they approve, and who reads the record only because an approval step is pending on them.
+  
+  - **The request page draws the submitted record.** When the object's definition is served, the page used to filter the snapshot again by the approver's own permissions. Those grant no read of the object, so every field was dropped and the left pane stayed blank. The page now draws the snapshot as the server served it: the server has already removed the fields this reader may not read. Field permissions still narrow the page for a reader whose permission sets do grant read of the object.
+  - **No blank pane.** When the reader's field permissions leave no submitted field to draw, the page shows "You don't have access to this object's fields; ask an administrator." instead of an empty pane.
+  - **Access explanation.** For a read granted by a pending approval, the `object_crud` layer's detail now opens with that grant ("read on 'X' is granted via approval request N: …") and says after it that no permission set grants the read. It used to open with the permission sets' denial.
+  - The record page (`/<object>/record/<id>`) is unchanged here.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

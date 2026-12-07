@@ -29,53 +29,27 @@
  * its hook depend on `@object-ui/auth` (Bearer fetch), which plugin-detail
  * deliberately does not pull in. The side-effect registration is imported
  * from the app-shell barrel (`src/index.ts`).
+ *
+ * The registration is eager and its body is lazy (objectstack#39937): the
+ * panel loads on the first node that draws it, so a page with no approvals
+ * tab pays nothing for it on first load. The body is
+ * `./RecordApprovalsRendererBody.tsx`.
  */
 
 import * as React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { useRecordContext } from '@object-ui/react';
-import { useAuth } from '@object-ui/auth';
-import { useRecordApprovals } from '../hooks/useRecordApprovals.js';
-import { RecordApprovalsPanel } from './RecordApprovalsPanel.js';
+import type { RecordApprovalsRendererProps } from './RecordApprovalsRendererBody.js';
 
-const splitDesigner = (props: Record<string, any>) => {
-  const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
-  return { designer: { 'data-obj-id': id, 'data-obj-type': type, style }, rest };
-};
+export type { RecordApprovalsRendererProps } from './RecordApprovalsRendererBody.js';
 
-export interface RecordApprovalsRendererProps {
-  schema?: Record<string, any>;
-  className?: string;
-  [k: string]: any;
-}
+const LazyRecordApprovalsBody = React.lazy(() => import('./RecordApprovalsRendererBody.js'));
 
-export const RecordApprovalsRenderer: React.FC<RecordApprovalsRendererProps> = ({
-  schema,
-  className,
-  ...props
-}) => {
-  const ctx = useRecordContext();
-  const { user } = useAuth();
-  const { designer } = splitDesigner(props);
-
-  const hostApprovals = schema?.approvals;
-  // Authored-page fallback only: with a host payload the hook gets no
-  // identity and stays inert (its effect no-ops on undefined names).
-  const selfObjectName = hostApprovals ? undefined : ctx?.objectName;
-  const selfRecordId = hostApprovals
-    ? undefined
-    : ctx?.recordId != null ? String(ctx.recordId) : undefined;
-  const selfFetched = useRecordApprovals(selfObjectName, selfRecordId);
-
-  const approvals = hostApprovals ?? selfFetched;
-  const currentUserId = schema?.currentUserId ?? user?.id;
-
-  return (
-    <div className={className} {...designer}>
-      <RecordApprovalsPanel approvals={approvals} currentUserId={currentUserId} />
-    </div>
-  );
-};
+/** `record:approvals`: the lazily loaded panel, nothing until it lands. */
+export const RecordApprovalsRenderer: React.FC<RecordApprovalsRendererProps> = (props) => (
+  <React.Suspense fallback={null}>
+    <LazyRecordApprovalsBody {...props} />
+  </React.Suspense>
+);
 
 ComponentRegistry.register('approvals', RecordApprovalsRenderer, {
   namespace: 'record',

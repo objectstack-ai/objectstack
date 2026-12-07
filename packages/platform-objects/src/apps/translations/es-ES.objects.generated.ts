@@ -4440,7 +4440,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Tipo",
-        help: "1 unidad de la moneda local de la organización (Localización → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR."
+        help: "1 unidad de la moneda local de la organización (Configuración → Configuración de la empresa → Idioma y región → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR."
       },
       effective_date: {
         label: "Fecha de entrada en vigor",
@@ -4459,7 +4459,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "Todos",
-        description: "1 unidad de la moneda local de la organización (Localización → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR.",
+        description: "1 unidad de la moneda local de la organización (Configuración → Configuración de la empresa → Idioma y región → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Aún no hay tipos de cambio",
           message: "Añade una fila por moneda para cada fecha en que cambie su tipo, por ejemplo una fila por moneda al inicio de cada mes."
@@ -4837,6 +4837,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           both: "Ambas"
         }
       },
+      term_key: {
+        label: "Clave del término",
+        help: "El término tal como se compara: formas de ancho completo y medio unificadas, sin espacios en los extremos, en minúsculas. Lo escribe la plataforma; una entrada por clave y fuente de conocimiento."
+      },
       knowledge_source: {
         label: "Fuente de conocimiento",
         help: "La única fuente de conocimiento a la que se aplica el término, tal como la nombran quienes la llaman: NAMESPACE-NAME para la fuente de un paquete, el nombre sin más en otro caso. Vacío: todas las fuentes de conocimiento de la implementación."
@@ -4848,6 +4852,72 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Nota",
         help: "Por qué se añadió el término, para el próximo administrador."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "Vista previa de términos",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "Una pregunta tal como la haría un usuario, dividida como la divide la búsqueda de conocimiento."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más. Si se indica, se aplican sus propios términos de búsqueda y se cuentan allí los pasajes de cada término."
+          }
+        },
+        resultDialog: {
+          title: "Términos de la pregunta",
+          acknowledge: "Hecho",
+          fields: {
+            source: "Fuente de conocimiento",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
+            passages: "Pasajes en la fuente",
+            stopWordCandidates: "Propuestas como palabras vacías",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Añadir como palabra vacía",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "La pregunta que previsualizó, tal como la escribió en Vista previa de términos."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "La fuente de conocimiento en la que la previsualizó. La palabra vacía se aplica solo a esa fuente."
+          },
+          term: {
+            label: "Término",
+            helpText: "Un término que la vista previa propuso como palabra vacía: más de la mitad de los pasajes de la fuente lo contienen."
+          }
+        },
+        resultDialog: {
+          title: "Añadir como palabra vacía",
+          acknowledge: "Hecho",
+          fields: {
+            message: "Resultado",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
       }
     },
     _validations: {

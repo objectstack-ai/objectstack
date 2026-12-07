@@ -96,7 +96,9 @@ import {
   type LocalInstallMode,
   type LocalInstallStrippedLock,
   type CloudInstallationInfo,
+  type CloudUnmanagedCopyInfo,
 } from './marketplaceApi.js';
+import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
@@ -248,7 +250,7 @@ function MarketplacePackagePageBody() {
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).
   const displayLocale = useDisplayLocale();
   const basePath = appName ? `/apps/${appName}` : '';
-  const { refresh: refreshMetadata } = useMetadata();
+  const { refresh: refreshMetadata, apps: servedApps } = useMetadata();
   // The adapter `MetadataProvider` reads through: the deploy wait asks the
   // same `GET /meta/app` the cache would, without the cache persisting it.
   const adapter = useAdapter();
@@ -261,6 +263,9 @@ function MarketplacePackagePageBody() {
   const marketplaceEnabled = isMarketplaceEnabled();
 
   const [data, setData] = useState<MarketplaceDetailResponse | null>(null);
+  // The listing's manifest id, which the installed-state probe reads an unmanaged
+  // copy by; a listing that names none is read by the route's id.
+  const listedManifestId = data ? (data.package?.manifest_id || packageId || '') : '';
   // Seeded from the runtime flag rather than settled by the effect: a runtime
   // with no marketplace is not "loading" a package, it is done. Keeps the state
   // truthful even if the early return below is ever reordered -- a seeded
@@ -319,6 +324,9 @@ function MarketplacePackagePageBody() {
   // boot-time fetch of sys_package_installation for the current env.
   const [cloudInstalledVersion, setCloudInstalledVersion] = useState<string | null>(null);
   const [cloudInstall, setCloudInstall] = useState<CloudInstallationInfo | null>(null);
+  // objectstack#39881 — an unmanaged copy of this package the hosted
+  // environment holds (`UnmanagedCopyInstalled.tsx`): installed, as a copy.
+  const [cloudCopy, setCloudCopy] = useState<CloudUnmanagedCopyInfo | null>(null);
   const [sampleDataBusy, setSampleDataBusy] = useState<'reseed' | 'purge' | null>(null);
   const [sampleDataMsg, setSampleDataMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // Set once the control plane refuses a cloud Re-seed / Purge with
@@ -535,16 +543,25 @@ function MarketplacePackagePageBody() {
     // refused before any CTA renders, so seeding one is work fired on behalf of
     // a page we have already decided not to draw.
     if (!isAdmin) return;
+    // objectstack#39881 — read once the listing names its manifest id: an
+    // unmanaged copy is recorded under it, and the route's id can be the
+    // marketplace record id.
+    if (!listedManifestId) return;
     const currentEnvId = getRuntimeConfig().defaultEnvironmentId ?? '';
     let cancelled = false;
+    setCloudCopy(null);
     (async () => {
-      const info = await getCloudInstallationInfo(packageId, currentEnvId);
+      const info = await getCloudInstallationInfo(packageId, currentEnvId, listedManifestId);
       if (cancelled || !info) return;
+      if ('copy' in info) {
+        setCloudCopy(info.copy);
+        return;
+      }
       setCloudInstall(info);
       setCloudInstalledVersion(info.version);
     })();
     return () => { cancelled = true; };
-  }, [packageId, marketplaceEnabled, isAdmin]);
+  }, [packageId, marketplaceEnabled, isAdmin, listedManifestId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -758,6 +775,13 @@ function MarketplacePackagePageBody() {
           await refreshMetadata('app');
         } catch {
           // Non-fatal: the copy is written; the app list refreshes on next navigation.
+        }
+        // objectstack#39881 — the page now shows the copy it holds, with no second install offered.
+        if (typeof installResp.targetPackageId === 'string' && installResp.targetPackageId) {
+          setCloudCopy({
+            packageId: installResp.targetPackageId,
+            ...(installResp.version ? { version: String(installResp.version) } : {}),
+          });
         }
         setInstallResult({
           ok: true,
@@ -1654,7 +1678,10 @@ function MarketplacePackagePageBody() {
   // waits for the operator's pick.
   // On the hosted path the choice belongs to an install, not to the update of a
   // copy this environment already holds.
-  const modeChoiceShown = supportsLocal || (hostedModeDoor && !cloudInstalledVersion);
+  // objectstack#39881 — a copy this hosted environment holds is installed: no
+  // pick and no install (the door refuses a second copy of the same package).
+  const hostedCopy = !supportsLocal && !localInstall && !cloudInstalledVersion ? cloudCopy : null;
+  const modeChoiceShown = supportsLocal || (hostedModeDoor && !cloudInstalledVersion && !hostedCopy);
   const installModeUnpicked = modeChoiceShown && !!offeredInstallModes && !chosenMode;
   const primaryDisabled = !latestVersion || installingLocal || installing || installModeUnpicked || (!supportsLocal && !!cloudInstalledVersion && !cloudUpdateAvailable);
   // The reason Install is disabled, when the missing pick is what disables it:
@@ -1905,6 +1932,7 @@ function MarketplacePackagePageBody() {
                 {t('marketplace.detail.installedV', { version: cloudInstalledVersion })}
               </Badge>
             )}
+            {hostedCopy && <UnmanagedCopyBadge copy={hostedCopy} />}
             {cloudUpdateAvailable && latestVersion && <UpdateAvailableBadge version={latestVersion} />}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5" data-testid="marketplace-detail-taxonomy">
@@ -1932,7 +1960,11 @@ function MarketplacePackagePageBody() {
           {installModeChoice}
         </div>
         <div className="flex items-center gap-2 shrink-0 self-start">
-          {localUpToDate ? upToDateStatus : primaryControl}
+          {localUpToDate
+            ? upToDateStatus
+            : hostedCopy
+              ? <UnmanagedCopyAction copy={hostedCopy} apps={servedApps} />
+              : primaryControl}
           {localMenuWith(localUpToDate ? reinstallMenuItem : null)}
           {/* Reseed / purge still POST cross-origin to the control plane, which
               the browser blocks on a tenant subdomain. Only offer them when the

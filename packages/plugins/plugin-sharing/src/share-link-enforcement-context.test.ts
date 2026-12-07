@@ -144,10 +144,9 @@ function makeEngine(tables: Record<string, any[]>) {
 /**
  * Boot the REAL plugin: the assembly under test is a closure inside its
  * `kernel:ready` handler, so nothing short of starting the plugin exercises the
- * production wiring. `enforce: false` keeps this to the share-link surface —
- * the sharing middleware and the rule subsystem are a different card's code and
- * would only add noise here (the share-link service is registered in that
- * posture too, by design).
+ * production wiring. The sharing middleware and the rule subsystem start too
+ * (there is no posture without them); this file asserts the share-link
+ * surface only.
  */
 async function bootPlugin(opts: { session: () => any; tables: Record<string, any[]> }) {
   const engine = makeEngine(opts.tables);
@@ -167,7 +166,7 @@ async function bootPlugin(opts: { session: () => any; tables: Record<string, any
     registerService: vi.fn(),
   };
 
-  const plugin = new SharingServicePlugin({ enforce: false });
+  const plugin = new SharingServicePlugin();
   await plugin.start(ctx);
   for (const handler of hooks['kernel:ready'] ?? []) await handler();
 

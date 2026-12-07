@@ -28,6 +28,7 @@ import {
 } from '@object-ui/data-objectstack';
 import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
 import { useStudioRightSlot } from './studioRightSlotState.js';
+import { TranslatedBeside, useTranslatedObjectLabel } from './translatedLabel.js';
 import { StudioInspector } from './StudioInspector.js';
 import { agentDraftMarkOf, DraftChip, DraftSourceLine, isAgentDraftSurface } from './StudioDraftMark.js';
 import { StudioTab } from './StudioItemHeader.js';
@@ -162,7 +163,7 @@ import { fieldLayoutSourcesOf } from './fieldLayoutSources.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
 import { ObjectGroupInspector } from './ObjectGroupInspector.js';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel.js';
-import { ruleNamesOf, usePairRules } from './pairValidations.js';
+import { rulesByName, usePairRules } from './pairValidations.js';
 import { ObjectSettingsPanel } from './ObjectSettingsPanel.js';
 import { ObjectApiPanel } from './ObjectApiPanel.js';
 import { ObjectHooksPanel } from './ObjectHooksPanel.js';
@@ -338,6 +339,7 @@ export function DataPillar({
     [objectName, served],
   );
   const readOnly = packageReadOnly;
+  const translatedObjectLabel = useTranslatedObjectLabel(objectName, current.label);
   const railPairId = packageReadOnly && customization ? customization.pairId : null;
   const railMarks = railCustomizationsOf(customization?.marks, packageId);
   const [objDraft, setObjDraft] = React.useState<Record<string, unknown>>({});
@@ -353,8 +355,8 @@ export function DataPillar({
     for: string;
     body: ObjectExtensionBody;
     published: ReadonlySet<string>;
-    /** objectstack#39471 — the rule names the published extension declares. */
-    publishedRules: ReadonlySet<string>;
+    /** objectstack#39471 — the rules the published extension declares, by name. */
+    publishedRules: ReadonlyMap<string, unknown>;
   } | null>(null);
   const [extDirty, setExtDirty] = React.useState(false);
   const [extHasDraft, setExtHasDraft] = React.useState(false);
@@ -940,7 +942,7 @@ export function DataPillar({
           for: name,
           body: draft ?? published ?? { extend: name },
           published: new Set(extensionFieldNames(published)),
-          publishedRules: new Set(ruleNamesOf(published?.validations)),
+          publishedRules: rulesByName(published?.validations),
         });
         setExtHasDraft(draft !== null);
       } catch (e) {
@@ -2030,7 +2032,13 @@ export function DataPillar({
             locale={locale}
             icon={HeaderIcon}
             objectTile={{ color: headerColor }}
-            label={current.label}
+            // objectstack#39472 — the label readers see, beside the source one.
+            label={
+              <>
+                {current.label}
+                <TranslatedBeside translated={translatedObjectLabel} locale={locale} testId="data-object-translated-label" />
+              </>
+            }
             apiName={current.name}
             typeLabel={translateMetadataType('object', locale, 'Object')}
             packageLabel={packageId}
@@ -2080,14 +2088,16 @@ export function DataPillar({
                   </span>
                 )}
                 {/* objectui#12453 — on the Form tab it carries the layout's
-                    read-only sentence the Layout control no longer does. */}
+                    read-only sentence the Layout control no longer does.
+                    objectstack#39472 — where the object takes this
+                    environment's customization, the reason says so. */}
                 {readOnly && (
                   <StudioReadOnlyLink
                     item={current}
                     title={
                       viewMode === 'form' && !toolTab && !layoutWritable
                         ? t('engine.studio.data.form.layoutBadgeReadOnly', locale)
-                        : t('engine.studio.pkg.readonlyHint', locale)
+                        : t(extWritable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint', locale)
                     }
                     locale={locale}
                   />

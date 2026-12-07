@@ -97,6 +97,39 @@ function partToolState(part: HydratedUIMessagePart): ChatbotEnhancedToolInvocati
 
 /** Exported for tests — maps persisted/cached history to renderable messages. */
 export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): ChatMessage[] {
+  return citationsOnTurnAnswer(mapHydratedMessages(messages));
+}
+
+/**
+ * A turn is stored as several assistant rows (each tool round, then the
+ * answer), and the `cite_records` result rides the row that called it. The
+ * chips belong under the turn's answer, as on the live stream, where the part
+ * arrives at the turn's end: a turn's citations move to its last assistant
+ * message, unless that message carries its own.
+ */
+function citationsOnTurnAnswer(mapped: ChatMessage[]): ChatMessage[] {
+  const out = mapped.map((m) => ({ ...m }));
+  let carried: ChatMessage['recordCitations'] | undefined;
+  for (let i = 0; i < out.length; i++) {
+    const m = out[i] as ChatMessage & { recordCitations?: ChatMessage['recordCitations'] };
+    if (m.role === 'user') {
+      carried = undefined;
+      continue;
+    }
+    if (m.role !== 'assistant') continue;
+    if (m.recordCitations) carried = m.recordCitations;
+    const next = out.slice(i + 1).find((n) => n.role === 'assistant' || n.role === 'user');
+    const lastOfTurn = !next || next.role === 'user';
+    if (!lastOfTurn && m.recordCitations) {
+      delete m.recordCitations;
+    } else if (lastOfTurn && !m.recordCitations && carried) {
+      m.recordCitations = carried;
+    }
+  }
+  return out;
+}
+
+function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
   return messages.map((message) => {
     const toolInvocations: ChatbotEnhancedToolInvocation[] = [];
     // objectstack#39249 — a text part marked as the model note is sent to the
@@ -186,8 +219,15 @@ export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): C
     // `data-record-citations` list, drawn again as chips, never re-verified.
     // objectstack#38609 — and the turn end the server stored with the turn's
     // last answer, so Continue is offered again after a reload.
+    // objectstack#40047 — a turn stopped before any round was stored keeps
+    // its end on the person's own message: read there too, so the turn is
+    // labelled Stopped after a reload. Continue is drawn only under an answer.
     const { charts, recordCitations, turnEnd } =
-      message.role === 'assistant' ? storedAnswerData(message.parts) : {};
+      message.role === 'assistant'
+        ? storedAnswerData(message.parts)
+        : message.role === 'user'
+          ? { turnEnd: storedAnswerData(message.parts).turnEnd }
+          : {};
 
     return {
       id: message.id,

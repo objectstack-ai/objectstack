@@ -58,13 +58,13 @@ import { reportCatalogReferences } from './catalog-reference-report.js';
 import { backfillStoredPermissionSetPackagesAtBoot } from './stored-permission-set-package-backfill.js';
 import { createPositionRenameCarryRuns } from './position-renamed-holder-carry.js';
 import {
-  ACCESS_UPGRADE_TOPIC,
   reportAccessUpgrade,
   SHARING_RULES_SERVICE,
   type AccessUpgradeNotifier,
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
-import { reportUpgradeImpact, SETTINGS_SERVICE, UPGRADE_IMPACT_TOPIC, type SettingsManifestReader } from './upgrade-impact-report.js';
+import { reportUpgradeImpact, SETTINGS_SERVICE, type SettingsManifestReader } from './upgrade-impact-report.js';
+import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
 import { reportPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
 import { registerObjectPostureGate } from './object-posture-gate.js';
@@ -99,40 +99,6 @@ export interface StartHooksHost {
   deploymentAcceptance: SecurityPlugin['deploymentAcceptance'];
   deploymentOrgScopingEntitlement: SecurityPlugin['deploymentOrgScopingEntitlement'];
 }
-
-/**
- * The topics the two upgrade reports raise, as the messaging service's topic
- * registry describes them to an administrator picking a topic (ruling
- * 7409753977 on #39412: each sending feature registers its own topics). The
- * part of `@objectstack/service-messaging`'s `NotificationTopicDescriptor`
- * they fill, declared structurally: this package takes no dependency on
- * service-messaging (as `AccessUpgradeNotifier`), and the registry checks
- * each descriptor itself.
- */
-export const UPGRADE_REPORT_NOTIFICATION_TOPICS: ReadonlyArray<{
-  readonly topic: string;
-  readonly label: { readonly fallback: string };
-  readonly description: { readonly fallback: string };
-}> = [
-  {
-    topic: ACCESS_UPGRADE_TOPIC,
-    label: { fallback: 'Access choices an upgrade affected' },
-    description: {
-      fallback:
-        'At startup after an upgrade, a permission set, position or sharing rule the organization switched off, ' +
-        'cloned or wrote no longer matches what the installed packages ship; the administrators are told.',
-    },
-  },
-  {
-    topic: UPGRADE_IMPACT_TOPIC,
-    label: { fallback: 'Customizations an upgrade affected' },
-    description: {
-      fallback:
-        'At startup after an upgrade, a flow, action or webhook switch, a stored override, an object extension, a ' +
-        'navigation entry or a stored setting no longer matches what the installed packages ship; the administrators are told.',
-    },
-  },
-];
 
 /** The registrations `SecurityPlugin#start` makes after the authorization middleware, in that order; the comments inside are their contract. */
 export function registerStartHooks(

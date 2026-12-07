@@ -7,14 +7,13 @@
  *
  * ## Why this file exists at all
  *
- * The declaration (`app.isDefault`) has two readers by construction:
+ * The landing order (objectstack#39872: `isDefault`, `default_on`, the last
+ * app, the workbench, the first product app, `/home`) has two readers by
+ * construction:
  *
- *   - `resolveLandingPath` here, which layers a single-visible-app EMPTINESS
- *     heuristic on top of it for the `/` entry (objectui#4048);
- *   - `resolveDeclaredHomePath` in `@object-ui/app-shell`, which the top-bar
- *     logo and every "Home" row read through `useHomePath()` — no heuristic,
- *     because a persistent "go home" affordance must not change target with the
- *     number of visible apps.
+ *   - `resolveLandingPath` here, which `/` and `/home` redirect by;
+ *   - `resolveHomePath` in `@object-ui/app-shell`, which the top-bar logo and
+ *     every "Home" row read through `useHomePath()`.
  *
  * Collapsing them into one import is not available: this module's routing tests
  * (`RootLandingRedirect.route.test.tsx`, `SetupRoute.test.tsx`) replace
@@ -30,8 +29,8 @@
  * whose "Your apps" tiles are the control plane's own internal management apps.
  */
 import { describe, it, expect } from 'vitest';
-import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveDesktopHomePath } from '@object-ui/app-shell';
-import { resolveLandingPath, resolveDesktopLandingPath } from './RootLandingRedirect';
+import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveHomePath } from '@object-ui/app-shell';
+import { resolveLandingPath } from './RootLandingRedirect';
 
 const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
 
@@ -66,12 +65,6 @@ describe('objectui#7256 — one declaration, one home', () => {
     expect(landing.startsWith('/')).toBe(true);
   });
 
-  it('the launcher is what BOTH fall back to on an ordinary environment', () => {
-    const apps = [{ name: 'crm' }, { name: 'ops' }, SETUP];
-    expect(resolveDeclaredHomePath(apps)).toBeNull();
-    expect(resolveLandingPath(apps)).toBe(HOME_LAUNCHER_PATH);
-  });
-
   it('DRIFT CANARY: a second isDefault app moves both answers together', () => {
     // If either side ever changed which declaration wins (first vs last), this
     // is where the two would silently disagree.
@@ -98,53 +91,59 @@ describe('objectui#7256 — one declaration, one home', () => {
   it('DRIFT CANARY: a nameless declaration is a declaration to neither', () => {
     const apps = [{ isDefault: true }, { name: 'crm' }, SETUP];
     expect(resolveDeclaredHomePath(apps)).toBeNull();
-    expect(resolveLandingPath(apps)).toBe(HOME_LAUNCHER_PATH);
+    expect(resolveLandingPath(apps)).toBe(resolveHomePath(apps, null));
   });
 });
 
-// objectstack#36732 — from 768 px up the platform home page is retired, and
-// `/` and the chrome's Home both read the last-used app first. Two readers of
-// one order, held equal across every list above and every kind of record.
-describe('objectstack#36732 — a desktop\'s landing and its Home are one answer', () => {
+// objectstack#39872 — `/`, `/home` and the chrome's Home read one order at
+// every width. Two readers, held equal across every list above, every kind of
+// record and every kind of tab map.
+describe('objectstack#39872 — the landing and the Home are one answer', () => {
   const STUDIO = { name: 'studio', _packageId: 'com.objectstack.studio' };
-  const DESKTOP_LISTS = [
+  const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench' };
+  const ALL_LISTS = [
     ...LISTS,
+    ...LISTS.map(({ label, apps }) => ({ label: `${label}, with the workbench`, apps: [...apps, WORKBENCH] })),
     { label: 'Setup and Studio only — a fresh environment for an administrator', apps: [SETUP, STUDIO] },
+    { label: 'a fresh environment with the workbench', apps: [SETUP, STUDIO, WORKBENCH] },
+    { label: 'a hidden workbench record', apps: [{ ...WORKBENCH, hidden: true }, SETUP, { name: 'sales' }] },
     { label: 'built-ins listed first, then products', apps: [SETUP, STUDIO, { name: 'hidden_app', hidden: true }, { name: 'off', active: false }, { name: 'sales' }] },
   ];
-  const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'cloud_control', 'removed', 'hidden_app', 'off'];
+  const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'workbench', 'cloud_control', 'removed', 'hidden_app', 'off'];
+  const TABS: Array<Record<string, string> | null | undefined> = [undefined, null, {}, { ops: 'default_on' }, { crm: 'default_on', ops: 'visible' }, { hidden_app: 'default_on' }, { sales: 'default_off' }];
 
-  it.each(DESKTOP_LISTS)('$label: every record lands both on the same path', ({ apps }) => {
+  it.each(ALL_LISTS)('$label: every record and tab map lands both on the same path', ({ apps }) => {
     for (const lastApp of RECORDS) {
-      expect(resolveDesktopHomePath(apps, lastApp)).toBe(resolveDesktopLandingPath(apps, lastApp));
+      for (const tabs of TABS) {
+        expect(resolveHomePath(apps, lastApp, tabs)).toBe(resolveLandingPath(apps, lastApp, tabs));
+      }
     }
   });
 
-  // A permission set that hides an app (`tabPermissions: hidden`) is applied
-  // ONCE, by app-shell's `useServedApps`, before either reader is called —
-  // `RootLandingRedirect` and `useHomePath` both pass it the same list, and
-  // their own pins (`RootLandingRedirect.route.test.tsx`, `useHomePath.test.tsx`)
-  // hold that wiring. What this matrix holds is the rest: on the narrowed list
-  // the two readers still agree, and the last-used record of the hidden app
-  // never survives on either side.
+  // A permission set that hides an app — the workbench included — is applied
+  // ONCE, by app-shell's `useServedApps`, before either reader is called;
+  // `RootLandingRedirect.route.test.tsx` and `useHomePath.servedAnswer-36732
+  // .test.tsx` hold that wiring. What this matrix holds is the rest: on the
+  // narrowed list both readers skip the hidden app the same way.
+  it('a set-hidden workbench: both readers land in the first app the member can see', () => {
+    const declared = [SETUP, { name: 'crm' }, { name: 'ops' }, WORKBENCH];
+    const served = declared.filter((a) => a.name !== 'workbench');
+    expect(resolveHomePath(served, null)).toBe('/apps/crm');
+    expect(resolveLandingPath(served, null)).toBe('/apps/crm');
+    // …and the narrowing is what moved them: unnarrowed, both open the workbench.
+    expect(resolveHomePath(declared, null)).toBe('/apps/com.objectstack.workbench');
+    expect(resolveLandingPath(declared, null)).toBe('/apps/com.objectstack.workbench');
+  });
+
   it('a set-hidden last app: both readers skip it on the served list', () => {
-    const declared = [{ name: 'crm' }, { name: 'ops' }, SETUP];
-    const served = declared.filter((a) => a.name !== 'crm'); // crm hidden by a permission set
-    expect(resolveDesktopHomePath(served, 'crm')).toBe('/apps/ops');
-    expect(resolveDesktopLandingPath(served, 'crm')).toBe('/apps/ops');
-    // …and the narrowing is what moved them: unnarrowed, both would open crm.
-    expect(resolveDesktopHomePath(declared, 'crm')).toBe('/apps/crm');
-    expect(resolveDesktopLandingPath(declared, 'crm')).toBe('/apps/crm');
+    const declared = [{ name: 'crm' }, { name: 'ops' }, SETUP, WORKBENCH];
+    const served = declared.filter((a) => a.name !== 'crm');
+    expect(resolveHomePath(served, 'crm')).toBe('/apps/com.objectstack.workbench');
+    expect(resolveLandingPath(served, 'crm')).toBe('/apps/com.objectstack.workbench');
   });
 
-  it('a set-hidden only product app: both fall back to the no-apps page', () => {
-    const served = [SETUP]; // the one product app is hidden by a permission set
-    expect(resolveDesktopHomePath(served, 'crm')).toBe(HOME_LAUNCHER_PATH);
-    expect(resolveDesktopLandingPath(served, 'crm')).toBe(HOME_LAUNCHER_PATH);
-  });
-
-  it('with no product app both fall back to the no-apps page at /home', () => {
-    expect(resolveDesktopHomePath([SETUP, STUDIO], null)).toBe(HOME_LAUNCHER_PATH);
-    expect(resolveDesktopLandingPath([SETUP, STUDIO], null)).toBe(HOME_LAUNCHER_PATH);
+  it('with no workbench and no product app both fall back to the no-apps page at /home', () => {
+    expect(resolveHomePath([SETUP, STUDIO], null)).toBe(HOME_LAUNCHER_PATH);
+    expect(resolveLandingPath([SETUP, STUDIO], null)).toBe(HOME_LAUNCHER_PATH);
   });
 });

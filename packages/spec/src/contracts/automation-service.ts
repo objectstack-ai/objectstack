@@ -100,6 +100,28 @@ export interface AutomationContext {
      */
     userId?: string;
     /**
+     * `true` when the run was started by the system itself: a run that names
+     * no user counts as a system start only with this mark, and a run that
+     * names no user without it holds no capability where a `subflow` or `map`
+     * step asks a child flow's `requiredPermissions`, and starts no child that
+     * runs as the system. A run that names a user is judged as that user
+     * whether or not it carries the mark.
+     *
+     * Server-set only. Who sets it: the schedule and time-relative triggers;
+     * the trigger, action and declared-endpoint doors when the request's
+     * execution context is the system principal (`isSystem: true`) with no
+     * user, no principal kind, no `guest` position, no flow run and no
+     * app-automation elevation mark; and an in-process caller that declares a
+     * system start. The record-change trigger never sets it, whatever wrote
+     * the record. A run that began for a guest is never admitted by it.
+     * ⛔ Never read from a request body, query, params or flow input. A child
+     * run started from a `subflow` or `map` step carries its parent's, and a
+     * paused run keeps it through resume.
+     * Distinct from `ExecutionContext.isSystem`, which means elevated data
+     * access, not a system start.
+     */
+    startedBySystem?: boolean;
+    /**
      * Position names of the triggering identity (ADR-0090 D3; formerly
      * `roles`). Forwarded by the trigger surface (REST route / record-change
      * hook) so a `runAs:'user'` run enforces RLS exactly as that user — not a
@@ -789,8 +811,10 @@ export interface AutomationResult {
      */
     userMessage?: string;
     /**
-     * The refusal a node met inside the run (a data node's read or write, or a
-     * `script` node's function resolution), structured —
+     * The refusal a node met inside the run (a data node's read or write, a
+     * `script` node's function resolution, or a `subflow` or `map` step's
+     * child flow start refused against the child's `requiredPermissions`),
+     * structured —
      * `{ code, message }`, `code` in its WIRE spelling (`UNIQUE_VIOLATION`
      * for a unique refusal), the shape a record save of the same write
      * answers with (ruling B′ on #24914; #24996).
@@ -936,6 +960,12 @@ export interface ResumeSignal {
      * when no human decided (an SLA auto-decision), and then the run keeps the
      * identity it had.
      *
+     * [ADR-0090 D10] Also the person a submitter's continuation (a recall or a
+     * resubmit) was asked for by, when an OAuth-delegated agent asked for it:
+     * named beside {@link onBehalfOf}, so the continuation runs as that
+     * delegation. A continuation the person asks for herself names no one
+     * here, and the run keeps the identity it had.
+     *
      * Honoured ONLY on a signal that also carries
      * {@link RESUME_AUTHORITY_SERVICE}: the owning service names the decider it
      * already authenticated and recorded. A signal built from an HTTP body
@@ -959,6 +989,39 @@ export interface ResumeSignal {
      * from an HTTP body naming an administrator here changes nothing.
      */
     impersonatedBy?: string;
+    /**
+     * [ADR-0090 D10] The person the decider named by {@link resumedBy} acted
+     * for, when the decision came from an OAuth-delegated agent: the decision
+     * request's `ExecutionContext.onBehalfOf`, as the owning service read it
+     * off that request. A decision a delegated agent makes moves the run to a
+     * segment bounded as that delegation: the nodes after it run as the agent
+     * principal (`principalKind: 'agent'`) on the scope ceiling
+     * {@link permissions} carries, intersected with the delegator's own
+     * grants, exactly as the same agent's own request is. Absent when the
+     * decider acted for themselves, and then the segment runs on the
+     * decider's own grants.
+     *
+     * It only narrows: a signal naming a delegation and no ceiling runs the
+     * segment on an empty one. Honoured ONLY together with {@link resumedBy}
+     * on a signal that also carries {@link RESUME_AUTHORITY_SERVICE}; a signal
+     * built from an HTTP body naming a delegation here changes nothing.
+     */
+    onBehalfOf?: { userId: string };
+    /**
+     * [ADR-0090 D10] The OAuth client of the delegated agent that made the
+     * decision, beside {@link onBehalfOf}: the decision request's
+     * `ExecutionContext.performedBy.clientId`. The segment carries it as the
+     * run's own delegation does, so a later resume door admits only that
+     * agent acting for that person. Read only beside {@link onBehalfOf}.
+     */
+    performedBy?: { clientId: string };
+    /**
+     * [ADR-0090 D10] The delegated decider's scope ceiling: the decision
+     * request's `ExecutionContext.permissions`, the permission sets its
+     * consented scopes derive. The segment's grants, never widened by a
+     * resolution of the person's own. Read only beside {@link onBehalfOf}.
+     */
+    permissions?: string[];
     /**
      * Set by the service that OWNS the suspension to clear the resume gate on
      * a `resumeAuthority: 'service'` node — or on one that declares no

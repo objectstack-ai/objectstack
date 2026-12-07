@@ -66,11 +66,24 @@ for that set and user, may `POST /api/v1/data/sys_user_permission_set`; plain
 CRUD bits on the table do not.
 
 **Grant looks inert?** Check in order: the set is switched off; the validity
-window has passed; `organization_id` mismatch.
-`GET /api/v1/security/explain?object=&operation=&userId=` answers from the
-enforcing code path. Explaining another user takes `manage_users`,
-administering one of their organizations, or a delegated `adminScope` covering
-them.
+window has passed; `organization_id` mismatch; then explain (step 3 below).
+
+## Built from a description? Check every position's writes
+
+The commonest build miss is a position refused a write the description gives it.
+After writing the sets, in order:
+
+1. List each position's writes from the description: object and verb.
+2. Find each in a set it names, or the `isDefault` one:
+   `allowCreate` / `allowEdit` / `allowDelete` beside `allowRead`. Missing ⇒ add it,
+   unless only a `runAs: 'system'` flow makes that write.
+3. Once published, for a user holding each position, ask per verb
+   `GET /api/v1/security/explain?object=&operation=&userId=` (`create`, `update`,
+   `delete`): it answers from the enforcing code path, and `allowed: false` names the
+   layer that `denies`. That is the object; for `update` / `delete` add `&recordId=` of a
+   row another user owns and read `record.visible` (sharing, `writeScope`). Explaining
+   another user takes `manage_users`, administering one of their organizations, or a
+   delegated `adminScope` covering them.
 
 ## Row-Level Security (RLS)
 

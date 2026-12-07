@@ -31,16 +31,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMetadata } from '../../providers/MetadataProvider.js';
-import { useRecentItems, type RecentItem } from '../../hooks/useRecentItems.js';
-import { useRecentItemLabel } from '../../hooks/useRecentItemLabel.js';
-import { useNavTargetLabel, type NavTargetLabelOptions } from '../../hooks/useNavTargetLabel.js';
-import { readObjectsByName } from '../../hooks/useObjectPresence.js';
+import { useRecentItems } from '../../hooks/useRecentItems.js';
 import { readRecentObjects, type RecentObjectReading } from './readRecentObjects.js';
 import { useFavorites } from '../../hooks/useFavorites.js';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { useObjectLabel } from '@object-ui/i18n';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
-import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
+import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useAgents, isAskAgent, agentHasCapability } from '@object-ui/plugin-chatbot/core';
 // May this session author metadata? Shared with the chat surfaces since the
 // maker convergence (cloud#1674) — the doctrine (objectstack#8270 posture,
@@ -50,12 +46,13 @@ import { HomeAppsStrip } from './HomeAppsStrip.js';
 import { PhoneAppList } from '../../layout/PhoneAppList.js';
 import { appAddressSegment } from '../../utils/appRoute.js';
 import { inboxPagePath } from '../../views/inbox/inboxPageModel.js';
-import { appSegmentOf, lastOpenedByApp } from './appLastOpened.js';
-import { recentItemObject, recentItemTypeLabel } from './recentItemTypeLabel.js';
+import { lastOpenedByApp } from './appLastOpened.js';
 import { RecoveryPasswordReminder } from './RecoveryPasswordReminder.js';
 import { ConnectAssistantCard } from './ConnectAssistantCard.js';
 import { DeploymentNotice } from '../deployment-notice/DeploymentNotice.js';
-import { HomeActionCenter, HomeContinue, HomeActivity, HomePendingDraftsRow, type RecentItemContext } from './HomeRail.js';
+import { HomeGreeting, homeWorkSummary } from './HomeGreeting.js';
+import { useHomeRecentRows } from './useHomeRecentRows.js';
+import { HomeActionCenter, HomeContinue, HomeActivity, HomePendingDraftsRow } from './HomeRail.js';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
 import { useHomeInbox } from '../../hooks/useHomeInbox.js';
 import { useLauncherApps } from '../../hooks/useLauncherApps.js';
@@ -64,7 +61,6 @@ import { useNavigationContext } from '../../context/NavigationContext.js';
 import {
   appRouteSegment,
   filterActiveApps,
-  matchAppBySegment,
   resolveHostAppSegment,
 } from '../../utils/index.js';
 import { isApprovalsInboxLink, resolveApprovalsHostSegment } from '../../utils/appRoute.js';
@@ -120,7 +116,7 @@ import { catalogServesBuild } from '../../hooks/surfaceAgent.js';
  * list means "not asked yet", not "no agents". A failed read resolves to no
  * agents, as it does there.
  */
-function useHomeAiAvailability(): {
+export function useHomeAiAvailability(): {
   aiEnabled: boolean;
   aiResolved: boolean;
   askAvailable: boolean;
@@ -299,7 +295,7 @@ function NoAppsAddActions() {
  * agent is deployed and that may author metadata is not offered "Ask AI",
  * since the ask agent would converge that maker straight back onto build.
  */
-function HomeAiActions({
+export function HomeAiActions({
   askAvailable,
   buildAvailable,
   canAuthorMetadata,
@@ -336,14 +332,6 @@ function HomeAiActions({
       </Button>
     </div>
   );
-}
-
-function pickGreetingKey(hour: number): string {
-  if (hour < 5) return 'home.greetingNight';
-  if (hour < 12) return 'home.greetingMorning';
-  if (hour < 18) return 'home.greetingAfternoon';
-  if (hour < 23) return 'home.greetingEvening';
-  return 'home.greetingNight';
 }
 
 /** Draft names the drafts row lists before the rest go uncounted by name. */
@@ -402,7 +390,7 @@ function usePackageName(packageId: string | null): string | undefined {
  * capabilities was sent a `GET /meta/_drafts` that answers 403 on every visit.
  * Held, the read is held too, so the row is `null`, as with nothing to publish.
  */
-function usePendingDraftsRow(t: (key: string, opts?: any) => string, language: string): React.ReactNode {
+export function usePendingDraftsRow(t: (key: string, opts?: any) => string, language: string): React.ReactNode {
   const { publishAll, publishing } = usePublishAllDrafts(t);
   const canReadDrafts = useCanReadPendingDrafts();
   const { count, entries } = usePendingDrafts({ enabled: canReadDrafts });
@@ -446,9 +434,6 @@ export interface HomePageProps {
   checklist?: (placement: HomeChecklistPlacement) => React.ReactNode;
 }
 
-/** Home's labels read each object they name by name (objectstack#29121). */
-const BY_NAME: NavTargetLabelOptions = { byName: true };
-
 export { readRecentObjects, type RecentObjectReading };
 
 export function HomePage({ checklist }: HomePageProps = {}) {
@@ -465,21 +450,8 @@ export function HomePage({ checklist }: HomePageProps = {}) {
   const { recentItems } = useRecentItems();
   // Phone or desktop decides where the checklist is mounted (module doc).
   const phone = usePhoneViewport();
-  // A recent entry stores identity; the rail labels it with this, on the
-  // render, in the current language (objectui#11678).
-  const recentLabel = useRecentItemLabel();
-  // An `unread` recent row's text, before its object is read (objectstack#34692).
-  const { objectLabel, objectPluralLabel } = useObjectLabel();
-  // A record row's trail names its object as the sidebar names an unlabelled
-  // navigation entry for it, and the app as its launcher tile does
-  // (objectui#12604).
-  //
-  // objectstack#29121 — by name: the object a row names is read alone (as its
-  // icon below is), so Home never loads the whole registry for its rows.
-  const targetLabel = useNavTargetLabel(BY_NAME);
   const { appLabel } = useServedAppLabel();
   const { favorites } = useFavorites();
-  const { user } = useAuth();
   const { isAdmin, isResolved: isAdminResolved } = useWorkspaceAdminStatus();
   const {
     pendingApprovalsCount,
@@ -604,113 +576,12 @@ export function HomePage({ checklist }: HomePageProps = {}) {
   const authoringReasonId = useId();
   const marketplaceReasonId = useId();
 
-  const recentCandidates = recentItems.filter(item =>
-    item.type === 'object' ||
-    item.type === 'view' ||
-    item.type === 'dashboard' ||
-    item.type === 'page' ||
-    item.type === 'record');
-  // objectstack#34692 — a row whose object this environment does not register
-  // is left out before the six are taken, so it holds no place
-  // (`readRecentObjects`).
-  const recentObjectNames = [
-    ...new Set(recentCandidates.map(recentItemObject).filter((name): name is string => !!name)),
-  ].sort();
-  const recentObjectReading = readRecentObjects(metadata, recentObjectNames);
-  const readingOf = (item: RecentItem): RecentObjectReading => {
-    const objectName = recentItemObject(item);
-    return objectName ? recentObjectReading(objectName) : 'read';
-  };
-  const recentApps = recentCandidates.filter((item) => readingOf(item) !== 'absent').slice(0, 6);
+  // "Recently accessed" (objectui#12604): its rows, their labels and trails
+  // (`useHomeRecentRows`, shared with the workbench home).
+  const { items: recentApps, labelOf: labelRecent, describe: describeRecent } = useHomeRecentRows(activeApps);
 
-  /**
-   * A row whose object is still `unread` is drawn without reading it: what its
-   * label is before that read lands, its object's bundle label else its name,
-   * and a record's stored title as always.
-   */
-  const labelRecent = (item: RecentItem): string => {
-    if (readingOf(item) !== 'unread') return recentLabel(item);
-    if (item.type === 'object' || item.type === 'view') {
-      const objectName = item.type === 'view' ? item.object : item.name;
-      return objectPluralLabel({ name: objectName, label: '' }) || objectName;
-    }
-    return recentLabel(item);
-  };
-
-  /**
-   * What a "Recently accessed" row prints beside its title (objectui#12604):
-   * "Account · HotCRM · 10 minutes ago". The context is a record's object
-   * label, else the entry's kind; the app is the one the entry was opened in —
-   * its address's app segment, resolved as the router resolves it — labelled
-   * as its tile is; a record's icon tile draws its object's icon.
-   */
-  const describeRecent = (item: RecentItem): RecentItemContext => {
-    const objectName = recentItemObject(item);
-    const segment = appSegmentOf(item.href);
-    const app = segment ? matchAppBySegment(activeApps, segment) : undefined;
-    // objectstack#34692 — an `unread` object is not asked by name: the row
-    // draws its kind's icon and the object's bundle label, else its name.
-    if (objectName && readingOf(item) === 'unread') {
-      return {
-        context:
-          item.type === 'record'
-            ? objectLabel({ name: objectName, label: '' }) || objectName
-            : recentItemTypeLabel(t, item.type),
-        app: app ? appLabel(app) : undefined,
-        icon: undefined,
-      };
-    }
-    // objectstack#36141 — an object, view or record row draws its object's
-    // tile, so all three read the object's icon and colour.
-    const objectDef =
-      objectName
-        ? (readObjectsByName(metadata, [objectName]) as Array<{ name?: unknown; icon?: unknown; color?: unknown } | null | undefined>).find(
-            (o) => o?.name === objectName,
-          )
-        : undefined;
-    const objectIcon = objectDef?.icon;
-    return {
-      context:
-        item.type === 'record' && objectName
-          ? targetLabel({ kind: 'object', objectName }) ?? objectName
-          : recentItemTypeLabel(t, item.type),
-      app: app ? appLabel(app) : undefined,
-      icon: typeof objectIcon === 'string' && objectIcon !== '' ? objectIcon : undefined,
-      color: typeof objectDef?.color === 'string' ? objectDef.color : undefined,
-      object: !!objectDef,
-    };
-  };
-
-  const greeting = useMemo(() => t(pickGreetingKey(new Date().getHours()), { defaultValue: 'Welcome' }), [t]);
-  const displayName = (user?.name?.trim() || user?.email?.split('@')[0] || '').trim();
-
-  /**
-   * The greeting's one-line summary of what is waiting (objectui#12601). Its
-   * number is the pending-approvals count, the one the bell badges and the
-   * action center shows, read from the same shared feed. The artboard's second
-   * number — what is assigned to the user — has no source to read today: an
-   * inbox row carries a free-text `topic` and no declared kind that marks it an
-   * assignment, so the line names approvals only instead of guessing a
-   * classification (the fork objectui#12602's "assigned to me" column names
-   * too). At zero it says nothing is waiting.
-   *
-   * Only when the count is an ANSWER — the feed's `ready`. While the read is in
-   * flight, after it fails, or before anything was asked, the line makes no
-   * claim at all: "Nothing is waiting" on a failed read is a denial arriving
-   * dressed as good news (the #4235 class), and a count kept from an earlier
-   * read is no longer vouched for. The line keeps its height and stays empty,
-   * so the row does not jump when the answer lands, and an empty paragraph
-   * says nothing to a screen reader either.
-   */
-  const workSummary =
-    pendingApprovalsStatus !== 'ready'
-      ? undefined
-      : pendingApprovalsCount > 0
-        ? t('home.summary.approvals', {
-            count: pendingApprovalsCount,
-            defaultValue: 'You have {{count}} approval(s) waiting today',
-          })
-        : t('home.summary.none', { defaultValue: 'Nothing is waiting for you today' });
+  // The greeting's one-line summary of what is waiting (`homeWorkSummary`).
+  const workSummary = homeWorkSummary(t, pendingApprovalsStatus, pendingApprovalsCount);
 
   // objectui#5619 — `isAdminResolved` joins the metadata wait for the same
   // reason it joins `AppContent`'s: Home is the OTHER route that renders admin-
@@ -886,23 +757,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
         <div className="mx-auto flex max-w-[1120px] flex-col gap-7">
           {/* Greeting, the work summary, and the admin's builder chips */}
           <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div className="min-w-0">
-              {/* The joiners are the locale's punctuation (objectui#11689):
-                  zh-CN and ja write the full-width comma and full stop, ar its
-                  own comma. Two keys rather than one interpolated sentence so
-                  the name keeps its own coloured span. */}
-              <h1 className="text-2xl font-semibold tracking-tight text-pretty">
-                <span className="text-foreground">
-                  {greeting}
-                  {displayName ? t('home.greetingSeparator', { defaultValue: ', ' }) : ''}
-                </span>
-                {displayName && <span className="text-primary">{displayName}</span>}
-                <span className="text-foreground/40">{t('home.greetingEnd', { defaultValue: '.' })}</span>
-              </h1>
-              <p className="mt-1 min-h-5 text-xs text-muted-foreground" data-testid="home-work-summary">
-                {workSummary}
-              </p>
-            </div>
+            <HomeGreeting summary={workSummary} t={t} />
             <div className="flex flex-wrap items-center gap-2 sm:justify-end">
               <HomeAiActions
                 askAvailable={askAvailable}

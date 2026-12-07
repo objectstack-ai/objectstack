@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "记录共享",
-    pluralLabel: "记录共享",
+    label: "共享明细",
+    pluralLabel: "共享明细",
     description: "共享给所有者以外人员的记录，每条授权一行。",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "按对象"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "名称须以小写字母开头，且只能包含小写字母、数字和下划线，如 route_web_leads。它用于标识该规则，不能与已安装应用提供的规则同名。"
       }
     }
   }

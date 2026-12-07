@@ -67,6 +67,10 @@ export { judgeExtensionFieldSuffix, extensionFieldSuffixRefusalError, objectBody
 // `relatedLists`, asked by the save doors here and by `os validate` /
 // `os build` and the marketplace install outside.
 export { judgeExtensionArrangement, extensionArrangementRefusalError, type ExtensionArrangementRefusal, type ExtensionArrangementSubject } from './protocol-extension-arrangement.js';
+// [ruling 7411414171] A validation rule a `.custom` package's extension adds
+// ends in `__c` and carries no package rule's name: one judge, asked by the
+// `object_extension` save doors here and by `os validate` / `os build`.
+export { judgePairValidationRuleNames, pairValidationRuleNameRefusalError, type PairValidationRuleNameRefusal, type PairValidationRuleNameRule, type PairValidationRuleNameSubject } from './protocol-object-extension-item.js';
 // [ADR-0146 D10, second rule] An extension's `fields` entry re-declaring an
 // owner's field beyond the display-property whitelist: one judge, asked by the
 // save doors here and by `os validate` and the marketplace install outside.

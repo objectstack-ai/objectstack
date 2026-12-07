@@ -43,10 +43,13 @@ const celString = (term: string): string => `'${term}'`;
  * own and those with no source) before it passes them.
  *
  * Declared here and registered by `SegmenterServicePlugin`
- * (`@objectstack/service-segmenter`) with its manifest: the object exists only
- * where the segmenter is mounted. ⛔ Nothing reads a record yet: the knowledge
- * service passes them to the segmenter in step 2, so until then a record
- * changes no search, and the plugin contributes no Setup entry for it.
+ * (`@objectstack/service-segmenter`) with its manifest and its Setup entry:
+ * the object exists only where the segmenter is mounted. The knowledge service
+ * reads every record and passes them as the entries of each search's cut, the
+ * unscoped ones first, then the source's own, each by `created_at`, then `id`
+ * (objectstack#38710, step 2); a record written applies to the next search,
+ * with no rebuild. One entry per term and source: the plugin's hooks store the
+ * term's key and an empty source as `''`, under the unique index below.
  *
  * Deployment-level: one set for the whole deployment, no organization column
  * (ADR-0131 D7), so a record serves every organization's knowledge sources.
@@ -72,8 +75,10 @@ export const SysSearchTerm = ObjectSchema.create({
   managedBy: 'system-data',
   // CSV import is opt-in on `system-data`; search terms opt in (the card's
   // "import of entries"): an administrator loads a list of policy titles and
-  // section names in one file through the generic import door. Who may import
-  // is the same capability that guards every other write.
+  // section names in one file through the generic import door. This flag
+  // shows the console's Import entry and nothing else: it opens no door and
+  // closes none. Who may import is the capability that guards every other
+  // write.
   userActions: { import: true },
   // [ADR-0131 D7] Deployment-level: one set of words for the whole deployment,
   // never one organization's, so there is no organization to stamp.
@@ -130,6 +135,16 @@ export const SysSearchTerm = ObjectSchema.create({
       },
     ),
 
+    term_key: Field.text({
+      label: 'Term Key',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      description:
+        'The term as it is compared: full-width and half-width forms folded, trimmed, lower case. Written by the platform; one entry per key and knowledge source.',
+      group: 'System',
+    }),
+
     knowledge_source: Field.text({
       label: 'Knowledge Source',
       required: false,
@@ -159,7 +174,14 @@ export const SysSearchTerm = ObjectSchema.create({
     }),
   },
 
-  indexes: [{ fields: ['term'] }],
+  indexes: [
+    { fields: ['term'] },
+    // [#38710] One entry per normalised term and source. `'global'`, said out
+    // loud (ADR-0120 D1): the object has no organization column. The plugin's
+    // hooks write `term_key` and store an empty source as `''`, so no NULL
+    // voids the key.
+    { fields: ['term_key', 'knowledge_source'], unique: 'global' },
+  ],
 
   validations: [
     {
@@ -185,6 +207,125 @@ export const SysSearchTerm = ObjectSchema.create({
       severity: 'error',
       message:
         'This term is a platform word and cannot be disabled. To stop it from being searched, make it a stop word instead.',
+    },
+  ],
+
+  actions: [
+    {
+      // [#38710 step 3] The administrator's split preview: a question's terms,
+      // cut by the one cut search makes, the stop words dropped, and the
+      // passages each term matches in a named source. The handler is the
+      // knowledge service's (`knowledge-term-preview.ts`), registered under
+      // `target` by its plugin; it reads and writes nothing. The door enforces
+      // `requiredPermissions` (ADR-0066 D4). Human-only: no `ai` block.
+      name: 'preview_terms',
+      label: 'Preview Terms',
+      icon: 'search',
+      variant: 'secondary',
+      locations: ['list'],
+      type: 'script',
+      target: 'preview_terms',
+      requiredPermissions: ['manage_platform_settings'],
+      params: [
+        {
+          name: 'question',
+          type: 'textarea',
+          label: 'Question',
+          required: true,
+          helpText: 'A question as a user would ask it, cut the way knowledge search cuts it.',
+        },
+        {
+          name: 'knowledge_source',
+          type: 'text',
+          label: 'Knowledge Source',
+          required: false,
+          helpText:
+            "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there.",
+        },
+      ],
+      resultDialog: {
+        title: 'Terms of the Question',
+        acknowledge: 'Done',
+        // A field the answer leaves out (no source named, nothing counted, no
+        // stop word reported) is skipped; `note` says why.
+        fields: [
+          { path: 'source', label: 'Knowledge Source', format: 'text' },
+          {
+            path: 'terms',
+            label: 'Terms',
+            format: 'table',
+            columns: [
+              { path: 'term', label: 'Term' },
+              { path: 'passages', label: 'Passages Matched', format: 'text' },
+            ],
+          },
+          { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
+          { path: 'passages', label: 'Passages in the Source', format: 'text' },
+          // [#38710 step 3] The terms more than half of the source's passages
+          // hold, offered as stop words; Add as Stop Word below writes one.
+          { path: 'stopWordCandidates', label: 'Offered as Stop Words', format: 'code-list' },
+          { path: 'note', label: 'Note', format: 'text' },
+        ],
+      },
+    },
+    {
+      // [#38710 step 3] One stop word the preview offers, written as an
+      // enabled entry scoped to the source: the maintainer's ruling, a hint
+      // while a question is tried, nothing written unless the administrator
+      // asks. The handler (`knowledge-stop-word-add.ts`) previews the question
+      // again, adds the term only when that preview offers it, answers an
+      // entry the source already has without writing a second, and writes
+      // under the caller's own context. Human-only: no `ai` block.
+      name: 'add_stop_word',
+      label: 'Add as Stop Word',
+      icon: 'ban',
+      variant: 'secondary',
+      locations: ['list'],
+      type: 'script',
+      target: 'add_stop_word',
+      requiredPermissions: ['manage_platform_settings'],
+      refreshAfter: true,
+      params: [
+        {
+          name: 'question',
+          type: 'textarea',
+          label: 'Question',
+          required: true,
+          helpText: 'The question you previewed, as Preview Terms was given it.',
+        },
+        {
+          name: 'knowledge_source',
+          type: 'text',
+          label: 'Knowledge Source',
+          required: true,
+          helpText: 'The knowledge source you previewed it in. The stop word applies to that source only.',
+        },
+        {
+          name: 'term',
+          type: 'text',
+          label: 'Term',
+          required: true,
+          helpText: 'One term the preview offered as a stop word: more than half of the passages of the source hold it.',
+        },
+      ],
+      resultDialog: {
+        title: 'Add as Stop Word',
+        acknowledge: 'Done',
+        fields: [
+          { path: 'message', label: 'Result', format: 'text' },
+          {
+            path: 'terms',
+            label: 'Terms',
+            format: 'table',
+            columns: [
+              { path: 'term', label: 'Term' },
+              { path: 'passages', label: 'Passages Matched', format: 'text' },
+            ],
+          },
+          { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
+          { path: 'note', label: 'Note', format: 'text' },
+        ],
+      },
     },
   ],
 

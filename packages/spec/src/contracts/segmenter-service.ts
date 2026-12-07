@@ -112,6 +112,19 @@ export interface SegmenterStatus {
   purposes: readonly SegmenterPurpose[];
 }
 
+/** One cut of a question, as {@link ISegmenterService.cut} answers it. */
+export interface SegmenterCut {
+  /** The keyword terms: exactly what `keywordTerms` answers for the same call. */
+  terms: string[];
+  /**
+   * The words of the question dropped as stop words, the platform's and the
+   * supplied ones alike: each once (compared case-insensitively), in the order
+   * the question holds them, spelled as the question writes them after NFKC
+   * normalisation. Empty: the cut dropped none.
+   */
+  stopWords: string[];
+}
+
 export interface ISegmenterService {
   /**
    * The keyword terms of `query`. Throws an error with `code`
@@ -119,6 +132,14 @@ export interface ISegmenterService {
    * serve.
    */
   keywordTerms(query: string, options?: SegmenterTermsOptions): string[];
+  /**
+   * The cut `keywordTerms` makes of `query`, with the stop words it dropped,
+   * for an administrator who asks why a word is not searched. `terms` is
+   * `keywordTerms(query, options)`: one cut, never a second rule. Refuses what
+   * `keywordTerms` refuses. Optional: a provider without it reports no dropped
+   * words, and a caller says they are not reported, never that there are none.
+   */
+  cut?(query: string, options?: SegmenterTermsOptions): SegmenterCut;
   status(): SegmenterStatus;
 }
 

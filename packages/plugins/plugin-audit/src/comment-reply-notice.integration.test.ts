@@ -28,12 +28,25 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createMemoryI18n } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-import { MessagingServicePlugin } from '@objectstack/service-messaging';
+import { MessagingServicePlugin, interpolate } from '@objectstack/service-messaging';
+import { COLLAB_NOTIFICATION_TOPICS, registerCollabNotificationTopics } from './collab-notification-topics.js';
 import { installAuditWriters, type MessagingEmitSurface } from './audit-writers.js';
 import { MENTION_EMAIL_TEMPLATES, MENTION_EMAIL_WINDOW_MS, REPLY_EMAIL_TEMPLATES } from './mention-email.js';
 import { SysActivity, SysAuditLog, SysComment } from './objects/index.js';
 import { AuditTranslations } from './translations/index.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+
+/**
+ * The built-in mail as a reader sees it: the body paragraph, a blank line, the
+ * link line. The built-in is html since ruling 7473784420 (the text part is
+ * derived by the mail service, not by the channel this rig records).
+ */
+function readText(mail: any): string {
+  const html = String(mail?.html ?? '');
+  const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  return [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => decode(m[1])).join('\n\n');
+}
+
 
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.reply-notice';
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
@@ -54,7 +67,12 @@ const IN_WINDOW = WINDOW_START + 3 * 60_000;
 interface Rig {
   engine: ObjectQL;
   sent: Array<Record<string, any>>;
+  /** Every `emit()` input the writers handed the messaging service, as handed. */
+  emitted: Array<Parameters<MessagingEmitSurface['emit']>[0]>;
   messaging: { registerBuiltinTemplates(t: readonly unknown[]): void };
+  /** The messaging service's topic registry. */
+  topics: { render(i18n: unknown, locale: string | undefined): Array<Record<string, any>> };
+  i18n: ReturnType<typeof createMemoryI18n>;
   stop: () => Promise<void>;
 }
 
@@ -130,11 +148,20 @@ async function boot(): Promise<Rig> {
   // What AuditPlugin registers at kernel:ready.
   messaging.registerBuiltinTemplates(MENTION_EMAIL_TEMPLATES);
   messaging.registerBuiltinTemplates(REPLY_EMAIL_TEMPLATES);
+  expect(registerCollabNotificationTopics(messaging, logger)).toBe(true);
 
   const i18n = createMemoryI18n();
   for (const [locale, data] of Object.entries(AuditTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+  // The writers' messaging service, recording each emit before handing it on.
+  const emitted: Rig['emitted'] = [];
+  const recording: MessagingEmitSurface = {
+    emit: (input) => {
+      emitted.push(input);
+      return messaging.emit(input);
+    },
+  };
   installAuditWriters(engine as any, HARNESS_PACKAGE, {
-    getMessaging: () => messaging,
+    getMessaging: () => recording,
     getI18n: () => i18n as any,
     getLocale: async (_tenantId, userId) => (userId ? LOCALES[userId] : undefined) ?? 'en',
     admitMentionRecipients: async ({ mentions }) => [...mentions],
@@ -150,7 +177,10 @@ async function boot(): Promise<Rig> {
   return {
     engine,
     sent,
+    emitted,
     messaging,
+    topics: (messaging as any).notificationTopics,
+    i18n,
     stop: async () => { await messagingPlugin.destroy?.(); },
   };
 }
@@ -204,7 +234,7 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
     expect(byChannel(reply, BOB)).toEqual([]);
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${ALICE}@example.com`, subject: 'Bob replied to your comment' });
-    expect(rig.sent[0].text).toBe(`Not yet, two items left.\n\nOpen the comment: ${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
+    expect(readText(rig.sent[0])).toBe(`Not yet, two items left.\n\nOpen the comment: ${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
   });
 
   it('Alice comments, Bob replies, Carol replies: Alice and Bob get one notice each, Carol none', async () => {
@@ -246,7 +276,7 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
     await drained(rig.engine);
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${MEI}@example.com`, subject: 'Bob 回复了你的评论' });
-    expect(rig.sent[0].text).toBe(`已更新\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
+    expect(readText(rig.sent[0])).toBe(`已更新\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
   });
 
   it('burst: three replies within the window are three inbox notices and one e-mail to the starter', async () => {
@@ -260,7 +290,7 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
 
     const { reply } = await drained(rig.engine);
     expect(byChannel(reply, ALICE)).toEqual(['email:success', 'inbox:success', 'inbox:success', 'inbox:success']);
-    expect(rig.sent.map((m) => String(m.text).split('\n')[0])).toEqual(['first']);
+    expect(rig.sent.map((m) => readText(m).split('\n')[0])).toEqual(['first']);
   });
 
   it('the reply e-mail window does not hold back a mention e-mail in the same window', async () => {
@@ -380,7 +410,7 @@ describe('[#36410] a comment notice opens the record with its comment panel at t
     const reply = await say(rig.engine, BOB, { parentId: root, mentions: [CAROL] });
     await drained(rig.engine);
     expect(await inboxLinks(rig.engine, 'collab.mention', CAROL)).toEqual([`/${TASK}/t1?comments=${root}&comment=${reply}`]);
-    expect(rig.sent.find((m) => m.to === `${CAROL}@example.com`)?.text).toContain(
+    expect(readText(rig.sent.find((m) => m.to === `${CAROL}@example.com`))).toContain(
       `${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${reply}`,
     );
   });
@@ -401,5 +431,67 @@ describe('[#36410] a comment notice opens the record with its comment panel at t
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(links).toEqual([`/${TASK}/t1`]);
+  });
+});
+
+/**
+ * [#39644] The two topics as the messaging service's topic registry describes
+ * them (`collab-notification-topics.ts`): each declared variable is a payload
+ * member the writers really send under that topic, every member they send is
+ * declared, and each renders through the template grammar to the value sent.
+ * The texts come from this package's catalog in each of its languages.
+ */
+describe('the collaboration topics the registry describes', () => {
+  const declared = (topic: string) => COLLAB_NOTIFICATION_TOPICS.find((d) => d.topic === topic)!.variables.map((v) => v.name);
+
+  it('declare exactly the payload members the mention and reply notices send, and each renders to the value sent', async () => {
+    rig = await boot();
+    const root = await say(rig.engine, ALICE, { body: 'Is the launch plan final?', mentions: [CAROL] });
+    await say(rig.engine, BOB, { parentId: root, body: 'Not yet, two items left.' });
+    await drained(rig.engine);
+
+    for (const topic of ['collab.mention', 'collab.reply']) {
+      const emits = rig.emitted.filter((e) => e.topic === topic);
+      // The inbox notice and the e-mail, one each for the one recipient.
+      expect(emits.map((e) => (e.channels ?? ['inbox']).join(',')).sort()).toEqual(['email', 'inbox']);
+      const sent = new Set(emits.flatMap((e) => Object.keys(e.payload ?? {})));
+      expect([...sent].sort()).toEqual([...declared(topic)].sort());
+      for (const e of emits) {
+        const payload = e.payload as Record<string, unknown>;
+        // The context `renderNotification` builds: the members, and the payload under `payload`.
+        const context = { ...payload, payload };
+        for (const name of declared(topic).filter((n) => n in payload)) {
+          expect(typeof payload[name]).toBe('string');
+          expect(String(payload[name]).length).toBeGreaterThan(0);
+          expect(interpolate(`{{ ${name} }}`, context)).toBe(payload[name]);
+          expect(interpolate(`{{ payload.${name} }}`, context)).toBe(payload[name]);
+        }
+      }
+    }
+  });
+
+  it('render their name, description and variables from the catalog in each of its languages', async () => {
+    rig = await boot();
+    for (const locale of Object.keys(AuditTranslations)) {
+      const messages = (AuditTranslations as Record<string, any>)[locale].messages as Record<string, string>;
+      // The messaging service registers topics of its own beside these two.
+      const rendered = rig.topics.render(rig.i18n, locale).filter((t) => t.topic.startsWith('collab.'));
+      expect(rendered.map((t) => t.topic)).toEqual(['collab.mention', 'collab.reply']);
+      for (const d of COLLAB_NOTIFICATION_TOPICS) {
+        const id = (key: string) => key.replace(/^messages\./, '');
+        const t = rendered.find((r) => r.topic === d.topic)!;
+        expect(t.label).toBe(messages[id(d.label.key)]);
+        expect(t.description).toBe(messages[id(d.description.key)]);
+        expect(t.variables).toEqual(d.variables.map((v) => ({ name: v.name, description: messages[id(v.description.key)] })));
+        if (locale === 'en') {
+          expect(t.label).toBe(d.label.fallback);
+        } else {
+          // A translated text, not the English fallback served for a missing entry.
+          expect(t.label).not.toBe(d.label.fallback);
+          expect(t.description).not.toBe(d.description.fallback);
+          for (const [i, v] of d.variables.entries()) expect(t.variables[i].description).not.toBe(v.description.fallback);
+        }
+      }
+    }
   });
 });

@@ -661,6 +661,15 @@ ADR-0086 D7's package door — the sets therefore appear **under the app package
 matrix stays as wide as the product. Modules group Data, Automation and Interface; they do not
 group Access.
 
+> **Note (2026-12-06, [#36910](https://github.com/objectstack-ai/objectstack/issues/36910)) — "Studio's Access pillar" is the Access group of Studio's menu now.**
+> [ADR-0084](./0084-application-builder-information-architecture.md) was amended in place
+> ([Amendment (2026-11-24)](./0084-application-builder-information-architecture.md#amendment-2026-11-24),
+> [Amendment (2026-11-26)](./0084-application-builder-information-architecture.md#amendment-2026-11-26)): the pillars are groups of one left menu, and
+> [ADR-0146 D1](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md#d1) gives each item its one editor in Studio. A permission set is listed under the
+> package's **Access** group, at `/studio/<package>/metadata/permission`, and opens on its own page,
+> `/studio/<package>/metadata/permission/<name>`. The paragraph above says where the sets appear and how
+> wide their matrix is, and this note changes neither: it changes only where a reader looks for them.
+
 ⛔ This section changes no decision: D1–D8, §1 and §3's non-goal on grouping keys stand exactly
 as written. In particular **no `module` or grouping key is added to a permission set** — §1.4
 rejected that key on measured cost, and nothing here reopens it.

@@ -1,5 +1,75 @@
 # @objectstack/scenarios
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 7234001: fix(scenarios): the run grader's refusal reading and the replay's created-id reading take a tool body followed by the CLI schema note
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two readings still parsed a tool output as whole text, so a body the agent CLI followed with its "input schema was not in your prompt" note read as nothing. In the run grader, a coded `{ error }` refusal with the note was not a refusal to the leak check, while the served-keys reading already took that body. In the replay, a recorded `create_record` or `run_action` answer with the note named no created row, so later writes were re-sent with the recorded id instead of the live one. Both now read through the shared `outputJson`, as the rest of the scorer does; an output without the note reads as before.
+- a5ca373: docs(scenarios): `skill-evals --skills-from VERSION` takes its cases from the checkout
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `@objectstack/skills` package no longer carries each skill's `evals/` directory, so a round over a published version grades that version's bundles against the eval cases (and case files) in the repository checkout's `skills/`. The README's `--skills-from` lines say so, and `round.json` records both trees. A round over the workspace is unchanged.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [49b2dd8]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [b5911b2]
+- Updated dependencies [a53022e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [8feef82]
+- Updated dependencies [e6f8428]
+- Updated dependencies [c0c6154]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [b2006d3]
+- Updated dependencies [8b67dcd]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [96fa9ef]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [9317722]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/lint@19.0.0-next.5
+  - @objectstack/plugin-sharing@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/objectql@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

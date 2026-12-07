@@ -7,8 +7,9 @@
  */
 
 /**
- * Registers the console's faces for `@object-ui/fields`' two widget-hinted
- * reference keys, `object-ref` and `recipient-picker` (objectui#12613), the
+ * Registers the console's faces for `@object-ui/fields`' widget-hinted
+ * reference keys, `object-ref` and `recipient-picker` (objectui#12613) and
+ * `queue-ref`, the
  * way `record-pointer-card-renderer.tsx` registers the pointer card:
  * `@object-ui/fields` owns the rule and the keys and keeps the stored text as
  * their default face, and this package, imported for its side effect from the
@@ -27,6 +28,7 @@ import { TextCellRenderer, registerFieldRenderer, type CellRendererProps } from 
 const loadFaces = () => import('./WidgetRefCellFaces.js');
 const LazyObjectRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.ObjectRefCellFace })));
 const LazyRecipientFace = React.lazy(() => loadFaces().then((m) => ({ default: m.RecipientCellFace })));
+const LazyQueueRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.QueueRefCellFace })));
 
 /** The `object-ref` key's face: the lazily loaded label face, text until it lands. */
 export function ObjectRefCell(props: CellRendererProps) {
@@ -49,4 +51,14 @@ export function RecipientCell(props: CellRendererProps) {
 registerFieldRenderer('object-ref', ObjectRefCell);
 // The sharing-rule object picker stores an object name too: the same face.
 registerFieldRenderer('shareable-object-ref', ObjectRefCell);
+/** The `queue-ref` key's face: the lazily loaded label face, text until it lands. */
+export function QueueRefCell(props: CellRendererProps) {
+  return (
+    <React.Suspense fallback={<TextCellRenderer {...props} />}>
+      <LazyQueueRefFace {...props} />
+    </React.Suspense>
+  );
+}
+
 registerFieldRenderer('recipient-picker', RecipientCell);
+registerFieldRenderer('queue-ref', QueueRefCell);

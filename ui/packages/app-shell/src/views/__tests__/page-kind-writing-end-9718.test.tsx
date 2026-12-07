@@ -104,8 +104,14 @@ const interfaceMounts: Record<string, unknown>[] = [];
 // is stubbed here rather than mounted: the assertion is about which of the two
 // surfaces a document reaches, not about what either one renders.
 vi.mock('../InterfaceListPage', () => ({
+  // Recorded on MOUNT, in an effect: React may render a component more than
+  // once per mount (here, once more when the page's other lazy boundary, the
+  // action runtime's params dialog, resolves; objectstack#39937), so a push
+  // from the render body counts renders, not mounts.
   InterfaceListPage: ({ page }: { page: Record<string, unknown> }) => {
-    interfaceMounts.push(page);
+    React.useEffect(() => {
+      interfaceMounts.push(page);
+    }, []);
     return null;
   },
 }));

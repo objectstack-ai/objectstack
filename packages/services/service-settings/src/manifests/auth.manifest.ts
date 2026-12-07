@@ -95,8 +95,9 @@ const manifest = {
     // three keys are ONE atomic declaration — `bindAuthSettings` writes the
     // full audience object in one stroke (the #11767 contract: the patch
     // replaces the whole object and validates the MERGED result), so the
-    // domain list and permission set only apply together with an explicitly
-    // selected posture.
+    // domain list and permission set apply only under a posture that reads
+    // them: the one stored, else the one the deployment declares. A sibling
+    // with neither, or under a posture that does not read it, is ignored.
     {
       type: 'group',
       id: 'audience',

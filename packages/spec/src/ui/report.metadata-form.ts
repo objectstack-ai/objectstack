@@ -30,7 +30,7 @@ export const reportForm = defineMetadataForm({
         // #36447 — without its own hint this row read the shared `I18nLabel`
         // description ("Display label — … inline locale map …").
         { field: 'description', type: 'textarea', colSpan: 2, helpText: 'One sentence on what this report shows, displayed under its name.' },
-        { field: 'type', colSpan: 2, helpText: 'Report type: tabular, summary, matrix or joined.' },
+        { field: 'type', label: 'Report format', colSpan: 2, helpText: 'Report format: tabular, summary, matrix or joined.' },
       ],
     },
     {

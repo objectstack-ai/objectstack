@@ -41,6 +41,13 @@ describe('TurnEndSchema', () => {
     expect(TurnEndSchema.safeParse(answered)).toEqual({ success: true, data: answered });
   });
 
+  it('admits the stopped mark a stopped turn is stored with, and leaves it out of a turn that was not', () => {
+    const stopped = { reason: 'stopped', wrapUp: false, resumable: false, resumesLeft: 0, turnId: 't1', stopped: true };
+    expect(TurnEndSchema.safeParse(stopped)).toEqual({ success: true, data: stopped });
+    expect(TurnEndSchema.parse(END)).not.toHaveProperty('stopped');
+    expect(firstIssue(TurnEndSchema, { ...END, stopped: 'yes' })).toMatchObject({ code: 'invalid_type', path: ['stopped'] });
+  });
+
   it('refuses an unknown key, never drops it', () => {
     expect(firstIssue(TurnEndSchema, { ...END, canResume: true })).toMatchObject({ code: 'unrecognized_keys', keys: ['canResume'] });
   });

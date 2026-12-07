@@ -22,7 +22,6 @@ const DERIVATIONS = [
   ['page-schema', 'getPageSchema'],
   ['report-schema', 'getReportSchema'],
   ['view-schema', 'getListVariantSchema'],
-  ['view-schema', 'getFormVariantSchema'],
   ['view-schema', 'getListColumnSchema'],
 ] as const;
 

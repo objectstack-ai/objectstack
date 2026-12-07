@@ -1,5 +1,104 @@
 # @objectstack/plugin-audit
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
+  
+  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
+  Metadata-protocol: semantic
+  
+  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
+  
+  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
+  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
+  - On the declined path no surface prints the rows loaded so far as a record count:
+    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
+    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
+    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
+  
+  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
+  
+  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
+  
+  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
+
+### Patch Changes
+
+- 79697ea: fix(plugin-audit): a reaction read that names its comments returns every reaction on the readable ones, however many there are
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A caller-scoped read of `sys_comment_reaction` whose `where` names the comments it reads (`comment_id` equal to one id, or `comment_id: { $in: [...] }` of at most 2,000 ids, at the top of the `where` or in a top-level `$and`) is now answered from those comment ids: the gate asks which of them the caller can read and keeps their reactions, without first scanning reaction rows. Both discussion surfaces read reactions this way. Before, the gate scanned at most 2,000 reaction rows of the read and kept only the comments those rows named, so on a thread with more than 2,000 reactions the reactions of comments past that window were missing, `count` and `total` were short, and a paged read stopped early, with no error.
+  
+  Who can read what is unchanged: a reaction is still readable exactly when its comment is, and the reactions of a comment the caller cannot read stay out. A read that names no comment ids keeps the bounded 2,000-row scan and its existing warning; past that window it still omits reactions, so scope such a read by `comment_id`. Nothing to do on upgrade.
+- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  
+  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
+  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
+  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
+  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
+  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
+  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  
+  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/plugin-hono-server@19.0.0-next.5
+  - @objectstack/objectql@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

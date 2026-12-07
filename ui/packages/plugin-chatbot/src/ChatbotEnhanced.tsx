@@ -75,8 +75,10 @@ import {
 import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
+import { CitedAnswer } from './CitedAnswer';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
+import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { resumableTurnOf } from './chat/resumableTurn';
 import type {
   ChatbotEnhancedMessage,
@@ -86,10 +88,17 @@ import { ModelPicker } from './chat/ModelPicker';
 import { UserAttachments } from './chat/userAttachments';
 import { AssistantThinkingMessage, MessageAvatar, ThinkingDots } from './chat/liveness';
 import {
+  AnswerWritingIndicator,
   shouldRenderDetailedTool,
   ToolPhaseSummary,
+  toolsSettled,
 } from './chat/toolSummary';
-import { AnswerCharts, isToolCallPlaceholder, layoutAnswer } from './chat/answerLayout';
+import {
+  AnswerCharts,
+  MESSAGE_CONTENT_WITH_CHART_CLASS,
+  isToolCallPlaceholder,
+  layoutAnswer,
+} from './chat/answerLayout';
 import { renderToolDetail, type ToolDetailContext } from './chat/toolDetail';
 import {
   ErrorBanner,
@@ -152,7 +161,8 @@ function formatMessageProps(role: ChatbotEnhancedMessage['role']): MessageProps[
 /**
  * objectstack#38457 — a finished assistant turn with no body: no showable
  * prose (empty, whitespace or the persisted `(called …)` placeholder), no
- * chart, no question, no record citations, no draft review. The conversation
+ * chart, no question, no draft review. A step that only called `cite_records`
+ * folds too: the turn's citations are drawn under its answer. The conversation
  * store persists each step of one answer as its own assistant row, so a
  * reloaded answer arrives as several of these in a row — steps of ONE answer,
  * not separate replies. A streaming turn never counts: it is still becoming
@@ -168,7 +178,8 @@ function isBodylessStepTurn(
   return (
     !message.charts?.length &&
     !questionsByMessage.has(message.id) &&
-    !message.recordCitations &&
+    // A step turn that only called `cite_records` folds like any other step:
+    // the turn's citations are drawn under its answer, not under the step.
     !message.draftReview
   );
 }
@@ -344,9 +355,17 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       'aiApprovals.expiredDetail',
       'Not answered in time, or the person who asked for it lost access.',
     );
+    // A decision the server refused because it did not come from the person's
+    // own signed-in session: the inbox's sentence, so both surfaces agree.
+    const sessionRequiredLabel = tt(
+      'aiApprovals.sessionRequired',
+      "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
+    );
     // objectstack#32984 — a message typed during a running turn waits here.
     const queuedLabel = tt('chatbot.composer.queued', 'Sends when the current reply finishes');
     const queuedCancelLabel = tt('chatbot.composer.queuedCancel', 'Cancel');
+    // objectstack#39750 — under a turn's finished steps, until its answer starts.
+    const answerWritingLabel = tt('chatbot.phase.writing', 'Writing the answer…');
 
     // Resolve localizable strings once. Precedence is host `labels` prop ->
     // locale pack -> the English default this component always shipped, so a
@@ -543,6 +562,32 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       () => new Map(findQuestions(messages).map((question) => [question.messageId, question])),
       [messages],
     );
+    // ADR-0160 D9 — a turn's citations are drawn once, under its answer: the
+    // last assistant message before the next user turn. A stored turn keeps
+    // the list on the step that called `cite_records` too.
+    // objectstack#40077 — and only once the turn draws an answer: the list is
+    // verified before the answer is written, so a turn still running (live, or
+    // opened from history) would show every passage ahead of the first word.
+    const citationHosts = React.useMemo(() => {
+      const drawsAnswer = (m: ChatbotEnhancedMessage | undefined): boolean =>
+        m !== undefined &&
+        ((m.content.trim().length > 0 && !isToolCallPlaceholder(m.content)) ||
+          questionsByMessage.has(m.id) ||
+          (!m.streaming && (Boolean(m.charts?.length) || Boolean(m.draftReview))));
+      const hosts = new Set<string>();
+      let carried: ChatbotEnhancedMessage | undefined;
+      messages.forEach((m, i) => {
+        if (m.role === 'user') return;
+        if (m.role !== 'assistant') return;
+        if (m.recordCitations?.length) carried = m;
+        const next = messages.slice(i + 1).find((n) => n.role === 'assistant' || n.role === 'user');
+        if (next && next.role !== 'user') return;
+        // `m` ends its turn; `carried` is `m` itself when it carries the list.
+        if (carried && (drawsAnswer(m) || drawsAnswer(carried))) hosts.add(carried.id);
+        carried = undefined;
+      });
+      return hosts;
+    }, [messages, questionsByMessage]);
     const pendingQuestion = React.useMemo(
       () =>
         findPendingQuestion(messages, promptStatus, {
@@ -658,6 +703,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       heldForApprovalLabel,
       expiredLabel,
       expiredDetailLabel,
+      sessionRequiredLabel,
       toolApproveLabel,
       toolDenyLabel,
       toolDenyReason,
@@ -907,6 +953,19 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                 const threadQuestion = isUser ? undefined : questionsByMessage.get(message.id);
                 const questionPending =
                   threadQuestion !== undefined && pendingQuestion?.toolCallId === threadQuestion.toolCallId;
+                // objectstack#39750 — the turn is still streaming, every tool it
+                // called has finished and nothing of its answer is drawn yet
+                // (no prose, chart, question or draft review): the model is
+                // writing, and the turn says so under its finished step line.
+                const isWritingAnswer =
+                  !isUser &&
+                  Boolean(message.streaming) &&
+                  !isEmptyAssistantStreaming &&
+                  !hasVisibleProse &&
+                  (message.charts?.length ?? 0) === 0 &&
+                  threadQuestion === undefined &&
+                  !message.draftReview &&
+                  toolsSettled(tools);
                 let lastTextBlock = -1;
                 answerBlocks?.forEach((block, i) => {
                   if (block.kind === 'text') lastTextBlock = i;
@@ -954,7 +1013,18 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     ) : null}
                     {/* A turn that was only files has no bubble: an empty one
                         frames nothing. */}
-                    <MessageContent className={isUser && !message.content ? 'hidden' : undefined}>
+                    {/* objectstack#39749 — a bubble that carries a chart takes
+                        its column's width, so the chart is sized to the
+                        column, never the viewport. */}
+                    <MessageContent
+                      className={
+                        isUser
+                          ? !message.content
+                            ? 'hidden'
+                            : undefined
+                          : MESSAGE_CONTENT_WITH_CHART_CLASS
+                      }
+                    >
                       {/* objectui#12724 — the phase line leads the turn, above
                           the design / build panel it summarizes. */}
                       {!isUser && processVisibility === 'summary' && summaryTools.length > 0 ? (
@@ -987,6 +1057,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         ) : null
                       ) : isEmptyAssistantStreaming ? (
                         <ThinkingDots />
+                      ) : isWritingAnswer ? (
+                        <AnswerWritingIndicator label={answerWritingLabel} />
                       ) : !hasVisibleProse &&
                         !message.streaming &&
                         !showsActivity &&
@@ -1019,33 +1091,55 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // `open_record` card.
                         // objectstack#31869 — a list link the same way,
                         // through the host's list opener.
-                        <RecordLinkContext.Provider value={onOpenRecord ?? null}>
-                        <ListLinkContext.Provider value={onOpenList ?? null}>
-                          {answerBlocks.map((block, i) =>
-                            block.kind === 'charts' ? (
-                              <AnswerCharts key={i} charts={block.charts} />
-                            ) : hasVisibleProse ? (
-                              <React.Fragment key={i}>
-                                <MessageResponse isAnimating={Boolean(message.streaming)}>
-                                  {block.text}
-                                </MessageResponse>
-                                {message.streaming && i === lastTextBlock ? (
-                                  <span
-                                    aria-hidden
-                                    className="ml-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
-                                  />
-                                ) : null}
-                              </React.Fragment>
-                            ) : null,
-                          )}
-                        </ListLinkContext.Provider>
-                        </RecordLinkContext.Provider>
+                        (() => {
+                          const citations = message.recordCitations && citationHosts.has(message.id) ? message.recordCitations : undefined;
+                          // ADR-0160 D9 — an answer with verified citations.
+                          const cited = hasVisibleProse ? citations : undefined;
+                          const body = (
+                          <ListLinkContext.Provider value={onOpenList ?? null}>
+                            {answerBlocks.map((block, i) =>
+                              block.kind === 'charts' ? (
+                                <AnswerCharts key={i} charts={block.charts} />
+                              ) : hasVisibleProse ? (
+                                <React.Fragment key={i}>
+                                  <MessageResponse isAnimating={Boolean(message.streaming)}>
+                                    {block.text}
+                                  </MessageResponse>
+                                  {message.streaming && i === lastTextBlock ? (
+                                    <span
+                                      aria-hidden
+                                      className="ml-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
+                                    />
+                                  ) : null}
+                                </React.Fragment>
+                              ) : null,
+                            )}
+                          </ListLinkContext.Provider>
+                          );
+                          // A cited answer's record links are opened by `CitedAnswer`, with the passages it cites.
+                          const answer = cited ? body : (
+                            <RecordLinkContext.Provider value={onOpenRecord ?? null}>{body}</RecordLinkContext.Provider>
+                          );
+                          // ADR-0160 D9 — the cited passages the answer quotes open their record where
+                          // they stand, and its record links (its 出处) open the record with every
+                          // passage of it the answer cites (`CitedAnswer`).
+                          return cited ? (
+                            <CitedAnswer
+                              citations={cited}
+                              onOpenRecord={onOpenRecord}
+                              streaming={Boolean(message.streaming)}
+                            >
+                              {answer}
+                            </CitedAnswer>
+                          ) : answer;
+                        })()
                       ) : null}
                       {!isUser ? (
                         <AnswerSourceBlock sources={answerSources} />
                       ) : null}
                       {/* ADR-0160 D9 — the records the answer rests on. */}
-                      {!isUser && message.recordCitations ? (
+                      {/* ADR-0160 D9 — the records an answer rests on: where the answer has no prose to mark them in (a question card ends it), listed as chips. */}
+                      {!isUser && (threadQuestion || !answerBlocks || !hasVisibleProse) && message.recordCitations && citationHosts.has(message.id) ? (
                         <RecordCitations citations={message.recordCitations} onOpenRecord={onOpenRecord} />
                       ) : null}
                       {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}
@@ -1088,6 +1182,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     {resumableTurn && onResumeTurn && resumableTurn.messageId === message.id ? (
                       <ContinueTurnButton turn={resumableTurn} onResumeTurn={onResumeTurn} />
                     ) : null}
+                    {message.stopped && !message.streaming ? <TurnStoppedNote /> : null}
                       </div>
                     </div>
                   </Message>

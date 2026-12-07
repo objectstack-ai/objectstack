@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "レコード共有",
-    pluralLabel: "レコード共有",
+    label: "共有の明細",
+    pluralLabel: "共有の明細",
     description: "所有者以外にも共有されたレコード。付与ごとに 1 行です。",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "オブジェクト別"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "名前は英小文字で始め、英小文字・数字・アンダースコアのみを使用してください（例: route_web_leads）。名前はルールを識別するもので、インストール済みアプリが提供するルールと同じ名前にはできません。"
       }
     }
   }

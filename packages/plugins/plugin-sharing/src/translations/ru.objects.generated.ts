@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Общий доступ к записи",
-    pluralLabel: "Общий доступ к записям",
+    label: "Сведения о доступе",
+    pluralLabel: "Сведения о доступе",
     description: "Записи, к которым открыт доступ не только владельцу, по одной строке на предоставление.",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "По объекту"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "Имя должно начинаться со строчной латинской буквы и содержать только строчные латинские буквы, цифры и подчёркивания, например route_web_leads. Оно идентифицирует правило и не может совпадать с именем правила, которое предоставляет установленное приложение."
       }
     }
   }

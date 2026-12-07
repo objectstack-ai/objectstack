@@ -47,7 +47,6 @@ export function ViewInspector(props: MetadataInspectorProps) {
       readOnly={props.readOnly}
       locale={props.locale}
       variantKey={binding?.storeKey ?? 'list'}
-      familyKey={binding?.familyKey ?? binding?.storeKey ?? 'list'}
       isHome={false}
     />
   );
@@ -60,7 +59,6 @@ export function ViewDefaultInspector(props: MetadataDefaultInspectorProps) {
     <ViewVariantInspector
       {...props}
       variantKey={binding?.storeKey ?? 'list'}
-      familyKey={binding?.familyKey ?? binding?.storeKey ?? 'list'}
       isHome
     />
   );

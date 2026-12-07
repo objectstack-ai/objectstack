@@ -724,7 +724,13 @@ export function deriveFieldGroupDetailEntries(
       ...(s.description ? { description: s.description } : {}),
       ...(s.collapse !== 'none' ? { collapsible: true } : {}),
       ...(s.collapse === 'collapsed' ? { defaultCollapsed: true } : {}),
-      columns,
+      // #39711 — a group that declares its column count (1 or 2) is laid out
+      // in that many on every face: the card face reads `columns`, and the
+      // default record page's frameless face reads `fieldGroupColumns`, the
+      // one key that says the group asked rather than the renderer chose.
+      // A group that declares none keeps the object-wide width above.
+      columns: s.columns ?? columns,
+      ...(s.columns !== undefined ? { fieldGroupColumns: s.columns } : {}),
       fields: s.fields.map(toField),
     },
   }));
@@ -768,8 +774,8 @@ export function deriveFieldGroupDetailSections(
  * ADR-0085 §5): `record:details` resolves it against the object's
  * `fieldGroups`, inheriting the group's members, label, icon, description,
  * collapse AND its `visibleWhen`, which it evaluates per record. `columns` is
- * the one-object-wide width (objectui#2578) and is a key the spec permits
- * beside `group`. The trailing ungrouped bucket has no group to reference, so
+ * the group's own declared count (#39711), else the one-object-wide width
+ * (objectui#2578), and is a key the spec permits beside `group`. The trailing ungrouped bucket has no group to reference, so
  * it stays an enumerated, untitled section listing bare field NAMES — the
  * only `fields` spelling the spec declares.
  */

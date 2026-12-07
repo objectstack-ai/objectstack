@@ -30,6 +30,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 
 const DECLARED = 'qa_widget_registry';
 const SIBLING = 'qa_invoice';
@@ -122,6 +123,7 @@ async function boot(provider?: Plugin) {
   await kernel.use(objectsPlugin());
   if (provider) await kernel.use(provider);
   await kernel.use(new SecurityPlugin({ fallbackPermissionSet: 'member_default' }));
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   const ql = kernel.getService<ObjectQL>('objectql');
   // The one member of the `security` service these pins read.
@@ -175,6 +177,7 @@ describe('[ADR-0131 D7] the plan: a declared object has no organization column o
     await kernel.use(objectsPlugin());
     await kernel.use(orgScopingFixture({ platformGlobalObjects: DECLARED }));
     await kernel.use(new SecurityPlugin({ fallbackPermissionSet: 'member_default' }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     const ql = kernel.getService<ObjectQL>('objectql');
 

@@ -9,7 +9,7 @@
       "title": "Notification mark-as-read is server-authoritative, the deep-link target is localized — and the title is the flow-authored literal string, because notification copy has no translation group",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "browser",
       "personas": ["zh-CN session user receiving an app-flow notification", "en session recipient (the control that proves the title is recipient-INDEPENDENT)"],
@@ -26,7 +26,7 @@
       },
       "steps": [
         "boot the showcase under os dev/standalone and sign in as admin",
-        "put the RECIPIENT in Chinese the way a user does: signed in as the recipient, pick 中文 in the avatar-menu language switcher, which writes the recipient's own sys_user.locale and the console's UI locale together (ui/packages/app-shell/src/layout/LocaleSwitcher.tsx). The switcher's entries are platform locale table tags, so it stores 'zh-Hans', not 'zh-CN'; a stored 'zh-CN' resolves to the same zh bundle, so either spelling scores this step (QA run #33853 read 'zh-Hans'). The server-side equivalent is the recipient's own PATCH /api/v1/data/sys_user/RECIPIENT_ID {\"locale\":\"zh-Hans\"} followed by a reload. Seeding browser storage alone is not a language switch — it leaves sys_user.locale empty (i18n.studio-follows-app-locale step 0 records the harness gap that cost a run)",
+        "put the RECIPIENT in Chinese the way a user does: signed in as the recipient, open the account menu (the avatar at the foot of the sidebar, or the phone's top bar), choose its Language row and pick 简体中文 in the language dialog, which writes the recipient's own sys_user.locale and the console's UI locale together (ui/packages/app-shell/src/layout/LanguageDialog.tsx through useLanguageOptions; the Account app's Preferences page carries the same list). The dialog's entries are platform locale table tags, so it stores 'zh-Hans', not 'zh-CN'; a stored 'zh-CN' resolves to the same zh bundle, so either spelling scores this step (QA run #33853 read 'zh-Hans'). The server-side equivalent is the recipient's own PATCH /api/v1/data/sys_user/RECIPIENT_ID {\"locale\":\"zh-Hans\"} followed by a reload. Seeding browser storage alone is not a language switch — it leaves sys_user.locale empty (i18n.studio-follows-app-locale step 0 records the harness gap that cost a run)",
         "read the showcase flow's notify-node config first (examples/app-showcase/src/automation/flows/index.ts — the record-after-update flow on `assignee != previous.assignee`, notify node `notify_assignee`, topic `task.assigned`, channel inbox) and write down cfg.title verbatim (stock: 'New task assigned: {{ record.title }}'); confirm the node authors an inline `title` and no `template`. The title expectation is that literal template with its {{ record.* }} placeholders rendered, derived from the flow, not from a locale",
         "trigger it by changing a seeded showcase_task's assignee to the recipient. ⛔ Not `collab.assignment` — the kernel stopped emitting assignment notifications in #3403; that topic survives only in regression pins",
         "sign in as the recipient (own browser context — never a shared tab), open the top-bar bell's inbox POPOVER (InboxPopover, ui/packages/app-shell/src/layout/InboxPopover.tsx) on its Notifications tab, beside Approvals (the Activity tab is drawn only for a caller who may read the activity feed, activity.readable, objectui#12081; a member may, so do not expect it absent: QA run #31486 (owed:weekly, at 0647dabb)'s contributor-bound member recipient drew 通知 / 审批 / 活动动态), and screenshot the notification entry there. The Home page's notifications card lists the same row and is a SECOND door: opening the row there runs the bell's own open action (openInboxNotification), which marks the notification read before following its link (ui/packages/app-shell/src/console/home/HomePage.tsx). Drive steps 4–6 from the popover, and do not open the row from Home first, or the read is spent before step 6 can capture it",
@@ -94,7 +94,8 @@
         { "revision": 6, "date": "2026-10-31", "change": "steps[4] and steps[5] said 'open the bell'. QA run #27441 asked that the surface be named. The steps now name the top-bar bell's inbox popover, Notifications tab (InboxPopover.tsx). They also name the second door: the Home page's notifications card opens a row through the same openInboxNotification, which marks it read before following the link (HomePage.tsx). Since #27447 and #27653, opening a row from Home spends the read before step 6 captures it. No clause changed. Read from source at base 22ce3d13. Wave anchor #27377, wave-3 accuracy slice S5 (#28339); finding parked in anchor comment 6490438726", "ref": "#27441" },
         { "revision": 7, "date": "2026-11-04", "change": "steps[4] corrected from QA run #29890 (W5-FAIL, at 589049b0): a member recipient's inbox popover has no Activity tab; InboxPopover.tsx draws it only while activity.readable. Read at base f68b47ca", "ref": "#29906" },
         { "revision": 8, "date": "2026-11-08", "change": "steps[4] no longer says a member recipient's popover has no Activity tab: a contributor-bound member's popover drew one. Checklist-accuracy finding of QA run #31486 (owed:weekly, at 0647dabb). Read at base 4894cfe1", "ref": "#31499" },
-        { "revision": 9, "date": "2026-11-15", "change": "step-text correction, no clause change. steps[1]: the language switcher stores the platform locale tag 'zh-Hans', not 'zh-CN'; both spellings resolve to the zh bundle. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" }
+        { "revision": 9, "date": "2026-11-15", "change": "step-text correction, no clause change. steps[1]: the language switcher stores the platform locale tag 'zh-Hans', not 'zh-CN'; both spellings resolve to the zh bundle. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" },
+        { "revision": 10, "date": "2026-12-07", "change": "step-text correction, no clause change: the account menu's language globe and its own dropdown became one Language row that opens a language dialog (objectstack#39902), so the switch step names that row and dialog (ui/packages/app-shell/src/layout/LanguageDialog.tsx). It still writes the user's own sys_user.locale and the UI locale together, so a verdict for the previous revision carries", "ref": "#39902" }
       ]
     },
     {
@@ -102,7 +103,7 @@
       "title": "Studio follows the in-app locale switch — no mixed-language session",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 11,
       "priority": "P2",
       "surface": "browser",
       "personas": ["admin"],
@@ -116,12 +117,12 @@
         ]
       },
       "steps": [
-        "sign in as admin on the showcase, switch the in-app locale to zh-CN, and confirm the app shell followed (nav in zh-CN). To switch, use the avatar-menu language switcher (it writes the user's locale); seeding browser storage alone is not a language switch — a run that only seeds the UI language in browser storage leaves the user's stored locale empty, so dates follow the browser and a FAIL read off it is the harness's, not the product's",
+        "sign in as admin on the showcase, switch the in-app locale to zh-CN, and confirm the app shell followed (nav in zh-CN). To switch, use the account menu's Language row and pick in the language dialog it opens (it writes the user's locale); seeding browser storage alone is not a language switch — a run that only seeds the UI language in browser storage leaves the user's stored locale empty, so dates follow the browser and a FAIL read off it is the harness's, not the product's",
         "navigate into Studio / metadata-admin: open the object editor for showcase_project and the dashboard designer for showcase_chart_gallery. The Studio object surface opens on its 记录 (records) tab; the object editor's form is the 设置 (settings) tab (engine.studio.data.tab.settings), so switch to it before steps[2]",
         "screenshot the object editor's form — its section and field labels come from the Studio namespace's catalogue (`designer.object.*` in ui/packages/i18n/src/namespaces/studio/zh.ts, in this checkout), not from the served metadataForms translation group (packages/spec/src/system/translation.zod.ts): judge them against that catalogue (e.g. section 基础信息 with hint 标识、显示名与分类)",
-        "read the relative date in the switched locale on the Studio Data pillar's records grid (/_console/studio/<package>/data, an object's records). In a grid column a `date` field that declares no format paints the absolute face (10月28日 / Oct 28) and carries the relative phrase as the cell's title, its tooltip (6天前 / 6 days ago): the #25884 ruling, absolute in a sortable column and relative at most as a tooltip (DateCellRenderer and its inGridColumn prop, ui/packages/fields/src/index.tsx). Pick a record whose date is within the last 7 days: outside that window the relative phrase is the absolute face, and the title falls back to the ISO instant. Screenshot the grid, then read the cell's title attribute. The metadata list and history surfaces show none — history renders absolute timestamps — so they cannot score this step",
+        "read the relative date in the switched locale on the object designer's Records tab in Studio (/_console/studio/<package>/metadata/object/<object>, the tab the designer opens on). In a grid column a `date` field that declares no format paints the absolute face (10月28日 / Oct 28) and carries the relative phrase as the cell's title, its tooltip (6天前 / 6 days ago): the #25884 ruling, absolute in a sortable column and relative at most as a tooltip (DateCellRenderer and its inGridColumn prop, ui/packages/fields/src/index.tsx). Pick a record whose date is within the last 7 days: outside that window the relative phrase is the absolute face, and the title falls back to the ISO instant. Screenshot the grid, then read the cell's title attribute. The metadata list and history surfaces show none — history renders absolute timestamps — so they cannot score this step",
         "reload the browser fully and re-screenshot one Studio surface — the locale choice must survive the reload",
-        "switch back to en through the same avatar-menu language switcher and re-screenshot the same two Studio surfaces"
+        "switch back to en through the same account-menu language dialog and re-screenshot the same two Studio surfaces"
       ],
       "acceptance": [
         {
@@ -139,7 +140,7 @@
         {
           "clause": "relative dates follow the locale: in a records grid the relative phrase is the date cell's tooltip, and it renders in the switched locale",
           "oracle": "dom",
-          "verify": "after a screenshot confirms the Studio Data pillar's records grid settled, the date cell's title attribute reads a zh-CN relative form (e.g. 6天前) after the switch and the English form (6 days ago) after the switch back, while its painted absolute face follows the locale too (10月28日 / Oct 28); the metadata list / history surfaces carry absolute timestamps and are not this clause's subject",
+          "verify": "after a screenshot confirms the object designer's Records tab settled, the date cell's title attribute reads a zh-CN relative form (e.g. 6天前) after the switch and the English form (6 days ago) after the switch back, while its painted absolute face follows the locale too (10月28日 / Oct 28); the metadata list / history surfaces carry absolute timestamps and are not this clause's subject",
           "evidence": "the grid screenshots and the title-attribute reads, in both locales"
         },
         {
@@ -177,7 +178,14 @@
         { "revision": 6, "date": "2026-10-16", "change": "knownGaps[0], fixtures.requires[0], steps[2], acceptance[0] (clause, verify), negative[0] and source re-pointed (checklist-accuracy notes 2 and 3 of QA run #23951, wave #23878). The clause-0 premise was wrong: the Studio object editor's strings come from objectui's metadata-admin catalogue (designer.object.* in packages/app-shell/src/views/metadata-admin/i18n.ts, ObjectDefaultInspector.tsx), not the served metadataForms group — #23951 read 标识、显示名与分类 / 显示名 where the group carries …分类标签 / 显示名称 — so the clause passed on its verify text while naming the wrong source, and negative[0] judged residual English against the wrong bundle. Both now name the catalogue that feeds the surface. The frozen debt count is 414, not 451 (scripts/i18n-coverage-baseline.json). Not loosened: a zh session still FAILS on any English string the feeding bundle translates, and on any raw dotted key", "ref": "#24036" },
         { "revision": 7, "date": "2026-10-26", "change": "steps[2] names the metadata-admin catalogue at its path under ui/ instead of 'at the .objectui-sha pin': the objectui pin is retired and the console builds from this tree (pnpm console:build). Wording only, left to this file's card by #26035; the catalogue still carries 基础信息 / 标识、显示名与分类", "ref": "#25842" },
         { "revision": 8, "date": "2026-11-03", "change": "acceptance[2] (clause, oracle, verify, evidence) and steps[3] read the relative date where it is drawn now, and acceptance[1] and negative[0] carry the authored-override exception. Relative dates: the #25884 ruling paints the absolute face in a grid column and the relative phrase as the cell's tooltip (DateCellRenderer, inGridColumn, ui/packages/fields/src/index.tsx), so QA run #29672 read 10月28日 painted with title 6天前 (en: Oct 28, 6 days ago) and scored the clause FAIL as stale spec; the card names it acceptance[3], the run's one-based number. The clause now reads the tooltip, as a dom read of the title attribute, in both directions; the locale-following phrase it asks for is unchanged. Mixed language (the addendum, 6593917345, from #29675 closed not planned): the run counted Account (Success Overlay) on a zh-CN Studio as a fail, but it is the showcase's code-shipped objectExtensions label (examples/app-showcase/src/data/extensions/account.extension.ts), and ADR-0029 D9.2a makes an explicit override beat the packaged catalog in every locale (translateObject; the i18n-resolver.test.ts case \"a code-shipped extension's scalars beat the catalog\", and packages/rest/src/meta-object-i18n-explicit-override.test.ts). A bundle-translated string drawn English with no override is still the FAIL. Read at base 339f63da30. Card #29679, from QA run #29672", "ref": "#29679" },
-        { "revision": 9, "date": "2026-11-15", "change": "fixture- and step-text correction, no clause change. fixtures.requires[0] and steps[2]: the designer.object.* strings now live in ui/packages/i18n/src/namespaces/studio/zh.ts. steps[1] names the 设置 tab, since the object surface opens on 记录. fixtures.knownGaps[0]: the showcase's coverage baseline reads 317, not 414. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" }
+        { "revision": 9, "date": "2026-11-15", "change": "fixture- and step-text correction, no clause change. fixtures.requires[0] and steps[2]: the designer.object.* strings now live in ui/packages/i18n/src/namespaces/studio/zh.ts. steps[1] names the 设置 tab, since the object surface opens on 记录. fixtures.knownGaps[0]: the showcase's coverage baseline reads 317, not 414. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" },
+        {
+          "revision": 10,
+          "date": "2026-12-06",
+          "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the Data pillar's records grid is the object designer's Records tab, on the object's own address. Measured on the showcase at 54f3450e: /studio/PKG/metadata/object/OBJ opens the designer on Records. The date cell's faces were not re-driven. No clause changed.",
+          "ref": "#40018"
+        },
+        { "revision": 11, "date": "2026-12-07", "change": "step-text correction, no clause change: the account menu's language globe and its own dropdown became one Language row that opens a language dialog (objectstack#39902), so the switch step names that row and dialog (ui/packages/app-shell/src/layout/LanguageDialog.tsx). It still writes the user's own sys_user.locale and the UI locale together, so a verdict for the previous revision carries", "ref": "#39902" }
       ]
     },
     {
@@ -185,7 +193,7 @@
       "title": "Every translatable surface localizes on a zh-CN session — one pass over the full translation-group vocabulary, plus the runtime i18n routes it resolves through",
       "since": "v15",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P1",
       "surface": "browser",
       "personas": ["admin on a zh-CN session"],
@@ -204,7 +212,7 @@
       },
       "steps": [
         "before the browser: read the served translation metadata (GET /api/v1/meta/translation, or the bundle source) and note, per variant surface, at least one key that IS translated to zh-CN — expectations derive from data, not vibes",
-        "sign in as admin, switch to zh-CN, and walk one surface per variant, screenshotting each. To switch, use the avatar-menu language switcher (it writes the user's locale); seeding browser storage alone is not a language switch — a run that only seeds the UI language in browser storage leaves the user's stored locale empty, so dates follow the browser and a relative-dates FAIL read off it is the harness's, not the product's:",
+        "sign in as admin, switch to zh-CN, and walk one surface per variant, screenshotting each. To switch, use the account menu's Language row and pick in the language dialog it opens (it writes the user's locale); seeding browser storage alone is not a language switch — a run that only seeds the UI language in browser storage leaves the user's stored locale empty, so dates follow the browser and a relative-dates FAIL read off it is the harness's, not the product's:",
         "nav labels — the Showcase app sidebar groups/nodes (apps.<app>.navigation.<node_id>.label group)",
         "list headers — the showcase_task list columns (objects.<object>.fields.<field>.label; the bundle translates every surfaced column incl. status/priority OPTION labels)",
         "form labels + placeholders on a task edit form (fields group), and select options in the form and list filters (fields.<field>.options)",
@@ -386,7 +394,8 @@
           "date": "2026-11-29",
           "change": "fixtures.knownGaps (acceptance[5]'s confirm specimen) names revoke_my_other_sessions' location as list, the protocol-19 word it declares in packages/platform-objects/src/identity/sys-session.object.ts (it said list_toolbar, which protocol 19 retired, #36495). The action still draws on the sys_session list toolbar. No clause changed",
           "ref": "#38046"
-        }
+        },
+        { "revision": 19, "date": "2026-12-07", "change": "step-text correction, no clause change: the account menu's language globe and its own dropdown became one Language row that opens a language dialog (objectstack#39902), so the switch step names that row and dialog (ui/packages/app-shell/src/layout/LanguageDialog.tsx). It still writes the user's own sys_user.locale and the UI locale together, so a verdict for the previous revision carries", "ref": "#39902" }
       ]
     },
     {

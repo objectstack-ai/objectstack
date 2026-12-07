@@ -1187,6 +1187,13 @@ quiet hours" beats the organization's default. The `quiet-hours` widget shows a 
 A typed topic or channel the list does not hold is still stored. Like every `widget` value,
 a name no host registers falls back to the type's default input.
 
+A topic a platform feature registered with the messaging service is listed by the label it
+registered, with its value beside it and its one-line description under it, in whatever
+language the door answers. On a notification template's form (`sys_notification_template`),
+the chosen topic's variables are listed under the picker: the ones its sending feature
+declared, or, for any other topic, the generic ones every template can use (`{{ title }}`,
+`{{ body }}`, `{{ topic }}` and `{{ payload.<key> }}`).
+
 ### A widget's face on the record heading
 
 A `text` field that declares `widget: 'recipient-picker'` or `widget: 'object-ref'` is drawn

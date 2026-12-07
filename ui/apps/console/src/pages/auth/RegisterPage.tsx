@@ -74,7 +74,7 @@ import { VERIFICATION_SENT_PARAM } from './verifyEmailPromptQuery';
 // implementation — objectui#4181. Behaviour here is unchanged.
 import { withConsoleBase } from '../../utils/consoleBase';
 import { ServerUnreachable } from './LoginPage';
-import { AuthFooter, readLegalLinks } from './AuthFooter';
+import { AuthFooter, RegisterConsent, readLegalLinks } from './AuthFooter';
 
 function isSafeRedirect(target: string | null): target is string {
   return !!target && target.startsWith('/') && !target.startsWith('//');
@@ -470,6 +470,11 @@ export function RegisterPage() {
         // The opt-in Turnstile challenge: served only while the server's
         // sign-up door requires a token; absent, the form is unchanged.
         turnstileSiteKey={authConfig?.features?.turnstileSiteKey}
+        // objectstack#39869 item 1 — what creating the account agrees to, next
+        // to the button that does it; the footer keeps its links.
+        consent={legalLinks.privacyUrl || legalLinks.termsUrl
+          ? <RegisterConsent privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />
+          : undefined}
       />
       </Card>
       <AuthFooter privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />

@@ -3497,7 +3497,7 @@ export async function selfTest() {
       const armPullJson = (over = {}) => ({ ...pullOf().json, body: LOW_BODY, labels: [], head: { sha: ARM_HEAD, ...sameRepo }, base: { sha: ARM_TIP, ref: 'main', ...sameRepo }, ...over });
       // The arm's record stage, read and favourable — a record on the head whose line reads `no`, a card never
       // labelled `security` — unless a case overrides a half (`null` hands that half in unread: the arm's `pending`).
-      const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, recordLeg: { state: 'stands', reason: null }, ...over });
+      const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, tierDeclared: false, recordLeg: { state: 'stands', reason: null }, ...over });
       const stageCard = (over = {}) => ({ measured: true, reason: null, card: 1, labels: [], timeline: { measured: true, reason: null, events: [] }, others: { measured: true, reason: null, cards: [] }, ...over });
       const lowRead = (paths, over = {}) => pullLowRiskReading(armPullJson(over.pull ?? {}), paths, {
         timeline: { measured: true, reason: null, events: over.events ?? [] },
@@ -3661,7 +3661,7 @@ export async function selfTest() {
       // over a record that verifies it plans nobody. Each pinned with the control one step away.
       const CL = '.claude/skills/pm-dispatch/SKILL.md';
       const RC_BODY = (line) => `Fixes #1\n\nClause-②: no\nMetadata-protocol: none\n${line === null ? '' : `${line}\n`}`;
-      const rcRecord = (value = 'none', over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: null, ruleChangeVerified: value === null ? { state: 'missing' } : { state: 'read', value }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null }, ...over });
+      const rcRecord = (value = 'none', over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: null, tierDeclared: false, ruleChangeVerified: value === null ? { state: 'missing' } : { state: 'read', value }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null }, ...over });
       const rcRead = (line, record = rcRecord()) => pullLowRiskReading(armPullJson({ body: RC_BODY(line) }), [CL], record === null ? {} : { record });
       const rcPlan = (paths, reading) => planPair({ paths, repo: REPO, lowRisk: reading });
       t('⭐ split plan: `Rule-change: none` over a record that verifies it is Tier S and plans NOBODY; the control — the same pull read on its path list alone — plans both', [rcPlan([CL], rcRead('Rule-change: none')), rcPlan([CL], null)].map((p) => [p.tier, p.toRequest, p.ruleChangeVerdict?.declared ?? null]), [[GOVERNED_TIER_S, [], 'none'], [GOVERNED_TIER_H, [A1, A2], null]]);

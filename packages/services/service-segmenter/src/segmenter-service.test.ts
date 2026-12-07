@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { keywordTerms } from '@objectstack/core';
 import type { SegmenterEntry } from '@objectstack/spec/contracts';
-import { SegmenterService, createSegmenterService } from './segmenter-service.js';
+import { SegmenterService, createSegmenterService, keyOf } from './segmenter-service.js';
+import { PLATFORM_WORDS } from './platform-words.js';
 import { isNotInstalled, jiebaLoader, type SegmenterLoad } from './jieba-loader.js';
 
 const jieba = await createSegmenterService();
@@ -200,6 +201,46 @@ describe('SegmenterService — supplied entries over the platform defaults', () 
   });
 });
 
+describe('SegmenterService — cut: the terms and the stop words dropped, one cut with keywordTerms', () => {
+  const QUESTIONS = ['出差住宿费2000元以下需要审批吗', '涉密人员脱密期是多久', '我在集团干了12年了，一年有几天年假？', 'X-200 leave policy'];
+  const ENTRIES: SegmenterEntry[] = [{ term: '审批', kind: 'stop_word' }, { term: '明规条款', kind: 'word' }];
+
+  it('answers as terms exactly what keywordTerms answers, on the dictionary and the fallback, with entries or none', () => {
+    for (const service of [jieba, windows]) {
+      for (const q of QUESTIONS) {
+        expect(service.cut(q).terms, q).toEqual(service.keywordTerms(q));
+        expect(service.cut(q, { entries: ENTRIES }).terms, q).toEqual(service.keywordTerms(q, { entries: ENTRIES }));
+      }
+    }
+  });
+
+  it('reports the platform and the supplied stop words it dropped, once each, in question order', () => {
+    expect(jieba.cut('出差住宿费2000元以下需要审批吗').stopWords).toEqual(['需要', '吗']);
+    expect(jieba.cut('出差住宿费2000元以下需要审批吗', { entries: ENTRIES }).stopWords).toEqual(['需要', '审批', '吗']);
+    expect(jieba.cut('需要什么？需要多久？').stopWords).toEqual(['需要', '什么', '多久']);
+    // The fallback takes a stop word of two characters out of the run before it windows it.
+    expect(windows.cut('涉密人员脱密期是多久').stopWords).toEqual(['多久']);
+    // A question with no stop word reports none.
+    expect(jieba.cut('X-200 leave policy').stopWords).toEqual([]);
+  });
+
+  it('does not report a platform stop word a disabled entry withdraws: it is a term again', () => {
+    const withdrawn = jieba.cut('需要审批吗', { entries: [{ term: '需要', kind: 'stop_word', enabled: false }] });
+    expect(withdrawn.stopWords).toEqual(['吗']);
+    expect(withdrawn.terms).toContain('需要');
+  });
+
+  it('refuses record_search as keywordTerms does', () => {
+    let thrown: unknown;
+    try {
+      jieba.cut('年假', { purpose: 'record_search' });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501 });
+  });
+});
+
 describe('SegmenterService — purpose', () => {
   it('defaults to knowledge and refuses record_search with NOT_IMPLEMENTED', () => {
     expect(jieba.keywordTerms('年假', { purpose: 'knowledge' })).toEqual(jieba.keywordTerms('年假'));
@@ -222,5 +263,18 @@ describe('isNotInstalled', () => {
     expect(isNotInstalled(Object.assign(new Error("Cannot find module '@node-rs/jieba'"), { code: 'MODULE_NOT_FOUND' }))).toBe(true);
     expect(isNotInstalled(nested)).toBe(false);
     expect(isNotInstalled(new Error('Cannot find native binding'))).toBe(false);
+  });
+});
+
+describe('keyOf — the one comparison key', () => {
+  it('is NFKC, trimmed, lower case', () => {
+    expect(keyOf(' ＯＡ审批 ')).toBe('oa审批');
+  });
+
+  it("spells every platform word as its own key, so sys_search_term's raw-text platform-word rule is the service's compare", () => {
+    // The object's rule compares the stored term as written; a future word in
+    // upper case or full-width form would let its other spelling be disabled
+    // past the rule. Read against the exported key itself, so it cannot drift.
+    for (const term of PLATFORM_WORDS) expect(keyOf(term), term).toBe(term);
   });
 });

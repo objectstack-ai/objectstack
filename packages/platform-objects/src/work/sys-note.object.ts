@@ -36,6 +36,7 @@ export const SysNote = ObjectSchema.create({
   label: 'Note',
   pluralLabel: 'Notes',
   icon: 'notebook-pen',
+  color: 'amber',
   description: 'Notes: a title and a formatted body.',
   nameField: 'heading',
   highlightFields: ['owner_id', 'updated_at'],

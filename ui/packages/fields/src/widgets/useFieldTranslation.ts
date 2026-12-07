@@ -147,6 +147,15 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.preferenceOption.notConfigured': '{{value}} (not configured)',
   'fields.preferenceOption.notInList': '{{value}} (not in the list)',
   'fields.preferenceOption.useTyped': 'Use "{{value}}"',
+  // objectstack#39651 — the chosen topic's template variables (`NotificationTopicVariables`).
+  'fields.notificationTopicVariables.declared': 'Values this topic sends',
+  'fields.notificationTopicVariables.none': 'This topic sends no values of its own.',
+  'fields.notificationTopicVariables.alwaysToo': 'Every template can also use',
+  'fields.notificationTopicVariables.generic': 'Values any template can use',
+  'fields.notificationTopicVariables.genericTitle': "The notification's own title",
+  'fields.notificationTopicVariables.genericBody': "The notification's own text",
+  'fields.notificationTopicVariables.genericTopic': 'The topic it was sent under',
+  'fields.notificationTopicVariables.genericPayload': 'Any other value its topic sends, by its key',
   // `quiet-hours`: the window's three part labels, its readonly line, the
   // two notes about what the window holds, the refusal of a half-entered
   // window, the unreadable-value note and its replace button, and the mark on
@@ -233,6 +242,7 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // `… latitude "12abc" and longitude "34xyz" are not numbers. …`.
   'fields.location.latitude': 'latitude',
   'fields.location.longitude': 'longitude',
+  'fields.location.useMyLocation': 'Use my location',
   'fields.location.refusedResidueOne':
     'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
   'fields.location.refusedResidue':
@@ -273,11 +283,17 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.datePicker.openCalendar': 'Open calendar',
   'fields.datePicker.invalid':
     'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
+  // objectstack#40010 — the `time` picker's clock button and its refusal.
+  'fields.timePicker.openClock': 'Open time picker',
+  'fields.timePicker.invalid':
+    'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
   // objectui#3342 — the tags widget's input hint. Used only when the field
   // author declared no `placeholder` of their own (author declaration wins).
   'fields.tags.placeholder': 'Type and press Enter to add…',
   // objectstack#35688 — the grid cell editor's tag list and colour swatches.
-  'fields.tags.add': 'Add "{{value}}"',
+  // No quotes round the value: the list draws it as the badge it becomes
+  // (objectstack#40007).
+  'fields.tags.add': 'Add {{value}}',
   'fields.color.swatches': 'Colors',
   'fields.color.custom': 'Custom color',
   // objectui#4028 — `AddressField`'s five sub-labels. The parts of an address

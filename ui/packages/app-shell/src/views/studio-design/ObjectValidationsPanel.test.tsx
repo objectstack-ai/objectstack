@@ -10,6 +10,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+import { I18nProvider } from '@object-ui/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The rule editor's CEL authoring loads these lazily; paid here at collection,
 // never inside a clocked case.
 import '@objectstack/lint';
@@ -39,7 +41,11 @@ describe('ObjectValidationsPanel', () => {
     render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} />);
     expect(screen.getByText('no_negative')).toBeTruthy();
     expect(screen.getByText('status_flow')).toBeTruthy();
-    expect(screen.getByText('state_machine')).toBeTruthy();
+    // The badge names the type as the Type picker does (the row's head); the
+    // stored value is its tooltip.
+    const badges = screen.getAllByTestId('rule-type-badge');
+    expect(badges.map((b) => b.textContent)).toEqual(['Condition', 'State machine']);
+    expect(badges.map((b) => b.getAttribute('title'))).toEqual(['script', 'state_machine']);
   });
 
   it('adds a script rule from the New menu WITHOUT writing it until it has a condition (objectui#11820)', () => {
@@ -171,9 +177,10 @@ describe('an installed object: the package rules read-only beside the customer r
     fireEvent.click(screen.getByText('New'));
     fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
     fireEvent.click(screen.getByRole('button', { name: 'Condition — reject the save when it is true' }));
-    // `validation_2` is the package's: the new rule is named past it.
+    // `validation_2` is the package's: the new rule is named past it, with
+    // the customer suffix (objectstack#39661).
     expect(screen.getAllByText('validation_2')).toHaveLength(1);
-    expect(screen.getByText('validation_3')).toBeInTheDocument();
+    expect(screen.getByText('validation_3__c')).toBeInTheDocument();
   });
 
   it('typing a package rule’s name into a customer rule is refused, and nothing is written', () => {
@@ -196,5 +203,175 @@ describe('an installed object: the package rules read-only beside the customer r
     render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} />);
     expect(screen.queryByTestId('rule-from-package')).toBeNull();
     expect(screen.getByDisplayValue('金额不能为负')).toBeEnabled();
+  });
+});
+
+/**
+ * objectstack#39661 (ruling 7411414171, B) — on an installed object every name
+ * the panel derives for a customer rule ends in `__c`, the customer suffix the
+ * extension door requires, so a package's next version can never take it.
+ * The minted name and the name read off the message both carry it.
+ */
+describe('an installed object: a customer rule’s derived name ends in __c (objectstack#39661)', () => {
+  const packageRule = {
+    type: 'script',
+    name: 'validation_2',
+    message: 'Package says no',
+    condition: 'record.amount > 100',
+  };
+  const customer = {
+    fields: draft.fields,
+    validations: [{ type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' }],
+  };
+
+  function PairHarness({ onPatch }: { onPatch: (p: Record<string, unknown>) => void }) {
+    const [d, setD] = React.useState<Record<string, unknown>>(customer);
+    return (
+      <ObjectValidationsPanel
+        draft={d}
+        onPatch={(p) => {
+          onPatch(p);
+          setD((prev) => ({ ...prev, ...p }));
+        }}
+        packageRules={[packageRule]}
+      />
+    );
+  }
+  const addCondition = () => {
+    fireEvent.click(screen.getByText('New'));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Condition — reject the save when it is true' }));
+  };
+  const nameBox = () => screen.getByRole('textbox', { name: /API name/ }) as HTMLInputElement;
+  const messageBox = () => screen.getByRole('textbox', { name: /Error message/ }) as HTMLInputElement;
+
+  it('the minted name of a new rule ends in __c', () => {
+    render(<PairHarness onPatch={() => {}} />);
+    addCondition();
+    expect(nameBox().value).toBe('validation_3__c');
+  });
+
+  it('the name read off the message ends in __c, and follows the message', () => {
+    render(<PairHarness onPatch={() => {}} />);
+    addCondition();
+    fireEvent.change(messageBox(), { target: { value: 'Too big' } });
+    expect(nameBox().value).toBe('too_big__c');
+    fireEvent.change(messageBox(), { target: { value: 'Way too big' } });
+    expect(nameBox().value).toBe('way_too_big__c');
+  });
+
+  it('CONTROL: on an object of the customer’s own, a minted name carries no suffix', () => {
+    render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} />);
+    addCondition();
+    expect(nameBox().value).toBe('validation_3');
+  });
+});
+
+/**
+ * objectstack#39661 (ruling 7411414171, B) — a customer rule under a name a
+ * package rule holds does not run: the registry leaves the copy out and runs
+ * the package's rule. The panel lists the package's rule as the package's
+ * (read-only, its name refused) and lists the customer's copy beside it, named
+ * as taken, never as a live rule of the customer's; renaming the copy frees it.
+ */
+describe('an installed object: a customer copy under a package rule’s name is held (objectstack#39661)', () => {
+  const packageRule = {
+    type: 'script',
+    name: 'credit_check',
+    message: 'Package says no',
+    condition: 'record.amount > 100',
+  };
+  const heldCopy = { ...packageRule, message: 'Mine now', active: false };
+  const freeRule = { type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' };
+  const customer = { fields: draft.fields, validations: [heldCopy, freeRule] };
+
+  function HeldHarness({ onPatch }: { onPatch: (p: Record<string, unknown>) => void }) {
+    const [d, setD] = React.useState<Record<string, unknown>>(customer);
+    return (
+      <ObjectValidationsPanel
+        draft={d}
+        onPatch={(p) => {
+          onPatch(p);
+          setD((prev) => ({ ...prev, ...p }));
+        }}
+        packageRules={[packageRule]}
+      />
+    );
+  }
+
+  it('lists the package’s rule as the package’s and the customer’s copy as held, each in its own row', () => {
+    render(<HeldHarness onPatch={() => {}} />);
+    const fromPackage = screen.getAllByTestId('rule-from-package');
+    expect(fromPackage).toHaveLength(1);
+    expect(fromPackage[0].closest('button')).toHaveTextContent('Package says no');
+    const held = screen.getAllByTestId('rule-held-by-package');
+    expect(held).toHaveLength(1);
+    expect(held[0]).toHaveTextContent('credit_check');
+    expect(held[0].closest('button')).toHaveTextContent('Mine now');
+    // CONTROL: the customer's free rule carries neither mark.
+    const free = screen.getByText('no_negative__c').closest('button')!;
+    expect(within(free).queryByTestId('rule-held-by-package')).toBeNull();
+    expect(within(free).queryByTestId('rule-from-package')).toBeNull();
+  });
+
+  it('selecting each row opens that rule: the package’s read-only, the customer’s copy editable and named as taken', () => {
+    render(<HeldHarness onPatch={() => {}} />);
+    // Selected first: the package's rule, read-only.
+    expect(screen.getByDisplayValue('Package says no')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('rule-held-by-package').closest('button')!);
+    expect(screen.getByDisplayValue('Mine now')).toBeEnabled();
+    expect(screen.queryByDisplayValue('Package says no')).toBeNull();
+    expect(screen.getByTestId('rule-held-copy')).toHaveTextContent('credit_check');
+    fireEvent.click(screen.getByTestId('rule-from-package').closest('button')!);
+    expect(screen.getByDisplayValue('Package says no')).toBeDisabled();
+  });
+
+  it('renaming the held copy to a free name writes it and frees it; the package’s name stays refused', () => {
+    const onPatch = vi.fn();
+    render(<HeldHarness onPatch={onPatch} />);
+    fireEvent.click(screen.getByTestId('rule-held-by-package').closest('button')!);
+    const nameInput = screen.getByDisplayValue('credit_check');
+    fireEvent.change(nameInput, { target: { value: 'credit_check__c' } });
+    expect(onPatch).toHaveBeenLastCalledWith({
+      validations: [expect.objectContaining({ name: 'credit_check__c', message: 'Mine now' }), freeRule],
+    });
+    expect(screen.queryByTestId('rule-held-by-package')).toBeNull();
+    expect(screen.queryByTestId('rule-held-copy')).toBeNull();
+    // The package's rule is untouched and still listed as the package's.
+    expect(screen.getAllByTestId('rule-from-package')).toHaveLength(1);
+    // Typing the package's name back is refused, and nothing is written.
+    const calls = onPatch.mock.calls.length;
+    fireEvent.change(screen.getByDisplayValue('credit_check__c'), { target: { value: 'credit_check' } });
+    expect(screen.getByTestId('rule-name-taken')).toHaveTextContent('credit_check');
+    expect(onPatch.mock.calls.length).toBe(calls);
+  });
+});
+
+describe('the rule card names its type in the reader’s language (objectstack#39710)', () => {
+  const zhDraft = {
+    ...draft,
+    validations: [
+      ...draft.validations,
+      { type: 'not_a_rule_type', name: 'odd_one', message: '未知类型' },
+    ],
+  };
+
+  it('a zh reader reads the Type picker’s name on the badge, never the stored `script`', async () => {
+    await loadStudioCatalogue('zh');
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <ObjectValidationsPanel draft={zhDraft} onPatch={() => {}} />
+      </I18nProvider>,
+    );
+    const badges = screen.getAllByTestId('rule-type-badge');
+    // The script rule's badge is the head of its picker row, 「条件——条件为真时拒绝保存」.
+    expect(badges[0].textContent).toBe('条件');
+    expect(badges[0].getAttribute('title')).toBe('script');
+    expect(screen.queryByText('script')).toBeNull();
+  });
+
+  it('CONTROL: a type the picker does not offer keeps its stored value', () => {
+    render(<ObjectValidationsPanel draft={zhDraft} onPatch={() => {}} />);
+    expect(screen.getAllByTestId('rule-type-badge')[2].textContent).toBe('not_a_rule_type');
   });
 });

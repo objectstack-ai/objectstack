@@ -70,6 +70,7 @@ import {
   type WidgetRenderer,
 } from './widgets.js';
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
+import { flatRowFieldSpec } from './flat-row-field-spec.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
@@ -1388,8 +1389,9 @@ function SchemaFormBody({
           widgetContext={widgetContext}
           // Honor an explicit `widget` declared on a raw JSON-schema property
           // (e.g. createSchema's `object: { widget: 'ref:object' }`) so the
-          // flat auto-form can use rich pickers, not just type inference.
-          fieldSpec={(props[key] as any)?.widget ? { field: key, widget: (props[key] as any).widget } : undefined}
+          // flat auto-form can use rich pickers, not just type inference, and
+          // a create form's localized words (`./flat-row-field-spec.ts`).
+          fieldSpec={flatRowFieldSpec(key, props[key])}
           formData={v as Record<string, unknown>}
           inactiveRetained={
             rowGate(

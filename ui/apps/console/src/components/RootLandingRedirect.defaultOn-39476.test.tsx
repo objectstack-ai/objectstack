@@ -2,7 +2,7 @@
 
 /**
  * A permission set's `tabPermissions[app] = 'default_on'` is its holders'
- * first-landing app (the maintainer's ruling on #39408 item 2, option D). From 768 px up `/` hands off to `/home`, which
+ * first-landing app (the maintainer's ruling on #39408 item 2, option D). At every width `/` hands off to `/home`, which
  * renders `RootLandingRedirect` inside `ConsolePermissionsScope`; the merged
  * map reaches the resolver through the permission context.
  *
@@ -22,13 +22,14 @@ import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/pe
 const facts = vi.hoisted(() => ({
   apps: [] as any[],
   lastApp: null as string | null,
+  phone: false,
 }));
 
 vi.mock('@object-ui/app-shell', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   LoadingFallback: () => <div data-testid="loading-fallback" />,
   RedirectWithSplash: ({ to, replace }: { to: string; replace?: boolean }) => <Navigate to={to} replace={replace} />,
-  usePhoneViewport: () => false,
+  usePhoneViewport: () => facts.phone,
   useServedApps: (apps: any[]) => apps ?? [],
   useLauncherApps: (apps: any[] | undefined) => ({ apps: apps ?? [], pending: false }),
   useLastApp: () => ({ lastApp: facts.lastApp, settled: true, rememberApp: () => {} }),
@@ -84,28 +85,41 @@ function landAt(tabPermissions?: Record<string, string>): string {
 afterEach(() => {
   cleanup();
   facts.lastApp = null;
+  facts.phone = false;
 });
 
-describe('RootLandingRedirect — a held default_on app is the desktop landing', () => {
+describe('RootLandingRedirect — a held default_on app is the landing (objectstack#39872 order)', () => {
   const APPS = [
-    { name: 'showcase', isDefault: true },
+    { name: 'showcase' },
     { name: 'repairs' },
     { name: 'setup', _packageId: 'com.objectstack.setup' },
+    { name: 'workbench', _packageId: 'com.objectstack.workbench' },
   ];
 
-  it('a new hire lands in the default_on app, ahead of the isDefault app', () => {
+  it('a new hire lands in the default_on app, ahead of the workbench', () => {
     facts.apps = APPS;
     expect(landAt({ repairs: 'default_on', showcase: 'visible' })).toBe('/apps/repairs');
   });
 
-  it('the control: with no tabPermissions in the answer, isDefault decides as before', () => {
+  it('the control: with no tabPermissions in the answer, the workbench', () => {
     facts.apps = APPS;
-    expect(landAt(undefined)).toBe('/apps/showcase');
+    expect(landAt(undefined)).toBe('/apps/com.objectstack.workbench');
   });
 
-  it('the last-used app still wins', () => {
+  it('default_on beats the last-used app', () => {
     facts.apps = APPS;
     facts.lastApp = 'showcase';
+    expect(landAt({ repairs: 'default_on' })).toBe('/apps/repairs');
+  });
+
+  it('the declared isDefault app beats default_on', () => {
+    facts.apps = [{ ...APPS[0], isDefault: true }, ...APPS.slice(1)];
     expect(landAt({ repairs: 'default_on' })).toBe('/apps/showcase');
+  });
+
+  it('a phone reads default_on too', () => {
+    facts.apps = APPS;
+    facts.phone = true;
+    expect(landAt({ repairs: 'default_on' })).toBe('/apps/repairs');
   });
 });

@@ -12,7 +12,9 @@
  * page record's currency, in each cell and in the body table's totals line,
  * though the rows hold the relation as a bare id. A sibling-pointer amount
  * reads each row's own code. The total is the server's sum over the parent's
- * lines (objectstack#35597), drawn in the parent's currency.
+ * lines (objectstack#35597), drawn in the parent's currency; the invoice rolls
+ * the amount up with `sum`, which is what makes it a totalled column
+ * (objectstack#39800).
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -38,12 +40,19 @@ const ROWS = [
   { id: 'l1', name: 'L1', invoice: 'i1', amount: 1234.5, fee: 10, currency_code: 'JPY' },
   { id: 'l2', name: 'L2', invoice: 'i1', amount: 100, fee: 10, currency_code: 'JPY' },
 ];
+const INVOICE = {
+  name: 'inv',
+  fields: {
+    currency_code: { type: 'text' },
+    lines_total: { type: 'summary', summaryOperations: { object: 'inv_line', field: 'amount', function: 'sum' } },
+  },
+};
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\u00a0/g, ' ');
 
 function renderOnParent(parent: Record<string, unknown>, columns: Array<{ field: string; label: string }>) {
   return render(
     <LocalizationProvider value={{ locale: 'en-US', currency: 'USD' }}>
-      <RecordContextProvider objectName="inv" recordId={String(parent.id)} objectSchema={{ name: 'inv', fields: { currency_code: { type: 'text' } } }} data={parent}>
+      <RecordContextProvider objectName="inv" recordId={String(parent.id)} objectSchema={INVOICE} data={parent}>
         <RecordBodyTablesContext.Provider value={new Set(['inv_line.invoice'])}>
           <RelatedList
             title="Lines"

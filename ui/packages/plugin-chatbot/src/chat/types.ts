@@ -84,6 +84,13 @@ export interface ChatbotEnhancedMessage {
    */
   turnEnd?: TurnEndParsed;
   /**
+   * objectstack#40047 — the person stopped this message's turn, and this is
+   * the turn's last message: a stop the server answered as held stopped in
+   * this session, or a stored turn end with `stopped: true`. Draws the
+   * Stopped note under the message (`TurnStoppedNote`).
+   */
+  stopped?: boolean;
+  /**
    * The turn the message belongs to: the id the server stored it under, which
    * the answer's rating routes address. A live answer takes the id of the user
    * message that started its turn (the `turnId` the chat transport sends); a
@@ -544,7 +551,7 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * the body section it cites when it names one; the host opens the record at
    * that section.
    */
-  onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string }) => void;
+  onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string; quote?: string; siblingQuotes?: string[]; context?: string }) => void;
   /**
    * objectstack#31869 — open the list a `/list/OBJECT` link in an answer
    * names: the object, and optionally a view and the Filter panel conditions.
@@ -710,7 +717,17 @@ export type ToolDecisionState =
   | { state: 'success'; message?: string; decision?: 'approved' | 'rejected'; result?: unknown }
   | { state: 'held'; message?: string; decision?: 'approved'; result?: unknown }
   | { state: 'expired'; message?: string; decision?: 'approved' | 'rejected' }
-  | { state: 'error'; message: string; decision?: 'approved' | 'rejected' };
+  | {
+      state: 'error';
+      message: string;
+      decision?: 'approved' | 'rejected';
+      /**
+       * The server's `error.details.reason` for a refused decision, when it
+       * sent one (e.g. `pending_action_session_required`). A card that knows
+       * the reason draws its localized sentence in place of `message`.
+       */
+      reason?: string;
+    };
 
 export interface ChatbotModelOption {
   id: string;

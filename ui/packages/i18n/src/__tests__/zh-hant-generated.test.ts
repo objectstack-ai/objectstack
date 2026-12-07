@@ -93,6 +93,16 @@ describe('every zh-Hant catalogue is generated, and current', () => {
     expect(conversionFailures()).toEqual([]);
   });
 
+  it('writes the access position as 職位, and leaves every other 岗 alone', () => {
+    expect(zhHans.setupAssignments.positionsTitle).toBe('岗位成员');
+    expect(zhHant.setupAssignments.positionsTitle).toBe('職位成員');
+    // 在岗 ("on duty") is not the position term: the rule must not reach it.
+    expect(zhHant.approvalsInbox.approverUnstaffed).toContain('暫無在崗人員');
+    // Counter-probe on the committed catalogues: the OpenCC reading is gone from both.
+    expect(read('src/locales/zh-Hant.ts')).not.toContain('崗位');
+    expect(read('src/namespaces/marketplace/zh-Hant.ts')).not.toContain('崗位');
+  });
+
   it('converts rather than copies: the probe key is Traditional, and is the converter\'s answer', () => {
     expect(zhHans.common.save).toBe('保存');
     expect(zhHant.common.save).toBe('儲存');

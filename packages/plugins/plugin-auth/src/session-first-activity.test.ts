@@ -21,6 +21,9 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+// Paid at collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin.js';
 import type { AuthManager } from './auth-manager.js';
 
@@ -76,6 +79,7 @@ describe('[#26638] on the real stack, a session row is born with last_activity_a
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(new AuthPlugin({ secret: SECRET, baseUrl: BASE }));
     await kernel.use(new SecurityPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
     manager = kernel.getService<AuthManager>('auth');

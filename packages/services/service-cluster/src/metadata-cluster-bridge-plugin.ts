@@ -35,10 +35,10 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  * state-owner packages only need the `IPubSub` interface, which lives in
  * `@objectstack/spec/contracts`.
  *
- * FIVE lanes, late-bound independently (lanes 1 to 4 at `kernel:ready`,
+ * SIX lanes, late-bound independently (lanes 1 to 4 and 6 at `kernel:ready`,
  * lane 5 at `kernel:bootstrapped`), because the state
- * that goes stale lives in five different owners (#13331, #13805, #27428,
- * #31597):
+ * that goes stale lives in six different owners (#13331, #13805, #27428,
+ * #31597, #38710):
  *
  *  1. **Metadata service** (`attachClusterPubSub()` — `metadata.changed`):
  *     replays watch events into peer `MetadataManager` caches
@@ -87,6 +87,14 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  *     replicas over the Redis driver (`declaresMultiReplicaOnRedis`, cloud#3814
  *     R3), so a single node never sees it.
  *
+ *  6. **Knowledge service** (`attachSearchTermChangePubSub()` —
+ *     `search-term.changed`): fans a write of the administrator's search words
+ *     (`sys_search_term`) out to peers, which drop their cached read of them,
+ *     so the next search on every replica cuts its question with the new
+ *     words (objectstack#38710). The message is an address, never a value. The
+ *     knowledge service also re-reads them after a short time, because this
+ *     lane, like every other, delivers at most once.
+ *
  * Activates each lane only when the cluster service and that lane's state
  * owner are present and expose the seam. Late binding is achieved via the
  * `kernel:ready` lifecycle hook.
@@ -100,7 +108,9 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  * `connector-credential.mutated` — payload shape defined by
  * `ClusterConnectorCredentialMutationPayload` in `@objectstack/service-automation`;
  * `settings.changed` — payload shape defined by
- * `ClusterSettingsChangePayload` in `@objectstack/service-settings`.
+ * `ClusterSettingsChangePayload` in `@objectstack/service-settings`;
+ * `search-term.changed` — payload shape defined by
+ * `ClusterSearchTermChangePayload` in `@objectstack/service-knowledge`.
  *
  * ## Resync after an outage
  *
@@ -118,7 +128,8 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  *     the replica's OWN re-read of its row; a read that fails changes nothing;
  *  3. datasource admin service — `resyncDatasourceMutationPubSub()`;
  *  4. automation service — `resyncConnectorCredentialPubSub()`;
- *  5. settings service — `resyncSettingsChangePubSub()`.
+ *  5. settings service — `resyncSettingsChangePubSub()`;
+ *  6. knowledge service — `resyncSearchTermChangePubSub()`.
  *
  * The in-process driver never emits the event, so the single-node path is
  * unchanged.
@@ -135,6 +146,7 @@ export class MetadataClusterBridgePlugin implements Plugin {
     private detachDatasource?: () => void;
     private detachConnectorCredential?: () => void;
     private detachSettings?: () => void;
+    private detachSearchTerms?: () => void;
     private detachResync?: () => void;
     private readonly laneResyncs: LaneResync[] = [];
 
@@ -153,6 +165,7 @@ export class MetadataClusterBridgePlugin implements Plugin {
             this.attachProtocolLane(ctx, cluster);
             this.attachDatasourceLane(ctx, cluster);
             this.attachConnectorCredentialLane(ctx, cluster);
+            this.attachSearchTermLane(ctx, cluster);
             this.subscribeResync(ctx, cluster);
         });
 
@@ -217,6 +230,15 @@ export class MetadataClusterBridgePlugin implements Plugin {
                 );
             }
             this.detachSettings = undefined;
+            try {
+                this.detachSearchTerms?.();
+            } catch (err) {
+                ctx.logger.error(
+                    'MetadataClusterBridgePlugin: search-term-lane detach error',
+                    err as Error,
+                );
+            }
+            this.detachSearchTerms = undefined;
             this.detachResync?.();
             this.detachResync = undefined;
             this.laneResyncs.length = 0;
@@ -570,6 +592,60 @@ export class MetadataClusterBridgePlugin implements Plugin {
         } catch (err) {
             ctx.logger.error(
                 'MetadataClusterBridgePlugin: settings-lane attach failed',
+                err as Error,
+            );
+        }
+    }
+    /**
+     * Lane 6 — the knowledge service's `search-term.changed` fan-out
+     * (objectstack#38710): the administrator's search words adopting the
+     * family lanes 2 to 5 established.
+     *
+     * Duck-typed exactly like lanes 1 to 5 feature-detect their seams: this
+     * package must not depend on `@objectstack/service-knowledge`. Guarded on
+     * {@link isInProcessClusterDriver} like lanes 2 to 4: the in-process memory
+     * driver fans out to nobody, and a single replica drops its own cache at
+     * the write.
+     */
+    private attachSearchTermLane(ctx: PluginContext, cluster: IClusterService): void {
+        let knowledge: unknown;
+        try {
+            knowledge = ctx.getService<unknown>('knowledge');
+        } catch {
+            ctx.logger.debug(
+                'MetadataClusterBridgePlugin: no "knowledge" service registered, skipping search-term fan-out',
+            );
+            return;
+        }
+
+        const attach = (knowledge as { attachSearchTermChangePubSub?: unknown })
+            .attachSearchTermChangePubSub;
+        if (typeof attach !== 'function') {
+            ctx.logger.debug(
+                'MetadataClusterBridgePlugin: knowledge service does not expose attachSearchTermChangePubSub(), skipping search-term fan-out',
+            );
+            return;
+        }
+
+        if (isInProcessClusterDriver(cluster.driver)) {
+            ctx.logger.debug(
+                `MetadataClusterBridgePlugin: cluster driver "${cluster.driver}" is in-process; search-term fan-out has no peers to reach, skipping`,
+            );
+            return;
+        }
+
+        try {
+            this.detachSearchTerms = (attach as (
+                pubsub: IClusterService['pubsub'],
+                nodeId: string,
+            ) => () => void).call(knowledge, cluster.pubsub, cluster.nodeId);
+            this.registerLaneResync('search-term.changed', knowledge, 'resyncSearchTermChangePubSub');
+            ctx.logger.info(
+                `MetadataClusterBridgePlugin: bridged search-term.changed → cluster.pubsub (node=${cluster.nodeId})`,
+            );
+        } catch (err) {
+            ctx.logger.error(
+                'MetadataClusterBridgePlugin: search-term-lane attach failed',
                 err as Error,
             );
         }

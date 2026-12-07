@@ -52,6 +52,7 @@
 import { describe, it, expect } from 'vitest';
 import { STUDIO_APP } from '../studio.app.js';
 import { ACCOUNT_APP } from '../account.app.js';
+import { WORKBENCH_APP } from '../workbench.app.js';
 import { SETUP_APP } from '../setup.app.js';
 import { SystemOverviewDashboard } from '../dashboards/index.js';
 import { en } from './en.js';
@@ -137,8 +138,12 @@ function navIds(app: { navigation?: unknown[] }): string[] {
 // presence direction reds on an entry that still ships untranslated; delete it
 // after, and the reverse direction stays green over four dead keys — which is
 // the exact "dead weight that reads as coverage" this file exists to refuse.
+//
+// `nav_authorized_assistants` is contributed into Account's Security group by
+// `@objectstack/plugin-auth` (`authorized-assistants-ui.ts`) on `kernel:ready`,
+// whether or not MCP is on — another package this one does not depend on.
 const CONTRIBUTED_NAV_IDS: Readonly<Record<string, readonly string[]>> = {
-  account: ['nav_connect_agent'],
+  account: ['nav_connect_agent', 'nav_authorized_assistants'],
 };
 
 /**
@@ -151,7 +156,7 @@ function navPopulation(app: { name: string; navigation?: unknown[] }): string[] 
 }
 
 describe('every nav id an app presents is translated in every locale', () => {
-  for (const app of [STUDIO_APP, ACCOUNT_APP] as Array<{ name: string; navigation?: unknown[] }>) {
+  for (const app of [STUDIO_APP, ACCOUNT_APP, WORKBENCH_APP] as Array<{ name: string; navigation?: unknown[] }>) {
     for (const [locale, data] of Object.entries(LOCALES)) {
       it(`${app.name} — ${locale}`, () => {
         const nav = (data.apps?.[app.name]?.navigation ?? {}) as Record<string, { label?: string }>;
@@ -174,7 +179,7 @@ describe('every nav id an app presents is translated in every locale', () => {
   // direction that catches dead keys could not be run over the app at all. The
   // union is what lets it run. Exempting contributed keys instead would have
   // bought the same green by giving the assertion up.
-  for (const app of [STUDIO_APP, ACCOUNT_APP] as Array<{ name: string; navigation?: unknown[] }>) {
+  for (const app of [STUDIO_APP, ACCOUNT_APP, WORKBENCH_APP] as Array<{ name: string; navigation?: unknown[] }>) {
     for (const [locale, data] of Object.entries(LOCALES)) {
       it(`${app.name} — ${locale} carries no translation for a removed nav id`, () => {
         const declared = new Set(navPopulation(app));
@@ -310,7 +315,7 @@ describe('the default locale bundle serves the declared source string verbatim',
     if (served !== source) drift.push({ path, source, en: served });
   };
 
-  const APPS = [SETUP_APP, STUDIO_APP, ACCOUNT_APP] as unknown as Array<{
+  const APPS = [SETUP_APP, STUDIO_APP, ACCOUNT_APP, WORKBENCH_APP] as unknown as Array<{
     name: string;
     label?: string;
     description?: string;

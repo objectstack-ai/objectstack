@@ -1,5 +1,69 @@
 # @objectstack/plugin-mcp-server
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 5c00c57: docs(skills, spec, mcp): the UI skill shows a `BulkActionResult` entry and what a "stepped" form is, and the remaining AI tool name statements spell the qualified name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `skills/objectstack-ui/rules/actions.md`: the selection bullet now shows the value an `execution: 'aggregate'` body resolves with, as `BulkActionResultSchema` declares it: `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason under `message` and not `error`. The bullet named the type without an entry, and answers written from it put the reason under `error` or pushed objects into `succeeded`, neither of which parses.
+  - `skills/objectstack-ui/rules/list-views.md`: Forms now says a "stepped" form is the object's field groups in order (on a `form` item, `type: 'wizard'`), before any `kind: 'react'` wizard page.
+  - `skills/objectstack-ai/SKILL.md`: an AI-exposed action's tool is spelled `action_<object>__<action>` (`action_<action>` for a top-level action) in the Skills example and under "Actions as AI Tools". Eval case 1 of `skills-tools-knowledge` says the action is bound to `support_case` and requires `action_support_case__crm_escalate_case`.
+  - `@objectstack/spec`: the `stack.tools` description and its TSDoc spell the same two names in place of `action_<name>`. Text only: no schema shape changes.
+  - `@objectstack/mcp`: the README's skill-prompt paragraph spells the same names.
+  
+  The older `action_<action>` spelling of an object-bound action still resolves, to every action of that name whatever its object; nothing an author wrote before is refused.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [05c3f32]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [b2006d3]
+- Updated dependencies [8b67dcd]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [6b551a0]
+- Updated dependencies [96fa9ef]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [9317722]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/lint@19.0.0-next.5
+  - @objectstack/rest@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

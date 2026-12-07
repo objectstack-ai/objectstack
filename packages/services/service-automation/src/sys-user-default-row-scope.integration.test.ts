@@ -44,6 +44,7 @@ import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/o
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { RLSCompiler, SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
@@ -128,6 +129,7 @@ describe("sys_user's one `||` default keeps the reader's own row on every user-c
       defaultPermissionSets: [...securityDefaultPermissionSets, STAR_READER],
       fallbackPermissionSet: null,
     }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');
@@ -295,6 +297,7 @@ describe('the registry\'s `extend` rule on a booted composition', () => {
     await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     return kernel.getService<ObjectQL>('objectql');
   }

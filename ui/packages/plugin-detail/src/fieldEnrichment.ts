@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { isInlineExcludedFieldType, isMaskedFieldType } from '@object-ui/fields';
+import { isInlineExcludedFieldType, isMaskedFieldType, mapFieldTypeToFormType } from '@object-ui/fields';
 import { isExpressionComputedField } from '@object-ui/core';
 
 /**
@@ -120,8 +120,15 @@ export function isComputedDetailField(
  * nothing, and `InlineFieldInput` routes it to `TextAreaField`, the fields
  * package's multi-line widget (the one a `textarea` field edits with in the
  * record form and in a grid cell), never to that terminal input. The grid
- * keeps the exclusion for `markdown`. `html` and
- * `richtext` are not exempt: they stay excluded, unchanged.
+ * keeps the exclusion for `markdown`.
+ *
+ * `html` and `richtext` joined it in objectstack#40011, on the same footing:
+ * their stored value is source text too (HTML), the row edits it in the
+ * long-content panel (`LongContentEditorPanel`: the source editor beside a
+ * preview drawn by the type's own read renderer, so HTML goes through the same
+ * sanitizer as the read face), and the whole-record session routes them to the
+ * same multi-line `TextAreaField` as `markdown`. The grid's rule is unchanged:
+ * it edits the three in its own cell panel.
  *
  * The credential and container members are excluded for a VALUE reason — masked
  * on read, or object-shaped — and that argument transfers to the detail page
@@ -142,6 +149,8 @@ export const DETAIL_ROUTED_INLINE_TYPES = new Set<string>([
   'video',
   'audio',
   'markdown',
+  'html',
+  'richtext',
 ]);
 
 /**
@@ -174,6 +183,41 @@ function isExcludedForDetail(fieldType: unknown): boolean {
   if (typeof fieldType !== 'string') return false;
   if (DETAIL_ROUTED_INLINE_TYPES.has(fieldType)) return false;
   return isInlineExcludedFieldType(fieldType);
+}
+
+/**
+ * The excluded types the record form edits (objectstack#40011): the
+ * credentials, masked on read (`password`, `secret`), and the containers, whose
+ * value is a structured editor or a sub-grid (`object`, `grid`). Their
+ * aliases resolve through the fields package's form map (`composite`, `record`
+ * and `repeater` to `object`). The other excluded types are left out on purpose:
+ * `vector` has no form widget a person types into, and the computed types have
+ * no value to author anywhere.
+ */
+const EDIT_IN_FORM_TYPES = new Set<string>(['password', 'secret', 'object', 'grid']);
+
+function editsInFormOnly(fieldType: unknown): boolean {
+  if (typeof fieldType !== 'string') return false;
+  if (EDIT_IN_FORM_TYPES.has(fieldType)) return true;
+  return EDIT_IN_FORM_TYPES.has(mapFieldTypeToFormType(fieldType).replace(/^field:/, ''));
+}
+
+/**
+ * Does this row offer "Edit in form" (objectstack#40011): a type the row cannot
+ * edit in place ({@link isInlineExcludedDetailFieldType}) that the record form
+ * edits. Read off the view type or the object type, so a `secret` column keeps
+ * the way to its form when a view authors a display type over it.
+ *
+ * Says nothing about whether THIS reader may change the field: the caller
+ * still asks the readonly, computed, system and write-grant questions it asks
+ * of every editable row.
+ */
+export function isEditInFormDetailFieldType(
+  viewFieldType: unknown,
+  objectFieldType: unknown,
+): boolean {
+  if (!isInlineExcludedDetailFieldType(viewFieldType, objectFieldType)) return false;
+  return editsInFormOnly(viewFieldType) || editsInFormOnly(objectFieldType);
 }
 
 /**

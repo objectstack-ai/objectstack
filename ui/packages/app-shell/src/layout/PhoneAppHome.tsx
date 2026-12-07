@@ -14,11 +14,20 @@
  * a portal. So the page cannot list an entry the sidebar hides, or order
  * them differently: there is one menu, shown in a second place.
  *
+ * The workbench's home on a phone draws the workbench's ask-AI box, with its
+ * suggested questions, above the menu (`WorkbenchAskSlot`, objectstack#39878):
+ * the same box its desktop home draws under the greeting, asking about every
+ * app. No other app's home draws it.
+ *
  * @module
  */
 
 import * as React from 'react';
 import { useLayoutEffect, useRef } from 'react';
+import { useMetadata } from '../providers/MetadataProvider.js';
+import { matchAppBySegment } from '../utils/appRoute.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { WorkbenchAskSlot } from '../console/workbench/WorkbenchAskSlot.js';
 
 interface SlotContextValue {
   slot: HTMLElement | null;
@@ -56,9 +65,23 @@ export interface PhoneAppHomeProps {
   basePath: string;
 }
 
+/** The app a home's address names: its last segment, matched as the router matches it. */
+function useAppAt(basePath: string): { name?: unknown; _packageId?: unknown } | undefined {
+  const { apps } = useMetadata();
+  const segment = basePath.split('/').pop();
+  let decoded: string | undefined;
+  try {
+    decoded = segment ? decodeURIComponent(segment) : undefined;
+  } catch {
+    decoded = segment;
+  }
+  return matchAppBySegment(apps, decoded);
+}
+
 export function PhoneAppHome({ basePath }: PhoneAppHomeProps) {
   const setSlot = React.useContext(PhoneAppHomeSlotContext)?.setSlot;
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const workbench = isWorkbenchApp(useAppAt(basePath));
 
   // Come back where the page was left: the menu renders into the slot in the
   // same commit, so the restore waits a frame for the rows (a long menu draws
@@ -92,6 +115,7 @@ export function PhoneAppHome({ basePath }: PhoneAppHomeProps) {
 
   return (
     <div ref={rootRef} data-testid="phone-app-home" className="px-2 pb-6 pt-2">
+      {workbench && <WorkbenchAskSlot className="px-2 pb-3 pt-1" />}
       <div ref={setSlot} data-testid="phone-app-home-menu" />
     </div>
   );

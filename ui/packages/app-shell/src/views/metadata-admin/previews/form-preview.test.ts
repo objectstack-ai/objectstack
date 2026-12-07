@@ -5,7 +5,6 @@ import {
   INLINE_FORM_TYPES,
   OVERLAY_FORM_TYPES,
   isOverlayFormType,
-  toInlineFormType,
 } from './form-preview';
 import { BLOCK_CONFIG } from './block-config';
 
@@ -18,19 +17,6 @@ describe('form-preview — overlay/inline classifier', () => {
     }
     expect(isOverlayFormType(undefined)).toBe(false);
     expect(isOverlayFormType(42)).toBe(false);
-  });
-
-  it('toInlineFormType collapses overlay types to simple, passes inline through', () => {
-    expect(toInlineFormType('drawer')).toBe('simple');
-    expect(toInlineFormType('modal')).toBe('simple');
-    expect(toInlineFormType('wizard')).toBe('wizard');
-    expect(toInlineFormType('tabbed')).toBe('tabbed');
-    // `split` left the `object-form` block (ADR-0050, #27159): a stored block
-    // not yet converted previews as the default layout.
-    expect(toInlineFormType('split')).toBe('simple');
-    expect(toInlineFormType('simple')).toBe('simple');
-    expect(toInlineFormType(undefined)).toBe('simple');
-    expect(toInlineFormType('nonsense')).toBe('simple');
   });
 
   it('inline and overlay sets never overlap', () => {

@@ -36,6 +36,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { SysStandardUnitSetting } from '@objectstack/platform-objects/system';
 import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const OBJ = 'sys_standard_unit_setting';
@@ -145,6 +146,7 @@ describe('sys_standard_unit_setting on a real stack: administrator sets and clea
     await kernel.use(objectsPlugin());
     await kernel.use(new AuditPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
 

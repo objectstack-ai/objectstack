@@ -30,7 +30,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
@@ -47,7 +47,7 @@ vi.mock('sonner', async (importOriginal) => {
 });
 
 const { RegisterPage } = await import('../RegisterPage');
-const { VerifyEmailPromptPage } = await import('../VerifyEmailPromptPage');
+const { VerifyEmailPromptPage, RESEND_COOLDOWN_SECONDS } = await import('../VerifyEmailPromptPage');
 
 /** The three configurations the console ships in (see authExitBasename.test). */
 const MOUNTS = {
@@ -143,6 +143,7 @@ afterEach(() => {
   cleanup();
   baseEl?.remove();
   baseEl = null;
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -185,8 +186,14 @@ describe('RegisterPage — the verification mail carries ?redirect= (objectui#10
 describe('VerifyEmailPromptPage — the resent mail carries ?redirect= too (objectui#10893)', () => {
   async function resendCallback(name: MountName, search: string): Promise<[unknown, unknown]> {
     // The resend after a sign-up, which marks its arrival as sent (objectstack#34706).
+    // objectstack#39868 — that send starts the resend cooldown; wait it out.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
     const mount = mountConsole(name, `/verify-email-prompt${search}&sent=1`);
     renderAt(mount.basename, <VerifyEmailPromptPage />);
+    expect(await screen.findByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` })).toBeDisabled();
+    act(() => {
+      vi.advanceTimersByTime(RESEND_COOLDOWN_SECONDS * 1000);
+    });
     await userEvent.click(await screen.findByRole('button', { name: /Resend verification email/ }));
     await waitFor(() => expect(wire.resend).toHaveLength(1));
     return [wire.resend[0].email, wire.resend[0].callbackURL];
@@ -213,7 +220,8 @@ describe('VerifyEmailPromptPage — the resent mail carries ?redirect= too (obje
 });
 
 describe('VerifyEmailPromptPage — the standing copy says a link was sent only when one was (objectstack#34706)', () => {
-  const SENT_COPY = 'We sent a verification link to your email address. Please click the link to verify your account.';
+  // objectstack#39868 — the mail carries a 6-digit code beside the link.
+  const SENT_COPY = 'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.';
   const ADDRESS = 'wangwei@example.com';
 
   function arriveAt(search: string) {
@@ -244,7 +252,8 @@ describe('VerifyEmailPromptPage — the standing copy says a link was sent only 
     expect(wire.resend[0].email).toBe(ADDRESS);
     expect(await screen.findByText(/Sent to:/)).toBeTruthy();
     expect(screen.getByText(/Didn't receive the email/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Email sent! Check your inbox' })).toBeTruthy();
+    // objectstack#39868 — the send starts the resend cooldown.
+    expect(screen.getByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` })).toBeDisabled();
   });
 
   it('CONTROL: the sign-up arrival (`sent=1`) keeps its "we sent" copy and offers a resend', async () => {
@@ -252,7 +261,9 @@ describe('VerifyEmailPromptPage — the standing copy says a link was sent only 
 
     expect(await screen.findByText(SENT_COPY)).toBeTruthy();
     expect(screen.getByText(/Sent to:/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Resend verification email$/ })).toBeTruthy();
+    // The sign-up's own send started the cooldown (objectstack#39868); the resend
+    // is offered once it runs out.
+    expect(screen.getByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` })).toBeDisabled();
     expect(screen.getByText(/Didn't receive the email/)).toBeTruthy();
   });
 });

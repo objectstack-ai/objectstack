@@ -129,8 +129,10 @@ export interface UsePendingActionsOptions {
   /** Hard limit forwarded as `?limit=`. */
   limit?: number;
   /**
-   * Extra headers merged into every request (e.g. `X-Environment-Id`,
-   * `Authorization`). Cookies are always sent via `credentials: 'include'`.
+   * Extra headers merged into every request (e.g. `X-Environment-Id`).
+   * Cookies are always sent via `credentials: 'include'`. The approve and
+   * reject doors admit the host's signed-in session only; an API key or
+   * service token in `Authorization` is refused there.
    */
   headers?: Record<string, string>;
   /**

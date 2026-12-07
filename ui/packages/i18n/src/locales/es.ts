@@ -81,6 +81,10 @@ const es = {
     collapse: 'Contraer',
     addToFavorites: "Añadir a favoritos",
     removeFromFavorites: "Quitar de favoritos",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "En favoritos de {{app}}",
+    openInApp: "Abrir en {{app}}",
+    unstar: "Quitar de favoritos",
     loading: "Cargando…",
     save: "Guardar",
     discard: "Descartar",
@@ -372,6 +376,25 @@ const es = {
       format: "Formato: {{format}}",
       basicEditorHint: "Editor de texto enriquecido (básico)",
       placeholder: "Escribe algo…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Formato",
+        bold: "Negrita",
+        italic: "Cursiva",
+        strike: "Tachado",
+        heading2: "Título 2",
+        heading3: "Título 3",
+        bulletList: "Lista con viñetas",
+        orderedList: "Lista numerada",
+        quote: "Cita",
+        code: "Código en línea",
+        link: "Enlace",
+        linkAddress: "Dirección del enlace",
+        linkApply: "Aplicar",
+        linkRemove: "Quitar",
+        clearFormatting: "Borrar formato",
+        sourceNotice: "Este texto tiene un formato que el editor no puede mostrar, así que se abre como HTML. Al guardar no se elimina nada.",
+      },
     },
     options: {
       empty: "No hay opciones disponibles",
@@ -399,6 +422,16 @@ const es = {
       notConfigured: "{{value}} (no configurado)",
       notInList: "{{value}} (no está en la lista)",
       useTyped: "Usar «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "Valores que envía este tema",
+      none: "Este tema no envía valores propios.",
+      alwaysToo: "Toda plantilla también puede usar",
+      generic: "Valores que cualquier plantilla puede usar",
+      genericTitle: "El título propio de la notificación",
+      genericBody: "El texto propio de la notificación",
+      genericTopic: "El tema con el que se envió",
+      genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
     },
     quietHours: {
       timeZone: "Zona horaria",
@@ -460,6 +493,7 @@ const es = {
       refusedRange: "No guardado: {{detail}}",
       latitude: "latitud",
       longitude: "longitud",
+      useMyLocation: "Usar mi ubicación",
       refusedResidueOne:
         "No guardado: {{name}} «{{text}}» no es un número. Introduce decimales simples (ejemplo: 30.2741, 120.1551).",
       refusedResidue:
@@ -486,13 +520,18 @@ const es = {
       invalid:
         "No guardado: «{{value}}» no es una fecha. Escríbela como {{format}} o elígela en el calendario.",
     },
+    timePicker: {
+      openClock: "Abrir selector de hora",
+      invalid:
+        "No guardado: «{{value}}» no es una hora. Escríbela como {{format}} o elígela en el reloj.",
+    },
     number: {
       badInput:
         "No guardado: el texto de este campo no es un número. Introduce un decimal simple (ejemplo: {{example}}).",
     },
     tags: {
       placeholder: "Escriba y pulse Intro para añadir…",
-      add: "Añadir «{{value}}»",
+      add: "Añadir {{value}}",
     },
     color: {
       swatches: "Colores",
@@ -1452,6 +1491,17 @@ const es = {
   },
   detail: {
     editInlineHint: "Haga doble clic para editar",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Modo de edición',
+    longContentWrite: 'Escribir',
+    longContentPreview: 'Vista previa',
+    longContentSource: 'Código fuente',
+    longContentExpand: 'Ampliar',
+    longContentHint: '{{modifier}}↵ para guardar · Esc para cancelar',
+    longContentDiscardPrompt: '¿Descartar los cambios?',
+    longContentKeepEditing: 'Seguir editando',
+    longContentDiscard: 'Descartar',
+    editInForm: 'Editar en el formulario',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} en nombre de {{user}}",
     unknownUser: "Desconocido",
@@ -2281,9 +2331,14 @@ const es = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Todavía cargando',
+      retrying: 'La carga es lenta, reintentando…',
+      failed: 'El servidor no respondió, así que no se pudo cargar esta página.',
+    },
     studio: {
       title: "App Studio",
-      accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Asignación de conjuntos de permisos.",
+      accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Acceso y uso compartido → Concesiones de conjuntos de permisos.",
     },
     saveAdvisoryTitle: "Guardado: la comprobación de creación generó {{count}} recomendación(es)",
     saveAdvisoryTitle_one: "Guardado: la comprobación de creación generó {{count}} recomendación",
@@ -2538,6 +2593,7 @@ const es = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Preguntas sugeridas',
       discussing: "Viendo: {{target}}",
+      scopeAllApps: "Alcance: todas las apps",
       focus: {
         pinned: "Preguntando sobre: {{target}}",
         remove: "Dejar de preguntar sobre este registro",
@@ -2631,7 +2687,7 @@ const es = {
       sourceBadgeModified: "Modificado",
       defaultValueHint: "Predeterminado: {{value}}",
       envLockBadge: "Bloqueado por el entorno",
-      envLockBadgeTitle: "Fijado por una variable de entorno: no se puede editar desde la interfaz.",
+      envLockBadgeTitle: "Fijado por el administrador de la plataforma: no se puede cambiar aquí.",
       savedBeneathPin: "También hay un valor guardado aquí. El valor de la variable de entorno sigue vigente; el guardado vuelve a aplicarse si se quita la variable.",
       clearSaved: "Borrar el valor guardado",
       clearSavedConfirm: "Se borra el valor guardado aquí, por lo que no vuelve a aplicarse al quitar la variable de entorno. El valor de la variable de entorno sigue vigente.",
@@ -2718,7 +2774,7 @@ const es = {
       },
       connectAssistant: {
         title: 'Conectar un asistente de IA externo',
-        todo: 'Trabaja en este sistema como tú mismo desde Claude, Doubao y asistentes similares, mediante MCP. La IA integrada se configura aparte, en Configuración → IA y Embedder.',
+        todo: 'Trabaja en este sistema como tú mismo desde Claude, Doubao y asistentes similares, mediante MCP. La IA integrada se configura aparte, en Configuración → Aplicaciones e IA → Servicio de modelos de IA.',
         done: 'Tienes conectado un asistente de IA o una clave de API.',
         action: 'Conectar',
       },
@@ -3325,6 +3381,15 @@ const es = {
       socialButton: "Registrarse con {provider}",
       orText: "o continúe con correo electrónico",
       captchaRetry: "Reintentar",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Al crear una cuenta, aceptas los {{terms}} y la {{privacy}}.",
+        termsOnly: "Al crear una cuenta, aceptas los {{terms}}.",
+        privacyOnly: "Al crear una cuenta, reconoces haber leído la {{privacy}}.",
+        terms: "Términos del servicio",
+        privacy: "Política de privacidad",
+      },
       errors: {
         userExists: "Ya existe una cuenta con ese correo. Intente iniciar sesión.",
         selfRegistrationClosed: "El registro por cuenta propia no está abierto en este sistema. Solicite una invitación a un administrador.",
@@ -3369,7 +3434,7 @@ const es = {
       phoneSuccessTitle: "Contraseña restablecida",
       phoneSuccessDescription: "Tu contraseña ha sido restablecida. Ahora puedes iniciar sesión con tu nueva contraseña.",
       noDeliveryTitle: "Aquí no se puede enviar un enlace de restablecimiento por correo",
-      noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace para restablecer la contraseña puede llegarle. Pida ayuda a un administrador: puede establecerle una nueva contraseña en Configuración → Usuarios.",
+      noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace para restablecer la contraseña puede llegarle. Pida ayuda a un administrador: puede establecerle una nueva contraseña en Configuración → Usuarios y organización → Usuarios.",
     },
     resetPassword: {
       title: "Establecer nueva contraseña",
@@ -3387,7 +3452,7 @@ const es = {
     },
     verifyEmail: {
       title: "Verificar dirección de correo",
-      description: "Enviamos un enlace de verificación a su correo. Haga clic en el enlace para verificar su cuenta.",
+      description: "Enviamos un enlace de verificación y un código de 6 dígitos a su correo. Haga clic en el enlace o introduzca el código a continuación.",
       sentTo: "Enviado a:",
       verifyingTitle: "Verificando…",
       verifyingDescription: "Estamos verificando su correo. Por favor espere.",
@@ -3404,7 +3469,12 @@ const es = {
         "Su correo aún no está verificado. Envíe un enlace de verificación a {{email}} y luego haga clic en el enlace para verificar su cuenta.",
       sendButton: "Enviar correo de verificación",
       resending: "Enviando…",
-      resent: "¡Correo enviado! Revise su bandeja de entrada",
+      codeLabel: "O introduzca el código de 6 dígitos del correo",
+      codeInvalid: "Ese código no es correcto. Revise el correo e inténtelo de nuevo.",
+      codeExpired: "Ese código ha caducado. Envíe un nuevo correo para obtener un código nuevo.",
+      codeAttemptsExhausted: "Demasiados códigos incorrectos. Use el enlace del correo o envíe un nuevo correo más tarde.",
+      codeFailed: "No se pudo comprobar el código. Inténtelo de nuevo o use el enlace del correo.",
+      resendIn: "Reenviar en {{seconds}} s",
       resentSuccess: "¡Correo de verificación enviado!",
       resentDescription: "Revise su bandeja de entrada y haga clic en el enlace de verificación.",
       resendFailed: "No se puede reenviar el correo de verificación",
@@ -3614,7 +3684,8 @@ const es = {
     default: "Mi organización",
     switch: "Cambiar organización",
     createTitle: "Crear una organización",
-    createDescription: "Una organización es un lugar compartido para que tu equipo colabore.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Una organización es el espacio compartido de tu equipo. Al crearla también se prepara su entorno, donde viven las apps y los datos de tu equipo.",
     createButton: "Crear organización",
     nameLabel: "Nombre de la organización",
     namePlaceholder: "p.ej., Acme Inc",
@@ -3685,6 +3756,11 @@ const es = {
     starred: "Destacados",
     removeFromFavorites: "Quitar {{name}} de favoritos",
     conversationUnavailable: "Esta conversación ya no está disponible",
+    appUnavailable: "Aplicación no disponible",
+    starredWhen: "Añadido a favoritos {{time}}",
+    allFavorites: "Todos los favoritos",
+    favoritesUnowned: "Otros",
+    favoriteEvicted: "Se alcanzó el límite de {{max}} favoritos: «{{name}}» se quitó de favoritos",
     allReports: "Todos los informes",
     collapse: 'Contraer la barra lateral',
     expand: 'Expandir la barra lateral',
@@ -3868,6 +3944,47 @@ const es = {
     openAppInStudio: "Ver {{app}} en App Studio",
     viewInStudio: "Ver en App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Hoy',
+    },
+    tasks: {
+      title: 'Mis tareas',
+      open: 'Abrir las tareas asignadas a ti',
+      empty: 'Aún no tienes tareas asignadas',
+      overdue: 'Vencida · {{when}}',
+      untitled: 'Tarea sin título',
+      emptyInvite: 'Todavía no hay nada en tu lista. Añade tu primera tarea abajo.',
+      quickAdd: {
+        open: 'Añadir una tarea',
+        titleLabel: 'Título de la tarea',
+        titlePlaceholder: '¿Qué hay que hacer?',
+        due: 'Vence',
+        assignee: 'Responsable',
+        submit: 'Añadir tarea',
+        added: 'Tarea añadida.',
+        addedElsewhere: 'Tarea añadida. Está asignada a otra persona, por lo que no aparece aquí.',
+        failed: 'No se pudo añadir la tarea.',
+      },
+    },
+    dock: {
+      label: 'Aplicaciones',
+      allApps: 'Todas las aplicaciones',
+      empty: 'Aún no se ha configurado ninguna aplicación para ti',
+    },
+    ask: {
+      placeholder: 'Pregunta sobre tus datos o pide a la IA que haga algo por ti…',
+      send: 'Preguntar',
+      suggestions: {
+        overdueTasks: '¿Cuáles de mis tareas están vencidas?',
+        pendingApprovals: '¿Qué está esperando mi aprobación?',
+        addField: 'Ayúdame a añadir un campo a una app',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "La creación de aplicaciones no está disponible en este sistema: requiere el permiso «Gestionar metadatos», que su cuenta no tiene.",
@@ -3960,12 +4077,28 @@ const es = {
       approvals_many: "Hoy tiene {{count}} aprobaciones pendientes",
       approvals_other: "Hoy tiene {{count}} aprobaciones pendientes",
       none: "Hoy no tiene nada pendiente",
+      tasks: "Tiene {{count}} tareas abiertas",
+      tasks_one: "Tiene {{count}} tarea abierta",
+      tasks_many: "Tiene {{count}} tareas abiertas",
+      tasks_other: "Tiene {{count}} tareas abiertas",
+      tasksOverdue: "Tiene {{count}} tareas abiertas, {{overdue}} con retraso",
+      tasksOverdue_one: "Tiene {{count}} tarea abierta, {{overdue}} con retraso",
+      tasksOverdue_many: "Tiene {{count}} tareas abiertas, {{overdue}} con retraso",
+      tasksOverdue_other: "Tiene {{count}} tareas abiertas, {{overdue}} con retraso",
+      andTasks: " y {{count}} tareas abiertas",
+      andTasks_one: " y {{count}} tarea abierta",
+      andTasks_many: " y {{count}} tareas abiertas",
+      andTasks_other: " y {{count}} tareas abiertas",
+      andTasksOverdue: " y {{count}} tareas abiertas ({{overdue}} con retraso)",
+      andTasksOverdue_one: " y {{count}} tarea abierta ({{overdue}} con retraso)",
+      andTasksOverdue_many: " y {{count}} tareas abiertas ({{overdue}} con retraso)",
+      andTasksOverdue_other: " y {{count}} tareas abiertas ({{overdue}} con retraso)",
     },
     addApp: "Agregar aplicación",
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abiertos recientemente",
+      title: "Reciente",
       itemType: {
         object: "Objeto",
         dashboard: "Panel",
@@ -3975,6 +4108,7 @@ const es = {
         view: "Vista de lista",
         record: "Registro",
         metadata: "Metadatos",
+        conversation: "Conversación",
       },
     },
     starredApps: {
@@ -4172,7 +4306,7 @@ const es = {
     },
     page: {
       title: "Papelera",
-      subtitle: "Elija un objeto para ver sus registros eliminados, restaurarlos o vaciar su papelera. Un registro eliminado se conserva hasta la fecha indicada y después se elimina definitivamente.",
+      subtitle: "Todos los registros eliminados de las papeleras que administra, los más recientes primero. Elija un objeto para ver solo sus registros o vaciar su papelera. Un registro eliminado se conserva hasta la fecha indicada y después se elimina definitivamente.",
       objectsList: "Objetos",
       objectsFilter: "Filtrar objetos",
       noObjectsTitle: "No hay papelera que administrar",
@@ -4199,6 +4333,14 @@ const es = {
       emptied_many: "{{count}} de registros eliminados se quitaron definitivamente",
       emptied_other: "{{count}} registros eliminados se quitaron definitivamente",
       emptyFailed: "No se pudo vaciar la papelera de {{object}}.",
+      allTitle: "Todos los registros eliminados",
+      colObject: "Objeto",
+      overviewEmpty: "No hay registros eliminados en las papeleras que administra.",
+      overviewLoadFailed: "No se pudo leer la papelera.",
+      entryCount: "{{count}} registros eliminados",
+      entryCount_one: "{{count}} registro eliminado",
+      entryCount_many: "{{count}} de registros eliminados",
+      entryCount_other: "{{count}} registros eliminados",
     },
   },
   objectActions: {
@@ -4253,6 +4395,16 @@ const es = {
     preferences: "Preferencias",
     theme: "Tema",
     language: "Idioma",
+    languageSearch: 'Buscar idiomas',
+    languageDialogDescription: 'El idioma de la interfaz y de los mensajes que se le envían.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Su idioma, tema y notificaciones',
+      accountTitle: 'Esta cuenta',
+      accountDescription: 'El idioma de la interfaz y de las notificaciones y mensajes que se le envían, dondequiera que inicie sesión.',
+      browserTitle: 'Este navegador',
+      browserDescription: 'Se guarda solo en este navegador. Otro navegador o dispositivo guarda su propia configuración.',
+    },
   },
   report: {
     total: "Total",
@@ -4683,7 +4835,7 @@ const es = {
     remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",
+    seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Configuración de la empresa → Idioma y región.",
   },
   deploymentNotice: {
     title: "Este servidor guarda sus datos y secretos en su propio disco",
@@ -4723,6 +4875,7 @@ const es = {
     statusRejected: "Rechazada",
     statusExpired: "Caducada",
     expiredDetail: "No se respondió a tiempo, o la persona que la solicitó perdió el acceso.",
+    sessionRequired: "El servidor rechazó esta decisión: solo la sesión iniciada de la propia persona puede aprobar o rechazar una acción de IA.",
     colTool: "Herramienta",
     colAction: "Acción",
     colObject: "Objeto",
@@ -4861,6 +5014,14 @@ const es = {
     recordCitations: {
       title: 'Citado de registros',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Abrir registro completo',
+      notLocated: 'No se encontró el pasaje citado en este texto.',
+      noBody: 'Este registro no tiene texto para mostrar.',
+      body: 'Texto',
+      resize: 'Arrastra para cambiar el ancho; doble clic para restablecer',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Valorar esta respuesta',
@@ -4945,6 +5106,10 @@ const es = {
       left_many: '{{count}} veces más',
       left_other: '{{count}} veces más',
     },
+    turnStopped: {
+      label: 'Detenido',
+      note: 'Los cambios ya realizados no se deshacen.',
+    },
     questionCard: {
       aiAsks: 'La IA pregunta:',
       progress: 'Pregunta {{current}} de {{total}}',
@@ -4961,6 +5126,7 @@ const es = {
       aggregate_data: "Resumir los datos",
       get_record: "Leer el registro",
       get_record_context: "Leer el contexto del registro",
+      cite_records: 'Comprobar los pasajes citados',
       list_datasets: "Ver las métricas disponibles",
       query_data: "Consultar los datos necesarios",
       query_dataset: "Consultar por métrica",
@@ -5005,6 +5171,13 @@ const es = {
       update_record: "Cambiar el registro",
       validate_expression: "Comprobar la expresión",
       verify_build: "Comprobar el resultado de la construcción",
+      start_app_building: "Empezar a construir la aplicación",
+      read_skill: "Consultar una guía de construcción",
+      list_metadata_items: "Listar los elementos de metadatos",
+      get_metadata_item: "Leer un elemento de metadatos",
+      list_drafts: "Listar los borradores pendientes",
+      save_metadata_draft: "Guardar un borrador",
+      delete_metadata_draft: "Descartar un borrador",
     },
     toolState: {
       agentActivity: "Actividad del agente",
@@ -5024,6 +5197,8 @@ const es = {
       stepCount_other: "{{count}} pasos",
       expand: "Mostrar pasos",
       collapse: "Ocultar pasos",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Redactando la respuesta…",
     },
     build: {
       issuesSummary: "Algunas partes de esta construcción deben corregirse antes de poder usarse. Responde «corrige los problemas» y el asistente las reparará.",
@@ -5136,6 +5311,7 @@ const es = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Esta aprobación recopila datos de la decisión: ábrela para decidir.',
     recordUnresolvable: 'Este registro no se puede abrir',
     loadMore: 'Cargar más',
     loadingMore: 'Cargando…',
@@ -6084,6 +6260,7 @@ const es = {
     relatedList: {
       sourceUnresolved: "No se pudo resolver el origen de datos de esta lista relacionada",
       parentUnreadable: "No se pudo leer el registro principal de esta lista relacionada",
+      parentAbsent: "Ningún registro «{{object}}» coincide con el vínculo principal de esta lista relacionada, así que no hay un registro principal del que listar registros relacionados.",
     },
     form: {
       sourceUnresolved: "No se pudo resolver el origen de datos de este formulario",

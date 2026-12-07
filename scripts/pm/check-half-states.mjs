@@ -1381,8 +1381,8 @@ export const seatLaneOf = (lane, mark) => (typeof mark === 'string' && String(la
 export const seatIdOf = (lane, mark) => (typeof mark === 'string' ? `${seatLaneOf(lane, mark)}${mark}` : `${lane}#${mark}`);
 
 // ---------------------------------------------------------------------------
-// A retired seat number and the account seat it became — ONE reader of the table (`seat-numbers.mjs`, whose header
-// says who writes a row and when). After a held post is renamed in place, the seat's earlier records still read
+// A retired seat number and the account seat it became — the table's two readers, `seatMarkOf` (through
+// `seatNumberAccount`) and `seatNumbersOf` (`seat-numbers.mjs`, whose header says who writes a row and when). After a held post is renamed in place, the seat's earlier records still read
 // `LANE#N`; they are that seat's, and are not re-issued (ruling record 7249169754, Q3 A). Every reader that
 // compares two seats compares what `seatMarkOf` answers, on BOTH sides, so the two spellings of one seat meet.
 // ---------------------------------------------------------------------------
@@ -8863,10 +8863,11 @@ export function isTriageRulingComment(body) {
 // 不得认领」 and stops. Both sides wait for the other and nothing rings; the
 // seat that noticed reported it to the maintainer instead of the triage mailbox.
 // Measured the day the word was given: fifteen open queue cards in this shape,
-// two of them p1. The protocol text now carries both halves — the lane rings
-// `Request: triage · #n · first-touch audit` in the round it finds one, and the
-// triage sweep derives the set — and this row IS the sweep's derivation, so the
-// two channels converge on one set.
+// two of them p1. The protocol text now carries both halves — the lane writes
+// the audit itself under self-triage ③ (`triage-duties.md`) for its own graded
+// card, and rings `Request: triage · #n · first-touch audit` in the round it
+// finds one ③ does not reach; the triage sweep derives the set — and this row IS
+// the sweep's derivation, so the two channels converge on one set.
 //
 // ⛔ Report-only (instrument-discipline: a report row carries no gate and no
 // label): it writes nothing and refuses nothing. Band `state`, H13's: a label
@@ -9056,7 +9057,10 @@ export function h74QueuedWithoutTriageAudit(issue, commentBodies, parent) {
     'disjunct keys on a MISSING label and this card has them all, while the lane side reads 「无分诊审计评论 ⛔ ' +
     '不得认领」 and stops — each waits for the other and nothing rings. Remedy, triage side: audit it in THIS ' +
     'round exactly as an ungraded card (first touch: domain, area, type, grade), and count it in the round ' +
-    'record. Lane side: a seat that would otherwise pull this card rings `Request: triage · #n · first-touch ' +
+    'record. Lane side: a seat that would otherwise pull this card, when it is the seat\'s own lane\'s card, ' +
+    'carries area, type and grade, and is no cloud or decision-box card, writes the audit itself under self-triage ③ ' +
+    '(`triage-duties.md`: a `Triage:` record under the lane signature, `Review: triage` its last line, before ' +
+    'the claim, the grade untouched); for any card ③ does not reach it rings `Request: triage · #n · first-touch ' +
     'audit` on the triage mailbox in the same round (`record-recognisers.mjs --mailbox-keys` prints the shape) ' +
     '— ⛔ never a silent wait, and never a report to the maintainer in the mailbox\'s place. Report-only: ⛔ ' +
     'never a label, comment or body written from this script. Exempt by design: `tracking`, `pm:epic`, ' +
@@ -11015,9 +11019,11 @@ export function h43RuleChangePending(slice) {
  * The split's `record` off the PR's own thread — the record H43's hand-off reads (`latestContractReviewOnHead` over
  * the comments `authors` admits, the queue guard's binding) with its `Rule-change-verified:` line read by the
  * register's reader (`readVerified`), and its record leg as this row can read it: `stands` on a PASS, `not-pass`
- * otherwise. Two bounds, stated, both in the direction of standing down where the queue would not (under-report,
- * never ask early): only the PR thread is read (a record on the card alone reads `absent`, so Tier H), and the
- * record's `Served-tier:` line and signature are not read here. An unread thread or an unloaded binding is NOT
+ * otherwise. Three bounds, stated, all in the direction of standing down where the queue would not (under-report,
+ * never ask early): only the PR thread is read (a record on the card alone reads `absent`, so Tier H), the
+ * record's `Served-tier:` line and signature are not read here, and neither is its `Tier-evidence: declared` line
+ * (`tierDeclared: false`; the queue lands nothing on a record carrying it — review 7463721907, S3 — and its reader
+ * lives in `record-recognisers.mjs`, which this file's top-level await cannot load). An unread thread or an unloaded binding is NOT
  * MEASURED: Tier H. Pure.
  */
 export function h43RuleChangeRecord(commentRows, headSha, authors = undefined, register = GOVERNED_REGISTER) {
@@ -11038,6 +11044,7 @@ export function h43RuleChangeRecord(commentRows, headSha, authors = undefined, r
     carried: null,
     ruleChangeCarried: null,
     ruleChangeVerified: row === null ? null : register.readVerified(row.body),
+    tierDeclared: false,
     recordLeg: { state: passed ? 'stands' : 'not-pass', reason: passed ? null : `its one \`VERDICT:\` line reads ${review.verdict ?? 'nothing (none or two)'}` },
   };
 }
@@ -27084,7 +27091,9 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // each trigger's exit cell, the flake, foreign-author and untrusted-reviewer controls, and the unread leg that stays UNJUDGED.
   // 29 → 34 (#39628): the newest verdict of either kind — the REWORK-after-ACCEPT cell, its delta-ACCEPT control, the
   // gathering policy, the marker's grammar and its clause.
-  'H48 bounced pull': 34,
+  // 34 → 44 (#39974): the class marker — `unrelated` exempt only at the current head, its old-head, `failure`, no-marker,
+  // unread-head, two-marker, U+2028/U+2029, stray-character and placement controls, the newer real red, and its source.
+  'H48 bounced pull': 44,
   // Registered with the hand-off timing: 89 cases (57 legacy coverage cases now
   // driven with the hand-off DUE, 32 timing cases), the pin just under. What this
   // battery floors is a NARROWING of when the row fires — only once the seat's
@@ -30737,7 +30746,7 @@ async function selfTest() {
   b(BATTERY74, 'H74 exempt control: the same card WITHOUT the identity label is in the population — the title alone does not exempt it', typeof h74([], { ...WATCHDOG74, labels: [{ name: 'pm:queue' }, { name: 'tooling' }] }), 'string');
   b(BATTERY74, 'H74 exempt control: …because its title does not open the main-red regex', H74_MAIN_RED_ANCHOR_TITLE.test(WATCHDOG74.title), false);
   b(BATTERY74, 'H74 text: no angle-bracket fragment and no tracker number — the row is written into a GitHub issue', /[<>]/.test(row74([])) || /#[0-9]/.test(row74([])) || /[<>]/.test(row74(null)) || /#[0-9]/.test(row74(null)), false);
-  b(BATTERY74, 'H74 text: names both remedies — the triage first touch and the lane\'s bell — and the report-only boundary', ['audit it in THIS round', '`Request: triage · #n · first-touch audit`', '--mailbox-keys', 'never a label, comment or body written'].every((x) => row74([]).includes(x)), true);
+  b(BATTERY74, 'H74 text: names every remedy — the triage first touch, the lane\'s own audit under self-triage ③, the lane\'s bell where ③ does not reach — and the report-only boundary', ['audit it in THIS round', 'writes the audit itself under self-triage ③', '`Review: triage` its last line', 'for any card ③ does not reach it rings `Request: triage · #n · first-touch audit`', '--mailbox-keys', 'never a label, comment or body written'].every((x) => row74([]).includes(x)), true);
   b(BATTERY74, 'H74 summary: the coverage pair is reported', saidBy('h74Audit', summaryLine({ triageAuditCandidates: 15, triageAuditProbed: 15 }, 0)).includes('comment threads read on 15 of 15 body-clean'), true);
   b(BATTERY74, 'H74 summary: …and a shortfall says each unread thread fires its own UNJUDGED row', saidBy('h74Audit', summaryLine({ triageAuditCandidates: 15, triageAuditProbed: 12 }, 0)).includes("fires its own card's UNJUDGED H74 row"), true);
   b(BATTERY74, 'H74 summary: both count keys ride the enumerated forwarding contract', ['triageAuditCandidates', 'triageAuditProbed'].every((k) => SWEEP_COUNT_KEYS.includes(k)), true);
@@ -35831,6 +35840,42 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   b(BATTERY48B, 'H48 bounce ③ control: a CHANGES_REQUESTED by a reviewer the record-author binding does not trust decides nothing — the finding stands', fire48(BASE48, [{ ...CR48, user: { login: 'someone' }, author_association: 'MEMBER' }]), 'string');
   b(BATTERY48B, 'H48 bounce ③ control: COMMENTED decides nothing, so a request for changes under it still bounces', fire48(BASE48, [CR48, { ...CR48, id: 79, state: 'COMMENTED', submitted_at: '2026-12-04T06:30:00Z' }]), 'object');
   b(BATTERY48B, 'H48 bounce ① control: an `infra:no-runner` red is the flake class the label stays through — the finding stands', fire48([...BASE48, TRIAGE48(3, '2026-12-04T06:00:00Z', `<!-- merge-queue-infra:no-runner|pr=15908|head=${HEAD48}|run=4711 -->\n`)]), 'string');
+  // The class marker (#39974, ruling record 7465337021 item 2): `unrelated` at the pull's CURRENT head is no bounce;
+  // every other shape the literal line reading refuses stays one (`bounce-reading.mjs`, 「The queue-red exemptions」).
+  const CLASS48 = (cls, head, run = '4711') => `<!-- merge-queue-${cls}|pr=15908|head=${head}|run=${run} -->\n`;
+  const TRIAGE48C = (id, at, cls, head, run) => TRIAGE48(id, at, CLASS48(cls, head, run));
+  const NEXT48 = (rows) => reading48([...BASE48, ...rows]);
+  b(BATTERY48B, '⭐ H48 bounce ① exempt: an `unrelated` red at the pull\'s CURRENT head is no bounce — the finding stands', [NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48)]).state, fire48([...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48)])].join(), 'clear,string');
+  b(BATTERY48B, '⛔ H48 bounce ① an `unrelated` red at an OLDER head still bounces (the fix push owes its re-review) — 复审过再挂', [NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', OLD48)]).state, fire48([...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', OLD48)])].join(), 'bounced,object');
+  b(BATTERY48B, '⛔ H48 bounce ① a `failure` class marker, and a comment with no class marker (head read failed), both bounce', [NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'failure', HEAD48)]).state, NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z')]).state].join(), 'bounced,bounced');
+  b(BATTERY48B, '⛔ H48 bounce ① an unread or blank current head exempts nothing through `unrelated` (fail closed), and `infra:no-runner` stays exempt on any head', [undefined, '', 'C0FFEE00'.repeat(5)].map((headSha) => h48BounceReading({ rows: [...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48)], reviews: [], headSha, authors: AUTH48 }).state).concat(h48BounceReading({ rows: [...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'infra:no-runner', OLD48)], reviews: [], headSha: undefined, authors: AUTH48 }).state).join(), 'bounced,bounced,bounced,clear');
+  b(BATTERY48B, '⛔ H48 bounce ① two class markers in one comment refuse its class — a bounce, whatever the pair', [
+    TRIAGE48(3, '2026-12-04T06:00:00Z', CLASS48('unrelated', HEAD48) + CLASS48('failure', HEAD48)),
+    TRIAGE48(3, '2026-12-04T06:00:00Z', CLASS48('unrelated', HEAD48) + CLASS48('unrelated', HEAD48)),
+    TRIAGE48(3, '2026-12-04T06:00:00Z', CLASS48('infra:no-runner', HEAD48) + CLASS48('failure', HEAD48)),
+  ].map((row) => NEXT48([row]).state).join(), 'bounced,bounced,bounced');
+  {
+    // N3 (contract review 7468964318): a DIR or a log line holding U+2028/U+2029 opens a "line" for an `m`-flag `^`,
+    // never for the `\n` split. The hazard is real (the first cell: the old `m` grammar finds the forged line).
+    const forged = (sep, cls = 'unrelated') => `- DIR packages/x${sep}${CLASS48(cls, HEAD48).trimEnd()}\n`;
+    const MFLAG48 = /^<!-- merge-queue-unrelated\|pr=\d+\|head=[0-9a-f]{40}\|run=\d+ -->$/m;
+    b(BATTERY48B, '⛔ H48 bounce ① N3: a marker forged behind U+2028/U+2029 is no line — bounced, alone or beside the real `failure` marker, for `infra:no-runner` too', [
+      MFLAG48.test(TRIAGE48(3, '', forged('\u2028')).body),
+      ...['\u2028', '\u2029'].map((sep) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(sep))]).state),
+      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged('\u2028') + CLASS48('failure', HEAD48))]).state,
+      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged('\u2029', 'infra:no-runner'))]).state,
+    ].join(), 'true,bounced,bounced,bounced,bounced');
+  }
+  b(BATTERY48B, '⛔ H48 bounce ① a marker line holding any other character (a control, a separator, a space) is no marker — bounced; a CRLF line end is still one', [
+    ...['\u0007', '\u2028', ' ', '\u00a0'].map((c) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}${c}\n`)]).state),
+    NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}\r\n`)]).state,
+  ].join(), 'bounced,bounced,bounced,bounced,clear');
+  b(BATTERY48B, '⛔ H48 bounce ① the class marker must sit below the one per-run marker and name its run — above it, another run, or two per-run lines: bounced', [
+    { ...TRIAGE48(3, '2026-12-04T06:00:00Z'), body: TRIAGE48(3, '').body.replace('<!-- merge-queue-triage:4711 -->\n', `${CLASS48('unrelated', HEAD48)}<!-- merge-queue-triage:4711 -->\n`) },
+    TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48, '4712'),
+    TRIAGE48(3, '2026-12-04T06:00:00Z', `<!-- merge-queue-triage:4711 -->\n${CLASS48('unrelated', HEAD48)}`),
+  ].map((row) => NEXT48([row]).state).join(), 'bounced,bounced,bounced');
+  b(BATTERY48B, '⛔ H48 bounce ① a NEWER real red after an exempt one still bounces, dated from the newer one', (() => { const r = NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48), TRIAGE48C(4, '2026-12-04T06:30:00Z', 'failure', HEAD48)]); return [r.state, r.since?.trigger, r.since?.id].join(); })(), 'bounced,queue-red,4');
   b(BATTERY48B, 'H48 bounce ① control: the triage comment from any other author is no bounce — the finding stands', fire48([...BASE48, { ...TRIAGE48(3, '2026-12-04T06:00:00Z'), user: { login: 'someone' } }]), 'string');
   b(BATTERY48B, '⛔ H48 bounce exit: a newer PASS on an OLDER head clears nothing — still quiet', fire48([...RED48, fleet48(9, REC48(OLD48), '2026-12-04T07:00:00Z')]), 'object');
   b(BATTERY48B, '⛔ H48 bounce exit: a newer PASS by an author the queue guard does not trust clears nothing — still quiet', fire48([...RED48, { ...RE48, user: { login: 'someone' } }]), 'object');
@@ -35847,6 +35892,7 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   {
     const triage = readFileSync(new URL('../../.github/workflows/merge-queue-triage.yml', import.meta.url), 'utf8');
     b(BATTERY48B, 'H48 bounce source: the triage workflow still prints the per-run marker and the no-runner marker this reading greps', [triage.includes('const marker = `<!-- merge-queue-triage:${run.id} -->`;'), triage.includes('`<!-- merge-queue-infra:no-runner|pr=${prNumber}|head=${prHead}|run=${run.id} -->`'), triage.includes('issues.createComment({ owner, repo, issue_number: prNumber, body })')].join(), 'true,true,true');
+    b(BATTERY48B, 'H48 bounce source: the triage workflow still prints the class marker this reading greps, below the per-run marker', [triage.includes('`<!-- merge-queue-${triageClass}|pr=${prNumber}|head=${prHead}|run=${run.id} -->`'), /\n\s+marker,\n\s+\.\.\.sightingMarkers,\n\s+\.\.\.\(noRunnerMarker \? \[noRunnerMarker\] : \[\]\),\n\s+\.\.\.\(classMarker \? \[classMarker\] : \[\]\),\n/.test(triage)].join(), 'true,true');
   }
   {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');

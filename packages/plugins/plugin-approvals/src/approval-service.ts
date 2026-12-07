@@ -63,6 +63,16 @@ import type {
 // what forced this file to cast its way out of its own contract to read
 // fields the caller had already supplied.
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import {
+  continuationDelegationOf,
+  decisionDelegationOf,
+  delegatedContinuationRefusal,
+  deletionDelegationOf,
+  refuseDelegatedSendBack,
+  requestDelegationOf,
+  type ApprovalDecisionDelegation,
+  type DeletionWake,
+} from './approval-service/decision-delegation.js';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
@@ -487,6 +497,15 @@ function impersonatorOf(context: ExecutionContext | undefined): string | undefin
   if (typeof by !== 'string') return undefined;
   const trimmed = by.trim();
   return trimmed ? trimmed : undefined;
+}
+
+/**
+ * [ADR-0090 D10] The delegation members of a signal a door already built or
+ * journalled, as a fresh {@link ApprovalDecisionDelegation}: the delegator,
+ * the client when named, and the ceiling (empty when absent).
+ */
+function delegationMembersOf(signal: Partial<ApprovalDecisionDelegation>): Partial<ApprovalDecisionDelegation> {
+  return decisionDelegationOf(signal as unknown as ExecutionContext) ?? {};
 }
 
 /**
@@ -7705,6 +7724,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown> }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
+    // [ADR-0090 D10] A decision whose delegation link names no person, or
+    // that names no acting user beside its delegation, cannot be bounded as
+    // that delegation, and is never read as in person: refused before anything
+    // is read or written.
+    const decisionWhat = 'decide an approval request';
+    if (requestDelegationOf(context, decisionWhat) && !actingUserId(context)) {
+      throw delegatedContinuationRefusal(decisionWhat);
+    }
     const actorId = await this.resolveActor(input?.actorId, context);
     if (input.decision !== 'approve' && input.decision !== 'reject') {
       throw new Error('VALIDATION_FAILED: decision must be approve|reject');
@@ -8042,7 +8069,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async serviceResume(
     runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string },
+    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
   ): Promise<SubflowParentStrandReport | undefined> {
     const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
     const reported = result as
@@ -8387,7 +8414,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     runId: string,
     requestId: string,
     what: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string },
+    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
     decision: string,
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
@@ -8444,6 +8471,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           branchLabel: signal.branchLabel, output: signal.output, decision, what,
           ...(signal.resumedBy ? { resumedBy: signal.resumedBy } : {}),
           ...(signal.resumedBy && signal.impersonatedBy ? { impersonatedBy: signal.impersonatedBy } : {}),
+          // [ADR-0090 D10] The decider's delegation, so a replay bounds the segment as the decision did.
+          ...(signal.resumedBy && signal.onBehalfOf ? delegationMembersOf(signal) : {}),
         });
       }
       // [#34579] The refusal the continuation met rides the same envelope —
@@ -8549,6 +8578,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // session), never off the input: the decider's segment names them, as
       // the decision's own audit row does. Only beside a decider.
       const impersonatedBy = decider ? impersonatorOf(context) : undefined;
+      // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
+      // segment bounded as that delegation: the decider's delegation, off the
+      // decision request's own context, only beside a decider.
+      const delegation = decider ? decisionDelegationOf(context) : undefined;
       let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
       try {
         outcome = await this.resumeRecordedOutcome(
@@ -8563,6 +8596,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             output: { ...(result.outputs ?? {}), decision: result.decision, requestId },
             ...(decider ? { resumedBy: decider } : {}),
             ...(impersonatedBy ? { impersonatedBy } : {}),
+            ...(delegation ?? {}),
           },
           result.decision,
         );
@@ -8794,6 +8828,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A returned request is only recallable while it is still the run's live
     // frontier — a resubmitted (or later-node) request supersedes it.
     if (inReviseWindow) await this.assertLatestForRun(raw);
+    // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+    // delegation: the requester and the delegation ride the reject edge's
+    // resume. Read before anything is written, so a delegation that cannot be
+    // bound refuses the recall whole. `{}` for a recall made in person.
+    const delegated = continuationDelegationOf(context, 'recall an approval request');
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
@@ -8860,7 +8899,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           }
           // [#28183] `cancelRun` never touches a parent, so a batch whose
           // `map` item this was would stay parked with nothing to wake it.
-          if (cancelled === true) ({ resumeError, resumeFailure } = await this.resumeBatchOfRecalledItem(runId, requestId, batch));
+          if (cancelled === true) ({ resumeError, resumeFailure } = await this.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
         }
       }
     } else if (runId) {
@@ -8870,6 +8909,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const bubbleStrand = await this.serviceResume(runId, {
             branchLabel: APPROVAL_BRANCH_LABELS.reject,
             output: { decision: 'recall', requestId },
+            ...delegated,
           });
           resumed = true;
           if (bubbleStrand) {
@@ -8925,6 +8965,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'recall', requestId },
               decision: 'recall', what: 'the recall',
+              // [ADR-0090 D10] The requester's delegation, so a replay bounds the segment as the recall did.
+              ...delegated,
             });
           }
         }
@@ -8996,12 +9038,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * a batch item's run for the same want of a decision, and wakes its batch
    * through this same call; `cause` only names, in what this tells, which of
    * the two cancelled the item.
+   *
+   * [ADR-0090 D10] A recall or a record delete an OAuth-delegated agent
+   * asked for wakes the batch bounded as that delegation: `delegated` is the
+   * act's own continuation members ({@link continuationDelegationOf},
+   * {@link deletionDelegationOf}), `{}` for one made in person or by the
+   * system. A delete whose delegation cannot be bound (`unbindable`) leaves
+   * the batch parked, told at `warn`: a batch a delegated act wakes is woken
+   * only bounded as that delegation.
    */
   private async resumeBatchOfRecalledItem(
     itemRunId: string,
     requestId: string,
     batch: BatchLookup,
     cause: 'recall' | 'record-delete' = 'recall',
+    delegated: DeletionWake = {},
   ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const recorded = cause === 'recall'
       ? `the recall was recorded on request ${requestId}`
@@ -9019,7 +9070,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const node = Array.isArray(flow?.nodes) ? flow.nodes.find((n: any) => n?.id === parent.nodeId) : undefined;
       if (node?.type !== 'map') return {};
       batchRunId = parent.runId;
-      const bubbleStrand = await this.serviceResume(batchRunId, {});
+      if ('unbindable' in delegated) {
+        this.logger?.warn?.(
+          '[approvals] the batch above a voided item was not resumed: the act that voided it came through an '
+          + 'agent whose delegation names no person, so its next steps cannot be bounded — the batch stays parked',
+          { request: requestId, run: itemRunId, batchRun: batchRunId },
+        );
+        return {};
+      }
+      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
       if (!bubbleStrand) return {};
       // The batch advanced; a run above it (a subflow parent) did not.
       return {
@@ -9113,6 +9172,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * history is kept; only the presentation of its dead record reference is
    * someone else's card.
    *
+   * [ADR-0090 D10] `context` is the delete's own execution context. A batch a
+   * voided `map` item wakes is woken as the deleter's delegation when an
+   * OAuth-delegated agent made the delete ({@link deletionDelegationOf}), and
+   * on its own identity when the delete was in person, the system's, or came
+   * with no context.
+   *
    * @returns the request ids cancelled, the run ids cancelled with them
    *   (`cancelledRuns`), and the run ids that could not be and stay suspended
    *   (`suspendedRuns`).
@@ -9120,6 +9185,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   async cancelForDeletedRecord(
     objectName: string,
     recordId: string,
+    context?: ExecutionContext,
   ): Promise<{ cancelled: string[]; cancelledRuns: string[]; suspendedRuns: string[] }> {
     const empty = { cancelled: [] as string[], cancelledRuns: [] as string[], suspendedRuns: [] as string[] };
     const object = String(objectName ?? '').trim();
@@ -9211,8 +9277,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // cancelled never keeps a later request in the inbox.
     const cancelledRuns: string[] = [];
     const suspendedRuns: string[] = [];
+    // [ADR-0090 D10] The deleter's delegation, carried to the batch a voided
+    // item wakes: read once, never thrown.
+    const wake = deletionDelegationOf(context);
     for (const v of voided) {
-      const ended = await this.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId);
+      const ended = await this.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
       cancelledRuns.push(...ended.cancelled);
       suspendedRuns.push(...ended.left);
     }
@@ -9278,6 +9347,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     runId: string,
     recordRunId: string | undefined,
+    wake: DeletionWake = {},
   ): Promise<{ cancelled: string[]; left: string[] }> {
     if (typeof this.automation?.cancelRun !== 'function') {
       // Not `missingRunCapability`: its words (a recorded outcome to advance,
@@ -9316,7 +9386,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // Its answer is not read: a failed wake is logged there, and a strand
     // above the batch by the engine. Nothing THIS door cancels stays parked.
-    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete');
+    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete', wake);
     return { cancelled, left: [] };
   }
 
@@ -9391,6 +9461,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: ApprovalSendBackInput,
     context: ExecutionContext,
   ): Promise<ApprovalSendBackResult> {
+    // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+    // delegation, or is refused: a send-back's segment runs as the run's
+    // submitter, never as the approver the agent acts for, so it is refused
+    // before anything is read or written.
+    refuseDelegatedSendBack(context);
     const actorId = await this.resolveActor(input?.actorId, context);
     const raw = await this.loadPendingRow(requestId, context);
     const pending = pendingSlateOf(raw);
@@ -9588,6 +9663,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error('FORBIDDEN: only the submitter may resubmit');
     }
     await this.assertLatestForRun(raw);
+    // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+    // delegation: the requester and the delegation ride the resubmit edge's
+    // resume, read before anything is written. `{}` for a resubmit in person.
+    const delegated = continuationDelegationOf(context, 'resubmit an approval request');
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make
@@ -9630,6 +9709,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           {
             branchLabel: APPROVAL_BRANCH_LABELS.resubmit,
             output: { resubmitted: true, requestId },
+            ...delegated,
           },
           'resubmit',
         );
@@ -11473,6 +11553,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ...(typeof signal.resumedBy === 'string' && signal.resumedBy
             && typeof signal.impersonatedBy === 'string' && signal.impersonatedBy.trim()
             ? { impersonatedBy: signal.impersonatedBy.trim() } : {}),
+          // [ADR-0090 D10] The journalled delegation beside that decider: the
+          // replayed segment is bounded exactly as the decision's own was.
+          ...(typeof signal.resumedBy === 'string' && signal.resumedBy && signal.onBehalfOf
+            ? delegationMembersOf(signal) : {}),
         },
         signal.decision,
       );

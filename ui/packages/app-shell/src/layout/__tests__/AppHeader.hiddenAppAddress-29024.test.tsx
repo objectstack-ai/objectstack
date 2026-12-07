@@ -22,7 +22,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 
 const navigate = vi.fn();
 
@@ -222,7 +222,14 @@ describe('AppHeader avatar menu — a hidden app opens itself (objectstack-ai/ob
  * the page inside the Account app and is drawn only while the served Account
  * app carries that page: `@objectstack/mcp` contributes the page's nav entry
  * exactly when it registers the page, so with MCP off there is no dead item.
+ * Since objectstack#39901 the menu draws the served `grp_account_ai_assistant`
+ * rows themselves, once the served features are in.
  */
+const ASSISTANT_ROW = 'account-menu-item-nav_connect_agent';
+/** Lets the auth config read resolve, so the menu's declared rows draw. */
+async function settle() {
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
 const ACCOUNT_WITH_ASSISTANT = {
   name: 'account',
   label: 'Account',
@@ -248,34 +255,38 @@ const ACCOUNT_WITHOUT_ASSISTANT = {
 };
 
 describe('AppHeader avatar menu — Connect an AI Assistant (objectstack-ai/objectstack#30895)', () => {
-  it('opens the page inside the Account app, at the app\'s one address', () => {
+  it('opens the page inside the Account app, at the app\'s one address', async () => {
     served.apps = [FIRST, ACCOUNT_WITH_ASSISTANT];
     render(<AppHeader variant="home" />);
+    await settle();
 
-    screen.getByTestId('header-connect-ai-assistant').click();
+    screen.getByTestId(ASSISTANT_ROW).click();
 
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('/apps/com.objectstack.account/page/connect_agent');
   });
 
-  it('is labelled Connect an AI Assistant', () => {
+  it('is labelled Connect an AI Assistant', async () => {
     served.apps = [FIRST, ACCOUNT_WITH_ASSISTANT];
     render(<AppHeader variant="home" />);
+    await settle();
 
-    expect(screen.getByRole('button', { name: 'Connect an AI Assistant' })).toBeInTheDocument();
+    expect(screen.getByTestId(ASSISTANT_ROW)).toHaveTextContent('Connect an AI Assistant');
   });
 
-  it('draws nothing when the served Account app does not carry the page (MCP off)', () => {
+  it('draws nothing when the served Account app does not carry the page (MCP off)', async () => {
     served.apps = [FIRST, ACCOUNT_WITHOUT_ASSISTANT];
     render(<AppHeader variant="home" />);
+    await settle();
 
-    expect(screen.queryByTestId('header-connect-ai-assistant')).toBeNull();
+    expect(screen.queryByTestId(ASSISTANT_ROW)).toBeNull();
   });
 
-  it('draws nothing when no Account app is served', () => {
+  it('draws nothing when no Account app is served', async () => {
     served.apps = [FIRST];
     render(<AppHeader variant="home" />);
+    await settle();
 
-    expect(screen.queryByTestId('header-connect-ai-assistant')).toBeNull();
+    expect(screen.queryByTestId(ASSISTANT_ROW)).toBeNull();
   });
 });

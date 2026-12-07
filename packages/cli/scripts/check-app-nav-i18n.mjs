@@ -160,6 +160,7 @@ const CLI_ROOT = join(HERE, '..');
 const APPS = [
   { name: 'setup', shellPackage: '@objectstack/setup' },
   { name: 'account', shellPackage: '@objectstack/account' },
+  { name: 'workbench', shellPackage: '@objectstack/workbench' },
 ];
 
 /** Just the names, in declaration order — the order every verdict renders in. */
@@ -347,6 +348,15 @@ const CONTRIBUTORS = [
     async load() {
       const { createAccountAppPlugin } = await import('@objectstack/account');
       return { plugin: createAccountAppPlugin() };
+    },
+  },
+  {
+    // The Workbench SHELL — registered exactly as Account's above.
+    source: '@objectstack/workbench (WORKBENCH_APP)',
+    apps: ['workbench'],
+    async load() {
+      const { createWorkbenchAppPlugin } = await import('@objectstack/workbench');
+      return { plugin: createWorkbenchAppPlugin() };
     },
   },
   {

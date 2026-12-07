@@ -1,5 +1,6 @@
 import React from 'react';
 import { Badge, Input, EmptyValue, cn } from '@object-ui/components';
+import { optionDisplayLabel } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
@@ -49,9 +50,15 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
   // none is added from the list's "Add" row. Every change stages; the grid
   // commits when the user moves on.
   if (inCell && !props.disabled) {
+    // A tag the field declares as an option draws that option's badge, as the
+    // read face does (objectstack#40007); any other tag is a neutral badge.
+    const declared = field && 'options' in field && Array.isArray(field.options) ? field.options : [];
     return (
       <InCellOptionList
-        options={offered.map((v) => ({ value: v, label: v }))}
+        options={offered.map((v) => {
+          const option = declared.find((o) => String(o.value) === v);
+          return { value: v, label: option ? optionDisplayLabel(option) : v, color: option?.color };
+        })}
         selected={tags}
         multiple
         onPick={(v) => (tags.includes(v) ? removeTag(v) : onChange([...tags, v]))}

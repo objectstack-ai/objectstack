@@ -72,7 +72,11 @@ export interface UseHitlInChatOptions {
    * Defaults to `/api/v1/ai` (same-origin) to match `usePendingActions`.
    */
   apiBase?: string;
-  /** Extra headers (e.g. `X-Environment-Id`, `Authorization`). */
+  /**
+   * Extra headers (e.g. `X-Environment-Id`). The host's signed-in session is
+   * what the approve and reject doors admit; an API key or service token in
+   * `Authorization` is refused there whoever it resolves to.
+   */
   headers?: Record<string, string>;
   /**
    * Optional callback fired after a decision completes (regardless of
@@ -367,11 +371,16 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             } as ApproveOutcome);
             return;
           }
+          const { message: serverMessage, reason: errorReason } = readDecisionError(payload);
           const message =
-            typeof payload.error === 'string'
-              ? payload.error
-              : `Approval failed: HTTP ${response.status}`;
-          setDecision(toolCallId, { state: 'error', message, decision });
+            serverMessage ??
+            `${approved ? 'Approval' : 'Rejection'} failed: HTTP ${response.status}`;
+          setDecision(toolCallId, {
+            state: 'error',
+            message,
+            decision,
+            ...(errorReason ? { reason: errorReason } : {}),
+          });
           // Not a wire response: on a non-2xx there IS no decision response, so
           // this envelope is synthesized locally to notify `onDecided`. The
           // `id` stays on it deliberately — it has been part of what consumers
@@ -466,6 +475,31 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
  * after its own press.
  */
 const EXECUTED_MESSAGE = 'Approved — action executed.';
+/**
+ * What a refused decision says about itself. The decision doors answer a
+ * non-2xx with the error envelope `{ success: false, error: { code, message,
+ * details: { reason } } }`; an older or foreign host may answer a bare string
+ * `error`. Either way the server's own words beat a bare `HTTP <status>`, and
+ * `details.reason` lets the card say it in the reader's language.
+ */
+function readDecisionError(payload: Record<string, unknown>): {
+  message?: string;
+  reason?: string;
+} {
+  const error = payload.error;
+  if (typeof error === 'string') return error ? { message: error } : {};
+  if (!error || typeof error !== 'object') return {};
+  const { message, details } = error as { message?: unknown; details?: unknown };
+  const reason =
+    details && typeof details === 'object'
+      ? (details as { reason?: unknown }).reason
+      : undefined;
+  return {
+    ...(typeof message === 'string' && message ? { message } : {}),
+    ...(typeof reason === 'string' && reason ? { reason } : {}),
+  };
+}
+
 const EXECUTION_FAILED_MESSAGE = 'Action approved but execution failed.';
 const APPROVING_MESSAGE = 'Approving…';
 function rejectedMessage(reason: string | undefined): string {

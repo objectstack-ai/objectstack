@@ -1,5 +1,126 @@
 # @objectstack/service-messaging
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- a92f1ed: fix(plugin-email, service-messaging, console): Send test email refuses in the reader's language, Discard restores a settings select, and the notification template form names its variables
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator on Setup → Email (and any settings page with a choice list), and one writing a notification template in Setup → Notification Templates.
+  
+  - **Send test email answers in the console's language when it refuses before sending.** A form with no SMTP host, a provider this server cannot deliver with, an API provider with no key, a transport that cannot be built, and the three recipient refusals (nobody signed in, an account with no address, an account that cannot be read) used to answer in English whatever the console's language. They now follow the language the request carries, as the answers after a send already did, in the same eleven languages. With no language they keep their English words. A provider's own error text is still passed through as the provider wrote it.
+  - **The Subject and Body help on a notification template names the variables.** It used to name only `{{ payload.x }}`. It now names `{{ title }}` and `{{ body }}` (the notification's own title and text), `{{ topic }}`, and `{{ payload.<key> }}` for any other value the topic sends, in every shipped language. No stored template changes and nothing new is refused.
+  - **Discard puts a settings choice list back with the fields that depend on it.** On Setup → Email, choosing SMTP and pressing Discard hid the SMTP fields while the Provider list still read SMTP. A choice list or radio group whose value goes back to unset now shows nothing chosen again, so the list and the fields below it agree. A saved value is shown as before.
+- ea18263: feat(webhooks): a webhook saves without a Definition, its form help is in an administrator's words, and HTTP deliveries show their status as a label
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **Definition is optional.** `sys_webhook.definition_json` is no longer required. A webhook created in Setup, or with `POST /api/v1/data/sys_webhook`, with no definition used to be refused (`400`, `required` on `definition_json`; typing `{}` passed). It is now saved, and it delivers exactly as a webhook whose definition is `{}`: every reader of the column already took an absent value that way. A column the platform created is already nullable (ADR-0113), so there is nothing to migrate. A database whose column was created `NOT NULL` before ADR-0113 now reports it as drift (`relax_not_null`, needs confirmation); until it is relaxed with `os migrate apply`, saving a webhook without a Definition there fails at the database instead of with the old `required` error.
+  - **Help text.** The help under Name, Object, Triggers, Target URL, Active, Definition, Custom Headers, Signing Secret, Managed By and Customized no longer names `snake_case`, `bulk_update` / `bulk_delete`, `sys_secret`, the signature header or a spec package path. It says what to enter and what happens, in every shipped locale.
+  - **Delivery status labels.** `sys_http_delivery.status` is now a select over the same five stored values (`pending`, `in_flight`, `success`, `failed`, `dead`), so Setup → HTTP Deliveries shows Waiting to send, Sending, Delivered, Failed and Given up, translated. Stored values, filters, saved views and the API answer are unchanged; the field's served `type` is now `select` and carries its `options`. A newly created table sizes the column as every select is sized (`varchar(255)`); an existing `varchar(16)` column is left as it is and reports no drift.
+  - **Error column.** The Recent and Pending delivery lists show the Error column, as Failures already did, so a delivery waiting for its retry shows why the last attempt failed.
+- 4eef1f5: fix(setup): Setup → Knowledge says where the rest of a knowledge setup lives, Delivery Log shows who each notification went to, by which channel, and whether it was delivered, and the notification event list keeps its own Setup entry, Notification Events, served to organization administrators
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: a Setup entry, Notification Events, is served to callers who hold `setup.write` and were served no entry for that list before (organization administrators hold `setup.write` and not `manage_platform_settings`).
+  
+  Who sees it: a platform administrator in Setup; an organization administrator sees Notification Events.
+  
+  - **Setup → Knowledge** no longer calls itself the vector-store backend. It holds the indexing defaults, and its description now names the two other places a knowledge base is set up: the embedding provider, under AI Model Service → Embedder (a saved provider takes effect after a server restart), and the knowledge sources themselves, created in App Studio → AI. The sentence is in every shipped language, with each page named the way that language names it. It is plain text, not a link.
+  - **Setup → Notifications → Delivery Log** now opens the delivery list (`sys_notification_delivery`, new `recent` view) instead of the notification event list. Each row is one send: the recipient (the person, and the address it went to), the channel, the status (pending, in flight, success, dead, suppressed), the attempts, the last error, the topic and when it was queued, newest first. The entry keeps its name, its place and its gate (`manage_platform_settings`), and it is shown only where the messaging service is mounted. The event list (`sys_notification`) is no longer opened from this entry; the search alias "Notification Events" moves to the event list's own entry below.
+  - **Setup → Notifications → Notification Events** is a new entry, after Delivery Log, opening the notification event list (`sys_notification`, view `recent`), whose toolbar carries **Send In-App Message**. It is gated on `setup.write`, the capability that action and its door demand, so organization administrators, who hold `setup.write` and are deliberately withheld `manage_platform_settings`, now reach the action from the menu; before, the list's only Setup entry was gated on `manage_platform_settings`. Who reads the rows is still the object grant's call, and who may send is still judged by the door. The label is in every shipped language. The administrator guide now names this path for sending a message to the organization.
+  - The topic still shows as its key (for example `approval.requested`): the platform has no display names for notification topics.
+- 4b5311b: feat(service-messaging): preview a saved notification template against sample values, through the renderer a send uses
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator writing a notification template (Setup → Notification Templates). The preview pane on that form arrives separately; this release adds the server door it calls.
+  
+  - **New route: `POST /api/v1/messaging/notification-templates/:id/preview`.** Body: `{ "payload": { … } }`, the sample values the template's placeholders read (optional; an empty payload when absent). It answers `{ subject, html }` for an `html` or `mjml` template and `{ subject, text }` for a `markdown` or `text` one: the subject and body the email channel would send for that template and payload. In an `html` body every value is HTML-escaped, as on a send; a placeholder the payload does not fill renders empty, as on a send.
+  - **Nothing is sent and nothing is written.** No mail, no notification, no delivery row, no mail-log row. It works with no mail provider configured.
+  - **Who may preview:** whoever may read the template. The template is read with your own access, so a member who cannot read notification templates is refused `403 PERMISSION_DENIED`, and a template in another organization answers `404 RECORD_NOT_FOUND`.
+  - **It previews a saved template only**, by its id; it never takes template text in the request. Save the template first, then preview it. An inactive template still previews.
+  - Refused with `400 VALIDATION_ERROR`: any query parameter, a body key other than `payload`, and a `payload` that is not a JSON object.
+- 347998b: feat(fields, service-messaging): a notification template's record page previews the saved template as it would be sent
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator opening a notification template under Setup → Notification Templates.
+  
+  - **Under the body, a Preview pane shows the saved subject and body as the messaging service renders them for a send.** The server's preview route renders them with the same function the email and SMS channels use. Nothing is sent and nothing is written.
+  - **Each placeholder in the saved subject and body gets a sample-value input** (`{{ amount }}` and `{{ payload.amount }}` share one input; `{{ topic }}` is filled from the template's own topic). Typing sends nothing; **Preview with these values** renders again with what was typed.
+  - **The pane refreshes when the template is saved**, not while you type in the edit form. A refusal (no access to the template, a template that no longer exists) is shown as its own text and code.
+  - An `html` or `mjml` template shows the rendered HTML through the console's sanitizer; a `markdown` or `text` template shows the plain text the channels send.
+  - The edit form is unchanged: the body keeps its markdown editor. The pane is the body's read face on the record page, declared on `sys_notification_template.body` as `widget: 'notification-template-preview'`. A list cell of the body draws the body alone.
+  - The pane's words are translated in every console language (`fields.notificationTemplatePreview.*`).
+- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  
+  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
+  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
+  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
+  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
+  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
+  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  
+  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

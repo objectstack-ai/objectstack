@@ -39,6 +39,7 @@ import { FavoritesProvider } from '../context/FavoritesProvider.js';
 import { RecentItemsProvider, useDropDeletedRecordsFromRecents } from '../context/RecentItemsProvider.js';
 import { FlowPaletteRecentsProvider } from '../context/FlowPaletteRecentsProvider.js';
 import { LastAppProvider, LAST_APP_PREFERENCE_KEY } from '../context/LastAppProvider.js';
+import { SidebarSectionsProvider, SIDEBAR_SECTIONS_PREFERENCE_KEY } from '../context/SidebarSectionsProvider.js';
 import {
   UserStateAdaptersProvider,
   useAttachRecordStateFamily,
@@ -204,6 +205,7 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
               <RecentItemsProvider>
                 <FlowPaletteRecentsProvider>
                   <LastAppProvider>
+                    <SidebarSectionsProvider>
                     <RecordPreferencesProvider>
                       {/* objectstack#36112 — inside an app from 768 px up the three
                           are drawn at the top of the content area instead
@@ -241,6 +243,7 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                       <NotificationSnackbar />
                       <NotificationAlerts />
                     </RecordPreferencesProvider>
+                    </SidebarSectionsProvider>
                   </LastAppProvider>
                 </FlowPaletteRecentsProvider>
               </RecentItemsProvider>
@@ -399,6 +402,7 @@ function UserStateBridge() {
       attach('recent', null);
       attach('flowPaletteRecents', null);
       attach('lastApp', null);
+      attach('sidebarSections', null);
       attachRecordState(null);
       return;
     }
@@ -426,7 +430,14 @@ function UserStateBridge() {
     attach('favorites', favorites);
     attach('recent', recent);
     attach('flowPaletteRecents', flowPaletteRecents);
+    // objectstack#39948 — which sidebar sections are open, in every app.
+    const sidebarSections = createObjectStackUserStateAdapter({
+      dataSource,
+      userId: user.id,
+      key: SIDEBAR_SECTIONS_PREFERENCE_KEY,
+    });
     attach('lastApp', lastApp);
+    attach('sidebarSections', sidebarSections);
     // objectstack#25883 — every object's record-page state, `ui.record.<object>`
     // ("show empty fields"): a key family loaded by prefix in the same one
     // read as the slots above.
@@ -441,6 +452,7 @@ function UserStateBridge() {
       attach('recent', null);
       attach('flowPaletteRecents', null);
       attach('lastApp', null);
+      attach('sidebarSections', null);
       attachRecordState(null);
     };
   }, [user?.id, dataSource, attach, attachRecordState]);

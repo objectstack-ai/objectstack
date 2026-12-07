@@ -1,5 +1,137 @@
 # @objectstack/lint
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- a549983: feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v1/automation` is retired; a flow saved through `/meta` is refused for a `notify` channel no plugin registers
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/permissions/permission-sets.mdx (a clone with no package to land in is refused, and the Console's "New similar" offers the writable packages; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
+  
+  <!-- adr-0087: registered packageless-create-refused -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling 7184753035; Q-g C, ruling 7234518908).
+  
+  - **A package-less create is refused.** FROM a metadata save naming no package, of an item no package holds and no stored loose row carries, answering `200` and storing a new package-less ("loose") row, TO `422 WRITABLE_PACKAGE_REQUIRED` naming the writable packages, nothing stored. It holds on every door that reaches the kernel save: `PUT /api/v1/meta/{type}/{name}` publish and `?mode=draft`, `os meta register` (non-zero exit, the server's sentence printed), `client.meta.saveItem`, the MCP and AI authoring doors, the automation definition door, and the permission-set clone door (a copy with no package to land in; its sentence names the body's `package`). An `action` is keyed by its object (ADR-0150 D4): a package-less save of an action whose holders all bind other objects is the environment's new item and is refused the same way. In publish mode a package's draft of the name does not hold it, so a publish-mode save of a name only a package's draft carries is refused too.
+  - **Not reached.** An in-place save, draft save, delete and per-item publish of an existing package-less item; a package-less save of an item a package holds (ADR-0150 D4: for an action, a holder at the body's object), and a draft-mode save of a name a package's draft holds (the draft address binds it into that package, as before); the five named exemptions: the kernel-item overlay, the external-datasource import, the binding-preserving migrations (`os migrate meta --stored`, the flow-credential move), platform registration at boot, and (ruling 7380917604) `os migrate organization-ownership --apply`'s conversions of rows stored before the upgrade (an organization's authored positions and permission sets, a promoted email template), which land loose under a server-stated provenance only the create judgment reads, every other save gate still judging them, and the ceremony's report lists them and names the move door (`POST /api/v1/packages/:id/move-in`). There is no flag or environment switch. Sharing rules, queues and assignment rules are data rows (Q-d A) and are not reached.
+  - **`POST /api/v1/automation` is retired** with `client.automation.create`, `AutomationApiContracts.createFlow`, `CreateFlowRequestSchema` and `CreateFlowResponseSchema`. The door held no package, so it is retired rather than given one. `PUT /api/v1/automation/{name}` still updates a flow that exists; for a new name it answers `422 WRITABLE_PACKAGE_REQUIRED` naming the metadata door.
+  - **The clone door lands a kernel source's copy in a named package (widening).** `POST /api/v1/security/permission-sets/{name}/clone` with `package` naming a writable package, for a set a kernel package ships (`member_default`), was refused `409 RESOURCE_CONFLICT` because no such package declares a dependency on the kernel package; it now lands there (a kernel package is in every resolution closure, ADR-0150 D3), and the objects the set grants on are still judged against the target's closure.
+  - **One notify-channel judge on both flow doors.** A flow written through the metadata save (`PUT /api/v1/meta/flow/{name}`, and every other caller of the runtime publish gate: a runtime package install, the MCP and AI doors) whose `notify` node names a channel no plugin registers was stored and armed (the `/automation` door refused it). The runtime publish gate now refuses it too (rule `flow-notify-channel-unregistered`), once the boot has settled; both doors ask the one predicate `unregisteredNotifyChannels` (`@objectstack/lint`).
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `PUT /api/v1/meta/view/my_grid` (new name, no package) | `PUT /api/v1/meta/view/my_grid?package=my_pkg` |
+  | `os meta register view --data v.json` (new item) | `os meta register view --data v.json --package my_pkg` |
+  | `client.meta.saveItem('view', 'my_grid', body)` (new item) | `client.meta.saveItem('view', 'my_grid', body, { packageId: 'my_pkg' })` |
+  | `POST /api/v1/automation` / `client.automation.create('f', def)` | `PUT /api/v1/meta/flow/f?package=my_pkg` / `client.meta.saveItem('flow', 'f', def, { packageId: 'my_pkg' })` |
+  
+  One-line fix: name the package a new item belongs to. A flow triggered on an object another package ships needs a package that declares that package as a dependency. Existing package-less items keep saving in place, and Studio's "move into package" moves them.
+- af457fe: fix(service-knowledge,lint): a knowledge source whose `where` reads a field the object does not define is named as that mistake, at save and by `os validate`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered knowledge-source-where-field-unknown-refused -->
+  
+  A knowledge source's `where` selects the records it indexes. When it read a field its object does not define (a misspelt condition key such as `stauts`, a `{ $field }` comparand, or a key under `$and` / `$or` / `$not`), the metadata API's save door answered `403 PERMISSION_DENIED` "which you may not query (it is hidden from you ...)" where a security service is mounted, sending the author to look for a permission that does not exist, and admitted the source where none is. It is now refused `400 VALIDATION_ERROR`, naming the field, the object and the new rule `knowledge-source-where-field-unknown`, ahead of every permission arm, judged on the object's definition alone (declared fields, `id` and the system columns the platform injects), as the sibling `knowledge-source-field-unknown` arm is. A field that exists but is hidden from the author still answers `403` with the sentence it had.
+  
+  `os validate`, `os build`, `os lint` and the runtime publish gate report the same mistake with the same words under the new rule (`error`), which they did not judge before: a stack whose knowledge source filters on a field its object does not have now fails validation. A `where` key that is neither a field nor a logical key (`$and`, `$or`, `$not`), such as an unsupported `$nor`, is reported the same way, at both doors, rather than passed. `os explain knowledge-source-where-field-unknown` describes the rule.
+  The ADR-0087 semantic entry `knowledge-source-where-field-unknown-refused` (`@objectstack/spec`, listed to a stack that declares `knowledgeSources`) tells `os migrate meta` upgraders to check their sources' `where` fields.
+- 3c0e8b4: fix(lint)!: a validation rule whose condition compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered validation-condition-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`urgent`), never its label (`Urgent`), and a validation rule's condition is evaluated against the stored record as written. So a rule comparing the field with a label never fired (`record.priority == 'Urgent'`, or `in [...]`), and its negated form refused every write, the records holding `urgent` included (`record.priority != 'Urgent'`, `!(record.priority in ['Urgent'])`). Both published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `validation-condition-option-label` as an error, and the metadata publish door refuses an `object` or `object_extension` publish carrying it with `422 INVALID_METADATA`. The finding names the field, the label written and the value to write. Judged in a rule's `condition` and in a conditional rule's `when`, its `then` / `otherwise` branches included, on the object's own rules and on the rules an object extension adds, for a field read as `record.FIELD` or `previous.FIELD`. The spellings reached: `FIELD == 'L'`, `FIELD != 'L'`, `'L' == FIELD`, `'L' != FIELD`, and each member of `FIELD in [...]` (negated or not).
+  - **Not refused:** the membership spelling `'L' in FIELD` on a `multiselect` or `checkboxes` field, a label that is also some option's value, a literal that is neither a label nor a value (a stored value may lie outside the options), a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, a predicate in a dialect other than CEL, and a rule switched off with `active: false` (a different, active rule of the same name is still judged).
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its rule evaluates as before. Its next publish is refused until the condition is fixed or the rule is switched off.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `condition: "record.priority == 'Urgent' && record.name == null"` | `condition: "record.priority == 'urgent' && record.name == null"` |
+  | `condition: "record.priority != 'Urgent'"` | `condition: "record.priority != 'urgent'"` |
+  
+  Fix: write the option's value in place of its label, as the refusal names it; or set `active: false` on the rule.
+
+### Patch Changes
+
+- b2006d3: fix(lint): the search warning on a react page list and the flow save warnings name things by the label the admin typed, falling back to the API name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The search warning a `<ListView searchableFields>` on a react page draws now names the object by its stored label, as the same warning on an object or list view already did: both surfaces run one search check, and the object's label now travels with it. The flow save warnings of the trigger-readiness rule (an unknown trigger object, an unknown or object-less start input, one record id read as a list, an auto-triggered flow left in draft) and of the flow write rule (a write to a system field an external object does not store) now name the flow, and the objects the flow does define, by their stored labels too, matching the other flow and save warnings.
+  
+  A flow or object with no label, a blank label or a label that is not a plain string (an inline locale map) is still named by its API name. An object the app does not define keeps the name the warning asks the admin to check, an injected column keeps its API name since it has no label of its own, and a start input keeps its variable name.
+  
+  Rule ids, `message`, `hint`, `where`, the `os explain` entries and `os validate` output keep the API names, and the sentence wording is unchanged. Nothing to change in metadata.
+- 8b67dcd: fix(lint): admin-facing save warnings name things by the label the admin typed, falling back to the API name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The user-facing sentence a save warning carries (`userMessage`, rendered from a finding's `userTextParams`) now names each object, field, permission set, policy, book, form, page, dashboard, widget, filter, report, dataset and measure by the label stored in the stack, and shows the API name only where that thing has no label, its label is not a plain string (an inline locale map), or it is not in the stack being checked (an undeclared permission set, an object no package provides, a column the platform injects). Before, these sentences showed API names, so an admin who labelled a permission set `服务工程师` read the generated `fuwu_gongcheng_shi` in the warning instead.
+  
+  This covers the ten user-text catalogues that documented API names: the security-posture rule first, then the Auto Number, report chart, form layout, object reference, page sort, record page header, search, list-view sort and dashboard widget rules. A field or name the warning reports as unknown is still shown as written, since it is the text the admin has to correct. Rule ids, `message`, `hint`, `where`, the `os explain` entries and `os validate` output keep the API names, and the sentence wording is unchanged. Nothing to change in metadata.
+- 96fa9ef: fix(lint): the flow readonly, placeholder and credential warnings and the retired permission key warning name things by the label the admin typed, falling back to the API name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Four more save warnings now name what they are about by its stored label, as the other flow and save warnings already do. The warning for a flow writing a field with a "Read-only when" condition names the flow, the field and the object by their labels. The flow placeholder warnings name the flow and the object by their labels, and the relationship field a placeholder reads through by its label. The warning for a credential written into a flow names the flow by its label and the node by its label. The warning for a permission set still writing a retired key names the permission set and the object by their labels.
+  
+  A flow, node, object, field or permission set with no label, a blank label or a label that is not a plain string (an inline locale map) is still named by its API name (a node by its id), and so is an object the app being checked does not define. A placeholder field the object does not declare keeps the name the warning asks the admin to check, an injected system field keeps the name the warning asks the admin to add, the placeholder is shown as written, and the retired key keeps its name.
+  
+  Rule ids, `message`, `hint`, `where`, the `os explain` entries and `os validate` output keep the API names, and the sentence wording is unchanged. Nothing to change in metadata.
+- 9317722: Clause-②: no
+  Metadata-protocol: none
+  
+  The `dataset-member-no-vocabulary` advisory now carries a localized user sentence. Saving a dataset in Studio whose measures or dimensions declare neither synonyms nor a description returns, per member, one short sentence in the request's language (every platform locale) that names the member and its dataset and points at the member's Advanced section, where Synonyms and Description are filled in. The rule id, `message` and `hint` are unchanged; the finding gains `userTextParams` (`dataset`, `member` by stored label else API name, and `kind`), and `DatasetMemberVocabularyFinding` gains the optional `userTextParams` field.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/sdui-parser@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

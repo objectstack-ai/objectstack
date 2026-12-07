@@ -20,6 +20,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CAPABILITY_PROVIDERS,
+  KNOWLEDGE_SEGMENTER_PROVIDER,
   LiteKernel,
   resolveCapabilityArgument,
   resolveCapabilityExtras,
@@ -48,9 +49,12 @@ describe.skipIf(!PG_URL)('requires knowledge on PostgreSQL — the token mounts 
       database: { driver: 'postgres', url: PG_URL },
     });
     expect(CAPABILITY_PROVIDERS.knowledge.export).toBe('KnowledgeServicePlugin');
-    expect(extras).toHaveLength(1);
-    const [extra] = extras;
+    // The store, then the segmenter the service cuts questions with (#38710).
+    expect(extras).toHaveLength(2);
+    const [extra, segmenter] = extras;
     expect(extra).toMatchObject({ pkg: '@objectstack/knowledge-pgvector', export: 'KnowledgePgvectorPlugin', argument: { url: PG_URL } });
+    expect(KNOWLEDGE_SEGMENTER_PROVIDER).toMatchObject({ pkg: '@objectstack/service-segmenter', export: 'SegmenterServicePlugin' });
+    expect(segmenter).toEqual({ ...KNOWLEDGE_SEGMENTER_PROVIDER });
 
     kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
     kernel.use({

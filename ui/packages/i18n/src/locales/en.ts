@@ -122,6 +122,10 @@ const en = {
     clearAll: 'Clear All',
     addToFavorites: 'Add to favorites',
     removeFromFavorites: 'Remove from favorites',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: 'Starred in {{app}}',
+    openInApp: 'Open in {{app}}',
+    unstar: 'Remove from favorites',
     noData: 'No data',
     noResults: 'No results found',
     required: 'Required',
@@ -541,6 +545,25 @@ const en = {
       format: 'Format: {{format}}',
       basicEditorHint: 'Rich text editor (basic)',
       placeholder: 'Enter text…',
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: 'Formatting',
+        bold: 'Bold',
+        italic: 'Italic',
+        strike: 'Strikethrough',
+        heading2: 'Heading 2',
+        heading3: 'Heading 3',
+        bulletList: 'Bulleted list',
+        orderedList: 'Numbered list',
+        quote: 'Quote',
+        code: 'Inline code',
+        link: 'Link',
+        linkAddress: 'Link address',
+        linkApply: 'Apply',
+        linkRemove: 'Remove',
+        clearFormatting: 'Clear formatting',
+        sourceNotice: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
+      },
     },
     // objectui#3231 — the "this option list cannot be filled" copy shared by
     // the fixed-option widgets (select / multiselect / radio / checkboxes) AND
@@ -572,6 +595,16 @@ const en = {
       notConfigured: '{{value}} (not configured)',
       notInList: '{{value}} (not in the list)',
       useTyped: 'Use "{{value}}"',
+    },
+    notificationTopicVariables: {
+      declared: 'Values this topic sends',
+      none: 'This topic sends no values of its own.',
+      alwaysToo: 'Every template can also use',
+      generic: 'Values any template can use',
+      genericTitle: "The notification's own title",
+      genericBody: "The notification's own text",
+      genericTopic: 'The topic it was sent under',
+      genericPayload: 'Any other value its topic sends, by its key',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -658,6 +691,7 @@ const en = {
       refusedRange: 'Not saved: {{detail}}',
       latitude: 'latitude',
       longitude: 'longitude',
+      useMyLocation: 'Use my location',
       refusedResidueOne:
         'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
       refusedResidue:
@@ -719,6 +753,11 @@ const en = {
       invalid:
         'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
     },
+    timePicker: {
+      openClock: 'Open time picker',
+      invalid:
+        'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
+    },
     number: {
       badInput:
         'Not saved: the text in this box is not a number. Enter a plain decimal (example: {{example}}).',
@@ -727,7 +766,7 @@ const en = {
     // is empty. The author-declared `field.placeholder` always wins over this.
     tags: {
       placeholder: 'Type and press Enter to add…',
-      add: 'Add "{{value}}"',
+      add: 'Add {{value}}',
     },
     color: {
       swatches: 'Colors',
@@ -1734,6 +1773,17 @@ const en = {
     saving: 'Saving…',
     editFieldsInline: 'Edit fields',
     editInlineHint: 'Double-click to edit',
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Editor mode',
+    longContentWrite: 'Write',
+    longContentPreview: 'Preview',
+    longContentSource: 'Source',
+    longContentExpand: 'Expand',
+    longContentHint: '{{modifier}}↵ to save · Esc to cancel',
+    longContentDiscardPrompt: 'Discard changes?',
+    longContentKeepEditing: 'Keep editing',
+    longContentDiscard: 'Discard',
+    editInForm: 'Edit in form',
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
@@ -2725,6 +2775,14 @@ const en = {
     },
   },
   console: {
+    // objectstack#39927 — the quiet line under a route skeleton still up after
+    // about 10 s, and the error state that replaces it when the server stops
+    // answering. The retry wording only while the data adapter reports a retry.
+    routeLoad: {
+      stillLoading: 'Still loading',
+      retrying: 'Loading slowly, retrying…',
+      failed: 'The server did not answer, so this page could not be loaded.',
+    },
     // The fixed crumb `AppHeader`'s `studio` variant draws on the Studio front
     // door (objectui#11863), as `organizations.title` is the `orgs` variant's.
     // A product name (ADR-0084): App Studio, which a Chinese pack writes as
@@ -2733,7 +2791,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -2882,7 +2940,7 @@ const en = {
       // `unsupportedSpecifierType` is the row drawn for a specifier type the
       // page has no control for, `{{type}}` that type.
       envLockBadge: 'Locked by env',
-      envLockBadgeTitle: 'Pinned by environment variable — cannot be edited from the UI.',
+      envLockBadgeTitle: 'Pinned by the platform administrator — it cannot be changed here.',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -3002,7 +3060,7 @@ const en = {
       },
       connectAssistant: {
         title: 'Connect an external AI assistant',
-        todo: 'Work in this system as yourself from Claude, Doubao and similar assistants, over MCP. The built-in AI is set up separately, in Setup → AI & Embedder.',
+        todo: 'Work in this system as yourself from Claude, Doubao and similar assistants, over MCP. The built-in AI is set up separately, in Setup → Apps & AI → AI Model Service.',
         done: 'An AI assistant or API key of yours is connected.',
         action: 'Connect',
       },
@@ -3263,6 +3321,7 @@ const en = {
       hideChats: 'Hide chats',
       showChats: 'Show chats',
       discussing: 'Viewing: {{target}}',
+      scopeAllApps: 'Scope: all apps',
       // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
         pinned: 'Asking about: {{target}}',
@@ -3911,6 +3970,15 @@ const en = {
       socialButton: 'Sign up with {provider}',
       orText: 'or continue with email',
       captchaRetry: 'Retry',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+        termsOnly: 'By creating an account, you agree to the {{terms}}.',
+        privacyOnly: 'By creating an account, you acknowledge the {{privacy}}.',
+        terms: 'Terms of Service',
+        privacy: 'Privacy Policy',
+      },
       errors: {
         userExists: 'An account with this email already exists. Try signing in instead.',
         selfRegistrationClosed: 'Self-registration is not open on this system. Ask an administrator for an invitation.',
@@ -3959,7 +4027,7 @@ const en = {
       phoneSuccessTitle: 'Password reset',
       phoneSuccessDescription: 'Your password has been reset. You can now sign in with your new password.',
       noDeliveryTitle: "A reset link can't be emailed here",
-      noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users.",
+      noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
     },
     resetPassword: {
       title: 'Set a new password',
@@ -3977,8 +4045,7 @@ const en = {
     },
     verifyEmail: {
       title: 'Verify your email address',
-      description:
-        'We sent a verification link to your email address. Please click the link to verify your account.',
+      description: 'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.',
       sentTo: 'Sent to:',
       verifyingTitle: 'Verifying…',
       verifyingDescription: 'Hang tight while we confirm your email.',
@@ -3995,7 +4062,12 @@ const en = {
         'Your email address has not been verified yet. Send a verification link to {{email}}, then click the link to verify your account.',
       sendButton: 'Send verification email',
       resending: 'Sending…',
-      resent: 'Email sent! Check your inbox',
+      codeLabel: 'Or enter the 6-digit code from the email',
+      codeInvalid: 'That code is not correct. Check the email and try again.',
+      codeExpired: 'That code has expired. Send a new email to get a new code.',
+      codeAttemptsExhausted: 'Too many wrong codes. Use the link in the email, or send a new email later.',
+      codeFailed: 'The code could not be checked. Try again, or use the link in the email.',
+      resendIn: 'Resend in {{seconds}}s',
       resentSuccess: 'Verification email sent!',
       resentDescription: 'Please check your inbox and click the verification link.',
       resendFailed: 'Cannot resend verification email',
@@ -4256,7 +4328,8 @@ const en = {
     default: 'My Organization',
     switch: 'Switch organization',
     createTitle: 'Create an organization',
-    createDescription: 'An organization is a shared space for your team to collaborate.',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its environment, where your team\'s apps and data live.',
     createButton: 'Create organization',
     nameLabel: 'Organization name',
     namePlaceholder: 'e.g., Acme Inc',
@@ -4325,6 +4398,11 @@ const en = {
     starred: 'Starred',
     removeFromFavorites: 'Remove {{name}} from favorites',
     conversationUnavailable: 'This conversation is no longer available',
+    appUnavailable: 'App unavailable',
+    starredWhen: 'Starred {{time}}',
+    allFavorites: 'All favorites',
+    favoritesUnowned: 'Other',
+    favoriteEvicted: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
     allReports: 'All reports',
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
@@ -4509,6 +4587,48 @@ const en = {
       tooltip: 'This platform is in preview — features may change.',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Today',
+    },
+    tasks: {
+      title: 'My tasks',
+      open: 'Open the tasks assigned to you',
+      empty: 'No tasks assigned to you yet',
+      overdue: 'Overdue · {{when}}',
+      untitled: 'Untitled task',
+      emptyInvite: 'Nothing on your list yet. Add your first task below.',
+      quickAdd: {
+        open: 'Add a task',
+        titleLabel: 'Task title',
+        titlePlaceholder: 'What needs doing?',
+        due: 'Due',
+        assignee: 'Assignee',
+        submit: 'Add task',
+        added: 'Task added.',
+        addedElsewhere: 'Task added. It is assigned to someone else, so it is not listed here.',
+        failed: 'The task could not be added.',
+      },
+    },
+    dock: {
+      label: 'Apps',
+      allApps: 'All apps',
+      empty: 'No apps have been set up for you yet',
+    },
+    ask: {
+      placeholder: 'Ask about your data, or have AI do something for you…',
+      send: 'Ask',
+      // objectstack#39878 — the suggested questions under the box (`workbenchAskSuggestions.ts`).
+      suggestions: {
+        overdueTasks: 'Which of my tasks are overdue?',
+        pendingApprovals: 'What is waiting for my approval?',
+        addField: 'Help me add a field to an app',
+      },
+    },
+  },
   home: {
     nav: 'Home',
     yourApps: 'Your apps',
@@ -4539,12 +4659,26 @@ const en = {
     // objectui#12601 — the field in Home's top bar that opens the command palette.
     search: 'Search apps, records, pages…',
     // objectui#12601 — the line under the greeting that sums up what is
-    // waiting: the approvals count, or `none` at zero.
+    // waiting: the approvals count, or `none` at zero. objectstack#39873 —
+    // the open tasks assigned to the person join it: `tasks*` alone, or the
+    // `andTasks*` tail (joiner included) after the approvals sentence.
     summary: {
       approvals: 'You have {{count}} approval(s) waiting today',
       approvals_one: 'You have {{count}} approval waiting today',
       approvals_other: 'You have {{count}} approvals waiting today',
       none: 'Nothing is waiting for you today',
+      tasks: 'You have {{count}} open task(s)',
+      tasks_one: 'You have {{count}} open task',
+      tasks_other: 'You have {{count}} open tasks',
+      tasksOverdue: 'You have {{count}} open task(s), {{overdue}} overdue',
+      tasksOverdue_one: 'You have {{count}} open task, {{overdue}} overdue',
+      tasksOverdue_other: 'You have {{count}} open tasks, {{overdue}} overdue',
+      andTasks: ', and {{count}} open task(s)',
+      andTasks_one: ', and {{count}} open task',
+      andTasks_other: ', and {{count}} open tasks',
+      andTasksOverdue: ', and {{count}} open task(s) ({{overdue}} overdue)',
+      andTasksOverdue_one: ', and {{count}} open task ({{overdue}} overdue)',
+      andTasksOverdue_other: ', and {{count}} open tasks ({{overdue}} overdue)',
     },
     // objectui#12601 — an admin's trailing tile in the apps strip; opens the marketplace.
     addApp: 'Add app',
@@ -4615,7 +4749,7 @@ const en = {
       systemSettingsDesc: 'Configure your system',
     },
     recentApps: {
-      title: 'Recently Accessed',
+      title: 'Recent',
       itemType: {
         object: 'Object',
         dashboard: 'Dashboard',
@@ -4625,6 +4759,7 @@ const en = {
         view: 'List view',
         record: 'Record',
         metadata: 'Metadata',
+        conversation: 'Conversation',
       },
     },
     starredApps: {
@@ -5072,7 +5207,7 @@ const en = {
     },
     page: {
       title: "Recycle bin",
-      subtitle: "Pick an object to see its deleted records, restore them, or empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
+      subtitle: "Every deleted record whose recycle bin you manage, newest first. Pick an object to see only its records or to empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
       objectsList: "Objects",
       objectsFilter: "Filter objects",
       noObjectsTitle: "No recycle bin to manage",
@@ -5097,6 +5232,13 @@ const en = {
       emptied_one: "{{count}} deleted record removed for good",
       emptied_other: "{{count}} deleted records removed for good",
       emptyFailed: "Could not empty the recycle bin of {{object}}.",
+      allTitle: "All deleted records",
+      colObject: "Object",
+      overviewEmpty: "No deleted records are in the recycle bins you manage.",
+      overviewLoadFailed: "Could not read the recycle bin.",
+      entryCount: "{{count}} deleted records",
+      entryCount_one: "{{count}} deleted record",
+      entryCount_other: "{{count}} deleted records",
     },
   },
   objectActions: {
@@ -5152,6 +5294,16 @@ const en = {
     preferences: 'Preferences',
     theme: 'Theme',
     language: 'Language',
+    languageSearch: 'Search languages',
+    languageDialogDescription: 'The language of the interface and of the messages sent to you.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Your language, theme and notifications',
+      accountTitle: 'This account',
+      accountDescription: 'The language of the interface and of the notifications and messages sent to you, wherever you sign in.',
+      browserTitle: 'This browser',
+      browserDescription: 'Kept in this browser only. Another browser or device keeps its own.',
+    },
   },
   organizations: {
     mine: 'My Organizations',
@@ -5506,7 +5658,7 @@ const en = {
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
   cloudWorkspaceTimezoneNotice: {
-    seeded: 'The environment timezone was set to {{zone}} from your browser when the environment was created. You can change it in Settings → Localization.',
+    seeded: 'The environment timezone was set to {{zone}} from your browser when the environment was created. You can change it in Setup → Company Settings → Language & Region.',
   },
   // objectstack#30120 — the deployment notice: what a production deployment
   // keeps on its own disk because nobody set OS_DATABASE_URL, OS_AUTH_SECRET or
@@ -5559,6 +5711,7 @@ const en = {
     statusRejected: 'Rejected',
     statusExpired: 'Expired',
     expiredDetail: 'Not answered in time, or the person who asked for it lost access.',
+    sessionRequired: "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
     colTool: 'Tool',
     colAction: 'Action',
     colObject: 'Object',
@@ -5708,6 +5861,14 @@ const en = {
     recordCitations: {
       title: 'Cited from records',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Open full record',
+      notLocated: 'The cited passage was not found in this text.',
+      noBody: 'This record has no body text to show.',
+      body: 'Body',
+      resize: 'Drag to resize; double-click to reset',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Rate this answer',
@@ -5789,6 +5950,10 @@ const en = {
       left_one: '{{count}} more time',
       left_other: '{{count}} more times',
     },
+    turnStopped: {
+      label: 'Stopped',
+      note: 'Changes already made are not undone.',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',
@@ -5806,6 +5971,7 @@ const en = {
       aggregate_data: 'Aggregate the data',
       get_record: 'Read the record',
       get_record_context: 'Read the record context',
+      cite_records: 'Check the cited passages',
       list_datasets: 'Check the available metrics',
       query_data: 'Query the data',
       query_dataset: 'Query by a metric',
@@ -5850,6 +6016,13 @@ const en = {
       update_record: 'Change the record',
       validate_expression: 'Check the expression',
       verify_build: 'Check the build',
+      start_app_building: 'Start building the app',
+      read_skill: 'Read a building guide',
+      list_metadata_items: 'List the metadata items',
+      get_metadata_item: 'Read a metadata item',
+      list_drafts: 'List the pending drafts',
+      save_metadata_draft: 'Save a draft',
+      delete_metadata_draft: 'Discard a draft',
     },
     toolState: {
       agentActivity: 'Agent activity',
@@ -5868,6 +6041,8 @@ const en = {
       stepCount_other: '{{count}} steps',
       expand: 'Show steps',
       collapse: 'Hide steps',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: 'Writing the answer…',
     },
     build: {
       issuesSummary: 'Some parts of this build need fixing before it is ready. Reply "fix the problems" and the assistant will repair them.',
@@ -5984,6 +6159,10 @@ const en = {
     },
   },
   approvalsInbox: {
+    // The quick-decision buttons' hint on a request whose step declares decision
+    // outputs (#2829). It lived only as the call site's inline English default,
+    // so no pack held it and every language read it in English.
+    needsDecisionInputs: 'This approval collects decision outputs — open it to decide.',
     recordUnresolvable: 'This record cannot be opened',
     loadMore: 'Load more',
     loadingMore: 'Loading…',
@@ -6824,6 +7003,8 @@ const en = {
       sourceUnresolved: 'This related list’s data source could not be resolved',
       // The panel drawn when the list's `parentDataSource` read fails.
       parentUnreadable: 'This related list’s parent record could not be read',
+      // The loud absence drawn when the list's `parentDataSource` answers no row (objectstack#40179).
+      parentAbsent: 'No “{{object}}” record matches this related list’s parent binding, so there is no parent record to list related records for.',
     },
     form: {
       sourceUnresolved: 'This form’s data source could not be resolved',

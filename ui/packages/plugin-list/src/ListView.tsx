@@ -9,6 +9,7 @@
 import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
+import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete, isCurrencyCompanion } from '@object-ui/components';
@@ -2946,6 +2947,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     return true;
   });
   const [refreshKey, setRefreshKey] = React.useState(0);
+  // objectstack#39927 — until the list has answered once (`ListLoadingState`).
+  const firstLoad = useListFirstLoad(loading);
   const [dataLimitReached, setDataLimitReached] = React.useState(false);
 
   // --- P1: Imperative refresh API ---
@@ -8808,22 +8811,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // the date it shows, and this panel would unmount it, so a refetch
           // after moving to an empty month would reopen it on today. It draws
           // its own loading state from the `loading` it is handed below.
-          <div
-            className="flex flex-col h-full min-h-[200px] p-4 gap-2"
-            data-testid="list-loading"
-            role="status"
-            aria-live="polite"
-            aria-busy="true"
-          >
-            <span className="sr-only">{t('list.loading')}</span>
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div
-                key={i}
-                className="h-9 rounded bg-muted/60 animate-pulse"
-                style={{ opacity: Math.max(0.25, 1 - i * 0.12) }}
-              />
-            ))}
-          </div>
+          // objectstack#39927 — the first load in the grid draws the route
+          // skeleton's table rows in place; see `ListLoadingState`.
+          <ListLoadingState firstLoad={firstLoad} view={currentView} label={t('list.loading')} />
         ) : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree') ? (
           // objectui#12217 — the gallery draws the grid's empty state, through
           // the one shared component: the authored `emptyState`, resolved

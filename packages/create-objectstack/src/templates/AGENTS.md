@@ -74,10 +74,16 @@ Run `{{PM}} run build` when you need the compiled `dist/objectstack.json` artifa
 │   ├── skills/               # AI skills
 │   ├── picklists/            # Shared option sets that select fields reuse
 │   ├── security/             # Permission sets (what signed-in users may do)
-│   └── datasets/             # Analytics datasets that dashboard widgets bind to
+│   ├── datasets/             # Analytics datasets that dashboard widgets bind to
+│   ├── data/                 # Sample rows, listed by name in the config's `data`
+│   └── translations/         # One file per language; the config's `i18n` block lists the languages
 ```
 
-These are exactly the directories `objectstack.config.ts` wires. A new directory
+These are exactly the directories `objectstack.config.ts` wires: it imports each
+one's `index.ts` and hands every export to its stack key, except `data/` and
+`translations/`, whose exports it lists by name. Generators write labels in the
+source language only; `{{PM}} run i18n:check` lists what each language still
+lacks. A new directory
 under `src/` is never loaded, and `{{PM}} run validate` neither counts nor checks
 what it holds, until its `index.ts` barrel is imported in `objectstack.config.ts`
 and handed to its stack key there.

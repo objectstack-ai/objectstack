@@ -194,7 +194,7 @@ function SingleSelectField({
   if (inCell && !props.disabled) {
     return (
       <InCellOptionList
-        options={options.map((o) => ({ value: String(o.value), label: optionDisplayLabel(o) }))}
+        options={options.map((o) => ({ value: String(o.value), label: optionDisplayLabel(o), color: o.color }))}
         selected={value == null || (value as unknown) === '' ? [] : [String(value)]}
         multiple={false}
         onPick={(v) => onChange(v)}

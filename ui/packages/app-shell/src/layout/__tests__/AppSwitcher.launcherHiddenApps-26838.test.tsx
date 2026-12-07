@@ -130,3 +130,52 @@ describe('AppSwitcher offers only the apps /me/apps lists (objectstack#26838)', 
     expect(menu.queryByText('Showcase')).toBeNull();
   });
 });
+
+/** The menu's rows, top to bottom, by the label each one draws. */
+function menuRowLabels(): string[] {
+  return [...screen.getByTestId('app-switcher-menu').querySelectorAll('span.flex-1')].map((el) => el.textContent ?? '');
+}
+
+describe('the workbench is the first app row of the desktop menu (objectstack#39885)', () => {
+  beforeEach(() => {
+    // Served last on purpose: the menu, not the list, puts it first. The
+    // fixture stands in for the declared app (package id + name).
+    apps = [
+      { name: 'setup', label: 'Setup', _packageId: 'com.objectstack.setup' },
+      { name: 'crm', label: 'CRM' },
+      { name: 'ops', label: 'Ops' },
+      { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' },
+    ];
+  });
+
+  it('first app row, the other apps in their order, then the menu as before', async () => {
+    await renderSwitcher(meApps(['setup', 'crm', 'ops', 'workbench']));
+    expect(menuRowLabels()).toEqual(['Workbench', 'CRM', 'Ops', 'Back to app start page', 'Setup']);
+  });
+
+  it('first from inside any app, the workbench itself included (checked there)', async () => {
+    const menu = await renderSwitcher(meApps(['setup', 'crm', 'ops', 'workbench']), 'com.objectstack.workbench');
+    expect(menuRowLabels()[0]).toBe('Workbench');
+    expect(within(menu.getByText('Workbench').parentElement as HTMLElement).getByTestId('active-check')).toBeInTheDocument();
+  });
+
+  it('recognised by its package id when the app carries another name', async () => {
+    apps = [
+      { name: 'crm', label: 'CRM' },
+      { name: 'home_base', label: 'Workbench', _packageId: 'com.objectstack.workbench' },
+    ];
+    await renderSwitcher(meApps(['crm', 'home_base']));
+    expect(menuRowLabels()).toEqual(['Workbench', 'CRM', 'Back to app start page']);
+  });
+
+  it('a permission set that hides the workbench hides its row too', async () => {
+    await renderSwitcher(meApps(['setup', 'crm', 'ops']));
+    expect(menuRowLabels()).toEqual(['CRM', 'Ops', 'Back to app start page', 'Setup']);
+  });
+
+  it('CONTROL — a deployment without the workbench keeps its order', async () => {
+    apps = apps.filter((app) => app.name !== 'workbench');
+    await renderSwitcher(meApps(['setup', 'crm', 'ops']));
+    expect(menuRowLabels()).toEqual(['CRM', 'Ops', 'Back to app start page', 'Setup']);
+  });
+});

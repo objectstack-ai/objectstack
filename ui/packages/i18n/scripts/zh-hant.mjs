@@ -78,6 +78,13 @@ export const TWP_PHRASE_OVERRIDES = Object.freeze([
   // converter: 操作运行时 ("when the action runs") is the verb, not the runtime
   // noun the 運行時 rule above renders as 執行環境.
   ['操作運行時', '操作執行時'],
+  // The Console's own addition, not yet in the site's converter: the access
+  // position is 職位 in zh-Hant, the word the platform's hand-written bundles
+  // already use (maintainer ruling recorded on objectstack#39831). 岗位 → 崗位 is
+  // OpenCC's character-for-character reading. Keyed on the two characters, so a
+  // 岗 that ends one word before a 位 that starts the next (站岗位置) would take
+  // it too; no Console string does today.
+  ['崗位', '職位'],
 ].map((pair) => Object.freeze(pair)));
 
 /**
@@ -238,6 +245,9 @@ export const CONVERSION_CASES = Object.freeze([
   ['一只猫', '一隻貓'],
   ['当源记录上的操作运行时', '當源記錄上的操作執行時'],
   ['本运行时未配置', '本執行環境未配置'],
+  // The access position is 職位, and the rule leaves every other 岗 alone.
+  ['岗位成员', '職位成員'],
+  ['暂无在岗人员', '暫無在崗人員'],
 ].map((pair) => Object.freeze(pair)));
 
 /**

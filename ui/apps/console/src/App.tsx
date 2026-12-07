@@ -28,6 +28,7 @@ import {
   LoadingScreen,
   DefaultHomeLayout,
   DocsPortalShell,
+  RouteMetadataSkeleton,
   DefaultHomePage,
   DefaultOrganizationsLayout,
   DefaultOrganizationsPage,
@@ -37,7 +38,6 @@ import {
   DefaultSettingsPage,
   DefaultAcceptInvitationPage,
   useMetadata,
-  usePhoneViewport,
 } from '@object-ui/app-shell';
 
 import { AppContent, ConsolePermissionsRequest, ConsolePermissionsScope } from './AppContent';
@@ -222,22 +222,29 @@ function homeChecklist(placement: FirstRunChecklistPlacement) {
  * `ConsolePermissionsScope`, which is what tells the checklist whether this
  * session may write the settings it lists; for anyone else it draws nothing.
  *
- * From 768 px up the platform home page is retired (objectstack#36732): the
- * address resolves like `/` does on a desktop and redirects into the
- * last-used app, the declared default or the first product app, and draws the
- * page — its no-apps empty state — only for a viewer with no product app. A
- * phone keeps its app list here, unchanged.
+ * The address resolves like `/` does, at every width (objectstack#39872):
+ * the declared default, a held set's `default_on` app, the last-used app, the
+ * workbench, the first product app — and draws the page, its no-apps empty
+ * state, only for a viewer with none of those.
  */
 function HomeRoute() {
   const { user } = useAuth();
-  const phone = usePhoneViewport();
   const page = (
     <DefaultHomeLayout userId={user?.id}>
       <DefaultHomePage checklist={homeChecklist} />
     </DefaultHomeLayout>
   );
-  return phone ? page : <RootLandingRedirect home={page} />;
+  return <RootLandingRedirect home={page} />;
 }
+
+/**
+ * What the docs portal's lazy chunks draw while they load: the route slot's
+ * skeleton, in the page shape every docs route has (`skeletonKindForPath`'s
+ * `docs/*` row). The portal's frame is already drawn around it, so the
+ * full-screen splash (`LoadingScreen`) would cover chrome that is up
+ * (objectstack#39928); it stays only where no chrome is drawn.
+ */
+const DOCS_ROUTE_FALLBACK = <RouteMetadataSkeleton kind="page" testId="docs-route-skeleton" />;
 
 /**
  * The docs portal's frame, around the lazily loaded docs layout, so the frame
@@ -250,7 +257,7 @@ function DocsPortalRoute() {
   const { user } = useAuth();
   return (
     <DocsPortalShell userId={user?.id}>
-      <Suspense fallback={<LoadingScreen />}><DocsLayout /></Suspense>
+      <Suspense fallback={DOCS_ROUTE_FALLBACK}><DocsLayout /></Suspense>
     </DocsPortalShell>
   );
 }
@@ -456,9 +463,9 @@ export function App() {
                   *   :slug/:name  → in-book reader (doc identity stays single-
                   *                  coordinate; the book segment is derived nav). */}
                 <Route path="/docs" element={<DocsPortalRoute />}>
-                  <Route index element={<Suspense fallback={<LoadingScreen />}><DocsIndex /></Suspense>} />
-                  <Route path=":slug" element={<Suspense fallback={<LoadingScreen />}><DocsSlug /></Suspense>} />
-                  <Route path=":slug/:name" element={<Suspense fallback={<LoadingScreen />}><DocPage /></Suspense>} />
+                  <Route index element={<Suspense fallback={DOCS_ROUTE_FALLBACK}><DocsIndex /></Suspense>} />
+                  <Route path=":slug" element={<Suspense fallback={DOCS_ROUTE_FALLBACK}><DocsSlug /></Suspense>} />
+                  <Route path=":slug/:name" element={<Suspense fallback={DOCS_ROUTE_FALLBACK}><DocPage /></Suspense>} />
                 </Route>
                 <Route path="/apps/:appName/*" element={<AppContent />} />
                 {/* Internal authed form — same renderer as `/f/:slug`, different

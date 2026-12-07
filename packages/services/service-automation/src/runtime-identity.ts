@@ -2,10 +2,17 @@
 
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
-import type { PermissionSetAddressParsed } from '@objectstack/spec/kernel';
+import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
 import { markFlowWriteReferenceCheck, markRunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun } from './root-run.js';
+
+/**
+ * [ADR-0090 D10] The delegation a run started by an OAuth-delegated agent
+ * carries: the person the agent acts for, in the kernel
+ * `ExecutionContext.onBehalfOf` shape ({@link runOnBehalfOf}).
+ */
+export type RunDelegation = NonNullable<ExecutionContext['onBehalfOf']>;
 
 /**
  * The IDENTITY envelope a flow's data nodes pass to ObjectQL as
@@ -121,6 +128,32 @@ export interface RunIdentityContext {
    * run's writes fires de-elevates to an agent's context, never a person's.
    */
   principalKind?: 'agent';
+  /**
+   * [ADR-0090 D10] The person an OAuth-delegated agent acts for, the kernel
+   * `ExecutionContext.onBehalfOf`: a run a delegated agent started runs as that
+   * delegation, so the security plugin bounds each of its data operations by
+   * the agent's scope ceiling ({@link permissions}, with
+   * {@link principalKind} `'agent'`) AND by the delegator's own grants, the
+   * intersection the same agent's direct request meets. Present on both arms
+   * when the run context carries it ({@link runOnBehalfOf}). On a
+   * `runAs:'system'` run it is attribution and the organization wall's
+   * delegator, beside the ceiling a `runAs:'user'` hook the run's writes fire
+   * de-elevates to: that hook keeps the carried ceiling verbatim, so it is
+   * bounded as the agent is, never by the delegator's grants alone.
+   */
+  onBehalfOf?: RunDelegation;
+  /**
+   * [ADR-0090 D10 rule 4] The OAuth client of the delegated agent that
+   * started the run, the kernel `ExecutionContext.performedBy` in the shape
+   * the /mcp OAuth door stamps on that agent's own request: ObjectQL copies
+   * it onto each write's provenance, and the audit writer records it as
+   * `performed_by` beside the person as `on_behalf_of`, as it records the
+   * agent's direct write. Carried on both arms, and only beside
+   * {@link onBehalfOf} ({@link runPerformedBy}). Attribution only: no
+   * security middleware reads it, so it neither widens nor narrows what the
+   * run may touch.
+   */
+  performedBy?: { clientId: string };
   /**
    * [ADR-0093 D8.1, as amended] Every organization the acting user holds a
    * current membership in, the kernel `ExecutionContext.accessible_org_ids`:
@@ -292,6 +325,29 @@ export interface SeededRunContext extends AutomationContext {
    */
   principalKind?: 'agent';
   /**
+   * [ADR-0090 D10] The person an OAuth-delegated agent acts for, forwarded by
+   * the launch door beside the agent's scope ceiling (its `permissions`) and
+   * {@link principalKind} `'agent'`: the run runs as that delegation, on both
+   * arms, through a pause and into every `subflow` / `map` child, which
+   * inherit the parent's context. Run setup never resolves the person's own
+   * grants in the ceiling's place (`seedRunGrants`): a delegated run that
+   * carries no ceiling runs on an empty one. Removed, with the rest of the
+   * trigger's facts, by a decision that moves the run to a decider, who acts
+   * for themselves.
+   */
+  onBehalfOf?: RunDelegation;
+  /**
+   * [ADR-0090 D10] The OAuth client of the delegated agent that started the
+   * run, forwarded by the launch door beside {@link onBehalfOf}. Read by the
+   * resume doors (`suspendedRunDelegation`): a delegated agent resumes only a
+   * run that carries its own delegation. Carried onto every data operation
+   * beside the delegation as the performer the audit row names
+   * ({@link RunIdentityContext.performedBy}, ADR-0090 D10 rule 4). Removed
+   * with {@link onBehalfOf} by a decision, and set to the deciding agent's
+   * client by a decision that agent makes.
+   */
+  performedBy?: { clientId: string };
+  /**
    * Who TRIGGERED the run, recorded when a human decision moved the run's
    * acting identity (`userId`) to the decider (ruling A on `FlowSchema.runAs`;
    * `AutomationEngine.resolveDecisionSegmentContext` is the only writer).
@@ -396,12 +452,45 @@ export function runPermissionSetAddresses(
 }
 
 /**
- * [ADR-0151 D3] `'agent'` when run setup seeded the acting user as an AI
- * service account ({@link SeededRunContext.principalKind}), `undefined` for a
+ * [ADR-0090 D10] The delegation the run context carries
+ * ({@link SeededRunContext.onBehalfOf}): the person an OAuth-delegated agent
+ * acts for, or `undefined` when the run acts for no one but its own user. A
+ * delegator is a non-empty user id; the kind is the person's (`'human'`), as
+ * the request's envelope states it.
+ */
+export function runOnBehalfOf(context: AutomationContext | undefined): RunDelegation | undefined {
+  const delegation = (context as SeededRunContext | undefined)?.onBehalfOf as { userId?: unknown } | undefined;
+  const userId = delegation?.userId;
+  return typeof userId === 'string' && userId !== '' ? { userId, principalKind: 'human' } : undefined;
+}
+
+/**
+ * [ADR-0090 D10 rule 4] The performer the run context carries
+ * ({@link SeededRunContext.performedBy}): the OAuth client of the delegated
+ * agent the run acts as, in the `ExecutionContext.performedBy` shape, or
+ * `undefined`. Read only beside a delegation ({@link runOnBehalfOf}): a run
+ * that acts for no one but its own user names no performer, whatever its
+ * context says. A client is a non-empty string.
+ */
+export function runPerformedBy(context: AutomationContext | undefined): { clientId: string } | undefined {
+  if (!runOnBehalfOf(context)) return undefined;
+  const clientId = (context as { performedBy?: { clientId?: unknown } | null } | undefined)?.performedBy?.clientId;
+  return typeof clientId === 'string' && clientId !== '' ? { clientId } : undefined;
+}
+
+/**
+ * `'agent'` when the run's acting principal is an agent, `undefined` for a
  * person. Read by both arms of {@link resolveRunDataContext}.
+ *
+ *  - [ADR-0151 D3] run setup or the launch door seeded the acting user as an
+ *    AI service account ({@link SeededRunContext.principalKind});
+ *  - [ADR-0090 D10] the run carries a delegation ({@link runOnBehalfOf}): an
+ *    agent acting for a person is an agent whatever else the context says, so
+ *    the agent ceiling holds and the member baseline is withheld.
  */
 export function runPrincipalKind(context: AutomationContext | undefined): 'agent' | undefined {
-  return (context as SeededRunContext | undefined)?.principalKind === 'agent' ? 'agent' : undefined;
+  if ((context as SeededRunContext | undefined)?.principalKind === 'agent') return 'agent';
+  return runOnBehalfOf(context) ? 'agent' : undefined;
 }
 
 /**
@@ -500,6 +589,12 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     typeof context?.impersonatedBy === 'string' && context.impersonatedBy.trim()
       ? context.impersonatedBy.trim()
       : undefined;
+  // [ADR-0090 D10] The person an OAuth-delegated agent started this run for,
+  // carried on both arms — see RunIdentityContext.onBehalfOf.
+  const delegation = runOnBehalfOf(context);
+  // [ADR-0090 D10 rule 4] The agent's client beside that delegation, on both
+  // arms — see RunIdentityContext.performedBy.
+  const performedBy = runPerformedBy(context);
   if (context?.runAs === 'system') {
     // Name the flow as the acting service principal (`svc:flow:<name>`,
     // ADR-0014 D2) — the audit writer falls back to `session.actor` when
@@ -557,7 +652,17 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       // decider's grants. A user-less run (a schedule) keeps the empty arrays:
       // there is no user to resolve, and a `runAs:'user'` hook it fires is
       // refused for want of one.
-      ...(context.userId ? {} : { positions: [], permissions: [] }),
+      //
+      // [ADR-0090 D10] A run an OAuth-delegated agent started is the one
+      // exception among runs that name a user: it carries the agent's ceiling
+      // (no positions, the scope-derived sets), so such a hook keeps that
+      // ceiling verbatim and meets the delegator intersection, as the agent's
+      // own request does, instead of resolving the person's grants.
+      ...(delegation
+        ? { positions: [], permissions: Array.isArray(context.permissions) ? [...context.permissions] : [] }
+        : context.userId
+          ? {}
+          : { positions: [], permissions: [] }),
       // [ADR-0151 Non-goals; ruling record 6812617393] Elevation is not a
       // change of kind either. An AI service account a door admitted to start
       // this run (the author's `ai.exposed` opt-in, flow start admission's
@@ -567,6 +672,13 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       // person's. `isSystem` has answered before any gate reads it, so for
       // the run's own operations it is attribution and nothing else.
       ...(runPrincipalKind(context) ? { principalKind: 'agent' as const } : {}),
+      // [ADR-0090 D10] The delegation stays named on every write of the
+      // elevated run: attribution to the person the agent acted for, and the
+      // delegation a hook the run's writes fire de-elevates to.
+      ...(delegation ? { onBehalfOf: delegation } : {}),
+      // [ADR-0090 D10 rule 4] And the agent that performed them, so the audit
+      // row names it beside the person, as on the agent's own write.
+      ...(performedBy ? { performedBy } : {}),
       // [ADR-0095 D1, ADR-0123 D2] Elevation lifts the user's business rules,
       // never the organization wall: plugin-security holds a system run to the
       // wall of the user it runs for, and reads that user's membership set and
@@ -632,6 +744,12 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   const posture = runPosture(context);
   if (posture) out.posture = posture;
   if (runPrincipalKind(context)) out.principalKind = 'agent';
+  // [ADR-0090 D10] The delegator: the security plugin intersects the agent's
+  // ceiling above with this person's own grants on every operation.
+  if (delegation) out.onBehalfOf = delegation;
+  // [ADR-0090 D10 rule 4] The agent's client, the performer the audit row
+  // names beside the delegator, as on the agent's own write.
+  if (performedBy) out.performedBy = performedBy;
   if (context.tenantId) out.tenantId = context.tenantId;
   if (flowRunId) out.flowRunId = flowRunId;
   if (flowRootRunId) out.flowRootRunId = flowRootRunId;

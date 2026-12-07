@@ -45,6 +45,9 @@ vi.mock('better-auth/plugins/haveibeenpwned', () => ({
 import { betterAuth } from 'better-auth';
 import { runWithRequestState } from '@better-auth/core/context';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { ADMIN_FULL_ACCESS, ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
 import { AuthzStoreUnavailableError, resetCloudManagedForTesting } from '@objectstack/core';
 
@@ -439,11 +442,13 @@ describe('AuthManager', () => {
 
       // [#28367] The agent forward view rides right after bearer(), on every instance.
       // [#34257] The one-step invitation door rides right after organization().
+      // [#39868] The email-verification code's door rides last, on every instance.
       expect(capturedConfig.plugins.map((p: any) => p.id)).toEqual([
         'bearer',
         'objectstack-agent-forward-identity-view',
         'organization',
         'invitation-mailbox-proof',
+        'objectstack-email-verification-code',
       ]);
     });
 
@@ -1641,9 +1646,9 @@ describe('AuthManager', () => {
       await manager.getAuthInstance();
       warnSpy.mockRestore();
 
-      expect(capturedConfig.plugins).toHaveLength(6);
+      expect(capturedConfig.plugins).toHaveLength(7);
       expect(capturedConfig.plugins.map((p: any) => p.id).sort()).toEqual(
-        ['bearer', 'invitation-mailbox-proof', 'magic-link', 'objectstack-agent-forward-identity-view', 'organization', 'two-factor'],
+        ['bearer', 'invitation-mailbox-proof', 'magic-link', 'objectstack-agent-forward-identity-view', 'objectstack-email-verification-code', 'organization', 'two-factor'],
       );
     });
   });
@@ -3245,12 +3250,31 @@ describe('AuthManager', () => {
         // choice is served (no `organizationEditions` key at all) and the
         // derived Developer Edition flag is false.
         developerEditionCreate: false,
+        // [objectstack#40089] No `hostOrganizationMenu` host option here, so
+        // the built-in organization entries keep their own gates.
+        hostOrganizationMenu: false,
         privacyUrl: 'https://objectstack.ai/privacy',
         termsUrl: 'https://objectstack.ai/terms',
         // The configured base URL as an address, for the console's mobile-app
         // connect code (which refuses this loopback one).
         publicBaseUrl: 'http://localhost:3000',
       });
+    });
+
+    // [objectstack#40089] `features.hostOrganizationMenu` is the host's own
+    // option, served as a boolean on every deployment.
+    it('serves features.hostOrganizationMenu from the host option, false unless set to true', () => {
+      const served = (hostOrganizationMenu?: unknown) =>
+        (new AuthManager({
+          secret: 'test-secret-at-least-32-chars-long',
+          baseUrl: 'http://localhost:3000',
+          ...(hostOrganizationMenu === undefined ? {} : { hostOrganizationMenu }),
+        } as never).getPublicConfig() as any).features.hostOrganizationMenu;
+      expect(served(true)).toBe(true);
+      expect(served(false)).toBe(false);
+      expect(served()).toBe(false);
+      // Only an exact true turns it on.
+      expect(served('true')).toBe(false);
     });
 
     // [#25292] `features.cloudManaged` is served from `isCloudManaged()`, the

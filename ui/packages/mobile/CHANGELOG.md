@@ -1,5 +1,14 @@
 # @object-ui/mobile
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- Updated dependencies [c9ea363]
+- Updated dependencies [05e97de]
+- Updated dependencies [8f241d4]
+  - @object-ui/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

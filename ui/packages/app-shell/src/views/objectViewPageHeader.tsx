@@ -394,6 +394,7 @@ export function ObjectViewMoreMenu({
                     <FavoriteMenuItem
                       isFavorite={listFavorite.isFavorite}
                       onToggle={listFavorite.toggle}
+                      elsewhere={listFavorite.elsewhere}
                       testId="object-view-favorite"
                     />
                   )}

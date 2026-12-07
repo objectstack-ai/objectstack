@@ -315,6 +315,21 @@ export const KNOWLEDGE_STORE_PROVIDERS: Readonly<Record<'pgvector' | 'turso', Kn
 };
 
 /**
+ * [#38710] The segmenter the `knowledge` token mounts beside the service,
+ * whichever store it chooses: the knowledge service cuts each question with
+ * it and the administrator's search words (`sys_search_term`, which it
+ * registers with its Setup entry), and hands the terms to the store. A hard
+ * dependency of the boots that mount it: its dictionary segmenter
+ * (`@node-rs/jieba`) is its own optional dependency, and without it the
+ * plugin still registers and cuts by sliding windows, saying so at boot.
+ */
+export const KNOWLEDGE_SEGMENTER_PROVIDER: Readonly<{ pkg: string; export: string; identities: CapabilityIdentities }> = {
+  pkg: '@objectstack/service-segmenter',
+  export: 'SegmenterServicePlugin',
+  identities: ['com.objectstack.service.segmenter', 'SegmenterServicePlugin'],
+};
+
+/**
  * Is one of `identities` ALREADY loaded — i.e. did the app (or the boot) supply
  * this capability's provider itself, so the resolver must not load a second one?
  *

@@ -1168,6 +1168,9 @@ export async function loadRecordRecognisers(load = (specifier) => import(specifi
       // The record's whole reading (#33541, #33604): its `VERDICT:` lines, its FAIL spellings and its
       // must-fix / should-fix grades — a Tier S entry lands on one PASS line, no FAIL, no open grade.
       reading: tier?.contractReviewRecordReading,
+      // Whether the record's tier stands on the posting session's word (ruling 7463159328): the two no-human arms
+      // land nothing on such a record (review 7463721907, S3) — read off the chosen comment, ⛔ never a second parser.
+      tierDeclared: tier?.readsTierDeclared,
       // Who may post a record (#33541): the relay's identity and the authorized approvers, nobody else.
       trustedAuthors: recordTrustedAuthors(bot),
     };
@@ -2435,6 +2438,7 @@ export function lowRiskRecordStage({ pair, recognisers }) {
     id: located.id,
     carried: located.carriedFrom ? { from: located.carriedFrom, ok: why === null, reason: why } : null,
     securityTouching: recognisers.reading(comment.body)?.securityTouching ?? null,
+    tierDeclared: tierDeclaredOf(recognisers, comment),
     // The `.claude/**` declaration split (2026-11-19) reads its own line off the SAME comment, with the
     // register's reader, and holds a carried record to its own rule: the hops moved nothing under the row.
     ruleChangeVerified: readRuleChangeVerified(comment.body),
@@ -2444,6 +2448,29 @@ export function lowRiskRecordStage({ pair, recognisers }) {
     // clean PASS (N1 of #35610). The queue leg itself defers both to the record leg it runs next.
     recordLeg: recordLegReading(recordPassVerdict(recordVerdict({ pair, recognisers }), pair, recognisers)),
   };
+}
+
+/**
+ * Does the chosen record comment carry the `Tier-evidence: declared` line — `true`, `false`, or `null` when the reader
+ * did not load or there is no comment (the register reads `null` as a reason: fail closed). Pure.
+ */
+function tierDeclaredOf(recognisers, comment) {
+  if (typeof recognisers?.tierDeclared !== 'function' || comment === null || comment === undefined) return null;
+  return recognisers.tierDeclared(comment.body) === true;
+}
+
+/**
+ * A standing record the low-risk arm would land on, refused when its tier is DECLARED (review 7463721907, S3): the
+ * register's own reasons (`lowRiskRecordStageReasons` reads `tierDeclared` the same way), so the queue never clears
+ * the arm on a record `--pr` reads Tier H. Pure.
+ */
+function declaredTierVerdict(passed, pair, recognisers) {
+  if (passed?.state !== 'stands') return passed;
+  const rows = (recognisers?.threads ?? []).flatMap((thread) => (Array.isArray(pair?.[thread.rows]) ? pair[thread.rows] : []));
+  const comment = rows.find((r) => r?.id === passed.id) ?? null;
+  const declared = tierDeclaredOf(recognisers, comment);
+  if (declared === false) return passed;
+  return { ...passed, state: 'not-pass', verdict: null, verdictReason: declared === true ? 'it carries the `Tier-evidence: declared` line: its tier stands on the posting session\'s word, not a transcript, so it lands nothing on a no-human arm — the pull waits for an approver' : 'whether it declares its tier (the `Tier-evidence: declared` line) was not read, so it lands nothing on a no-human arm' };
 }
 
 /** A record-leg verdict as the split's record stage carries it: `{ state, reason }`. Pure. */
@@ -2671,7 +2698,7 @@ export function lowRiskRecordVerdict(record, pair, recognisers) {
     const why = lowRiskCarryRefusal(record.carriedFrom, pair);
     if (why !== null) return { ...record, state: 'not-pass', verdict: null, verdictReason: `it ${why}` };
   }
-  return recordPassVerdict(record, pair, recognisers);
+  return declaredTierVerdict(recordPassVerdict(record, pair, recognisers), pair, recognisers);
 }
 
 /**
@@ -2701,7 +2728,7 @@ export function ruleChangeRecordVerdict(record, pair, recognisers, declared) {
   if (passed.state !== 'stands') return passed;
   const rows = (recognisers?.threads ?? []).flatMap((thread) => (Array.isArray(pair?.[thread.rows]) ? pair[thread.rows] : []));
   const comment = rows.find((r) => r?.id === record.id) ?? null;
-  const reasons = ruleChangeRecordReasons({ measured: true, reason: null, located: 'found', where: record.where ?? null, id: record.id ?? null, ruleChangeCarried: null, ruleChangeVerified: comment === null ? null : readRuleChangeVerified(comment.body), recordLeg: recordLegReading(passed) }, declared);
+  const reasons = ruleChangeRecordReasons({ measured: true, reason: null, located: 'found', where: record.where ?? null, id: record.id ?? null, ruleChangeCarried: null, ruleChangeVerified: comment === null ? null : readRuleChangeVerified(comment.body), tierDeclared: tierDeclaredOf(recognisers, comment), recordLeg: recordLegReading(passed) }, declared);
   if (reasons.length > 0) return { ...passed, state: 'not-pass', verdict: null, verdictReason: `the \`.claude/**\` declaration split is not verified — ${reasons.join('; ')}` };
   return passed;
 }
@@ -4344,7 +4371,7 @@ export async function selfTest() {
   // The `.claude/**` declaration split (2026-11-19) as the queue leg leaves it once the body declares `none` and the
   // record on the head verifies it. The pure-verdict cases below are about the legs AFTER the tier, so `run` hands
   // every split entry that reading on the queue leg — the early-warning leg reads no body, exactly as the live one.
-  const VERIFIED_STAGE = Object.freeze({ measured: true, reason: null, located: 'found', where: 'PR', id: 1, carried: null, securityTouching: null, ruleChangeVerified: Object.freeze({ state: 'read', value: 'none' }), ruleChangeCarried: null, recordLeg: Object.freeze({ state: 'stands', reason: null }) });
+  const VERIFIED_STAGE = Object.freeze({ measured: true, reason: null, located: 'found', where: 'PR', id: 1, carried: null, securityTouching: null, ruleChangeVerified: Object.freeze({ state: 'read', value: 'none' }), ruleChangeCarried: null, tierDeclared: false, recordLeg: Object.freeze({ state: 'stands', reason: null }) });
   const VERIFIED = Object.freeze({ measured: true, reason: null, body: 'Rule-change: none', record: VERIFIED_STAGE });
   const declared = (entry) => readLowRiskTier(entry, REPO, pull(HEAD, { body: 'Rule-change: none' }), { record: VERIFIED_STAGE });
   const run = (event, rows, approvals = new Map(), records = new Map()) => {
@@ -7166,7 +7193,7 @@ export async function selfTest() {
       const pairOf = (rows) => ({ pr: 70, card: REF_CARD, headSha: REF_HEAD, paths: [SK], repo: REPO, prComments: rows, cardComments: [] });
       const found = lowRiskRecordStage({ pair: pairOf([armRecord()]), recognisers: live });
       const absent = lowRiskRecordStage({ pair: pairOf([]), recognisers: live });
-      return JSON.stringify(found) === JSON.stringify({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, ruleChangeVerified: { state: 'read', value: 'none' }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null } }) &&
+      return JSON.stringify(found) === JSON.stringify({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, tierDeclared: false, ruleChangeVerified: { state: 'read', value: 'none' }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null } }) &&
         absent.measured === true && absent.located === 'absent' && absent.securityTouching === null &&
         lowRiskRecordStage({ pair: pairOf([armRecord()]), recognisers: { available: false, reason: 'x' } }).measured === false &&
         lowRiskRecordStage({ pair: pairOf([armRecord()]), recognisers: { ...live, reading: undefined } }).measured === false &&
@@ -7267,7 +7294,7 @@ export async function selfTest() {
       const cardless = await stageOf({ pull: { ...pull, body: 'Clause-②: no\nMetadata-protocol: none\n' } });
       const unreadPull = await stageOf({ pull: null });
       return order === `comments 70,comments ${REF_CARD},labels ${REF_CARD},timeline ${REF_CARD}` && clean.apiCalls === 4 && clean.card.card === REF_CARD &&
-        JSON.stringify(clean.record) === JSON.stringify({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, ruleChangeVerified: { state: 'read', value: 'none' }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null } }) &&
+        JSON.stringify(clean.record) === JSON.stringify({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, tierDeclared: false, ruleChangeVerified: { state: 'read', value: 'none' }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null } }) &&
         JSON.stringify(clean.cardLabels) === JSON.stringify({ measured: true, reason: null, card: REF_CARD, labels: ['tooling'], timeline: { measured: true, reason: null, events: [] }, others: { measured: true, reason: null, cards: [] } }) &&
         noLine.record.securityTouching.state === 'missing' && untrusted.record.located === 'absent' &&
         unloaded.apiCalls === 0 && unloaded.record.measured === false && /would not load: boom/.test(unloaded.record.reason) && unloaded.cardLabels.measured === false &&
@@ -7296,6 +7323,21 @@ export async function selfTest() {
       const absent = { state: 'absent' };
       const pair = { prComments: [{ id: 5, body: '## Contract review\n\n**VERDICT: PASS**' }], cardComments: [] };
       return lowRiskRecordVerdict(absent, pair, live) === absent && lowRiskRecordVerdict({ state: 'stands', id: 5 }, pair, live).verdict === 'PASS' && lowRiskRecordVerdict({ state: 'stands', id: 6 }, pair, live).state === 'not-pass' && lowRiskRecordVerdict({ state: 'stands', id: null }, pair, live).state === 'not-pass';
+    })());
+    // S3 of review 7463721907: a record whose tier stands on the posting session's word (ruling 7463159328) clears
+    // neither no-human arm in the queue — the low-risk skills arm nor the `.claude/**` declaration split — and a reader
+    // that did not load clears nothing; the same record without the line still clears both. Both ways.
+    assert('⛔ S3 a-record-DECLARING-its-tier-clears-neither-no-human-arm-on-the-queue-and-the-same-record-without-the-line-does', (() => {
+      const declaredRec = armRecord({ tierLine: `Served-tier: 75/75 \`${TIER_TOKEN}\`\nTier-evidence: declared — not transcript-verified` });
+      const pairOf = (rows) => ({ pr: 70, card: REF_CARD, headSha: REF_HEAD, paths: [SK], repo: REPO, prComments: rows, cardComments: [] });
+      const stands = { state: 'stands', id: 900 };
+      const low = lowRiskRecordVerdict(stands, pairOf([declaredRec]), live);
+      const rule = ruleChangeRecordVerdict(stands, pairOf([declaredRec]), live, 'none');
+      const unloaded = lowRiskRecordVerdict(stands, pairOf([armRecord()]), { ...live, tierDeclared: undefined });
+      return lowRiskRecordStage({ pair: pairOf([declaredRec]), recognisers: live }).tierDeclared === true && lowRiskRecordStage({ pair: pairOf([armRecord()]), recognisers: live }).tierDeclared === false &&
+        low.state === 'not-pass' && /`Tier-evidence: declared` line/.test(low.verdictReason) && lowRiskRecordVerdict(stands, pairOf([armRecord()]), live).verdict === 'PASS' &&
+        rule.state === 'not-pass' && /`Tier-evidence: declared` line/.test(rule.verdictReason) && ruleChangeRecordVerdict(stands, pairOf([armRecord()]), live, 'none').state === 'stands' &&
+        unloaded.state === 'not-pass' && /was not read/.test(unloaded.verdictReason);
     })());
     // ⛔ A record CARRIED over prose-only hops stands for the arm only when the hops moved no changeset and no catalog path.
     const armDiffArgs = [];

@@ -32,7 +32,6 @@ import { MultiSelectField } from './widgets/MultiSelectField.js';
 import { RadioField } from './widgets/RadioField.js';
 import { CheckboxesField } from './widgets/CheckboxesField.js';
 import { TagsField } from './widgets/TagsField.js';
-import { TimeField } from './widgets/TimeField.js';
 import { EmailField } from './widgets/EmailField.js';
 import { PhoneField } from './widgets/PhoneField.js';
 import { UrlField } from './widgets/UrlField.js';
@@ -99,21 +98,33 @@ const DatePickerEditWidget = recoverableLazy(() =>
 const DateTimePickerEditWidget = recoverableLazy(() =>
   import('./widgets/date-picker/DatePickerField.js').then((m) => ({ default: m.DateTimePickerField })),
 );
+/**
+ * The `time` picker (objectstack#40010), lazy in the same chunk for the same
+ * reason: a text box in the console locale's clock, its hour and minute
+ * controls drawn open under it in a grid cell. It reads its typed text on blur
+ * and on Enter, as the date picker does.
+ */
+const TimePickerEditWidget = recoverableLazy(() =>
+  import('./widgets/date-picker/TimePickerField.js').then((m) => ({ default: m.TimePickerField })),
+);
 
 /**
- * The rich-content editor (`RichTextField`, a text box over the stored
- * markdown or HTML source), LAZY through the same `import()` `fieldWidgetMap`
- * uses for these three types, for the list grid's cell panel
- * ({@link IN_CELL_PANEL_EDIT_WIDGETS}).
+ * The rich-content SOURCE editor (`RichTextSourceField`, a text box over the
+ * stored markdown or HTML source), LAZY through the module `fieldWidgetMap`
+ * imports for these three types, for the list grid's cell panel
+ * ({@link IN_CELL_PANEL_EDIT_WIDGETS}). The panel edits `richtext` as source
+ * too: the formatted editor the form draws for it (objectstack#40012) is not
+ * this surface's.
  */
 const RichTextPanelEditWidget = recoverableLazy(() =>
-  import('./widgets/RichTextField.js').then((m) => ({ default: m.RichTextField })),
+  import('./widgets/RichTextField.js').then((m) => ({ default: m.RichTextSourceField })),
 );
 
 /** The edit widgets that load lazily and need a `Suspense` boundary. */
 const LAZY_EDIT_WIDGETS: ReadonlySet<unknown> = new Set([
   DatePickerEditWidget,
   DateTimePickerEditWidget,
+  TimePickerEditWidget,
   RichTextPanelEditWidget,
 ]);
 
@@ -142,7 +153,7 @@ const EDIT_WIDGETS: Record<string, React.ComponentType<FieldWidgetComponentProps
   tags: TagsField,
   date: DatePickerEditWidget,
   datetime: DateTimePickerEditWidget,
-  time: TimeField,
+  time: TimePickerEditWidget,
   email: EmailField,
   phone: PhoneField,
   url: UrlField,
@@ -204,7 +215,7 @@ export const INLINE_EXCLUDED_FIELD_TYPES = new Set<string>([
   // Widget-hint-only pickers — authored in the record form (they depend on
   // sibling fields / a loaded object catalog), not inline in a grid cell.
   'object-ref', 'shareable-object-ref', 'filter-condition', 'recipient-picker',
-  'position-ref', 'permission-ref',
+  'queue-ref', 'position-ref', 'permission-ref',
   'notification-topic', 'notification-channel', 'quiet-hours',
 ]);
 

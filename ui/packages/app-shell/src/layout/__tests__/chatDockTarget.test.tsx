@@ -126,6 +126,15 @@ describe('sameDockTarget and readBuilderHandoffState', () => {
     });
     expect(readBuilderHandoffState(null)).toEqual({});
   });
+
+  it('keeps the File members of `files` and nothing else; none is no `files` (objectstack#39878)', () => {
+    const sheet = new File(['a,b'], 'deals.csv', { type: 'text/csv' });
+    const read = readBuilderHandoffState({ handoffPrompt: 'Summarise', files: [sheet, 'deals.csv', { name: 'x' }] });
+    expect(read.files).toEqual([sheet]);
+    expect(read.files?.[0]).toBe(sheet);
+    expect('files' in readBuilderHandoffState({ handoffPrompt: 'Summarise', files: ['deals.csv'] })).toBe(false);
+    expect('files' in readBuilderHandoffState({ handoffPrompt: 'Summarise', files: sheet })).toBe(false);
+  });
 });
 
 describe('a target belongs to an app (objectstack#35014)', () => {

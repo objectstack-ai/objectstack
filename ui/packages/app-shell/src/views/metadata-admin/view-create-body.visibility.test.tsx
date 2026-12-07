@@ -24,14 +24,20 @@ import '@object-ui/plugin-detail';
 import { SchemaForm } from './SchemaForm';
 import { registerBuiltinAnchors } from './anchors';
 import { getMetadataResource } from './registry';
+import { localizeCreateSchema } from './create-form-locale';
 
 registerBuiltinAnchors();
 afterEach(cleanup);
 
+/**
+ * The create schema as the create page draws it: its words are the Studio
+ * catalogue's, laid on by `localizeCreateSchema` (objectstack#39710), here in
+ * English.
+ */
 function viewCreateSchema(): Record<string, unknown> {
   const schema = getMetadataResource('view')?.createSchema;
   if (!schema) throw new Error('view resource must define createSchema');
-  return schema as Record<string, unknown>;
+  return localizeCreateSchema('view', schema, 'en') as Record<string, unknown>;
 }
 
 describe('view create form — the list layout picker only (objectui#12696, ADR-0159 D7)', () => {

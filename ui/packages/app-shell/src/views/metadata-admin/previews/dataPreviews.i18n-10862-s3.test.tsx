@@ -400,7 +400,7 @@ describe('ViewPreview reads the designer locale (objectui#10862)', () => {
 
     // A view is a list since `@objectstack/spec` 19 (ADR-0159 D7): the preview
     // has no form route, so a draft that names the retired family reads the
-    // list hint. `engine.viewPreview.formFailed` is drawn by no branch.
+    // list hint.
     pin(`${lang}: the two error-boundary hints (raw schema, list view); a draft naming the retired form family reads the list one`, async () => {
       quietBoundary();
       state.schema = 'throw';

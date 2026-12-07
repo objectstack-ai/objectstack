@@ -1,5 +1,189 @@
 # @objectstack/platform-objects
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
+  
+  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
+  Metadata-protocol: semantic
+  
+  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
+  
+  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
+  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
+  - On the declined path no surface prints the rows loaded so far as a record count:
+    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
+    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
+    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
+  
+  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
+  
+  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
+  
+  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
+
+### Patch Changes
+
+- 1cbcf46: fix(platform-objects): with SSO-only mode on, Setup → Users no longer offers Set Password on a user the identity provider provisioned
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a platform administrator on Setup → Users of an environment in SSO-only mode (`ssoOnlyMode` / `OS_AUTH_SSO_ONLY`).
+  
+  - **Set Password is hidden on an IdP-provisioned user's row** (`source = idp_provisioned`) while SSO-only mode is on. The server refuses that password write (`409`), so the button only ever led to a refusal.
+  - **Still offered:** on local-password users, on your own row (the break-glass password a platform administrator may set for themselves), and on every row when SSO-only mode is off. If the console has not received the SSO-only flag, or the row's identity source, the button shows as before and the server still decides.
+  - The `ssoEnforced` entry of the public auth feature registry now says that Set Password reads it to hide those rows; no served flag changes.
+- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
+  
+  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
+  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
+  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
+  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
+  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  
+  Only text changes; no accepted value, code or status moves.
+- 061948f: fix(platform-objects): Setup → Teams — a team opens from the list, Create Team asks only for the name, and a team opens on its members
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an organization administrator on Setup → Users & Organization → Teams.
+  
+  - **The team name opens the team.** The list's default view (By Organization) led with the Organization column, and only the first column of a list is the link that opens a record, so a team could not be opened from the list. Both team views now lead with the name; the By Organization view still groups by organization.
+  - **Create Team asks only for the name.** The team is created in the organization you are working in, which is the only one you can create it in from there, so the dialog no longer asks for the organization. An AI assistant calling the action creates the team in the active organization as well.
+  - **A team opens on Team Members.** On the wide record page the tabs beside the details open on their first tab, which was Invitations. The team's tabs are now Team Members, then Invitations.
+- d362eaa: docs(identity): Create Key says how to connect an outside system without a person's key
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone creating an API key, in Setup or in the Account app, in every shipped language.
+  
+  - **Before:** the Create Key dialog said only that the key acts as you, with your access. An administrator wiring up a first integration (an ERP sync, say) saw no other path, so the outside system got the administrator's whole reach and broke when that person left.
+  - **Now:** the same description adds one sentence: for a system that must keep working without you, create a user for it holding only the permission sets it needs, and create the key while signed in as that user. The permissions guide gains a "Connecting an outside system" section with the steps.
+  - Nothing about keys changes: a key is still created by its owner for themselves, acts exactly as that owner, and cannot be narrowed.
+- 8b1560b: fix(platform-objects): Revoke Session and Revoke / Restore API Key are on the record page and the side preview, not only in a row's right-click menu
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator on Setup → Login & Security → Sessions and API Keys.
+  
+  - **Revoke Session, Revoke API Key and Restore API Key now sit on the record** (`locations: ['record']`, was `['record_row']`). They show on the record page and in the side preview's actions, and stay on each list row: in the row's context menu, and in the selection bar when that one row is selected. A list page draws no control on its rows, so before this an action placed on rows alone was found only by right-clicking.
+  - **zh-CN: Access Policy names its shared settings as Sign-in Methods does.** The organization page now uses the deployment page's terms and full-width parentheses: 空闲超时（分钟）, 会话绝对有效期（小时）, 每用户最大并发会话数, and 允许的 IP 范围 on both pages.
+- 4eef1f5: fix(setup): Setup → Knowledge says where the rest of a knowledge setup lives, Delivery Log shows who each notification went to, by which channel, and whether it was delivered, and the notification event list keeps its own Setup entry, Notification Events, served to organization administrators
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: a Setup entry, Notification Events, is served to callers who hold `setup.write` and were served no entry for that list before (organization administrators hold `setup.write` and not `manage_platform_settings`).
+  
+  Who sees it: a platform administrator in Setup; an organization administrator sees Notification Events.
+  
+  - **Setup → Knowledge** no longer calls itself the vector-store backend. It holds the indexing defaults, and its description now names the two other places a knowledge base is set up: the embedding provider, under AI Model Service → Embedder (a saved provider takes effect after a server restart), and the knowledge sources themselves, created in App Studio → AI. The sentence is in every shipped language, with each page named the way that language names it. It is plain text, not a link.
+  - **Setup → Notifications → Delivery Log** now opens the delivery list (`sys_notification_delivery`, new `recent` view) instead of the notification event list. Each row is one send: the recipient (the person, and the address it went to), the channel, the status (pending, in flight, success, dead, suppressed), the attempts, the last error, the topic and when it was queued, newest first. The entry keeps its name, its place and its gate (`manage_platform_settings`), and it is shown only where the messaging service is mounted. The event list (`sys_notification`) is no longer opened from this entry; the search alias "Notification Events" moves to the event list's own entry below.
+  - **Setup → Notifications → Notification Events** is a new entry, after Delivery Log, opening the notification event list (`sys_notification`, view `recent`), whose toolbar carries **Send In-App Message**. It is gated on `setup.write`, the capability that action and its door demand, so organization administrators, who hold `setup.write` and are deliberately withheld `manage_platform_settings`, now reach the action from the menu; before, the list's only Setup entry was gated on `manage_platform_settings`. Who reads the rows is still the object grant's call, and who may send is still judged by the door. The label is in every shipped language. The administrator guide now names this path for sending a message to the organization.
+  - The topic still shows as its key (for example `approval.requested`): the platform has no display names for notification topics.
+- 5f55f96: fix(spec,approvals): approval and permission-set help say what the form does, in plain words; the approval index objects ship translation bundles
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The permission-set form's API-name help no longer says a Chinese label fills nothing: the create form keeps Latin letters and digits and spells Chinese in pinyin, and only a label with neither (Japanese kana, for example) leaves the name to be typed.
+  - The approval step's Value and Organization help explain what an expression can read (the record now, the record as submitted, flow variables and earlier results) and what the top and parent organization choices mean, with `current.*`, `trigger.*`, `vars.*`, `$root` and `$parent` kept only as examples.
+  - `sys_approval_approver` and `sys_approval_token` are now in the approvals plugin's translation extract, so their labels have a bundle entry in every locale instead of none.
+- 3e83ef2: fix(spec): the app inspector's Label, Description and Active rows show help in the author's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing an app in Studio under a non-English locale.
+  
+  - **The three rows carry their own help text.** Before, they had none, so the form showed the schema's English description ("App display label", "App description", "Whether the app is enabled") even when the rest of the form was translated.
+  - **Every bundled locale translates it.** zh-CN, zh-Hant, ja-JP, ko, es-ES, fr, de, pt-BR, ru and ar each ship their own wording of the new help text in the platform metadata-form packs.
+  - Nothing an app author writes changes; the `app` schema is untouched.
+- 01edf99: fix(platform-objects): Setup's Sessions list and the Account app's My Sessions name each session's device in words, "Chrome · macOS", instead of the raw user-agent string
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a security administrator on Setup → Sessions, and any user on Account → My Sessions, who has to tell one session from another before revoking it.
+  
+  - **New read-only field `device` on `sys_session`**, a text formula computed on every read from `user_agent`: the browser (Chrome, Edge, Safari, Firefox) and the system (Windows, macOS, Linux, Android, iOS), as "Chrome · macOS". No column is stored. API and export readers get the same field.
+  - **The `all_sessions` and `mine` list views show `device` in place of `user_agent`.** The raw user agent stays on the record, as plain text with no display format, under Client on the record page. The `revoked` view is unchanged.
+  - A client neither the browser nor the system is recognised for (a script, an SDK, ChromeOS) shows its raw user agent, never "Unknown"; a session with no user agent shows empty. No version numbers. A Chromium browser that also announces itself as Chrome (Opera, Samsung Internet) reads as Chrome. The column cannot be sorted, as with every computed column.
+- 259cc46: feat(spec, metadata-protocol, objectql, runtime, cloud-connection): a customer adds values to an installed package's picklist as a stored `picklist_extension` item of the customization pair
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  Who sees it: an administrator of an installed app (for example a CRM) who needs one more value in the vendor's shared option list, such as a new lead source. Until now nothing they could reach stored it: the list belongs to the vendor's package, and the `.custom` pair had no door for `picklistExtensions`.
+  
+  **BREAKING** for the same pull request's `PATCH /api/v1/packages/<id>` door only (see `.changeset/39576-patch-packages-unread-body-key.md`): this half adds a type and refuses nothing an author already writes.
+  
+  - New metadata type `picklist_extension`, the twin of `object_extension`: values a package adds to a picklist another package owns, stored as an item of the writing package under the list's name (one item per package per list). The body is `PicklistExtensionSchema` unchanged (`extend`, `options`). It is saved as a draft, published, versioned, rolled back and deleted through `/api/v1/meta/picklist_extension/<list>?package=<pair>` like any item, and classified `excluded` in the override table (a list is extended, never replaced). The type takes no `package` selector on history or rollback, so while two packages each hold a row of a list's name a rollback of it is refused with `409 RESOURCE_CONFLICT`, naming both; re-publish the wanted values instead.
+  - Every value such an item adds must end in `__c` (the suffix reserved for a customer's extension fields). A value without it is refused at the save, publish and restore doors with `VALIDATION_ERROR` / 400 located at `options.<i>.value`; the option `label` stays free text. The reason: a vendor version that later ships the same value is refused at upgrade while a customer's extension holds it, so with the suffix the vendor's next version may ship `trade_show` beside the customer's `trade_show__c`. The rule is asked of these items only: a list's own values and a code package's `picklistExtensions` are not judged for it.
+  - The doors also refuse, with `VALIDATION_ERROR` / 400: a write naming no package, a row filed under a name other than its `extend`, a list the package cannot reach (not its own and not declared by a package in its `dependencies`), a list name two installed packages each hold (the registry's own sentence: an extension's target is resolved environment-wide, so such an item could never be served), and a value the list or another package's extension already carries.
+  - A published item is served at once on every field bound to the list, re-registered at boot, replaced on re-publish (a value dropped from the item leaves the list), and withdrawn when the item is deleted or the package uninstalled.
+  - `GET /api/v1/packages/<pair>/export` carries the items as `picklistExtensions`, and `POST /api/v1/marketplace/install-local` of such a pair writes each entry back as a `picklist_extension` item (before, it refused the key).
+  - `SchemaRegistry` (`@objectstack/objectql`) gains `storedPicklistExtension(request)`, one door for a stored row's `replace`, `refusal`, `withdraw` and `extenders` requests of its package's contribution to a list.
+  - Studio lists the type in its left menu under 数据 Data, in the 高级 fold, last in the group, and the pending-changes summary reads a count of these items as "N picklist extensions" in every console language instead of the raw type name. No editor or 「添加选项」 control ships in this change.
+  
+  Migration: none for this half. `picklist_extension` is a new type, so nothing an author already writes is refused by it; the `__c` rule applies only to items of the new type. The narrowing this pull request declares is the `PATCH /api/v1/packages/<id>` body-key refusal, described with its migration in `.changeset/39576-patch-packages-unread-body-key.md` and registered there.
+  
+  <!-- adr-0087: registered package-patch-unread-body-key-refused -->
+- bf95e78: fix(platform-objects): a unit of measure is titled by its label, not its code
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `sys_unit` now declares `label` as its title field (`nameField` and `displayNameField`), where it declared `code`. An admin who creates a unit 斤 with code `JIN1` now sees 斤 in the "created" message, the record header, list titles and pickers, instead of `JIN1`. A quantity still stores and names its unit by code; only the unit row's own title changes. `sys_standard_unit_setting` and `sys_exchange_rate` keep their code titles.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

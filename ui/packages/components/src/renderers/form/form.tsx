@@ -834,6 +834,9 @@ const DATA_SOURCE_ONLY_WIDGET_TYPES = new Set([
   // objectui#7611: the registry-name pickers read their catalog through
   // `dataSource.listMetadataItems`.
   'position-ref', 'permission-ref',
+  // The recipient picker with its kind fixed to `queue`: it reads the
+  // organization's `sys_queue` rows through `dataSource.find`.
+  'queue-ref',
 ]);
 
 /**

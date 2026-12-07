@@ -182,6 +182,111 @@ consequences (Access pillar owns the matrix; provenance/default badges; explain
 by construction) and extends the matrix from objects+fields to the full
 permission-set surface.
 
+> **Note (2026-12-06, objectstack-ai/objectstack#36910) — where the two entry
+> points are today, and what that overtakes in Decision 3.** Two framework
+> records moved the places this record names. Framework ADR-0084
+> (*Application-builder information architecture*), amended in place on
+> 2026-11-24 and 2026-11-26, turned the four pillars into groups of one left
+> menu and took the cross-package directory out of that menu, into Setup.
+> Framework ADR-0146 (*Package-level override … Studio designs, Setup
+> administers*), in its D1, gave every metadata item one editor, in Studio,
+> and left Setup no metadata editor. So, of Decision 1's "same component, two
+> entry points":
+>
+> - the package entry point is no longer the Access pillar. It is the set's own
+>   page in Studio, `/studio/<package>/metadata/permission/<name>`, opened from
+>   the Permission Set list under the menu's **Access** group and mounted by
+>   `StudioPermissionSetPage`, which renders the same `PermissionMatrixEditPage`.
+>   The bare `/studio/<package>/access` redirects to that list;
+> - the environment entry point of Decisions 1 and 3,
+>   `/apps/com.objectstack.setup/metadata/permission/:name`, is no longer a page
+>   of Setup. Setup lists the environment's sets on its Positions and
+>   Permissions page, and a set listed there opens in Studio's editor, on the
+>   cross-package address
+>   `/studio/~all/metadata/permission/<name>?scope=environment`. The old Setup
+>   address redirects to the same path, without that query.
+>
+> **The capability gate moved with the environment entry point.** Every
+> address under `/studio`, the cross-package one included, admits only a
+> principal who holds `studio.access`, and Setup keeps no route of its own
+> into the editor. So that entry point is behind `studio.access` today, not
+> `setup.access`, and an operator who holds `setup.access` alone can no longer
+> open the structured editor. Decision 3 resolved the bootstrap concern by
+> that entry point living inside Setup. That resolution, and the sentences
+> that rest on it, no longer hold as written; framework ADR-0146 D1 overtook
+> them. The sentences are the TL;DR's "the bootstrap knot A2 worried about
+> doesn't arise", Consequences' "an operator who lacks `studio.access` can
+> still design a set at environment scope, including granting `studio.access`
+> itself", and A2's "Resolved by reaching the structured editor from Setup's
+> **own** env-scope metadata route". This note records that. It does not
+> decide what answers the bootstrap concern now; that question is open as
+> objectstack-ai/objectstack#40056.
+>
+> Under a package, Context's "writes a **draft** that Publish promotes" reads
+> today as one stroke: the page's **Save** writes that draft and publishes it
+> (framework ADR-0146 D1, *One save model*). What stands of this record:
+> every facet, capabilities included, is designed in the structured editor
+> (Decisions 1 and 3), no facet is editable as JSON in Setup (Decision 4),
+> and Setup assigns and summarizes (Decision 2).
+
+> **Note (2026-12-07, objectstack-ai/objectstack#40056) — ruling A: the
+> bootstrap question the note above left open is answered.** The maintainer
+> ruled option A on objectstack-ai/objectstack#40056 (ruling record: comment
+> 7473772941 on that issue, 2026-12-07; the analyses it adopts are comments
+> 7472525621 and 7473124000). The ruling keeps framework ADR-0146 D1 (*Studio
+> owns all metadata; Setup owns the deployment's administration*) as it
+> stands: **permission sets are designed only in Studio, and Setup only
+> assigns them** (Setup's Position Holders and Permission Set Assignment
+> pages). "Only assigns" is said against designing: Setup still lists the
+> sets and shows their read-only summaries, as the note above keeps. No entry into the structured editor returns to Setup; Decision 3's
+> Setup-side entry is retired, not replaced by a second door.
+>
+> What answers the bootstrap concern instead is the built-in platform
+> administrator. **It always carries Studio entry, and its capability set
+> cannot be edited:**
+>
+> - its capabilities come from one code declaration,
+>   `packages/spec/src/identity/eval-user.zod.ts#ADMIN_FULL_ACCESS_CAPABILITIES`,
+>   whose capability list holds `studio.access` beside `setup.access` and
+>   `manage_metadata`; the shipped `admin_full_access` set spreads it (the
+>   spread is written in the module-private `baseDefaultPermissionSets`, from
+>   which the exported
+>   `packages/plugins/plugin-security/src/objects/default-permission-sets.ts#defaultPermissionSets`
+>   is built);
+> - in a single-organization deployment that declares no owner, the platform
+>   administrator is the first sign-up: the first human who can sign in is
+>   granted `admin_full_access`, at boot or at that sign-up
+>   (`packages/plugins/plugin-security/src/bootstrap-platform-admin.ts#bootstrapPlatformAdmin`);
+> - in a single-organization deployment that declares an owner
+>   (`OS_PLATFORM_OWNER_EMAIL`), a verified declared owner is likewise the
+>   platform administrator: the same function grants `admin_full_access` only
+>   to a verified holder of a declared address who can sign in, and never
+>   falls back to the first sign-up (it refuses with
+>   `declared_owner_not_verified` or `declared_owner_not_authenticable`,
+>   maintainer ruling of 2026-09-08); the request-time resolver also confers
+>   the standing on every verified holder of a declared address
+>   (`packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants`);
+> - in a multi-organization (walled) deployment no grant is written; the
+>   platform administrators are the owners the deployment config names
+>   (`OS_PLATFORM_OWNER_EMAIL` is a list of addresses; each verified holder of
+>   a declared address counts), and the request-time resolver hands each of
+>   them the same code list
+>   (`packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants`),
+>   without reading any stored copy of the set;
+> - the set ships on the security plugin's manifest
+>   (`packages/plugins/plugin-security/src/manifest.ts#securityDefaultPermissionSets`),
+>   so it is a code-shipped set, and a save onto a code-shipped set is refused
+>   with `403 NOT_OVERRIDABLE` at the metadata door
+>   (`packages/plugins/plugin-security/src/packaged-permission-set-lock-gate.ts#registerPackagedPermissionSetLockGate`,
+>   classifying by `packages/plugins/plugin-security/src/packaged-permission-set-lock.ts#classifyPackagedPermissionSet`).
+>
+> So the note above's "that question is open as
+> objectstack-ai/objectstack#40056" now reads as resolved by this ruling. The
+> TL;DR, Consequences and A2 sentences that note names stay overtaken; this
+> note does not restore them. Whether an environment can lose its last
+> platform administrator by removing people, rather than by editing the set,
+> is not decided here; that lead is objectstack-ai/objectstack#40107.
+
 ### Phased rollout
 
 All phases shipped in **objectstack-ai/objectui#2403** (browser-verified against

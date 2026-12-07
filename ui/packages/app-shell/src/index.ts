@@ -153,7 +153,7 @@ export {
 // emptiness heuristic on top of the SAME declaration reader the chrome's Home
 // affordances use, so the post-login landing and the top-bar logo cannot name
 // two different homes.
-export { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveDesktopHomePath } from './utils/index.js';
+export { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveHomePath } from './utils/index.js';
 
 // `a810bb2ae` — ONE read of the ADR-0112 failure envelope, published so a
 // consumer OUTSIDE this package inherits the pinned rule instead of writing a
@@ -192,6 +192,15 @@ export {
   ConnectionStatus,
   ActivityFeed,
   LocaleSwitcher,
+  // The one language list (objectstack#39902): the account menu's dialog, the
+  // Account app's Preferences page and the sign-in globe draw it.
+  LanguageOptions,
+  useLanguageOptions,
+  orderLanguages,
+  englishLanguageName,
+  LanguageDialog,
+  // The inbox announcement switches, drawn on the Preferences page.
+  NotificationPreferencesMenu,
   ModeToggle,
   PreviewBadge,
   AuthPageLayout,
@@ -201,7 +210,14 @@ export {
   // `@object-ui/layout`'s `PageHeader`, a different component.
   ConsolePageHeader,
 } from './layout/index.js';
-export type { ActivityItem, ConsolePageHeaderProps } from './layout/index.js';
+export type {
+  ActivityItem,
+  ConsolePageHeaderProps,
+  LanguageOptionsProps,
+  LanguageOptionsState,
+  LanguageLeadingOption,
+  LanguageDialogProps,
+} from './layout/index.js';
 
 // Top-level chrome (dialogs, providers, error boundaries)
 export {
@@ -369,6 +385,10 @@ export { HomeLayout as DefaultHomeLayout, HomeLayout } from './console/home/Home
 // objectstack#37197 — the docs portal's frame: the app-less shell from 768 px up.
 export { DocsPortalShell } from './console/docs/DocsPortalShell.js';
 export type { DocsPortalShellProps } from './console/docs/DocsPortalShell.js';
+// The route slot's skeleton, for a console route drawn inside chrome the
+// console builds outside this package (the docs portal): a fallback there
+// draws the slot's shape, never the full-screen splash (objectstack#39928).
+export { RouteMetadataSkeleton } from './console/ConsoleBootShell.js';
 export { HomePage as DefaultHomePage, HomePage } from './console/home/HomePage.js';
 // Whether the signed-in person has connected an AI assistant (or holds a
 // working API key), and where Connect an AI Assistant opens: the one read and
@@ -437,9 +457,10 @@ import './services/builtinComponents.js';
 import './console/cloud-connection/CloudConnectionPanel.js';
 import './console/connect/ConnectAgentWidget.js';
 import './console/connect/ManagedPersonAssistants.js';
+import './console/connect/AuthorizedAssistantsWidget.js';
 import './console/security/UserEffectiveAccess.js';
 // Generic product-page blocks — hero, stat, usage-bar, checklist, tile-grid
-// (objectui#12197), and row-table (#31856).
+// (objectui#12197), row-table (#31856) and avatar-stack.
 import './console/blocks/productBlocks.js';
 // SDUI widget for the Cloud welcome page's seeded workspace-timezone line (objectui#11930).
 import './console/home/CloudWorkspaceTimezoneNotice.js';

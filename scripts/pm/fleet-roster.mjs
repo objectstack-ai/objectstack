@@ -607,7 +607,7 @@ export function readsFor(repos) {
     `GET /repos/${r}/issues?state=open&labels=pm:dispatched`,
     `GET /repos/${r}/issues?state=open&labels=needs-user-decision`,
     `GET /repos/${r}/pulls?state=open`,
-    `GET /repos/${r}/issues/comments?since=(now − ${STALE_HOURS} h), each read for its first-line seat signature and, signed l2-review#N (old spelling review#N), for a live Contract-review-claim`,
+    `GET /repos/${r}/issues/comments?since=(now − ${STALE_HOURS} h), each read for its first-line seat signature and, signed l2-review@ACCOUNT (a retired l2-review#N or review#N read as its account's seat), for a live Contract-review-claim`,
     `GET /repos/${r}/issues/{n}/comments for each claude/ pull closing an in-flight card (${LEDGER_EXCLUSION} excluded)`,
   ]);
 }

@@ -29,6 +29,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AuthPlugin, type DemoStaffingService } from './auth-plugin.js';
 import type { AuthManager } from './auth-manager.js';
 import type { DemoStaffOutcome, DemoStaffRefusal } from './demo-staff.js';
@@ -115,6 +116,7 @@ describe('the development boot provisions the stack`s demo accounts (#25777)', (
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(auth);
     await kernel.use(new SecurityPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     const ql = kernel.getService<ObjectQL>('objectql');
     const manager = kernel.getService<AuthManager>('auth');

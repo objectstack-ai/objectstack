@@ -12,9 +12,10 @@
  * (`action-flow-elevated-door.test.ts`, `endpoint-flow-elevated-door.test.ts`):
  * `getFlow` serves the declaration the door reads, and `execute` is a spy, so
  * "never dispatched" is a fact about the engine call rather than an inference
- * from a status code. That a parent flow's `subflow` node is NOT a door, and
- * starts a gated child for a member who holds nothing, is pinned on the real
- * engine: `service-automation`'s `subflow-required-permissions.test.ts`.
+ * from a status code. That a child flow started from a parent's `subflow` or
+ * `map` step admits the acting user against the child's list with the same
+ * rule is pinned on the real engine: `service-automation`'s
+ * `subflow-required-permissions.test.ts`.
  */
 
 import { describe, it, expect, vi } from 'vitest';

@@ -68,7 +68,7 @@ const storedFraction = (displayValue: number): number => {
  * Stores values as decimals (0-1) and displays as percentages (0-100%)
  * Includes a slider for interactive control.
  */
-export function PercentField({ value, onChange, field, readonly, error, className, inCell, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<number>) {
+export function PercentField({ value, onChange, field, readonly, error, className, inCell, inCellAlign, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<number>) {
   const percentField = field as any;
   /**
    * Decimal places come from `scale`, NOT `precision` (objectui#9568) — the
@@ -266,13 +266,14 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
   const sliderStep = Math.pow(10, -scale);
 
   // objectstack#36023 — in a list cell the cell itself is the input: the
-  // percent points typed right-aligned, no slider.
+  // percent points typed on the side the host's read face draws them
+  // (objectstack#39988), no slider.
   if (inCell) {
     return (
       <InCellTextInput
         {...domProps}
         type="number"
-        align="end"
+        align={inCellAlign}
         trailing="%"
         // A fraction times 100 can carry binary noise (0.07 → 7.000000000000001).
         value={value != null ? parseFloat(toDisplay(value).toPrecision(12)) : ''}

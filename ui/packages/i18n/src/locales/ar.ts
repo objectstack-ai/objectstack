@@ -87,6 +87,10 @@ const ar = {
     collapse: 'طي',
     addToFavorites: "إضافة إلى المفضلة",
     removeFromFavorites: "إزالة من المفضلة",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "في المفضلة في {{app}}",
+    openInApp: "فتح في {{app}}",
+    unstar: "إزالة من المفضلة",
     loading: "جارٍ التحميل…",
     save: "حفظ",
     discard: "تجاهل",
@@ -385,6 +389,25 @@ const ar = {
       format: "التنسيق: {{format}}",
       basicEditorHint: "محرر النص الغني (أساسي)",
       placeholder: "اكتب شيئاً…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "التنسيق",
+        bold: "غامق",
+        italic: "مائل",
+        strike: "يتوسطه خط",
+        heading2: "عنوان 2",
+        heading3: "عنوان 3",
+        bulletList: "قائمة نقطية",
+        orderedList: "قائمة مرقمة",
+        quote: "اقتباس",
+        code: "رمز ضمني",
+        link: "رابط",
+        linkAddress: "عنوان الرابط",
+        linkApply: "تطبيق",
+        linkRemove: "إزالة",
+        clearFormatting: "مسح التنسيق",
+        sourceNotice: "يحتوي هذا النص على تنسيق لا يمكن للمحرر عرضه، لذلك يُفتح بصيغة HTML. لا يُحذف أي شيء عند الحفظ.",
+      },
     },
     options: {
       empty: "لا توجد خيارات متاحة",
@@ -412,6 +435,16 @@ const ar = {
       notConfigured: "{{value}} (غير مُهيّأة)",
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "القيم التي يرسلها هذا الموضوع",
+      none: "لا يرسل هذا الموضوع أي قيم خاصة به.",
+      alwaysToo: "يمكن لكل قالب أيضًا استخدام",
+      generic: "القيم التي يمكن لأي قالب استخدامها",
+      genericTitle: "عنوان الإشعار نفسه",
+      genericBody: "نص الإشعار نفسه",
+      genericTopic: "الموضوع الذي أُرسل تحته",
+      genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
     },
     quietHours: {
       timeZone: "المنطقة الزمنية",
@@ -473,6 +506,7 @@ const ar = {
       refusedRange: "لم يتم الحفظ: {{detail}}",
       latitude: "خط العرض",
       longitude: "خط الطول",
+      useMyLocation: "استخدام موقعي",
       refusedResidueOne:
         "لم يتم الحفظ: {{name}} «{{text}}» ليس رقمًا. أدخل أرقامًا عشرية عادية (مثال: 30.2741, 120.1551).",
       refusedResidue:
@@ -499,13 +533,18 @@ const ar = {
       invalid:
         "لم يتم الحفظ: «{{value}}» ليس تاريخًا. اكتبه بالصيغة {{format}} أو اختره من التقويم.",
     },
+    timePicker: {
+      openClock: "فتح منتقي الوقت",
+      invalid:
+        "لم يتم الحفظ: «{{value}}» ليس وقتًا. اكتبه بالصيغة {{format}} أو اختره من الساعة.",
+    },
     number: {
       badInput:
         "لم يتم الحفظ: النص في هذا المربع ليس رقمًا. أدخل رقمًا عشريًا عاديًا (مثال: {{example}}).",
     },
     tags: {
       placeholder: "اكتب واضغط Enter للإضافة…",
-      add: "إضافة «{{value}}»",
+      add: "إضافة {{value}}",
     },
     color: {
       swatches: "الألوان",
@@ -1552,6 +1591,17 @@ const ar = {
   },
   detail: {
     editInlineHint: "انقر نقرًا مزدوجًا للتحرير",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'وضع المحرر',
+    longContentWrite: 'كتابة',
+    longContentPreview: 'معاينة',
+    longContentSource: 'المصدر',
+    longContentExpand: 'توسيع',
+    longContentHint: '{{modifier}}↵ للحفظ · Esc للإلغاء',
+    longContentDiscardPrompt: 'تجاهل التغييرات؟',
+    longContentKeepEditing: 'متابعة التحرير',
+    longContentDiscard: 'تجاهل',
+    editInForm: 'تعديل في النموذج',
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
     unknownUser: "غير معروف",
@@ -2459,9 +2509,14 @@ const ar = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'لا يزال التحميل جاريًا',
+      retrying: 'التحميل بطيء، تجري إعادة المحاولة…',
+      failed: 'لم يستجب الخادم، لذا تعذّر تحميل هذه الصفحة.',
+    },
     studio: {
       title: "App Studio",
-      accessRequired: "تحتاج إلى صلاحية الوصول إلى App Studio لفتح App Studio. يمكن للمسؤول منحها بمجموعة أذونات في الإعداد → إسناد مجموعات الأذونات.",
+      accessRequired: "تحتاج إلى صلاحية الوصول إلى App Studio لفتح App Studio. يمكن للمسؤول منحها بمجموعة أذونات في الإعداد ← الوصول والمشاركة ← منح مجموعات الأذونات.",
     },
     saveAdvisoryTitle: "تم الحفظ — أنتج فحص التأليف {{count}} ملاحظة إرشادية",
     saveAdvisoryTitle_zero: "تم الحفظ — أنتج فحص التأليف {{count}} ملاحظة إرشادية",
@@ -2746,6 +2801,7 @@ const ar = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'أسئلة مقترحة',
       discussing: "قيد العرض: {{target}}",
+      scopeAllApps: "النطاق: كل التطبيقات",
       focus: {
         pinned: "السؤال عن: {{target}}",
         remove: "التوقف عن السؤال عن هذا السجل",
@@ -2845,7 +2901,7 @@ const ar = {
       sourceBadgeModified: "معدّل",
       defaultValueHint: "الافتراضي: {{value}}",
       envLockBadge: "مقفل بواسطة البيئة",
-      envLockBadgeTitle: "مثبّت بواسطة متغير بيئة — لا يمكن تعديله من الواجهة.",
+      envLockBadgeTitle: "ثبّت مسؤول المنصة هذه القيمة — لا يمكن تغييرها هنا.",
       savedBeneathPin: "توجد أيضًا قيمة محفوظة هنا. تظل قيمة متغير البيئة سارية، وتعود القيمة المحفوظة إذا أُزيل المتغير.",
       clearSaved: "مسح القيمة المحفوظة",
       clearSavedConfirm: "ستُمسح القيمة المحفوظة هنا، فلا تعود عند إزالة متغير البيئة. تظل قيمة متغير البيئة سارية.",
@@ -2932,7 +2988,7 @@ const ar = {
       },
       connectAssistant: {
         title: 'ربط مساعد ذكاء اصطناعي خارجي',
-        todo: 'استخدم هذا النظام باسمك أنت من Claude وDoubao والمساعدين المشابهين عبر MCP. يُعدّ الذكاء الاصطناعي المدمج بشكل منفصل، في الإعداد ← الذكاء الاصطناعي والتضمين (Embedder).',
+        todo: 'استخدم هذا النظام باسمك أنت من Claude وDoubao والمساعدين المشابهين عبر MCP. يُعدّ الذكاء الاصطناعي المدمج بشكل منفصل، في الإعداد ← التطبيقات والذكاء الاصطناعي ← خدمة نماذج الذكاء الاصطناعي.',
         done: 'تم ربط مساعد ذكاء اصطناعي أو مفتاح API خاص بك.',
         action: 'ربط',
       },
@@ -3560,6 +3616,15 @@ const ar = {
       socialButton: "التسجيل باستخدام {provider}",
       orText: "أو تابع باستخدام البريد الإلكتروني",
       captchaRetry: "إعادة المحاولة",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "بإنشاء حساب، فإنك توافق على {{terms}} و{{privacy}}.",
+        termsOnly: "بإنشاء حساب، فإنك توافق على {{terms}}.",
+        privacyOnly: "بإنشاء حساب، فإنك تقر بالاطلاع على {{privacy}}.",
+        terms: "شروط الخدمة",
+        privacy: "سياسة الخصوصية",
+      },
       errors: {
         userExists: "يوجد حساب بهذا البريد الإلكتروني بالفعل. حاول تسجيل الدخول.",
         selfRegistrationClosed: "التسجيل الذاتي غير متاح في هذا النظام. اطلب دعوة من المسؤول.",
@@ -3604,7 +3669,7 @@ const ar = {
       phoneSuccessTitle: "تمت إعادة تعيين كلمة المرور",
       phoneSuccessDescription: "تمت إعادة تعيين كلمة المرور. يمكنك الآن تسجيل الدخول بكلمة المرور الجديدة.",
       noDeliveryTitle: "لا يمكن إرسال رابط إعادة التعيين بالبريد الإلكتروني هنا",
-      noDeliveryDescription: "هذا النشر لا يرسل رسائل بريد إلكتروني، لذلك لن يصلك أي رابط لإعادة تعيين كلمة المرور. اطلب من المسؤول: يمكنه تعيين كلمة مرور جديدة لك من الإعداد → المستخدمون.",
+      noDeliveryDescription: "هذا النشر لا يرسل رسائل بريد إلكتروني، لذلك لن يصلك أي رابط لإعادة تعيين كلمة المرور. اطلب من المسؤول: يمكنه تعيين كلمة مرور جديدة لك من الإعداد ← المستخدمون والمؤسسة ← المستخدمون.",
     },
     resetPassword: {
       title: "تعيين كلمة مرور جديدة",
@@ -3622,7 +3687,7 @@ const ar = {
     },
     verifyEmail: {
       title: "التحقق من عنوان البريد الإلكتروني",
-      description: "أرسلنا رابط التحقق إلى بريدك الإلكتروني. انقر على الرابط للتحقق من حسابك.",
+      description: "أرسلنا رابط تحقق ورمزًا من 6 أرقام إلى بريدك الإلكتروني. انقر على الرابط أو أدخل الرمز أدناه.",
       sentTo: "أُرسل إلى:",
       verifyingTitle: "جارٍ التحقق…",
       verifyingDescription: "نقوم بالتحقق من بريدك الإلكتروني. يرجى الانتظار.",
@@ -3639,7 +3704,12 @@ const ar = {
         "لم يتم التحقق من بريدك الإلكتروني بعد. أرسل رابط التحقق إلى {{email}}، ثم انقر على الرابط للتحقق من حسابك.",
       sendButton: "إرسال بريد التحقق",
       resending: "جارٍ الإرسال…",
-      resent: "تم إرسال البريد! تحقق من صندوق الوارد",
+      codeLabel: "أو أدخل الرمز المكوّن من 6 أرقام الموجود في البريد",
+      codeInvalid: "هذا الرمز غير صحيح. راجع البريد وحاول مرة أخرى.",
+      codeExpired: "انتهت صلاحية هذا الرمز. أرسل بريدًا جديدًا للحصول على رمز جديد.",
+      codeAttemptsExhausted: "محاولات خاطئة كثيرة جدًا. استخدم الرابط في البريد، أو أرسل بريدًا جديدًا لاحقًا.",
+      codeFailed: "تعذّر التحقق من الرمز. حاول مرة أخرى، أو استخدم الرابط في البريد.",
+      resendIn: "إعادة الإرسال خلال {{seconds}} ث",
       resentSuccess: "تم إرسال بريد التحقق!",
       resentDescription: "يرجى التحقق من صندوق الوارد والنقر على رابط التحقق.",
       resendFailed: "تعذر إعادة إرسال بريد التحقق",
@@ -3849,7 +3919,8 @@ const ar = {
     default: "مؤسستي",
     switch: "تبديل المؤسسة",
     createTitle: "إنشاء مؤسسة",
-    createDescription: "المؤسسة مكان مشترك يتعاون فيه فريقك.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "المؤسسة هي المكان المشترك لفريقك. عند إنشائها تُجهَّز أيضًا بيئتها التي تضم تطبيقات فريقك وبياناته.",
     createButton: "إنشاء مؤسسة",
     nameLabel: "اسم المؤسسة",
     namePlaceholder: "مثلاً، Acme Inc",
@@ -3926,6 +3997,11 @@ const ar = {
     starred: "المميزة",
     removeFromFavorites: "إزالة {{name}} من المفضلة",
     conversationUnavailable: "لم تعد هذه المحادثة متاحة",
+    appUnavailable: "التطبيق غير متاح",
+    starredWhen: "أُضيف إلى المفضلة {{time}}",
+    allFavorites: "كل المفضلة",
+    favoritesUnowned: "أخرى",
+    favoriteEvicted: "تم بلوغ الحد الأقصى للمفضلة ({{max}}): أُزيل «{{name}}» من المفضلة",
     allReports: "كل التقارير",
     collapse: 'طي الشريط الجانبي',
     expand: 'توسيع الشريط الجانبي',
@@ -4109,6 +4185,47 @@ const ar = {
     openAppInStudio: "عرض {{app}} في App Studio",
     viewInStudio: "عرض في App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'اليوم',
+    },
+    tasks: {
+      title: 'مهامي',
+      open: 'افتح المهام المسندة إليك',
+      empty: 'لا توجد مهام مسندة إليك بعد',
+      overdue: 'متأخرة · {{when}}',
+      untitled: 'مهمة بلا عنوان',
+      emptyInvite: 'لا يوجد شيء في قائمتك بعد. أضف مهمتك الأولى أدناه.',
+      quickAdd: {
+        open: 'إضافة مهمة',
+        titleLabel: 'عنوان المهمة',
+        titlePlaceholder: 'ما الذي يجب إنجازه؟',
+        due: 'الاستحقاق',
+        assignee: 'المسؤول',
+        submit: 'إضافة المهمة',
+        added: 'تمت إضافة المهمة.',
+        addedElsewhere: 'تمت إضافة المهمة. إنها مسندة إلى شخص آخر، لذا لا تظهر هنا.',
+        failed: 'تعذّرت إضافة المهمة.',
+      },
+    },
+    dock: {
+      label: 'التطبيقات',
+      allApps: 'كل التطبيقات',
+      empty: 'لم يتم إعداد أي تطبيقات لك بعد',
+    },
+    ask: {
+      placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
+      send: 'اسأل',
+      suggestions: {
+        overdueTasks: 'ما المهام المتأخرة لديّ؟',
+        pendingApprovals: 'ما الذي ينتظر موافقتي؟',
+        addField: 'ساعدني في إضافة حقل إلى تطبيق',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "إنشاء التطبيقات غير متاح في هذا النظام — فهو يتطلب إذن «إدارة البيانات الوصفية» الذي لا يملكه حسابك.",
@@ -4207,12 +4324,40 @@ const ar = {
       approvals_many: "لديك اليوم {{count}} من طلبات الموافقة المعلّقة",
       approvals_other: "لديك اليوم {{count}} من طلبات الموافقة المعلّقة",
       none: "لا شيء بانتظارك اليوم",
+      tasks: "لديك {{count}} من المهام المفتوحة",
+      tasks_zero: "لديك {{count}} من المهام المفتوحة",
+      tasks_one: "لديك {{count}} من المهام المفتوحة",
+      tasks_two: "لديك {{count}} من المهام المفتوحة",
+      tasks_few: "لديك {{count}} من المهام المفتوحة",
+      tasks_many: "لديك {{count}} من المهام المفتوحة",
+      tasks_other: "لديك {{count}} من المهام المفتوحة",
+      tasksOverdue: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      tasksOverdue_zero: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      tasksOverdue_one: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      tasksOverdue_two: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      tasksOverdue_few: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      tasksOverdue_many: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      tasksOverdue_other: "لديك {{count}} من المهام المفتوحة، منها {{overdue}} متأخرة",
+      andTasks: "، و{{count}} من المهام المفتوحة",
+      andTasks_zero: "، و{{count}} من المهام المفتوحة",
+      andTasks_one: "، و{{count}} من المهام المفتوحة",
+      andTasks_two: "، و{{count}} من المهام المفتوحة",
+      andTasks_few: "، و{{count}} من المهام المفتوحة",
+      andTasks_many: "، و{{count}} من المهام المفتوحة",
+      andTasks_other: "، و{{count}} من المهام المفتوحة",
+      andTasksOverdue: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
+      andTasksOverdue_zero: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
+      andTasksOverdue_one: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
+      andTasksOverdue_two: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
+      andTasksOverdue_few: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
+      andTasksOverdue_many: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
+      andTasksOverdue_other: "، و{{count}} من المهام المفتوحة (منها {{overdue}} متأخرة)",
     },
     addApp: "إضافة تطبيق",
     appOpened: "فُتح {{time}}",
     open: "فتح",
     recentApps: {
-      title: "فُتح مؤخراً",
+      title: "الأخيرة",
       itemType: {
         object: "كائن",
         dashboard: "لوحة تحكم",
@@ -4222,6 +4367,7 @@ const ar = {
         view: "عرض القائمة",
         record: "سجل",
         metadata: "البيانات الوصفية",
+        conversation: "محادثة",
       },
     },
     starredApps: {
@@ -4428,7 +4574,7 @@ const ar = {
     },
     page: {
       title: "سلة المحذوفات",
-      subtitle: "اختر كائنًا لعرض سجلاته المحذوفة أو استعادتها أو إفراغ سلة المحذوفات الخاصة به. يُحتفظ بالسجل المحذوف حتى التاريخ المعروض، ثم يُزال نهائيًا.",
+      subtitle: "كل السجلات المحذوفة في سلال المحذوفات التي تديرها، الأحدث أولًا. اختر كائنًا لعرض سجلاته فقط أو لإفراغ سلة المحذوفات الخاصة به. يُحتفظ بالسجل المحذوف حتى التاريخ المعروض، ثم يُزال نهائيًا.",
       objectsList: "الكائنات",
       objectsFilter: "تصفية الكائنات",
       noObjectsTitle: "لا توجد سلة محذوفات لإدارتها",
@@ -4461,6 +4607,17 @@ const ar = {
       emptied_many: "السجلات المحذوفة التي أُزيلت نهائيًا: {{count}}",
       emptied_other: "السجلات المحذوفة التي أُزيلت نهائيًا: {{count}}",
       emptyFailed: "تعذّر إفراغ سلة محذوفات {{object}}.",
+      allTitle: "كل السجلات المحذوفة",
+      colObject: "الكائن",
+      overviewEmpty: "لا توجد سجلات محذوفة في سلال المحذوفات التي تديرها.",
+      overviewLoadFailed: "تعذّرت قراءة سلة المحذوفات.",
+      entryCount: "السجلات المحذوفة: {{count}}",
+      entryCount_zero: "السجلات المحذوفة: {{count}}",
+      entryCount_one: "السجلات المحذوفة: {{count}}",
+      entryCount_two: "السجلات المحذوفة: {{count}}",
+      entryCount_few: "السجلات المحذوفة: {{count}}",
+      entryCount_many: "السجلات المحذوفة: {{count}}",
+      entryCount_other: "السجلات المحذوفة: {{count}}",
     },
   },
   objectActions: {
@@ -4521,6 +4678,16 @@ const ar = {
     preferences: "التفضيلات",
     theme: "السمة",
     language: "اللغة",
+    languageSearch: 'البحث عن لغة',
+    languageDialogDescription: 'لغة الواجهة والرسائل المرسلة إليك.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'لغتك وسمتك وإشعاراتك',
+      accountTitle: 'هذا الحساب',
+      accountDescription: 'لغة الواجهة والإشعارات والرسائل المرسلة إليك، أينما سجّلت الدخول.',
+      browserTitle: 'هذا المتصفح',
+      browserDescription: 'محفوظة في هذا المتصفح فقط. يحتفظ كل متصفح أو جهاز آخر بإعداداته الخاصة.',
+    },
   },
   report: {
     total: "الإجمالي",
@@ -4969,7 +5136,7 @@ const ar = {
     remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعدادات → التوطين.",
+    seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعداد ← إعدادات الشركة ← اللغة والمنطقة.",
   },
   deploymentNotice: {
     title: "يحتفظ هذا الخادم ببياناتك وأسرارك على قرصه الخاص",
@@ -5009,6 +5176,7 @@ const ar = {
     statusRejected: "مرفوض",
     statusExpired: "منتهي الصلاحية",
     expiredDetail: "لم تتم الإجابة في الوقت المحدد، أو فقد صاحب الطلب صلاحية الوصول.",
+    sessionRequired: "رفض الخادم هذا القرار: لا يمكن الموافقة على إجراءات الذكاء الاصطناعي أو رفضها إلا من جلسة تسجيل الدخول الخاصة بالشخص نفسه.",
     colTool: "الأداة",
     colAction: "الإجراء",
     colObject: "الكائن",
@@ -5147,6 +5315,14 @@ const ar = {
     recordCitations: {
       title: 'مقتبس من السجلات',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'فتح السجل كاملاً',
+      notLocated: 'لم يُعثر على المقطع المقتبس في هذا النص.',
+      noBody: 'لا يحتوي هذا السجل على نص لعرضه.',
+      body: 'النص',
+      resize: 'اسحب لتغيير العرض، وانقر نقرًا مزدوجًا للاستعادة',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'قيّم هذه الإجابة',
@@ -5240,6 +5416,10 @@ const ar = {
       left_many: '{{count}} مرة أخرى',
       left_other: '{{count}} مرة أخرى',
     },
+    turnStopped: {
+      label: 'تم الإيقاف',
+      note: 'لا يتم التراجع عن التغييرات التي تمت بالفعل.',
+    },
     questionCard: {
       aiAsks: 'يسأل الذكاء الاصطناعي:',
       progress: 'السؤال {{current}} من {{total}}',
@@ -5256,6 +5436,7 @@ const ar = {
       aggregate_data: "تجميع البيانات ذات الصلة",
       get_record: "قراءة هذا السجل",
       get_record_context: "قراءة ملف سياق هذا السجل",
+      cite_records: 'التحقق من المقاطع المقتبسة',
       list_datasets: "عرض المؤشرات المتاحة",
       query_data: "الاستعلام عن البيانات المطلوبة",
       query_dataset: "الاستعلام حسب المؤشر",
@@ -5300,6 +5481,13 @@ const ar = {
       update_record: "تغيير السجل",
       validate_expression: "التحقق من صحة التعبير",
       verify_build: "مطابقة نتيجة البناء",
+      start_app_building: "بدء بناء التطبيق",
+      read_skill: "الاطلاع على دليل البناء",
+      list_metadata_items: "سرد عناصر البيانات الوصفية",
+      get_metadata_item: "قراءة عنصر بيانات وصفية",
+      list_drafts: "سرد المسودات المعلقة",
+      save_metadata_draft: "حفظ مسودة",
+      delete_metadata_draft: "تجاهل مسودة",
     },
     toolState: {
       agentActivity: "نشاط الوكيل",
@@ -5322,6 +5510,8 @@ const ar = {
       stepCount_other: "{{count}} خطوة",
       expand: "إظهار الخطوات",
       collapse: "إخفاء الخطوات",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "جارٍ كتابة الإجابة…",
     },
     build: {
       issuesSummary: "تحتاج بعض أجزاء هذا البناء إلى إصلاح قبل أن يصبح جاهزًا. أجب بـ «أصلح المشكلات» وسيقوم المساعد بإصلاحها.",
@@ -5434,6 +5624,7 @@ const ar = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'تتطلب هذه الموافقة إدخال بيانات القرار — افتحها لاتخاذ القرار.',
     recordUnresolvable: 'لا يمكن فتح هذا السجل',
     loadMore: 'تحميل المزيد',
     loadingMore: 'جارٍ التحميل…',
@@ -6558,6 +6749,7 @@ const ar = {
     relatedList: {
       sourceUnresolved: "تعذّر تحديد مصدر بيانات هذه القائمة المرتبطة",
       parentUnreadable: "تعذّرت قراءة السجل الأصل لهذه القائمة المرتبطة",
+      parentAbsent: "لا يطابق أي سجل «{{object}}» ربط السجل الأصل لهذه القائمة المرتبطة، لذلك لا يوجد سجل أصل لعرض السجلات المرتبطة به.",
     },
     form: {
       sourceUnresolved: "تعذّر تحديد مصدر بيانات هذا النموذج",

@@ -219,6 +219,7 @@ import { SysTask, SysNote } from '../src/work/index.js';
 import { SETUP_APP } from '../src/apps/setup.app.js';
 import { STUDIO_APP } from '../src/apps/studio.app.js';
 import { ACCOUNT_APP } from '../src/apps/account.app.js';
+import { WORKBENCH_APP } from '../src/apps/workbench.app.js';
 import {
   SystemOverviewDashboard,
 } from '../src/apps/dashboards/index.js';
@@ -384,7 +385,7 @@ const config: ObjectStackDefinition = defineStack({
     SysNote,
   ] as any,
 
-  apps: [SETUP_APP, STUDIO_APP, ACCOUNT_APP] as any,
+  apps: [SETUP_APP, STUDIO_APP, ACCOUNT_APP, WORKBENCH_APP] as any,
   dashboards: [SystemOverviewDashboard] as any,
 
   translations: [

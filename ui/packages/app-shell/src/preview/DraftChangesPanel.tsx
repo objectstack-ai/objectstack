@@ -1457,10 +1457,10 @@ export interface DraftChangesPanelProps {
   packageId?: string | null;
   /**
    * Narrows the listed drafts further, for a host whose scope the `_drafts`
-   * query cannot express on its own. Studio's package-less scope passes its
-   * own predicate (package-less FLOW drafts, objectui#11553) so the sheet
-   * reviews exactly what that scope's Publish ships. Applied to the folded
-   * entries, before anything is classified or linted.
+   * query cannot express on its own. The preview bar (`DraftPreviewBar`)
+   * passes the app's package and its customization pair, so the sheet lists
+   * the drafts the previewed app reads. Applied to the folded entries, before
+   * anything is classified or linted.
    */
   include?: (entry: DraftChangeEntry) => boolean;
   /**
@@ -1824,7 +1824,7 @@ export function DraftChangesPanel({
   });
 
   // objectui#12929 — offered only where the footer publishes one package as a
-  // batch: the package-less scope publishes by reference, a door with no
+  // batch: without a package each draft publishes by itself, a door with no
   // `backfill`, and a read-only host has no Publish to carry the choice.
   const backfillControl: EntryBackfillControl | undefined =
     onPublish && packageId

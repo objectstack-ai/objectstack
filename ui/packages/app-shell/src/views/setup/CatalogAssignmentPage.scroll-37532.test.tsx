@@ -104,3 +104,17 @@ describe('catalog list and section scroll (objectstack#37532)', () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
+
+describe('the recycle-bin props, absent (objectstack#39474)', () => {
+  // `renderUnpicked` and `entryBadge` are the recycle-bin page's; a page that
+  // passes neither renders as it did before them.
+  it('with no item picked, the detail is the pick sentence, and each list item is its label and name alone', async () => {
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Positions' });
+    expect(screen.getByTestId('setup-position-holders-pick')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /Sales rep/ });
+    expect(list).toContainElement(button);
+    expect(Array.from(button.children).map((c) => c.tagName)).toEqual(['SPAN', 'CODE']);
+    expect(button.children[0]).toHaveTextContent(/^Sales rep$/);
+  });
+});

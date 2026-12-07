@@ -60,7 +60,8 @@ import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 import '@object-ui/plugin-detail';
 // The package's registration leaf, imported for its side effect as the
 // package entry imports it (objectui#12342).
-import '../record-approval-decision-renderer';
+// Its registered face is a lazy wrapper over the panel (objectstack#39937).
+import { ApprovalDecisionRenderer as RegisteredApprovalDecision } from '../record-approval-decision-renderer';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
 afterEach(() => {
@@ -100,17 +101,17 @@ const noticeText = () => screen.getByTestId('approval-decision-off-request-page'
 describe('the approval decision panel (objectui#12045)', () => {
   it('is registered as `record:approval_decision`, and under no bare name (objectui#12342)', () => {
     expect(ComponentRegistry.has('record:approval_decision')).toBe(true);
-    expect(ComponentRegistry.get('record:approval_decision')).toBe(ApprovalDecisionRenderer);
+    expect(ComponentRegistry.get('record:approval_decision')).toBe(RegisteredApprovalDecision);
     expect(ComponentRegistry.has('approval_decision'), 'skipFallback: no bare twin').toBe(false);
   });
 
-  it('a page node of that type renders the panel through the real SchemaRenderer (objectui#12342)', () => {
+  it('a page node of that type renders the panel through the real SchemaRenderer (objectui#12342)', async () => {
     render(
       <RecordContextProvider objectName="sys_approval_request" recordId={REQUEST.id} data={REQUEST}>
         <SchemaRenderer schema={{ type: 'record:approval_decision' }} />
       </RecordContextProvider>,
     );
-    expect(screen.getByTestId('approval-decision-panel')).toBeTruthy();
+    expect(await screen.findByTestId('approval-decision-panel')).toBeTruthy();
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1');
     expect(barProps[barProps.length - 1]).toMatchObject({ objectName: 'sys_approval_request', location: 'record_section' });
   });

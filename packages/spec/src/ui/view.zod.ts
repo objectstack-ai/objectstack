@@ -109,6 +109,20 @@ import { AUDIENCE_REQUIRED_PERMISSIONS_DESCRIPTION } from './audience-required-p
 import { navigationTargetRefusal } from './navigation-target';
 // The `columns` mix refusal, shared with the page and related-list declarations of the same key.
 import { listViewColumnsUnionError } from './list-columns-mix';
+import {
+  VIEW_FILTER_OPERATORS,
+  VIEW_FILTER_LIST_VALUE_OPERATORS,
+  VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  normalizeFilterOperator,
+  type ViewFilterOperator,
+} from './view-filter-operators';
+import { VIEW_FILTER_OR_GROUP_KEY, isViewFilterOrGroup } from './view-filter-or-group';
+import { SUBMIT_REDIRECT_URL_TOKEN_RE } from './view-submit-record-tokens';
+import {
+  type ExpandedViewItem,
+  expandViewContainerWithDiagnostics,
+  isAggregatedViewContainer,
+} from './view-container-expansion';
 
 export { HttpMethodSubsetSchema, HttpRequestSchema };
 
@@ -291,163 +305,44 @@ export const ViewDataSchema = lazySchema(() => z.discriminatedUnion('provider', 
 }));
 
 /**
- * Canonical filter operators for view filter rules.
- *
- * This is the SINGLE authoring vocabulary for `ViewFilterRule.operator`.
- * Exposing it as an enum (rather than a free `z.string()`) lets JSON-Schema
- * consumers — notably ObjectUI's SchemaForm — auto-render an operator
- * dropdown, and rejects genuinely unknown operators at parse time.
- *
- * Unary operators (`is_empty`, `is_not_empty`, `is_null`, `is_not_null`) take
- * no `value`. `before` / `after` are the date-friendly spellings of
- * `less_than` / `greater_than`; `between` expects a two-element `value` array.
- *
- * `icontains` (#8934) is the case-insensitive twin of `contains`: an ASCII-only
- * fold on both sides (#4706 Q1 = A — `café` does NOT match `CAFÉ`), comparand
- * LITERAL (`%`, `_` and regex metacharacters are ordinary characters). It
- * lowers to `$icontains`, which LIKE-escapes the comparand — it is NOT a
- * spelling of `ilike`/`$ilike`, which takes a raw LIKE pattern, and the two
- * must never be aliased onto each other (the #7536 boundary, restated on
- * `AST_OPERATOR_MAP` in `data/filter.zod.ts`). There is deliberately no
- * negative form: the `$` dialect has no `$notIcontains`, and this vocabulary
- * mirrors the executed set rather than widening it.
- *
- * Note: relative-date operators (`this_quarter`, `last_7_days`, …) are NOT
- * filter-rule operators — they are date-range presets and live on dashboard
- * date-range config (`DashboardFilterSchema.defaultRange`), not here.
+ * The view filter-operator vocabulary lives in `./view-filter-operators`
+ * (#40029: zod-free, so `@objectstack/spec/browser-safe` can serve it without
+ * the schema graph). Re-exported here unchanged — the same objects — so every
+ * existing `@objectstack/spec/ui` import keeps working.
  */
-export const VIEW_FILTER_OPERATORS = [
-  'equals', 'not_equals',
-  'contains', 'not_contains', 'icontains',
-  'starts_with', 'ends_with',
-  'greater_than', 'less_than',
-  'greater_than_or_equal', 'less_than_or_equal',
-  'in', 'not_in',
-  'is_empty', 'is_not_empty',
-  'is_null', 'is_not_null',
-  'before', 'after', 'between',
-] as const;
-
-export type ViewFilterOperator = (typeof VIEW_FILTER_OPERATORS)[number];
+export {
+  VIEW_FILTER_OPERATORS,
+  VIEW_FILTER_LIST_VALUE_OPERATORS,
+  VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_OPERATOR_ALIASES,
+  normalizeFilterOperator,
+  type ViewFilterOperator,
+} from './view-filter-operators';
 
 /**
- * The operators whose `value` is a LIST rather than a scalar (#6227).
- *
- * These are the authoring spellings that lower to `$in` / `$nin`
- * (`AST_OPERATOR_MAP`, `data/filter.zod.ts`), which
- * {@link https://github.com/objectstack-ai/objectstack/issues/5869 | the runtime
- * gate} requires to be arrays. Exported so a producer can ask the question the
- * schema asks instead of hard-coding its own list: `@object-ui`'s filter builder
- * decides `isMultiOperator` from a local `["in", "notIn"]` literal
- * (`components/src/custom/filter-builder.tsx`), a second dialect of exactly this
- * fact that is already one spelling adrift — `notIn` is an alias, not the
- * canonical member. One declared vocabulary, same reasoning as
- * {@link VIEW_FILTER_OPERATOR_ALIASES}.
+ * Four more plain helpers moved out of this file into zod-free modules (#40029),
+ * for the same reason as the operator vocabulary above, and re-exported here
+ * unchanged — the same objects — so every existing `@objectstack/spec/ui`
+ * import keeps working: the filter-list any-of group predicate
+ * (`./view-filter-or-group`), the `thank-you` panel's field reading
+ * (`./view-submit-record-tokens`), the console round-trip key record
+ * (`./view-console-round-trip-keys`), and the `defineView` container expansion
+ * (`./view-container-expansion`).
  */
-export const VIEW_FILTER_LIST_VALUE_OPERATORS = [
-  'in', 'not_in',
-] as const satisfies readonly ViewFilterOperator[];
-
-/**
- * The operators whose `value` is a two-element `[min, max]` array (#6227).
- *
- * Separate from {@link VIEW_FILTER_LIST_VALUE_OPERATORS} because the check is
- * different in kind: membership takes ANY arity (`[]` included), a range takes
- * exactly two bounds.
- */
-export const VIEW_FILTER_PAIR_VALUE_OPERATORS = [
-  'between',
-] as const satisfies readonly ViewFilterOperator[];
-
-/**
- * Legacy operator spellings normalized to the canonical vocabulary above.
- *
- * These are historical shorthand (`eq`, `gt`) and camelCase (`notEquals`,
- * `greaterThan`) forms that older authoring tools and already-stored view
- * metadata may still carry. They are folded to canonical on parse so every
- * downstream consumer sees exactly one vocabulary — one strict contract, not
- * N dialects. Deprecated: new producers MUST emit the canonical forms; these
- * aliases are a migration bridge and may be dropped in a future major.
- *
- * `icontains` (#8934) deliberately has NO rows here: this table bridges
- * spellings that already live in stored metadata, and a canonical operator
- * born after the table has none — inventing "synonyms" for it would widen the
- * authoring surface rather than bridge a legacy one. Single-token canonicals
- * (`contains`, `in`, `between`) carry no camelCase/squashed folds for the same
- * reason: the folds exist per measured legacy spelling, not per operator.
- */
-export const VIEW_FILTER_OPERATOR_ALIASES: Record<string, ViewFilterOperator> = {
-  eq: 'equals',
-  ne: 'not_equals', neq: 'not_equals', notequals: 'not_equals', notEquals: 'not_equals',
-  notcontains: 'not_contains', notContains: 'not_contains',
-  startswith: 'starts_with', startsWith: 'starts_with',
-  endswith: 'ends_with', endsWith: 'ends_with',
-  gt: 'greater_than', greaterthan: 'greater_than', greaterThan: 'greater_than',
-  lt: 'less_than', lessthan: 'less_than', lessThan: 'less_than',
-  gte: 'greater_than_or_equal', greaterorequal: 'greater_than_or_equal',
-  greaterOrEqual: 'greater_than_or_equal', greaterThanOrEqual: 'greater_than_or_equal',
-  lte: 'less_than_or_equal', lessorequal: 'less_than_or_equal',
-  lessOrEqual: 'less_than_or_equal', lessThanOrEqual: 'less_than_or_equal',
-  nin: 'not_in', notin: 'not_in', notIn: 'not_in',
-  isempty: 'is_empty', isEmpty: 'is_empty',
-  isnotempty: 'is_not_empty', isNotEmpty: 'is_not_empty',
-  isnull: 'is_null', isNull: 'is_null',
-  isnotnull: 'is_not_null', isNotNull: 'is_not_null',
-};
-
-/**
- * Fold a legacy operator spelling to its canonical form. Returns canonical
- * operators unchanged, maps known aliases, and returns unknown input verbatim
- * (so the enum's own validation reports it as invalid). Exported so producers
- * and renderers can normalize stored metadata against the SAME canonical map
- * the schema uses, instead of inventing a second dialect.
- */
-export function normalizeFilterOperator(op: unknown): string {
-  if (typeof op !== 'string') return op as string;
-  if ((VIEW_FILTER_OPERATORS as readonly string[]).includes(op)) return op;
-  // Own-property guard on BOTH halves. The alias table is a plain object
-  // literal, so a bare index resolves `Object.prototype`'s members for an
-  // off-vocabulary `op`: `constructor` handed the `Object` FUNCTION, and
-  // `toString` / `valueOf` their prototype methods, out of a signature that
-  // declares `string`. `op` is uncontrolled here — it arrives from stored
-  // metadata and from plain-JS producers, which have no compile-time narrowing
-  // at all.
-  //
-  // This site is the worst member of the family because it indexes the table
-  // TWICE, once raw and once lower-cased: the case-folding accident that keeps
-  // `toString` / `valueOf` quiet at the sibling sites (`canonicalizeSqlType`,
-  // `resolveDiscoveryEnvironment`) does not exist here, so all three prototype
-  // methods come back.
-  //
-  // The refusal value is this function's own declared one — `op` returned
-  // verbatim, the trailing `return`, which is exactly what an unknown word like
-  // `nope` already gets, so the enum's own validation reports it as invalid.
-  // The guard only narrows: every alias that answered before is an own key.
-  //
-  // ⛔ Not a null-prototype table, for the reason `src/data/type-compat.ts`
-  // records: a `__proto__: null` object literal does not type-check against the
-  // `Record<…>` annotation at all (TS2353), and the
-  // `Object.assign(Object.create(null), …)` spelling that does compile silently
-  // COSTS the annotation's VALUE check — `Record<string, ViewFilterOperator>`
-  // is an index signature, so it never carried a key-exhaustiveness check to
-  // lose. Measured under this package's `tsconfig.json`: a bogus `ne: 'nope'`
-  // reports TS2322 as a literal and is silent under `Object.assign`. A quiet
-  // failure is worse than a loud one.
-  //
-  // ⛔ Not a list of prototype member names either — a guard that names words
-  // does not survive the next prototype member.
-  if (Object.prototype.hasOwnProperty.call(VIEW_FILTER_OPERATOR_ALIASES, op) && VIEW_FILTER_OPERATOR_ALIASES[op]) {
-    return VIEW_FILTER_OPERATOR_ALIASES[op];
-  }
-  const lowered = op.toLowerCase();
-  if (
-    Object.prototype.hasOwnProperty.call(VIEW_FILTER_OPERATOR_ALIASES, lowered) &&
-    VIEW_FILTER_OPERATOR_ALIASES[lowered]
-  ) {
-    return VIEW_FILTER_OPERATOR_ALIASES[lowered];
-  }
-  return op;
-}
+export { isViewFilterOrGroup } from './view-filter-or-group';
+export { thankYouRecordFieldNames } from './view-submit-record-tokens';
+export { VIEW_CONSOLE_ROUND_TRIP_KEYS } from './view-console-round-trip-keys';
+export {
+  type ExpandedViewItem,
+  isAggregatedViewContainer,
+  type ViewKeyCollision,
+  type ExpandViewResult,
+  expandViewContainerWithDiagnostics,
+  expandViewContainer,
+  type ServedViewItem,
+  isServedViewItem,
+  expandServedViewContainer,
+} from './view-container-expansion';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Write-time console decorations (#5074) — the mirror of `stripReadDecorations`
@@ -503,12 +398,6 @@ const VIEW_CONSOLE_ROW_ID_GUIDANCE =
   + 'per row for React) — it is not part of the authoring contract, and the write path '
   + 'removes it before validating. Delete it from authored metadata.';
 
-/**
- * [#28020] The one key of an any-of group element of a view filter list
- * ({@link ViewFilterOrGroupSchema}). Its value is an array of builder rows, so
- * the wire door strips row decorations inside it too.
- */
-const VIEW_FILTER_OR_GROUP_KEY = 'or' as const;
 
 /** [#28020] What a rule INSIDE an any-of group is told when it carries `or` itself. */
 const VIEW_FILTER_NESTED_GROUP_GUIDANCE =
@@ -1105,23 +994,6 @@ export type ViewFilterRule = z.input<typeof ViewFilterRuleSchema>;
 /** Post-parse shape of {@link ViewFilterRule} — defaults applied, transforms run (ADR-0122). */
 export type ViewFilterRuleParsed = z.infer<typeof ViewFilterRuleSchema>;
 
-/**
- * [#28020] True when `value` is an any-of group element of a view filter list
- * ({@link ViewFilterOrGroupSchema}): a plain object carrying its own
- * `or` key.
- *
- * It answers WHICH element kind a value is, not whether it is a valid one: the
- * schema routes every element this predicate claims to the group shape, which
- * then judges it (a non-array `or`, an empty one, a stray key). Exported for
- * the readers that walk a stored filter list and must step INTO a group rather
- * than misread it as a rule or a field-keyed condition — the lint filter walks
- * and the view reference diagnostics. ⛔ Never restate the test at a reader:
- * this predicate is the one place the element kinds are told apart.
- */
-export function isViewFilterOrGroup(value: unknown): value is { [VIEW_FILTER_OR_GROUP_KEY]: unknown } {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    && Object.prototype.hasOwnProperty.call(value, VIEW_FILTER_OR_GROUP_KEY);
-}
 
 /**
  * [#28020] View Filter OR Group Schema — one element of a view filter list
@@ -5050,8 +4922,6 @@ function foldFormGroupsIntoSections<T extends WithFormSectionAlias>(
 // states the rule, why it exists and the repair, which is what a refused author
 // can act on (#22093).
 
-/** The ONE interpolation `submitBehavior.url` accepts. Global — used to strip. */
-const SUBMIT_REDIRECT_URL_TOKEN_RE = /\{\{record\.[a-z_][a-z0-9_]*\}\}/g;
 
 /**
  * A leading `scheme:` — `https:`, but equally `javascript:` and `data:`, which
@@ -5189,33 +5059,6 @@ function checkThankYouText(raw: string, member: 'title' | 'message'): string | u
     + 'generates on insert (an `autonumber` field) may be named.';
 }
 
-/**
- * The field names a `submitBehavior` block's `thank-you` panel interpolates as
- * `{{record.field_name}}`, across `title` then `message`, each named once in
- * order of first appearance. Any other kind, or a panel with no token, answers
- * `[]`.
- *
- * This is the one reading of which fields the panel names: the authoring rule
- * judges exactly these names, and the anonymous submit answer carries exactly
- * these fields (`PublicFormSubmitResponseSchema.fields`). A pure function of the
- * block — no schema, no object — so a server door and a renderer call the same
- * code instead of each re-reading the token.
- */
-export function thankYouRecordFieldNames(submitBehavior: unknown): string[] {
-  if (!submitBehavior || typeof submitBehavior !== 'object') return [];
-  const block = submitBehavior as { kind?: unknown; title?: unknown; message?: unknown };
-  if (block.kind !== 'thank-you') return [];
-  const names: string[] = [];
-  for (const text of [block.title, block.message]) {
-    if (typeof text !== 'string') continue;
-    for (const token of text.matchAll(SUBMIT_REDIRECT_URL_TOKEN_RE)) {
-      // `{{record.` is 9 characters and `}}` is 2: the field segment between.
-      const name = token[0].slice(9, -2);
-      if (!names.includes(name)) names.push(name);
-    }
-  }
-  return names;
-}
 
 /**
  * ## Form-view predicates may not name the `features.*` scope root
@@ -7727,47 +7570,6 @@ export const VIEW_METADATA_MEMBERS = {
   listOverlay: ListViewOverlayWireSchema,
 } as const satisfies Record<ViewMetadataBranch, z.ZodTypeAny>;
 
-/**
- * [#20456] The console's round-trip keys on a stored `view` row: every
- * top-level key objectui's console WRITES onto a stored row and READS BACK,
- * mapped to the {@link VIEW_METADATA_MEMBERS} branches whose rows the console
- * writes it on. Each is declared, with its meaning, on each of those members,
- * so a parse of the row keeps it. This is the spec symbol the ADR-0005
- * appendix (c) amendment cites: "every round-trip key is declared" means this
- * record, closed by `view-console-round-trip-keys.test.ts`.
- *
- * Measured on objectstack#20456 against objectui at the `.objectui-sha` pin:
- * a syntax walk of property reads in the console's stored-view readers,
- * crossed with the console's write bodies run through
- * {@link ViewMetadataSchema}. Keys that census found and deliberately left
- * OFF this record, with the declared spelling each one maps to:
- *
- * - `objectName` / `object_name` → `object` (declared, required on both
- *   overlays). The console stamps `objectName` onto rows it has read, and a
- *   saved view's toolbar save writes it back; every reader already falls back
- *   to `object`.
- * - a top-level `id` / `_id` → `name`. The console reads them only when a row
- *   has no `name`, and the write path stamps `name` on every row.
- * - `filter[].id` / `sort[].id` → {@link VIEW_CONSOLE_ROW_DECORATIONS}, removed
- *   before the parse by {@link stripViewConsoleDecorations}. The builders mint
- *   a fresh id for a row that has none, so a parsed row loses nothing the
- *   console shows.
- * - a bare-array `exportOptions` → the object form, which the parse already
- *   lifts it to and the export menu reads (`exportOptions.formats`).
- * - `_draft` / `_diagnostics` → `METADATA_READ_DECORATIONS`
- *   (`kernel/metadata-read-decorations.ts`): stamped on the read, stripped
- *   before the write, never stored.
- *
- * ⛔ Not a registry to grow by hand. A new entry is a new console write that
- * the census measured, declared on its members in the same change.
- */
-export const VIEW_CONSOLE_ROUND_TRIP_KEYS = {
-  isDefault: ['viewItem', 'listOverlay'],
-  isPinned: ['viewItem', 'listOverlay'],
-  sortOrder: ['viewItem', 'listOverlay'],
-  visibility: ['viewItem', 'listOverlay'],
-  _isOverride: ['listOverlay'],
-} as const satisfies Record<string, readonly ViewMetadataBranch[]>;
 
 /**
  * [#5599] The `view` vocabulary, derived once from the members on first use.
@@ -8190,287 +7992,6 @@ export const ViewMetadataSchema = lazySchema(() => {
   );
 });
 
-// ───────────────────────────────────────────────────────────────────────────
-// defineView container → ViewItem expansion (shared by every loader)
-//
-// `defineView({ list, form, listViews, formViews })` aggregates an object's
-// views into one document. Each registration path that ingests such a
-// container (the ObjectQL engine boot loop AND the metadata HMR plugin) must
-// expand it into N independent ViewItems registered under `<object>.<viewKey>`,
-// so each view is individually addressable and `getViewsByObject()` can rebuild
-// the switcher. The original container is ALSO kept under the bare `<object>`
-// key for backward-compatible reads. This logic lives in `@objectstack/spec`
-// (depended on by both objectql and metadata) so the two loaders cannot drift.
-
-/** A ViewItem materialised from an aggregated container (always `package`). */
-export interface ExpandedViewItem {
-  name: string;
-  object: string;
-  viewKind: 'list' | 'form';
-  label?: unknown;
-  config: any;
-  isDefault?: boolean;
-  order: number;
-  scope: 'package';
-  /** Non-blocking expansion diagnostics (MetadataValidationResult wire shape).
-   *  Present only when the item's name had to be rewritten to avoid a
-   *  collision — loaders surface `warnings` in their boot/HMR logs and
-   *  Studio can badge the view. */
-  _diagnostics?: { valid: boolean; warnings: Array<{ path: string; message: string }> };
-}
-
-/** True when a raw view artifact still uses the aggregated container shape
- *  (and is not already an independent ViewItem, which carries `viewKind`). */
-export function isAggregatedViewContainer(item: any): boolean {
-  if (!item || typeof item !== 'object') return false;
-  if (item.viewKind) return false; // already an independent ViewItem
-  return Boolean(item.list || item.form || item.listViews || item.formViews);
-}
-
-/** The whole body of a list view, serialised with its keys sorted at every
- *  depth, so a `listViews` entry that restates the container's default `list`
- *  key for key (the "default == listViews.all" authoring pattern) is found
- *  whatever order its keys were written in. A restatement is the WHOLE body:
- *  two lists that differ in anything (a filter, a sort, a kanban setting) are
- *  two views, never one. The view's own `name` is its identity, not its body,
- *  and is left out. `undefined` when the body cannot be serialised; such a body
- *  restates nothing. */
-function listViewBody(v: any): string | undefined {
-  if (!v || typeof v !== 'object') return undefined;
-  const body = { ...v };
-  delete body.name;
-  try {
-    return JSON.stringify(body, (_key, value) =>
-      value && typeof value === 'object' && !Array.isArray(value)
-        ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]]))
-        : value,
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-/** Allocate a collision-free `<object>.<key>` name within one expansion. */
-function uniqueViewName(base: string, used: Set<string>): string {
-  let name = base;
-  let i = 2;
-  while (used.has(name)) name = `${base}_${i++}`;
-  used.add(name);
-  return name;
-}
-
-/** Stamp a rename warning on an expanded item whose `<object>.<key>` name was
- *  already taken (e.g. `formViews.default` vs the implicit default `list`).
- *  The rename itself is kept for backward compatibility — this makes it LOUD:
- *  loaders log the warning and Studio can render it, so authors discover that
- *  references to the requested name (form action `target`s, navigation
- *  `viewName`s) resolve to a DIFFERENT view. */
-function stampRenameWarning(item: ExpandedViewItem, requestedName: string): void {
-  if (item.name === requestedName) return;
-  item._diagnostics = {
-    valid: true,
-    warnings: [{
-      path: 'name',
-      message:
-        `View key collision: '${requestedName}' is already registered by another view in this `
-        + `defineView container (list and form views share one '<object>.<key>' namespace, and the `
-        + `default 'list' implicitly claims '<object>.default'). This ${item.viewKind} view was `
-        + `renamed to '${item.name}'. References targeting '${requestedName}' — form action `
-        + `targets, navigation viewNames — will resolve to the OTHER view. Rename the view key `
-        + `to something unique to remove this warning.`,
-    }],
-  };
-}
-
-function cloneViewConfig(v: any): any {
-  try {
-    return structuredClone(v);
-  } catch {
-    return JSON.parse(JSON.stringify(v));
-  }
-}
-
-/**
- * A view-key collision detected while expanding one `defineView` container.
- *
- * The list views of a container share a single `<object>.<key>` namespace
- * during expansion (see {@link expandViewContainer}), and the default `list`
- * implicitly claims `<object>.default`. A view holds lists only since
- * protocol 19 (ADR-0159 D7): a form is a `form` item under `forms:`, keyed by
- * its own `name`, and takes no part in this namespace. Only a container stored
- * before protocol 19 still carries form members; the form family is expanded
- * after the list family, so such a member never takes a list's name, and a
- * `view` read serves none of them ({@link expandServedViewContainer}).
- * When a later view competes for a name
- * already taken, it is renamed (`<object>.<key>` → `<object>.<key>_2`) to keep
- * the runtime registry key unique. That rename is a silent footgun: references
- * to the requested name (form action `target`s, navigation `viewName`s) resolve
- * to the OTHER view. The build-time view-ref lint turns each collision into a
- * hard error so the author fixes the key instead of shipping a broken reference.
- */
-export interface ViewKeyCollision {
-  /** The `<object>.<key>` name that was already registered by an earlier view. */
-  requested: string;
-  /** The disambiguated name the colliding view was renamed to (e.g. `…_2`). */
-  renamedTo: string;
-  /** Which family the renamed (losing) view belongs to. */
-  viewKind: 'list' | 'form';
-  /** The raw author-supplied key that collided. */
-  key: string;
-}
-
-/** Result of {@link expandViewContainerWithDiagnostics}. */
-export interface ExpandViewResult {
-  items: ExpandedViewItem[];
-  collisions: ViewKeyCollision[];
-}
-
-/**
- * Expand an aggregated view container into independent ViewItems, ALSO reporting
- * every name collision that forced a rename.
- *
- * List family: `listViews` entries first (keys taken from the author), then the
- * default `list`. A `listViews` entry whose whole body restates `list` key for
- * key (its own `name` aside) collapses with it into that one named item; a named
- * list that differs from `list` in anything else is its own view, and `list` is
- * then served as its own item.
- * The item carrying the declared default list is flagged `isDefault`; with no
- * `list`, the first named list is.
- *
- * Form family, present only in a container stored before protocol 19 (a view
- * holds lists only since; `ViewSchema` refuses both members): `formViews`
- * entries, then the default `form`. Protocol 18's `ViewSchema` made
- * `form` the container's default form and `formViews` additional named forms, so
- * `form` is always expanded as its own item (`<object>.form`) and is the only
- * form item flagged `isDefault` — a named form never stands in for it, even one
- * whose body equals it. A container with no `form` declares no default form:
- * none of its named forms is flagged. No `view` read serves a form item
- * ({@link expandServedViewContainer}).
- *
- * Collisions are captured at the exact points the shared `used` set forces a
- * rename, so the diagnostic can never drift from the expansion it describes.
- */
-export function expandViewContainerWithDiagnostics(object: string, container: any): ExpandViewResult {
-  const out: ExpandedViewItem[] = [];
-  const collisions: ViewKeyCollision[] = [];
-  const used = new Set<string>();
-  let order = 0;
-
-  // ---- list family ----
-  const listBodyToName = new Map<string, string>();
-  const listViews =
-    container.listViews && typeof container.listViews === 'object' ? container.listViews : {};
-  for (const [k, v] of Object.entries<any>(listViews)) {
-    if (!v || typeof v !== 'object') continue;
-    const requested = `${object}.${k}`;
-    const name = uniqueViewName(requested, used);
-    if (name !== requested) collisions.push({ requested, renamedTo: name, viewKind: 'list', key: k });
-    const body = listViewBody(v);
-    if (body !== undefined) listBodyToName.set(body, name);
-    const item: ExpandedViewItem = { name, object, viewKind: 'list', label: v.label, config: cloneViewConfig(v), order: order++, scope: 'package' };
-    stampRenameWarning(item, requested);
-    out.push(item);
-  }
-  const defaultList = container.list;
-  let defaultListName: string | undefined;
-  if (defaultList && typeof defaultList === 'object') {
-    const body = listViewBody(defaultList);
-    const dup = body === undefined ? undefined : listBodyToName.get(body);
-    if (dup) {
-      defaultListName = dup; // already represented by a named listViews entry
-    } else {
-      const key = typeof defaultList.name === 'string' && defaultList.name ? defaultList.name : 'default';
-      const requested = `${object}.${key}`;
-      const name = uniqueViewName(requested, used);
-      if (name !== requested) collisions.push({ requested, renamedTo: name, viewKind: 'list', key });
-      const item: ExpandedViewItem = { name, object, viewKind: 'list', label: defaultList.label, config: cloneViewConfig(defaultList), order: order++, scope: 'package' };
-      stampRenameWarning(item, requested);
-      out.push(item);
-      defaultListName = name;
-    }
-  }
-  if (!defaultListName && out.length) defaultListName = out[0].name;
-  for (const item of out) {
-    if (item.viewKind === 'list' && item.name === defaultListName) item.isDefault = true;
-  }
-
-  // ---- form family ----
-  // `form` is the default form and `formViews` are additional named forms
-  // (`ViewSchema`): every named form is served by its own name and is never the
-  // default; `form` is always served as its own item and is the one default.
-  // Nothing here compares a named form with `form`, and nothing promotes a named
-  // form when `form` is absent — a container with no `form` declares no default.
-  const formViews =
-    container.formViews && typeof container.formViews === 'object' ? container.formViews : {};
-  for (const [k, v] of Object.entries<any>(formViews)) {
-    if (!v || typeof v !== 'object') continue;
-    const requested = `${object}.${k}`;
-    const name = uniqueViewName(requested, used);
-    if (name !== requested) collisions.push({ requested, renamedTo: name, viewKind: 'form', key: k });
-    const item: ExpandedViewItem = { name, object, viewKind: 'form', label: v.label, config: cloneViewConfig(v), order: order++, scope: 'package' };
-    stampRenameWarning(item, requested);
-    out.push(item);
-  }
-  const defaultForm = container.form;
-  if (defaultForm && typeof defaultForm === 'object') {
-    const key = typeof defaultForm.name === 'string' && defaultForm.name ? defaultForm.name : 'form';
-    const requested = `${object}.${key}`;
-    const name = uniqueViewName(requested, used);
-    if (name !== requested) collisions.push({ requested, renamedTo: name, viewKind: 'form', key });
-    const item: ExpandedViewItem = { name, object, viewKind: 'form', label: defaultForm.label, config: cloneViewConfig(defaultForm), order: order++, scope: 'package' };
-    stampRenameWarning(item, requested);
-    item.isDefault = true;
-    out.push(item);
-  }
-
-  return { items: out, collisions };
-}
-
-/**
- * Expand an aggregated view container into independent ViewItems.
- *
- * Thin wrapper over {@link expandViewContainerWithDiagnostics} that discards the
- * collision diagnostics — the shape every runtime loader consumes. Behaviour is
- * unchanged: colliding names are still renamed so the registry key stays unique.
- *
- * [ADR-0159 D7] This is the RAW expansion: a stored old-shape container still
- * expands its `form` and `formViews` members here, because the readers that
- * must still see a stored old-shape form read through it: the stored-row
- * holdings the replacement check and the stored-form ceremony read
- * (ADR-0159 D6 rule 11, D7), and the projection the kept withdrawal reader
- * reads (rule 10). What a `view` read SERVES is lists only:
- * {@link expandServedViewContainer}.
- */
-export function expandViewContainer(object: string, container: any): ExpandedViewItem[] {
-  return expandViewContainerWithDiagnostics(object, container).items;
-}
-
-/** A served view item: a list (ADR-0159 D7). */
-export type ServedViewItem = ExpandedViewItem & { viewKind: 'list' };
-
-/**
- * Whether an expanded or stored view body is one a `view` read serves
- * (ADR-0159 D7): everything except a `viewKind: 'form'` item. A list passes,
- * and so does a stored old-shape container, which carries no `viewKind` and is
- * served by name as stored.
- */
-export function isServedViewItem(item: unknown): boolean {
-  return !!item && typeof item === 'object' && (item as { viewKind?: unknown }).viewKind !== 'form';
-}
-
-/**
- * [ADR-0159 D7] The ViewItems a `view` read serves from an aggregated
- * container: {@link expandViewContainer}, lists only. A view serves lists only
- * since @objectstack/spec 19, so the form members of a stored old-shape
- * container (`form`, `formViews`) are not served: they are dropped here, never
- * refused, and the stored row is not rewritten. The form family is expanded
- * after the list family, so dropping it renames no list.
- */
-export function expandServedViewContainer(object: string, container: any): ServedViewItem[] {
-  return expandViewContainer(object, container).filter(
-    (item): item is ServedViewItem => item.viewKind === 'list',
-  );
-}
 
 // ───────────────────────────────────────────────────────────────────────────
 // [ADR-0159 D5] The projection of the three old form shapes into `form` items

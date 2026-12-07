@@ -81,6 +81,10 @@ const fr = {
     collapse: 'Réduire',
     addToFavorites: "Ajouter aux favoris",
     removeFromFavorites: "Retirer des favoris",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favori dans {{app}}",
+    openInApp: "Ouvrir dans {{app}}",
+    unstar: "Retirer des favoris",
     loading: "Chargement…",
     save: "Enregistrer",
     discard: "Abandonner",
@@ -367,6 +371,25 @@ const fr = {
       format: "Format : {{format}}",
       basicEditorHint: "Éditeur de texte enrichi (basique)",
       placeholder: "Écrivez quelque chose…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Mise en forme",
+        bold: "Gras",
+        italic: "Italique",
+        strike: "Barré",
+        heading2: "Titre 2",
+        heading3: "Titre 3",
+        bulletList: "Liste à puces",
+        orderedList: "Liste numérotée",
+        quote: "Citation",
+        code: "Code en ligne",
+        link: "Lien",
+        linkAddress: "Adresse du lien",
+        linkApply: "Appliquer",
+        linkRemove: "Supprimer",
+        clearFormatting: "Effacer la mise en forme",
+        sourceNotice: "Ce texte contient une mise en forme que l’éditeur ne peut pas afficher : il s’ouvre donc en HTML. Rien n’est supprimé à l’enregistrement.",
+      },
     },
     options: {
       empty: "Aucune option disponible",
@@ -394,6 +417,16 @@ const fr = {
       notConfigured: "{{value}} (non configuré)",
       notInList: "{{value}} (absent de la liste)",
       useTyped: "Utiliser « {{value}} »",
+    },
+    notificationTopicVariables: {
+      declared: "Valeurs envoyées par ce sujet",
+      none: "Ce sujet n'envoie aucune valeur propre.",
+      alwaysToo: "Tout modèle peut aussi utiliser",
+      generic: "Valeurs utilisables par tout modèle",
+      genericTitle: "Le titre propre de la notification",
+      genericBody: "Le texte propre de la notification",
+      genericTopic: "Le sujet sous lequel elle a été envoyée",
+      genericPayload: "Toute autre valeur envoyée par son sujet, par sa clé",
     },
     quietHours: {
       timeZone: "Fuseau horaire",
@@ -455,6 +488,7 @@ const fr = {
       refusedRange: "Non enregistré : {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Utiliser ma position",
       refusedResidueOne:
         "Non enregistré : {{name}} « {{text}} » n'est pas un nombre. Saisissez des décimales simples (exemple : 30.2741, 120.1551).",
       refusedResidue:
@@ -481,13 +515,18 @@ const fr = {
       invalid:
         "Non enregistré : « {{value}} » n’est pas une date. Saisissez-la au format {{format}} ou choisissez-la dans le calendrier.",
     },
+    timePicker: {
+      openClock: "Ouvrir le sélecteur d’heure",
+      invalid:
+        "Non enregistré : « {{value}} » n’est pas une heure. Saisissez-la au format {{format}} ou choisissez-la dans l’horloge.",
+    },
     number: {
       badInput:
         "Non enregistré : le texte de ce champ n'est pas un nombre. Saisissez une décimale simple (exemple : {{example}}).",
     },
     tags: {
       placeholder: "Saisissez puis appuyez sur Entrée pour ajouter…",
-      add: "Ajouter « {{value}} »",
+      add: "Ajouter {{value}}",
     },
     color: {
       swatches: "Couleurs",
@@ -1447,6 +1486,17 @@ const fr = {
   },
   detail: {
     editInlineHint: "Double-cliquez pour modifier",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Mode d\'édition',
+    longContentWrite: 'Écrire',
+    longContentPreview: 'Aperçu',
+    longContentSource: 'Source',
+    longContentExpand: 'Agrandir',
+    longContentHint: '{{modifier}}↵ pour enregistrer · Échap pour annuler',
+    longContentDiscardPrompt: 'Abandonner les modifications ?',
+    longContentKeepEditing: 'Continuer la modification',
+    longContentDiscard: 'Abandonner',
+    editInForm: 'Modifier dans le formulaire',
     systemActor: "Système",
     impersonatedActor: "{{admin}} pour le compte de {{user}}",
     unknownUser: "Inconnu",
@@ -2277,9 +2327,14 @@ const fr = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Toujours en cours de chargement',
+      retrying: 'Le chargement est lent, nouvelle tentative…',
+      failed: 'Le serveur n’a pas répondu : cette page n’a pas pu être chargée.',
+    },
     studio: {
       title: "App Studio",
-      accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Attribution des ensembles d’autorisations.",
+      accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Accès et partage → Octroi des ensembles d’autorisations.",
     },
     saveAdvisoryTitle: "Enregistré — le contrôle de création a signalé {{count}} recommandation(s)",
     saveAdvisoryTitle_one: "Enregistré — le contrôle de création a signalé {{count}} recommandation",
@@ -2534,6 +2589,7 @@ const fr = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Questions suggérées',
       discussing: "Affiché : {{target}}",
+      scopeAllApps: "Portée : toutes les apps",
       focus: {
         pinned: "Questions sur : {{target}}",
         remove: "Ne plus poser de questions sur cet enregistrement",
@@ -2627,7 +2683,7 @@ const fr = {
       sourceBadgeModified: "Modifié",
       defaultValueHint: "Par défaut : {{value}}",
       envLockBadge: "Verrouillé par l'env.",
-      envLockBadgeTitle: "Fixé par une variable d'environnement — modification impossible depuis l'interface.",
+      envLockBadgeTitle: "Fixé par l'administrateur de la plateforme — modification impossible ici.",
       savedBeneathPin: "Une valeur est aussi enregistrée ici. La valeur de la variable d'environnement reste en vigueur ; la valeur enregistrée s'appliquera de nouveau si la variable est retirée.",
       clearSaved: "Effacer la valeur enregistrée",
       clearSavedConfirm: "La valeur enregistrée ici est effacée : elle ne s'appliquera plus quand la variable d'environnement sera retirée. La valeur de la variable d'environnement reste en vigueur.",
@@ -2714,7 +2770,7 @@ const fr = {
       },
       connectAssistant: {
         title: 'Connecter un assistant IA externe',
-        todo: 'Travaillez dans ce système en votre nom depuis Claude, Doubao et d’autres assistants, via MCP. L’IA intégrée se configure à part, dans Configuration → IA et Embedder.',
+        todo: 'Travaillez dans ce système en votre nom depuis Claude, Doubao et d’autres assistants, via MCP. L’IA intégrée se configure à part, dans Configuration → Applications et IA → Service de modèles d’IA.',
         done: "Un assistant IA ou une clé d'API à vous est connecté.",
         action: 'Connecter',
       },
@@ -3321,6 +3377,15 @@ const fr = {
       socialButton: "S'inscrire avec {provider}",
       orText: "ou continuer avec l'e-mail",
       captchaRetry: "Réessayer",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "En créant un compte, vous acceptez les {{terms}} et la {{privacy}}.",
+        termsOnly: "En créant un compte, vous acceptez les {{terms}}.",
+        privacyOnly: "En créant un compte, vous reconnaissez avoir lu la {{privacy}}.",
+        terms: "Conditions d'utilisation",
+        privacy: "Politique de confidentialité",
+      },
       errors: {
         userExists: "Un compte avec cet e-mail existe déjà. Essayez de vous connecter.",
         selfRegistrationClosed: "L'inscription libre n'est pas ouverte sur ce système. Demandez une invitation à un administrateur.",
@@ -3365,7 +3430,7 @@ const fr = {
       phoneSuccessTitle: "Mot de passe réinitialisé",
       phoneSuccessDescription: "Votre mot de passe a été réinitialisé. Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
       noDeliveryTitle: "Aucun lien de réinitialisation ne peut être envoyé par e-mail ici",
-      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs.",
+      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs et organisation → Utilisateurs.",
     },
     resetPassword: {
       title: "Définir un nouveau mot de passe",
@@ -3383,7 +3448,7 @@ const fr = {
     },
     verifyEmail: {
       title: "Vérifier l'adresse e-mail",
-      description: "Nous avons envoyé un lien de vérification à votre adresse e-mail. Cliquez sur le lien pour vérifier votre compte.",
+      description: "Nous avons envoyé un lien de vérification et un code à 6 chiffres à votre adresse e-mail. Cliquez sur le lien ou saisissez le code ci-dessous.",
       sentTo: "Envoyé à :",
       verifyingTitle: "Vérification…",
       verifyingDescription: "Nous vérifions votre e-mail. Veuillez patienter.",
@@ -3400,7 +3465,12 @@ const fr = {
         "Votre adresse e-mail n'est pas encore vérifiée. Envoyez un lien de vérification à {{email}}, puis cliquez sur le lien pour vérifier votre compte.",
       sendButton: "Envoyer l'e-mail de vérification",
       resending: "Envoi…",
-      resent: "E-mail envoyé ! Vérifiez votre boîte de réception",
+      codeLabel: "Ou saisissez le code à 6 chiffres reçu par e-mail",
+      codeInvalid: "Ce code est incorrect. Vérifiez l'e-mail et réessayez.",
+      codeExpired: "Ce code a expiré. Envoyez un nouvel e-mail pour obtenir un nouveau code.",
+      codeAttemptsExhausted: "Trop de codes erronés. Utilisez le lien de l'e-mail ou renvoyez un e-mail plus tard.",
+      codeFailed: "Le code n'a pas pu être vérifié. Réessayez ou utilisez le lien de l'e-mail.",
+      resendIn: "Renvoyer dans {{seconds}} s",
       resentSuccess: "E-mail de vérification envoyé !",
       resentDescription: "Veuillez vérifier votre boîte de réception et cliquer sur le lien de vérification.",
       resendFailed: "Impossible de renvoyer l'e-mail de vérification",
@@ -3610,7 +3680,8 @@ const fr = {
     default: "Mon organisation",
     switch: "Changer d'organisation",
     createTitle: "Créer une organisation",
-    createDescription: "Une organisation est un lieu partagé pour la collaboration de votre équipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Une organisation est l'espace partagé de votre équipe. Sa création prépare aussi son environnement, où se trouvent les apps et les données de votre équipe.",
     createButton: "Créer une organisation",
     nameLabel: "Nom de l'organisation",
     namePlaceholder: "p.ex., Acme Inc",
@@ -3681,6 +3752,11 @@ const fr = {
     starred: "Étoilés",
     removeFromFavorites: "Retirer {{name}} des favoris",
     conversationUnavailable: "Cette conversation n’est plus disponible",
+    appUnavailable: "Application indisponible",
+    starredWhen: "Ajouté aux favoris {{time}}",
+    allFavorites: "Tous les favoris",
+    favoritesUnowned: "Autres",
+    favoriteEvicted: "Limite de {{max}} favoris atteinte : « {{name}} » a été retiré des favoris",
     allReports: "Tous les rapports",
     collapse: 'Réduire la barre latérale',
     expand: 'Développer la barre latérale',
@@ -3864,6 +3940,47 @@ const fr = {
     openAppInStudio: "Voir {{app}} dans App Studio",
     viewInStudio: "Voir dans App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Aujourd’hui',
+    },
+    tasks: {
+      title: 'Mes tâches',
+      open: 'Ouvrir les tâches qui vous sont assignées',
+      empty: 'Aucune tâche ne vous est encore assignée',
+      overdue: 'En retard · {{when}}',
+      untitled: 'Tâche sans titre',
+      emptyInvite: 'Rien dans votre liste pour l’instant. Ajoutez votre première tâche ci-dessous.',
+      quickAdd: {
+        open: 'Ajouter une tâche',
+        titleLabel: 'Titre de la tâche',
+        titlePlaceholder: 'Que faut-il faire ?',
+        due: 'Échéance',
+        assignee: 'Responsable',
+        submit: 'Ajouter la tâche',
+        added: 'Tâche ajoutée.',
+        addedElsewhere: 'Tâche ajoutée. Elle est attribuée à quelqu’un d’autre, elle n’apparaît donc pas ici.',
+        failed: 'La tâche n’a pas pu être ajoutée.',
+      },
+    },
+    dock: {
+      label: 'Applications',
+      allApps: 'Toutes les applications',
+      empty: 'Aucune application n’a encore été configurée pour vous',
+    },
+    ask: {
+      placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
+      send: 'Demander',
+      suggestions: {
+        overdueTasks: 'Lesquelles de mes tâches sont en retard ?',
+        pendingApprovals: 'Qu’est-ce qui attend mon approbation ?',
+        addField: 'Aide-moi à ajouter un champ à une application',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "La création d'applications n'est pas disponible dans ce système : elle requiert l'autorisation « Gérer les métadonnées », que votre compte ne possède pas.",
@@ -3956,12 +4073,28 @@ const fr = {
       approvals_many: "{{count}} approbations vous attendent aujourd'hui",
       approvals_other: "{{count}} approbations vous attendent aujourd'hui",
       none: "Rien ne vous attend aujourd'hui",
+      tasks: "Vous avez {{count}} tâches ouvertes",
+      tasks_one: "Vous avez {{count}} tâche ouverte",
+      tasks_many: "Vous avez {{count}} tâches ouvertes",
+      tasks_other: "Vous avez {{count}} tâches ouvertes",
+      tasksOverdue: "Vous avez {{count}} tâches ouvertes, dont {{overdue}} en retard",
+      tasksOverdue_one: "Vous avez {{count}} tâche ouverte, dont {{overdue}} en retard",
+      tasksOverdue_many: "Vous avez {{count}} tâches ouvertes, dont {{overdue}} en retard",
+      tasksOverdue_other: "Vous avez {{count}} tâches ouvertes, dont {{overdue}} en retard",
+      andTasks: ", ainsi que {{count}} tâches ouvertes",
+      andTasks_one: ", ainsi que {{count}} tâche ouverte",
+      andTasks_many: ", ainsi que {{count}} tâches ouvertes",
+      andTasks_other: ", ainsi que {{count}} tâches ouvertes",
+      andTasksOverdue: ", ainsi que {{count}} tâches ouvertes (dont {{overdue}} en retard)",
+      andTasksOverdue_one: ", ainsi que {{count}} tâche ouverte (dont {{overdue}} en retard)",
+      andTasksOverdue_many: ", ainsi que {{count}} tâches ouvertes (dont {{overdue}} en retard)",
+      andTasksOverdue_other: ", ainsi que {{count}} tâches ouvertes (dont {{overdue}} en retard)",
     },
     addApp: "Ajouter une application",
     appOpened: "{{time}}",
     open: "Ouvrir",
     recentApps: {
-      title: "Récemment ouverts",
+      title: "Récent",
       itemType: {
         object: "Objet",
         dashboard: "Tableau de bord",
@@ -3971,6 +4104,7 @@ const fr = {
         view: "Vue de liste",
         record: "Enregistrement",
         metadata: "Métadonnées",
+        conversation: "Conversation",
       },
     },
     starredApps: {
@@ -4168,7 +4302,7 @@ const fr = {
     },
     page: {
       title: "Corbeille",
-      subtitle: "Choisissez un objet pour voir ses enregistrements supprimés, les restaurer ou vider sa corbeille. Un enregistrement supprimé est conservé jusqu’à la date indiquée, puis supprimé définitivement.",
+      subtitle: "Tous les enregistrements supprimés des corbeilles que vous gérez, les plus récents d’abord. Choisissez un objet pour ne voir que ses enregistrements ou vider sa corbeille. Un enregistrement supprimé est conservé jusqu’à la date indiquée, puis supprimé définitivement.",
       objectsList: "Objets",
       objectsFilter: "Filtrer les objets",
       noObjectsTitle: "Aucune corbeille à gérer",
@@ -4195,6 +4329,14 @@ const fr = {
       emptied_many: "{{count}} d’enregistrements supprimés retirés définitivement",
       emptied_other: "{{count}} enregistrements supprimés retirés définitivement",
       emptyFailed: "Impossible de vider la corbeille de {{object}}.",
+      allTitle: "Tous les enregistrements supprimés",
+      colObject: "Objet",
+      overviewEmpty: "Aucun enregistrement supprimé dans les corbeilles que vous gérez.",
+      overviewLoadFailed: "Impossible de lire la corbeille.",
+      entryCount: "{{count}} enregistrements supprimés",
+      entryCount_one: "{{count}} enregistrement supprimé",
+      entryCount_many: "{{count}} d’enregistrements supprimés",
+      entryCount_other: "{{count}} enregistrements supprimés",
     },
   },
   objectActions: {
@@ -4249,6 +4391,16 @@ const fr = {
     preferences: "Préférences",
     theme: "Thème",
     language: "Langue",
+    languageSearch: 'Rechercher une langue',
+    languageDialogDescription: 'La langue de l\'interface et des messages qui vous sont envoyés.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Votre langue, votre thème et vos notifications',
+      accountTitle: 'Ce compte',
+      accountDescription: 'La langue de l\'interface et des notifications et messages qui vous sont envoyés, où que vous vous connectiez.',
+      browserTitle: 'Ce navigateur',
+      browserDescription: 'Conservé dans ce navigateur uniquement. Un autre navigateur ou appareil garde ses propres réglages.',
+    },
   },
   report: {
     total: "Total",
@@ -4679,7 +4831,7 @@ const fr = {
     remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Paramètres → Localisation.",
+    seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Configuration → Paramètres de l’entreprise → Langue et région.",
   },
   deploymentNotice: {
     title: "Ce serveur conserve vos données et vos secrets sur son propre disque",
@@ -4719,6 +4871,7 @@ const fr = {
     statusRejected: "Rejetée",
     statusExpired: "Expirée",
     expiredDetail: "Pas de réponse à temps, ou la personne qui l'a demandée n'a plus accès.",
+    sessionRequired: "Le serveur a refusé cette décision : seule la session connectée de la personne elle-même peut approuver ou rejeter une action d'IA.",
     colTool: "Outil",
     colAction: "Action",
     colObject: "Objet",
@@ -4857,6 +5010,14 @@ const fr = {
     recordCitations: {
       title: 'Cité depuis les enregistrements',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Ouvrir l’enregistrement complet',
+      notLocated: 'Le passage cité est introuvable dans ce texte.',
+      noBody: 'Cet enregistrement n’a pas de texte à afficher.',
+      body: 'Texte',
+      resize: 'Faites glisser pour redimensionner ; double-cliquez pour réinitialiser',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Évaluer cette réponse',
@@ -4941,6 +5102,10 @@ const fr = {
       left_many: 'encore {{count}} fois',
       left_other: 'encore {{count}} fois',
     },
+    turnStopped: {
+      label: 'Arrêté',
+      note: 'Les modifications déjà effectuées ne sont pas annulées.',
+    },
     questionCard: {
       aiAsks: 'L’IA demande :',
       progress: 'Question {{current}} sur {{total}}',
@@ -4957,6 +5122,7 @@ const fr = {
       aggregate_data: "Synthétiser les données",
       get_record: "Lire l’enregistrement",
       get_record_context: "Lire le contexte de l’enregistrement",
+      cite_records: 'Vérifier les passages cités',
       list_datasets: "Consulter les indicateurs disponibles",
       query_data: "Interroger les données nécessaires",
       query_dataset: "Interroger un indicateur",
@@ -5001,6 +5167,13 @@ const fr = {
       update_record: "Modifier la fiche",
       validate_expression: "Vérifier l’expression",
       verify_build: "Vérifier le résultat de la construction",
+      start_app_building: "Commencer à construire l’application",
+      read_skill: "Consulter un guide de construction",
+      list_metadata_items: "Lister les éléments de métadonnées",
+      get_metadata_item: "Lire un élément de métadonnées",
+      list_drafts: "Lister les brouillons en attente",
+      save_metadata_draft: "Enregistrer un brouillon",
+      delete_metadata_draft: "Supprimer un brouillon",
     },
     toolState: {
       agentActivity: "Activité de l’agent",
@@ -5020,6 +5193,8 @@ const fr = {
       stepCount_other: "{{count}} étapes",
       expand: "Afficher les étapes",
       collapse: "Masquer les étapes",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Rédaction de la réponse…",
     },
     build: {
       issuesSummary: "Certaines parties de cette construction doivent être corrigées avant d’être utilisables. Répondez « corrige les problèmes » et l’assistant s’en chargera.",
@@ -5132,6 +5307,7 @@ const fr = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Cette approbation demande des informations de décision — ouvrez-la pour décider.',
     recordUnresolvable: 'Cet enregistrement ne peut pas être ouvert',
     loadMore: 'Charger plus',
     loadingMore: 'Chargement…',
@@ -6080,6 +6256,7 @@ const fr = {
     relatedList: {
       sourceUnresolved: "La source de données de cette liste associée n’a pas pu être résolue",
       parentUnreadable: "L’enregistrement parent de cette liste associée n’a pas pu être lu",
+      parentAbsent: "Aucun enregistrement « {{object}} » ne correspond à la liaison parente de cette liste associée : il n’y a donc pas d’enregistrement parent dont lister les enregistrements associés.",
     },
     form: {
       sourceUnresolved: "La source de données de ce formulaire n’a pas pu être résolue",

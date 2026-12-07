@@ -2991,7 +2991,7 @@ export const FieldSchema = lazySchema(() => {
    * P`record.status != 'draft'`.
    *
    * A predicate that cannot be evaluated (a syntax error, a missing operand)
-   * fails CLOSED — the field is locked — because no server judges this key
+   * fails CLOSED — the field is locked — because the engine does not judge this key
    * (ADR-0137 D2); the edit dialog also refuses to submit, as it does for a
    * faulted `visibleWhen`. `objectstack validate` checks the predicate.
    *
@@ -2999,9 +2999,11 @@ export const FieldSchema = lazySchema(() => {
    * two predicates can differ, and where `readonlyWhen` is TRUE the server lock
    * is the stricter one — it also drops the field from non-system writes.
    *
-   * Read by the console only, through the one hand-lock verdict in
-   * `@object-ui/core` (`fieldReadOnlyByHand`); the engine never reads it, so a
-   * TRUE predicate refuses no API, import, action or flow write.
+   * Read by the console and by the AI service's record writes for a person
+   * (objectstack-ai/cloud), through the one hand-lock verdict
+   * `fieldReadOnlyByHand` (`@objectstack/formula`; `@object-ui/core` re-exports
+   * it); the engine never reads it, so a TRUE predicate refuses no API, import,
+   * action or flow write.
    */
   uiReadonlyWhen: EvaluatedExpressionInputSchema.optional().describe("Predicate (CEL) — the field is read-only BY HAND on an existing record while TRUE: every console surface that honours `uiReadonly` (the edit dialog, record-page inline edit and the stage path, the highlight-strip chip, grid inline edit and multi-row save, kanban column drag, calendar drag, the Gantt's drag, resize, progress handle, dependency link and in-place edit, the timesheet cell, the line-item grid) does not let a person edit it, while REST, import, action and flow writes keep it, judged by the object's validations — see `uiReadonly`. A create is not judged: the create dialog offers the field whatever the predicate says. A predicate the console cannot evaluate locks the field, and the edit dialog refuses to submit until it is fixed. Same scope as `readonlyWhen`: the bound record's OWN columns, e.g. P`record.status != 'draft'`. Allowed beside `readonlyWhen`, which is the stricter lock: where `readonlyWhen` is TRUE non-system writes are dropped as well. The engine never reads this key."),
   requiredWhen: EvaluatedExpressionInputSchema.optional().describe("Predicate (CEL) — field is required when TRUE. A TRANSITION GATE, not an invariant: the write is refused only when the merged record violates the requirement AND the pre-write record complied — so the write that flips the predicate TRUE, an INSERT born inside the gate, and a write that clears the cell are all refused, while a row that was already missing the value keeps passing unrelated edits and state moves that stay inside the gate (ADR-0113 non-regression: adding the rule to a deployed object never bricks existing rows). Need an invariant every write must satisfy instead ('X may never exceed Y') — declare a `validations[]` `script` rule, which re-checks the merged record with no exemption. Enforced by `evaluateValidationRules`. Reads the bound record's OWN columns: the field level never reads a related record, so a read THROUGH a reference field (`record.account.tier`) faults on every row and refuses every write that reaches it — `objectstack validate` refuses it; put such a check in a `validations[]` `script` rule, whose `condition` is read one hop through a reference. The only slot; the `conditionalRequired` alias was removed in protocol 17."),
@@ -3151,9 +3153,10 @@ export const FieldSchema = lazySchema(() => {
    * the swimlane's), calendar drag and quick-create, the Gantt's drag,
    * resize, progress handle, dependency link and in-place edit, the timesheet
    * cell, the command palette's create-as prefill, the line-item grid, and the in-app assistant
-   * acting for a person. Every console surface honours it; the in-app
-   * assistant, whose writes run in the AI service, does not read it yet
-   * (#37448). NOT by hand = REST create/update,
+   * acting for a person. The lock binds people and the in-app assistant
+   * acting for a person alike: every console surface and the AI service's
+   * record writes judge it with `fieldReadOnlyByHand`. NOT by hand = REST
+   * create/update,
    * import (the console import wizard included), declarative and script
    * actions, flows. A console create leaves the field out, so the server
    * applies its `defaultValue` — a `required` field with no `defaultValue`
@@ -3165,14 +3168,15 @@ export const FieldSchema = lazySchema(() => {
    * Absent reads as `false`; no default is materialised, so a field that does
    * not author it parses unchanged.
    *
-   * Read by the console only, through the one hand-lock verdict in
-   * `@object-ui/core` (`fieldReadOnlyByHand`); `describe_object` (MCP) reports
-   * it as its own key. The engine never reads it — no write is stripped or
+   * Read by the console and by the AI service's record writes for a person
+   * (objectstack-ai/cloud), through the one hand-lock verdict
+   * `fieldReadOnlyByHand` (`@objectstack/formula`; `@object-ui/core`
+   * re-exports it); `describe_object` (MCP) reports it as its own key. The engine never reads it — no write is stripped or
    * reported in `x-objectstack-dropped-fields` for it. Not a security
    * boundary: a caller who may edit the object can write the field through
    * the API; field permissions (`editable` on a permission set) are that.
    */
-  uiReadonly: z.boolean().optional().describe("Read-only BY HAND: the console's editing surfaces do not let a person edit the field — the create and edit dialogs (it is left off them and out of their payload), record-page inline edit and the stage path, the highlight-strip chip, grid inline edit and multi-row save, kanban column drag, calendar drag and quick-create, the Gantt's drag, resize, progress handle, dependency link and in-place edit, the timesheet cell, the command palette's create-as prefill and the line-item grid — every console surface; the in-app assistant acting for a person does not honour it yet. Every other write KEEPS it — REST create/update, import, declarative and script actions and flows write it, judged by the object's validations exactly as an ordinary field (a `state_machine` rule included). For a field that changes only through actions, e.g. an order `status` moved by Confirm / Cancel buttons. A console create leaves the field out and the server applies its `defaultValue`, so a `required` field needs a `defaultValue`: without one every create from the console fails. An API, import or action insert may set it, judged by validations (a state machine's `initialStates`). Absent = false. Refused beside `readonly: true`, which already keeps every client out: `readonly` when no client may write the field, `uiReadonly` when only people at the console may not. Not a security boundary — field permissions are. The conditional twin is `uiReadonlyWhen`."),
+  uiReadonly: z.boolean().optional().describe("Read-only BY HAND: the console's editing surfaces do not let a person edit the field — the create and edit dialogs (it is left off them and out of their payload), record-page inline edit and the stage path, the highlight-strip chip, grid inline edit and multi-row save, kanban column drag, calendar drag and quick-create, the Gantt's drag, resize, progress handle, dependency link and in-place edit, the timesheet cell, the command palette's create-as prefill and the line-item grid — every console surface, and the in-app assistant acting for a person alike. Every other write KEEPS it — REST create/update, import, declarative and script actions and flows write it, judged by the object's validations exactly as an ordinary field (a `state_machine` rule included). For a field that changes only through actions, e.g. an order `status` moved by Confirm / Cancel buttons. A console create leaves the field out and the server applies its `defaultValue`, so a `required` field needs a `defaultValue`: without one every create from the console fails. An API, import or action insert may set it, judged by validations (a state machine's `initialStates`). Absent = false. Refused beside `readonly: true`, which already keeps every client out: `readonly` when no client may write the field, `uiReadonly` when only people at the console may not. Not a security boundary — field permissions are. The conditional twin is `uiReadonlyWhen`."),
 
   /**
    * [ADR-0066 D3] Capabilities required to READ/EDIT this field. A field

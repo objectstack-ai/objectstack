@@ -31,7 +31,12 @@
  * the two entries from one pass with the modules they share in shared files.
  */
 
-export { isRefusedFeedRead } from './renderers/recordActivityFeed';
+export { isRefusedFeedRead, activityFieldChangesOf } from './renderers/recordActivityFeed';
+export type { ActivityFieldChange } from './renderers/recordActivityFeed';
+// objectstack#40112: one wording of a change line, a rich-content side by its
+// plain text, for the record page's stream and the workbench home feed.
+export { useFieldChangeWording } from './fieldChangeText';
+export { fieldValuePlainText } from './renderers/fieldValuePlainText';
 export { relatedListEntryNames } from './synth/relatedListEntry';
 export {
   RELATED_ARRANGEMENT_RECORD_VERSION,

@@ -27,6 +27,16 @@ export const en: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('en'),
   apps: {
+    workbench: {
+      label: 'Workbench',
+      description: 'Your everyday work: tasks, notes and approvals',
+      navigation: {
+        nav_workbench_home: { label: 'Home' },
+        nav_workbench_tasks: { label: 'Tasks' },
+        nav_workbench_notes: { label: 'Notes' },
+        nav_workbench_approvals: { label: 'Approvals' },
+      },
+    },
     account: {
       label: 'Account',
       description: 'Personal security and identity settings',
@@ -35,8 +45,15 @@ export const en: TranslationData = {
         grp_account_security: { label: 'Security' },
         grp_account_developer: { label: 'Developer' },
         grp_account_ai_assistant: { label: 'AI Assistant' },
+        grp_account_menu: { label: 'Account Menu' },
+        grp_account_menu_organization: { label: 'Organization' },
+        grp_account_menu_admin: { label: 'Administration' },
+        nav_account_menu_organizations: { label: 'My Organizations' },
+        nav_account_menu_create_organization: { label: 'Create Organization' },
+        nav_account_menu_settings: { label: 'Account Settings' },
+        nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profile' },
-        nav_account_mobile_app: { label: 'Mobile App' },
+        nav_account_preferences: { label: 'Preferences' },
         nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Notification Settings' },
         nav_account_approvals: { label: 'Approvals' },
@@ -55,6 +72,11 @@ export const en: TranslationData = {
         // the Account door. Its absence rendered the English literal under
         // Account while Setup rendered the translation, for one destination.
         nav_connect_agent: { label: 'Connect an AI Assistant' },
+        // Contributed at RUNTIME by `@objectstack/plugin-auth` into
+        // `grp_account_security` (`authorized-assistants-ui.ts`), whether or not
+        // MCP is on, so a person can withdraw an assistant they authorized after
+        // an administrator switches MCP off.
+        nav_authorized_assistants: { label: 'Authorized AI Assistants' },
       },
     },
     setup: {
@@ -148,6 +170,7 @@ export const en: TranslationData = {
         nav_settings_ai: { label: 'AI Model Service' },
         nav_settings_knowledge: { label: 'Knowledge' },
         nav_knowledge_sync_states: { label: 'Knowledge Sync Status' },
+        nav_search_terms: { label: 'Search Terms' },
         nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
         nav_public_forms: { label: 'Public Forms' },
@@ -354,9 +377,11 @@ export const en: TranslationData = {
     },
     connect_agent: {
       label: 'Connect an AI Assistant',
-      subtitle:
-        'Work in this system from Claude, Doubao and other AI assistants. '
-        + 'Each one acts as you: it sees and changes only what your own permissions allow.',
+      subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
+    },
+    authorized_assistants: {
+      label: 'Authorized AI Assistants',
+      subtitle: 'The AI assistants you allowed to act as you. Withdraw one and it can no longer reach this system.',
     },
 
     // The platform's own record pages (`@objectstack/platform-objects/pages`,

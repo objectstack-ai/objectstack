@@ -51,6 +51,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { HttpDispatcher } from '../http-dispatcher.js';
 // Paid at collection, not inside a clocked case: the dispatcher's package domain
@@ -125,6 +126,7 @@ beforeAll(async () => {
     } as Plugin);
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(new SecurityPlugin({ fallbackPermissionSet: null }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.use({
         name: 'test.reload.composition',
         type: 'standard',

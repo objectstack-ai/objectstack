@@ -305,9 +305,11 @@ const screenSpecShape = () => z.object({
 // ==========================================
 
 /**
- * The refusal a flow node met INSIDE the run (a data node's read or write, or
- * a `script` node's function resolution) — the structured answer the data
- * layer (or the function resolver) gave the node, carried to the caller beside
+ * The refusal a flow node met INSIDE the run (a data node's read or write, a
+ * `script` node's function resolution, or a `subflow` or `map` step's child
+ * flow start refused against the child's `requiredPermissions`) — the
+ * structured answer the data layer (the function resolver, or the start
+ * admission) gave the node, carried to the caller beside
  * the run's own failure instead of being flattened into it (ruling B′ on
  * #24914, the maintainer's 「同意」, decision batch #379 item 5; filed as
  * #24996).
@@ -462,8 +464,9 @@ export const TriggerFlowResponseSchema = lazySchema(() => BaseResponseSchema.ext
       + '(`ApiErrorSchema.userMessage` semantics). Never replaces `error`',
     ),
     innerRefusal: FlowInnerRefusalSchema.optional().describe(
-      'The refusal a node met inside the run (a data node\'s read or write, or a `script` '
-      + 'node\'s function resolution), structured: `{ code, message }`, `code` '
+      'The refusal a node met inside the run (a data node\'s read or write, a `script` '
+      + 'node\'s function resolution, or a `subflow` or `map` step\'s child flow start '
+      + 'refused against the child\'s `requiredPermissions`), structured: `{ code, message }`, `code` '
       + 'in its wire spelling. Set on a failed run only when a refusal was met; `code` above '
       + 'and `error` are unchanged by it',
     ),
@@ -641,8 +644,9 @@ export const FlowFailureDetailsSchema = lazySchema(() => z.object({
     + 'absent when the engine measured none',
   ),
   innerRefusal: FlowInnerRefusalSchema.optional().describe(
-    'The refusal a node met inside the run (a data node\'s read or write, or a `script` '
-    + 'node\'s function resolution; `AutomationResult.innerRefusal`): '
+    'The refusal a node met inside the run (a data node\'s read or write, a `script` '
+    + 'node\'s function resolution, or a `subflow` or `map` step\'s child flow start '
+    + 'refused against the child\'s `requiredPermissions`; `AutomationResult.innerRefusal`): '
     + '`{ code, message }`, `code` in its wire spelling (e.g. `UNIQUE_VIOLATION`). Absent '
     + 'when the failure met no refusal',
   ),

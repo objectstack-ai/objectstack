@@ -352,3 +352,89 @@ describe('ChatbotEnhanced — activity-driven liveness (not a fake clock)', () =
     expect(liveness?.getAttribute('title')).toMatch(/7s with no response/);
   });
 });
+
+/**
+ * objectstack#39750 — a streaming turn whose tools have all finished and whose
+ * answer has not started: the step line reads completed, and for the 5–15 s
+ * the model then spends writing, nothing said the answer was coming. The turn
+ * now shows a "writing the answer" row under its steps until the first word.
+ */
+describe('ChatbotEnhanced — the answer is being written after the last step (objectstack#39750)', () => {
+  const asked = { id: 'u1', role: 'user', content: 'How much is in each stage?' } as ChatbotEnhancedMessage;
+  const done = (id: string, toolName: string) => ({
+    toolCallId: id,
+    toolName,
+    state: 'output-available' as const,
+    result: { ok: true },
+  });
+  const turn = (patch: Partial<ChatbotEnhancedMessage>): ChatbotEnhancedMessage => ({
+    id: 'a1',
+    role: 'assistant',
+    content: '',
+    streaming: true,
+    toolInvocations: [done('t1', 'list_objects'), done('t2', 'aggregate_records')],
+    ...patch,
+  });
+  const renderTurn = (message: ChatbotEnhancedMessage) =>
+    render(<ChatbotEnhanced isLoading messages={[asked, message]} />);
+
+  it('shows the writing row under the finished step line while no answer text has arrived', () => {
+    renderTurn(turn({}));
+    const line = screen.getByTestId('tool-phase-line');
+    const writing = screen.getByTestId('answer-writing');
+    expect(writing).toHaveTextContent('Writing the answer…');
+    expect(writing).toHaveAttribute('role', 'status');
+    // Under the step line, in the same message.
+    expect(line.compareDocumentPosition(writing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('also after a failed step: the model still answers', () => {
+    renderTurn(
+      turn({
+        toolInvocations: [
+          done('t1', 'list_objects'),
+          { toolCallId: 't2', toolName: 'aggregate_records', state: 'output-error', errorText: 'boom' },
+        ],
+      }),
+    );
+    expect(screen.getByTestId('answer-writing')).toBeInTheDocument();
+  });
+
+  it('control: not while a step is still running', () => {
+    renderTurn(
+      turn({
+        toolInvocations: [
+          done('t1', 'list_objects'),
+          { toolCallId: 't2', toolName: 'aggregate_records', state: 'input-available' },
+        ],
+      }),
+    );
+    expect(screen.queryByTestId('answer-writing')).not.toBeInTheDocument();
+  });
+
+  it('control: gone once the first words of the answer arrive', () => {
+    renderTurn(turn({ content: 'Prospecting holds 1.2M' }));
+    expect(screen.queryByTestId('answer-writing')).not.toBeInTheDocument();
+    expect(screen.getByText(/Prospecting holds 1.2M/)).toBeInTheDocument();
+  });
+
+  it('control: not once the turn has ended', () => {
+    render(<ChatbotEnhanced messages={[asked, turn({ streaming: false })]} />);
+    expect(screen.queryByTestId('answer-writing')).not.toBeInTheDocument();
+  });
+
+  it('control: a turn with no tools keeps the empty-turn thinking dots instead', () => {
+    renderTurn(turn({ toolInvocations: [] }));
+    expect(screen.queryByTestId('answer-writing')).not.toBeInTheDocument();
+    expect(screen.getByText(/Assistant is responding/i)).toBeInTheDocument();
+  });
+
+  it('control: not when the turn already drew a chart', () => {
+    renderTurn(
+      turn({
+        charts: [{ chartType: 'bar', xAxisKey: 'stage', series: [{ dataKey: 'amount' }], data: [{ stage: 'won', amount: 1 }] }],
+      }),
+    );
+    expect(screen.queryByTestId('answer-writing')).not.toBeInTheDocument();
+  });
+});

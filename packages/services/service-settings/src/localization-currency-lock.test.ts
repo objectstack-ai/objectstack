@@ -24,6 +24,7 @@ import {
   registerLocalizationCurrencyLock,
   type CurrencyUsageEngine,
 } from './localization-currency-lock.js';
+import { currencyLockObjectLabels, type CurrencyLockObjectLabel } from './currency-lock-object-labels.js';
 
 const ORG = 'org_alpha';
 const OTHER_ORG = 'org_beta';
@@ -72,11 +73,11 @@ function fakeEngine(opts: { rateObjectRegistered?: boolean } = {}) {
   return { engine, rates, objects, count };
 }
 
-function rig(opts: { rateObjectRegistered?: boolean } = {}) {
+function rig(opts: { rateObjectRegistered?: boolean; objectLabel?: CurrencyLockObjectLabel } = {}) {
   const svc = new SettingsService({ env: {} });
   svc.registerManifest(localizationSettingsManifest);
   const fake = fakeEngine(opts);
-  expect(registerLocalizationCurrencyLock(svc, fake.engine)).toBe(true);
+  expect(registerLocalizationCurrencyLock(svc, fake.engine, opts.objectLabel)).toBe(true);
   return { svc, ...fake };
 }
 
@@ -263,8 +264,8 @@ class MockHttp implements IHttpServer {
   getInstance() { return null; }
 }
 
-function pageRig() {
-  const base = rig();
+function pageRig(opts: { objectLabel?: CurrencyLockObjectLabel } = {}) {
+  const base = rig(opts);
   const http = new MockHttp();
   registerSettingsRoutes(http, base.svc, {
     contextFromRequest: () => ({ ...ctx, enforced: true, permissions: ['setup.access', 'setup.write'] }),
@@ -337,5 +338,72 @@ describe('registerLocalizationCurrencyLock', () => {
     const svc = new SettingsService({ env: {} });
     svc.registerManifest(mailSettingsManifest);
     expect(registerLocalizationCurrencyLock(svc, fakeEngine().engine)).toBe(false);
+  });
+});
+
+/**
+ * objectstack#39710 — the objects the lock lists read in the caller's language:
+ * a zh-CN admin read 「已被 1 个对象（Invoice）…」 where the navigation named the
+ * object 「发票」. The label is the metadata route's, over the i18n service's
+ * bundle (`currency-lock-object-labels.ts`).
+ */
+describe('the lock names its objects in the caller’s language', () => {
+  /** An i18n service holding `objects.invoice.label` in zh-CN, authored in English. */
+  const i18n = {
+    getLocales: () => ['en', 'zh-CN'],
+    getTranslations: (locale: string) =>
+      locale === 'zh-CN' ? { objects: { invoice: { label: '发票' } } } : { objects: { invoice: { label: 'Invoice' } } },
+    getDefaultLocale: () => 'en',
+    getFallbackLocale: () => 'en',
+  };
+  const labels = (service: unknown, registry: unknown = undefined) =>
+    currencyLockObjectLabels(() => service, () => registry);
+
+  it('the page’s statement reads 「发票」 under zh-CN and 「Invoice」 under en', async () => {
+    const { svc, rates, objects, call } = pageRig({ objectLabel: labels(i18n) });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    rates.push({ organization_id: ORG, currency: 'EUR' });
+    const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
+    expect(zh.bannerText).toBe('已被 1 个对象（发票）和 1 条汇率使用。换算后的金额都以该币种存储，因此不能再修改。');
+    const en = (await call('GET', {})).body.data.manifest.specifiers[0];
+    expect(en.bannerText).toContain('In use by 1 object (Invoice)');
+  });
+
+  it('a bare `zh` request negotiates to the zh-CN pack', async () => {
+    const { svc, objects, call } = pageRig({ objectLabel: labels(i18n) });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    const zh = (await call('GET', { 'accept-language': 'zh' })).body.data.manifest.specifiers[0];
+    expect(zh.bannerText).toContain('1 个对象（发票）');
+  });
+
+  it('the refusal names the object in the caller’s language; the constraint keeps its machine name', async () => {
+    const { svc, objects, call } = pageRig({ objectLabel: labels(i18n) });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    const { status, body } = await call('PUT', { 'accept-language': 'zh-CN' }, { currency: 'EUR' });
+    expect(status).toBe(400);
+    expect(body.error.code).toBe('SETTINGS_VALIDATION');
+    expect(body.error.details.fields[0].message).toContain('1 个对象（发票）');
+    expect(body.error.details.fields[0].constraint).toMatchObject({ objects: ['invoice'] });
+  });
+
+  it('a renamed packaged object reads its rename, not the catalog’s translation of its old label', () => {
+    const registry = { getPackagedObjectBase: (name: string) => (name === 'invoice' ? { name, label: 'Invoice' } : undefined) };
+    expect(labels(i18n, registry)({ name: 'invoice', label: 'Bill' }, 'zh-CN')).toBe('Bill');
+    expect(labels(i18n, registry)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('发票');
+  });
+
+  it('CONTROL: with no i18n service, no locale, or a service that throws, the authored label stands', async () => {
+    expect(labels(undefined)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('Invoice');
+    expect(labels(i18n)({ name: 'invoice', label: 'Invoice' }, undefined)).toBe('Invoice');
+    const throwing = { getLocales: () => { throw new Error('down'); }, getTranslations: () => ({}) };
+    expect(labels(throwing)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('Invoice');
+    const { svc, objects, call } = pageRig({ objectLabel: labels(undefined) });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    const zh = (await call('GET', { 'accept-language': 'zh-CN' })).body.data.manifest.specifiers[0];
+    expect(zh.bannerText).toContain('1 个对象（Invoice）');
   });
 });

@@ -25,7 +25,8 @@ import {
   type ToolStatusLabels,
 } from '../elements/tool';
 import type { detectPackageRemovedResult } from '../mapMessages';
-import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation } from './types';
+import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation, ToolDecisionState } from './types';
+import { PENDING_ACTION_SESSION_REQUIRED_REASON } from '../pendingActionLapse';
 import { SmartToolOutput, ToolRunningTimer } from './toolSummary';
 import {
   formatRecordWriteFile,
@@ -125,9 +126,27 @@ export type ToolDetailContext = Required<
      */
     expiredLabel: string;
     expiredDetailLabel: string;
+    /**
+     * A decision the server refused because it did not come from a person's
+     * own signed-in session (`error.details.reason`
+     * `pending_action_session_required`): drawn in place of the server's
+     * English message.
+     */
+    sessionRequiredLabel: string;
     /** Handed in, not imported: this module takes only types from `../mapMessages`. */
     detectPackageRemovedResult: typeof detectPackageRemovedResult;
   };
+
+/** The reason a refused decision carries, mapped to the reader's language. */
+function decisionErrorText(
+  decision: ToolDecisionState,
+  sessionRequiredLabel: string,
+): string | undefined {
+  if (decision.state !== 'error') return decision.message;
+  return decision.reason === PENDING_ACTION_SESSION_REQUIRED_REASON
+    ? sessionRequiredLabel
+    : decision.message;
+}
 
 export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolDetailContext) => {
   const {
@@ -140,6 +159,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     heldForApprovalLabel,
     expiredLabel,
     expiredDetailLabel,
+    sessionRequiredLabel,
     toolApproveLabel,
     toolDenyLabel,
     toolDenyReason,
@@ -300,7 +320,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                 ? heldForApprovalLabel
                 : decision.state === 'expired'
                   ? `${expiredLabel} · ${expiredDetailLabel}`
-                  : decision.message ??
+                  : decisionErrorText(decision, sessionRequiredLabel) ??
                     (decision.state === 'pending'
                       ? 'Submitting decision...'
                       : decision.state === 'success'
@@ -560,7 +580,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                 {recordWriteOutcome === 'error' ? (
                   <>
                     <XCircle className="size-3.5" />
-                    {decision.message}
+                    {decisionErrorText(decision, sessionRequiredLabel)}
                   </>
                 ) : recordWriteOutcome === 'held' ? (
                   <>

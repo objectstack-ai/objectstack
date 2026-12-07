@@ -189,7 +189,6 @@ function VariantHarness({ override }: { override: boolean }) {
         readOnly={false}
         locale={'en-US'}
         variantKey="list"
-        familyKey="list"
         isHome={false}
         {...(override ? { objectFieldsOverride: mapObjectFields(TICKET as never) } : {})}
       />

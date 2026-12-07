@@ -104,7 +104,7 @@ import { findExtensionFieldSuffixRefusals } from '../utils/extension-field-suffi
 // [ADR-0146 D10] …and the arrangement of an extended object, the paired
 // `.custom` package's alone: the same walk and the same doors' judge
 // (`judgeExtensionArrangement`).
-import { findExtensionArrangementRefusals } from '../utils/extension-arrangement.js';
+import { findExtensionArrangementRefusals, findPairValidationRuleNameRefusals } from '../utils/extension-arrangement.js';
 
 // [#29051] An undeclared top-level flow cycle — the walk `os validate` step
 // 3a-vii runs, over the automation engine's own judge.
@@ -1035,6 +1035,27 @@ export default class Compile extends Command {
         printBulletList(
           arrangementRefusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
           { noun: 'extension-arrangement refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
+        );
+        this.exit(1);
+      }
+
+      // 3b-iii-bis-3. [ruling 7411414171 (B)] A validation rule a `.custom`
+      //     package's extension adds ends in `__c` and carries no rule name
+      //     another package of the artifact ships for the object — the SAME
+      //     call `os validate` makes at its step 3a-iv-ter, the save door's own
+      //     judge (`judgePairValidationRuleNames`); no artifact is written.
+      const pairRuleRefusals = findPairValidationRuleNameRefusals(result.data as Record<string, unknown>);
+      if (pairRuleRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: pairRuleRefusals, warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        const n = pairRuleRefusals.length;
+        console.log('');
+        printError(`${n} validation rule${n > 1 ? 's' : ''} a \`.custom\` package adds ${n > 1 ? 'are' : 'is'} named against the customer rule naming (\`__c\`, no package rule's name)`);
+        printBulletList(
+          pairRuleRefusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
+          { noun: 'validation-rule name refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);
       }

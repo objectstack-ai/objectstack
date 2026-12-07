@@ -34,7 +34,7 @@ import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPrese
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useOpenedOnce } from '../hooks/useOpenedOnce.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
-import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE } from '../utils/recordFormNavigation.js';
+import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE, readRecordFormFocus, RECORD_FORM_FOCUS_STATE, type RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-view/core';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
@@ -52,7 +52,7 @@ import { ErrorBoundary } from '../chrome/ErrorBoundary.js';
 import { LoadingScreen } from '../chrome/LoadingScreen.js';
 import { ConsoleBootShell, RouteMetadataSkeleton } from './ConsoleBootShell.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
-import { RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
+import { RedirectWithRouteSkeleton, RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
 // `ObjectNotFoundState` from its own module, not through `ObjectView`: the
 // object list is a lazy route element below, and a by-value import of its
 // module here would hold the whole list (and the grid it draws) eager.
@@ -83,7 +83,8 @@ import { usePermissions } from '@object-ui/permissions';
 import { resolveAffordance } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
-import { SkeletonGrid } from '../skeletons/index.js';
+import { skeletonKindForPath, skeletonKindForTarget } from './skeletonKindForPath.js';
+import { landingAwareSkeletonKind } from './lastLandingKind.js';
 
 // Route-based code splitting — lazy-load less-frequently-used routes.
 //
@@ -335,7 +336,7 @@ export const RECORD_NAMED_PAGE_ROUTE = ':objectName/record/:recordId/page/:pageN
 const NO_EXPRESSION_DATA: Record<string, unknown> = {};
 export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = {}) {
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
-  const { user, getAuthConfig, activeOrganization } = useAuth();
+  const { user, getAuthConfig, activeOrganization, isMembershipResolved } = useAuth();
   // objectstack#37575 — built once per signed-in user, not once per render:
   // `ExpressionProvider` rebuilds its evaluator whenever `user` or `data` is a
   // new object, and every navigation row, action and field predicate under it
@@ -634,6 +635,12 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ...(searchParamsHasRecordForm(location.search) && !routeReads.includes('object') ? ['object'] : []),
   ].join(',');
   const bucketsSettled = useLazyMetadataSettled(routeReadsKey, ensureType, getTypeStatus);
+  // objectstack#39926 — the reads above decide WHETHER the slot waits; what
+  // it draws while it waits comes from the URL alone. objectstack#39928 — the
+  // app root's URL names no entry, so from 768 px up (where the root lands on
+  // one) it draws the kind the last landing drew; a phone's root is its menu.
+  const urlSkeletonKind = skeletonKindForPath(appSubPath, location.search);
+  const routeSkeletonKind = phoneViewport ? urlSkeletonKind : landingAwareSkeletonKind(urlSkeletonKind);
   const routeReadsSettled = bucketsSettled && (!objectScope || objectScopeReady);
   // objectstack#35535 — an object's list reads its saved views when
   // `ObjectView` mounts, which waits for the list's lazy modules. Its read
@@ -907,6 +914,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // that opened the overlay (`handleEdit` below). The object the router keeps
   // for that entry, so its identity holds until the entry changes.
   const overlayCreateValues = editingRecord ? undefined : readRecordFormCreateValues(location.state);
+  // objectstack#40011 — the field an edit opened from a record page row's
+  // "Edit in form" opens at, carried the same way.
+  const overlayFocusField = editingRecord ? readRecordFormFocus(location.state) : undefined;
 
   // Close the record-form overlay by stripping `?form` in place. Reads the
   // LIVE location (not the hook's render-time snapshot) so it stays a no-op
@@ -1234,7 +1244,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     objects: allObjects,
   });
 
-  const handleEdit = (record: any, objectName?: string) => {
+  const handleEdit = (record: any, objectName?: string, options?: RecordFormOpenOptions) => {
     // objectstack#33111 — a record drawer level edits a record of ITS object,
     // which is not always the route's: the level names it, and the form is
     // then that object's child task (`formObject`, the record-form URL
@@ -1257,7 +1267,12 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       record,
     });
     if (target.kind === 'page') {
-      navigate(target.url);
+      // objectstack#40011 — an edit opened at a field rides that field on the
+      // history entry it pushes (`RECORD_FORM_FOCUS_STATE`), here and below.
+      navigate(
+        target.url,
+        options?.focusField ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } } : undefined,
+      );
       return;
     }
     // Open the overlay via the URL (pushes one history entry → Back closes
@@ -1279,7 +1294,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     const createValues = recordFormCreateValues(record);
     setSearchParams(
       sp,
-      createValues ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } } : undefined,
+      createValues
+        ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } }
+        : options?.focusField
+          ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
+          : undefined,
     );
   };
 
@@ -1645,6 +1664,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       <FilterScopeProvider
         currentUserId={user?.id ?? null}
         currentOrgId={activeOrganization?.id ?? null}
+        // objectstack#40179 — until the organization list answers, a null
+        // org id means "not known yet", not "none": a block that reads one
+        // row by `{current_org_id}` waits instead of drawing its absence.
+        resolving={!isMembershipResolved}
       >
       <RecordDrawerOpeningProvider value={setRecordDrawersOpening}>
       <RecordPageDrawerOpenProvider value={setRecordPageDrawersOpen}>
@@ -1672,11 +1695,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 draws the route's skeleton in the slot, not the full-screen
                 splash inside the chrome. It is the boot wait as that splash
                 was (`data-boot-splash`), whenever it shows. */}
-            <Suspense fallback={<RouteMetadataSkeleton reads={routeReadsKey || 'object'} boot />}>
+            <Suspense fallback={<RouteMetadataSkeleton kind={routeSkeletonKind} boot />}>
               <RouteFader className="h-full">
                 {/* objectui#12809 — the route's metadata has not landed: its
                     skeleton, never its empty or "not found" state. */}
-                {!routeReadsSettled ? <RouteMetadataSkeleton reads={routeReadsKey || 'object'} boot={!firstRouteDrawn.current} /> : objectScope && routeObjectReadsFailed.length > 0 ? (
+                {!routeReadsSettled ? <RouteMetadataSkeleton kind={routeSkeletonKind} boot={!firstRouteDrawn.current} /> : objectScope && routeObjectReadsFailed.length > 0 ? (
                   // objectui#13052 — the route's object read failed (a 5xx, a
                   // network drop, a code this build does not know): say so in
                   // the shell, and let Retry ask those names once more.
@@ -1814,6 +1837,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 objectName: formObjectDef.name,
                 mode: editingRecord ? 'edit' : 'create',
                 recordId: editingRecord?.id,
+                focusField: overlayFocusField,
                 // Child create task (objectstack-ai/objectstack#2604 D3): pre-link the parent from the
                 // `formLink` URL param (refresh-safe — the link survives).
                 // Otherwise a create seeded by its opener (objectui#12291 — the
@@ -2128,15 +2152,19 @@ function AppRootLanding({
     undecidedLanding !== landing ||
     (!landing && appServesNoNavigation(shownApp) !== appServesNoNavigation(undecidedApp))
   ) {
-    return (
-      <div data-testid="app-landing-pending" className="h-full">
-        <SkeletonGrid />
-      </div>
-    );
+    // objectstack#39926 — shaped like the landing the pending reads would
+    // choose, which the redirect below then keeps.
+    const pendingTarget = carryQueryOntoLanding(undecidedLanding || landing, location.search, location.hash);
+    return <RouteMetadataSkeleton kind={skeletonKindForTarget(pendingTarget)} testId="app-landing-pending" />;
   }
   // objectstack-ai/objectstack#27450 — search and hash carry over, as on the
-  // other URL-rewrite redirects in this file.
-  if (landing) return <Navigate to={carryQueryOntoLanding(landing, location.search, location.hash)} replace />;
+  // other URL-rewrite redirects in this file. objectstack#39926 — the slot
+  // keeps a skeleton shaped like the landing until it draws, never a bare
+  // `<Navigate>`, which empties the slot for the hand-off.
+  // objectstack#39928 — and keeps that kind for the next load's app root.
+  if (landing) {
+    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(landing, location.search, location.hash)} replace recordsLanding />;
+  }
   // objectui#12079 — an app that shows this member NO navigation (every entry
   // gated away from them, or none served at all) is an app they have no access
   // in yet. Say so, and offer Setup to a caller who can grant access: the

@@ -103,7 +103,6 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   'publicForm.poweredBy': 'Powered by ObjectStack — product attribution; ja keeps the English wordmark line.',
   'auth.shell.poweredBy': 'Powered by ObjectStack — the Community Console sign-in page attribution; ja keeps the English wordmark line, as publicForm.poweredBy does.',
   'console.studio.title': 'App Studio — the product name (ADR-0084); zh writes 应用搭建, the other packs keep the Latin one (objectui#11863).',
-  'connectAgent.apiKey.badge': 'headless — the literal mode name the CLI and API use.',
   'connectAgent.doubao.title': 'Doubao Work — the product name; zh writes the vendor\'s own Chinese name, the other packs keep the Latin one.',
   'connectAgent.qwenwork.title': 'QwenWork — the product name; zh writes the vendor\'s own Chinese name, the other packs keep the Latin one.',
   // `marketplace.pricing.freemium` sat here until objectui#8754 retired the

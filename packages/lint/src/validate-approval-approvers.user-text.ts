@@ -169,7 +169,7 @@ export const APPROVAL_APPROVERS_USER_TEXT: UserTextCatalog = Object.freeze({
       `如果“${p.value}”是一个岗位，请把审批人类型改为岗位。`,
     'zh-Hant': (p) =>
       `流程「${p.flow}」的審批節點「${p.node}」中，有一個審批人被設為成員級別「${p.value}」，但這不是成員級別，因此比對不到任何人。` +
-      `如果「${p.value}」是一個崗位，請把審批人類型改為崗位。`,
+      `如果「${p.value}」是一個職位，請把審批人類型改為職位。`,
     es: (p) =>
       `Un aprobador del nodo de aprobación "${p.node}" del flujo "${p.flow}" tiene el nivel de membresía ` +
       `"${p.value}", que no es un nivel de membresía, así que no coincide con nadie. Si "${p.value}" es un ` +
@@ -295,7 +295,7 @@ export const APPROVAL_APPROVERS_USER_TEXT: UserTextCatalog = Object.freeze({
       p.slate === 'manager'
         ? `流程「${p.flow}」的審批節點「${p.node}」中的審批人全部是上級經理，因此當所查找的使用者沒有設定經理時，` +
           `申請會轉給組織的管理員${locked('zh-Hant', p)}。請為這些使用者設定經理，或新增一個始終有人的審批人。`
-        : `流程「${p.flow}」的審批節點「${p.node}」中的審批人全部是崗位、團隊、部門或佇列，因此如果其中都沒有人，` +
+        : `流程「${p.flow}」的審批節點「${p.node}」中的審批人全部是職位、團隊、部門或佇列，因此如果其中都沒有人，` +
           `申請會轉給組織的管理員${locked('zh-Hant', p)}。請新增一個始終有人的審批人，或指定備用審批人。`,
     es: (p) =>
       p.slate === 'manager'

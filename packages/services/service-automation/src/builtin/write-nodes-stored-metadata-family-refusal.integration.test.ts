@@ -54,6 +54,7 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { STORED_METADATA_BODY_PRESCRIPTION } from '@objectstack/spec/kernel';
 import { AutomationServicePlugin } from '../plugin.js';
@@ -180,6 +181,7 @@ async function boot(secured: boolean) {
     // registers them.
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets] }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   }
   await kernel.bootstrap();
   const ql = kernel.getService<ObjectQL>('objectql');

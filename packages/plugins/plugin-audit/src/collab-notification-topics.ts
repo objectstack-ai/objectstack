@@ -15,37 +15,70 @@
  * refused call: the topic pickers then do not offer either topic, unless a
  * flow names it or the organization has stored it. The notices are sent
  * either way.
+ *
+ * Every text is a key of this package's own message catalog
+ * (`translations/messages.ts`, loaded into the `i18n` service with the rest
+ * of the bundle), its fallback the catalog's English entry, so the two cannot
+ * drift. The variables are the payload members the writers send under both
+ * topics (`audit-writers.ts`, `writeCommentMentions` and
+ * `writeCommentReplyNotices`): the inbox notice carries `title`, `body`,
+ * `actorName` and `url`; the e-mail carries `mentionUrl` in place of `url`.
+ * `comment-reply-notice.integration.test.ts` drives those writers and
+ * holds the declared list equal to what they send.
  */
 
 import { MENTION_TOPIC, REPLY_TOPIC } from './mention-email.js';
+import { enMessages } from './translations/messages.js';
+
+/** One text: a catalog key and its English fallback. */
+export interface CollabTopicText {
+  readonly key: string;
+  readonly fallback: string;
+}
 
 /**
  * The part of `@objectstack/service-messaging`'s `NotificationTopicDescriptor`
  * these topics fill, declared here structurally so this package takes no
- * dependency on service-messaging (as `MessagingEmitSurface` in
+ * runtime dependency on service-messaging (as `MessagingEmitSurface` in
  * `audit-writers.ts`). The registry itself checks each descriptor and refuses
- * a malformed one; the catalog keys and the declared variables are not filled
- * yet.
+ * a malformed one.
  */
 export interface CollabTopicDescriptor {
   readonly topic: string;
-  readonly label: { readonly fallback: string };
-  readonly description: { readonly fallback: string };
+  readonly label: CollabTopicText;
+  readonly description: CollabTopicText;
+  readonly variables: ReadonlyArray<{ readonly name: string; readonly description: CollabTopicText }>;
 }
 
-/** The two topics, each with its name and when it fires. */
+/** The `messages.<id>` text, its fallback the catalog's English entry. */
+function text(id: string): CollabTopicText {
+  const fallback = enMessages[id];
+  if (typeof fallback !== 'string') throw new TypeError(`collab topics: no English catalog entry 'messages.${id}'`);
+  return { key: `messages.${id}`, fallback };
+}
+
+/** The payload members both topics send, one wording for each. */
+const COLLAB_TOPIC_VARIABLES: CollabTopicDescriptor['variables'] = [
+  { name: 'title', description: text('collabTopicTitleVariable') },
+  { name: 'body', description: text('collabTopicBodyVariable') },
+  { name: 'actorName', description: text('collabTopicActorNameVariable') },
+  { name: 'url', description: text('collabTopicUrlVariable') },
+  { name: 'mentionUrl', description: text('collabTopicMentionUrlVariable') },
+];
+
+/** The two topics, each with its name, when it fires and what it sends. */
 export const COLLAB_NOTIFICATION_TOPICS: readonly CollabTopicDescriptor[] = [
   {
     topic: MENTION_TOPIC,
-    label: { fallback: 'Mentioned in a comment' },
-    description: { fallback: 'Someone mentioned a person with @ in a comment on a record; the mentioned person is told.' },
+    label: text('collabMentionTopicLabel'),
+    description: text('collabMentionTopicDescription'),
+    variables: COLLAB_TOPIC_VARIABLES,
   },
   {
     topic: REPLY_TOPIC,
-    label: { fallback: 'Reply in a comment thread' },
-    description: {
-      fallback: 'Someone replied in a comment thread on a record; the people who started or replied in the thread are told.',
-    },
+    label: text('collabReplyTopicLabel'),
+    description: text('collabReplyTopicDescription'),
+    variables: COLLAB_TOPIC_VARIABLES,
   },
 ];
 

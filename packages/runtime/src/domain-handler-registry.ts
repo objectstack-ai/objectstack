@@ -179,6 +179,16 @@ export interface DomainHandlerDeps {
      * Environment-scoped service resolution (per-request kernel aware), typed
      * by the slot when the slot is a core one.
      *
+     * ⭐ A door is served only by the request's own kernel. On a host whose
+     * `kernel-resolver` placed the request on a kernel of its own, this member
+     * (and {@link resolveServiceOrLoud}, {@link classifyServiceOrLoud} and
+     * {@link getObjectQL}, given an environment id or not) reads that kernel
+     * alone: a slot it lacks answers `undefined`, ⛔ never another kernel's
+     * service. On a host with one kernel, its scoped lookup is the request's
+     * own and is read as before. The one exception is the HTTP transport slot
+     * (`http.server`), which is no environment's service; the `auth` identity
+     * is judged with has its own member, {@link resolveIdentityAuth}.
+     *
      * [#4127 batch 2] `getService` got this treatment first because every one of
      * its call sites already passed a `CoreServiceName`. This one is mixed, and
      * the overloads split it exactly where the evidence does:
@@ -285,6 +295,24 @@ export interface DomainHandlerDeps {
      * and answers both misses as `never-registered`, the answer it gave before.
      */
     classifyServiceOrLoud?(context: HttpProtocolContext, name: string, environmentId?: string): Promise<ClassifiedServiceLookup>;
+    /**
+     * The `auth` service the request's identity is judged with: the one the
+     * identity step read the session with and admission judged an API key's
+     * lifecycle by (`HttpDispatcher.resolveIdentityAuth`). For a request on a
+     * kernel of its own, that kernel answers when it registers `auth`; one
+     * registered and failing is re-raised as the authorization-store outage,
+     * never answered by another kernel; a request kernel with none, or with no
+     * instance in the request's scope, is answered by the host kernel's. Any
+     * other request reads as it always has; `faultIsOutage` keeps a caller that
+     * answered a failing lookup as the outage on every host doing so.
+     *
+     * For a door that decides something identity is later judged by (the
+     * `/keys` signing policy), so the two cannot disagree. Every other door
+     * reads `auth` through {@link resolveService}. Optional, so a deps written
+     * before it existed still compiles; a door reading a deps without it reads
+     * {@link resolveServiceOrLoud}.
+     */
+    resolveIdentityAuth?(context: HttpProtocolContext, options?: { faultIsOutage?: boolean }): Promise<any>;
     /**
      * Unscoped service lookup on the current kernel, typed by the slot.
      *

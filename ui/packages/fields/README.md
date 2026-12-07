@@ -79,6 +79,21 @@ Supported types out of the box:
 - **Media**: `file`, `image`
 - **System**: `formula`, `summary`, `auto_number`
 
+### `richtext`: the formatted editor
+
+A `richtext` field is edited as formatted text with one toolbar row (bold,
+italic, strikethrough, H2, H3, bulleted and numbered lists, quote, inline code,
+link, clear formatting), built on TipTap and loaded in its own chunk when a
+form first draws such a field. The editor writes only elements the read sanitizer keeps, and is
+seeded with the sanitizer's output. A stored value with markup it cannot keep
+opens in the source editor with a notice, so opening and saving drops nothing;
+opening never writes. Paste keeps basic formatting and drops images.
+Ctrl/Cmd+Enter is left to the host, unprevented, so a host that saves on it
+does. `markdown` and `html` keep the source editor. `RichTextField` and
+`RichTextSourceField` take `fill` for a host that gives the editor a box to
+fill (the record page panel's fullscreen dialog); otherwise it is
+`rows`-sized.
+
 ### `type="number"` widgets: what is announced and what is not
 
 `NumberField`, `CurrencyField`, `PercentField` and `GeolocationField` all render
@@ -148,13 +163,13 @@ The app-shell `ActionParamDialog` uses these to render declared action params
 through the exact same widgets as the object form — with a drift test pinning
 param support ⊇ form support.
 
-### The grid cell editor's face (`inCell`, `onCommit`)
+### The grid cell editor's face (`inCell`, `inCellAlign`, `onCommit`)
 
-`FieldEditWidget` forwards two optional host keys of `FieldWidgetComponentProps`
+`FieldEditWidget` forwards three optional host keys of `FieldWidgetComponentProps`
 to the widget it draws. `inCell` asks for the face a list grid's cell editor
-needs: a single select or multi-select field draws a searchable list of its
-options that is open from the start, a tags field the same list of this
-record's tags (plus an "Add" row for new text), a date opens its calendar (with today, tomorrow, next
+needs: a select, multi-select, radio or checkboxes field draws a searchable
+list of its options that is open from the start, a tags field the same list of
+this record's tags (plus an "Add" row for new text), a date opens its calendar (with today, tomorrow, next
 week and clear picks) while its text stays typeable, a time opens the browser
 picker, and a colour offers swatches. `onCommit` is the host's "write the last
 `onChange` value and close", which the date picker calls after a day or a quick
@@ -162,12 +177,33 @@ pick and the in-cell colour face after a swatch.
 A host that passes neither gets the form faces unchanged; `ObjectGrid` passes
 both.
 
+`inCellAlign` (`'start' | 'end'`) is the side a number, currency or percent
+`inCell` face types its figure on, so the editor keeps the alignment of the
+value it replaces. `ObjectGrid` passes `end` for a column that lines its
+figures up on the right; a host that passes nothing, such as the record page's
+in-place editor, gets `start`.
+
+Each row of that option list draws its option as the read face draws it, an
+`OptionBadge` in the colour the option declares (neutral when it declares
+none), with the check on the right of a selected row. A multi-value list opens
+with the options already chosen first, then a separator, then the rest; that
+order is taken when the list opens and does not move while rows are toggled.
+`OptionBadge` is exported for any host that draws an option outside these
+widgets:
+
+```tsx
+import { OptionBadge } from '@object-ui/fields';
+
+<OptionBadge label="Closed won" color="green" />; // a family name, a hex, or nothing
+```
+
 `inCell` also unlocks the rich-content types (`markdown`, `html`, `richtext`):
 they stay in `INLINE_EXCLUDED_FIELD_TYPES` and `hasFieldEditWidget` answers
 `false` for them, so every other host keeps them out, while
 `hasInCellPanelEditWidget(type)` answers `true` and `FieldEditWidget` draws the
-form's rich-text box for them (loaded lazily) when the host asks for the cell
-face. The list grid edits only in its select-first model, and it opens the box
+form's rich-text source box for them (`RichTextSourceField`, loaded lazily)
+when the host asks for the cell face; `richtext` is edited as source there too,
+not in the formatted editor the form draws for it. The list grid edits only in its select-first model, and it opens the box
 in a panel under the cell, where Enter is a new line, Ctrl/Cmd+Enter saves, Esc
 discards and a click outside saves; the cell keeps showing its value. A table
 with no select-first host edits nothing, rich text included.

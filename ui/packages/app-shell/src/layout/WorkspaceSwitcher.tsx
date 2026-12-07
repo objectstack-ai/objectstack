@@ -7,8 +7,9 @@
  * organization is rare, so the switcher lives in the avatar menu as a
  * "Switch organization" submenu (objectstack-ai/objectstack#34591).
  * The avatar menu decides WHETHER it is offered from the served deployment
- * signals (`orgMenuEntries` in `hooks/useOrgMenuPosture.ts`: a multi-organization
- * deployment and two or more memberships). This component renders nothing
+ * signals (`offersOrganizationSwitcher` in `hooks/useOrgMenuPosture.ts`: a
+ * multi-organization deployment the cloud does not manage, and two or more
+ * memberships). This component renders nothing
  * without an active organization, at one membership, or inside a mobile shell
  * that carries its own switcher (below).
  *

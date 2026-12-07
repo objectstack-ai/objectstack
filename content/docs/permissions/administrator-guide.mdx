@@ -180,7 +180,7 @@ Never announce "you're all set" untested. Two built-in verification tools:
   user's session — open the apps they'd open, confirm they see what they
   should (and *don't* see what they shouldn't). Impersonation is for
   legitimate support and verification; sessions are logged.
-- **Explain.** Studio's **Access** pillar → **Explain access**: pick the user,
+- **Explain.** In Studio, open a permission set → **Explain access**: pick the user,
   an object, and an operation, and the engine returns the verdict plus every
   evaluation layer — which permission set granted, held via which position,
   which sharing rule widened, which policy narrowed. The same report is
@@ -294,7 +294,7 @@ the notification settings page lists no Slack channel.
 | Onboard a new employee | Invite/Create the user → Business Unit Member row → assign their position ([2](#step-2--add-people-users)→[3](#step-3--assign-positions)) |
 | Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)) and remove assignments at leisure |
 | "I can't sign in" | User record → is it banned? locked? **Unlock Account** or **Set Password** (temporary, must-change) |
-| "Why can't I see X?" | Studio → Access → **Explain access** for that user + object |
+| "Why can't I see X?" | Studio → a permission set → **Explain access** for that user + object |
 | Someone changed departments | Update their Business Unit Member row; re-anchor their User Position rows |
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
@@ -332,7 +332,7 @@ sets can't be edited in place either, but they can be cloned and adjusted
 | Company info, localization, branding | Setup → Users & Organization → Company Information; Setup → Company Settings → Language & Region / Branding |
 | Sessions, notification events, notification deliveries, audit logs | Setup → Login & Security → Active Sessions; Setup → Notifications → Notification Events / Delivery Log; Setup → Audit & Data → Audit Log |
 | Send an in-app message to the organization | Setup → Notifications → Notification Events |
-| Explain access | Studio → Access |
+| Explain access | Studio → a permission set, or **Default sharing** |
 
 ---
 

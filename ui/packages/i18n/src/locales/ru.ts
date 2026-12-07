@@ -82,6 +82,10 @@ const ru = {
     collapse: 'Свернуть',
     addToFavorites: "Добавить в избранное",
     removeFromFavorites: "Удалить из избранного",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "В избранном в {{app}}",
+    openInApp: "Открыть в {{app}}",
+    unstar: "Убрать из избранного",
     loading: "Загрузка…",
     save: "Сохранить",
     discard: "Отменить",
@@ -374,6 +378,25 @@ const ru = {
       format: "Формат: {{format}}",
       basicEditorHint: "Редактор форматированного текста (базовый)",
       placeholder: "Введите текст…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Форматирование",
+        bold: "Полужирный",
+        italic: "Курсив",
+        strike: "Зачёркнутый",
+        heading2: "Заголовок 2",
+        heading3: "Заголовок 3",
+        bulletList: "Маркированный список",
+        orderedList: "Нумерованный список",
+        quote: "Цитата",
+        code: "Встроенный код",
+        link: "Ссылка",
+        linkAddress: "Адрес ссылки",
+        linkApply: "Применить",
+        linkRemove: "Удалить",
+        clearFormatting: "Очистить форматирование",
+        sourceNotice: "В этом тексте есть форматирование, которое редактор не может показать, поэтому он открывается как HTML. При сохранении ничего не удаляется.",
+      },
     },
     options: {
       empty: "Нет доступных вариантов",
@@ -401,6 +424,16 @@ const ru = {
       notConfigured: "{{value}} (не настроен)",
       notInList: "{{value}} (нет в списке)",
       useTyped: "Использовать «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "Значения, которые отправляет эта тема",
+      none: "Эта тема не отправляет собственных значений.",
+      alwaysToo: "Любой шаблон также может использовать",
+      generic: "Значения, доступные любому шаблону",
+      genericTitle: "Собственный заголовок уведомления",
+      genericBody: "Собственный текст уведомления",
+      genericTopic: "Тема, под которой оно отправлено",
+      genericPayload: "Любое другое значение, отправляемое темой, по его ключу",
     },
     quietHours: {
       timeZone: "Часовой пояс",
@@ -462,6 +495,7 @@ const ru = {
       refusedRange: "Не сохранено: {{detail}}",
       latitude: "широта",
       longitude: "долгота",
+      useMyLocation: "Использовать моё местоположение",
       refusedResidueOne:
         "Не сохранено: {{name}} «{{text}}» — не число. Введите обычные десятичные дроби (например: 30.2741, 120.1551).",
       refusedResidue:
@@ -488,13 +522,18 @@ const ru = {
       invalid:
         "Не сохранено: «{{value}}» — не дата. Введите её в формате {{format}} или выберите в календаре.",
     },
+    timePicker: {
+      openClock: "Открыть выбор времени",
+      invalid:
+        "Не сохранено: «{{value}}» — не время. Введите его в формате {{format}} или выберите на часах.",
+    },
     number: {
       badInput:
         "Не сохранено: текст в этом поле — не число. Введите обычную десятичную дробь (например: {{example}}).",
     },
     tags: {
       placeholder: "Введите и нажмите Enter, чтобы добавить…",
-      add: "Добавить «{{value}}»",
+      add: "Добавить {{value}}",
     },
     color: {
       swatches: "Цвета",
@@ -1485,6 +1524,17 @@ const ru = {
   },
   detail: {
     editInlineHint: "Дважды щёлкните для редактирования",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Режим редактора',
+    longContentWrite: 'Редактировать',
+    longContentPreview: 'Просмотр',
+    longContentSource: 'Исходный код',
+    longContentExpand: 'Развернуть',
+    longContentHint: '{{modifier}}↵ — сохранить · Esc — отменить',
+    longContentDiscardPrompt: 'Отменить изменения?',
+    longContentKeepEditing: 'Продолжить редактирование',
+    longContentDiscard: 'Отменить',
+    editInForm: 'Изменить в форме',
     systemActor: "Система",
     impersonatedActor: "{{admin}} от имени {{user}}",
     unknownUser: "Неизвестно",
@@ -2343,9 +2393,14 @@ const ru = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Всё ещё загружается',
+      retrying: 'Загрузка идёт медленно, повторная попытка…',
+      failed: 'Сервер не ответил, поэтому страницу не удалось загрузить.',
+    },
     studio: {
       title: "App Studio",
-      accessRequired: "Чтобы открыть App Studio, нужен доступ к App Studio. Администратор может выдать его набором разрешений в разделе «Настройка → Назначение наборов разрешений».",
+      accessRequired: "Чтобы открыть App Studio, нужен доступ к App Studio. Администратор может выдать его набором разрешений в разделе «Настройка → Доступ и совместное использование → Предоставление наборов разрешений».",
     },
     saveAdvisoryTitle: "Сохранено — проверка авторинга выдала рекомендаций: {{count}}",
     saveAdvisoryTitle_one: "Сохранено — проверка авторинга выдала рекомендаций: {{count}}",
@@ -2612,6 +2667,7 @@ const ru = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Предлагаемые вопросы',
       discussing: "Просмотр: {{target}}",
+      scopeAllApps: "Область: все приложения",
       focus: {
         pinned: "Вопросы о записи: {{target}}",
         remove: "Больше не спрашивать об этой записи",
@@ -2707,7 +2763,7 @@ const ru = {
       sourceBadgeModified: "Изменено",
       defaultValueHint: "По умолчанию: {{value}}",
       envLockBadge: "Задано окружением",
-      envLockBadgeTitle: "Закреплено переменной окружения — изменить в интерфейсе нельзя.",
+      envLockBadgeTitle: "Закреплено администратором платформы — изменить здесь нельзя.",
       savedBeneathPin: "Здесь также сохранено значение. Значение переменной окружения остаётся в силе; сохранённое снова начнёт действовать, если переменную убрать.",
       clearSaved: "Очистить сохранённое значение",
       clearSavedConfirm: "Сохранённое здесь значение будет очищено и не вернётся, когда переменную окружения уберут. Значение переменной окружения остаётся в силе.",
@@ -2794,7 +2850,7 @@ const ru = {
       },
       connectAssistant: {
         title: 'Подключить внешнего ИИ-ассистента',
-        todo: 'Работайте в этой системе от своего имени из Claude, Doubao и похожих ассистентов через MCP. Встроенный ИИ настраивается отдельно: Настройка → ИИ и Embedder.',
+        todo: 'Работайте в этой системе от своего имени из Claude, Doubao и похожих ассистентов через MCP. Встроенный ИИ настраивается отдельно: «Настройка → Приложения и ИИ → Сервис моделей ИИ».',
         done: 'Ваш ИИ-ассистент или API-ключ подключён.',
         action: 'Подключить',
       },
@@ -3410,6 +3466,15 @@ const ru = {
       socialButton: "Зарегистрироваться через {provider}",
       orText: "или продолжите с электронной почтой",
       captchaRetry: "Повторить",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Создавая учётную запись, вы принимаете {{terms}} и {{privacy}}.",
+        termsOnly: "Создавая учётную запись, вы принимаете {{terms}}.",
+        privacyOnly: "Создавая учётную запись, вы подтверждаете, что прочитали {{privacy}}.",
+        terms: "Условия использования",
+        privacy: "Политику конфиденциальности",
+      },
       errors: {
         userExists: "Аккаунт с таким email уже существует. Попробуйте войти.",
         selfRegistrationClosed: "Самостоятельная регистрация в этой системе закрыта. Обратитесь к администратору за приглашением.",
@@ -3454,7 +3519,7 @@ const ru = {
       phoneSuccessTitle: "Пароль сброшен",
       phoneSuccessDescription: "Ваш пароль сброшен. Теперь вы можете войти с новым паролем.",
       noDeliveryTitle: "Здесь нельзя отправить ссылку для сброса по почте",
-      noDeliveryDescription: "Это развёртывание не отправляет письма, поэтому ссылка для сброса пароля до вас не дойдёт. Обратитесь к администратору: он может задать вам новый пароль в разделе «Настройка → Пользователи».",
+      noDeliveryDescription: "Это развёртывание не отправляет письма, поэтому ссылка для сброса пароля до вас не дойдёт. Обратитесь к администратору: он может задать вам новый пароль в разделе «Настройка → Пользователи и организация → Пользователи».",
     },
     resetPassword: {
       title: "Установить новый пароль",
@@ -3472,7 +3537,7 @@ const ru = {
     },
     verifyEmail: {
       title: "Подтвердить адрес email",
-      description: "Мы отправили ссылку подтверждения на ваш email. Нажмите на ссылку для подтверждения аккаунта.",
+      description: "Мы отправили ссылку подтверждения и 6-значный код на ваш email. Нажмите на ссылку или введите код ниже.",
       sentTo: "Отправлено на:",
       verifyingTitle: "Проверка…",
       verifyingDescription: "Подтверждаем ваш email. Пожалуйста, подождите.",
@@ -3489,7 +3554,12 @@ const ru = {
         "Ваш email ещё не подтверждён. Отправьте ссылку подтверждения на {{email}}, затем нажмите на ссылку для подтверждения аккаунта.",
       sendButton: "Отправить письмо подтверждения",
       resending: "Отправка…",
-      resent: "Письмо отправлено! Проверьте входящие",
+      codeLabel: "Или введите 6-значный код из письма",
+      codeInvalid: "Неверный код. Проверьте письмо и попробуйте снова.",
+      codeExpired: "Срок действия кода истёк. Отправьте новое письмо, чтобы получить новый код.",
+      codeAttemptsExhausted: "Слишком много неверных кодов. Воспользуйтесь ссылкой из письма или отправьте новое письмо позже.",
+      codeFailed: "Не удалось проверить код. Попробуйте снова или воспользуйтесь ссылкой из письма.",
+      resendIn: "Отправить снова через {{seconds}} с",
       resentSuccess: "Письмо с подтверждением отправлено!",
       resentDescription: "Проверьте входящие и нажмите на ссылку подтверждения.",
       resendFailed: "Не удаётся отправить письмо повторно",
@@ -3699,7 +3769,8 @@ const ru = {
     default: "Моя организация",
     switch: "Переключить организацию",
     createTitle: "Создать организацию",
-    createDescription: "Организация — это общее место для совместной работы вашей команды.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Организация — общее место вашей команды. При её создании также готовится её среда, в которой хранятся приложения и данные команды.",
     createButton: "Создать организацию",
     nameLabel: "Название организации",
     namePlaceholder: "например, Acme Inc",
@@ -3772,6 +3843,11 @@ const ru = {
     starred: "Отмеченные",
     removeFromFavorites: "Убрать {{name}} из избранного",
     conversationUnavailable: "Этот диалог больше недоступен",
+    appUnavailable: "Приложение недоступно",
+    starredWhen: "Добавлено в избранное {{time}}",
+    allFavorites: "Всё избранное",
+    favoritesUnowned: "Другое",
+    favoriteEvicted: "Достигнут предел в {{max}} избранных: «{{name}}» удалено из избранного",
     allReports: "Все отчёты",
     collapse: 'Свернуть боковую панель',
     expand: 'Развернуть боковую панель',
@@ -3955,6 +4031,47 @@ const ru = {
     openAppInStudio: "Открыть {{app}} в App Studio",
     viewInStudio: "Открыть в App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Сегодня',
+    },
+    tasks: {
+      title: 'Мои задачи',
+      open: 'Открыть назначенные вам задачи',
+      empty: 'Вам пока не назначено задач',
+      overdue: 'Просрочено · {{when}}',
+      untitled: 'Задача без названия',
+      emptyInvite: 'Ваш список пока пуст. Добавьте первую задачу ниже.',
+      quickAdd: {
+        open: 'Добавить задачу',
+        titleLabel: 'Название задачи',
+        titlePlaceholder: 'Что нужно сделать?',
+        due: 'Срок',
+        assignee: 'Исполнитель',
+        submit: 'Добавить задачу',
+        added: 'Задача добавлена.',
+        addedElsewhere: 'Задача добавлена. Она назначена другому человеку, поэтому здесь не отображается.',
+        failed: 'Не удалось добавить задачу.',
+      },
+    },
+    dock: {
+      label: 'Приложения',
+      allApps: 'Все приложения',
+      empty: 'Для вас ещё не настроено ни одного приложения',
+    },
+    ask: {
+      placeholder: 'Спросите о своих данных или поручите ИИ задачу…',
+      send: 'Спросить',
+      suggestions: {
+        overdueTasks: 'Какие из моих задач просрочены?',
+        pendingApprovals: 'Что ждёт моего согласования?',
+        addField: 'Помоги добавить поле в приложение',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "Создание приложений недоступно в этой системе — для этого нужно разрешение «Управление метаданными», которого нет у вашей учётной записи.",
@@ -4050,12 +4167,32 @@ const ru = {
       approvals_many: "Сегодня {{count}} запросов ждут вашего согласования",
       approvals_other: "Сегодня {{count}} запроса ждут вашего согласования",
       none: "Сегодня ничего не ждёт вашего внимания",
+      tasks: "У вас {{count}} открытых задач",
+      tasks_one: "У вас {{count}} открытая задача",
+      tasks_few: "У вас {{count}} открытые задачи",
+      tasks_many: "У вас {{count}} открытых задач",
+      tasks_other: "У вас {{count}} открытой задачи",
+      tasksOverdue: "У вас {{count}} открытых задач, из них просрочено: {{overdue}}",
+      tasksOverdue_one: "У вас {{count}} открытая задача, из них просрочено: {{overdue}}",
+      tasksOverdue_few: "У вас {{count}} открытые задачи, из них просрочено: {{overdue}}",
+      tasksOverdue_many: "У вас {{count}} открытых задач, из них просрочено: {{overdue}}",
+      tasksOverdue_other: "У вас {{count}} открытой задачи, из них просрочено: {{overdue}}",
+      andTasks: ", а также {{count}} открытых задач",
+      andTasks_one: ", а также {{count}} открытая задача",
+      andTasks_few: ", а также {{count}} открытые задачи",
+      andTasks_many: ", а также {{count}} открытых задач",
+      andTasks_other: ", а также {{count}} открытой задачи",
+      andTasksOverdue: ", а также {{count}} открытых задач (просрочено: {{overdue}})",
+      andTasksOverdue_one: ", а также {{count}} открытая задача (просрочено: {{overdue}})",
+      andTasksOverdue_few: ", а также {{count}} открытые задачи (просрочено: {{overdue}})",
+      andTasksOverdue_many: ", а также {{count}} открытых задач (просрочено: {{overdue}})",
+      andTasksOverdue_other: ", а также {{count}} открытой задачи (просрочено: {{overdue}})",
     },
     addApp: "Добавить приложение",
     appOpened: "{{time}}",
     open: "Открыть",
     recentApps: {
-      title: "Недавно открытые",
+      title: "Недавние",
       itemType: {
         object: "Объект",
         dashboard: "Панель",
@@ -4065,6 +4202,7 @@ const ru = {
         view: "Представление списка",
         record: "Запись",
         metadata: "Метаданные",
+        conversation: "Диалог",
       },
     },
     starredApps: {
@@ -4267,7 +4405,7 @@ const ru = {
     },
     page: {
       title: "Корзина",
-      subtitle: "Выберите объект, чтобы увидеть его удалённые записи, восстановить их или очистить его корзину. Удалённая запись хранится до указанной даты, а затем удаляется навсегда.",
+      subtitle: "Все удалённые записи из корзин, которыми вы управляете, сначала самые новые. Выберите объект, чтобы увидеть только его записи или очистить его корзину. Удалённая запись хранится до указанной даты, а затем удаляется навсегда.",
       objectsList: "Объекты",
       objectsFilter: "Фильтр объектов",
       noObjectsTitle: "Нет корзины для управления",
@@ -4296,6 +4434,15 @@ const ru = {
       emptied_many: "Удалено навсегда записей: {{count}}",
       emptied_other: "Удалено навсегда записей: {{count}}",
       emptyFailed: "Не удалось очистить корзину объекта {{object}}.",
+      allTitle: "Все удалённые записи",
+      colObject: "Объект",
+      overviewEmpty: "В корзинах, которыми вы управляете, нет удалённых записей.",
+      overviewLoadFailed: "Не удалось прочитать корзину.",
+      entryCount: "Удалённых записей: {{count}}",
+      entryCount_one: "Удалённых записей: {{count}}",
+      entryCount_few: "Удалённых записей: {{count}}",
+      entryCount_many: "Удалённых записей: {{count}}",
+      entryCount_other: "Удалённых записей: {{count}}",
     },
   },
   objectActions: {
@@ -4352,6 +4499,16 @@ const ru = {
     preferences: "Настройки",
     theme: "Тема",
     language: "Язык",
+    languageSearch: 'Поиск языка',
+    languageDialogDescription: 'Язык интерфейса и сообщений, которые вам отправляются.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Язык, тема и уведомления',
+      accountTitle: 'Этот аккаунт',
+      accountDescription: 'Язык интерфейса, а также уведомлений и сообщений, которые вам отправляются, где бы вы ни вошли.',
+      browserTitle: 'Этот браузер',
+      browserDescription: 'Хранится только в этом браузере. Другой браузер или устройство хранит свои настройки.',
+    },
   },
   report: {
     total: "Итого",
@@ -4788,7 +4945,7 @@ const ru = {
     remedy: 'Этот пользователь не может открыть ни одной записи {{object}}: ни один из его наборов разрешений не даёт права чтения {{object}}, поэтому предоставление ему доступа к записям ничего не даёт. Назначьте ему набор разрешений с правом чтения {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "Часовой пояс окружения был задан по вашему браузеру при его создании: {{zone}}. Его можно изменить в разделе «Настройки → Локализация».",
+    seeded: "Часовой пояс окружения был задан по вашему браузеру при его создании: {{zone}}. Его можно изменить в разделе «Настройка → Настройки компании → Язык и регион».",
   },
   deploymentNotice: {
     title: "Этот сервер хранит ваши данные и секреты на собственном диске",
@@ -4828,6 +4985,7 @@ const ru = {
     statusRejected: "Отклонено",
     statusExpired: "Истекло",
     expiredDetail: "Не рассмотрено вовремя, или запросивший пользователь потерял доступ.",
+    sessionRequired: "Сервер отклонил это решение: одобрить или отклонить действие ИИ можно только из собственного сеанса входа пользователя.",
     colTool: "Инструмент",
     colAction: "Действие",
     colObject: "Объект",
@@ -4966,6 +5124,14 @@ const ru = {
     recordCitations: {
       title: 'Цитаты из записей',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Открыть запись полностью',
+      notLocated: 'Цитируемый фрагмент не найден в этом тексте.',
+      noBody: 'В этой записи нет текста для показа.',
+      body: 'Текст',
+      resize: 'Перетащите, чтобы изменить ширину; двойной щелчок — сбросить',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Оценить этот ответ',
@@ -5053,6 +5219,10 @@ const ru = {
       left_many: 'ещё {{count}} раз',
       left_other: 'ещё {{count}} раза',
     },
+    turnStopped: {
+      label: 'Остановлено',
+      note: 'Уже внесённые изменения не отменяются.',
+    },
     questionCard: {
       aiAsks: 'ИИ спрашивает:',
       progress: 'Вопрос {{current}} из {{total}}',
@@ -5069,6 +5239,7 @@ const ru = {
       aggregate_data: "Агрегировать данные",
       get_record: "Прочитать запись",
       get_record_context: "Прочитать сведения о записи",
+      cite_records: 'Проверить цитируемые фрагменты',
       list_datasets: "Посмотреть доступные метрики",
       query_data: "Запросить нужные данные",
       query_dataset: "Запросить данные по метрике",
@@ -5113,6 +5284,13 @@ const ru = {
       update_record: "Изменить запись",
       validate_expression: "Проверить корректность выражения",
       verify_build: "Сверить результат сборки",
+      start_app_building: "Начать сборку приложения",
+      read_skill: "Прочитать руководство по сборке",
+      list_metadata_items: "Перечислить элементы метаданных",
+      get_metadata_item: "Прочитать элемент метаданных",
+      list_drafts: "Перечислить неопубликованные черновики",
+      save_metadata_draft: "Сохранить черновик",
+      delete_metadata_draft: "Удалить черновик",
     },
     toolState: {
       agentActivity: "Действия агента",
@@ -5133,6 +5311,8 @@ const ru = {
       stepCount_other: "{{count}} шага",
       expand: "Показать шаги",
       collapse: "Скрыть шаги",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Пишется ответ…",
     },
     build: {
       issuesSummary: "Часть этой сборки нужно исправить, прежде чем ею можно будет пользоваться. Ответьте «исправь проблемы», и ассистент всё починит.",
@@ -5245,6 +5425,7 @@ const ru = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Это согласование требует данных решения — откройте его, чтобы принять решение.',
     recordUnresolvable: 'Эту запись невозможно открыть',
     loadMore: 'Загрузить ещё',
     loadingMore: 'Загрузка…',
@@ -6250,6 +6431,7 @@ const ru = {
     relatedList: {
       sourceUnresolved: "Не удалось определить источник данных этого связанного списка",
       parentUnreadable: "Не удалось прочитать родительскую запись этого связанного списка",
+      parentAbsent: "Ни одна запись «{{object}}» не соответствует родительской привязке этого связанного списка, поэтому нет родительской записи, для которой можно показать связанные записи.",
     },
     form: {
       sourceUnresolved: "Не удалось определить источник данных этой формы",

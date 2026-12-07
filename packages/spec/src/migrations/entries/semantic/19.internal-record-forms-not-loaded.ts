@@ -3,9 +3,10 @@
 import type { SemanticMigration } from '../../types.js';
 
 // objectstack-ai/objectstack#36425 — the Console's record create and edit
-// surfaces stop loading an object's internal form view. No key is retired and
-// no stored row is rewritten: an internal form still parses and installs, and
-// steers nothing. The lint rule `form-view-internal-not-loaded` names each one.
+// surfaces stop loading an object's internal form view. This entry retires no
+// key and rewrites no stored row. Protocol 19 itself refuses the `view` shapes
+// that held such a form at the parse (ADR-0159 D7), and what an internal form
+// said steers no record create or edit.
 export const entry: SemanticMigration = {
   id: 'internal-record-forms-not-loaded',
   surface:
@@ -24,8 +25,7 @@ export const entry: SemanticMigration = {
     + '`required` written on a form field entry is no longer asked for. Nothing converts it, because the '
     + 'right field groups and field rules are a judgment about the object, not a rewrite of the form.',
   acceptanceCriteria:
-    '`os validate` reports no `form-view-internal-not-loaded` warning, or each one is a form you keep on '
-    + 'purpose as inert. Opening New and Edit on each object that had an internal form shows the sections, '
-    + 'required fields and create defaults you want, from the field groups and the field rules.',
+    'Opening New and Edit on each object that had an internal form shows the sections, required fields and '
+    + 'create defaults you want, from the field groups and the field rules.',
   relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'forms'] },
 };

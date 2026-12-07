@@ -119,14 +119,28 @@ export function deriveUserFields(schema: any): UserFieldDef[] {
   return out;
 }
 
-export function RecipientPickerField({
-  value,
-  onChange,
-  readonly,
-  className,
-  error,
-  ...props
-}: FieldWidgetComponentProps<string>) {
+export function RecipientPickerField(props: FieldWidgetComponentProps<string>) {
+  return useRecipientPicker(props);
+}
+
+/**
+ * The picker itself, shared by its two widgets: `recipient-picker`
+ * ({@link RecipientPickerField}) reads its kind from the sibling
+ * `recipient_type`, and `queue-ref` (`./QueueRefField.tsx`) passes
+ * `fixedKind` instead, for a field that always names one kind and has no
+ * sibling naming it.
+ *
+ * `fixedKind` is an ARGUMENT, never a prop: a widget's props are the form
+ * field entry's channel, where every key the widget reads by name is a key an
+ * author could write (the form-field channel census measures that channel).
+ * The kind a widget fixes is the widget's own, not the author's.
+ *
+ * @internal exported for `QueueRefField`
+ */
+export function useRecipientPicker(
+  { value, onChange, readonly, className, error, ...props }: FieldWidgetComponentProps<string>,
+  fixedKind?: string,
+): React.ReactElement {
   const ctx = React.useContext(SchemaRendererContext);
   const { t } = useFieldTranslation();
   // Cast-free context read (objectui#7912); the local stays `any` for the
@@ -134,7 +148,7 @@ export function RecipientPickerField({
   const dataSource: any = props.dataSource ?? ctx?.dataSource ?? null;
   const disabled = props.disabled;
   const dependentValues: Record<string, any> = (props as any).dependentValues ?? {};
-  const recipientType = String(dependentValues.recipient_type ?? '');
+  const recipientType = fixedKind ?? String(dependentValues.recipient_type ?? '');
   const recordMapping = RECIPIENT_RECORD_KINDS[recipientType];
   // The console's metadata store, or `null` outside a `<MetadataProvider>`.
   // Read raw rather than through `useMetadata()`, whose no-provider fallback

@@ -7,12 +7,13 @@
  */
 
 /**
- * The console's faces for the two widget-hinted reference keys of
+ * The console's faces for the widget-hinted reference keys of
  * `@object-ui/fields` (objectui#12613). A textual field declaring
- * `widget: 'object-ref'` or `widget: 'recipient-picker'` resolves to that key
- * (`resolveCellRendererType`), and these name what the stored value references
- * instead of printing the api name — the Sharing Rules list read `crm_account`
- * and `sales_manager` where the edit form reads "Account" and "Sales Manager".
+ * `widget: 'object-ref'`, `widget: 'recipient-picker'` or `widget: 'queue-ref'`
+ * resolves to that key (`resolveCellRendererType`), and these name what the
+ * stored value references instead of printing the api name — the Sharing Rules
+ * list read `crm_account` and `sales_manager` where the edit form reads
+ * "Account" and "Sales Manager".
  *
  * Loaded lazily by `./widget-ref-cell-renderers.tsx`; see `./refLabelDirectory.ts`
  * for where the labels come from and why the faces live in this package.
@@ -20,6 +21,7 @@
 
 import * as React from 'react';
 import {
+  QUEUE_RECIPIENT_TYPE,
   TextCellRenderer,
   UnresolvedReferenceMark,
   coerceToSafeValue,
@@ -107,6 +109,37 @@ export function RecipientCellFace({ value, field, dependentValues }: CellRendere
       <RecipientNoObjectAccessMark objectName={String(dependentValues?.object_name ?? '')} />
     </span>
   );
+}
+
+/**
+ * The kind the `queue-ref` face asks the directory for: a queue, fixed, as the
+ * edit widget fixes it (`QueueRefField`). Frozen and module-level, so every
+ * render hands the directory the same siblings.
+ */
+const QUEUE_REF_SIBLINGS: Readonly<Record<string, unknown>> = Object.freeze({ recipient_type: QUEUE_RECIPIENT_TYPE });
+
+/**
+ * `queue-ref`: the label of the queue the stored machine name names — a
+ * package's declared queue or the organization's own `sys_queue` row, the two
+ * lists the edit picker offers — with `Label (name)` as its tooltip, so the
+ * stored name stays one hover away. A name neither list holds draws the raw
+ * name, muted; while the lists load, or where they cannot be read, the stored
+ * text is drawn as the text cell draws it.
+ */
+export function QueueRefCellFace({ value, field }: CellRendererProps) {
+  const ref = useRecipientLabel(value, QUEUE_REF_SIBLINGS);
+  const safe = coerceToSafeValue(value);
+  if (isEmptyValue(safe)) return <EmptyValue />;
+  if (ref.state === 'resolved') {
+    const name = String(safe);
+    return (
+      <span className="block max-w-full truncate" title={ref.label !== name ? `${ref.label} (${name})` : name}>
+        {ref.label}
+      </span>
+    );
+  }
+  if (ref.state === 'unresolved') return <Unresolved text={String(safe)} />;
+  return <TextCellRenderer value={value} field={field} />;
 }
 
 /**

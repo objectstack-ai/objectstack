@@ -40,6 +40,7 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
@@ -86,6 +87,7 @@ describe("a runAs:'system' flow does not change or delete an append-only object'
     await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets] }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.use(new AuditPlugin());
     await kernel.bootstrap();
 

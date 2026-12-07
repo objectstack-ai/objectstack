@@ -6,8 +6,9 @@ import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
 import { OptionsEmptyState } from './OptionsEmptyState.js';
 import { useCascadingOptions } from './useCascadingOptions.js';
+import { InCellOptionList } from './InCellOptionList.js';
 
-type Option = OptionLike;
+type Option = OptionLike & { color?: string };
 
 /**
  * RadioField - choose exactly one value from a fixed option set, rendered as a
@@ -32,6 +33,8 @@ export function RadioField({
   emptyHint,
   dataSource: _dataSource,
   error,
+  inCell,
+  onCommit: _onCommit,
   ...props
 }: FieldWidgetComponentProps<string>) {
   const config = field as any;
@@ -103,6 +106,23 @@ export function RadioField({
         // This box IS the field in this state, so it is what the host label
         // names (objectui#3990).
         hostGroupProps={hostGroupProps}
+      />
+    );
+  }
+
+  // Edited in place (the record page's field editor, the list cell): the
+  // option list the select draws, one pick writes and closes, as the select's
+  // does (objectstack#40007). The form face below is unchanged.
+  if (inCell && !props.disabled) {
+    const domProps = toDomProps(props);
+    return (
+      <InCellOptionList
+        options={options.map((o) => ({ value: String(o.value), label: optionDisplayLabel(o), color: o.color }))}
+        selected={value == null || (value as unknown) === '' ? [] : [String(value)]}
+        multiple={false}
+        onPick={(v) => onChange(v)}
+        testId={fieldName ? `radio-in-cell-${fieldName}` : undefined}
+        inputProps={{ id: domProps.id, 'aria-describedby': domProps['aria-describedby'], 'aria-invalid': !!error }}
       />
     );
   }

@@ -155,6 +155,7 @@ vi.mock('../../hooks/useAddAppEntries', async (importOriginal) => {
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { SidebarAppMenu, SidebarDocsPortalMenu, APP_MENU_SEARCH_FROM } from '../SidebarAppMenu';
 import { DesignModeProvider, useDesignModeController, useHoldDesignModeOut } from '../designMode';
+import { LauncherAppsProvider } from '../../hooks/useLauncherApps';
 
 const CRM = { name: 'crm', label: 'CRM', icon: 'flame', _packageId: 'com.acme.crm' };
 const SERVICE = { name: 'service', label: 'Service', icon: 'headset' };
@@ -705,5 +706,61 @@ describe('the docs portal\'s head names no app and only switches apps (objectsta
     renderPortalMenu();
     expect(portalMenu().queryByTestId('sidebar-app-menu-add')).toBeNull();
     expect(screen.getByTestId('sidebar-docs-portal-menu').querySelector('hr')).toBeNull();
+  });
+});
+
+describe('the workbench is the first row of the app menu (objectstack#39885)', () => {
+  // Served last on purpose: the menu, not the list, puts it first. The fixture
+  // stands in for the declared app (package id + name).
+  const WORKBENCH = { name: 'workbench', label: 'Workbench', icon: 'house', _packageId: 'com.objectstack.workbench' };
+
+  /** The menu's app rows, top to bottom. */
+  const rowIds = () =>
+    menu()
+      .getAllByTestId(/^sidebar-app-menu-row-/)
+      .map((row) => row.dataset.testid);
+
+  /** Render behind the real launcher provider, `/me/apps` answering `served`. */
+  async function renderServed(served: string[], active = 'crm') {
+    // The provider reads `/me/apps` once per signed-in user.
+    authOverride = { user: { id: 'u1' } };
+    const fetcher = vi.fn(
+      async (_url: unknown) => new Response(JSON.stringify({ apps: served.map((name) => ({ name })) }), { status: 200 }),
+    );
+    render(
+      <MemoryRouter>
+        <LauncherAppsProvider endpoint="/me-apps-double" fetcher={fetcher as unknown as typeof fetch}>
+          <SidebarAppMenu activeAppName={active} onAppChange={vi.fn()} />
+        </LauncherAppsProvider>
+      </MemoryRouter>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  }
+
+  it('first row from inside any app, the other apps in their order, Setup among them', async () => {
+    apps = [CRM, SERVICE, SETUP, WORKBENCH];
+    await renderServed(['crm', 'service', 'setup', 'workbench']);
+    expect(rowIds()).toEqual([
+      'sidebar-app-menu-row-workbench',
+      'sidebar-app-menu-row-crm',
+      'sidebar-app-menu-row-service',
+      'sidebar-app-menu-row-setup',
+    ]);
+  });
+
+  it('first, and checked, inside the workbench', async () => {
+    apps = [CRM, SERVICE, WORKBENCH];
+    await renderServed(['crm', 'service', 'workbench'], 'com.objectstack.workbench');
+    expect(rowIds()[0]).toBe('sidebar-app-menu-row-workbench');
+    expect(menu().getByTestId('sidebar-app-menu-row-workbench').querySelector('svg.lucide-check')).not.toBeNull();
+  });
+
+  it('a permission set that hides the workbench hides its row too', async () => {
+    apps = [CRM, SERVICE, SETUP, WORKBENCH];
+    await renderServed(['crm', 'service', 'setup']);
+    expect(rowIds()).toEqual(['sidebar-app-menu-row-crm', 'sidebar-app-menu-row-service', 'sidebar-app-menu-row-setup']);
   });
 });

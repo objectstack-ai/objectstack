@@ -35,7 +35,7 @@
  *    are the same zero.
  */
 
-import { DatasourceSchema, externalBindingDatasourceRefusal, validateDriverConfig } from '@objectstack/spec/data';
+import { DatasourceSchema, externalBindingDatasourceRefusal, resolveDriverId, validateDriverConfig } from '@objectstack/spec/data';
 import { MetadataProtectionFields } from '@objectstack/spec/kernel';
 import type { IPubSub } from '@objectstack/spec/contracts';
 import { unsupportedPoolIssue } from './datasource-pool-support.js';
@@ -1126,6 +1126,23 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       // Preserve the existing credentialsRef unless a new secret rewraps it.
       merged.external = { ...patch.external, credentialsRef: existing.external?.credentialsRef };
     }
+    // Whether this edit keeps the driver, read the way the kernel save reads
+    // it ([#39737] its driver-change retirement): one driver under any of its
+    // spellings (`resolveDriverId`), an unresolved (plugin) id compared as
+    // written. A respelling (`postgres` → `postgresql`) is the same driver to
+    // both halves, so the pool keeps the credential the row keeps.
+    const driverUnchanged =
+      (resolveDriverId(merged.driver) ?? merged.driver) === (resolveDriverId(existing.driver) ?? existing.driver);
+    // [#39737 · #40166] A driver change that omits `config` takes the stored
+    // config as the read SERVED it under the old driver, exactly as an edit
+    // that sends the served config back: the author never saw the old
+    // driver's withheld material and one driver's credential is not evidence
+    // about another's. The save then drops each withheld position and names
+    // it, and the pool, the row and the registry slot agree. Before the gates
+    // below, so they judge the body the author is in effect sending.
+    if (patch.config === undefined && !driverUnchanged && existing.config) {
+      merged.config = redactDatasourceConfig(existing.driver, existing.config).config;
+    }
 
     // Judged on the MERGED record, but only when this write actually touches
     // the pairing: a new `config`, or a new `driver` that reinterprets the
@@ -1196,7 +1213,8 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // to need it. Same shape as the `credentialsRef` preserved a few lines up,
     // which is likewise carried across a patch without being re-judged.
     //
-    // Only when the driver is unchanged: a patch that re-points a datasource at
+    // Only when the driver is unchanged (`driverUnchanged` above, the kernel
+    // save's reading of the same question): a patch that re-points a datasource at
     // a different driver is rewiring the connection, and one driver's stored
     // credential is not evidence about another's.
     //
@@ -1211,7 +1229,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // judges what the author wrote and its own carry-forward puts the withheld
     // material back after every gate. This restore is what the POOL is built
     // from; the kernel's is what is stored.
-    if (patch.config !== undefined && merged.driver === existing.driver) {
+    if (patch.config !== undefined && driverUnchanged) {
       merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config);
     }
     // [#28633] The same carry-forward for the one `ssl` member a read withholds:

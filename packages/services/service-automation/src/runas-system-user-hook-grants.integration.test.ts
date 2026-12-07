@@ -41,6 +41,7 @@ import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/o
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RESUME_AUTHORITY_SERVICE, type ResumeSignal } from '@objectstack/spec/contracts';
@@ -156,6 +157,7 @@ describe("a runAs:'user' hook fired by a user-triggered runAs:'system' flow's wr
       defaultPermissionSets: [...securityDefaultPermissionSets, memberProfile, ledgerReader, noteOwnRows],
       fallbackPermissionSet: 'hgp_member',
     }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');

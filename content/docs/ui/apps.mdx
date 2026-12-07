@@ -227,6 +227,42 @@ a file path:
 `params` is handed to the component as props and is **open by design** — the
 props are the component's own contract.
 
+#### The AI inquiry entry (`ai:chat`) and the workbench ask box
+
+`componentRef: 'ai:chat'` opens the app's AI inquiry page. Its `params` are the
+copy that page draws before the first question, judged by
+[`AiChatNavParamsSchema`](/docs/references/ui/ai-chat-nav-params): `title`,
+`subtitle`, `placeholder` and up to four `suggestions`.
+
+```typescript
+{
+  id: 'nav_ask', type: 'component', label: 'Ask', componentRef: 'ai:chat',
+  params: { suggestions: ['Which deals close this month?', 'Who has open service tickets?'] },
+}
+```
+
+The same `suggestions` are also offered on the **workbench**, the platform's home
+page. Under its greeting sits an ask box ("Ask about your data, or have AI do
+something for you…"), drawn only where the runtime serves the `ask` agent:
+
+- **Asking.** Enter (or the send button) opens the right-hand AI drawer on a new
+  conversation whose first message is the question; the workbench stays where
+  it is. A question asked here is not bound to one app: the drawer shows the
+  label **Scope: all apps**, and the conversation is filed under *All* in the
+  chat history. Opened from inside an app, the drawer keeps that app's scope.
+- **Suggested questions**, at most four chips, in this order: *Which of my tasks
+  are overdue?* while the reader has an open task past its due time; *What is
+  waiting for my approval?* while an approval waits on them; then the
+  `suggestions` of each installed app's `ai:chat` entry, in launcher order; and,
+  for an administrator who may build where the build agent is served, one
+  building suggestion, which opens the build agent instead. With no product app
+  installed there are no chips. A chip sends its question the way the box does.
+- **Attachments.** The paperclip attaches the files the drawer's composer
+  accepts (images, `.txt`, `.csv`, `.tsv`, `.xlsx`, `.xlsm`); they are sent with
+  the question, or with a chip's question.
+
+Answers stay within the reader's own access, as anywhere else in the drawer.
+
 ### Doc Navigation
 
 Puts package documentation ([docs and books](/docs/ui/doc-pages)) on the
@@ -952,17 +988,17 @@ The first five start expanded and the last five collapsed. The retired
 and a contribution still naming it is appended at the top level with the
 `nav_contribution_group_missing` warning.
 
-**Exchange Rates** (`sys_exchange_rate`, under Localization) holds an organization's dated rates, editable by
-its administrators. One row means 1 unit of the home currency (Localization → Default currency) = `rate` units
-of the row's currency, from its effective date until a later row for that currency. To record a month's rates,
+**Exchange Rates** (`sys_exchange_rate`, under Setup → Currency & Units) holds an organization's dated rates, editable by
+its administrators. One row means 1 unit of the home currency
+(Setup → Company Settings → Language & Region → Default currency) = `rate` units of the row's currency, from its effective date until a later row for that currency. To record a month's rates,
 add one row per currency with the first day of the month as the effective date; a correction is an edit to that
 row, and every change lands in the audit log.
 
 **Working Calendars** (`sys_work_calendar`, after Exchange Rates) holds an organization's working calendars
 (ADR-0157): each one's working periods per weekday, in the calendar's time zone; the span its holidays are
 entered for (Maintained From to Maintained Through); and whether it is the default, which a calculation that
-names no calendar uses. The create form opens with the organization's time zone (Localization → Default
-timezone) in the Time Zone field. The **Needs Maintenance** list shows every calendar whose span ends within 60
+names no calendar uses. The create form opens with the organization's time zone
+(Setup → Company Settings → Language & Region → Default timezone) in the Time Zone field. The **Needs Maintenance** list shows every calendar whose span ends within 60
 days, so next year's holidays are entered before they are needed. **Calendar Exceptions**
 (`sys_work_calendar_exception`) holds a calendar's dated overrides, one row per calendar and date: a Day Off, or
 a Working Day carrying that date's full periods, such as a make-up workday. Its list page imports a year of

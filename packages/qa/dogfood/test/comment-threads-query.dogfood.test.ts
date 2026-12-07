@@ -73,6 +73,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { AuditPlugin, backfillCommentParticipants, queryCommentThreads } from '@objectstack/plugin-audit';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { ObjectKernel, assembleExecutionContext, resolveAuthzContext, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -627,6 +628,9 @@ function objectsPlugin(): Plugin {
           {
             name: ACCOUNT,
             label: 'Account',
+            // Org-wide readable: this cell's subject is the permission-set grants
+            // (full vs row-scoped), not row sharing.
+            sharingModel: 'public_read',
             fields: {
               name: { type: 'text', label: 'Name' },
               region: { type: 'text', label: 'Region' },
@@ -709,6 +713,7 @@ for (const cell of CELLS) {
         await kernel.use(objectsPlugin());
         await kernel.use(new AuditPlugin());
         await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, FULL_SET, SCOPED_SET, NONE_SET] }));
+        await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
         await kernel.bootstrap();
         ql = kernel.getService<ObjectQL>('objectql');
 

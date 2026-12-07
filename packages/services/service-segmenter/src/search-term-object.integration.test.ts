@@ -9,8 +9,10 @@
  *
  * What is pinned:
  *
- * - the plugin registers the object, and no Setup entry with it (nothing reads
- *   a record until step 2 of objectstack#38710, so no screen is offered yet);
+ * - the plugin registers the object with its Setup entry, which lands with
+ *   the knowledge service's reader, so no screen is offered that does nothing;
+ * - one entry per term and source: the plugin's hooks store the term's key
+ *   (`keyOf`) and an empty source as `''`, under a unique index;
  * - reads and writes are the platform administrator's: a caller without
  *   `manage_platform_settings` is refused create, update, delete and read
  *   with the permission envelope (`PERMISSION_DENIED`, 403), even with a full
@@ -27,7 +29,7 @@
  * - the fields are the contract's entry one to one: records read back and
  *   passed as `entries` change the service's answer as the contract says.
  *   (Who reads the records for a search, and how a source's records are
- *   picked, is step 2; this pins only that the shapes meet.)
+ *   picked, is the knowledge service's; this pins only that the shapes meet.)
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
@@ -38,7 +40,7 @@ import { SysSearchTerm } from '@objectstack/platform-objects/system';
 import type { SegmenterEntry } from '@objectstack/spec/contracts';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { SEARCH_TERM_BUNDLE_ID, SegmenterServicePlugin } from './segmenter-service-plugin.js';
-import { createSegmenterService } from './segmenter-service.js';
+import { createSegmenterService, keyOf } from './segmenter-service.js';
 
 const OBJECT = 'sys_search_term';
 
@@ -99,18 +101,18 @@ async function boot(): Promise<Booted> {
       return services[name];
     },
   };
-  await new SegmenterServicePlugin().init(ctx as never);
-
   const engine = new ObjectQL();
   engine.registerDriver(
     new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never),
     true,
   );
   await engine.init();
+  // The engine first, as the kernel orders it (the plugin's optional dependency): the plugin binds its hooks on it.
+  services.objectql = engine;
+  await new SegmenterServicePlugin().init(ctx as never);
   for (const bundle of bundles) engine.registerApp(bundle as never);
   await engine.syncSchemas();
 
-  services.objectql = engine;
   services.metadata = {
     get: async (type: string, name: string) =>
       (type === 'permission' ? SETS.find((s) => s.name === name) : engine.getSchema(name)) ?? null,
@@ -131,14 +133,36 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
     stack = await boot();
   });
 
-  it('is registered by the plugin, with no Setup entry', () => {
+  it('is registered by the plugin, with its Setup entry for the platform administrator', () => {
     const mine = stack.bundles.filter((b) => b.id === SEARCH_TERM_BUNDLE_ID);
     expect(mine).toHaveLength(1);
     const [bundle] = mine;
     expect(bundle).toMatchObject({ id: SEARCH_TERM_BUNDLE_ID, namespace: 'sys', scope: 'system' });
     expect(bundle.objects).toEqual([SysSearchTerm]);
-    expect(bundle.navigationContributions).toBeUndefined();
+    // The knowledge service reads the records (step 2), so the screen lands with the reader.
+    expect(bundle.navigationContributions).toEqual([
+      expect.objectContaining({
+        app: 'setup',
+        items: [expect.objectContaining({ type: 'object', objectName: OBJECT, requiresObject: OBJECT, requiredPermissions: ['manage_platform_settings'] })],
+      }),
+    ]);
     expect(stack.engine.getSchema(OBJECT)).toBeDefined();
+  });
+
+  it('stores one entry per normalised term and source: NFKC, trimmed, lower case; no source stored as empty', async () => {
+    const { engine } = await boot();
+    const created = (await engine.insert(OBJECT, { term: 'ＯＡ审批', kind: 'word' }, { context: admin() } as never)) as Record<string, any>;
+    expect(created).toMatchObject({ term: 'ＯＡ审批', term_key: keyOf('ＯＡ审批'), knowledge_source: '' });
+    expect(keyOf('ＯＡ审批')).toBe('oa审批');
+    // The same term under another spelling, for every source: refused by the unique key.
+    await expect(engine.insert(OBJECT, { term: 'oa审批', kind: 'stop_word', knowledge_source: null }, { context: admin() } as never)).rejects.toBeDefined();
+    // For one source it is another entry.
+    await expect(engine.insert(OBJECT, { term: 'oa审批', kind: 'stop_word', knowledge_source: 'handbook' }, { context: admin() } as never))
+      .resolves.toMatchObject({ term_key: 'oa审批', knowledge_source: 'handbook' });
+    // A rename of the term moves its key.
+    await engine.update(OBJECT, { id: created.id, term: '明规条款' }, { context: admin() } as never);
+    const [row] = (await engine.find(OBJECT, { where: { id: created.id }, context: SYS_CTX } as never)) as Array<Record<string, any>>;
+    expect(row).toMatchObject({ term: '明规条款', term_key: '明规条款', knowledge_source: '' });
   });
 
   it('refuses create, update, delete and read to a caller without manage_platform_settings, whatever its grant', async () => {

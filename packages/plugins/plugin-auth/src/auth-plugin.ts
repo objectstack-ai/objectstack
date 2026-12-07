@@ -126,6 +126,7 @@ import {
 import type { CounterStore } from './rate-limit-storage.js';
 import { resolveKernelCache } from './kernel-cache.js';
 import { authIdentityManifest } from './manifest.js';
+import { AUTHORIZED_ASSISTANTS_UI_BUNDLE } from './authorized-assistants-ui.js';
 import { scheduleLegacySsoSecretMigration } from './sso-client-secret.js';
 import { reportSsoProvidersWithNonBareDomainEntries } from './sso-stored-domain-entries.js';
 import { reportSsoProviderAccessSweep } from './sso-provider-lifecycle.js';
@@ -197,6 +198,7 @@ import {
 import { FORWARDED_CLIENT_ADDRESS_HEADERS } from './client-address-forwarding.js';
 import { runAtMountDoor } from './request-client-address.js';
 import { registerPhoneSmsNotificationTopics } from './phone-sms-notification-topics.js';
+import { loadAuthTranslations } from './translations/index.js';
 import {
   runAdminBanUser,
   runAdminUnbanUser,
@@ -1253,6 +1255,17 @@ export class AuthPlugin implements Plugin {
           }
         : {}),
     });
+    // [#39905] Account → Security → Authorized AI Assistants: the person's own
+    // grants, listed and withdrawn whether or not MCP is on (the Connect page
+    // that also lists them ships with MCP and leaves with it). Registered as
+    // its own bundle on `kernel:ready`, as the Connect page's is, so the
+    // identity manifest above stays one registration. See
+    // `authorized-assistants-ui.ts`.
+    ctx.hook('kernel:ready', async () => {
+      try {
+        ctx.getService<{ register(m: unknown): void }>('manifest')?.register?.(AUTHORIZED_ASSISTANTS_UI_BUNDLE);
+      } catch { /* no manifest service (bare kernels, tests) */ }
+    });
     if (!registerOrganizationRecordPage) {
       // A deliberate composition, said once at boot so a missing tab strip is
       // never left to be diagnosed from its absence.
@@ -1397,9 +1410,12 @@ export class AuthPlugin implements Plugin {
     });
 
     // The two auth SMS topics, described for the template topic picker
-    // (`phone-sms-notification-topics.ts`). On `kernel:ready`, where every
-    // service is registered; never throws into boot.
+    // (`phone-sms-notification-topics.ts`), and this package's bundle, which
+    // holds their texts in 11 languages (`translations/index.ts`), loaded into
+    // the `i18n` service (ADR-0029 D8). On `kernel:ready`, where every service
+    // is registered; never throws into boot.
     ctx.hook('kernel:ready', async () => {
+      try { loadAuthTranslations(ctx.getService<unknown>('i18n')); } catch { /* i18n optional */ }
       let messaging: unknown;
       try { messaging = ctx.getService<unknown>('messaging'); } catch { return; }
       registerPhoneSmsNotificationTopics(messaging, ctx.logger);
@@ -3169,6 +3185,29 @@ export class AuthPlugin implements Plugin {
                 ? asTrimmedString(values.audience_self_registration_permission_set)
                 : declaredAudience?.selfRegistrationPermissionSet;
               if (set !== undefined) audience.selfRegistrationPermissionSet = set;
+            }
+            // A sibling stored alone under a DECLARED posture that does not
+            // read it (a domain list under `open` / `invite_only`, a permission
+            // set under `invite_only`) is left out of the patch above. Say so,
+            // at `error` as the no-posture arm says it: an operator who set the
+            // domain list alone believes a wall stands that does not.
+            // A posture stored beside it chose the posture on purpose (closing
+            // the wall leaves the hidden field's text behind), so no line then.
+            if (!isExplicit('audience_posture')) {
+              const unread = [
+                ...(rawPosture !== 'email_domain' && isExplicit('audience_allowed_email_domains')
+                  ? ['audience_allowed_email_domains'] : []),
+                ...(!audiencePermitsSelfRegistration(rawPosture) && isExplicit('audience_self_registration_permission_set')
+                  ? ['audience_self_registration_permission_set'] : []),
+              ];
+              if (unread.length > 0) {
+                ctx.logger.error(
+                  `[auth] audience settings IGNORED — ${unread.map((k) => `auth.${k}`).join(' and ')} ${unread.length > 1 ? 'are' : 'is'} stored ` +
+                    `without a posture, and the deployment declares the '${rawPosture}' posture, which does not read ${unread.length > 1 ? 'them' : 'it'}. ` +
+                    `The '${rawPosture}' posture keeps ruling. ` +
+                    `Set auth.audience_posture (or OS_AUTH_AUDIENCE_POSTURE) to a posture that reads ${unread.length > 1 ? 'them' : 'it'}.`,
+                );
+              }
             }
             try {
               this.authManager.applyConfigPatch({ audience });

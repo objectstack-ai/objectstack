@@ -35,6 +35,7 @@ import { PermissionSetSchema } from '@objectstack/spec/security';
 import type { ISecurityService, PlatformBaselineSetContribution } from '@objectstack/spec/contracts';
 import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import type { PlatformBaselineOverrides } from './platform-baseline-sets.js';
 
@@ -82,7 +83,9 @@ function sqliteDriverPlugin(): Plugin {
   };
 }
 
-const textObject = (name: string) => ({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } });
+// Org-wide readable: this fixture's subject is the baseline sets, not row
+// sharing.
+const textObject = (name: string) => ({ name, label: name, sharingModel: 'public_read', fields: { name: { type: 'text', label: 'Name' } } });
 
 /** The identity objects and the other package's object. */
 function appPlugin(): Plugin {
@@ -161,6 +164,7 @@ async function boot(
     new SecurityPlugin({ defaultPermissionSets: [...defaultPermissionSets, APP_SET], fallbackPermissionSet, platformBaselineOverrides }),
   );
   await kernel.use(servicePlugin(outcomes));
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   return kernel;
 }

@@ -1544,6 +1544,30 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
   description: z.string().optional().describe('Optional description shown under the group header').meta({ title: 'Description' }),
 
   /**
+   * [#39711] How many columns the group lays its fields out in on the record
+   * page's details: `1` (one field a row) or `2`. The name and the meaning are
+   * the page-level section's (`record:details` `sections[].columns`, the form
+   * view section's `columns`): a declared value is the author's CEILING, so a
+   * narrow container (a drawer, a phone) still draws one column, and a wide
+   * field (long text, rich text, a repeater, a multi-file field) takes the whole
+   * row of a two-column group.
+   *
+   * Absent, the record page keeps its own choice, as it did before the key
+   * existed: there is no default, so a renderer can tell "the author said
+   * nothing" apart from "the author asked for one column". A page section that
+   * references the group (`{ group, columns }`) writes its own `columns`, which
+   * wins on that page. Read by the record page and the field-layout designer's
+   * canvas; the create and edit forms keep their own width. A group that places
+   * a related list (`relatedList`) draws a table, not fields, so it may not
+   * write `columns`.
+   *
+   * An int range rather than a union of literals, for the reason
+   * `record:details` `sections[].columns` gives: the docs generator renders
+   * numeric literals as quoted strings.
+   */
+  columns: z.number().int().min(1).max(2).optional().describe('How many columns the group lays its fields out in on the record page: 1 (one field a row) or 2. A ceiling: a narrow container (a drawer, a phone) still draws one column, and a wide field (long text, rich text, a repeater, a multi-file field) takes the whole row of a two-column group. Absent, the record page keeps its own choice (no default). A page section referencing the group with its own columns wins on that page. The create and edit forms keep their own width. Refused on a group with relatedList, which draws a table.').meta({ title: 'Columns' }),
+
+  /**
    * [#27069] Makes this entry stand for a BODY TABLE instead of a section of
    * fields: it names one inbound relationship, the way an `ObjectSchema.relatedLists`
    * entry does (a child object, or `object.field`), and places that related
@@ -1652,7 +1676,20 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
   collapsed: z.boolean().optional().describe("[DEPRECATED → collapse] true → 'collapsed' (collapsible, starts closed) on its own — it needs no `collapsible` and outranks `collapsible: false`; false → 'none', or 'expanded' beside `collapsible: true`. Use the `collapse` enum.").meta({ title: 'Collapsed' }),
   // `requiresFeature` → `visibleWhen`, the action precedent's lowering with the
   // group's slot name; the key never reaches the output.
-}).transform((group, ctx) => lowerRequiresFeature(group, ctx, 'visibleWhen')));
+}).transform((group, ctx) => {
+  // [#39711] A table group draws no fields, so a column count on it would be
+  // stored and read by nothing.
+  if (group.relatedList !== undefined && group.columns !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['columns'],
+      message:
+        `Field group '${group.key}' places the related list '${group.relatedList}' (its \`relatedList\`), so it draws `
+        + 'a table and no fields: `columns` has nothing to lay out. Remove `columns`, or set it on a group of fields.',
+    });
+  }
+  return lowerRequiresFeature(group, ctx, 'visibleWhen');
+}));
 
 /**
  * [ADR-0085, Note of 2026-11-27] One `ObjectSchema.fieldTabs` entry: a tab of
@@ -4922,12 +4959,13 @@ const ObjectSchemaBase = strictObject(
    *
    * Same scope and fault direction as the field key: the bound record's OWN
    * columns; a predicate the console cannot evaluate fails CLOSED (every field
-   * that inherits it locks) because no server judges this key (ADR-0137 D2).
+   * that inherits it locks) because the engine does not judge this key (ADR-0137 D2).
    * `objectstack validate` checks the predicate.
    *
-   * Read by the console only, through the one hand-lock verdict in
-   * `@object-ui/core` (`fieldReadOnlyByHand`); `describe_object` (MCP)
-   * reports it. The engine never reads it: a TRUE predicate refuses no REST,
+   * Read by the console and by the AI service's record writes for a person
+   * (objectstack-ai/cloud), through the one hand-lock verdict
+   * `fieldReadOnlyByHand` (`@objectstack/formula`; `@object-ui/core` re-exports
+   * it); `describe_object` (MCP) reports it. The engine never reads it: a TRUE predicate refuses no REST,
    * import, action or flow write, and drops nothing from one.
    */
   uiReadonlyWhen: EvaluatedExpressionInputSchema.optional().describe("Predicate (CEL) — every field of an existing record is read-only BY HAND while TRUE: the console surfaces a field's own `uiReadonlyWhen` locks (the edit dialog, record-page inline edit and the stage path, the highlight-strip chip, grid inline edit and multi-row save, kanban column drag, calendar drag, the Gantt, the timesheet cell, the line-item grid) do not let a person edit the record, while REST, import, action and flow writes keep every field, judged by the object's validations. e.g. P`record.status in ['confirmed', 'done']` on an order moved by Confirm / Cancel actions. A default for every field: a field that declares `uiReadonly: true` or its own `uiReadonlyWhen` is judged by that instead, so a field whose own `uiReadonlyWhen` is P`false` stays editable inside a locked record; `uiReadonly: false` is not such a declaration and the field follows the object lock. A create is not judged. A predicate the console cannot evaluate locks every field that inherits it. Same scope as a field's `readonlyWhen`: the record's OWN columns. The engine never reads this key."),

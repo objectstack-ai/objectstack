@@ -921,12 +921,25 @@ function withTenantRuleSettings<R>(packaged: R, settings: TenantRuleSettings | u
  * `tenantRules` (the fold's base is a tenant overlay), the rule carries the
  * tenant's `message` and `active` for its name; its condition stays the
  * later layer's.
+ *
+ * [ruling 7411414171 (B)] With `packagedNames` (the extension is a `.custom`
+ * package's, the customer's layer), a rule of a name a package ships never
+ * replaces or switches off that rule: it is left out, and the package's rule
+ * runs as the code layers fold it. Its other rules add as above. Between two
+ * code layers (no `packagedNames`) the replacement is unchanged.
  */
 function mergeValidationsByName(
   base: readonly unknown[] | undefined,
   extension: readonly unknown[],
   tenantRules: ReadonlyMap<string, TenantRuleSettings> | undefined,
+  packagedNames?: ReadonlySet<string>,
 ): unknown[] {
+  if (packagedNames && packagedNames.size > 0) {
+    extension = extension.filter((rule) => {
+      const name = validationRuleName(rule);
+      return name === undefined || !packagedNames.has(name);
+    });
+  }
   const names = new Set<string>();
   for (const rule of extension) {
     const name = validationRuleName(rule);

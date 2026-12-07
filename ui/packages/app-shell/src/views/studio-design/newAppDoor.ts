@@ -15,7 +15,8 @@
  *      taken name refuses the whole confirm and writes nothing;
  *   2. the package is created by `PackageFormDialog`'s own `POST`;
  *   3. {@link NewAppStep.create} writes the app as the top bar's Create app
- *      does (a draft under the first-write pin), then publishes that one item
+ *      does (a draft under the first-write pin, stated as a create with
+ *      `createOnly`), then publishes that one item
  *      (`publishSavedItem`, objectstack#36511): a human-created item is live
  *      at once, so the app opens as soon as the dialog closes. A refused
  *      publish takes back the draft it wrote.
@@ -26,10 +27,12 @@
  */
 
 import type { MetadataClient } from '@object-ui/data-objectstack';
-import { findTakenIdentifier } from './StudioPillarKit.js';
+import { errorCodeIs } from '@object-ui/types';
+import { createTakenSentence, findTakenIdentifier } from './StudioPillarKit.js';
 import { buildAppSkeleton } from './skeletons.js';
 import { publishSavedItem } from './studioSaveBar.js';
 import { draftReceiptVersion } from '../metadata-admin/DraftConflictDialog.js';
+import { translateMetadataType } from '../metadata-admin/i18n.js';
 
 /** What `reserve` answers: a free app name, or the app holding the first candidate. */
 export type AppNameReservation = { name: string } | { taken: { name: string; label: string } };
@@ -63,13 +66,33 @@ export function newAppStep(
       return { taken: first ?? { name: namespace, label: namespace } };
     },
     async create(packageId, name, label) {
-      // The first-write pin refuses a draft that landed since `reserve`.
-      const receipt = await client.save('app', name, buildAppSkeleton(name, label), {
-        mode: 'draft',
-        packageId,
-        ifNoneMatch: '*',
-        surface: 'studio',
-      });
+      // The first-write pin refuses a draft that landed since `reserve`;
+      // objectstack#40125 — and the save states it is a create
+      // (`createOnly`), so a name the package holds PUBLISHED is refused too,
+      // not overwritten by the skeleton's publish below. Said in the
+      // translated taken-name sentence, never the door's wire text.
+      let receipt: unknown;
+      try {
+        receipt = await client.save('app', name, buildAppSkeleton(name, label), {
+          mode: 'draft',
+          packageId,
+          ifNoneMatch: '*',
+          createOnly: true,
+          surface: 'studio',
+        });
+      } catch (err) {
+        const e = err as { status?: unknown } | null;
+        if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
+          // The sentence names the holder's own label, as `reserve` reads it,
+          // or none when it has no label; never the identifier twice.
+          const held = await findTakenIdentifier(client, 'app', name, locale, { packageId }).catch(() => null);
+          throw Object.assign(
+            new Error(createTakenSentence('app', translateMetadataType('app', locale, 'App'), held ?? { name, label: '' }, locale)),
+            { cause: err },
+          );
+        }
+        throw err;
+      }
       // objectstack#37440 — the publish is pinned to the draft this create wrote (its receipt).
       const live = await publishSavedItem(
         client,

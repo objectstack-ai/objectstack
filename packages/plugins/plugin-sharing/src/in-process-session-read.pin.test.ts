@@ -81,7 +81,7 @@ async function listLinks(headers: Record<string, string>) {
         registerService: vi.fn(),
         getKernel: () => kernel,
     };
-    const plugin = new SharingServicePlugin({ enforce: false });
+    const plugin = new SharingServicePlugin();
     await plugin.start(ctx as unknown as PluginContext);
     for (const handler of hooks['kernel:ready'] ?? []) await handler();
 

@@ -257,10 +257,9 @@ interface Harness {
 /**
  * Boot the REAL plugin. The assembly under test is a closure inside its
  * `kernel:ready` handler, so nothing short of starting the plugin exercises the
- * production wiring. `enforce: false` keeps this to the share-link surface —
- * the RLS middleware and the rule subsystem are other cards' code and would
- * only add noise (the share-link service is registered in that posture too, by
- * design).
+ * production wiring. The sharing middleware and the rule subsystem start too
+ * (there is no posture without them); this file asserts the share-link
+ * surface only.
  */
 async function boot(opts: { tenancy: TenancyArm; session?: () => Session | undefined }): Promise<Harness> {
     const tables = fixtureTables();
@@ -297,7 +296,7 @@ async function boot(opts: { tenancy: TenancyArm; session?: () => Session | undef
         getKernel: () => kernel,
     };
 
-    const plugin = new SharingServicePlugin({ enforce: false });
+    const plugin = new SharingServicePlugin();
     await plugin.start(ctx as unknown as PluginContext);
     for (const handler of hooks['kernel:ready'] ?? []) await handler();
 

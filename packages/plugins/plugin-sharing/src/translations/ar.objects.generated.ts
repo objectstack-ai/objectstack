@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "مشاركة السجل",
-    pluralLabel: "مشاركات السجلات",
+    label: "تفاصيل المشاركة",
+    pluralLabel: "تفاصيل المشاركة",
     description: "سجلات مُشارَكة مع غير مالكها، صف واحد لكل منح.",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "حسب الكائن"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "يجب أن يبدأ الاسم بحرف لاتيني صغير وألا يحتوي إلا على أحرف لاتينية صغيرة وأرقام وشرطات سفلية، مثل route_web_leads. يعرّف الاسم القاعدة، ولا يجوز أن يكون اسم قاعدة يوفّرها تطبيق مثبّت."
       }
     }
   }

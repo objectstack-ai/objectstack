@@ -78,6 +78,9 @@ import {
   readTemplateNamespace,
   rewriteObjectNamePrefix,
   findStaleNamespacePrefixes,
+  readTemplatePackageIdentity,
+  rewritePackageIdentity,
+  findStalePackageIdentity,
   stripRetiredManifestKeys,
 } from './rewrite-identity.js';
 import { lookupTemplate, templateNames } from './template-registry.js';
@@ -168,6 +171,11 @@ function rewriteProjectIdentity(
   // shipping every remote template with a rewritten manifest namespace next to
   // untouched object names (#4902). See rewrite-identity.ts for the account.
   const templateNamespace = readTemplateNamespace(targetDir);
+  // The template's package id and name, read before the config rewrite below
+  // overwrites them: a translation bundle files the package's display name
+  // under its id, and both move with the config's.
+  const templatePackage = readTemplatePackageIdentity(targetDir);
+  const manifestId = deriveManifestId(projectName);
 
   // package.json — set .name and pin @objectstack/* deps to this scaffolder's
   // own exact version. All @objectstack packages (including create-objectstack)
@@ -231,7 +239,7 @@ function rewriteProjectIdentity(
     let cfg = fs.readFileSync(configPath, 'utf8');
     // `manifest.id` is a reverse-domain identifier, not a bare word — see
     // deriveManifestId() for why the namespace cannot be reused for it.
-    cfg = cfg.replace(/(\bid:\s*)(['"`])[^'"`]*\2/, `$1$2${deriveManifestId(projectName)}$2`);
+    cfg = cfg.replace(/(\bid:\s*)(['"`])[^'"`]*\2/, `$1$2${manifestId}$2`);
     cfg = cfg.replace(/(\bnamespace:\s*)(['"`])[^'"`]*\2/, `$1$2${namespace}$2`);
     cfg = cfg.replace(/(\bname:\s*)(['"`])[^'"`]*\2/, `$1$2${title}$2`);
     cfg = cfg.replace(/^[ \t]*description:\s*(['"`])[^'"`]*\1,?\r?\n/m, '');
@@ -264,6 +272,26 @@ function rewriteProjectIdentity(
           `name(s) still carry the template's '${templateNamespace}_' prefix:\n${shown}${more}\n` +
           `The generated project would fail 'objectstack build' on the ` +
           `\${namespace}_\${shortName} rule. This is a bug in the scaffolder, not in your input.`,
+      );
+    }
+  }
+
+  // src/**/*.ts — the package's id and name, wherever a translation bundle
+  // files the package's display name (`packages: { '<id>': { name } }`), move
+  // with the config's; verified the same way, for the same reason.
+  if (templatePackage.id) {
+    const srcDir = path.join(targetDir, 'src');
+    const from = { id: templatePackage.id, name: templatePackage.name };
+    const to = { id: manifestId, name: title };
+    rewritePackageIdentity(srcDir, from, to);
+    const stale = findStalePackageIdentity(srcDir, from, to);
+    if (stale.length > 0) {
+      const shown = stale.map((s) => `    src/${s.file}:${s.line}  ${s.text}`).slice(0, 5).join('\n');
+      throw new Error(
+        `Scaffolding rewrote the package id to '${manifestId}' but ${stale.length} line(s) still ` +
+          `carry the template's package id '${templatePackage.id}' or its name:\n${shown}\n` +
+          `Their translations would name a package this project is not. This is a bug in the ` +
+          `scaffolder, not in your input.`,
       );
     }
   }

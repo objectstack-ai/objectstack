@@ -185,8 +185,11 @@ const REFUSED_AT_TYPE = 0;
  * twin of the timesheet list view's renderer, registered the way every view
  * plugin is; the bare `object-timesheet` is the one authorable key, and its arm
  * landed with it. A named stopgap raise of that one key, on #31856's terms.
+ * Plus `app-shell:avatar-stack`, the seventh console product block's
+ * namespaced twin, on the same terms: the bare `avatar-stack` is the one
+ * authorable key, and its arm landed with it.
  */
-const NAMESPACED_REFUSED_AT_TYPE = 308;
+const NAMESPACED_REFUSED_AT_TYPE = 309;
 
 /** The bare registry keys — the population the card measured. */
 const BARE_KEYS = KNOWN_SCHEMA_TYPES.filter((key) => !key.includes(':'));
@@ -695,6 +698,16 @@ describe('registered NAMESPACED component types refused at `type` — a ratchet 
     expect(NAMESPACED_KEYS).not.toContain('app-shell:mcp:authorized-assistants');
     expect(BARE_KEYS).not.toContain('authorized-assistants');
     expect(refusedAtType('mcp:authorized-assistants')).toBe(false);
+  });
+
+  it('counts `auth:authorized-assistants` armed — it registered WITH its arm (objectstack#39905)', () => {
+    // One registry key (`skipFallback: true`, so no bare `authorized-assistants`
+    // and no `app-shell:` spelling), armed in `@object-ui/types/zod` in the same
+    // change, so the pin above did not move.
+    expect(NAMESPACED_KEYS).toContain('auth:authorized-assistants');
+    expect(NAMESPACED_KEYS).not.toContain('app-shell:auth:authorized-assistants');
+    expect(BARE_KEYS).not.toContain('authorized-assistants');
+    expect(refusedAtType('auth:authorized-assistants')).toBe(false);
   });
 
   it('counts `security:effective-access` armed — it registered WITH its arm', () => {

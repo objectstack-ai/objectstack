@@ -36,18 +36,18 @@ import {
   Clock,
   Star,
   StarOff,
-  ChevronRight,
   LayoutGrid,
   Layers,
   Search,
 } from 'lucide-react';
-import { NavigationRenderer, hasVisibleNavigationItems, type NavItemActionContext } from '@object-ui/layout';
+import { NavigationGroupSection, NavigationRenderer, hasVisibleNavigationItems, type NavItemActionContext } from '@object-ui/layout';
 import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { useFavorites } from '../hooks/useFavorites.js';
+import { useFavoriteElsewhere } from './favoriteOwner.js';
 import { useNavPins } from '../hooks/useNavPins.js';
 import { useNavActionDispatch } from '../hooks/useNavActionDispatch.js';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
@@ -83,6 +83,7 @@ import { LocalizedSidebarTrigger } from './LocalizedSidebarTrigger.js';
 import { SidebarAppMenu, SidebarDocsPortalMenu } from './SidebarAppMenu.js';
 import { InboxBell } from './InboxBell.js';
 import { AccountMenu } from './AccountMenu.js';
+import { withoutAccountMenuGroup } from './accountMenuNav.js';
 import { useCommandPalette, useCommandPaletteProviderMounted } from '../context/CommandPaletteProvider.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import {
@@ -97,7 +98,15 @@ import { SidebarWidthHandle } from './SidebarWidthHandle.js';
 import { useWorkspacePreference } from '../utils/workspacePreference.js';
 import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './SidebarItemMenu.js';
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
-import { favoriteAppSegment } from './listViewFavorites.js';
+import {
+  AllFavoritesEntry,
+  CompactFavoriteButton,
+  INERT_FAVORITE_ROW_BUTTON_CLASS,
+  allFavoritesEntryShown,
+  preventInertRowAuxClick,
+  sidebarContentFavorites,
+  useCompactFavoriteFace,
+} from './sidebarContentFavorites.js';
 import { useChatDockControl } from './chatDockControl.js';
 import {
   conversationFavoritePage,
@@ -111,6 +120,9 @@ import type { FavoriteItem } from '../hooks/useFavorites.js';
 import { usePhoneAppHomeSlot } from './PhoneAppHome.js';
 import { useSidebarFooterSlot } from './sidebarFooterSlot.js';
 import { SidebarDocsNavTarget } from './sidebarDocsNavSlot.js';
+import { useSidebarSections } from '../context/SidebarSectionsProvider.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { WorkbenchRecentSection } from './workbenchRecentRow.js';
 
 /**
  * The app's menu as the design mode edits it (objectstack#36363). Loaded on
@@ -118,20 +130,6 @@ import { SidebarDocsNavTarget } from './sidebarDocsNavSlot.js';
  * the menu's write needs, which no other sidebar row reads.
  */
 const DesignModeMenu = React.lazy(() => import('./DesignModeMenu.js'));
-
-/**
- * The class the Recent group's label carries so that, once the sidebar
- * collapses to icons, the hidden label takes no pointer events
- * (objectui#12744). The `SidebarGroupLabel` primitive hides a label there with
- * `opacity-0` and `-mt-8` only, so the invisible label lies over the lower half
- * of the navigation row just above it; this label has a click handler, so a
- * click on that row's icon toggled Recent instead of navigating. The variant is
- * the primitive's own hiding condition: in the expanded sidebar the label is
- * visible and still opens and closes Recent. `NavigationRenderer` (in
- * `@object-ui/layout`) gives its group labels the same class.
- */
-const HIDDEN_ICON_LABEL_NO_POINTER =
-  'group-data-[state=collapsed]:group-data-[collapsible=icon]:pointer-events-none';
 
 /**
  * The classes every group label here carries so that, once the sidebar
@@ -457,8 +455,10 @@ export function UnifiedSidebar({
     const navigation = withoutUnreadableObjectEntries(area.navigation, can);
     return navigation === area.navigation ? area : { ...area, navigation };
   });
+  // The Account app's `grp_account_menu` is the account menu's rows, never
+  // this sidebar's (objectstack#39901).
   const readableAppNavigation: NavigationItem[] | undefined = activeApp?.navigation
-    ? withoutUnreadableObjectEntries(activeApp.navigation, can)
+    ? withoutUnreadableObjectEntries(withoutAccountMenuGroup(activeApp.navigation as NavigationItem[]), can)
     : activeApp?.navigation;
   // A `doc` entry the member may not read is not drawn (objectui#10188) —
   // defence in depth behind the server's app read, which already drops it
@@ -633,8 +633,17 @@ export function UnifiedSidebar({
     [studioNavigationItems, applyPins],
   );
 
-  // Recent section collapsed by default
-  const [recentExpanded, setRecentExpanded] = React.useState(false);
+  // objectstack#39948 — whether Favorites and Recent are open: one choice per
+  // person, the same in every app (Favorites open, Recent closed until they
+  // choose). The workbench's Recent lists every app's entries.
+  const { sections, setSectionOpen } = useSidebarSections();
+  const onFavoritesCollapsedChange = React.useCallback(
+    (collapsed: boolean) => setSectionOpen('favorites', !collapsed),
+    [setSectionOpen],
+  );
+  const onRecentOpenChange = React.useCallback((open: boolean) => setSectionOpen('recent', open), [setSectionOpen]);
+  const recentLabelId = React.useId();
+  const workbench = context === 'app' && isWorkbenchApp(activeApp);
 
   // objectstack#35881 — on a phone the app's root is the app's home, its whole
   // menu: this sidebar draws its own navigation tree into the slot that page
@@ -694,10 +703,10 @@ export function UnifiedSidebar({
       className="-mx-0.5"
     />
   );
-  const contentFavorites = favorites
-    .filter(f => f.type !== 'nav')
-    .filter(f => f.type !== 'view' || matchAppBySegment(apps.filter((a: any) => a.active !== false), favoriteAppSegment(f.href)) === activeApp)
-    .slice(0, 8);
+  // objectstack#39946 — a business app lists its own favorites (and those no
+  // app owns); the workbench lists every app's, compact (`sidebarContentFavorites`).
+  const contentFavorites = sidebarContentFavorites(favorites, enabledApps, activeApp, workbench);
+  const compactFavoriteFace = useCompactFavoriteFace(enabledApps, contentObjectReading);
   // objectstack#37863 — a favourite conversation's row opens the drawer in
   // place on it (the target its history row opens), and its address only where
   // no drawer takes it: no host, the app's AI inquiry page (A4), or a click
@@ -724,16 +733,37 @@ export function UnifiedSidebar({
     chatDock.open(target);
     if (isMobile) setOpenMobile(false);
   };
+  // objectstack#39945 — a favorite starred in another app: its ⋯ offers that
+  // app's choices (「已收藏于 X」) in place of the toggle.
+  const favoriteElsewhere = useFavoriteElsewhere(
+    context === 'app' && activeApp ? appAddressSegment(apps, activeApp) : undefined,
+  );
   const contentFavoriteRow = (item: FavoriteItem, drag?: FavoriteRowDragProps) => {
     const unavailable = unavailableConversations.has(item.id);
     const unavailableText = t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' });
+    const face = workbench ? compactFavoriteFace(item) : undefined;
     return (
       <>
-        <SidebarMenuButton asChild tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}>
+        {face ? (
+          <CompactFavoriteButton
+            favorite={item}
+            face={face}
+            drag={drag}
+            onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
+            goneNote={unavailable ? unavailableText : undefined}
+            isMobile={isMobile}
+          />
+        ) : (
+        <SidebarMenuButton
+          asChild
+          tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}
+          className={unavailable ? INERT_FAVORITE_ROW_BUTTON_CLASS : undefined}
+        >
           <Link
             to={item.href}
             {...(drag ?? {})}
             onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
+            onAuxClick={unavailable ? preventInertRowAuxClick : undefined}
             aria-disabled={unavailable || undefined}
             data-unavailable={unavailable || undefined}
             className={unavailable ? 'text-muted-foreground line-through decoration-muted-foreground/60' : undefined}
@@ -745,27 +775,52 @@ export function UnifiedSidebar({
             {unavailable ? <span className="sr-only">{`(${unavailableText})`}</span> : null}
           </Link>
         </SidebarMenuButton>
+        )}
         <SidebarItemMenu
           label={item.label}
           href={item.href}
           isFavorite
           onToggleFavorite={() => removeFavorite(item.id)}
+          favoriteElsewhere={face?.unavailable ? null : favoriteElsewhere(item.id)}
           designPath={favoriteDesignPath(item, apps)}
         />
       </>
     );
   };
   const contentFavoriteRows = contentFavorites.length === 0
-    ? null
+    ? []
     : isMobile
       ? contentFavorites.map(item => <SidebarMenuItem key={item.id}>{contentFavoriteRow(item)}</SidebarMenuItem>)
-      : (
+      : [
           <SortableFavoriteRows
+            key="favorite-rows"
             items={contentFavorites}
             onReorder={reorderFavorites}
             renderRow={contentFavoriteRow}
-          />
-        );
+          />,
+        ];
+  // objectstack#39947 — the section's last row, 「全部收藏」, opens every
+  // favorite grouped by app, with the count against the cap.
+  if (allFavoritesEntryShown(favorites, enabledApps, activeApp, workbench)) {
+    contentFavoriteRows.push(
+      <AllFavoritesEntry
+        key="all-favorites"
+        favorites={favorites}
+        apps={enabledApps}
+        face={compactFavoriteFace}
+        onRemove={removeFavorite}
+        onOpen={(item, event) => {
+          if (item.type === 'conversation') openConversationFavorite(item, event);
+        }}
+        goneNote={(item) =>
+          unavailableConversations.has(item.id)
+            ? t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' })
+            : undefined
+        }
+        isMobile={isMobile}
+      />,
+    );
+  }
 
   // The app's menu: its context selectors, its area switcher and its
   // navigation tree. Drawn in the sidebar, and on a phone also into the app
@@ -851,6 +906,10 @@ export function UnifiedSidebar({
              // The app home lists the menu alone: no Favorites section there
              // (objectstack#35881), nor while the design mode is on (objectstack#36362).
              extraFavorites={where === 'home' || designMode ? undefined : contentFavoriteRows}
+             favoritesCollapsed={!sections.favorites}
+             // objectstack#39946 — the workbench's Favorites follow its menu.
+             favoritesPlacement={workbench ? 'end' : 'start'}
+             onFavoritesCollapsedChange={where === 'home' ? undefined : onFavoritesCollapsedChange}
              pinnedOrder={pinnedIds}
              onPinnedReorder={reorderPins}
              resolveTargetLabel={resolveNavTargetLabel}
@@ -964,34 +1023,41 @@ export function UnifiedSidebar({
                row of its own. An app whose navigation declares none shows
                none. */}
 
-           {/* Recent Items */}
-           {recentItems.length > 0 && (
-             <SidebarGroup>
-               <SidebarGroupLabel
-                 className={`flex items-center gap-1.5 cursor-pointer select-none ${HIDDEN_ICON_LABEL_NO_POINTER} ${HIDDEN_ICON_LABEL_NOT_FOCUSABLE}`}
-                 onClick={() => setRecentExpanded(prev => !prev)}
-               >
-                 <ChevronRight className={`h-3 w-3 transition-transform duration-150 ${recentExpanded ? 'rotate-90' : ''}`} />
-                 <Clock className="h-3.5 w-3.5" />
-                 {t('sidebar.recent', { defaultValue: 'Recent' })}
-               </SidebarGroupLabel>
-               {recentExpanded && (
-               <SidebarGroupContent>
-                 <SidebarMenu>
-                   {recentItems.slice(0, 5).map(item => (
-                     <SidebarMenuItem key={item.id}>
-                       <SidebarMenuButton asChild tooltip={recentLabel(item)}>
-                         <Link to={item.href}>
-                           {contentTile(item.type, recentItemObject(item))}
-                           <span className="truncate">{recentLabel(item)}</span>
-                         </Link>
-                       </SidebarMenuButton>
-                     </SidebarMenuItem>
-                   ))}
-                 </SidebarMenu>
-               </SidebarGroupContent>
-               )}
-             </SidebarGroup>
+           {/* Recent Items — a disclosure whose state is kept (objectstack#39948).
+               The workbench lists every app's, compact (`workbenchRecentRow`). */}
+           {workbench ? (
+             <WorkbenchRecentSection
+               apps={enabledApps}
+               title={t('sidebar.recent', { defaultValue: 'Recent' })}
+               open={sections.recent}
+               onOpenChange={onRecentOpenChange}
+               isMobile={isMobile}
+             />
+           ) : recentItems.length > 0 && (
+             <NavigationGroupSection
+               label={
+                 <span className="flex items-center gap-1.5">
+                   <Clock className="h-3.5 w-3.5" />
+                   {t('sidebar.recent', { defaultValue: 'Recent' })}
+                 </span>
+               }
+               open={sections.recent}
+               onOpenChange={onRecentOpenChange}
+               isMobile={isMobile}
+               labelId={recentLabelId}
+               data-testid="sidebar-recent"
+             >
+               {recentItems.slice(0, 5).map(item => (
+                 <SidebarMenuItem key={item.id}>
+                   <SidebarMenuButton asChild tooltip={recentLabel(item)}>
+                     <Link to={item.href}>
+                       {contentTile(item.type, recentItemObject(item))}
+                       <span className="truncate">{recentLabel(item)}</span>
+                     </Link>
+                   </SidebarMenuButton>
+                 </SidebarMenuItem>
+               ))}
+             </NavigationGroupSection>
            )}
            </>
          ) : (

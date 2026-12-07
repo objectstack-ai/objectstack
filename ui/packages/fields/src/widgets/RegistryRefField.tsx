@@ -40,6 +40,7 @@ import {
   type PermissionSetHolder,
 } from './permissionSetHolders.js';
 import { loadPreferenceOptions, type PreferenceList, type PreferenceOptionItem } from './preferenceOptions.js';
+import { NOTIFICATION_TEMPLATE_OBJECT, NotificationTopicVariables } from './NotificationTopicVariables.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 
@@ -156,6 +157,26 @@ import { useFieldTranslation } from './useFieldTranslation.js';
  * still commits the typed text as written. The census pin
  * `free-text-combobox-census-39560.test.ts` lists every combobox that offers
  * such a row and holds each to this order.
+ *
+ * ### A registered topic by its name (objectstack#39651)
+ *
+ * A topic a platform feature registered (ruling 7409753977 on #39412, D) is
+ * drawn by the label the door serves, its value beside it, with its one-line
+ * description under it in the list — as the door words them, never
+ * translated here. On a notification template's record form the chosen
+ * topic's variables are listed under the picker
+ * (`./NotificationTopicVariables.tsx`).
+ *
+ * ### A notification template's channel (objectstack#39660)
+ *
+ * A template's `channel` declares `notification-channel` too, and stays free
+ * text with its own refusal (`channel_renders_template`, ruling E on #30527).
+ * On that object's record form (the stamp `withFormObject` writes) the face
+ * lists the door's `templateChannels` — exactly the values that refusal
+ * accepts, no `*` — instead of the preference's `channels`. It is a dropdown
+ * of those values: no "Use «text»" row, since any other value is one the
+ * server refuses. A stored row naming another channel still shows that value,
+ * marked "not in the list", as on every list.
  */
 
 export type { RegistryItemHeader };
@@ -231,7 +252,7 @@ const REGISTRY_READER: CatalogReader<RegistryLister> = {
 /** The fillable arm: the preference options door, through the host's fetch. */
 const PREFERENCE_READER: CatalogReader<ApiFetch> = {
   readerOf: (origin) => (typeof origin === 'function' ? (origin as ApiFetch) : null),
-  read: (doFetch, list) => loadPreferenceOptions(doFetch).then((options) => options[list as PreferenceList]),
+  read: (doFetch, list) => loadPreferenceOptions(doFetch, list as PreferenceList),
 };
 
 /** A settled answer, with the inputs it answers for. */
@@ -601,13 +622,16 @@ function preferenceText(
     });
   }
   if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: item.name });
-  return item.name;
+  // A registered topic reads as its label beside its value, as a registry item does.
+  return itemText(item);
 }
 
 interface FillableOption {
   value: string;
   label: string;
   notConfigured: boolean;
+  /** A registered topic's description, drawn under its label in the list. */
+  description?: string;
 }
 
 function matchesSearch(option: FillableOption, needle: string): boolean {
@@ -643,8 +667,18 @@ function rankedMatches(options: readonly FillableOption[], needle: string): Fill
 }
 
 export interface PreferenceOptionFieldProps extends FieldWidgetComponentProps<string> {
-  /** Which of the preference options door's two lists this field offers. */
+  /** Which of the preference options door's lists this field offers. */
   preferenceList: PreferenceList;
+}
+
+/**
+ * Whether a typed value the list does not hold is offered for commit. Every
+ * list but a template's channels: those are exactly the values the template's
+ * `channel_renders_template` rule accepts, so a typed other value is one the
+ * server refuses (see "A notification template's channel" in the file header).
+ */
+function offersTypedValue(list: PreferenceList): boolean {
+  return list !== 'templateChannels';
 }
 
 /**
@@ -674,6 +708,11 @@ export function PreferenceOptionField({
   const entry = listed?.find((item) => item.name === current);
   const notInList = listed !== null && listed.length > 0 && current !== '' && !entry;
   const notInListText = t('fields.preferenceOption.notInList', { value: current });
+  // objectstack#39651 — the chosen topic's variables, on a template's form only.
+  const variables =
+    preferenceList === 'topics' && listed !== null && readFormObject(props.field) === NOTIFICATION_TEMPLATE_OBJECT ? (
+      <NotificationTopicVariables topic={current} entry={entry} />
+    ) : null;
 
   if (readonly) {
     if (!current) return <EmptyValue />;
@@ -705,7 +744,7 @@ export function PreferenceOptionField({
   // A failed or empty answer is no list at all: the plain text box, with no
   // notice, writing exactly what is typed.
   if (!listed || listed.length === 0) {
-    return (
+    const box = (
       <Input
         {...domProps}
         data-testid={`${testId}-input`}
@@ -716,19 +755,29 @@ export function PreferenceOptionField({
         aria-invalid={!!error}
       />
     );
+    return variables ? (
+      <div>
+        {box}
+        {variables}
+      </div>
+    ) : (
+      box
+    );
   }
 
   const options: FillableOption[] = listed.map((item) => ({
     value: item.name,
     label: preferenceText(item, preferenceList, t),
     notConfigured: !item.configured,
+    ...(item.description && !item.wildcard ? { description: item.description } : {}),
   }));
   // A stored value the list does not hold stays its own option, marked.
   if (notInList) options.unshift({ value: current, label: notInListText, notConfigured: false });
 
   const filtered = rankedMatches(options, search.trim());
   // The typed text is offered as written whenever it is not already a value.
-  const offerTyped = search.trim() !== '' && !options.some((option) => option.value === search);
+  const offerTyped =
+    offersTypedValue(preferenceList) && search.trim() !== '' && !options.some((option) => option.value === search);
   const commit = (next: string) => {
     onChange(next);
     setOpen(false);
@@ -739,7 +788,7 @@ export function PreferenceOptionField({
   // (objectui#3318). `name` is withheld: the trigger is a button, not a
   // submission control (the `ObjectRefField` reasoning).
   const { name: _domName, ...triggerDomProps } = domProps;
-  return (
+  const picker = (
     <Popover
       open={open}
       onOpenChange={(next) => {
@@ -788,7 +837,16 @@ export function PreferenceOptionField({
                     <Check
                       className={cn('mr-2 h-4 w-4', current === option.value ? 'opacity-100' : 'opacity-0')}
                     />
-                    {option.label}
+                    {option.description ? (
+                      <div className="min-w-0">
+                        <div>{option.label}</div>
+                        <div className="text-xs text-muted-foreground" data-testid={`${testId}-description`}>
+                          {option.description}
+                        </div>
+                      </div>
+                    ) : (
+                      option.label
+                    )}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -810,6 +868,14 @@ export function PreferenceOptionField({
       </PopoverContent>
     </Popover>
   );
+  return variables ? (
+    <div>
+      {picker}
+      {variables}
+    </div>
+  ) : (
+    picker
+  );
 }
 
 /** `notification-topic`: a notification topic, from the list or typed. */
@@ -817,9 +883,15 @@ export function NotificationTopicField(props: FieldWidgetComponentProps<string>)
   return <PreferenceOptionField {...props} preferenceList="topics" />;
 }
 
-/** `notification-channel`: a notification channel, from the list or typed. */
+/**
+ * `notification-channel`: a notification channel, from the list or typed; on a
+ * notification template's record form, one of the channels a template is read
+ * for (see "A notification template's channel" in the file header).
+ */
 export function NotificationChannelField(props: FieldWidgetComponentProps<string>) {
-  return <PreferenceOptionField {...props} preferenceList="channels" />;
+  const list: PreferenceList =
+    readFormObject(props.field) === NOTIFICATION_TEMPLATE_OBJECT ? 'templateChannels' : 'channels';
+  return <PreferenceOptionField {...props} preferenceList={list} />;
 }
 
 export default RegistryRefField;

@@ -67,10 +67,13 @@ way: their object, view, menu entry, `src/data/articles.ts` and its entry in
    their export lines in `src/views/index.ts`, and the Companies and Contacts
    entries in `src/apps/main.app.ts` (put your own objects there instead —
    see [The Console](#the-console) below).
-3. Point `starter.test.ts` at your own objects (rename the file to match). It
+3. Delete the `<namespace>_company` and `<namespace>_contact` entries under
+   `objects` in each file of `src/translations/`: `pnpm validate` refuses a
+   translation of an object, or a view, the app no longer has.
+4. Point `starter.test.ts` at your own objects (rename the file to match). It
    imports `Company`, `Contact` and `Article`, so it stops compiling until you
    do.
-4. Run `pnpm validate` and `pnpm test`.
+5. Run `pnpm validate` and `pnpm test`.
 
 ## Search the help articles
 
@@ -131,6 +134,36 @@ reverse of the `mcp` connector below (which lets your app *call* other MCP
 servers). See [Connect an MCP Client](https://objectstack.ai/docs/ai/connect-mcp)
 for OAuth, API keys, and which objects/actions become tools.
 
+## Languages
+
+The app ships in every language the platform does — English, Simplified and
+Traditional Chinese, Spanish, Arabic, French, Brazilian Portuguese, Russian,
+German, Japanese and Korean — and the Console's language menu offers each one.
+`src/translations/` holds one file per language (`zh-Hans.translation.ts`, …),
+and `objectstack.config.ts` lists the same languages in `i18n.supportedLocales`.
+English is the source language: your objects' own labels are written in it,
+and `en.translation.ts` restates them.
+
+`objectstack generate` writes labels in English only, so a field or object you
+add is untranslated in the other languages until you add it to their files:
+
+```bash
+pnpm i18n:check   # every label each language still lacks; fails while any is missing
+```
+
+Run it before a release, not on every change: neither `pnpm validate` nor CI
+checks that every label is translated, and an untranslated label shows its
+English text.
+
+To ship fewer languages, for each one you drop:
+
+1. Delete its file in `src/translations/` (`ja.translation.ts`), and its
+   import and its entry in `src/translations/index.ts`.
+2. Delete its tag (`'ja'`) from `supportedLocales` in `objectstack.config.ts`.
+3. Run `pnpm i18n:check` and `pnpm validate`.
+
+Keep `en`: it is the source language, the one the others fall back to.
+
 ## Layout
 
 - `objectstack.config.ts` — environment manifest (objects, API, plugins), and
@@ -143,6 +176,8 @@ for OAuth, API keys, and which objects/actions become tools.
 - `src/knowledge/` — the knowledge source over the help articles, listed by
   name in `knowledgeSources`, described in
   [Search the help articles](#search-the-help-articles)
+- `src/translations/` — one file per language, listed by name in
+  `translations`, described in [Languages](#languages)
 - `src/data/` — sample rows, seeded on each boot. `objectstack generate` writes
   no seed, so the config lists each one by name in `data`: list a new one there
   too

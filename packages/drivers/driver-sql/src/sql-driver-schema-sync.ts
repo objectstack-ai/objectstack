@@ -172,8 +172,9 @@
 import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
+import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
 import { isJsonColumnType, mediaColumnMoveDialect, mediaColumnMovePlan, type MediaColumnMovePlan, type MediaColumnMoveRefusal, type MediaColumnMoveScan } from './media-column-move.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { recoverUnencodedJsonText } from './unencoded-json-text.js';
@@ -557,6 +558,11 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
         return true;
       case 'widen_varchar':
       case 'narrow_varchar':
+        // #35862: a TEXT source is the keyed-TEXT conversion, with its own
+        // data check, restated definition and bounded lock wait.
+        if (op.type === 'narrow_varchar' && isTextFamilyColumn(ci?.type)) {
+          return convertMysqlTextColumnToVarchar(this, table, column, op.to, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS);
+        }
         await this.knex.raw(`ALTER TABLE ?? MODIFY ?? varchar(${op.to})`, [table, column]);
         return true;
       case 'drop_column':
@@ -1413,7 +1419,11 @@ export async function detectManagedDrift(this: Pick<SchemaSyncHost, 'detectTable
   const out: ManagedDriftEntry[] = [];
   for (const [tableName, meta] of tables) {
     if (!(await this.knex.schema.hasTable(tableName))) continue;
-    out.push(...(await this.detectTableDrift(tableName, meta.fields, meta.indexes)));
+    const entries = await this.detectTableDrift(tableName, meta.fields, meta.indexes);
+    // #35862: the TEXT → varchar(n) conversion's category is the data's to
+    // decide, so its probe runs here, on the plan's own read of the data.
+    await applyTextToVarcharPreflight(this.knex, entries);
+    out.push(...entries);
   }
   out.sort((a, b) => (a.table === b.table ? (a.column ?? '').localeCompare(b.column ?? '') : a.table.localeCompare(b.table)));
   return out;

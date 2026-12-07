@@ -43,6 +43,8 @@ import {
 import type { SchemaDiffEntry } from '@objectstack/spec/shared';
 import { SystemFieldName } from '@objectstack/spec/system';
 
+import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
+
 // ───────────────────────────────────────────────────────────────────────
 // Unique-scope vocabulary (ADR-0120)
 // ───────────────────────────────────────────────────────────────────────
@@ -1072,6 +1074,15 @@ function isCharacterColumn(type: string | undefined): boolean {
 }
 
 /**
+ * Is this physical column MySQL's TEXT family (`tinytext`, `text`,
+ * `mediumtext`, `longtext`), the column type MySQL refuses to key without a
+ * key length? Anchored, so `varchar` and `json` never match.
+ */
+export function isTextFamilyColumn(type: string | undefined): boolean {
+  return /^(tiny|medium|long)?text$/i.test(String(type ?? '').trim());
+}
+
+/**
  * Is this physical column one that ACCEPTS a stringified JSON array without
  * complaint — i.e. `varchar`/`char`/`text` in any dialect's spelling (#11535)?
  *
@@ -1953,6 +1964,75 @@ export function diffManagedTable(args: {
           category: 'destructive',
           op: { type: 'narrow_varchar', table, column: fieldName, to: declaredMaxLength, from: col.maxLength },
           message: `${table}.${fieldName}: metadata caps at ${declaredMaxLength} chars but the column allows ${col.maxLength} — narrowing may truncate.${DESTRUCTIVE_COLUMN_REMEDY.narrow_varchar}`,
+        });
+      }
+    }
+
+    // ── a field the emitter builds as varchar(n) over a MySQL TEXT column ──
+    //
+    // The upgrade shape: a column created as TEXT before its field declared a
+    // usable bound stays TEXT, because the additive sync never rewrites a
+    // column's type. MySQL then refuses every index that keys it
+    // (ER_BLOB_KEY_WITHOUT_LENGTH), and the varchar branch above never sees it:
+    // `isCharacterColumn` does not match `text`.
+    //
+    // MySQL only. Postgres keys a `text` column directly, so a TEXT column there
+    // is no divergence anything refuses; SQLite has no length to converge.
+    //
+    // The op is `narrow_varchar` because that is the conversion: the column
+    // goes from a wider type to `varchar(n)`. `from` stays absent, since the
+    // source column has no varchar length; the apply arm reads the catalog and
+    // recognises the TEXT source there.
+    //
+    // ## Category `needs_confirm`, decided by the data, never `destructive`
+    //
+    // Every database this describes is ALREADY SERVING, and
+    // `runArtifactBootMigrationGate` refuses a boot for `destructive` alone, so
+    // a `destructive` spelling would crash-loop a deployment whose rows all fit.
+    // The conversion loses nothing when no stored value is longer than n.
+    // Whether that is true is a question about the DATA, so the pure differ
+    // cannot answer it: the driver's plan-side probe
+    // (`applyTextToVarcharPreflight`) reads the rows, and when some are longer
+    // it adds an `applyLimit` naming them. The apply arm probes again before the
+    // ALTER and refuses on any such row, under strict SQL mode, so a value
+    // written between plan and apply still cannot be truncated.
+    //
+    // ## Only a column keyed by PLAIN indexes alone
+    //
+    // A UNIQUE index over a TEXT column is already built on MySQL: the driver
+    // keys it through its hash-shadow digest, a functional key part, so nothing
+    // is refused and the column is not drift. Only a plain index has no such
+    // fallback, so the branch fires only when no unique index keys the column
+    // (`keyedColumns` answers `unique: true` once any of its indexes is
+    // unique). A column keyed by both kinds is left as it was before this
+    // branch: its plain index stays refused and reported at boot.
+    if (
+      dialect === 'mysql' &&
+      !declaresJsonColumn &&
+      declaredMaxLength !== undefined &&
+      isTextFamilyColumn(col.type) &&
+      keyedColumns?.get(fieldName)?.unique === false &&
+      varcharColumnChars !== undefined
+    ) {
+      const chars = varcharColumnChars(field, keyedColumns?.get(fieldName));
+      if (chars !== null) {
+        out.push({
+          kind: 'type_mismatch',
+          remoteName: table,
+          table,
+          column: fieldName,
+          expected: `varchar(${chars})`,
+          actual: String(col.type),
+          severity: 'error',
+          category: 'needs_confirm',
+          op: { type: 'narrow_varchar', table, column: fieldName, to: chars },
+          message:
+            `${table}.${fieldName}: metadata caps at ${chars} chars, so ObjectStack builds this column as ` +
+            `varchar(${chars}), but the existing column is ${String(col.type).toUpperCase()}: it was created ` +
+            `before the bound was declared, and the additive sync never changes a column's type. MySQL ` +
+            `cannot key a TEXT column, so any index over it is refused. "os migrate plan" checks the stored ` +
+            `values and "os migrate apply" converts the column, keeping its NOT NULL and DEFAULT; it refuses ` +
+            `while any row holds a value longer than ${chars} characters.`,
         });
       }
     }
@@ -3732,6 +3812,10 @@ export function diffManagedIndexes(args: {
     // is gone, and `drop_index` is the right remedy — but the report must name
     // the constraint it enforced, not the digest column it stored.
     const po = enforcedIndexKey(p);
+    // One exception, named and never derived: a plain index a platform release
+    // stopped declaring, which a drop loses nothing to (`retired-generated-indexes.ts`).
+    // Every other orphan stays `destructive`.
+    const retired = retiredGeneratedIndex(table, p);
     out.push({
       kind: 'unmapped_index',
       remoteName: table,
@@ -3740,11 +3824,12 @@ export function diffManagedIndexes(args: {
       expected: '(absent)',
       actual: indexSignature(po.columns, p.unique, po.nullSafeColumns),
       severity: 'warning',
-      category: 'destructive',
+      category: retired ? 'safe' : 'destructive',
       op: { type: 'drop_index', table, column: p.columns[0], indexName: p.name },
-      message:
-        `${table}: index '${p.name}' ${indexSignature(po.columns, p.unique, po.nullSafeColumns)} carries ObjectStack's generated naming ` +
-        `but matches no declared index (orphaned) — "os migrate apply --allow-destructive" to drop it.`,
+      message: retired
+        ? retiredGeneratedIndexDropMessage(retired)
+        : `${table}: index '${p.name}' ${indexSignature(po.columns, p.unique, po.nullSafeColumns)} carries ObjectStack's generated naming ` +
+          `but matches no declared index (orphaned) — "os migrate apply --allow-destructive" to drop it.`,
     });
   }
 

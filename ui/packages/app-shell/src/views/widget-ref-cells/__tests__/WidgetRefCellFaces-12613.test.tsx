@@ -32,8 +32,8 @@ import type { ObjectPermissionConfig } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '@object-ui/fields';
 // The faces are what the registration loads lazily; imported at module scope
 // so the lazy factory below resolves at once (AGENTS.md, flaky-test rule).
-import { ObjectRefCellFace, RecipientCellFace } from '../WidgetRefCellFaces';
-import { ObjectRefCell, RecipientCell } from '../widget-ref-cell-renderers';
+import { ObjectRefCellFace, QueueRefCellFace, RecipientCellFace } from '../WidgetRefCellFaces';
+import { ObjectRefCell, QueueRefCell, RecipientCell } from '../widget-ref-cell-renderers';
 
 afterEach(() => cleanup());
 
@@ -108,9 +108,10 @@ const cell = (i: number) => screen.getByTestId(`cell-${i}`);
 const unresolvedMark = (i: number) => cell(i).querySelector('[data-slot="unresolved-reference"]');
 
 describe('objectui#12613 — the registered faces, through the key a declared widget resolves to', () => {
-  it('registers both faces under the widget keys', () => {
+  it('registers the faces under the widget keys', () => {
     expect(getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'object-ref' }))).toBe(ObjectRefCell);
     expect(getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'recipient-picker' }))).toBe(RecipientCell);
+    expect(getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'queue-ref' }))).toBe(QueueRefCell);
   });
 
   it('a rule with recipient `sales_manager` renders "Sales Manager", and its object renders "Account"', async () => {
@@ -293,5 +294,60 @@ describe('objectui#12613 — the `recipient-picker` face', () => {
     expect(cell(0)).toHaveTextContent('sales_manager');
     expect(unresolvedMark(0)).toBeNull();
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+describe('the `queue-ref` face — a queue member names its queue by label', () => {
+  const DECLARED_QUEUES = [{ name: 'support_intake', label: 'Support Intake' }];
+  const ORG_QUEUES = [{ id: 'q_1', name: 'weixiu_zu', label: '维修组' }, { id: 'q_2', name: 'night_desk' }];
+  function queueSource() {
+    return { find: vi.fn(async (object: string) => ({ data: object === 'sys_queue' ? ORG_QUEUES : [] })) };
+  }
+
+  it('names declared and organization queues by label, the stored name a hover away, with one read of each source', async () => {
+    const store = metadataStore({ queue: DECLARED_QUEUES });
+    const ds = queueSource();
+    // A queue-member row: its `recipient_type` is the MEMBER's kind, never read.
+    const member = { queue: 'weixiu_zu', recipient_type: 'position', recipient_id: 'sales_manager' };
+    renderFaces(
+      QueueRefCellFace,
+      [
+        { value: 'weixiu_zu', dependentValues: member },
+        { value: 'support_intake' },
+        { value: 'night_desk' },
+      ],
+      { dataSource: ds, store },
+    );
+
+    await waitFor(() => expect(cell(0)).toHaveTextContent('维修组'));
+    expect(cell(0)).not.toHaveTextContent('weixiu_zu');
+    expect(cell(0).querySelector('[title]')).toHaveAttribute('title', '维修组 (weixiu_zu)');
+    expect(cell(1)).toHaveTextContent('Support Intake');
+    // A queue with no label is named by its name, which is all it has.
+    expect(cell(2)).toHaveTextContent('night_desk');
+    expect(unresolvedMark(2)).toBeNull();
+    expect(store.ensureType).toHaveBeenCalledTimes(1);
+    expect(store.ensureType).toHaveBeenCalledWith('queue');
+    expect(store.ensureType).not.toHaveBeenCalledWith('position');
+    expect(ds.find).toHaveBeenCalledTimes(1);
+    expect(ds.find).toHaveBeenCalledWith('sys_queue', { $top: 500, $orderby: { name: 'asc' } });
+  });
+
+  it('draws a name neither list holds as the raw name, muted — the machine name is the fallback', async () => {
+    renderFaces(QueueRefCellFace, [{ value: 'retired_desk' }], {
+      dataSource: queueSource(),
+      store: metadataStore({ queue: DECLARED_QUEUES }),
+    });
+
+    await waitFor(() => expect(unresolvedMark(0)).not.toBeNull());
+    expect(cell(0)).toHaveTextContent('retired_desk');
+  });
+
+  it('draws the stored text exactly as the text cell does without the metadata store', () => {
+    const ds = queueSource();
+    renderFaces(QueueRefCellFace, [{ value: 'weixiu_zu' }], { dataSource: ds });
+    expect(cell(0)).toHaveTextContent('weixiu_zu');
+    expect(unresolvedMark(0)).toBeNull();
+    expect(ds.find).not.toHaveBeenCalled();
   });
 });

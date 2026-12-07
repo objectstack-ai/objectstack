@@ -72,6 +72,7 @@ const MEMO_DEP_KEYS = [
   'headerSystemActions',
   'isFavorite',
   'onToggleFavorite',
+  'favoriteElsewhere',
   'objectLabelNote',
 ] as const;
 
@@ -101,6 +102,7 @@ const BASE: RecordContextValue = {
   headerSystemActions: [],
   isFavorite: false,
   onToggleFavorite: () => {},
+  favoriteElsewhere: null,
   objectLabelNote: 'Managed by the identity provider',
 };
 
@@ -117,6 +119,7 @@ const CHANGED: RecordContextValue = {
   headerSystemActions: [{ name: 'edit' }],
   isFavorite: true,
   onToggleFavorite: () => {},
+  favoriteElsewhere: { appLabel: 'CRM', onOpen: () => {}, onRemove: () => {} },
   objectLabelNote: 'Administrator configuration',
 };
 

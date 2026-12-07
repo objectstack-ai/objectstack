@@ -1473,14 +1473,40 @@ export default defineConfig({
             // Scoping the capture to the directory is also what the group MEANS:
             // the validators are what has no eager reader, not everything they
             // happen to import. Their non-zod dependencies fall back to
-            // `framework`, which is where they were and where they belong.
+            // `framework` when the first screen reaches them, and to
+            // `framework-lazy` when it does not (objectstack#40109, see that
+            // group below): a framework chunk either way, never a plugin's.
             {
               name: 'types-zod',
               test: /[\\/]packages[\\/]types[\\/]src[\\/]zod[\\/]/,
               priority: 82,
               includeDependenciesRecursively: false,
             },
-            { name: 'framework', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 80 },
+            //
+            // ## `framework`, `ui-components` and `infrastructure` claim only what the first screen runs (objectstack#39937)
+            //
+            // These three groups are static imports of the entry, and a group
+            // claims by module ID. So every module of `core`, `react`, `types`,
+            // `components`, `fields`, `auth`, `permissions` and `tenant` was
+            // downloaded on every page load, including one the source reaches
+            // only through `import()`. `fields`' `MarkdownContent` is one: its
+            // only readers are a `recoverableLazy` and an `import()`, yet it sat
+            // in `ui-components`, and its static import of `react-markdown`
+            // made the whole `vendor-react-markdown` chunk eager. The
+            // `$initial` tag is the repair `vendor-objectstack` got in
+            // objectui#11101. Each group now claims only modules statically
+            // reachable from the entry, and a lazily used module goes to the
+            // group's lazy tail (`framework-lazy`, `ui-components-lazy`,
+            // `infrastructure-lazy`, below `infrastructure`).
+            //
+            // ⛔ The tag moves nothing the first paint needs, because `$initial`
+            // IS the entry's static closure. The bytes are recorded once, on
+            // `MAX_EAGER_CLOSURE_GZIP_BYTES` in
+            // `scripts/check-eager-closure-budget.mjs`, ⛔ not here. A module of
+            // these packages that now lands in a lazy chunk is no membership
+            // stray: `evaluatePerChunkMembership` judges the eager landings,
+            // and that is where a ceiling can be dodged.
+            { name: 'framework', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 80, tags: ['$initial'] },
             //
             // ## The record-form date picker leaves the eager line (objectui#12622)
             //
@@ -1532,9 +1558,96 @@ export default defineConfig({
               priority: 82,
               includeDependenciesRecursively: false,
             },
-            { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80 },
+            //
+            // ## The rich text editor leaves the eager line (objectstack#40012)
+            //
+            // The `richtext` field's formatted editor (TipTap on ProseMirror)
+            // is reached only through `RichTextField`'s `import()` of
+            // `widgets/rich-text-editor/RichTextEditor`. The directory alone is
+            // not enough here, unlike the date picker and the grid above: that
+            // directory also matches `ui-components`' test, whose default
+            // recursive capture takes the editor's npm dependencies with it,
+            // and they stayed in `ui-components` after the directory moved
+            // (measured: +125 KB gzip eager). So this group also names the
+            // editor's own packages: `@tiptap/*`, the `prosemirror-*` packages
+            // `@tiptap/pm` re-exports and their dependencies (`orderedmap`,
+            // `rope-sequence`, `w3c-keyname`), `linkifyjs` (the link mark) and
+            // `fast-equals` (`@tiptap/react`'s state selector; the copy
+            // `vendor-charts` reaches stays there, priority 90).
+            // `PER_CHUNK_MEMBERSHIP_CARVE_OUTS` in
+            // `scripts/check-eager-closure-budget.mjs` holds the directory to
+            // this chunk and errors if the chunk joins the eager closure.
+            // `includeDependenciesRecursively: false` for the reason given on
+            // `fields-date-picker`.
+            {
+              name: 'fields-rich-editor',
+              test: /[\\/](?:packages[\\/]fields[\\/]src[\\/]widgets[\\/]rich-text-editor[\\/]|node_modules[\\/](?:@tiptap[\\/]|prosemirror-[a-z-]+[\\/]|orderedmap[\\/]|rope-sequence[\\/]|w3c-keyname[\\/]|linkifyjs[\\/]|fast-equals[\\/]))/,
+              priority: 82,
+              includeDependenciesRecursively: false,
+            },
+            //
+            // ## The code surface's highlighter leaves the eager line (objectstack#40010)
+            //
+            // `code` and `json` fields edit and read through `CodeSurface`,
+            // which sits in `ui-components` with the rest of `packages/fields`.
+            // Its highlighter, `lowlight` with nine `highlight.js` grammars, is
+            // reached only through `CodeSurface`'s `import()` of
+            // `widgets/code-highlight/highlightCode`. As with the rich text
+            // editor above, the directory alone would leave its npm
+            // dependencies in `ui-components` through that group's recursive
+            // capture, so this group names `lowlight` and `highlight.js` too.
+            // Not `devlop` (lowlight's assertion helper): the eager
+            // `vendor-markdown` family reaches it through `micromark`, and
+            // claiming it here would make this chunk eager. `plugin-markdown`'s
+            // `rehype-highlight` reaches the same packages and now imports them
+            // from this chunk; both importers are lazy.
+            // `PER_CHUNK_MEMBERSHIP_CARVE_OUTS` in
+            // `scripts/check-eager-closure-budget.mjs` holds the directory to
+            // this chunk and errors if the chunk joins the eager closure.
+            // `includeDependenciesRecursively: false` for the reason given on
+            // `fields-date-picker`.
+            {
+              name: 'fields-code-highlight',
+              test: /[\\/](?:packages[\\/]fields[\\/]src[\\/]widgets[\\/]code-highlight[\\/]|node_modules[\\/](?:lowlight|highlight\.js)[\\/])/,
+              priority: 82,
+              includeDependenciesRecursively: false,
+            },
+            // `$initial`: see the note on `framework` above (objectstack#39937).
+            { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80, tags: ['$initial'] },
             { name: 'ui-layout', test: /[\\/]packages[\\/]layout[\\/]/, priority: 80 },
-            { name: 'infrastructure', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 80 },
+            { name: 'infrastructure', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 80, tags: ['$initial'] },
+            //
+            // ## The lazy tails: a foundation module never lands in a plugin chunk (objectstack#40109)
+            //
+            // The three `$initial` groups above leave every module the first
+            // screen does not reach statically unclaimed. Unclaimed, such a
+            // module is taken by the recursive capture of the first lower group
+            // that imports it, which is a `plugin-*` group (priority 70). That
+            // inverts the layering: `packages/types/src/complex.ts` went to
+            // `plugin-dashboard`, the `types-zod` validators import it, and
+            // `plugin-dashboard` imports the validators. Two lazy chunks then
+            // import each other, and which body runs first depends on which
+            // importer the page loads first: entered through `plugin-charts`,
+            // `types-zod` read the dashboard widget list before
+            // `plugin-dashboard` had defined it and threw, so no chart drew,
+            // while a page entering the pair the other way round rendered.
+            //
+            // These groups give the remainder of each package set a chunk on
+            // its own layer. Priority 79 sits under the `$initial` groups, so
+            // they claim only what those leave, and over every `plugin-*`
+            // group, so a plugin's capture cannot take a foundation module.
+            // A foundation package imports no plugin, so a tail chunk imports
+            // only chunks below it, and no lazy chunk pair can close a loop
+            // through one. They load only behind an `import()`, so the eager
+            // closure is what the three tagged groups leave it.
+            //
+            // ⛔ Keep the default recursive capture here, for the reason given
+            // on `vendor-react` above: with `includeDependenciesRecursively:
+            // false` a tail module's own npm dependencies fall back to a
+            // `plugin-*` group's capture, and the cycle returns one layer down.
+            { name: 'framework-lazy', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 79 },
+            { name: 'ui-components-lazy', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 79 },
+            { name: 'infrastructure-lazy', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 79 },
             // Plugins — one chunk per plugin so dynamic imports cleave cleanly.
             { name: 'plugin-grid', test: /[\\/]packages[\\/]plugin-grid[\\/]/, priority: 70 },
             { name: 'plugin-form', test: /[\\/]packages[\\/]plugin-form[\\/]/, priority: 70 },
@@ -1578,7 +1691,7 @@ export default defineConfig({
             },
             {
               name: 'plugin-detail-core',
-              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|renderers[\\/]recordActivityFeed|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },
@@ -1612,7 +1725,7 @@ export default defineConfig({
             // (`evaluateLazyChatChunks` in `scripts/check-eager-closure-budget.mjs`).
             {
               name: 'plugin-chatbot-core',
-              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn|chat[\\/]composerAttachments|chat[\\/]composerNotices|tool-display)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

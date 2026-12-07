@@ -16,7 +16,7 @@ import { useQuantityUnit } from './useQuantityUnit.js';
  * NumberField - Numeric input with optional decimal precision
  * Supports min/max/step constraints and configurable decimal precision
  */
-export function NumberField({ value, onChange, field, readonly, error, inCell, onCommit: _onCommit, dependentValues, ...props }: FieldWidgetComponentProps<number>) {
+export function NumberField({ value, onChange, field, readonly, error, inCell, inCellAlign, onCommit: _onCommit, dependentValues, ...props }: FieldWidgetComponentProps<number>) {
   // Before the readonly return: hooks are unconditional (objectui#6780).
   const { refusal, readBadInput } = useBadInputRefusal('1234');
   const locale = useDisplayLocale();
@@ -78,13 +78,13 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, o
   };
 
   // objectstack#36023 — in a list cell the cell itself is the input: the raw
-  // number, right-aligned, as the cell lines it up.
+  // number, on the side the host's read face draws it (objectstack#39988).
   if (inCell) {
     return (
       <InCellTextInput
         {...domProps}
         type="number"
-        align="end"
+        align={inCellAlign}
         value={value ?? ''}
         onChange={(e) => {
           readBadInput(e.target);

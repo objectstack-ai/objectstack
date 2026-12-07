@@ -106,7 +106,8 @@ describe('FileI18nAdapter', () => {
     i18n.loadTranslations('zh-CN', { greeting: '你好' });
 
     expect(i18n.getLocales()).toContain('en');
-    expect(i18n.getLocales()).toContain('zh-CN');
+    // Held under the platform table tag: `zh-CN` is a read alias of `zh-Hans`.
+    expect(i18n.getLocales()).toContain('zh-Hans');
     expect(i18n.getTranslations('en')).toEqual({ greeting: 'Hello' });
     expect(i18n.getTranslations('zh-CN')).toEqual({ greeting: '你好' });
   });
@@ -243,7 +244,7 @@ describe('FileI18nAdapter', () => {
       const i18n = new FileI18nAdapter({ localesDir: tmpDir });
 
       expect(i18n.getLocales()).toContain('en');
-      expect(i18n.getLocales()).toContain('zh-CN');
+      expect(i18n.getLocales()).toContain('zh-Hans');
       expect(i18n.t('greeting', 'en')).toBe('Hello');
       expect(i18n.t('greeting', 'zh-CN')).toBe('你好');
       expect(i18n.t('objects.account.label', 'en')).toBe('Account');
@@ -295,7 +296,7 @@ describe('FileI18nAdapter supportedLocales narrowing (#7679)', () => {
 
   it('reports only the declared locales — the #7679 repro', () => {
     const i18n = loadedFourLocales();
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
 
     i18n.setSupportedLocales(['en', 'zh-CN']);
     expect(i18n.getLocales()).toEqual(['en', 'zh-CN']);
@@ -321,12 +322,12 @@ describe('FileI18nAdapter supportedLocales narrowing (#7679)', () => {
 
   it('DECISION 1 — an app that declares nothing reports every loaded locale', () => {
     const i18n = loadedFourLocales();
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
 
     i18n.setSupportedLocales(undefined);
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
     i18n.setSupportedLocales([]);
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
   });
 
   it('DECISION 2 — a declared locale with no bundle is REPORTED, not dropped', () => {
@@ -613,6 +614,94 @@ describe('both server `t()` fill a bundle string the way the Console does', () =
       const i18n = make();
       i18n.loadTranslations('en', { greeting: template });
       expect(i18n.t('greeting', 'en', { name: 'Ada' })).toBe(console);
+    });
+  }
+});
+
+describe('both providers hold one bundle per language, under its platform table tag', () => {
+  // Ruling F of #29349: `zh-Hans` is the write tag, `zh-CN` a read alias. A
+  // platform plugin still pushes `zh-CN`; a package written to the rule ships
+  // `zh-Hans`. Held as two bundles, a `zh-CN` reader got none of the
+  // package's strings. The route-level pin, with a real installed package
+  // copy, is `i18n-legacy-tag-reads-package-copy.test.ts` in the runtime.
+  // Both providers carry the authored-layer replace the sync calls.
+  type Provider = II18nService & {
+    replaceAuthoredTranslations(byLocale: Record<string, Record<string, unknown>>): void;
+  };
+  const servers: Array<[string, () => Provider]> = [
+    ['FileI18nAdapter', () => new FileI18nAdapter({ defaultLocale: 'en' })],
+    ['createMemoryI18n', () => createMemoryI18n() as unknown as Provider],
+  ];
+
+  for (const [server, make] of servers) {
+    it(`${server}: every spelling of a language reads the static and authored strings of all of them`, () => {
+      const i18n = make();
+      i18n.loadTranslations('zh-CN', { objects: { sys_user: { label: '用户' } } });
+      i18n.loadTranslations('zh-Hans', { objects: { starter_company: { label: '公司' } } });
+      i18n.replaceAuthoredTranslations({
+        'zh-CN': { objects: { starter_company: { fields: { name: { label: '公司名称' } } } } },
+        'zh-Hans': { messages: { saved: '已保存' } },
+      });
+
+      const canonical = i18n.getTranslations('zh-Hans');
+      expect(canonical).toEqual({
+        objects: {
+          sys_user: { label: '用户' },
+          starter_company: { label: '公司', fields: { name: { label: '公司名称' } } },
+        },
+        messages: { saved: '已保存' },
+      });
+      for (const alias of ['zh-CN', 'zh', 'zh-cn', 'zh-SG', 'zh-Hans-CN']) {
+        expect(i18n.getTranslations(alias), alias).toEqual(canonical);
+      }
+      expect(i18n.t('objects.starter_company.label', 'zh-CN')).toBe('公司');
+      expect(i18n.t('objects.sys_user.label', 'zh-Hans')).toBe('用户');
+      expect(i18n.getLocales()).toEqual(['zh-Hans']);
+    });
+
+    it(`${server}: a key both spellings carry — the later load wins, the authored layer still beats the static one`, () => {
+      // Static layer: one bundle, deep-merged in load order.
+      const a = make();
+      a.loadTranslations('zh-CN', { messages: { saved: '已存（zh-CN）' } });
+      a.loadTranslations('zh-Hans', { messages: { saved: '已存（zh-Hans）' } });
+      expect(a.t('messages.saved', 'zh-CN')).toBe('已存（zh-Hans）');
+      const b = make();
+      b.loadTranslations('zh-Hans', { messages: { saved: '已存（zh-Hans）' } });
+      b.loadTranslations('zh-CN', { messages: { saved: '已存（zh-CN）' } });
+      expect(b.t('messages.saved', 'zh-Hans')).toBe('已存（zh-CN）');
+
+      // Authored layer: the spellings merge in the order the map lists them, so
+      // the spelling listed later wins; whichever wins, it beats the static text.
+      b.replaceAuthoredTranslations({
+        'zh-Hans': { messages: { saved: '保存（zh-Hans 行）' } },
+        'zh-CN': { messages: { saved: '保存（zh-CN 行）' } },
+      });
+      expect(b.t('messages.saved', 'zh-Hans')).toBe('保存（zh-CN 行）');
+      b.replaceAuthoredTranslations({
+        'zh-CN': { messages: { saved: '保存（zh-CN 行）' } },
+        'zh-Hans': { messages: { saved: '保存（zh-Hans 行）' } },
+      });
+      expect(b.getTranslations('zh-CN')).toEqual({ messages: { saved: '保存（zh-Hans 行）' } });
+    });
+
+    it(`${server}: the fold is the table's — ja-JP, es-ES, en-US and pt join ja, es, en and pt-BR`, () => {
+      const i18n = make();
+      for (const [legacy, tag] of [['ja-JP', 'ja'], ['es-ES', 'es'], ['en-US', 'en'], ['pt', 'pt-BR']] as const) {
+        i18n.loadTranslations(legacy, { messages: { [`from_${legacy}`]: legacy } });
+        i18n.loadTranslations(tag, { messages: { [`from_${tag}`]: tag } });
+        expect(i18n.getTranslations(legacy), legacy).toEqual({ messages: { [`from_${legacy}`]: legacy, [`from_${tag}`]: tag } });
+        expect(i18n.getTranslations(tag), tag).toEqual(i18n.getTranslations(legacy));
+      }
+      expect([...i18n.getLocales()].sort()).toEqual(['en', 'es', 'ja', 'pt-BR']);
+    });
+
+    it(`${server}: a code the table does not know keeps its own bundle`, () => {
+      const i18n = make();
+      i18n.loadTranslations('fr-CA', { greeting: 'Allô' });
+      i18n.loadTranslations('fr', { greeting: 'Bonjour' });
+      expect(i18n.getTranslations('fr-CA')).toEqual({ greeting: 'Allô' });
+      expect(i18n.getTranslations('fr')).toEqual({ greeting: 'Bonjour' });
+      expect([...i18n.getLocales()].sort()).toEqual(['fr', 'fr-CA']);
     });
   }
 });

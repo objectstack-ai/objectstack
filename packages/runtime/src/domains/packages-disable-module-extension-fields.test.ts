@@ -103,7 +103,7 @@ const RULE_SWITCHED_OFF = 'qx_credit_switched_off';
 const RULE_VISIT_HOP = 'qx_visit_account_credit';
 /** The app's paired customization package, where a tenant-written rule lives. */
 const PAIR = `${APP}.custom`;
-const RULE_TENANT = 'qx_credit_tenant_cap';
+const RULE_TENANT = 'qx_credit_tenant_cap__c';
 /**
  * [#30379 contract review] A fifth, ENABLED module folded AFTER {@link RULES}
  * (priority 300) that redeclares two of its rules by name: one copy that no

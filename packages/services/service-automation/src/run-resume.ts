@@ -22,8 +22,10 @@ import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
-import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
+import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
+import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
+import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -164,8 +166,10 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // permission sets here — the single point where every trigger type's run
     // identity is established. Contexts that ALREADY carry `permissions` are
     // left untouched: that includes an ADR-0090 agent principal acting
-    // on-behalf-of a user (its scope-derived ceiling is always non-empty), so
-    // this never re-broadens a deliberately narrowed identity.
+    // on-behalf-of a user. A context carrying a delegation is never resolved
+    // here even when its ceiling is empty or absent: an absent one is seeded
+    // as an empty ceiling (the agent floor), so this never re-broadens a
+    // deliberately narrowed identity.
     //
     // The run's peer list (`org_user_ids`) is seeded here too, through the
     // same resolver, whenever the context does not carry one yet — so also
@@ -237,6 +241,23 @@ export async function seedRunGrants(
     runContext: AutomationContext,
     whose: 'triggering' | 'deciding',
 ): Promise<void> {
+    // [ADR-0090 D10] A run an OAuth-delegated agent started runs as that
+    // delegation: the agent principal, on the scope ceiling its launch door
+    // forwarded, intersected with the delegator's grants by the security
+    // plugin. The person's own grants are never resolved in the ceiling's
+    // place, on either arm: a delegated run that carries no ceiling runs on an
+    // empty one (the agent floor), never on the person's whole reach. The peer
+    // list, membership set and email below are the delegator's, as the agent's
+    // own request carries them.
+    if (runOnBehalfOf(runContext)) {
+        (runContext as SeededRunContext).principalKind = 'agent';
+        if (!Array.isArray(runContext.permissions)) {
+            runContext.positions = [];
+            runContext.permissions = [];
+            delete (runContext as SeededRunContext).permissionSetAddresses;
+            delete (runContext as SeededRunContext).posture;
+        }
+    }
     const needsGrants = !Array.isArray(runContext.permissions);
     const needsPeers = runOrgUserIds(runContext) === undefined;
     // [ADR-0093 D8.1, as amended] The membership set, by the peer list's rule:
@@ -421,19 +442,29 @@ async function deciderSegmentContext(
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
     const context = run.context;
-    const decider = signal[RESUME_AUTHORITY_SERVICE] === true ? signal.resumedBy : undefined;
-    if (typeof decider !== 'string' || decider === '') return context;
+    // [ADR-0090 D10] The owning service's decision, or the delegation a
+    // child's ending act carried up to this parent (`run-parent-delegation.ts`).
+    const decided = decidingSignalOf(signal, context);
+    const decider = decided?.resumedBy;
+    if (!decided || typeof decider !== 'string' || decider === '') return context;
     // The decider's segment names exactly the DECISION's impersonating
     // administrator: the one the owning service read off the decision
     // request's session, honoured only beside the decider it vouches for.
     // The stamp of the write that STARTED the run is never carried over:
     // whoever was at the keyboard then did not make this decision.
-    const impersonatedBy = decisionImpersonatorOf(signal);
+    const impersonatedBy = decisionImpersonatorOf(decided);
+    // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
+    // segment bounded as that delegation (`run-decision-delegation.ts`).
+    const delegation = decisionDelegationOf(decided);
     if (context?.userId === decider) {
-        if (context.impersonatedBy === impersonatedBy) return context;
+        if (context.impersonatedBy === impersonatedBy && !delegation) return context;
         const same: AutomationContext = { ...context };
         if (impersonatedBy) same.impersonatedBy = impersonatedBy;
         else delete same.impersonatedBy;
+        if (!delegation) return same;
+        boundAsDecisionDelegation(same, delegation);
+        if (same.runAs === 'system') return same;
+        await this.seedRunGrants(run.flowName, same, 'deciding');
         return same;
     }
     const switched: SeededRunContext = {
@@ -455,6 +486,10 @@ async function deciderSegmentContext(
     // [ADR-0151 D3] The trigger user's kind is theirs too: a decider is
     // resolved afresh, and only an account is an agent.
     delete switched.principalKind;
+    // [ADR-0090 D10] So is a delegation: the decider acts for themselves,
+    // or through the delegation the decision names, bound below.
+    delete switched.onBehalfOf;
+    delete switched.performedBy;
     // The impersonating administrator belonged to the write that STARTED the
     // run: the segment the decider owns names only the administrator, if any,
     // who made THIS decision while impersonating the decider.
@@ -465,6 +500,9 @@ async function deciderSegmentContext(
     // the submitter. Removed on both postures, and seeded for the decider
     // below like their grants.
     delete switched.email;
+    // [ADR-0090 D10] The decider's delegation, when the decision names one:
+    // the ceiling is the segment's grants, never the person's resolved reach.
+    if (delegation) boundAsDecisionDelegation(switched, delegation);
     // A system run keeps its elevation: attribution moves, no grant is resolved.
     if (switched.runAs === 'system') return switched;
     await this.seedRunGrants(run.flowName, switched, 'deciding');
@@ -1733,7 +1771,8 @@ export async function resumeInternal(
                 // Child completed — continue below with its output as the
                 // resume signal (replaces the caller's signal, which the
                 // child already consumed).
-                signal = this.buildSubflowResumeSignal(childRun.context, childRes.output);
+                // [ADR-0090 D10] Carrying the delegation the child's ending segment ran as, as its frame handed it back.
+                signal = carryResumedChildEnding(this.buildSubflowResumeSignal(childRun.context, childRes.output), childRes, childRun.context);
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events, onto the same step.
@@ -2200,14 +2239,14 @@ export async function resumeInternal(
             // `summary`.
             const droppedFields = dropEventsOf(steps);
             if (!skipBubble) {
-                await this.bubbleToParent(run, output, summary, undefined, droppedFields);
+                await this.bubbleToParent(run, output, summary, undefined, droppedFields, context);
             }
 
             // Surface the flow's friendly completion message so a screen-flow
             // runner shows it instead of a generic "Done". `summary` (#4354)
             // covers the WHOLE run — the steps before the pause and after it
             // are one log, so a resumed approval reports what it did in total.
-            return {
+            return withChildEndingContext({
                 success: true,
                 output,
                 durationMs,
@@ -2221,7 +2260,7 @@ export async function resumeInternal(
                 // #32861 — like `summary`, over the WHOLE run: a drop before
                 // the pause reaches the answer the run finally gives.
                 ...(droppedFields ? { droppedFields } : {}),
-            };
+            }, context);
         } catch (err: unknown) {
             // [#15788] A resumed run reached a refusing `end` — the SECOND
             // producer, and the one a screen flow actually takes: a wizard
@@ -2277,9 +2316,11 @@ export async function resumeInternal(
                         (refused.output ?? {}) as Record<string, unknown>,
                         refused.summary,
                         { message: err.message },
+                        undefined,
+                        context,
                     );
                 }
-                return refused;
+                return withChildEndingContext(refused, context);
             }
             // Re-suspended at a downstream node: persist a fresh continuation.
             if (isSuspendSignal(err)) {
@@ -2350,7 +2391,8 @@ export async function resumeInternal(
             // ordering above is untouched. It is the evidence a repair
             // needs, written at the only moment it still exists.
             const consumed = this.journalConsumedSuspension(
-                run,
+                // [ADR-0090 D10] A parent woken bounded is journalled bounded.
+                journalledRunOf(run, signal, context),
                 stepCountAtPause,
                 errorMessage,
                 variablesAtPause,

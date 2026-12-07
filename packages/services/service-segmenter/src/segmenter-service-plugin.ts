@@ -4,7 +4,7 @@ import type { Plugin, PluginContext } from '@objectstack/core';
 import { SEGMENTER_SERVICE } from '@objectstack/spec/contracts';
 import { SysSearchTerm } from '@objectstack/platform-objects/system';
 import type { SegmenterLoader } from './jieba-loader.js';
-import { createSegmenterService } from './segmenter-service.js';
+import { createSegmenterService, keyOf } from './segmenter-service.js';
 
 /** The manifest bundle that registers `sys_search_term` (检索词条). */
 export const SEARCH_TERM_BUNDLE_ID = 'com.objectstack.service.segmenter.search-terms';
@@ -26,15 +26,14 @@ export interface SegmenterServicePluginOptions {
  * from "failed to load" (its error is named).
  *
  * It also registers the administrator's search words, the 检索词条 object
- * `sys_search_term` (`@objectstack/platform-objects`), on the manifest
- * service, as the queue plugin registers `sys_job_queue`: the object exists
- * only where the segmenter is mounted. No Setup entry comes with it yet.
- *
- * Nothing reads the slot or the object yet: the knowledge adapters keep their
- * own terms until they are wired to the slot, and the knowledge service passes
- * the object's records as entries then (objectstack#38710, step 2), which is
- * also when the object gets its Setup entry. A record changes no search
- * before that, so no administrator is shown a screen that does nothing.
+ * `sys_search_term` (`@objectstack/platform-objects`), with its Setup entry,
+ * on the manifest service, as the queue plugin registers `sys_job_queue`: the
+ * object exists only where the segmenter is mounted. The knowledge service
+ * reads its records and passes them as the entries of each search's cut
+ * (objectstack#38710, step 2), so the screen lands with its reader. Its hooks
+ * on the engine store each record's normalised key (`term_key`, {@link keyOf})
+ * and an empty source as `''`, which the object's unique index reads: one
+ * entry per term and source, on every write door.
  */
 export class SegmenterServicePlugin implements Plugin {
   name = 'com.objectstack.service.segmenter';
@@ -57,6 +56,7 @@ export class SegmenterServicePlugin implements Plugin {
 
   async init(ctx: PluginContext): Promise<void> {
     registerSearchTermObject(ctx, this.version);
+    bindSearchTermKey(ctx);
     const service = await createSegmenterService({ loader: this.options.loader });
     ctx.registerService(SEGMENTER_SERVICE, service);
     const status = service.status();
@@ -79,9 +79,10 @@ export class SegmenterServicePlugin implements Plugin {
 }
 
 /**
- * Register `sys_search_term` on the manifest service. A kernel with no
- * manifest service (a lean kernel, a test host) registers nothing: nothing
- * reads the object yet, so that is said once at info, not warned.
+ * Register `sys_search_term` and its Setup entry on the manifest service. A
+ * kernel with no manifest service (a lean kernel, a test host) registers
+ * nothing, said once at info: the knowledge service then cuts with the
+ * platform words alone.
  */
 function registerSearchTermObject(ctx: PluginContext, version: string): void {
   let manifest: { register?(m: unknown): void } | undefined;
@@ -103,5 +104,60 @@ function registerSearchTermObject(ctx: PluginContext, version: string): void {
     name: 'Segmenter Service — search terms',
     description: "Registers sys_search_term: the administrator's search words, one set for the deployment.",
     objects: [SysSearchTerm],
+    navigationContributions: [
+      // After Knowledge Sync Status (priority 251, same group: Apps & AI).
+      { app: 'setup', group: 'group_apps_ai', priority: 252, items: [searchTermNavItem()] },
+    ],
   });
+}
+
+/** The Setup entry of 检索词条, for the platform administrator. */
+export function searchTermNavItem(): Record<string, unknown> {
+  return {
+    id: 'nav_search_terms',
+    type: 'object',
+    label: 'Search Terms',
+    objectName: SEARCH_TERM_OBJECT,
+    icon: 'text-search',
+    requiresObject: SEARCH_TERM_OBJECT,
+    requiredPermissions: ['manage_platform_settings'],
+  };
+}
+
+const SEARCH_TERM_OBJECT = 'sys_search_term';
+
+/** The hook registry's package id for the key hooks. */
+export const SEARCH_TERM_KEY_HOOK_PACKAGE = 'service-segmenter:search-term-key';
+
+interface KeyHookEngine {
+  registerHook?(event: string, handler: (context: unknown) => void, options?: { object?: string; packageId?: string }): void;
+  unregisterHooksByPackage?(packageId: string): number;
+}
+
+/**
+ * Store each record's key, so the unique index on `term_key` and
+ * `knowledge_source` holds one entry per term and source on every write door
+ * (the Setup grid, the API, a CSV import): `term_key` is {@link keyOf} of the
+ * term, and an empty source is stored as `''` (NULL would be distinct to
+ * every unique index). An update that leaves `term` out leaves its key alone.
+ */
+function bindSearchTermKey(ctx: PluginContext): void {
+  let engine: KeyHookEngine | undefined;
+  try {
+    engine = ctx.getService<KeyHookEngine>('objectql');
+  } catch {
+    engine = undefined;
+  }
+  if (typeof engine?.registerHook !== 'function') return; // no engine: the object is not registered either
+  engine.unregisterHooksByPackage?.(SEARCH_TERM_KEY_HOOK_PACKAGE);
+  const keyed = (insert: boolean) => (context: unknown): void => {
+    const data = (context as { input?: { data?: Record<string, unknown> } } | undefined)?.input?.data;
+    if (!data || typeof data !== 'object') return;
+    if (typeof data.term === 'string') data.term_key = keyOf(data.term);
+    if (typeof data.knowledge_source === 'string') data.knowledge_source = data.knowledge_source.trim();
+    else if (insert || 'knowledge_source' in data) data.knowledge_source = '';
+  };
+  const options = { object: SEARCH_TERM_OBJECT, packageId: SEARCH_TERM_KEY_HOOK_PACKAGE };
+  engine.registerHook('beforeInsert', keyed(true), options);
+  engine.registerHook('beforeUpdate', keyed(false), options);
 }

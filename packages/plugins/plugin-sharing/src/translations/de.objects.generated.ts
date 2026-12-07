@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Datensatzfreigabe",
-    pluralLabel: "Datensatzfreigaben",
+    label: "Freigabedetails",
+    pluralLabel: "Freigabedetails",
     description: "Über den Eigentümer hinaus geteilte Datensätze, eine Zeile pro Gewährung.",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "Nach Objekt"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "Der Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, z. B. route_web_leads. Er kennzeichnet die Regel und darf nicht der Name einer Regel sein, die eine installierte App bereitstellt."
       }
     }
   }

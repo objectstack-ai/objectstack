@@ -4440,7 +4440,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "환율",
-        help: "조직 기준 통화(현지화 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다."
+        help: "조직 기준 통화(설정 → 회사 설정 → 언어 및 지역 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다."
       },
       effective_date: {
         label: "적용일",
@@ -4459,7 +4459,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "전체",
-        description: "조직 기준 통화(현지화 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다.",
+        description: "조직 기준 통화(설정 → 회사 설정 → 언어 및 지역 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다.",
         emptyState: {
           title: "아직 환율 없음",
           message: "환율이 바뀌는 날짜마다 통화당 한 행을 추가하세요. 예를 들어 매월 초에 통화당 한 행씩 추가합니다."
@@ -4837,6 +4837,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           both: "둘 다"
         }
       },
+      term_key: {
+        label: "용어 키",
+        help: "비교에 쓰이는 용어 형태: 전각·반각을 통일하고 앞뒤 공백을 제거한 뒤 소문자로 바꾼 값입니다. 플랫폼이 기록하며, 키와 지식 소스마다 한 항목만 둘 수 있습니다."
+      },
       knowledge_source: {
         label: "지식 소스",
         help: "단어가 적용되는 하나의 지식 소스이며 호출자가 부르는 이름으로 지정합니다: 패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만. 비어 있으면 배포의 모든 지식 소스입니다."
@@ -4848,6 +4852,72 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "메모",
         help: "이 단어를 추가한 이유(다음 관리자를 위해)."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "단어 분할 미리 보기",
+        params: {
+          question: {
+            label: "질문",
+            helpText: "사용자가 묻는 그대로 질문을 입력하면 지식 검색과 같은 방식으로 나눕니다."
+          },
+          knowledge_source: {
+            label: "지식 소스",
+            helpText: "패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만 씁니다. 지정하면 그 소스의 검색어가 적용되고 각 단어가 일치하는 구절 수를 그 소스에서 셉니다."
+          }
+        },
+        resultDialog: {
+          title: "질문의 분할 결과",
+          acknowledge: "완료",
+          fields: {
+            source: "지식 소스",
+            terms: "검색어",
+            stopWords: "불용어로 제외됨",
+            passages: "소스의 구절 수",
+            stopWordCandidates: "불용어 후보",
+            note: "메모"
+          },
+          columns: {
+            terms: {
+              term: "단어",
+              passages: "일치한 구절 수"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "불용어로 추가",
+        params: {
+          question: {
+            label: "질문",
+            helpText: "미리 본 질문을 「단어 분할 미리 보기」에 입력한 그대로 입력합니다."
+          },
+          knowledge_source: {
+            label: "지식 소스",
+            helpText: "질문을 미리 본 지식 소스입니다. 불용어는 이 소스에만 적용됩니다."
+          },
+          term: {
+            label: "단어",
+            helpText: "미리 보기에서 불용어로 제안된 단어 하나로, 소스 구절의 절반을 넘는 구절에 들어 있습니다."
+          }
+        },
+        resultDialog: {
+          title: "불용어로 추가",
+          acknowledge: "완료",
+          fields: {
+            message: "결과",
+            terms: "검색어",
+            stopWords: "불용어로 제외됨",
+            note: "메모"
+          },
+          columns: {
+            terms: {
+              term: "단어",
+              passages: "일치한 구절 수"
+            }
+          }
+        }
       }
     },
     _validations: {

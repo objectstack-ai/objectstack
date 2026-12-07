@@ -12,6 +12,16 @@ export const fr: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('fr'),
   apps: {
+    workbench: {
+      label: 'Espace de travail',
+      description: 'Votre travail quotidien : tâches, notes et approbations',
+      navigation: {
+        nav_workbench_home: { label: 'Accueil' },
+        nav_workbench_tasks: { label: 'Tâches' },
+        nav_workbench_notes: { label: 'Notes' },
+        nav_workbench_approvals: { label: 'Approbations' },
+      },
+    },
     account: {
       label: 'Compte',
       description: 'Paramètres personnels de sécurité et d’identité',
@@ -20,8 +30,15 @@ export const fr: TranslationData = {
         grp_account_security: { label: 'Sécurité' },
         grp_account_developer: { label: 'Développeur' },
         grp_account_ai_assistant: { label: 'Assistant IA' },
+        grp_account_menu: { label: 'Menu du compte' },
+        grp_account_menu_organization: { label: 'Organisation' },
+        grp_account_menu_admin: { label: 'Administration' },
+        nav_account_menu_organizations: { label: 'Mes organisations' },
+        nav_account_menu_create_organization: { label: 'Créer une organisation' },
+        nav_account_menu_settings: { label: 'Paramètres du compte' },
+        nav_account_menu_setup: { label: 'Configuration' },
         nav_account_profile: { label: 'Profil' },
-        nav_account_mobile_app: { label: 'Application mobile' },
+        nav_account_preferences: { label: 'Préférences' },
         nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Paramètres de notification' },
         nav_account_approvals: { label: 'Mes approbations en attente' },
@@ -34,6 +51,7 @@ export const fr: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Connecter un assistant IA' },
+        nav_authorized_assistants: { label: 'Assistants IA autorisés' },
       },
     },
     setup: {
@@ -114,6 +132,7 @@ export const fr: TranslationData = {
         nav_settings_ai: { label: 'Service de modèles d’IA', keywords: ['IA et Embedder'] },
         nav_settings_knowledge: { label: 'Connaissances' },
         nav_knowledge_sync_states: { label: 'État de synchronisation des connaissances' },
+        nav_search_terms: { label: 'Termes de recherche' },
         nav_settings_lifecycle: { label: 'Conservation des données', keywords: ['Cycle de vie des données'] },
         nav_recycle_bin: { label: 'Corbeille' },
         nav_public_forms: { label: 'Formulaires publics' },
@@ -260,9 +279,11 @@ export const fr: TranslationData = {
     },
     connect_agent: {
       label: 'Connecter un assistant IA',
-      subtitle:
-        'Travaillez dans ce système depuis Claude, Doubao et d’autres assistants IA. '
-        + 'Chacun agit en votre nom : il ne voit et ne modifie que ce que vos propres autorisations permettent.',
+      subtitle: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
+    },
+    authorized_assistants: {
+      label: 'Assistants IA autorisés',
+      subtitle: 'Les assistants IA que vous avez autorisés à agir en votre nom. Révoquez-en un et il ne pourra plus accéder à ce système.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

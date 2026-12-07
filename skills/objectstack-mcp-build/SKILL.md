@@ -15,7 +15,7 @@ license: Apache-2.0
 compatibility: Requires an environment whose @objectstack/runtime 19.x serves the MCP draft door (none through 18.6.0 does), on a connection granted metadata:write
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.4"
+  version: "19.0.0-next.5"
   domain: process
   tags: mcp, build, draft, save_metadata_draft, verdict, studio, no-project, 草稿
 ---
@@ -81,6 +81,8 @@ helper.
 - Never clear a refusal by dropping what the user asked for. Where the hint
   leaves a choice only the user can make, ask.
 - `list_drafts` before you report. Not all its drafts are yours.
+- Wrote permission sets? First check every position's writes (objectstack-data
+  `rules/security.md`); give the person its explain step for after publishing.
 
 ## 5. Hand over to a person
 

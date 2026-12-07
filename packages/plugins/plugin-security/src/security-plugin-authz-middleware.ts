@@ -120,6 +120,7 @@ import {
   assertFlowSystemIdentityWriteAllowed,
   warnAppAutomationAppendOnlyInsert,
 } from './flow-system-identity-write-refusal.js';
+import { operationGrantsMemo, resolveDelegatorForEnforcement } from './app-automation-wall-delegator.js';
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
@@ -130,6 +131,7 @@ import {
 import { jsonColumnCheckRefusalCarriedBy, storedFormCheckJudge } from './rls-check-stored-form.js';
 import { compiledPolicyNameOf } from './rls-compiler.js';
 import { andComposeLayers, intersectTenantLayer0Verdicts } from './tenant-layer.js';
+import { bindsWriteOptionTenantKeys, installWriteOptionTenantKeysWall, writeOptionTenantKeysVerdict } from './write-option-tenant-keys-wall.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import {
   unresolvedPostureDenialMessage,
@@ -635,13 +637,14 @@ export interface AuthzMiddlewareHost {
   resolveHopWithheldFields: SecurityPlugin['resolveHopWithheldFields'];
   resolvePreImageFloorDrop: SecurityPlugin['resolvePreImageFloorDrop'];
   resolveSharingWriteVerdict: SecurityPlugin['resolveSharingWriteVerdict'];
+  resolveVettedDelegator: SecurityPlugin['resolveVettedDelegator'];
   resolveWriteScopeForSharing: SecurityPlugin['resolveWriteScopeForSharing'];
   writeCheckFieldOptions: SecurityPlugin['writeCheckFieldOptions'];
 }
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
+  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -754,6 +757,15 @@ export function registerAuthzMiddleware(
     // elevation with no caller, and every platform system context, pass on
     // unchanged. See
     // `app-automation-organization-wall.ts`.
+    //
+    // One grants resolution per user and organization for the operation,
+    // shared by the caller's facts and its delegator's, memoised under a flow
+    // run (`app-automation-wall-delegator.ts`).
+    const wallGrants = operationGrantsMemo((userId, tenantId) =>
+      wallCallerGrants.resolve((opCtx.context as { flowRunId?: unknown } | undefined)?.flowRunId, userId, tenantId, () =>
+        resolveUserAuthzGrants(ql, userId, tenantId ? { tenantId } : {}),
+      ),
+    );
     await applyAppAutomationOrganizationWall(opCtx, {
       isFederated: (object) => isFederatedObject(typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined),
       // The door's facts for a caller whose context does not carry them (a
@@ -770,9 +782,7 @@ export function registerAuthzMiddleware(
           // Once per run: a flow run's operations share their caller's facts,
           // so the resolution is memoised under the run (never across runs,
           // and never for an operation that belongs to none).
-          const grants = await wallCallerGrants.resolve(callerContext.flowRunId, userId, tenantId, () =>
-            resolveUserAuthzGrants(ql, userId, tenantId ? { tenantId } : {}),
-          );
+          const grants = await wallGrants(userId, tenantId);
           return {
             ...callerContext,
             positions: grants.positions,
@@ -810,6 +820,31 @@ export function registerAuthzMiddleware(
           }
         };
         return this.computeTenantLayer0Only(loadSets, object, operation, callerContext);
+      },
+      // [ADR-0090 D10] The delegator's Layer 0, for a caller acting on behalf
+      // of one: resolved for enforcement (the grants resolver's cache, no
+      // explain-only provenance) and vetted with the plain door's prologue
+      // refusals (a delegator who does not exist, or who is not a member of
+      // the active organization), over the delegator's own context and sets.
+      // Unresolvable sets grant no exemption, as for the caller.
+      delegatorLayer0: async (callerContext, object, operation) => {
+        const delegatorContext = await this.resolveVettedDelegator(operation, object, callerContext, (context) =>
+          resolveDelegatorForEnforcement(ql, context, wallGrants),
+        );
+        if (delegatorContext === null) return null;
+        const loadSets = async (): Promise<PermissionSet[]> => {
+          try {
+            return await this.resolvePermissionSetsForContext(delegatorContext);
+          } catch (err) {
+            ctx.logger.warn(
+              `[security] The organization wall could not resolve the permission sets of the delegator an elevated ` +
+                `${operation} on '${object}' acts for; it judges the operation with none, which grants no exemption.`,
+              { object, operation, error: err instanceof Error ? err.message : String(err) },
+            );
+            return [];
+          }
+        };
+        return this.computeTenantLayer0Only(loadSets, object, operation, delegatorContext);
       },
       rowInScope: async (object, id, layer0, context) => {
         // Read as the platform, by the wall's predicate alone, as step 2.7
@@ -3111,6 +3146,20 @@ export function registerAuthzMiddleware(
     // here rather than at 2.6, so the request-wide memos the steps above
     // staged on the caller's envelope (membership sets, queues) ride along.
     if (operationStamps && Object.keys(operationStamps).length > 0) opCtx.context = { ...opCtx.context, ...operationStamps };
+    // [ADR-0095 D1] A write's tenant options never reach past the caller's
+    // organization wall: the bag the before-hooks leave is judged where the
+    // engine builds the driver's options. See `write-option-tenant-keys-wall.ts`.
+    if (bindsWriteOptionTenantKeys(opCtx.operation)) {
+      const verdict = await writeOptionTenantKeysVerdict(
+        opCtx,
+        async () => (await this.computeTenantLayer0Only(async () => permissionSets, opCtx.object, opCtx.operation, opCtx.context)).tenantLayer0Verdict,
+        delegatorSets
+          ? async () => (await this.computeTenantLayer0Only(async () => delegatorSets, opCtx.object, opCtx.operation, delegatorContext)).tenantLayer0Verdict
+          : null,
+        intersectTenantLayer0Verdicts,
+      );
+      installWriteOptionTenantKeysWall(opCtx, verdict);
+    }
     await next();
 
     // [commit a016f08b8] FAIL CLOSED on a seam that was never run. `honoured` is set by

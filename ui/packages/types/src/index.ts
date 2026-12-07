@@ -889,6 +889,7 @@ import type { ObjectQLComponentSchema, ListViewSchema } from './objectql.js';
 import type { AppComponentSchema, AppSchemaRendererNodeSchema } from './app.js';
 import type { CloudWorkspaceTimezoneNoticeSchema } from './cloud.js';
 import type { McpAuthorizedAssistantsSchema } from './mcp-authorized-assistants.js';
+import type { AuthAuthorizedAssistantsSchema } from './auth-authorized-assistants.js';
 import type { SecurityEffectiveAccessSchema } from './security-effective-access.js';
 import type {
   HeroBlockSchema,
@@ -897,6 +898,7 @@ import type {
   ChecklistBlockSchema,
   TileGridBlockSchema,
   RowTableBlockSchema,
+  AvatarStackBlockSchema,
 } from './product-blocks.js';
 import type { RecordApprovalDecisionBlockSchema } from './record-approval-decision.js';
 import type { RecordApprovalsBlockSchema, RecordAttachmentsBlockSchema } from './record-panels.js';
@@ -1032,6 +1034,12 @@ export type {
 } from './mcp-authorized-assistants.js';
 
 export type {
+  // The `auth:authorized-assistants` node's TS twin, landed with its zod arm
+  // (objectstack#39905).
+  AuthAuthorizedAssistantsSchema,
+} from './auth-authorized-assistants.js';
+
+export type {
   // The `security:effective-access` node's TS twin, landed with its zod arm.
   SecurityEffectiveAccessSchema,
 } from './security-effective-access.js';
@@ -1040,6 +1048,7 @@ export type {
   // The product-page blocks' TS twins, landed with their zod arms and their
   // `@object-ui/app-shell` registrations (objectui#12197).
   ProductBlockExpressionHole,
+  ProductBlockAvatar,
   HeroBlockProps,
   HeroBlockSchema,
   StatBlockProps,
@@ -1051,12 +1060,16 @@ export type {
   ChecklistBlockSchema,
   TileGridBlockItem,
   TileGridBlockAddTile,
+  TileGridColumnCount,
   TileGridBlockProps,
   TileGridBlockSchema,
   // `row-table` (#31856), the sixth product block.
   RowTableColumn,
   RowTableBlockProps,
   RowTableBlockSchema,
+  // `avatar-stack`, the seventh.
+  AvatarStackBlockProps,
+  AvatarStackBlockSchema,
 } from './product-blocks.js';
 
 export type {
@@ -1171,6 +1184,8 @@ export type AnySchema =
   | CloudWorkspaceTimezoneNoticeSchema
   // Landed with its zod arm and its `@object-ui/app-shell` registration.
   | McpAuthorizedAssistantsSchema
+  // objectstack#39905 — landed with its zod arm and its `@object-ui/app-shell` registration.
+  | AuthAuthorizedAssistantsSchema
   // Landed with its zod arm and its `@object-ui/app-shell` registration.
   | SecurityEffectiveAccessSchema
   // objectui#12342 — landed with its zod arm.
@@ -1185,7 +1200,9 @@ export type AnySchema =
   | ChecklistBlockSchema
   | TileGridBlockSchema
   // #31856 — landed with its zod arm.
-  | RowTableBlockSchema;
+  | RowTableBlockSchema
+  // `avatar-stack` — landed with its zod arm.
+  | AvatarStackBlockSchema;
 
 /**
  * Utility type to extract the schema type from a type string.

@@ -42,6 +42,7 @@ import { isComposedReadableIds, isReadableIds } from '@objectstack/spec/data';
 import type { EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const COMMENT = 'sys_comment';
@@ -146,6 +147,9 @@ function objectsPlugin(): Plugin {
           {
             name: ACCOUNT,
             label: 'Account',
+            // Org-wide readable: this fixture's subject is the permission-set grants, not
+            // row sharing.
+            sharingModel: 'public_read',
             fields: {
               name: { type: 'text', label: 'Name' },
               region: { type: 'text', label: 'Region' },
@@ -153,7 +157,7 @@ function objectsPlugin(): Plugin {
               secret: { type: 'text', label: 'Secret' },
             },
           },
-          { name: BOARD, label: 'Board', fields: { name: { type: 'text', label: 'Name' } } },
+          { name: BOARD, label: 'Board', sharingModel: 'public_read', fields: { name: { type: 'text', label: 'Name' } } },
         ],
       });
     },
@@ -283,6 +287,7 @@ for (const cell of CELLS) {
         await kernel.use(objectsPlugin());
         await kernel.use(new AuditPlugin());
         await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...defaultPermissionSets, FULL_SET, SCOPED_SET, BOARD_ONLY_SET] }));
+        await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
         await kernel.bootstrap();
         ql = kernel.getService<ObjectQL>('objectql');
 

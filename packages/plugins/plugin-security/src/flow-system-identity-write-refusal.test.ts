@@ -45,6 +45,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { PermissionSetSchema } from '@objectstack/spec/security';
 
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { GOVERNED_OPERATIONS } from './delegated-admin-gate.js';
 import {
   APPEND_ONLY_REFUSED_OPERATIONS,
@@ -718,6 +719,7 @@ describe("the platform's own audit and activity rows for an elevated automation'
     await kernel.use(objects);
     await kernel.use(new AuditPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...defaultPermissionSets, WRITER], fallbackPermissionSet: 'member_default' }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
     await ql.insert('sys_organization', { id: ORG, name: 'Ledger', slug: 'ledger' }, { context: SYSTEM } as never);

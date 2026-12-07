@@ -1,5 +1,88 @@
 # @objectstack/skills
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 0f14ba7: docs(skills): the actions page of objectstack-ui teaches the second save-time refusal on an action body's capabilities
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-ui/rules/actions.md` already said that a body's write without `api.write` is refused at save (`action-body-write-capability-undeclared`). It now says the same of every other call the sandbox gates: a call missing its token is refused at save under `action-body-capability-undeclared`, and the fix is to add the token the message names to the body's `capabilities`.
+  
+  The section on the body's `ctx` now says that an identity-assignment write from an action body is refused, and points at the "Elevation stops at identity assignment" bullet of objectstack-automation, which names the four objects and the way to grant a position or a permission set instead.
+  
+  Nothing in the platform changes; both refusals were already made.
+  
+  The text is paid for inside the file, which goes from 16284 to 16282 bytes and stays at 4071 priced tokens. Two passages leave: the line that listed the location names used until protocol 19 (`list_toolbar`, `list_item`, `record_header`, `record_more`, a view's `bulkActions`), retired names a protocol 19 author no longer writes, and the closing note "Set `refreshAfter: true` when the action mutates the record", which the page's two examples that set `refreshAfter: true` still show.
+- 97e63d9: docs(skills): the objectstack-i18n key map says a navigation translation node takes keywords, with or without a label
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-i18n/SKILL.md`, one line of the key map: `apps.{app}: label, description, navigation.{id}.label` becomes `navigation.{id}.{label,keywords[]} (at least one)`. The contract has accepted a node with `keywords` and no `label` since the navigation translation node made `label` optional beside `keywords`; the skill still listed `label` alone, so an agent asked for a locale's search words wrote a placeholder label next to them, or did not know the key.
+  
+  `keywords` is a list of strings, this locale's search words for the entry. A node with neither key is still refused. One eval case in `evals/bundles-locales-coverage.json` asks for a keywords-only node.
+- 0635432: docs(skills): the objectstack-upgrade skill gives the replay command in its general form
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The "green `validate` is not enough" trap in the objectstack-upgrade skill now names the replay as `--from <floor> --to <target>`, so an agent upgrading across a range other than 18 → 19 no longer has to infer it from the one literal the Quickstart shows. One over-long line in the 18 → 19 reference is wrapped. No token ceiling moves.
+- 534a61d: docs(skills): the data skill says delete follows the record owner on `public_read_write` too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-data/rules/security.md` still said `allowDelete` removes only rows the caller created and that neither `writeScope: 'org'` nor Modify All widens a delete on a `public_read_write` object. On an object with an owner field that is no longer what runs: delete follows the record's owner on `private`, `public_read` and `public_read_write` alike, a write depth above the owner or Modify All widens it, and a creator who no longer owns the row cannot delete it. The bullet now says so, keeps the creator rule for an object with no owner field (where an authored `delete` policy still widens), and says a `controlled_by_parent` detail needs, by default, edit on its master row however it is deleted. The Three axes gloss loses its `public_read_write` exception, and the eval case for this bullet expects the owner rule.
+  
+  The rewrite replaces the old sentences; the file goes from 19868 to 19861 bytes.
+- a5ca373: fix(skills): the published skills package no longer carries each skill's `evals/` directory
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `@objectstack/skills` shipped every skill's `evals/` directory: the cases the maintainers score a skill with, each holding its expected answer and the spellings an answer must not contain. No agent loads them, and the eval runner itself withholds the directory from the skill it grades, so an installed skill held a folder the measured skill never had. From this release `dist/skills/` is the repository's `skills/**` without `skills/SKILL_NAME/evals/**`.
+  
+  - **What you see after an upgrade.** Re-running the sync (`npx skills@1.7.2 experimental_sync --agent claude-code --copy -y`) or `os skills` installs skills with no `evals/` directory. Every `SKILL.md`, `references/`, `rules/`, `guides/` and `contracts/` file is unchanged. An `evals/` directory a previous install left in your agent's skills directory is safe to delete.
+  - **Nothing reads them.** No `SKILL.md` points into `evals/`, and the CLI, the scaffolder and the MCP server read nothing from it.
+  - **The `next` channel is unchanged.** `npx skills add objectstack-ai/objectstack/skills` copies each skill's directory from the repository's `main`, `evals/` included.
+  - **The build proves it.** The package's copy step compares `dist/skills/**` to `skills/**` minus those directories, file for file and byte for byte, and refuses a tree that holds a file under a skill's `evals/`; `prepublishOnly` runs the same comparison.
+- 5c00c57: docs(skills, spec, mcp): the UI skill shows a `BulkActionResult` entry and what a "stepped" form is, and the remaining AI tool name statements spell the qualified name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `skills/objectstack-ui/rules/actions.md`: the selection bullet now shows the value an `execution: 'aggregate'` body resolves with, as `BulkActionResultSchema` declares it: `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason under `message` and not `error`. The bullet named the type without an entry, and answers written from it put the reason under `error` or pushed objects into `succeeded`, neither of which parses.
+  - `skills/objectstack-ui/rules/list-views.md`: Forms now says a "stepped" form is the object's field groups in order (on a `form` item, `type: 'wizard'`), before any `kind: 'react'` wizard page.
+  - `skills/objectstack-ai/SKILL.md`: an AI-exposed action's tool is spelled `action_<object>__<action>` (`action_<action>` for a top-level action) in the Skills example and under "Actions as AI Tools". Eval case 1 of `skills-tools-knowledge` says the action is bound to `support_case` and requires `action_support_case__crm_escalate_case`.
+  - `@objectstack/spec`: the `stack.tools` description and its TSDoc spell the same two names in place of `action_<name>`. Text only: no schema shape changes.
+  - `@objectstack/mcp`: the README's skill-prompt paragraph spells the same names.
+  
+  The older `action_<action>` spelling of an object-bound action still resolves, to every action of that name whatever its object; nothing an author wrote before is refused.
+- c1fb314: docs(skills): the navigation rule teaches `default_on` as a position's first app, and the security rule teaches the `allowExport` grant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-ui/rules/navigation.md` § Who sees or opens an app said there is no per-position default app. There is one: `tabPermissions[app]: 'default_on'` on a permission set a position distributes makes that app the first one its holders open on a desktop when they have no last-used app, ahead of the app that declares `isDefault: true`; phones do not read the value. The rule now says so, and states the merge order of one app's values across the sets a user holds, highest wins: `hidden` < `default_off` < `visible` < `default_on`. The matching eval case in `evals/views-apps-actions-pages.json` asks for a landing app per position and expects `default_on`.
+  
+  `skills/objectstack-data/rules/security.md` § Object-level permissions did not mention export. It now says that Export is hidden without `allowExport` beside `allowRead` on the object, that no built-in permission set grants it (the admin sets included), and that an app grants it in a set a position names, never in its `isDefault` baseline. The section's example set carries the grant on one object. One new eval case in `evals/hooks-security-seeds-datasources.json` asks why a fresh install shows no Export, even to an admin.
+  
+  Neither file grew: the new lines are paid for in the same files by removed alignment padding and tighter wording, and one stale mention of a profile beside the permission set is gone (there is no profile).
+- b8aee1e: docs(skills): the automation skill says an assignment rule tells nobody, and gives the creation flow that tells the person it picked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  `skills/objectstack-automation/references/examples-flows.md` § Assignment rules gains the recipe. An assignment rule writes `owner_id` and `queue` and nothing else, and no key on a rule or an entry notifies, so the person a `round_robin` or `least_loaded` entry picks is told by a flow on the object's creation: a `record-after-create` start node with the condition `!isBlank(record.owner_id) && record.owner_id != record.created_by`, then a `notify` to `record.owner_id`. A parked record (an entry with no `strategy`, or a queue nobody staffs) has no owner, so nobody is told; a signed-in creator owns what they file and is not told of it. The section links the guide's whole flow.
+  
+  No runtime or contract change: the skill now teaches what the platform already does. One eval case in `evals/flows-triggers-approvals.json` asks for the routing and the notice together, and fails an answer that puts a notify key on the rule. Eval 12 of the same file (round-robin routing plus a queue sign-off) stops forbidding `record-after-create`, the trigger the section now teaches for the notice, and forbids `owner_id:` instead, the key a flow writes when it routes the record itself. Its case hash is new, so `skill-evals --regrade` sets it apart from a round recorded before this change: compare it across rounds only after a re-run.
+  
+  The recipe is paid for in the same file by cutting sentences `SKILL.md` already says: the file goes from 26505 to 26508 bytes and stays at its token ceiling.
+
 ## 19.0.0-next.4
 
 ### Patch Changes

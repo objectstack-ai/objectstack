@@ -66,12 +66,15 @@ vi.mock('../AiChatPage', () => ({
         data-hide-header={String(Boolean(props.hideHeader))}
         data-new-tab={String(props.openLinksInNewTab)}
         data-held={held.current}
+        data-record-reader={String(Boolean(useRecordReader()))}
       />
     );
   },
 }));
 
 import { AppAskPage } from '../AppAskPage';
+import { useRecordReader } from '../recordReader';
+import { PHONE_BELOW_WIDTH } from '../../../hooks/usePhoneViewport';
 import { getAppComponent } from '../../../services/componentRegistry';
 import { FavoritesProvider, useFavorites, type FavoriteItem } from '../../../context/FavoritesProvider';
 import { conversationFavoritePage } from '../../../layout/conversationFavorites';
@@ -597,5 +600,31 @@ describe('AppAskPage opens an answer\'s links in a new tab (objectstack#38463)',
     mount('/apps/brightrule/component/ai/chat?c=p1');
     await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
     expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-new-tab', 'true');
+  });
+});
+
+describe('AppAskPage opens a cited record in a body reader, and has none on a phone (objectstack#39507)', () => {
+  const width = window.innerWidth;
+  const setWidth = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+  afterEach(() => setWidth(width));
+
+  it('on a phone the pane mounts with no reader; CONTROL: on a wider window it mounts inside one', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: [], hasMore: false });
+      if (url.endsWith('/conversations/p1')) {
+        return jsonResponse({ id: 'p1', agentId: 'ask', messages: [{ id: 'm1', role: 'user', content: 'hi' }], metadata: { activePackageId: PKG } });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+    setWidth(PHONE_BELOW_WIDTH - 1);
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-record-reader', 'false');
+    cleanup();
+    setWidth(PHONE_BELOW_WIDTH + 256);
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-record-reader', 'true');
   });
 });

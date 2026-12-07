@@ -3,12 +3,15 @@
 /**
  * Setup → Configuration → Recycle bin (ADR-0148, objectstack#30239).
  *
- * The recycle bin's doors are per object (`GET` / `DELETE
- * {data}/:object/recycle-bin`, `POST …/:entryId/restore`), and so is the
- * grant that opens them (`manageRecycleBin`, an object permission key). So
- * the page is an object picker: the objects whose bin the caller manages,
- * from metadata the console already holds (no bin read), then one read of the
- * picked object's bin, paged as the door pages.
+ * The recycle bin's acts are per object (`DELETE {data}/:object/recycle-bin`,
+ * `POST …/:entryId/restore`), and so is the grant that opens them
+ * (`manageRecycleBin`, an object permission key). So the page lists the
+ * objects whose bin the caller manages, from metadata the console already
+ * holds, and opens on the overview (objectstack#39474, `GET
+ * {data}/recycle-bin`): every entry of those objects newest first, each
+ * object's count beside it in the list. Picking an object reads that object's
+ * bin, paged as the door pages, and offers its empty; the overview offers no
+ * empty, as the server has none across objects.
  *
  * The entry that opens the page is a Setup navigation contribution
  * (`@objectstack/platform-objects`, `group_configuration`); this ref is what
@@ -72,10 +75,28 @@ export interface RecycleBinPage {
   hasMore: boolean;
 }
 
+/** One page of the overview: entries across the managed objects, and each object's count (objectstack#39474). */
+export interface RecycleBinOverviewPage {
+  counts: Array<{ object: string; count: number }>;
+  entries: RecycleBinListEntry[];
+  hasMore: boolean;
+}
+
 /** The SDK's `recycleBin` doors the page uses. */
 export interface RecycleBinDoors {
   list(object: string, opts?: { limit?: number; offset?: number }): Promise<RecycleBinPage>;
   empty(object: string): Promise<{ object: string; removed: number }>;
+  /** Absent on an SDK older than objectstack#39474: the page then opens on the object list alone. */
+  overview?(opts?: { limit?: number; offset?: number; object?: string }): Promise<RecycleBinOverviewPage>;
+}
+
+/** The overview's counts as a map by object name; an object with no entry is absent. */
+export function countsByObject(counts: RecycleBinOverviewPage['counts'] | undefined): Record<string, number> {
+  const byObject: Record<string, number> = {};
+  for (const c of counts ?? []) {
+    if (typeof c?.object === 'string' && typeof c.count === 'number' && c.count > 0) byObject[c.object] = c.count;
+  }
+  return byObject;
 }
 
 /** The recycle-bin doors of the adapter's client, or `undefined` when it has none. */

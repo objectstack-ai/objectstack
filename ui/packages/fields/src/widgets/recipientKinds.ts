@@ -107,6 +107,14 @@ export const RECIPIENT_REGISTRY_AND_RECORD_KINDS: Readonly<Record<string, Regist
 };
 
 /**
+ * The queue kind's key in {@link RECIPIENT_REGISTRY_AND_RECORD_KINDS}. The
+ * `queue-ref` widget (`./QueueRefField.tsx`) and its read face fix their kind
+ * to it, so a field that names a queue reads the same list, labels and
+ * keep-stored path as a `queue` recipient does, with no sibling to name it.
+ */
+export const QUEUE_RECIPIENT_TYPE = 'queue';
+
+/**
  * The RECORD-RELATIVE recipient kind (maintainer ruling objectstack#14103,
  * executor objectstack#15072). It is deliberately absent from
  * `RECIPIENT_RECORD_KINDS`: there is no target object to query and no record id to

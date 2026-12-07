@@ -124,6 +124,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Gruppenbeschreibung",
         helpText: "Text unter der Überschrift, im Eingabeformular und auf der Datensatz-Detailseite."
       },
+      "fieldGroups.columns": {
+        label: "Spalten",
+        helpText: "In wie vielen Spalten die Gruppe ihre Felder auf der Datensatz-Detailseite anordnet: 1 (ein Feld pro Zeile) oder 2. Eine Obergrenze: Eine schmale Seite fällt trotzdem auf eine Spalte zurück, und ein breites Feld (langer Text, Rich Text, eine eingebettete Liste) nimmt trotzdem die ganze Zeile ein. Das Eingabeformular liest es nicht. Leer: Die Datensatzseite wählt die Anzahl wie bisher. Nicht zulässig mit Verknüpfter Liste."
+      },
       "fieldGroups.relatedList": {
         label: "Verknüpfte Liste",
         helpText: "Macht diesen Eintrag zur Tabelle einer verknüpften Liste statt zu einem Feldabschnitt: Nennen Sie das untergeordnete Objekt (oder object.field), dessen Liste an dieser Position in der Detailspalte des Datensatzes gezeichnet wird. Eine solche Gruppe enthält keine Felder; ein Feld, das sie als seine Gruppe nennt, wird abgelehnt, ebenso ein Name, der keiner auf dieses Objekt zeigenden Beziehung entspricht. Die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes betten die Tabelle ebenfalls ein, und „Bearbeiten“ auf der Datensatzseite speichert den Datensatz und seine Zeilen gemeinsam."
@@ -443,7 +447,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonlyWhen: {
         label: "Ganzer Datensatz in der Oberfläche schreibgeschützt wenn",
-        helpText: "CEL-Prädikat über den Datensatz (z. B. record.status in ['confirmed', 'done']) – solange es TRUE ist, kann niemand in der Konsole ein Feld eines bestehenden Datensatzes bearbeiten (Bearbeitungsdialog, Datensatzseite, Tabellen, Kanban, Kalender- und Gantt-Ziehen, Zeiterfassung); der Erstellungsdialog eines neuen Datensatzes wird nicht geprüft. Ein Feld, das eine eigene manuelle Sperre (uiReadonly eingeschaltet oder uiReadonlyWhen) festlegt, wird stattdessen danach beurteilt, sodass uiReadonlyWhen: false an einem Feld es bearbeitbar hält; ein ausgeschaltetes uiReadonly zählt nicht, und das Feld folgt dieser Sperre. Aktionen, Importe, die API und Flows schreiben weiterhin jedes Feld, beurteilt durch die Validierungen des Objekts. Liest die eigenen Spalten des Datensatzes. Der In-App-Assistent, der für eine Person handelt, beachtet dies noch nicht."
+        helpText: "CEL-Prädikat über den Datensatz (z. B. record.status in ['confirmed', 'done']) – solange es TRUE ist, kann niemand in der Konsole ein Feld eines bestehenden Datensatzes bearbeiten (Bearbeitungsdialog, Datensatzseite, Tabellen, Kanban, Kalender- und Gantt-Ziehen, Zeiterfassung); der Erstellungsdialog eines neuen Datensatzes wird nicht geprüft. Ein Feld, das eine eigene manuelle Sperre (uiReadonly eingeschaltet oder uiReadonlyWhen) festlegt, wird stattdessen danach beurteilt, sodass uiReadonlyWhen: false an einem Feld es bearbeitbar hält; ein ausgeschaltetes uiReadonly zählt nicht, und das Feld folgt dieser Sperre. Aktionen, Importe, die API und Flows schreiben weiterhin jedes Feld, beurteilt durch die Validierungen des Objekts. Liest die eigenen Spalten des Datensatzes. Der In-App-Assistent, der für eine Person handelt, beachtet dies ebenfalls."
       },
       closedStates: {
         label: "Abgeschlossene Zustände",
@@ -1097,7 +1101,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonly: {
         label: "In der Oberfläche schreibgeschützt",
-        helpText: "Niemand kann dieses Feld in der Konsole von Hand bearbeiten (Dialoge, Datensatzseite, Tabellen, Ziehen im Kanban, Kalender und Gantt, Zeiterfassung), während Aktionen, Importe, die API und Flows es weiterhin schreiben; jeder Schreibvorgang wird von den Validierungen des Objekts beurteilt. Ausgeschaltet lassen, wenn Schreibgeschützt eingeschaltet ist: Das hält bereits jeden Client-Schreibvorgang fern. Der In-App-Assistent, der im Auftrag einer Person handelt, beachtet es noch nicht."
+        helpText: "Niemand kann dieses Feld in der Konsole von Hand bearbeiten (Dialoge, Datensatzseite, Tabellen, Ziehen im Kanban, Kalender und Gantt, Zeiterfassung), während Aktionen, Importe, die API und Flows es weiterhin schreiben; jeder Schreibvorgang wird von den Validierungen des Objekts beurteilt. Ausgeschaltet lassen, wenn Schreibgeschützt eingeschaltet ist: Das hält bereits jeden Client-Schreibvorgang fern. Der In-App-Assistent, der im Auftrag einer Person handelt, beachtet es ebenfalls."
       },
       hidden: {
         label: "Ausgeblendet",
@@ -1125,7 +1129,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonlyWhen: {
         label: "In der Oberfläche schreibgeschützt wenn",
-        helpText: "CEL-Prädikat über den Datensatz (z. B. record.status != 'draft') – solange es TRUE ist, kann niemand das Feld eines bestehenden Datensatzes in der Konsole bearbeiten (Bearbeitungsdialog, Datensatzseite, Tabellen, Ziehen in Kanban, Kalender und Gantt, Zeiterfassung); der Erstellungsdialog eines neuen Datensatzes wertet es nicht aus. Aktionen, Importe, die API und Flows schreiben es weiterhin, beurteilt von den Validierungen des Objekts. Liest die eigenen Spalten des Datensatzes, wie Schreibgeschützt wenn. Der In-App-Assistent, der im Auftrag einer Person handelt, beachtet es noch nicht."
+        helpText: "CEL-Prädikat über den Datensatz (z. B. record.status != 'draft') – solange es TRUE ist, kann niemand das Feld eines bestehenden Datensatzes in der Konsole bearbeiten (Bearbeitungsdialog, Datensatzseite, Tabellen, Ziehen in Kanban, Kalender und Gantt, Zeiterfassung); der Erstellungsdialog eines neuen Datensatzes wertet es nicht aus. Aktionen, Importe, die API und Flows schreiben es weiterhin, beurteilt von den Validierungen des Objekts. Liest die eigenen Spalten des Datensatzes, wie Schreibgeschützt wenn. Der In-App-Assistent, der im Auftrag einer Person handelt, beachtet es ebenfalls."
       },
       requiredWhen: {
         label: "Erforderlich wenn",
@@ -2925,7 +2929,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       requiredPermissions: {
         label: "Erforderliche Berechtigungen",
-        helpText: "Funktionen (systemPermissions eines Berechtigungssatzes), die ein Aufrufer besitzen muss – jede aufgeführte –, um diesen Flow zu starten. Jede Starttür (die Auslöserroute, eine Flow-Aktion über REST und MCP, ein Flow-Endpunkt) lehnt alle anderen mit 403 ab, und eine Aktion, die diesen Flow startet, erbt die Liste. Der Subflow-Schritt eines übergeordneten Flows wird nicht erneut geprüft."
+        helpText: "Funktionen (systemPermissions eines Berechtigungssatzes), die ein Aufrufer besitzen muss – jede aufgeführte –, um diesen Flow zu starten. Jede Starttür (die Auslöserroute, eine Flow-Aktion über REST und MCP, ein Flow-Endpunkt) lehnt alle anderen mit 403 ab, und eine Aktion, die diesen Flow startet, erbt die Liste. Ein Subflow- oder Map-Schritt eines übergeordneten Flows, der diesen Flow startet, prüft dieselbe Liste gegen den Benutzer, für den der Lauf handelt. Ein Lauf ohne Benutzer startet ihn nur dann wie das System, wenn ein Zeitplan, ein zeitbezogener Durchlauf oder das System selbst an einer Starttür ihn begonnen hat; jeder andere Lauf ohne Benutzer, auch ein Lauf aus einer Datensatzänderung, wird behandelt, als halte er keine dieser Funktionen, sodass der Schritt fehlschlägt."
       },
       errorHandling: {
         label: "Fehlerbehandlung",

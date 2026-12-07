@@ -61,6 +61,7 @@
 - 进度读 `GET /actions/runs?event=merge_group`;批次分支按批内最后一个 PR 命名。
 - ⇒ 自己的 PR 号不在运行列表里不等于没在跑。
 - 踢出成因两则:兄弟抢先落地 ⇒ `MERGE_CONFLICT`;缺批准 ⇒ 治理守卫 merge_group 腿 `CI_FAILURE`。
+- 授权账号亲手入队只清该条队位,⛔ 非批准:席位重入队仍欠批准或其再点(run 47536857887)。
 - 队列 ref 在场时还答位置:名形 `…/pr-<PR>-<PARENT>` 的 `<PARENT>` 是前一条目的 tip。
 - 从根在当前 `origin/main` 的那条起走父-tip 链即真实排队序;`ls-remote` 的字典序无意义。
 - 名形里的 `<PARENT>` 是推测基:实测晚十余分钟才落 `main` ⇒ ⛔ 不读作该基已落地。

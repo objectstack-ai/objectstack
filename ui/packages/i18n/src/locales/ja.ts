@@ -80,6 +80,10 @@ const ja = {
     collapse: '折りたたむ',
     addToFavorites: "お気に入りに追加",
     removeFromFavorites: "お気に入りから削除",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}} でお気に入り登録済み",
+    openInApp: "{{app}} で開く",
+    unstar: "お気に入りを解除",
     loading: "読み込み中…",
     save: "保存",
     discard: "破棄",
@@ -363,6 +367,25 @@ const ja = {
       format: "フォーマット: {{format}}",
       basicEditorHint: "リッチテキストエディター（基本）",
       placeholder: "テキストを入力…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "書式",
+        bold: "太字",
+        italic: "斜体",
+        strike: "取り消し線",
+        heading2: "見出し 2",
+        heading3: "見出し 3",
+        bulletList: "箇条書き",
+        orderedList: "番号付きリスト",
+        quote: "引用",
+        code: "インラインコード",
+        link: "リンク",
+        linkAddress: "リンク先",
+        linkApply: "適用",
+        linkRemove: "削除",
+        clearFormatting: "書式をクリア",
+        sourceNotice: "このテキストにはエディターで表示できない書式が含まれているため、HTML として開きます。保存しても何も削除されません。",
+      },
     },
     options: {
       empty: "選択できる項目がありません",
@@ -390,6 +413,16 @@ const ja = {
       notConfigured: "{{value}}（未設定）",
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
+    },
+    notificationTopicVariables: {
+      declared: "このトピックが送る値",
+      none: "このトピックは独自の値を送りません。",
+      alwaysToo: "どのテンプレートでも次も使えます",
+      generic: "どのテンプレートでも使える値",
+      genericTitle: "通知自体のタイトル",
+      genericBody: "通知自体の本文",
+      genericTopic: "送信に使われたトピック",
+      genericPayload: "このトピックが送るその他の値（キー名で指定）",
     },
     quietHours: {
       timeZone: "タイムゾーン",
@@ -451,6 +484,7 @@ const ja = {
       refusedRange: "保存されていません: {{detail}}",
       latitude: "緯度",
       longitude: "経度",
+      useMyLocation: "現在地を使用",
       refusedResidueOne:
         "保存されていません: {{name}}「{{text}}」は数値ではありません。通常の小数で入力してください（例: 30.2741, 120.1551）。",
       refusedResidue:
@@ -477,13 +511,18 @@ const ja = {
       invalid:
         "保存されていません：「{{value}}」は日付ではありません。{{format}} の形式で入力するか、カレンダーから選択してください。",
     },
+    timePicker: {
+      openClock: "時刻の選択を開く",
+      invalid:
+        "保存されていません：「{{value}}」は時刻ではありません。{{format}} の形式で入力するか、時計から選択してください。",
+    },
     number: {
       badInput:
         "保存されていません: このボックスのテキストは数値ではありません。通常の小数で入力してください（例: {{example}}）。",
     },
     tags: {
       placeholder: "入力してEnterキーで追加…",
-      add: "「{{value}}」を追加",
+      add: "{{value}} を追加",
     },
     color: {
       swatches: "色",
@@ -1415,6 +1454,17 @@ const ja = {
   },
   detail: {
     editInlineHint: "ダブルクリックで編集",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '編集モード',
+    longContentWrite: '編集',
+    longContentPreview: 'プレビュー',
+    longContentSource: 'ソース',
+    longContentExpand: '展開',
+    longContentHint: '{{modifier}}↵ で保存 · Esc でキャンセル',
+    longContentDiscardPrompt: '変更を破棄しますか？',
+    longContentKeepEditing: '編集を続ける',
+    longContentDiscard: '破棄',
+    editInForm: 'フォームで編集',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
     unknownUser: "不明",
@@ -2219,9 +2269,14 @@ const ja = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'まだ読み込んでいます',
+      retrying: '読み込みに時間がかかっています。再試行しています…',
+      failed: 'サーバーが応答しないため、このページを読み込めませんでした。',
+    },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
+      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「セットアップ → アクセスと共有 → 権限セットの付与」で権限セットを使って付与できます。",
     },
     saveAdvisoryTitle: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     saveAdvisoryTitle_one: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
@@ -2468,6 +2523,7 @@ const ja = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'おすすめの質問',
       discussing: "表示中: {{target}}",
+      scopeAllApps: "範囲: すべてのアプリ",
       focus: {
         pinned: "質問対象: {{target}}",
         remove: "このレコードについての質問をやめる",
@@ -2559,7 +2615,7 @@ const ja = {
       sourceBadgeModified: "変更済み",
       defaultValueHint: "デフォルト: {{value}}",
       envLockBadge: "環境変数でロック",
-      envLockBadgeTitle: "環境変数で固定されているため、画面から編集できません。",
+      envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",
@@ -2646,7 +2702,7 @@ const ja = {
       },
       connectAssistant: {
         title: '外部の AI アシスタントを接続',
-        todo: 'MCP 経由で、Claude や Doubao などのアシスタントから、あなた自身としてこのシステムを使えます。内蔵 AI は別途「セットアップ → AI と Embedder」で設定します。',
+        todo: 'MCP 経由で、Claude や Doubao などのアシスタントから、あなた自身としてこのシステムを使えます。内蔵 AI は別途「セットアップ → アプリと AI → AI モデルサービス」で設定します。',
         done: 'あなたの AI アシスタントまたは API キーが接続されています。',
         action: '接続',
       },
@@ -3247,6 +3303,15 @@ const ja = {
       socialButton: "{provider} で新規登録",
       orText: "またはメールアドレスで続行",
       captchaRetry: "再試行",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "アカウントを作成すると、{{terms}}と{{privacy}}に同意したことになります。",
+        termsOnly: "アカウントを作成すると、{{terms}}に同意したことになります。",
+        privacyOnly: "アカウントを作成すると、{{privacy}}を確認したことになります。",
+        terms: "利用規約",
+        privacy: "プライバシーポリシー",
+      },
       errors: {
         userExists: "このメールアドレスのアカウントはすでに存在します。代わりにサインインしてください。",
         selfRegistrationClosed: "このシステムではセルフ登録を受け付けていません。管理者に招待を依頼してください。",
@@ -3291,7 +3356,7 @@ const ja = {
       phoneSuccessTitle: "パスワードをリセットしました",
       phoneSuccessDescription: "パスワードをリセットしました。新しいパスワードでサインインできます。",
       noDeliveryTitle: "ここではリセットリンクをメールで送信できません",
-      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「設定 → ユーザー」で新しいパスワードを設定できます。",
+      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「セットアップ → ユーザーと組織 → ユーザー」で新しいパスワードを設定できます。",
     },
     resetPassword: {
       title: "新しいパスワードを設定",
@@ -3309,7 +3374,7 @@ const ja = {
     },
     verifyEmail: {
       title: "メールアドレスを確認してください",
-      description: "メールアドレスに確認リンクを送信しました。リンクをクリックしてアカウントを確認してください。",
+      description: "メールアドレスに確認リンクと 6 桁のコードを送信しました。リンクをクリックするか、下にコードを入力してください。",
       sentTo: "送信先：",
       verifyingTitle: "確認中…",
       verifyingDescription: "メールを確認中です。少々お待ちください。",
@@ -3326,7 +3391,12 @@ const ja = {
         "メールアドレスはまだ確認されていません。{{email}} に確認リンクを送信し、リンクをクリックしてアカウントを確認してください。",
       sendButton: "確認メールを送信",
       resending: "送信中…",
-      resent: "メールが送信されました！受信箱を確認してください",
+      codeLabel: "または、メールに記載された 6 桁のコードを入力",
+      codeInvalid: "コードが正しくありません。メールを確認してもう一度お試しください。",
+      codeExpired: "コードの有効期限が切れています。新しいメールを送信して新しいコードを受け取ってください。",
+      codeAttemptsExhausted: "誤ったコードの入力が多すぎます。メールのリンクを使用するか、しばらくしてから新しいメールを送信してください。",
+      codeFailed: "コードを確認できませんでした。もう一度お試しいただくか、メールのリンクを使用してください。",
+      resendIn: "{{seconds}} 秒後に再送信できます",
       resentSuccess: "確認メールが送信されました！",
       resentDescription: "受信箱を確認して確認リンクをクリックしてください。",
       resendFailed: "確認メールを再送信できません",
@@ -3536,7 +3606,8 @@ const ja = {
     default: "マイ組織",
     switch: "組織を切り替え",
     createTitle: "組織の作成",
-    createDescription: "組織はチームで協力するための共有スペースです。",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "組織はチームの共有スペースです。作成すると、チームのアプリとデータを置く環境も同時に用意されます。",
     createButton: "組織を作成",
     nameLabel: "組織名",
     namePlaceholder: "例: Acme Inc",
@@ -3605,6 +3676,11 @@ const ja = {
     starred: "スター付き",
     removeFromFavorites: "お気に入りから {{name}} を削除",
     conversationUnavailable: "この会話はもう利用できません",
+    appUnavailable: "アプリは利用できません",
+    starredWhen: "{{time}}にお気に入り登録",
+    allFavorites: "すべてのお気に入り",
+    favoritesUnowned: "その他",
+    favoriteEvicted: "お気に入りの上限（{{max}} 件）に達したため、「{{name}}」をお気に入りから外しました",
     allReports: "すべてのレポート",
     collapse: 'サイドバーを折りたたむ',
     expand: 'サイドバーを展開',
@@ -3788,6 +3864,47 @@ const ja = {
     openAppInStudio: "App Studio で {{app}} を表示",
     viewInStudio: "App Studio で表示",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: 'マイタスク',
+      open: '自分に割り当てられたタスクを開く',
+      empty: '割り当てられたタスクはまだありません',
+      overdue: '期限切れ · {{when}}',
+      untitled: '無題のタスク',
+      emptyInvite: 'まだタスクはありません。下から最初のタスクを追加しましょう。',
+      quickAdd: {
+        open: 'タスクを追加',
+        titleLabel: 'タスクのタイトル',
+        titlePlaceholder: '何をしますか？',
+        due: '期限',
+        assignee: '担当者',
+        submit: 'タスクを追加',
+        added: 'タスクを追加しました。',
+        addedElsewhere: 'タスクを追加しました。他のユーザーに割り当てられているため、ここには表示されません。',
+        failed: 'タスクを追加できませんでした。',
+      },
+    },
+    dock: {
+      label: 'アプリ',
+      allApps: 'すべてのアプリ',
+      empty: '利用できるアプリはまだ設定されていません',
+    },
+    ask: {
+      placeholder: 'データについて質問したり、AI に作業を頼んだり…',
+      send: '質問する',
+      suggestions: {
+        overdueTasks: '期限切れのタスクはどれ？',
+        pendingApprovals: '承認待ちのものは？',
+        addField: 'アプリに項目を追加したい',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "このシステムではアプリの作成はできません — 「メタデータ管理」権限が必要ですが、お使いのアカウントにはありません。",
@@ -3878,12 +3995,24 @@ const ja = {
       approvals_one: "今日は承認待ちが {{count}} 件あります",
       approvals_other: "今日は承認待ちが {{count}} 件あります",
       none: "今日の対応事項はありません",
+      tasks: "未完了のタスクが {{count}} 件あります",
+      tasks_one: "未完了のタスクが {{count}} 件あります",
+      tasks_other: "未完了のタスクが {{count}} 件あります",
+      tasksOverdue: "未完了のタスクが {{count}} 件あります（うち {{overdue}} 件が期限切れ）",
+      tasksOverdue_one: "未完了のタスクが {{count}} 件あります（うち {{overdue}} 件が期限切れ）",
+      tasksOverdue_other: "未完了のタスクが {{count}} 件あります（うち {{overdue}} 件が期限切れ）",
+      andTasks: "。未完了のタスクも {{count}} 件あります",
+      andTasks_one: "。未完了のタスクも {{count}} 件あります",
+      andTasks_other: "。未完了のタスクも {{count}} 件あります",
+      andTasksOverdue: "。未完了のタスクも {{count}} 件あります（うち {{overdue}} 件が期限切れ）",
+      andTasksOverdue_one: "。未完了のタスクも {{count}} 件あります（うち {{overdue}} 件が期限切れ）",
+      andTasksOverdue_other: "。未完了のタスクも {{count}} 件あります（うち {{overdue}} 件が期限切れ）",
     },
     addApp: "アプリを追加",
     appOpened: "{{time}}に起動",
     open: "開く",
     recentApps: {
-      title: "最近アクセスしたもの",
+      title: "最近",
       itemType: {
         object: "オブジェクト",
         dashboard: "ダッシュボード",
@@ -3893,6 +4022,7 @@ const ja = {
         view: "リストビュー",
         record: "レコード",
         metadata: "メタデータ",
+        conversation: "会話",
       },
     },
     starredApps: {
@@ -4088,7 +4218,7 @@ const ja = {
     },
     page: {
       title: "ごみ箱",
-      subtitle: "オブジェクトを選ぶと、削除されたレコードの表示、復元、ごみ箱を空にする操作ができます。削除されたレコードは表示された日付まで保持され、その後完全に削除されます。",
+      subtitle: "管理しているごみ箱の削除済みレコードをすべて、新しい順に表示します。オブジェクトを選ぶと、そのレコードだけを表示したり、ごみ箱を空にしたりできます。削除されたレコードは表示された日付まで保持され、その後完全に削除されます。",
       objectsList: "オブジェクト",
       objectsFilter: "オブジェクトを絞り込む",
       noObjectsTitle: "管理できるごみ箱はありません",
@@ -4113,6 +4243,13 @@ const ja = {
       emptied_one: "削除されたレコード {{count}} 件を完全に削除しました",
       emptied_other: "削除されたレコード {{count}} 件を完全に削除しました",
       emptyFailed: "{{object}}のごみ箱を空にできませんでした。",
+      allTitle: "削除済みのすべてのレコード",
+      colObject: "オブジェクト",
+      overviewEmpty: "管理しているごみ箱に削除済みのレコードはありません。",
+      overviewLoadFailed: "ごみ箱を読み込めませんでした。",
+      entryCount: "削除済みレコード {{count}} 件",
+      entryCount_one: "削除済みレコード {{count}} 件",
+      entryCount_other: "削除済みレコード {{count}} 件",
     },
   },
   objectActions: {
@@ -4165,6 +4302,16 @@ const ja = {
     preferences: "設定",
     theme: "テーマ",
     language: "言語",
+    languageSearch: '言語を検索',
+    languageDialogDescription: '画面の表示言語と、あなた宛てのメッセージに使用される言語です。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '言語、テーマ、通知',
+      accountTitle: 'このアカウント',
+      accountDescription: '画面の表示言語と、あなた宛ての通知やメッセージに使用される言語です。どこでサインインしても適用されます。',
+      browserTitle: 'このブラウザー',
+      browserDescription: 'このブラウザーにのみ保存されます。ほかのブラウザーや端末ではそれぞれの設定が使われます。',
+    },
   },
   report: {
     total: "合計",
@@ -4589,7 +4736,7 @@ const ja = {
     remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「設定 → ローカリゼーション」で変更できます。",
+    seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「セットアップ → 会社設定 → 言語と地域」で変更できます。",
   },
   deploymentNotice: {
     title: "このサーバーは、データとシークレットを自身のディスクに保存しています",
@@ -4629,6 +4776,7 @@ const ja = {
     statusRejected: "却下",
     statusExpired: "期限切れ",
     expiredDetail: "期限内に対応されなかったか、依頼した人がアクセス権を失いました。",
+    sessionRequired: "サーバーがこの判断を拒否しました。AI のアクションを承認または却下できるのは、本人のサインイン済みセッションだけです。",
     colTool: "ツール",
     colAction: "アクション",
     colObject: "オブジェクト",
@@ -4767,6 +4915,14 @@ const ja = {
     recordCitations: {
       title: 'レコードからの引用',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'レコード全体を開く',
+      notLocated: '引用された箇所が本文に見つかりませんでした。',
+      noBody: 'このレコードには表示できる本文がありません。',
+      body: '本文',
+      resize: 'ドラッグで幅を変更、ダブルクリックで元に戻す',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'この回答を評価',
@@ -4848,6 +5004,10 @@ const ja = {
       left_one: 'あと {{count}} 回',
       left_other: 'あと {{count}} 回',
     },
+    turnStopped: {
+      label: '停止しました',
+      note: 'すでに行われた変更は元に戻りません。',
+    },
     questionCard: {
       aiAsks: 'AI からの質問：',
       progress: '質問 {{current}}/{{total}}',
@@ -4864,6 +5024,7 @@ const ja = {
       aggregate_data: "関連データを集計する",
       get_record: "このレコードを読み込む",
       get_record_context: "このレコードの資料を読む",
+      cite_records: '引用箇所を確認',
       list_datasets: "利用できる指標を確認する",
       query_data: "必要なデータを照会する",
       query_dataset: "指標で照会する",
@@ -4908,6 +5069,13 @@ const ja = {
       update_record: "レコードを変更する",
       validate_expression: "式が正しいか確認する",
       verify_build: "構築結果を照合する",
+      start_app_building: "アプリの構築を始める",
+      read_skill: "構築ガイドを読む",
+      list_metadata_items: "メタデータ項目を一覧表示する",
+      get_metadata_item: "メタデータ項目を読む",
+      list_drafts: "未公開の下書きを一覧表示する",
+      save_metadata_draft: "下書きとして保存する",
+      delete_metadata_draft: "下書きを破棄する",
     },
     toolState: {
       agentActivity: "エージェントの動作",
@@ -4926,6 +5094,8 @@ const ja = {
       stepCount_other: "{{count}} ステップ",
       expand: "ステップを表示",
       collapse: "ステップを隠す",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "回答を作成しています…",
     },
     build: {
       issuesSummary: "この構築には、使えるようになる前に修正が必要な部分があります。「問題を修正して」と返信すると、アシスタントが修正します。",
@@ -5038,6 +5208,7 @@ const ja = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'この承認では決定内容の入力が必要です。開いてから決定してください。',
     recordUnresolvable: 'このレコードは開けません',
     loadMore: 'さらに読み込む',
     loadingMore: '読み込み中…',
@@ -5928,6 +6099,7 @@ const ja = {
     relatedList: {
       sourceUnresolved: "この関連リストのデータソースを解決できませんでした",
       parentUnreadable: "この関連リストの親レコードを読み込めませんでした",
+      parentAbsent: "この関連リストの親バインディングに一致する「{{object}}」レコードがないため、関連レコードを一覧表示する親レコードがありません。",
     },
     form: {
       sourceUnresolved: "このフォームのデータソースを解決できませんでした",

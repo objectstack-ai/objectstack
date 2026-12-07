@@ -61,6 +61,7 @@ import { PLATFORM_PROVIDED_APP_NAMES } from '@objectstack/spec/system';
 // Static, so each package's first load is paid at collection, never inside the clocked case.
 import * as setupAppPackage from '@objectstack/setup';
 import * as accountAppPackage from '@objectstack/account';
+import * as workbenchAppPackage from '@objectstack/workbench';
 
 // `__dirname`, not `import.meta.url`: this package's build config compiles
 // `src/**` as CommonJS, where `import.meta` is TS1470. Vitest's evaluator
@@ -110,8 +111,8 @@ describe('#20376 — dev-plugin.ts loads its packages through literal specifiers
     expect(init !== undefined && ts.isStringLiteral(init) ? init.text : undefined).toBe('@objectstack/organizations');
   });
 
-  it('③ lit control: the walk sees the setup / account loads, and the loads beside them, as literals', () => {
-    for (const pkg of ['@objectstack/setup', '@objectstack/account', '@objectstack/objectql']) {
+  it('③ lit control: the walk sees the setup / account / workbench loads, and the loads beside them, as literals', () => {
+    for (const pkg of ['@objectstack/setup', '@objectstack/account', '@objectstack/workbench', '@objectstack/objectql']) {
       expect(LITERAL_ARGS, pkg).toContain(pkg);
     }
   });
@@ -133,6 +134,7 @@ describe('#20376 — dev-plugin.ts loads its packages through literal specifiers
 const APP_PACKAGES: Readonly<Record<string, Record<string, unknown>>> = {
   '@objectstack/setup': setupAppPackage,
   '@objectstack/account': accountAppPackage,
+  '@objectstack/workbench': workbenchAppPackage,
 };
 
 /** `[package, factory]` of every `['@objectstack/x', 'createXAppPlugin', …]` tuple in dev-plugin.ts. */
@@ -145,8 +147,8 @@ const APP_LOOP_ENTRIES: Array<[string, string]> = NODES.filter(ts.isArrayLiteral
 });
 
 describe('PLATFORM_PROVIDED_APP_NAMES — equals the apps the stock boot loop registers', () => {
-  it('① lit control: the walk finds the loop and its two packages', () => {
-    expect(APP_LOOP_ENTRIES.map(([pkg]) => pkg).sort()).toEqual(['@objectstack/account', '@objectstack/setup']);
+  it('① lit control: the walk finds the loop and its three packages', () => {
+    expect(APP_LOOP_ENTRIES.map(([pkg]) => pkg).sort()).toEqual(['@objectstack/account', '@objectstack/setup', '@objectstack/workbench']);
   });
 
   it('② every app the loop\'s packages register is in the registry, and nothing else is', async () => {

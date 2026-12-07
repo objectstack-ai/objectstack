@@ -253,6 +253,13 @@ export default defineConfig({
               find: /^@objectstack\/metadata-core$/,
               replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts'),
             },
+            // `workbench-built-in-app.dogfood.test.ts` boots the Workbench app
+            // package's plugin; the app it registers is the pin's subject, so
+            // it resolves to SOURCE, like the entries above.
+            {
+              find: /^@objectstack\/workbench$/,
+              replacement: path.resolve(__dirname, '../../apps/workbench/src/index.ts'),
+            },
             // [#33795] `rollup-grouped-recompute-33795.test.ts` drives the bulk
             // update doors (`updateManyData`, `batchData`) of
             // `ObjectStackProtocolImplementation` over a real engine and SQL

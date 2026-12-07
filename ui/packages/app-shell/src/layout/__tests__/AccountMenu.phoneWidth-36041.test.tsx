@@ -11,14 +11,12 @@
  * language list could not be opened at all. Below `md` the menu is now capped
  * at the screen less a 1 rem gutter each side, so long lines wrap.
  *
- * The language list is its own dropdown under the globe, opening below it (or
- * above, where only that fits), never to the side; with the globe back on the
- * screen it opens on the screen. The list itself is shared with the sign-in
- * page and is unchanged.
+ * Language is one row since objectstack#39902: it opens a dialog, outside the
+ * menu, whose cells sit in one column below 768 px.
  *
  * jsdom has no layout, so what is pinned here is what the menu asks for: the
- * phone-only cap on the content, the list's placement, and that every language
- * row picks its language. The 375 px readings in all eleven languages, before
+ * phone-only cap on the content, the dialog's one-column grid below 768 px,
+ * and that every language cell picks its language. The 375 px readings in all eleven languages, before
  * and after, are in the pull request.
  */
 
@@ -72,12 +70,12 @@ function openAccountMenu(): HTMLElement {
   return screen.getAllByRole('menu')[0];
 }
 
-/** Open the language list from the globe inside the account menu. */
-function openLanguageList(menu: HTMLElement): HTMLElement {
-  const globe = within(menu).getByRole('button', { name: 'Sprache' });
-  fireEvent.keyDown(globe, { key: 'Enter' });
-  const menus = screen.getAllByRole('menu');
-  return menus[menus.length - 1];
+/** Choose the Language row inside the account menu and return the dialog. */
+async function openLanguageDialog(menu: HTMLElement): Promise<HTMLElement> {
+  await act(async () => {
+    fireEvent.click(within(menu).getByTestId('account-menu-language'));
+  });
+  return screen.findByTestId('language-dialog');
 }
 
 beforeEach(() => {
@@ -93,14 +91,18 @@ describe('the account menu at phone width (objectstack#36041)', () => {
     expect(classes.filter((c) => c.startsWith('max-w-'))).toEqual([]);
   });
 
-  it('opens the language list below the globe, not to the side', () => {
+  it('the language dialog lays its cells in one column below md, three from md, and scrolls', async () => {
     mount('avatar');
-    const list = openLanguageList(openAccountMenu());
-    expect(['bottom', 'top']).toContain(list.getAttribute('data-side'));
-    expect(within(list).getAllByRole('menuitem')).toHaveLength(PLATFORM_LOCALE_TAGS.length);
+    const dialog = await openLanguageDialog(openAccountMenu());
+    const grid = within(dialog).getByTestId('language-dialog-option-grid');
+    expect(classesOf(grid)).toEqual(expect.arrayContaining(['grid-cols-1', 'md:grid-cols-3']));
+    expect(classesOf(dialog)).toContain('max-h-[85vh]');
+    expect(within(grid).getAllByRole('button')).toHaveLength(PLATFORM_LOCALE_TAGS.length);
+    // Every cell is a 44 px target.
+    for (const cell of within(grid).getAllByRole('button')) expect(classesOf(cell)).toContain('min-h-11');
   });
 
-  it('picks every language from the list', async () => {
+  it('picks every language from the dialog', async () => {
     const { container } = mount('avatar');
     const picked: string[] = [];
     for (let i = 0; i < PLATFORM_LOCALE_TAGS.length; i++) {
@@ -109,21 +111,14 @@ describe('the account menu at phone width (objectstack#36041)', () => {
       const trigger = container.querySelector('button[aria-haspopup="menu"]');
       if (!trigger) throw new Error('no account menu trigger');
       fireEvent.keyDown(trigger, { key: 'Enter' });
-      const menu = screen.getAllByRole('menu')[0];
-      const globe = within(menu)
-        .getAllByRole('button')
-        .find((b) => b.getAttribute('aria-haspopup') === 'menu' && b.querySelector('.lucide-globe'));
-      if (!globe) throw new Error('no language control in the account menu');
-      fireEvent.keyDown(globe, { key: 'Enter' });
-      const menus = screen.getAllByRole('menu');
-      const rows = within(menus[menus.length - 1]).getAllByRole('menuitem');
-      expect(rows).toHaveLength(PLATFORM_LOCALE_TAGS.length);
+      const dialog = await openLanguageDialog(screen.getAllByRole('menu')[0]);
+      const cells = within(within(dialog).getByTestId('language-dialog-option-grid')).getAllByRole('button');
+      expect(cells).toHaveLength(PLATFORM_LOCALE_TAGS.length);
       await act(async () => {
-        fireEvent.click(rows[i]);
+        fireEvent.click(cells[i]);
       });
-      // Close whatever is still open before the next round.
-      for (const open of screen.queryAllByRole('menu')) fireEvent.keyDown(open, { key: 'Escape' });
-      await waitFor(() => expect(screen.queryAllByRole('menu')).toHaveLength(0));
+      // A pick closes the dialog itself.
+      await waitFor(() => expect(screen.queryByTestId('language-dialog')).toBeNull());
       picked.push(document.documentElement.lang);
     }
     expect([...picked].sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());

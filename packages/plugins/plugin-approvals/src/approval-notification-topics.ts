@@ -16,9 +16,36 @@
  * all of them), unless a flow names one or the organization has stored one.
  * The notices are sent either way.
  *
- * The texts are English; the catalog keys and the declared variables are not
- * filled yet.
+ * Each text is a key of this package's own catalog, `messages.<id>` of
+ * `translations/topic-messages.ts`, with its `en` entry as the fallback, so
+ * an administrator reads the topic in their language wherever the `i18n`
+ * service holds the bundle, and the English otherwise.
+ *
+ * ## The variables
+ *
+ * Every approval notice leaves through ONE call, `ApprovalService.notify()`
+ * (the package's only `messaging.emit`), and its payload is the closed
+ * `ApprovalNotificationPayload`: `title`, `body` and `actionUrl` on every
+ * notice, and `approvalUrl` beside them on the topics that also go by e-mail
+ * (`EMAILED_APPROVAL_TOPICS`). Every notice names its request as its
+ * `source`, so `notify()` deep-links `actionUrl` to it, and sets
+ * `approvalUrl` on those topics. The declared variables are derived from the
+ * same set, so they cannot drift from it; the test renders each of them
+ * against what `notify()` really emits.
  */
+
+import { EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
+import {
+  approvalTopicMessageKey,
+  enApprovalTopicTexts,
+  type ApprovalTopicMessageId,
+} from './translations/topic-messages.js';
+
+/** One text: a catalog key and its English fallback. */
+export interface ApprovalTopicText {
+  readonly key: string;
+  readonly fallback: string;
+}
 
 /**
  * The part of `@objectstack/service-messaging`'s `NotificationTopicDescriptor`
@@ -28,91 +55,57 @@
  */
 export interface ApprovalTopicDescriptor {
   readonly topic: string;
-  readonly label: { readonly fallback: string };
-  readonly description: { readonly fallback: string };
+  readonly label: ApprovalTopicText;
+  readonly description: ApprovalTopicText;
+  readonly variables: readonly { readonly name: string; readonly description: ApprovalTopicText }[];
 }
 
-function topic(id: string, label: string, description: string): ApprovalTopicDescriptor {
-  return { topic: id, label: { fallback: label }, description: { fallback: description } };
+function text(id: ApprovalTopicMessageId): ApprovalTopicText {
+  return { key: approvalTopicMessageKey(id), fallback: enApprovalTopicTexts[id] };
 }
 
-/** Every topic the approval service sends, each with its name and when it fires; sorted by id. */
+/** The payload members every approval notice carries. */
+const NOTICE_VARIABLES = [
+  { name: 'title', description: text('approvalTopicVariableTitle') },
+  { name: 'body', description: text('approvalTopicVariableBody') },
+  { name: 'actionUrl', description: text('approvalTopicVariableActionUrl') },
+] as const;
+
+/** The member the notices that also go by e-mail carry beside them. */
+const EMAIL_LINK_VARIABLE = { name: 'approvalUrl', description: text('approvalTopicVariableApprovalUrl') } as const;
+
+/** `approval.ooo_skipped` → `OooSkipped`: the stem of the topic's catalog ids. */
+type TopicStem =
+  | 'Abandoned' | 'Approved' | 'Comment' | 'Escalated' | 'FlowNotContinued' | 'OooSkipped' | 'OooSubstituted'
+  | 'Reassigned' | 'Rejected' | 'Reminder' | 'RequestInfo' | 'Requested' | 'Returned' | 'SlaBreached'
+  | 'StatusMirrorRefused';
+
+function topic(id: string, stem: TopicStem): ApprovalTopicDescriptor {
+  return {
+    topic: id,
+    label: text(`approvalTopic${stem}Label`),
+    description: text(`approvalTopic${stem}Description`),
+    variables: EMAILED_APPROVAL_TOPICS.has(id) ? [...NOTICE_VARIABLES, EMAIL_LINK_VARIABLE] : [...NOTICE_VARIABLES],
+  };
+}
+
+/** Every topic the approval service sends, each with its name, when it fires and its variables; sorted by id. */
 export const APPROVAL_NOTIFICATION_TOPICS: readonly ApprovalTopicDescriptor[] = [
-  topic(
-    'approval.abandoned',
-    'Approval did not finish',
-    'The approval of a record stopped between two of its steps and the record was put back to an open status; the submitter is told.',
-  ),
-  topic(
-    'approval.approved',
-    'Request approved',
-    'A request was approved at its last step; the submitter is told.',
-  ),
-  topic(
-    'approval.comment',
-    'Comment on an approval',
-    'Someone commented on an approval request, or a request has no one who can decide it yet; the other side of the request is told.',
-  ),
-  topic(
-    'approval.escalated',
-    'Approval escalated',
-    'An overdue approval was escalated; the people it was escalated to are told.',
-  ),
-  topic(
-    'approval.flow_not_continued',
-    'Approval flow not seen through',
-    "An approval was decided at its last step, but its flow could not be seen through to its end after that step; the organization's administrators are told.",
-  ),
-  topic(
-    'approval.ooo_skipped',
-    'Approval routed to a delegate',
-    'An approval went to the delegate of an approver who is out of office; the out-of-office approver is told.',
-  ),
-  topic(
-    'approval.ooo_substituted',
-    'Approval covered for an out-of-office approver',
-    'An approval went to a delegate because the approver is out of office; the delegate is told.',
-  ),
-  topic(
-    'approval.reassigned',
-    'Approval handed over',
-    'An approval was handed to another approver; the new approver is told.',
-  ),
-  topic(
-    'approval.rejected',
-    'Request rejected',
-    'A request was rejected; the submitter is told.',
-  ),
-  topic(
-    'approval.reminder',
-    'Approval reminder',
-    'A decision on an approval is still waiting; the approvers who have not decided yet are reminded.',
-  ),
-  topic(
-    'approval.request_info',
-    'More information requested',
-    'An approver asked for more information on a request; the submitter is told.',
-  ),
-  topic(
-    'approval.requested',
-    'Approval requested',
-    'A step of an approval opened and a decision is waiting; each approver of the step is told.',
-  ),
-  topic(
-    'approval.returned',
-    'Sent back for revision',
-    'A request was sent back for revision, or rejected for going over its revision limit; the submitter is told.',
-  ),
-  topic(
-    'approval.sla_breached',
-    'Approval overdue',
-    'A decision on an approval went past its time limit; the approvers and the submitter are told.',
-  ),
-  topic(
-    'approval.status_mirror_refused',
-    'Approval status not written',
-    "A rule or a hook of the app refused to write an approval's status onto its record; the organization's administrators are told.",
-  ),
+  topic('approval.abandoned', 'Abandoned'),
+  topic('approval.approved', 'Approved'),
+  topic('approval.comment', 'Comment'),
+  topic('approval.escalated', 'Escalated'),
+  topic('approval.flow_not_continued', 'FlowNotContinued'),
+  topic('approval.ooo_skipped', 'OooSkipped'),
+  topic('approval.ooo_substituted', 'OooSubstituted'),
+  topic('approval.reassigned', 'Reassigned'),
+  topic('approval.rejected', 'Rejected'),
+  topic('approval.reminder', 'Reminder'),
+  topic('approval.request_info', 'RequestInfo'),
+  topic('approval.requested', 'Requested'),
+  topic('approval.returned', 'Returned'),
+  topic('approval.sla_breached', 'SlaBreached'),
+  topic('approval.status_mirror_refused', 'StatusMirrorRefused'),
 ];
 
 /** The member of the messaging service the registration calls, when the service offers it. */

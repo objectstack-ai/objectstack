@@ -58,6 +58,13 @@ export interface BuilderHandoffState {
   handoffPrompt?: string;
   /** The source `ask` conversation id, forwarded as the build agent's first-turn context (cloud#817). */
   parentConversationId?: string;
+  /**
+   * objectstack#39878 — the files attached to the prompt where it was asked
+   * (the workbench home's ask box), sent with it as the composer sends a
+   * message's attachments. In memory, or in navigation state with the rest
+   * of the handoff; absent or empty = none.
+   */
+  files?: File[];
 }
 
 /** A handoff waiting to be sent, tagged so each one is seeded exactly once. */
@@ -105,14 +112,21 @@ export interface ShownConversation {
   agent?: string;
 }
 
-/** Reads a handoff from `location.state`; anything that is not a non-empty string is absent. */
+/**
+ * Reads a handoff from `location.state`: a text member that is not a
+ * non-empty string is absent, and `files` keeps only its `File`s (none = absent).
+ */
 export function readBuilderHandoffState(state: unknown): BuilderHandoffState {
   if (!state || typeof state !== 'object') return {};
   const record = state as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const files = Array.isArray(record.files)
+    ? record.files.filter((f): f is File => typeof File !== 'undefined' && f instanceof File)
+    : [];
   return {
     handoffPrompt: text(record.handoffPrompt),
     parentConversationId: text(record.parentConversationId),
+    ...(files.length > 0 ? { files } : {}),
   };
 }
 

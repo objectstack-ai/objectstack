@@ -21,6 +21,8 @@
  *    trigger's accessible description, which is what a screen reader reads at
  *    the button (a button's contents are not read one by one). The folded
  *    column draws no lock, and the trigger says the reason there too.
+ *    On a package Studio customizes (objectstack#39472), the reason says an
+ *    edit is saved as this environment's customization.
  *  - **The list.** The packages Studio can open (`fetchPackages`), kernel ones
  *    left out (ADR-0016 §3.8), a `<base>.custom` pair folded under its base
  *    (ADR-0146 D3). A search field filters it. Picking a package opens that
@@ -54,6 +56,7 @@ import { t, tFormat } from '../metadata-admin/i18n.js';
 import { CreatePackageDialog } from '../metadata-admin/PackagesPage.js';
 import { fetchPackages, type PkgEntry } from './packages-io.js';
 import { foldCustomizationPairs } from './StudioRailCustomizations.js';
+import { useCustomizeDoorWalled } from './customizeOverride.js';
 import { PACKAGE_LIST_TOAST_ID } from './PackageSwitcher.js';
 
 /** A served app's fields the switcher reads: the spec's, plus the package the server says it ships in. */
@@ -189,8 +192,15 @@ export function StudioPackageSwitcher({
         (openApp ? navItemLabelText(openApp.label, locale) || openApp.name : null) ??
         (openEntry?.id === packageId ? packageName(openEntry) : null) ??
         packageId);
-  const readOnlyHint = t('engine.studio.pkg.readonlyHint', locale);
   const openReadOnly = packageId !== null && readOnly;
+  // objectstack#39472 — a read-only package whose items Studio customizes
+  // (listed, not a kernel package, the ensure door open to this caller) saves
+  // an edit as this environment's customization: the reason says so, never
+  // "switch packages". Until the list answers, the read-only reason stands.
+  const walled = useCustomizeDoorWalled();
+  const openCustomizable =
+    openReadOnly && !walled && (pkgs ?? []).some((p) => p.id === packageId && !p.kernel);
+  const readOnlyHint = t(openCustomizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint', locale);
   const readOnlyReasonId = React.useId();
 
   const pick = (id: string) => {

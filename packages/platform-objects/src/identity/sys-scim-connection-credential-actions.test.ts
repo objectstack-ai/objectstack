@@ -130,9 +130,13 @@ describe('[#32120] the token hint and the last use: readable, read-only, and nev
     expect(names).not.toContain('token_digest');
   });
 
-  it('the mint result dialog shows the hint beside the token, as plain text', () => {
+  it('the mint result dialog shows the hint beside the token, as plain text, and the expiry as a datetime', () => {
     const dialog = action('mint_scim_credential').resultDialog?.fields ?? [];
     expect(dialog.map((f) => f.path)).toEqual(['token', 'tokenHint', 'connectionId', 'expiresAt']);
     expect(dialog.find((f) => f.path === 'tokenHint')?.format).toBe('text');
+    // The door answers an ISO instant (or null for a credential that does not
+    // expire); `datetime` has the console draw it in the workspace's zone and
+    // language. A null fits no format and draws as answered, as it did as text.
+    expect(dialog.find((f) => f.path === 'expiresAt')?.format).toBe('datetime');
   });
 });

@@ -102,12 +102,14 @@ interface Boot {
     extension?: Record<string, unknown>;
     /** The pair's own translations, locale → `objects` data; they also reach the deployment catalog. */
     pairObjects?: Record<string, Record<string, unknown>>;
+    /** The base package's `crm_account`, when not {@link ACCOUNT}. */
+    account?: Record<string, unknown>;
 }
 
 /** Boot one host and answer `read(locale)` → `crm_account` as both reads serve it. */
 function boot(opts: Boot = {}) {
     const registry = new SchemaRegistry();
-    registry.registerObject(clone(ACCOUNT) as never, BASE, undefined, 'own');
+    registry.registerObject(clone(opts.account ?? ACCOUNT) as never, BASE, undefined, 'own');
     for (const [name, label] of [['crm_contact', 'Contact'], ['crm_case', 'Case']]) {
         registry.registerObject(child(name, label) as never, BASE, undefined, 'own');
     }
@@ -175,7 +177,9 @@ function boot(opts: Boot = {}) {
         const listed = (Array.isArray(listBody) ? listBody : listBody?.items ?? []).find((o: any) => o?.name === 'crm_account');
         return [byName, listed].map((doc) => ({ label: doc?.label, tabs: titles(doc) }));
     };
-    return Object.assign(readAt, { pairAsks: () => pairAsks });
+    /** `crm_account` on the by-name read alone, served whole. */
+    const byNameAt = async (locale: string) => (await run('/api/v1/meta/:type/:name', { type: 'object', name: 'crm_account' }, locale))?.item;
+    return Object.assign(readAt, { pairAsks: () => pairAsks, byName: byNameAt });
 }
 
 /** The arrangement: relabels the owner's labelled tab and titles its bare one. */
@@ -219,7 +223,9 @@ describe('#37622 — controls', () => {
         for (const served of await read('zh-CN')) expect(served.tabs).toEqual(['联系人', 'crm_case']);
     });
 
-    it('an arrangement that keeps the owner\'s title reads the deployment catalog, and the pair first where it ships one', async () => {
+    // [#38195 N2] The pair is asked nothing here (the budget case below): the
+    // pair's `人员` reaches the read through the deployment catalog it merges into.
+    it('an arrangement that keeps the owner\'s title reads the deployment catalog, a title the pair ships into it included', async () => {
         const kept = { relatedLists: [{ list: 'crm_contact', label: 'Contacts' }, 'crm_case'] };
         for (const served of await boot({ extension: kept })('zh-CN')) expect(served.tabs).toEqual(['联系人', 'crm_case']);
         const pairFirst = boot({
@@ -238,5 +244,19 @@ describe('#37622 — controls', () => {
         const changed = boot({ extension: ARRANGEMENT });
         await changed('zh-CN');
         expect(changed.pairAsks()).toBeGreaterThan(0);
+    });
+
+    it('[#38195 N3] the by-name read asks the pair once for a renamed object with no plural whose tab title the arrangement changed', async () => {
+        const read = boot({
+            account: { ...ACCOUNT, pluralLabel: 'Accounts' },
+            extension: { ...ARRANGEMENT, label: 'Client' },
+            pairObjects: { 'zh-CN': { crm_account: { label: '顾客', pluralLabel: '顾客们', _relatedLists: { crm_contact: { label: '人员' } } } } },
+        });
+        const served = await read.byName('zh-CN');
+        // Both questions were put: the tab titles and the renamed object's plural.
+        expect(served?.label).toBe('Client');
+        expect(served?.pluralLabel).toBe('顾客们');
+        expect(served?.relatedLists?.[0]?.label).toBe('人员');
+        expect(read.pairAsks()).toBe(1);
     });
 });

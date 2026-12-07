@@ -8,7 +8,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import { App } from './App';
-import { I18nProvider, preloadBootstrapLocale } from '@object-ui/i18n';
+import { I18nProvider, preloadBootstrapLocale, resolveBootstrapLanguage } from '@object-ui/i18n';
 import {
   MobileProvider,
   cacheLoadedResources,
@@ -125,6 +125,14 @@ Promise.all([
   // not take the boot down, and the provider retries on mount.
   await preloadBootstrapLocale({ hasLoader: true });
 
+  // The language this load boots in, on `<html lang>` before React renders,
+  // and kept for the next load (objectstack#39929). The authenticated fetch
+  // reads `<html lang>` as every request's `Accept-Language`, so the boot's
+  // first requests no longer go out in the document's static `en` while the
+  // provider has not mounted yet; and `index.html`'s parse-time boot reads ask
+  // in the kept value, so they are the same question the console asks.
+  keepBootLanguage(resolveBootstrapLanguage({ hasLoader: true }));
+
   // Kick off Sentry init (no-op unless this runtime served a DSN on
   // `telemetry.errorReporting`). Still not awaited — observability must never
   // block first paint.
@@ -186,6 +194,30 @@ Promise.all([
     </React.StrictMode>
   );
 });
+
+/** Where the language a load booted in is kept for the next load's parse-time reads. */
+const BOOT_LANGUAGE_KEY = 'os:boot:lang';
+
+/**
+ * Puts `lang` on `<html lang>` now and keeps it, and every later value the
+ * provider writes there (a language switch), under {@link BOOT_LANGUAGE_KEY}:
+ * one language tag, the next load's best guess of the language it boots in.
+ * A wrong guess costs the next load's parse-time reads, never their answer.
+ */
+function keepBootLanguage(lang: string): void {
+  const root = document.documentElement;
+  const keep = (value: string) => {
+    try {
+      if (value) localStorage.setItem(BOOT_LANGUAGE_KEY, value);
+    } catch {
+      /* storage blocked: the next load asks from the bundle, as before */
+    }
+  };
+  if (lang) root.lang = lang;
+  keep(root.lang);
+  if (typeof MutationObserver === 'undefined') return;
+  new MutationObserver(() => keep(root.lang)).observe(root, { attributes: true, attributeFilter: ['lang'] });
+}
 
 /**
  * Generates the Console's web app manifest from runtime branding and links it

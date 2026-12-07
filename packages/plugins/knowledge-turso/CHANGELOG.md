@@ -1,5 +1,56 @@
 # @objectstack/knowledge-turso
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 5e900d3: perf(knowledge-turso): knowledge searches on one libSQL store no longer wait for each other
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone asking an AI question in an environment whose knowledge source is on the Turso (libSQL) store, most of all on a remote Turso database, where each statement is a network round trip.
+  
+  - **Searches run beside each other.** Until now every call on one store client went through a single queue, so two searches the assistant issued in one round, or two people asking at once, ran one after the other. Reads (searches, the index-status read, document listings) now run concurrently, at most 4 at a time per client, so a burst does not open unbounded requests.
+  - **Writes still run alone.** A record sync, a build step, a generation switch, a source drop, the store's start-up and a table's one-time keyword-index creation each wait for the reads in flight and run with nothing else beside them. A write that is waiting is not overtaken by reads that arrive after it.
+  - **Answers do not change.** A search whose index is switched while it embeds its question is searched again, as before. The `[knowledge] search timing` line still reports `ms.queue_wait`, which is now time spent waiting for a write (or for a free read slot), not for another search.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

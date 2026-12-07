@@ -22,9 +22,13 @@
  *
  *  - {@link objectExtensionItemRefusal} — the save / publish / restore gate,
  *    asked beside the `__c` judge it calls;
- *  - {@link registrableObjectExtension} — the whole parsed body every sync
- *    registers as the package's `'extend'` contributor
- *    (`SchemaRegistry.registerObjectExtension`).
+ *  - {@link registrableObjectExtension} — the whole parsed body a door that
+ *    writes registers as the package's `'extend'` contributor
+ *    (`SchemaRegistry.registerObjectExtension`);
+ *  - {@link registrableStoredObjectExtension} — the body a stored-row sync
+ *    registers: the same parse, and a stored row the current schema refuses
+ *    registered anyway (ADR-0087: reads diagnose, never drop), with
+ *    {@link storedObjectExtensionRefusals} naming why for the boot log.
  *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link OBJECT_EXTENSION_ITEM_SCHEMA}), with the
@@ -35,8 +39,8 @@
  */
 
 import { z } from 'zod';
-import { ObjectExtensionSchema } from '@objectstack/spec/data';
-import { MetadataProtectionFields } from '@objectstack/spec/kernel';
+import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, isExtensionFieldName } from '@objectstack/spec/data';
+import { MetadataProtectionFields, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { closureDependencyRemedy, narrowObjectsToPackageClosure } from '@objectstack/lint/runtime';
 import type { RuntimePackageScope } from '@objectstack/lint/runtime';
 import { judgeExtensionFieldSuffix, extensionFieldSuffixRefusalError } from './protocol-extension-field-suffix.js';
@@ -178,6 +182,12 @@ export interface ObjectExtensionItemSubject {
  *     target's pairs (`pairsOf` of the owner `getObjectOwner` answers, over
  *     the registry's installed manifests), it is refused naming the pair. A
  *     registry without `getObjectOwner` leaves the pair unasked.
+ *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
+ *     extension adds may not carry the name of a rule another package ships
+ *     for the target (the owner's and every other contributor's, as
+ *     `getObjectContributors` lists them), and its name ends in `__c`
+ *     ({@link judgePairValidationRuleNames}). The suffix needs no registry;
+ *     the package rules are read where the registry lists the contributors.
  *
  * Whether the package is writable is the door's own refusal
  * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
@@ -276,7 +286,168 @@ export function objectExtensionItemRefusal(
     })
         .map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
     if (arrangement.length > 0) return extensionArrangementRefusalError(arrangement);
+
+    // 9.
+    const ruleNames = judgePairValidationRuleNames({
+        packageId: binding,
+        objectExtensions: [item],
+        packageRulesOf: () => packageRuleHolders(registry?.getObjectContributors?.(target), binding),
+        ownsObject: () => (ownerContributor?.packageId ?? owner) === binding,
+    }).map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
+    if (ruleNames.length > 0) return pairValidationRuleNameRefusalError(ruleNames);
     return undefined;
+}
+
+/**
+ * The rules other packages ship for an object, by name, each with the package
+ * that holds it: every contributor's `validations` (in the registry's order)
+ * except the writing package's own and a `.custom` package's, which are the
+ * customer's layer, not a package's.
+ */
+function packageRuleHolders(
+    contributors: ReadonlyArray<{ packageId: string; definition?: unknown }> | undefined,
+    binding: string,
+): ReadonlyMap<string, string> {
+    const out = new Map<string, string>();
+    for (const contributor of contributors ?? []) {
+        if (contributor.packageId === binding || isCustomizationPackage(contributor.packageId)) continue;
+        const rules = isRecord(contributor.definition) ? contributor.definition.validations : undefined;
+        if (!Array.isArray(rules)) continue;
+        for (const rule of rules) {
+            const name = isRecord(rule) ? rule.name : undefined;
+            if (typeof name === 'string' && name !== '' && !out.has(name)) out.set(name, contributor.packageId);
+        }
+    }
+    return out;
+}
+
+/** Why a validation rule a `.custom` package's extension adds is refused. */
+export type PairValidationRuleNameRule = 'held_by_package' | 'unsuffixed_in_pair';
+
+/** One refused rule name, located. */
+export interface PairValidationRuleNameRefusal {
+    rule: PairValidationRuleNameRule;
+    /** Where the name sits in the judged body, e.g. `objectExtensions[0].validations[1].name`. */
+    path: string;
+    /** The extension's `extend` target. */
+    object: string;
+    /** The rule name as written. */
+    name: string;
+    /** The package the body is written into. */
+    packageId: string;
+    /** `held_by_package`: the package whose rule holds the name, when known. */
+    holder?: string;
+    /** The door's sentence: what is wrong, then the prescription. */
+    message: string;
+}
+
+/** What a door hands {@link judgePairValidationRuleNames}. */
+export interface PairValidationRuleNameSubject {
+    /** The package the body is written into. Not a `.custom` package id ⇒ not judged. */
+    packageId: string | null | undefined;
+    /** The package's `objectExtensions` entries. */
+    objectExtensions?: unknown;
+    /**
+     * The rules other packages ship for `object`, by name, each with the
+     * package that holds it. Absent, or answering `undefined` ⇒ only the
+     * suffix is judged.
+     */
+    packageRulesOf?: (object: string) => ReadonlyMap<string, string | undefined> | undefined;
+    /** Whether the package owns `object`: an extension of its own object adds the package's own rules, not judged. */
+    ownsObject?: (object: string) => boolean;
+    /** Prefix of every reported path, e.g. `packages[1].manifest.`. */
+    at?: string;
+}
+
+/** `held_by_package`'s sentence. Prescription first: a 4xx message crosses the REST boundary capped at 500 characters. */
+function heldByPackageMessage(name: string, object: string, packageId: string, holder: string | undefined): string {
+    const fix = isExtensionFieldName(name)
+        ? `give it a name of its own ending in \`${EXTENSION_FIELD_SUFFIX}\``
+        : `name it '${name}${EXTENSION_FIELD_SUFFIX}'`;
+    return `Validation rule '${name}' on object '${object}' in package '${packageId}': ${fix}. The name is held by `
+        + `${holder ? `a rule of package '${holder}'` : 'a package rule'}, and a customer rule never replaces or `
+        + 'switches off a package rule.';
+}
+
+/** `unsuffixed_in_pair`'s sentence. */
+function unsuffixedInPairMessage(name: string, object: string, packageId: string): string {
+    return `Validation rule '${name}' on object '${object}' in package '${packageId}': name it `
+        + `'${name}${EXTENSION_FIELD_SUFFIX}'. A rule a \`.custom\` package adds ends in \`${EXTENSION_FIELD_SUFFIX}\`, `
+        + 'so a package\'s next version can never take its name.';
+}
+
+/**
+ * Ruling 7411414171 (B) — the names of the validation rules a customer's
+ * `.custom` package adds to another package's object, judged. The ONE judge:
+ * the `object_extension` save, publish and restore gate
+ * ({@link objectExtensionItemRefusal}) and `os validate` / `os build`
+ * (`@objectstack/cli`) ask it, so every door says the same sentence.
+ *
+ * In a `.custom` package ({@link isCustomizationPackage}), for each rule an
+ * `objectExtensions` entry adds to an object the package does not own:
+ *
+ *   - `held_by_package` — the name is one
+ *     {@link PairValidationRuleNameSubject.packageRulesOf} lists: refused,
+ *     since the registry fold never lets a customer rule replace or switch off
+ *     a package rule (the package's rule runs, and this one would not);
+ *   - `unsuffixed_in_pair` — the name does not end in `__c`
+ *     (`EXTENSION_FIELD_SUFFIX`, the customer suffix of extension fields and
+ *     picklist values): refused, so a package's next version can never take
+ *     it.
+ *
+ * One row per refused rule, `held_by_package` when both hold. A package that
+ * is not `.custom`, a body bound to no package, and a rule with no string
+ * name are not judged. Pure: no I/O, no throw.
+ */
+export function judgePairValidationRuleNames(subject: PairValidationRuleNameSubject): PairValidationRuleNameRefusal[] {
+    const { packageId } = subject;
+    if (typeof packageId !== 'string' || !isCustomizationPackage(packageId)) return [];
+    const extensions = subject.objectExtensions;
+    if (!Array.isArray(extensions)) return [];
+    const at = subject.at ?? '';
+    const out: PairValidationRuleNameRefusal[] = [];
+    extensions.forEach((extension, i) => {
+        if (!isRecord(extension) || typeof extension.extend !== 'string') return;
+        const object = extension.extend;
+        if (subject.ownsObject?.(object) === true) return;
+        const rules = extension.validations;
+        if (!Array.isArray(rules)) return;
+        const held = subject.packageRulesOf?.(object);
+        rules.forEach((rule, j) => {
+            const name = isRecord(rule) ? rule.name : undefined;
+            if (typeof name !== 'string' || name === '') return;
+            const path = `${at}objectExtensions[${i}].validations[${j}].name`;
+            if (held?.has(name)) {
+                const holder = held.get(name);
+                out.push({
+                    rule: 'held_by_package', path, object, name, packageId,
+                    ...(holder ? { holder } : {}),
+                    message: heldByPackageMessage(name, object, packageId, holder),
+                });
+            } else if (!isExtensionFieldName(name)) {
+                out.push({
+                    rule: 'unsuffixed_in_pair', path, object, name, packageId,
+                    message: unsuffixedInPairMessage(name, object, packageId),
+                });
+            }
+        });
+    });
+    return out;
+}
+
+/** The active doors' envelope for {@link judgePairValidationRuleNames}' rows: `VALIDATION_ERROR` / 400, one issue per rule. */
+export function pairValidationRuleNameRefusalError(
+    refusals: readonly PairValidationRuleNameRefusal[],
+): Error & { code: 'VALIDATION_ERROR'; status: 400; issues: MetadataIssueEntry[] } {
+    const [first] = refusals;
+    const more = refusals.length - 1;
+    const err = new Error(
+        `${first!.message}${more > 0 ? ` (${more} more rule${more === 1 ? '' : 's'} in \`issues\`.)` : ''}`,
+    ) as Error & { code: 'VALIDATION_ERROR'; status: 400; issues: MetadataIssueEntry[] };
+    err.code = 'VALIDATION_ERROR';
+    err.status = 400;
+    err.issues = refusals.map((r) => ({ path: r.path, message: r.message, code: 'custom' }));
+    return err;
 }
 
 /**
@@ -303,4 +474,216 @@ export function registrableObjectExtension(
     }
     const registrable = parsed.data as { extend: string; priority?: number } & Record<string, unknown>;
     return { ...registrable, _provenance: 'org' };
+}
+
+/**
+ * [#39401] Which kind of sync registers an `object_extension` row: `'stored'`
+ * reads a row at rest ({@link registrableStoredObjectExtension}), `'write'`
+ * follows a write and stays strict ({@link registrableObjectExtension}).
+ */
+export type StoredExtensionReading = 'stored' | 'write';
+
+/**
+ * [#39401] One reason the current `ObjectExtensionSchema` refuses a STORED
+ * row's body: where, the schema's own sentence, and the upgrade-guide entry
+ * that narrowed the rule, when one did.
+ */
+export interface StoredObjectExtensionRefusal {
+    /** The issue's dotted path in the body (`fields.region__c.precision`). */
+    readonly path: string;
+    readonly message: string;
+    /** The v19 semantic upgrade entry whose narrowing refuses it; absent when none does. */
+    readonly entryId?: string;
+}
+
+/**
+ * The FieldSchema narrowings a stored extension row written before them can
+ * carry, each with the issue it parses to under an extension's `fields`
+ * (`fields.NAME.…`). A save or publish answers the same issue as a 422; a
+ * stored row is not rewritten by either entry (neither has a conversion), so
+ * the boot names the entry the author's fix follows.
+ */
+const STORED_FIELD_NARROWINGS: ReadonlyArray<{ readonly entryId: string; readonly matches: (tail: readonly PropertyKey[], code: string) => boolean }> = [
+    // `FieldSchema.precision`: `z.number().int().min(1)`.
+    { entryId: 'field-precision-zero-refused', matches: (tail, code) => tail.length === 1 && tail[0] === 'precision' && code === 'too_small' },
+    // The field's own refinement: `options.N.value`, the entry that repeats an earlier one.
+    {
+        entryId: 'field-option-value-repeated-refused',
+        matches: (tail, code) => tail.length === 3 && tail[0] === 'options' && typeof tail[1] === 'number' && tail[2] === 'value' && code === 'custom',
+    },
+];
+
+function entryIdOf(issue: z.core.$ZodIssue): string | undefined {
+    if (issue.path.length < 3 || issue.path[0] !== 'fields') return undefined;
+    const tail = issue.path.slice(2);
+    return STORED_FIELD_NARROWINGS.find((n) => n.matches(tail, issue.code))?.entryId;
+}
+
+const dottedPath = (path: readonly PropertyKey[]): string => path.map(String).join('.') || '<root>';
+
+/**
+ * [#39401] Why the current schema refuses a stored `object_extension` body,
+ * one entry per issue the strict parse reports; empty when the body parses.
+ * The boot hydration's log line reads it ({@link registrableStoredObjectExtension}
+ * registers the row anyway).
+ */
+export function storedObjectExtensionRefusals(body: unknown): StoredObjectExtensionRefusal[] {
+    const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse(body);
+    if (parsed.success) return [];
+    return parsed.error.issues.map((issue) => {
+        const entryId = entryIdOf(issue);
+        return { path: dottedPath(issue.path), message: issue.message, ...(entryId ? { entryId } : {}) };
+    });
+}
+
+/**
+ * [#39401, ADR-0087 stored-row section: "Writes stay gated; reads diagnose,
+ * never drop"] The body a stored-row sync registers for an `object_extension`
+ * row: {@link registrableObjectExtension}'s whole parsed body whenever the
+ * current schema admits it. A row the schema now refuses (a `FieldSchema`
+ * narrowing landed after it was stored: `precision: 0`, an option value
+ * repeated) is registered anyway, as a stored `object` row is, so the fields
+ * it adds stay served and the row stays fixable in Studio:
+ *
+ *  - when every issue sits under one of its `fields`, the body is parsed
+ *    without those fields — the extension's own defaults (`priority`) and
+ *    every other field's parse apply — and each refused field is put back as
+ *    stored, in its pre-narrowing shape;
+ *  - otherwise the stored body registers as it stands, its envelope peeled
+ *    off and the `priority` default the parse would give applied.
+ *
+ * Either way the row is stamped `_provenance: 'org'`. Only a body with no
+ * object to extend (no string `extend`) is refused, with the strict parse's
+ * error: there is no contributor address to register it under. The save and
+ * publish doors keep the strict {@link registrableObjectExtension}: the
+ * next write of the row is refused until it is fixed.
+ */
+export function registrableStoredObjectExtension(
+    body: unknown,
+): { extend: string; priority?: number } & Record<string, unknown> {
+    const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse(body);
+    if (parsed.success) return registrableObjectExtension(body);
+    const stored = withoutProtectionEnvelope(body);
+    if (!isRecord(stored) || typeof stored.extend !== 'string' || stored.extend === '') {
+        return registrableObjectExtension(body);
+    }
+    const storedFields = isRecord(stored.fields) ? stored.fields : undefined;
+    const refusedFields = new Set<string>();
+    let allUnderFields = storedFields !== undefined;
+    for (const issue of parsed.error.issues) {
+        const [head, name] = issue.path;
+        if (head === 'fields' && typeof name === 'string' && storedFields !== undefined && name in storedFields) {
+            refusedFields.add(name);
+        } else {
+            allUnderFields = false;
+        }
+    }
+    if (allUnderFields && storedFields !== undefined) {
+        const probe = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse({
+            ...stored,
+            fields: Object.fromEntries(Object.entries(storedFields).filter(([name]) => !refusedFields.has(name))),
+        });
+        if (probe.success) {
+            const data = probe.data as { extend: string; priority?: number; fields?: Record<string, unknown> } & Record<string, unknown>;
+            const parsedFields = data.fields ?? {};
+            // Stored key order: each admitted field as parsed, each refused one as stored.
+            const fields = Object.fromEntries(Object.keys(storedFields).map((name) => [
+                name, refusedFields.has(name) ? storedFields[name] : parsedFields[name],
+            ]));
+            return { ...data, fields, _provenance: 'org' };
+        }
+    }
+    const asStored = stored as { extend: string; priority?: unknown } & Record<string, unknown>;
+    return {
+        ...asStored,
+        ...(asStored.priority === undefined ? { priority: defaultExtensionPriority() } : {}),
+        _provenance: 'org',
+    } as { extend: string; priority?: number } & Record<string, unknown>;
+}
+
+/**
+ * The `priority` an extension body that names none parses to, read off
+ * `ObjectExtensionSchema` itself (its `.default`) so no second copy of the
+ * number is kept here.
+ */
+function defaultExtensionPriority(): number | undefined {
+    const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse({ extend: 'object' });
+    return parsed.success ? (parsed.data as { priority?: number }).priority : undefined;
+}
+
+/** `stored object_extension/NAME of package 'P'`: how both boot lines name the row. */
+function storedRowName(name: string, packageId: string | undefined): string {
+    return `stored ${OBJECT_EXTENSION_TYPE}/${name}${packageId ? ` of package '${packageId}'` : ''}`;
+}
+
+/** Each refused path with the upgrade entry that narrowed it, or "no upgrade entry". */
+function refusalsPhrase(refusals: readonly StoredObjectExtensionRefusal[]): string {
+    return refusals.map((r) =>
+        `${r.path} (${r.entryId ? `upgrade entry ${r.entryId}` : 'no upgrade entry'}): ${r.message}`,
+    ).join('; ');
+}
+
+/** The fix both boot lines name: Studio, or the metadata API's write door for the row. */
+function storedRowFix(name: string, packageId: string | undefined): string {
+    return `Correct it in Studio, or with PUT /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name}`
+        + `${packageId ? ` naming package '${packageId}'` : ''}.`;
+}
+
+/**
+ * [#39401] The boot's line for a stored `object_extension` row the current
+ * schema refuses and the registry then REGISTERED ({@link registrableStoredObjectExtension}),
+ * or `undefined` when `refusals` is empty. Printed only after the
+ * registration returned `true`, so it is never a receipt the boot later
+ * contradicts; a row the registry refuses gets
+ * {@link storedObjectExtensionNotRegisteredLine} instead. `error`, by the
+ * AGENTS.md degradation-log rule (the maintainer asked for it to be loud):
+ * after it the boot looks healthy while the row is one the next save or
+ * publish refuses. It names the row, each refused path with the upgrade entry
+ * that narrowed it, the consequence and the fix. The token
+ * `[metadata_spec_invalid]` is the generic hydration line's, so an
+ * operator's grep finds both kinds.
+ */
+export function storedObjectExtensionInvalidLine(
+    name: string,
+    packageId: string | undefined,
+    refusals: readonly StoredObjectExtensionRefusal[],
+): string | undefined {
+    if (refusals.length === 0) return undefined;
+    const entries = [...new Set(refusals.map((r) => r.entryId).filter((id): id is string => id !== undefined))];
+    const how = entries.length === 0
+        ? ''
+        : ` as ${entries.length === 1 ? 'the upgrade entry' : 'the upgrade entries'} ${entries.join(', ')} ${entries.length === 1 ? 'says' : 'say'}`;
+    return (
+        `[Protocol] [metadata_spec_invalid] ${storedRowName(name, packageId)} fails the current spec schema: `
+        + `${refusalsPhrase(refusals)}. Registered anyway, the refused declaration kept as stored, so every field it `
+        + `adds is still served and behaves as before; its next save or publish is refused (422) until it is `
+        + `corrected${how}. ${storedRowFix(name, packageId)}`
+    );
+}
+
+/**
+ * [#39401] The boot's ONE line for a stored `object_extension` row the
+ * registry did not register: the stored-row parse refused it (no object to
+ * extend), or the registry did (a field whose `type` is absent or unknown, a
+ * key an extension cannot contribute). `error`: the fields it adds are
+ * absent from the object while the boot completes and everything else looks
+ * healthy. When the body also fails the current schema, the refused paths
+ * and their upgrade entries are named too, so the author fixes both at once.
+ */
+export function storedObjectExtensionNotRegisteredLine(
+    name: string,
+    packageId: string | undefined,
+    error: unknown,
+    refusals: readonly StoredObjectExtensionRefusal[],
+): string {
+    const message = error instanceof Error ? error.message : String(error);
+    const code = (error as { code?: unknown } | null)?.code;
+    return (
+        `[Protocol] [metadata_extension_not_registered] ${storedRowName(name, packageId)} is NOT registered: `
+        + `${message}${typeof code === 'string' && code !== '' ? ` (code=${code})` : ''}. Until the row is corrected the `
+        + `fields it adds are absent from the object it extends (no read, write or column serves them) while the `
+        + `boot completes and everything else looks healthy. `
+        + (refusals.length > 0 ? `Its body also fails the current spec schema: ${refusalsPhrase(refusals)}. ` : '')
+        + `The row itself is untouched and still reachable. ${storedRowFix(name, packageId)}`
+    );
 }

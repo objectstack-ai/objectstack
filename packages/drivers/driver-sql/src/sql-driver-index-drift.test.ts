@@ -1,13 +1,18 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   SqlDriver,
+  buildIndexName,
   classifyIndexKeyPart,
   diffManagedIndexes,
   isManagedIndexName,
   parseIndexDdl,
 } from '../src/index.js';
+import { RETIRED_GENERATED_INDEXES } from './retired-generated-indexes.js';
 
 /**
  * Index-dimension managed-schema drift (#3728).
@@ -517,5 +522,163 @@ describe('SqlDriver index drift (#3728)', () => {
       ).toBe(true);
       expect(isManagedIndexName(table, { name: 'ops_custom_idx', columns: ['x'], unique: false })).toBe(false);
     });
+  });
+});
+
+/**
+ * The generated index a platform release stopped declaring: `sys_assignment_rule`'s
+ * single-column `organization_id` index. Since 19.0 the column is the platform's
+ * tenant column, indexed by the platform only on a walled deployment, so every
+ * unwalled database created before that release keeps an index nothing declares.
+ * Its drop is `safe` — a plain `os migrate apply` takes it and the boot stops
+ * warning — while every other orphan keeps the general arm's `destructive`.
+ */
+describe('a retired generated index is a safe drop; every other orphan stays destructive', () => {
+  const TABLE = 'sys_assignment_rule';
+  const RETIRED = 'idx_sys_assignment_rule_organization_id';
+  /** The table as 19.0 declares it on an unwalled deployment: the tenant column, no index on it. */
+  const assignmentRule = [
+    {
+      name: TABLE,
+      fields: {
+        organization_id: { type: 'string' },
+        name: { type: 'string' },
+        object_name: { type: 'string' },
+      },
+    },
+  ];
+
+  let dir: string | undefined;
+  const drivers: SqlDriver[] = [];
+  afterEach(async () => {
+    while (drivers.length) await (drivers.pop() as any).knex.destroy();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = undefined;
+  });
+
+  /** A driver over one on-disk SQLite file, so a second driver is a second boot of the same database. */
+  const boot = (file: string, opts: Record<string, unknown> = {}) => {
+    const d = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true, ...opts });
+    (d as any).logger = { warn: vi.fn(), info: vi.fn() };
+    drivers.push(d);
+    return d;
+  };
+  const warned = (d: SqlDriver): string[] =>
+    ((d as any).logger.warn as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
+
+  /** The database an earlier release left: the table, its rows, and the index it declared then. */
+  const seedPre19 = async (extraIndexes: string[] = []) => {
+    dir = mkdtempSync(join(tmpdir(), 'retired-index-'));
+    const file = join(dir, 'db.sqlite');
+    const seed = boot(file);
+    const knex = (seed as any).knex;
+    await knex.schema.createTable(TABLE, (t: any) => {
+      t.string('id').primary();
+      t.string('organization_id');
+      t.string('name');
+      t.string('object_name');
+    });
+    await knex.raw(`CREATE INDEX ${RETIRED} ON ${TABLE} (organization_id)`);
+    for (const ddl of extraIndexes) await knex.raw(ddl);
+    await knex(TABLE).insert([
+      { id: 'r1', organization_id: 'org_a', name: 'route_a', object_name: 'ticket' },
+      { id: 'r2', organization_id: 'org_b', name: 'route_b', object_name: 'ticket' },
+    ]);
+    return file;
+  };
+
+  it('names exactly the index the sync generated, and nothing UNIQUE', () => {
+    for (const r of RETIRED_GENERATED_INDEXES) {
+      expect(r.unique).toBe(false);
+      expect(r.indexName).toBe(buildIndexName(r.table, [...r.columns], false));
+    }
+    expect(RETIRED_GENERATED_INDEXES.map((r) => `${r.table}.${r.indexName}`)).toContain(`${TABLE}.${RETIRED}`);
+  });
+
+  it('a pre-19 database: the plan shows the drop as safe, a plain apply takes it, and the next boot is silent', async () => {
+    const file = await seedPre19();
+
+    const first = boot(file); // autoMigrate off: the production posture
+    await first.initObjects(assignmentRule);
+    const drift = await first.detectManagedDrift();
+    expect(drift).toHaveLength(1);
+    expect(drift[0]).toMatchObject({
+      kind: 'unmapped_index',
+      table: TABLE,
+      category: 'safe',
+      op: { type: 'drop_index', table: TABLE, indexName: RETIRED },
+    });
+    expect(drift[0].message).toContain('"os migrate apply" drops it');
+    expect(drift[0].message).not.toContain('--allow-destructive');
+    // The boot's line before the apply is that finding, not the orphan remedy.
+    const before = warned(first).filter((m) => m.startsWith('[schema-drift]'));
+    expect(before).toEqual([`[schema-drift] ${drift[0].message}`]);
+
+    // `os migrate apply --yes` without --allow-destructive.
+    const { applied, skipped } = await first.applyMigrationEntries(drift, { allowDestructive: false });
+    expect(applied).toHaveLength(1);
+    expect(skipped).toHaveLength(0);
+    expect(await (first as any).getExistingIndexNames(TABLE)).not.toContain(RETIRED);
+    expect(await first.count(TABLE, {})).toBe(2);
+    expect(await first.detectManagedDrift()).toHaveLength(0);
+
+    const second = boot(file);
+    await second.initObjects(assignmentRule);
+    expect(warned(second).filter((m) => m.startsWith('[schema-drift]'))).toEqual([]);
+  });
+
+  it("dev autoMigrate: 'safe' drops it at boot", async () => {
+    const file = await seedPre19();
+    const dev = boot(file, { autoMigrate: 'safe' });
+    await dev.initObjects(assignmentRule);
+    expect(await (dev as any).getExistingIndexNames(TABLE)).not.toContain(RETIRED);
+    expect(warned(dev).filter((m) => m.startsWith('[schema-drift]'))).toEqual([]);
+    expect(await dev.detectManagedDrift()).toHaveLength(0);
+  });
+
+  it('control: another orphaned generated index on the same table, and a UNIQUE one, stay destructive', async () => {
+    const file = await seedPre19([
+      `CREATE INDEX idx_${TABLE}_object_name ON ${TABLE} (object_name)`,
+      `CREATE UNIQUE INDEX uniq_${TABLE}_organization_id_name ON ${TABLE} (organization_id, name)`,
+    ]);
+    const driver = boot(file);
+    await driver.initObjects(assignmentRule);
+    const byName = new Map((await driver.detectManagedDrift()).map((d) => [(d.op as any).indexName, d]));
+
+    expect(byName.get(RETIRED)?.category).toBe('safe');
+    for (const name of [`idx_${TABLE}_object_name`, `uniq_${TABLE}_organization_id_name`]) {
+      expect(byName.get(name)).toMatchObject({ kind: 'unmapped_index', category: 'destructive' });
+      expect(byName.get(name)!.message).toContain('"os migrate apply --allow-destructive" to drop it');
+    }
+    const { skipped } = await driver.applyMigrationEntries([...byName.values()], { allowDestructive: false });
+    expect(skipped.map((d) => (d.op as any).indexName).sort()).toEqual([`idx_${TABLE}_object_name`, `uniq_${TABLE}_organization_id_name`]);
+  });
+
+  it('control: the retired NAME over any other shape, or on another table, is an ordinary orphan', () => {
+    const orphan = (table: string, physical: Parameters<typeof diffManagedIndexes>[0]['physical'][number]) =>
+      diffManagedIndexes({ table, expected: [], legacy: [], physical: [physical] });
+
+    expect(orphan(TABLE, { name: RETIRED, columns: ['organization_id'], unique: false })[0].category).toBe('safe');
+    // UNIQUE under the retired name: a constraint, never declared safe.
+    expect(orphan(TABLE, { name: RETIRED, columns: ['organization_id'], unique: true })[0].category).toBe('destructive');
+    // A different key under the retired name.
+    expect(orphan(TABLE, { name: RETIRED, columns: ['organization_id', 'name'], unique: false })[0].category).toBe('destructive');
+    // A partial index under the retired name is one the sync never built: not offered at all.
+    expect(orphan(TABLE, { name: RETIRED, columns: ['organization_id'], unique: false, partial: true })).toHaveLength(0);
+    // The same shape on another table.
+    expect(
+      orphan('sys_queue', { name: 'idx_sys_queue_organization_id', columns: ['organization_id'], unique: false })[0].category,
+    ).toBe('destructive');
+  });
+
+  it('a walled deployment declares the index again under the same name: no drift at all', () => {
+    expect(
+      diffManagedIndexes({
+        table: TABLE,
+        expected: [{ name: buildIndexName(TABLE, ['organization_id'], false), columns: ['organization_id'], unique: false }],
+        legacy: [],
+        physical: [{ name: RETIRED, columns: ['organization_id'], unique: false }],
+      }),
+    ).toEqual([]);
   });
 });

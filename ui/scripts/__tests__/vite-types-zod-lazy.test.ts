@@ -209,7 +209,8 @@ describe('the console config keeps its side of the bargain', () => {
     // nothing.
     const group = /name:\s*'types-zod',[\s\S]{0,400}?priority:\s*(\d+)/.exec(source);
     expect(group, 'the `types-zod` group is gone from the console config').not.toBeNull();
-    const framework = /\{\s*name:\s*'framework',[\s\S]{0,200}?priority:\s*(\d+)\s*\}/.exec(source);
+    // `[^}]*` admits an options tail after the priority (`tags`, objectstack#39937).
+    const framework = /\{\s*name:\s*'framework',[\s\S]{0,200}?priority:\s*(\d+)[^}]*\}/.exec(source);
     expect(framework).not.toBeNull();
     expect(Number(group![1])).toBeGreaterThan(Number(framework![1]));
   });

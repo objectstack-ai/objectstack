@@ -8,8 +8,8 @@
 
 /**
  * The arms of the product-page blocks: `hero`, `stat`, `usage-bar`,
- * `checklist` and `tile-grid` (objectui#12197), and `row-table` (#31856),
- * registered by `@object-ui/app-shell`.
+ * `checklist` and `tile-grid` (objectui#12197), `row-table` (#31856) and
+ * `avatar-stack`, registered by `@object-ui/app-shell`.
  *
  * Each arm accepts the node a product page authors — props in `properties`,
  * copy as a string or an inline translation map, the spec's API binding as
@@ -30,6 +30,7 @@ const FIXTURES = {
     dataSource: BINDING,
     properties: {
       title: { en: 'Your workspace', 'zh-CN': '你的工作区' },
+      avatar: { name: '${data.organization.name}', src: '${data.organization.logo}' },
       subtitle: 'Production environment',
       meta: '${data.environments[0].hostname}',
       status: 'Active',
@@ -60,6 +61,9 @@ const FIXTURES = {
     properties: {
       items: [{ label: 'CRM', href: '/apps/crm', icon: 'briefcase', caption: 'Sales' }],
       addTile: { label: 'Add app', href: '/marketplace' },
+      columns: { xs: 3, md: 4 },
+      fallback: 'letter',
+      empty: { type: 'element:text', properties: { content: 'No apps yet' } },
     },
   },
   'row-table': {
@@ -73,6 +77,16 @@ const FIXTURES = {
         { path: 'status', label: 'Status', format: 'enum', enum: { active: 'Active', paused: { en: 'Paused' } } },
       ],
       emptyLabel: { en: 'No agents yet' },
+    },
+  },
+  'avatar-stack': {
+    type: 'avatar-stack',
+    dataSource: BINDING,
+    properties: {
+      items: '${data.members.first}',
+      maxVisible: 4,
+      total: '${data.members.count}',
+      label: { en: 'Members', 'zh-CN': '成员' },
     },
   },
 } as const;
@@ -152,6 +166,58 @@ describe('product-page block arms (objectui#12197)', () => {
       expect(safeValidateSchema({ type: 'row-table', properties: { rows: [], columns: [] } }).success).toBe(false);
       const partial = { type: 'row-table', properties: { rows: 'rows: ${data.actors}', columns: [{ path: 'a', label: 'A' }] } };
       expect(safeValidateSchema(partial).success).toBe(false);
+    });
+  });
+
+  describe('tile-grid columns, fallback and empty slot', () => {
+    const grid = (extra: Record<string, unknown>) => ({
+      type: 'tile-grid',
+      properties: { items: [{ label: 'CRM', href: '/apps/crm' }], ...extra },
+    });
+
+    it('accepts a bare count and a breakpoint object of counts from 1 to 6', () => {
+      expect(safeValidateSchema(grid({ columns: 4 })).success).toBe(true);
+      expect(safeValidateSchema(grid({ columns: { xs: 3, md: 4, '2xl': 6 } })).success).toBe(true);
+    });
+
+    it('refuses a count it maps no column class for, and a key outside the breakpoints', () => {
+      expect(safeValidateSchema(grid({ columns: 7 })).success).toBe(false);
+      expect(safeValidateSchema(grid({ columns: 0 })).success).toBe(false);
+      expect(safeValidateSchema(grid({ columns: { md: 12 } })).success).toBe(false);
+      expect(safeValidateSchema(grid({ columns: { phone: 3 } })).success).toBe(false);
+    });
+
+    it('refuses a fallback it does not draw', () => {
+      expect(safeValidateSchema(grid({ fallback: 'initials' })).success).toBe(false);
+    });
+
+    it('accepts a plain string as the empty slot, which the block draws as one line', () => {
+      expect(safeValidateSchema(grid({ empty: 'No apps yet' })).success).toBe(true);
+    });
+  });
+
+  describe('avatar-stack and hero avatar', () => {
+    it('accepts literal avatars, a picture included', () => {
+      const node = { type: 'avatar-stack', properties: { items: [{ name: 'Ada Lovelace', src: '/avatars/ada.png' }, { name: 'Alan Turing' }] } };
+      expect(safeValidateSchema(node).success).toBe(true);
+    });
+
+    it('refuses an avatar with no name, an undeclared avatar key and a partial hole for the list', () => {
+      expect(safeValidateSchema({ type: 'avatar-stack', properties: { items: [{ src: '/a.png' }] } }).success).toBe(false);
+      expect(safeValidateSchema({ type: 'avatar-stack', properties: { items: [{ name: 'Ada', image: '/a.png' }] } }).success).toBe(false);
+      expect(safeValidateSchema({ type: 'avatar-stack', properties: { items: 'members: ${data.members}' } }).success).toBe(false);
+    });
+
+    it('refuses a maxVisible below 1 or not whole, and a negative total', () => {
+      const stack = (extra: Record<string, unknown>) => ({ type: 'avatar-stack', properties: { items: [{ name: 'Ada' }], ...extra } });
+      expect(safeValidateSchema(stack({ maxVisible: 0 })).success).toBe(false);
+      expect(safeValidateSchema(stack({ maxVisible: 2.5 })).success).toBe(false);
+      expect(safeValidateSchema(stack({ total: -1 })).success).toBe(false);
+    });
+
+    it('refuses a hero avatar with no name, or written as a bare string', () => {
+      expect(safeValidateSchema({ type: 'hero', properties: { title: 'Acme', avatar: {} } }).success).toBe(false);
+      expect(safeValidateSchema({ type: 'hero', properties: { title: 'Acme', avatar: 'A' } }).success).toBe(false);
     });
   });
 });

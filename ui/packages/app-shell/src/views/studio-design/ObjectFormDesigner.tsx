@@ -44,7 +44,7 @@ import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } 
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Plus, Trash2, ChevronUp, ChevronDown, ChevronsUpDown, PanelTop, Settings2 } from 'lucide-react';
 import { cn } from '@object-ui/components';
-import { inferColumns, containerGridColsFor, resolveColSpan } from '@object-ui/plugin-form/core';
+import { containerGridColsFor, resolveColSpan } from '@object-ui/plugin-form/core';
 import { toFormFieldType } from './formFieldType.js';
 import { resolveBooleanControl } from '@object-ui/fields';
 import { optionDisplayLabel, type OptionLike } from '@object-ui/core';
@@ -56,6 +56,7 @@ import {
   renameGroup,
   removeGroup,
   moveGroup,
+  updateGroup,
   clearFieldGroup,
   groupMembership,
   groupListLayout,
@@ -63,6 +64,7 @@ import {
   type FieldEntry,
 } from '../metadata-admin/previews/object-fields-io.js';
 import { useSafeFieldLabel } from '@object-ui/i18n';
+import { useUngroupedSectionLabel } from '../metadata-admin/previews/ungroupedSectionLabel.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { DisabledControlReason } from '../metadata-admin/inspectors/_shared.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
@@ -74,6 +76,7 @@ import { fieldTypeName } from '../metadata-admin/previews/fieldTypeName.js';
 import { ContributionMark, contributedItemTitle } from './StudioRailCustomizations.js';
 import { DraftChip } from './StudioDraftMark.js';
 import type { ContributedOnObject } from './contributionRows.js';
+import { GroupColumnsControl, canvasGroupColumns, readGroupColumns, type GroupColumns } from './groupColumnsControl.js';
 
 const UNGROUPED = '__ungrouped__';
 
@@ -366,8 +369,8 @@ interface DesignerSection {
   label: string;
   /** The key translations address (`objects.<object>._sections.<name>`); none for an unnamed section. */
   name?: string;
-  /** A form view section's own `columns`. */
-  columns?: number;
+  /** #39711 — the group's declared column count (`fieldGroups[].columns`); none when it declares none. */
+  columns?: GroupColumns;
   /** objectstack#27069 — a field group standing for a related list's table. */
   relatedList?: string;
 }
@@ -653,11 +656,17 @@ function Section({
   onMove,
   readOnly = false,
   relatedTable,
+  declaredColumns,
+  onColumns,
 }: {
   containerId: string;
   title: string;
   fieldIds: string[];
   columns: number;
+  /** #39711 — the group's declared column count, shown by the header control. */
+  declaredColumns?: GroupColumns;
+  /** #39711 — write the group's column count; `undefined` takes it off. */
+  onColumns?: (next: GroupColumns | undefined) => void;
   isDeclared: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
@@ -686,8 +695,8 @@ function Section({
   // Set by a mousedown that focuses the title input, until that click's mouseup.
   const titleFocusClick = React.useRef(false);
   // `@container` scopes the field grid's container queries to THIS section's
-  // width, so a wide screen spreads fields to the same column count the real
-  // form uses — while a narrow panel collapses to one column.
+  // width, so a wide screen spreads fields to the column count the record page
+  // draws for the group (#39711) — while a narrow panel collapses to one column.
   // objectui#12451 — a section card: white, 1 px border, 8 px radius, a 44 px
   // header (title, field count, then the group's controls with its settings
   // at the right).
@@ -787,6 +796,18 @@ function Section({
               </button>
             </>
           )}
+          {isDeclared && !readOnly && !relatedTable && onColumns && (
+            // #39711 — the group's column count on the record page, after the
+            // group's own move and delete buttons in Tab order. A group placing
+            // a related table draws no fields, and the parse refuses `columns`
+            // on it, so it has no control.
+            <GroupColumnsControl
+              value={declaredColumns}
+              onChange={onColumns}
+              locale={locale}
+              testId={`form-designer-group-columns-${unCid(containerId)}`}
+            />
+          )}
           {isDeclared && onSelect && (
             // The section settings trigger: opens ObjectGroupInspector.
             <button
@@ -810,9 +831,9 @@ function Section({
         </div>
       ) : (
       <SortableContext items={fieldIds} strategy={verticalListSortingStrategy}>
-        {/* Field grid mirrors the real form's density: container-query columns
-            (1 → up to `columns`) via {@link containerGridColsFor}, so the layout
-            designer matches what end users actually see. */}
+        {/* Field grid: container-query columns (1 → up to `columns`, the
+            record page's count for this group, #39711) via
+            {@link containerGridColsFor}, so the canvas narrows as the page does. */}
         <div
           ref={setNodeRef}
           // The column steps are the runtime form's; only the gap is the
@@ -884,6 +905,7 @@ export function ObjectFormDesigner({
         key: g.key,
         label: typeof g.label === 'string' ? g.label : '',
         name: g.key,
+        columns: readGroupColumns(g),
         relatedList: typeof g.relatedList === 'string' ? g.relatedList : undefined,
       })),
     [fieldGroups],
@@ -925,15 +947,6 @@ export function ObjectFormDesigner({
     [objectName, fieldOptionLabel],
   );
 
-  // Column count mirrors the real form (objectui#2578): derived ONCE from the
-  // object's editable field count and applied to every section, so the layout
-  // designer reads at the same density end users see. Each section's container
-  // queries then clamp this cap to the actually-rendered width.
-  const formColumns = React.useMemo(
-    () => inferColumns(view.entries.filter((e) => !isKeptOffLayout(e, systemFieldNames)).length),
-    [view.entries, systemFieldNames],
-  );
-
   // objectstack#27069 — a group carrying `relatedList` stands for a related
   // table: it is drawn in its place, but it is no field container (it holds no
   // fields), so drags, keyboard steps and the commit never reach it.
@@ -942,7 +955,8 @@ export function ObjectFormDesigner({
     for (const g of groups) if (g.relatedList) m.set(cid(g.key), g.relatedList);
     return m;
   }, [groups]);
-  const ungroupedKey = 'engine.studio.designer.ungrouped';
+  // objectstack#39710 — the record page's name for the ungrouped bucket.
+  const ungroupedLabel = useUngroupedSectionLabel();
   // Section order: declared groups (in order) then the ungrouped bucket.
   const sectionOrder = React.useMemo(() => [...groups.map((g) => cid(g.key)), cid(UNGROUPED)], [groups]);
   // Container order: the same, without the related-table groups.
@@ -953,9 +967,9 @@ export function ObjectFormDesigner({
       const fallback = g.label || g.name || g.key;
       m.set(cid(g.key), objectName && g.name ? sectionLabel(objectName, g.name, fallback) : fallback);
     }
-    m.set(cid(UNGROUPED), t(ungroupedKey, locale));
+    m.set(cid(UNGROUPED), ungroupedLabel);
     return m;
-  }, [groups, locale, objectName, sectionLabel, ungroupedKey]);
+  }, [groups, objectName, sectionLabel, ungroupedLabel]);
 
   // objectstack#27516 — the shown fields the platform pins first in the
   // ungrouped bucket (see `settlePinned`), each by its place in the injection.
@@ -1022,7 +1036,7 @@ export function ObjectFormDesigner({
     const slot = (place: LayoutPlace | null): FormDndSlot | null =>
       place && {
         container: place.container,
-        group: labelOf.get(place.container) ?? t(ungroupedKey, locale),
+        group: labelOf.get(place.container) ?? ungroupedLabel,
         position: place.index + 1,
         total: place.total,
       };
@@ -1037,7 +1051,7 @@ export function ObjectFormDesigner({
       committedSlotOf: (id) => slot(placeIn(derived, id)),
     };
     return formDndAccessibility(locale, lookups);
-  }, [locale, items, derived, labelOf, entryByName, fieldLabelOf, pinRank, ungroupedKey]);
+  }, [locale, items, derived, labelOf, entryByName, fieldLabelOf, pinRank, ungroupedLabel]);
 
   // Where a keyboard drag's arrow keys have taken the field (objectui#11898),
   // `null` from each keyboard pick-up until its first step. Held twice: the
@@ -1160,6 +1174,9 @@ export function ObjectFormDesigner({
   const addSection = () => emit({ fieldGroups: addGroup(listed.groups, newLabel) });
   const renameSection = (key: string, label: string) => emit({ fieldGroups: renameGroup(listed.groups, key, label) });
   const moveSection = (key: string, dir: -1 | 1) => emit({ fieldGroups: moveGroup(listed.groups, key, dir) });
+  // #39711 — "Auto" (`undefined`) takes the key off; the page keeps its own choice.
+  const setSectionColumns = (key: string, next: GroupColumns | undefined) =>
+    emit({ fieldGroups: updateGroup(listed.groups, key, { columns: next }) });
   const deleteSection = (key: string) =>
     emit({ fieldGroups: removeGroup(listed.groups, key), fields: writeFields(clearFieldGroup(listed.view, key)) });
 
@@ -1224,9 +1241,15 @@ export function ObjectFormDesigner({
                 <Section
                   key={c}
                   containerId={c}
-                  title={labelOf.get(c) ?? t(ungroupedKey, locale)}
+                  title={labelOf.get(c) ?? ungroupedLabel}
                   fieldIds={items[c] ?? []}
-                  columns={(declaredIdx >= 0 ? groups[declaredIdx].columns : undefined) ?? formColumns}
+                  // #39711 — the canvas draws each group as the record page
+                  // will: its declared column count, else one column
+                  // (`canvasGroupColumns`, the page's field list). Each
+                  // section's container queries narrow it to the real width.
+                  columns={canvasGroupColumns(declaredIdx >= 0 ? groups[declaredIdx].columns : undefined)}
+                  declaredColumns={declaredIdx >= 0 ? groups[declaredIdx].columns : undefined}
+                  onColumns={(next) => setSectionColumns(unCid(c), next)}
                   isDeclared={!isUngrouped}
                   canMoveUp={declaredIdx > 0}
                   canMoveDown={declaredIdx >= 0 && declaredIdx < groups.length - 1}

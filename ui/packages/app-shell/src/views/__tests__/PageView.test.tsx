@@ -18,7 +18,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router-dom', async (importOriginal) => ({
+  // The route slot's skeleton kind is matched over the route table (objectstack#39926).
+  matchRoutes: (await importOriginal<typeof import('react-router-dom')>()).matchRoutes,
   useParams: () => ({ pageName: 'home' }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useNavigate: () => vi.fn(),
@@ -83,6 +85,9 @@ vi.mock('@object-ui/react', async (orig) => {
 });
 
 import { PageView } from '../PageView';
+import { BUNDLE_PENDING, BundledReadsCtx, type BundledReads } from '../../providers/bundledReads';
+import { RouteMetadataSkeleton } from '../../console/ConsoleBootShell';
+import { skeletonKindForPath } from '../../console/skeletonKindForPath';
 
 beforeEach(() => {
   authFetchSpy.mockReset();
@@ -98,5 +103,35 @@ describe('PageView — console action runtime', () => {
 
     await waitFor(() => expect(authFetchSpy).toHaveBeenCalled());
     expect(String(authFetchSpy.mock.calls[0][0])).toContain('/api/v1/environments');
+  });
+});
+
+// objectstack#39926 — while the app bundle is still on the wire the page is
+// not known yet, and PageView holds the route slot. It holds it with the slot's
+// own skeleton for this URL, so the slot keeps one shape from its first
+// skeleton frame to the page: never a loader of another shape in between.
+describe('PageView — the page still on the wire draws the route slot skeleton (objectstack#39926)', () => {
+  const bundleInFlight: BundledReads = {
+    item: () => BUNDLE_PENDING,
+    viewsFor: () => BUNDLE_PENDING,
+    objectsReferencing: () => BUNDLE_PENDING,
+  };
+
+  it('draws the page kind, shaped exactly as the route slot draws this URL, and no spinner', () => {
+    const { container } = render(
+      <BundledReadsCtx.Provider value={bundleInFlight}>
+        <PageView />
+      </BundledReadsCtx.Provider>,
+    );
+    const hold = screen.getByTestId('page-loading');
+    expect(hold.getAttribute('data-skeleton-kind')).toBe('page');
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(screen.queryByTestId('page-api-action')).toBeNull();
+
+    // The route slot's skeleton for the same URL (the mocked location).
+    const slot = render(<RouteMetadataSkeleton kind={skeletonKindForPath('page/home')} />);
+    const slotSkeleton = slot.getByTestId('route-metadata-skeleton');
+    expect(hold.getAttribute('data-skeleton-kind')).toBe(slotSkeleton.getAttribute('data-skeleton-kind'));
+    expect(hold.innerHTML).toBe(slotSkeleton.innerHTML);
   });
 });

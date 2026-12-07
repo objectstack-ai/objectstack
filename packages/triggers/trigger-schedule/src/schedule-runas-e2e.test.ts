@@ -139,3 +139,38 @@ describe('schedule trigger -> engine: user-less runAs fail-open via the REAL cro
     expect(runAsWarns(warns), 'an explicitly-elevated scheduled run must not warn').toHaveLength(0);
   });
 });
+
+describe('a scheduled run is a system start', () => {
+  /** A child flow that asks for a capability before it starts. */
+  const gatedChild = {
+    name: 'payout_child',
+    label: 'payout_child',
+    type: 'autolaunched',
+    requiredPermissions: ['approve_payouts'],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: {} },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'end' }],
+  } as never;
+
+  it("the tick's run carries the system mark, and the step admits a gated child for it", async () => {
+    const engine = new AutomationEngine(recordingLogger().logger);
+    const seen = captureDataContext(engine);
+    engine.registerFlow('payout_child', gatedChild);
+    engine.registerFlow('marked_sweep', scheduledDataFlow('marked_sweep', 'system'));
+    const job = fakeJobService();
+    engine.registerTrigger(new ScheduleTrigger(() => job.service, silent));
+    await flush();
+    await job.fire('flow-schedule:marked_sweep');
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].startedBySystem).toBe(true);
+    expect(seen[0].userId).toBeUndefined();
+    expect(await engine.childFlowStartRefusal('payout_child', seen[0])).toBeNull();
+
+    // CONTROL: the same run without the mark holds no capability.
+    const { startedBySystem: _mark, ...unmarked } = seen[0];
+    expect(await engine.childFlowStartRefusal('payout_child', unmarked)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+});

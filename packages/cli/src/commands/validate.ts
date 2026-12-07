@@ -96,7 +96,7 @@ import { findNamespaceAddressLiteralRefusals } from '../utils/namespace-address-
 // door's own judge, walked over the artifact's packages.
 import { findOverrideDeclarationRefusals, overrideRefusalLine } from '../utils/override-declarations.js';
 import { findExtensionFieldSuffixRefusals } from '../utils/extension-field-suffix.js';
-import { findExtensionArrangementRefusals } from '../utils/extension-arrangement.js';
+import { findExtensionArrangementRefusals, findPairValidationRuleNameRefusals } from '../utils/extension-arrangement.js';
 // [ADR-0146 D10, second rule] The field-patch target check's walk; the verdict
 // is the marketplace install door's own judge.
 import { findFieldPatchTargetRefusals } from '../utils/field-patch-targets.js';
@@ -982,6 +982,34 @@ export default class Validate extends Command {
         printBulletList(
           arrangementRefusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
           { noun: 'extension-arrangement refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
+        );
+        this.exit(1);
+      }
+
+      // 3a-iv-ter. [ruling 7411414171 (B)] A validation rule a `.custom`
+      //     package's extension adds ends in `__c` and carries no rule name
+      //     another package of the artifact ships for the object. The verdict
+      //     is the `object_extension` save door's own
+      //     (`judgePairValidationRuleNames`), so the sentence is the door's; see
+      //     `utils/extension-arrangement.ts`.
+      const pairRuleRefusals = findPairValidationRuleNameRefusals(result.data as Record<string, unknown>);
+      if (pairRuleRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: pairRuleRefusals,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        const n = pairRuleRefusals.length;
+        console.log('');
+        printError(`${n} validation rule${n > 1 ? 's' : ''} a \`.custom\` package adds ${n > 1 ? 'are' : 'is'} named against the customer rule naming (\`__c\`, no package rule's name)`);
+        printBulletList(
+          pairRuleRefusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
+          { noun: 'validation-rule name refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);
       }

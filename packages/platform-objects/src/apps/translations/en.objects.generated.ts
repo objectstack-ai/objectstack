@@ -4440,7 +4440,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Rate",
-        help: "1 unit of the organization's home currency (Localization → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR."
+        help: "1 unit of the organization's home currency (Setup → Company Settings → Language & Region → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR."
       },
       effective_date: {
         label: "Effective Date",
@@ -4459,7 +4459,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "All",
-        description: "1 unit of the organization's home currency (Localization → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR.",
+        description: "1 unit of the organization's home currency (Setup → Company Settings → Language & Region → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR.",
         emptyState: {
           title: "No exchange rates yet",
           message: "Add one row per currency for each date its rate changes, for example one row per currency at the start of each month."
@@ -4837,6 +4837,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           both: "Both"
         }
       },
+      term_key: {
+        label: "Term Key",
+        help: "The term as it is compared: full-width and half-width forms folded, trimmed, lower case. Written by the platform; one entry per key and knowledge source."
+      },
       knowledge_source: {
         label: "Knowledge Source",
         help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
@@ -4848,6 +4852,72 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Note",
         help: "Why the term was added, for the next administrator."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "Preview Terms",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "A question as a user would ask it, cut the way knowledge search cuts it."
+          },
+          knowledge_source: {
+            label: "Knowledge Source",
+            helpText: "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there."
+          }
+        },
+        resultDialog: {
+          title: "Terms of the Question",
+          acknowledge: "Done",
+          fields: {
+            source: "Knowledge Source",
+            terms: "Terms",
+            stopWords: "Dropped as Stop Words",
+            passages: "Passages in the Source",
+            stopWordCandidates: "Offered as Stop Words",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Term",
+              passages: "Passages Matched"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Add as Stop Word",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "The question you previewed, as Preview Terms was given it."
+          },
+          knowledge_source: {
+            label: "Knowledge Source",
+            helpText: "The knowledge source you previewed it in. The stop word applies to that source only."
+          },
+          term: {
+            label: "Term",
+            helpText: "One term the preview offered as a stop word: more than half of the passages of the source hold it."
+          }
+        },
+        resultDialog: {
+          title: "Add as Stop Word",
+          acknowledge: "Done",
+          fields: {
+            message: "Result",
+            terms: "Terms",
+            stopWords: "Dropped as Stop Words",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Term",
+              passages: "Passages Matched"
+            }
+          }
+        }
       }
     },
     _validations: {

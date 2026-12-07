@@ -24,6 +24,7 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { AuthzIdentityObjectsMissingError, SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 
 /** Publishes an in-memory SQLite driver the way a datasource plugin does. */
 function sqliteDriverPlugin(): Plugin {
@@ -79,6 +80,7 @@ describe('SecurityPlugin refuses at boot a kernel without the identity objects i
     for (const p of extra) await kernel.use(p);
     await kernel.use(new SecurityPlugin());
     try {
+      await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
       await kernel.bootstrap();
       return undefined;
     } catch (err) {

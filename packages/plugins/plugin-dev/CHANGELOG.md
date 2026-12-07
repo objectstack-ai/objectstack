@@ -1,5 +1,69 @@
 # @objectstack/plugin-dev
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [05c3f32]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [91f131b]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [fb9b1a5]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [0b5a370]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [259cc46]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [6b551a0]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [791e151]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [56bed06]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/runtime@19.0.0-next.5
+  - @objectstack/rest@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/plugin-auth@19.0.0-next.5
+  - @objectstack/service-storage@19.0.0-next.5
+  - @objectstack/plugin-security@19.0.0-next.5
+  - @objectstack/plugin-hono-server@19.0.0-next.5
+  - @objectstack/objectql@19.0.0-next.5
+  - @objectstack/setup@19.0.0-next.5
+  - @objectstack/account@19.0.0-next.5
+  - @objectstack/service-realtime@19.0.0-next.5
+  - @objectstack/driver-memory@19.0.0-next.5
+  - @objectstack/service-i18n@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

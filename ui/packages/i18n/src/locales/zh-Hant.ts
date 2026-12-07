@@ -114,6 +114,10 @@ const zhHant = {
     clearAll: '清除全部',
     addToFavorites: '新增到收藏',
     removeFromFavorites: '從收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏於 {{app}}',
+    openInApp: '在 {{app}} 中開啟',
+    unstar: '取消收藏',
     noData: '暫無資料',
     noResults: '未找到結果',
     required: '必填',
@@ -373,6 +377,25 @@ const zhHant = {
       format: '格式: {{format}}',
       basicEditorHint: '富文本編輯器（基礎）',
       placeholder: '請輸入文字…',
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "格式",
+        bold: "粗體",
+        italic: "斜體",
+        strike: "刪除線",
+        heading2: "標題 2",
+        heading3: "標題 3",
+        bulletList: "專案符號列表",
+        orderedList: "編號列表",
+        quote: "引用",
+        code: "行內程式碼",
+        link: "連結",
+        linkAddress: "連結地址",
+        linkApply: "應用",
+        linkRemove: "移除",
+        clearFormatting: "清除格式",
+        sourceNotice: "這段文字含有編輯器無法顯示的格式，因此以 HTML 開啟。儲存時不會刪除任何內容。",
+      },
     },
     options: {
       empty: '暫無可選項',
@@ -400,6 +423,16 @@ const zhHant = {
       notConfigured: '{{value}}（未配置）',
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
+    },
+    notificationTopicVariables: {
+      declared: '該主題傳送的值',
+      none: '該主題不傳送自己的值。',
+      alwaysToo: '每個模板還可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的標題',
+      genericBody: '通知自身的正文',
+      genericTopic: '傳送時所用的主題',
+      genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
     },
     quietHours: {
       timeZone: '時區',
@@ -436,7 +469,7 @@ const zhHant = {
       selectUser: '請選擇使用者',
       selectTeam: '請選擇團隊',
       selectBusinessUnit: '請選擇業務單元',
-      selectPosition: '請選擇崗位',
+      selectPosition: '請選擇職位',
       selectQueue: '請選擇佇列',
       selectUnitAndSubordinates: '請選擇業務單元',
       selectField: '請選擇使用者欄位',
@@ -461,6 +494,7 @@ const zhHant = {
       refusedRange: '未儲存：{{detail}}',
       latitude: '緯度',
       longitude: '經度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未儲存：{{name}}“{{text}}”不是數字。請輸入普通小數（例如 30.2741, 120.1551）。',
       refusedResidue:
@@ -487,13 +521,18 @@ const zhHant = {
       invalid:
         '未儲存：“{{value}}”不是有效日期。請按 {{format}} 格式輸入，或從日曆中選擇。',
     },
+    timePicker: {
+      openClock: '開啟時間選擇',
+      invalid:
+        '未儲存：“{{value}}”不是有效時間。請按 {{format}} 格式輸入，或從時鐘中選擇。',
+    },
     number: {
       badInput:
         '未儲存：此輸入框中的文本不是數字。請輸入普通小數（例如 {{example}}）。',
     },
     tags: {
       placeholder: '輸入後回車新增…',
-      add: '新增“{{value}}”',
+      add: '新增 {{value}}',
     },
     color: {
       swatches: '顏色',
@@ -1414,9 +1453,9 @@ const zhHant = {
       audienceGrantedBy: '由 {{sets}} 授予',
       audienceRemove: '移除 {{name}}',
       audiencePositions: '{{positions}} 會看到此檢視',
-      audienceNoPosition: '沒有哪個崗位單獨持有所選的全部能力：只有直接或通過多個崗位合計持有全部這些能力的人能看到此檢視',
+      audienceNoPosition: '沒有哪個職位單獨持有所選的全部能力：只有直接或通過多個職位合計持有全部這些能力的人能看到此檢視',
       audienceSelf: '這對你自己同樣生效：如果你沒有持有所選的全部能力，檢視建立後也會從你自己的列表中消失',
-      audiencePositionsUnread: '無法讀取崗位，因此不顯示誰會看到此檢視',
+      audiencePositionsUnread: '無法讀取職位，因此不顯示誰會看到此檢視',
       // objectstack#36409 — a shared view's name already taken, and a view that is gone.
       shareNameTaken: '一個尚未釋出的草稿已經用了這個檢視的名稱，所以沒有共享。請換個名稱再試。',
       viewGone: '你開啟的檢視已不存在，列表顯示的是預設檢視。',
@@ -1449,6 +1488,17 @@ const zhHant = {
     saving: '儲存中…',
     editFieldsInline: '編輯欄位',
     editInlineHint: '雙擊編輯',
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '編輯模式',
+    longContentWrite: '編輯',
+    longContentPreview: '預覽',
+    longContentSource: '原始碼',
+    longContentExpand: '展開',
+    longContentHint: '{{modifier}}↵ 儲存 · Esc 取消',
+    longContentDiscardPrompt: '放棄更改？',
+    longContentKeepEditing: '繼續編輯',
+    longContentDiscard: '放棄',
+    editInForm: '在表單中編輯',
     lockedByApproval: '審批中已鎖定',
     lockedTooltip: '該記錄有待審批的請求，編輯已被鎖定',
     lockedByState: '當前狀態下不可編輯',
@@ -2354,9 +2404,14 @@ const zhHant = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在載入',
+      retrying: '載入較慢，正在重試…',
+      failed: '伺服器沒有響應，頁面未能載入。',
+    },
     studio: {
       title: '應用搭建',
-      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“設定 → 權限集分配”中通過權限集授予。',
+      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“系統設定 → 權限與共享 → 權限集授權”中通過權限集授予。',
     },
     saveAdvisoryTitle: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
     saveAdvisoryTitle_one: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
@@ -2458,7 +2513,7 @@ const zhHant = {
       sourceBadgeModified: '已修改',
       defaultValueHint: '預設：{{value}}',
       envLockBadge: '環境變數鎖定',
-      envLockBadgeTitle: '由環境變數固定，無法在介面中編輯。',
+      envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',
@@ -2545,7 +2600,7 @@ const zhHant = {
       },
       connectAssistant: {
         title: '連線外部 AI 助手',
-        todo: '通過 MCP，在 Claude、豆包等助手裡以你自己的身份使用本系統。內建 AI 需另行在「系統設定 → AI 與向量化」中設定。',
+        todo: '通過 MCP，在 Claude、豆包等助手裡以你自己的身份使用本系統。內建 AI 需另行在「系統設定 → 應用與 AI → AI 模型服務」中設定。',
         done: '你已連線了 AI 助手或 API 金鑰。',
         action: '連線',
       },
@@ -2781,6 +2836,7 @@ const zhHant = {
       hideChats: '隱藏對話列表',
       showChats: '顯示對話列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '範圍：全部應用',
       focus: {
         pinned: '正在問：{{target}}',
         remove: '不再問這條記錄',
@@ -2926,7 +2982,7 @@ const zhHant = {
       },
       passwordsNote: '臨時密碼——僅顯示一次，不會被儲存。請立即儲存；使用者首次登入時必須修改。',
       passwordsMore: '更多條目已省略——請使用下載。',
-      positionsHint: '崗位：可對映一列崗位機器名，多個用“;”分隔。每個崗位按 Setup 中指派崗位的同樣規則分配；不存在或你無權指派的崗位會在該行報錯，使用者照常建立。',
+      positionsHint: '職位：可對映一列職位機器名，多個用“;”分隔。每個職位按 Setup 中指派職位的同樣規則分配；不存在或你無權指派的職位會在該行報錯，使用者照常建立。',
       managerHint: '上級：可對映一列每位使用者的上級，填上級的郵箱(開啟手機號登入時也可填手機號)。所有行匯入後才關聯上級，所以檔案後面的上級也算數；找不到或無法關聯的上級會在該行報錯，使用者照常建立。',
       passwordsDownload: '下載 CSV',
     },
@@ -2991,9 +3047,9 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管。請在雲端的組織中邀請成員，他們首次登入後會出現在這裡。標記為「未授權」的使用者只擁有每位成員都有的訪問權限：請為其分配權限集或崗位。',
+        inviteLine: '此環境由雲端託管。請在雲端的組織中邀請成員，他們首次登入後會出現在這裡。標記為「未授權」的使用者只擁有每位成員都有的訪問權限：請為其分配權限集或職位。',
         unauthorized: '未授權',
-        unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或崗位。',
+        unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
       },
       systemViewReadonly: '系統檢視由程式碼定義，只讀。',
       cannotEditMetaView: '該檢視為內建檢視，由程式碼定義，無法修改。',
@@ -3368,6 +3424,15 @@ const zhHant = {
       socialButton: '使用 {provider} 註冊',
       orText: '或使用郵箱繼續',
       captchaRetry: '重試',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '建立賬戶即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '建立賬戶即表示你同意{{terms}}。',
+        privacyOnly: '建立賬戶即表示你已閱讀{{privacy}}。',
+        terms: '《服務條款》',
+        privacy: '《隱私政策》',
+      },
       errors: {
         userExists: '該郵箱已被註冊，請直接登入或更換郵箱。',
         selfRegistrationClosed: '本系統未開放自助註冊，請聯絡管理員獲取邀請。',
@@ -3412,7 +3477,7 @@ const zhHant = {
       phoneSuccessTitle: '密碼已重置',
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
-      noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“設定 → 使用者”中為你設定新密碼。',
+      noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
     },
     setPassword: {
       title: '設定一個備用密碼',
@@ -3444,7 +3509,7 @@ const zhHant = {
     },
     verifyEmail: {
       title: '驗證您的郵箱地址',
-      description: '我們已向您的郵箱傳送了一封驗證郵件，請點選郵件中的連結以驗證您的賬戶。',
+      description: '我們已向您的郵箱傳送了驗證連結和 6 位驗證碼，請點選郵件中的連結，或在下方輸入驗證碼。',
       sentTo: '傳送至：',
       verifyingTitle: '驗證中…',
       verifyingDescription: '正在確認您的郵箱，請稍候。',
@@ -3461,7 +3526,12 @@ const zhHant = {
         '您的郵箱地址尚未驗證。請向 {{email}} 傳送一封驗證郵件，然後點選郵件中的連結以驗證您的賬戶。',
       sendButton: '傳送驗證郵件',
       resending: '傳送中…',
-      resent: '郵件已傳送！請檢視收件箱',
+      codeLabel: '或輸入郵件中的 6 位驗證碼',
+      codeInvalid: '驗證碼不正確，請核對郵件後重試。',
+      codeExpired: '驗證碼已過期，請重新發送郵件以獲取新的驗證碼。',
+      codeAttemptsExhausted: '驗證碼錯誤次數過多。請使用郵件中的連結，或稍後重新發送郵件。',
+      codeFailed: '暫時無法校驗驗證碼，請重試，或使用郵件中的連結。',
+      resendIn: '{{seconds}} 秒後可重新發送',
       resentSuccess: '驗證郵件已傳送！',
       resentDescription: '請檢視收件箱並點選驗證連結。',
       resendFailed: '無法重新發送驗證郵件',
@@ -3670,7 +3740,8 @@ const zhHant = {
     default: '我的組織',
     switch: '切換組織',
     createTitle: '建立組織',
-    createDescription: '組織是團隊協作的共享空間。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '組織是團隊共用的空間。建立後會同時為它建好環境，團隊的應用和資料都在環境裡。',
     createButton: '建立組織',
     nameLabel: '組織名稱',
     namePlaceholder: '例如：極客科技',
@@ -3739,6 +3810,11 @@ const zhHant = {
     starred: '已收藏',
     removeFromFavorites: '從收藏中移除 {{name}}',
     conversationUnavailable: '該對話已不可用',
+    appUnavailable: '應用不可用',
+    starredWhen: '{{time}}收藏',
+    allFavorites: '全部收藏',
+    favoritesUnowned: '其他',
+    favoriteEvicted: '已達 {{max}} 個上限，「{{name}}」已移出收藏',
     allReports: '全部報表',
     collapse: '收起側邊欄',
     expand: '展開側邊欄',
@@ -3923,6 +3999,47 @@ const zhHant = {
       tooltip: '本平台處於預覽版，功能可能調整。',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: '我的任務',
+      open: '開啟分配給我的任務',
+      empty: '暫無分配給我的任務',
+      overdue: '已逾期 · {{when}}',
+      untitled: '未命名任務',
+      emptyInvite: '還沒有任務，在下方新增第一個吧',
+      quickAdd: {
+        open: '新增任務',
+        titleLabel: '任務標題',
+        titlePlaceholder: '要做什麼？',
+        due: '截止時間',
+        assignee: '負責人',
+        submit: '新增任務',
+        added: '任務已新增',
+        addedElsewhere: '任務已新增。它分配給了其他人，所以不會出現在這裡。',
+        failed: '任務新增失敗',
+      },
+    },
+    dock: {
+      label: '應用',
+      allApps: '全部應用',
+      empty: '管理員還沒有為你開通應用',
+    },
+    ask: {
+      placeholder: '問問你的資料，或讓 AI 幫你做事…',
+      send: '提問',
+      suggestions: {
+        overdueTasks: '我有哪些任務已逾期？',
+        pendingApprovals: '有什麼在等我審批？',
+        addField: '幫我給應用加個欄位',
+      },
+    },
+  },
   home: {
     nav: '首頁',
     yourApps: '我的應用',
@@ -3952,6 +4069,18 @@ const zhHant = {
       approvals_one: '今天有 {{count}} 項待審批',
       approvals_other: '今天有 {{count}} 項待審批',
       none: '今天沒有待辦',
+      tasks: '有 {{count}} 項未完成任務',
+      tasks_one: '有 {{count}} 項未完成任務',
+      tasks_other: '有 {{count}} 項未完成任務',
+      tasksOverdue: '有 {{count}} 項未完成任務，其中 {{overdue}} 項已逾期',
+      tasksOverdue_one: '有 {{count}} 項未完成任務，其中 {{overdue}} 項已逾期',
+      tasksOverdue_other: '有 {{count}} 項未完成任務，其中 {{overdue}} 項已逾期',
+      andTasks: '，另有 {{count}} 項未完成任務',
+      andTasks_one: '，另有 {{count}} 項未完成任務',
+      andTasks_other: '，另有 {{count}} 項未完成任務',
+      andTasksOverdue: '，另有 {{count}} 項未完成任務（{{overdue}} 項已逾期）',
+      andTasksOverdue_one: '，另有 {{count}} 項未完成任務（{{overdue}} 項已逾期）',
+      andTasksOverdue_other: '，另有 {{count}} 項未完成任務（{{overdue}} 項已逾期）',
     },
     addApp: '新增應用',
     appOpened: '{{time}}開啟',
@@ -4013,7 +4142,7 @@ const zhHant = {
       systemSettingsDesc: '配置您的系統',
     },
     recentApps: {
-      title: '最近訪問',
+      title: '最近使用',
       itemType: {
         object: '物件',
         dashboard: '儀表盤',
@@ -4023,6 +4152,7 @@ const zhHant = {
         view: '列表檢視',
         record: '記錄',
         metadata: '中繼資料',
+        conversation: '對話',
       },
     },
     starredApps: {
@@ -4304,9 +4434,9 @@ const zhHant = {
         book: '文件手冊 {{count}}',
         book_one: '文件手冊 {{count}}',
         book_other: '文件手冊 {{count}}',
-        position: '崗位 {{count}}',
-        position_one: '崗位 {{count}}',
-        position_other: '崗位 {{count}}',
+        position: '職位 {{count}}',
+        position_one: '職位 {{count}}',
+        position_other: '職位 {{count}}',
         capability: '能力 {{count}}',
         capability_one: '能力 {{count}}',
         capability_other: '能力 {{count}}',
@@ -4436,7 +4566,7 @@ const zhHant = {
     },
     page: {
       title: "回收站",
-      subtitle: "選擇一個物件，檢視它已刪除的記錄，恢復記錄或清空它的回收站。已刪除的記錄會保留到所示日期，之後被永久移除。",
+      subtitle: "你所管理的回收站中的全部已刪除記錄，最新刪除的在前。選擇一個物件，可只看它的記錄或清空它的回收站。已刪除的記錄會保留到所示日期，之後被永久移除。",
       objectsList: "物件",
       objectsFilter: "篩選物件",
       noObjectsTitle: "沒有可管理的回收站",
@@ -4461,6 +4591,13 @@ const zhHant = {
       emptied_one: "已永久移除 {{count}} 條已刪除的記錄",
       emptied_other: "已永久移除 {{count}} 條已刪除的記錄",
       emptyFailed: "無法清空{{object}}的回收站。",
+      allTitle: "全部已刪除記錄",
+      colObject: "物件",
+      overviewEmpty: "你所管理的回收站中沒有已刪除的記錄。",
+      overviewLoadFailed: "無法讀取回收站。",
+      entryCount: "{{count}} 條已刪除記錄",
+      entryCount_one: "{{count}} 條已刪除記錄",
+      entryCount_other: "{{count}} 條已刪除記錄",
     },
   },
   objectActions: {
@@ -4513,6 +4650,16 @@ const zhHant = {
     preferences: '偏好設定',
     theme: '主題',
     language: '語言',
+    languageSearch: '搜尋語言',
+    languageDialogDescription: '介面以及發給您的訊息所使用的語言。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '您的語言、主題和通知',
+      accountTitle: '本賬戶',
+      accountDescription: '介面以及發給您的通知和訊息所使用的語言，在任何地方登入都生效。',
+      browserTitle: '本瀏覽器',
+      browserDescription: '只儲存在這個瀏覽器裡，其他瀏覽器或裝置各自儲存。',
+    },
   },
   organizations: {
     mine: '我的組織',
@@ -4597,10 +4744,10 @@ const zhHant = {
       emailLabel: '郵箱',
       roleLabel: '角色',
       placementLabel: '任職安排（可選）',
-      placementDescription: '在邀請被接受時生效。僅列出您有權分派的業務單元和崗位。',
+      placementDescription: '在邀請被接受時生效。僅列出您有權分派的業務單元和職位。',
       businessUnitLabel: '業務單元',
       businessUnitPlaceholder: '不指定任職',
-      positionsLabel: '崗位',
+      positionsLabel: '職位',
       sendInvite: '傳送邀請',
       sentTitle: '邀請已建立',
       sentDescription: '請將下方連結傳送給受邀人。對方需要登入後才能接受。',
@@ -4831,7 +4978,7 @@ const zhHant = {
     originsLabel: '來源',
     origin: {
       direct: '直接分配',
-      position: '崗位：{{position}}',
+      position: '職位：{{position}}',
       default: '預設繫結',
       derivedPlatformAdmin: '配置的平台管理員',
       derivedAiAccess: '已開啟 AI 訪問',
@@ -4844,7 +4991,7 @@ const zhHant = {
     remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',
+    seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「系統設定 → 公司設定 → 語言與區域」中修改。',
   },
   deploymentNotice: {
     title: '這臺伺服器把你的資料和金鑰存放在它自己的磁碟上',
@@ -4884,6 +5031,7 @@ const zhHant = {
     statusRejected: '已拒絕',
     statusExpired: '已過期',
     expiredDetail: '沒有在期限內處理，或發起人已失去訪問權限。',
+    sessionRequired: '伺服器拒絕了這次操作：只有本人登入的會話才能批准或拒絕 AI 動作。',
     colTool: '工具',
     colAction: '動作',
     colObject: '物件',
@@ -5022,6 +5170,14 @@ const zhHant = {
     recordCitations: {
       title: '引自記錄',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '開啟完整記錄',
+      notLocated: '沒有在正文中找到引用的段落。',
+      noBody: '這條記錄沒有可顯示的正文。',
+      body: '正文',
+      resize: '拖動調整寬度，雙擊恢復',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '評價這條回答',
@@ -5103,6 +5259,10 @@ const zhHant = {
       left_one: '還可繼續 {{count}} 次',
       left_other: '還可繼續 {{count}} 次',
     },
+    turnStopped: {
+      label: '已停止',
+      note: '已完成的更改不會撤銷。',
+    },
     questionCard: {
       aiAsks: 'AI 問：',
       progress: '第 {{current}}/{{total}} 題',
@@ -5119,6 +5279,7 @@ const zhHant = {
       aggregate_data: '彙總相關資料',
       get_record: '讀取這條記錄',
       get_record_context: '讀取記錄資料',
+      cite_records: '核對引用原文',
       list_datasets: '檢視指標',
       query_data: '查詢所需資料',
       query_dataset: '按指標查詢',
@@ -5163,6 +5324,13 @@ const zhHant = {
       update_record: '修改記錄',
       validate_expression: '檢查表達式是否有效',
       verify_build: '核對搭建結果',
+      start_app_building: '開始搭建應用',
+      read_skill: '查閱搭建指南',
+      list_metadata_items: '列出中繼資料項',
+      get_metadata_item: '讀取一項中繼資料',
+      list_drafts: '檢視待發布的草稿',
+      save_metadata_draft: '儲存為草稿',
+      delete_metadata_draft: '丟棄一份草稿',
     },
     toolState: {
       agentActivity: '智慧體活動',
@@ -5181,6 +5349,8 @@ const zhHant = {
       stepCount_other: '{{count}} 步',
       expand: '展開步驟',
       collapse: '收起步驟',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰寫回答…',
     },
     build: {
       issuesSummary: '這次搭建有部分內容需要修復後才能使用。回覆「修復這些問題」，助手會幫你處理。',
@@ -5294,6 +5464,7 @@ const zhHant = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '此審批需要填寫決策資訊，請開啟後再處理。',
     recordUnresolvable: '無法開啟此記錄',
     loadMore: '載入更多',
     loadingMore: '載入中…',
@@ -5924,16 +6095,16 @@ const zhHant = {
     clientReplace: "替換已儲存的客戶端",
   },
   setupAssignments: {
-    positionsTitle: '崗位成員',
-    positionsSubtitle: '選擇一個崗位，檢視它的成員，並新增或移除成員。崗位授予什麼，在崗位本身中定義。',
-    positionsList: '崗位',
-    positionsFilter: '篩選崗位',
-    positionsEmptyTitle: '沒有崗位',
-    positionsEmptyBody: '此環境尚未定義任何崗位。',
-    positionsPick: '選擇一個崗位以檢視其成員。',
-    positionsLoadFailed: '無法讀取崗位。',
-    setsTitle: '權限集分配',
-    setsSubtitle: '選擇一個權限集，檢視誰直接或通過崗位持有它，並分配或取消分配使用者。權限集授予什麼，在權限集本身中定義。',
+    positionsTitle: '職位成員',
+    positionsSubtitle: '選擇一個職位，檢視它的成員，並新增或移除成員。職位授予什麼，在職位本身中定義。',
+    positionsList: '職位',
+    positionsFilter: '篩選職位',
+    positionsEmptyTitle: '沒有職位',
+    positionsEmptyBody: '此環境尚未定義任何職位。',
+    positionsPick: '選擇一個職位以檢視其成員。',
+    positionsLoadFailed: '無法讀取職位。',
+    setsTitle: '權限集授權',
+    setsSubtitle: '選擇一個權限集，檢視誰直接或通過職位持有它，並分配或取消分配使用者。權限集授予什麼，在權限集本身中定義。',
     setsList: '權限集',
     setsFilter: '篩選權限集',
     setsEmptyTitle: '沒有權限集',
@@ -5973,6 +6144,7 @@ const zhHant = {
     relatedList: {
       sourceUnresolved: '無法解析此相關列表的資料來源',
       parentUnreadable: '無法讀取此相關列表的父記錄',
+      parentAbsent: '沒有與此相關列表的父記錄繫結匹配的“{{object}}”記錄，因此沒有可列出相關記錄的父記錄。',
     },
     form: {
       sourceUnresolved: '無法解析此表單的資料來源',

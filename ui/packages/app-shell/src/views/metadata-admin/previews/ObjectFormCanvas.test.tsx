@@ -72,7 +72,8 @@ describe('ObjectFormCanvas — section rendering', () => {
     render(<ObjectFormCanvas objectName="account" draft={draftWithGroups()} onPatch={vi.fn()} />);
     expect(screen.getByText('Profile')).toBeInTheDocument();
     expect(screen.getByText('Metadata')).toBeInTheDocument();
-    expect(screen.getByText('Ungrouped')).toBeInTheDocument();
+    // objectstack#39710 — the record page's name for the ungrouped bucket.
+    expect(screen.getByText('Other')).toBeInTheDocument();
     // The empty "Metadata" section advertises itself as a drop target.
     expect(screen.getByText('Drag fields here, or add one below')).toBeInTheDocument();
   });
@@ -90,7 +91,7 @@ describe('ObjectFormCanvas — section rendering', () => {
   it('renders a flat list (no headers) when no groups are declared', () => {
     const draft = { name: 'x', fields: { a: { type: 'text', label: 'A' } } };
     render(<ObjectFormCanvas objectName="x" draft={draft} onPatch={vi.fn()} />);
-    expect(screen.queryByText('Ungrouped')).not.toBeInTheDocument();
+    expect(screen.queryByText('Other')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Collapse section' })).not.toBeInTheDocument();
   });
 });

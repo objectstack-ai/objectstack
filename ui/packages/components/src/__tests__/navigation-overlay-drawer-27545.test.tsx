@@ -29,6 +29,10 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { NavigationOverlay, type NavigationOverlayProps } from '../custom/navigation-overlay';
 import * as overlayModule from '../custom/navigation-overlay';
 import * as listFaceModule from '../custom/record-list-face';
+import { DRAWER_OVERLAY_SURFACE } from '../lib/dialog-surface';
+
+/** The sheet's dim layer, as a selector: the class the overlay draws (objectstack#40006). */
+const SHEET_DIM = `.${DRAWER_OVERLAY_SURFACE.replace('/', '\\/')}`;
 
 let listMounts = 0;
 
@@ -84,7 +88,7 @@ describe('1 — the drawer is over the list, non-modal, and the list never remou
     render(overlay({ mainContent: <ListProbe onRowClick={onRowClick} /> }));
     expect(drawer()).toBeTruthy();
     expect(screen.getByTestId('payload')).toBeTruthy();
-    expect(document.querySelector('[data-slot="sheet-overlay"], .bg-black\\/50, .bg-black\\/80')).toBeNull();
+    expect(document.querySelector(`[data-slot="sheet-overlay"], .bg-black\\/50, .bg-black\\/80, ${SHEET_DIM}`)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Row two' }));
     expect(onRowClick).toHaveBeenCalledTimes(1);
     expect(listHost().hasAttribute('inert')).toBe(false);
@@ -129,7 +133,7 @@ describe('1 — the drawer is over the list, non-modal, and the list never remou
   it('CONTROL: a drawer with no list is the modal, dimmed sheet over the page', () => {
     render(overlay({ mainContent: undefined }));
     expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(document.querySelector('.bg-black\\/80')).not.toBeNull();
+    expect(document.querySelector(SHEET_DIM)).not.toBeNull();
   });
 
   it('the split face and its narrowed list faces are gone from the published surface', () => {

@@ -277,7 +277,7 @@ describe('#22507 — the authored template renders whenever no translation is pi
         expect(paused.status).toBe('paused');
         expect(paused.screen?.description).toBe('Review Acme Corp before you continue.');
         const warning = lines.find((l) => l.level === 'warn' && l.message.includes('flows.intake.screens.confirm.description'));
-        expect(warning?.message).toContain("the 'zh-CN' translation");
+        expect(warning?.message).toContain("the 'zh-Hans' translation");
         expect(warning?.message).toContain("flow 'intake' screen 'confirm'");
     });
 });

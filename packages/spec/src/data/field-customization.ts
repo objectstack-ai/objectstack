@@ -33,11 +33,18 @@
  */
 
 /**
- * The suffix that reserves a field name to the customer's layer: a customer's
+ * The suffix that reserves a name to the customer's layer: a customer's
  * field on `crm_account` is `region__c`, so a vendor's next version can never
  * take that name (ADR-0146 D10). A field one vendor package adds to another
  * vendor's object keeps the plain spelling; the suffix names the customer's
  * layer and nothing else.
+ *
+ * The one spelling of that suffix for every name the customer's layer adds to
+ * a vendor's metadata, never re-spelled: an extension field, a value a
+ * customer's picklist extension adds (ruling 7406020670), and a validation
+ * rule a `.custom` package's object extension adds (ruling 7411414171), which
+ * may not carry a package rule's name either. {@link isExtensionFieldName}
+ * judges the spelling for each of them.
  */
 export const EXTENSION_FIELD_SUFFIX = '__c';
 

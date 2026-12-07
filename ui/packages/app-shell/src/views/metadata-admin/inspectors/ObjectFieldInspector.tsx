@@ -164,6 +164,7 @@ import type { FilterCondition } from './datasetFilterCondition.js';
 import { usePickerLoad, type LoadState } from '../loadState.js';
 import { fieldNameTakenRefusal } from '../../studio-design/AddFieldPopover.js';
 import { BaseFieldDisplayPatchContext } from '../../studio-design/StudioCustomizeControls.js';
+import { GroupTranslationHint } from '../../studio-design/translatedLabel.js';
 import { useRoutedFieldLabel, useRoutedOptionLabels } from './fieldDisplayTranslation.js';
 
 
@@ -2214,6 +2215,14 @@ export function ObjectFieldInspector({
               onCommit={(v) => moveToGroup(v || null)}
               disabled={locked}
             />
+            {/* objectstack#39472 — the group's label readers see, beside the source one. */}
+            {(() => {
+              const key = groupMembership(view, fieldGroups).groupOf.get(entry.name);
+              const group = key ? fieldGroups.find((g) => g.key === key) : undefined;
+              return key ? (
+                <GroupTranslationHint objectName={objectName} group={key} sourceLabel={String(group?.label ?? key)} locale={locale} />
+              ) : null;
+            })()}
           </DisplayPatchLock>
         )}
       </Section>

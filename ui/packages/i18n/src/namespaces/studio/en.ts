@@ -321,7 +321,6 @@ const STUDIO_EN: Record<string, string> = {
   'designer.canvas.addFieldToSection': 'Add field to this section',
   'designer.canvas.searchFieldType': 'Search field type…',
   'designer.canvas.noMatchingTypes': 'No matching types.',
-  'designer.canvas.ungrouped': 'Ungrouped',
   'designer.canvas.emptySection': 'Empty section',
   'designer.canvas.dropHint': 'Drag fields here, or add one below',
   'designer.canvas.dropToAssign': 'drop to assign',
@@ -337,7 +336,7 @@ const STUDIO_EN: Record<string, string> = {
   'designer.canvas.sectionFirst': 'Already the first section',
   'designer.canvas.sectionLast': 'Already the last section',
   'designer.canvas.removeSection': 'Remove section',
-  'designer.canvas.removeSectionHint': 'Remove section (fields move to Ungrouped)',
+  'designer.canvas.removeSectionHint': 'Remove section (fields move to Other)',
   'designer.canvas.renameHint': 'Double-click to rename',
   'designer.canvas.sectionN': 'Section {n}',
   // External (ADR-0015) objects: field source and write state
@@ -1358,6 +1357,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.lockFull': 'This item is locked and cannot be edited or deleted.',
   'engine.edit.lockNoOverlay': 'This item is locked and cannot be edited.',
   'engine.edit.lockNoDelete': 'This item is locked and cannot be deleted.',
+  // objectstack#39472 — a read-only package's app is customized in the console's design mode, which the item page links.
+  'engine.edit.appDesignModeHint': 'This app’s menu and page layout are customized in the app’s design mode. Your changes there are saved as this environment’s customization.',
+  'engine.edit.appDesignModeOpen': 'Open in design mode',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
   // wire value through unchecked, so a newer server can send a fifth state
@@ -1473,14 +1475,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.view.type': 'View type',
   'engine.inspector.view.object': 'Object',
   'engine.inspector.view.noSchema': 'Spec schema unavailable — basic properties only.',
-  // objectui#6900 — an object-required field inside a predicate-gated form
-  // section (ruling 5749269225): name both facts, then the three remedies.
-  'engine.inspector.view.gatedRequired.title': 'Save is blocked: a required field sits in a conditional section.',
-  'engine.inspector.view.gatedRequired.issue': 'Field "{fieldLabel}" ({field}) is required on object "{object}", but it sits in section "{section}", which is shown only when {predicate}. The server never evaluates that condition, so whenever the section is hidden the form cannot be completed — the record save is refused over a field the user cannot see.',
-  'engine.inspector.view.gatedRequired.remedies': 'Fix it one of three ways:',
-  'engine.inspector.view.gatedRequired.remedyMove': 'Move "{fieldLabel}" into a section that has no visibleWhen.',
-  'engine.inspector.view.gatedRequired.remedyDrop': 'Remove visibleWhen from section "{section}".',
-  'engine.inspector.view.gatedRequired.remedyUnrequire': 'Make "{fieldLabel}" not required on object "{object}".',
   // Conditional formatting editor (list/grid views)
   'engine.inspector.view.cf.title': 'Conditional formatting',
   'engine.inspector.view.cf.add': 'Add rule',
@@ -1558,7 +1552,7 @@ const STUDIO_EN: Record<string, string> = {
     'Readers in this language see “{served}”: a translation of this name comes ahead of the text saved here. To change what they see, edit that translation in App Studio › All metadata › Translation.',
   'engine.inspector.servedLabel.ifKept':
     'Readers in this language now see the translation “{served}”. If it is kept in this environment’s own translations or in its customization package, they keep seeing it after you save. To change it, edit that translation in App Studio › All metadata › Translation.',
-  'engine.inspector.report.type': 'Report type',
+  'engine.inspector.report.type': 'Report format',
   'engine.inspector.report.type.tabular': 'Tabular',
   'engine.inspector.report.type.summary': 'Summary',
   'engine.inspector.report.type.matrix': 'Matrix',
@@ -1917,6 +1911,44 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.rootJsonObject': 'Root must be a JSON object',
   // objectstack#28232 — under a create form's Name the label could not fill.
   'engine.create.nameNotDerived': "This label can't be turned into a name; type one in snake_case.",
+  // objectstack#39710 — the console's own create forms (`create-form-locale.ts`
+  // in app-shell): each field's name, help line and select options.
+  'engine.createForm.hook.label.label': 'Label',
+  'engine.createForm.hook.label.help': 'Human-readable hook name.',
+  'engine.createForm.hook.name.label': 'Name',
+  'engine.createForm.hook.name.help': 'Hook key (snake_case).',
+  'engine.createForm.hook.object.label': 'Object',
+  'engine.createForm.hook.object.help': 'The object whose row lifecycle (beforeInsert / afterUpdate / …) this hook runs on.',
+  'engine.createForm.hook.description.label': 'Description',
+  'engine.createForm.hook.description.help': 'What this hook does.',
+  'engine.createForm.page.label.label': 'Label',
+  'engine.createForm.page.label.help': 'Human-readable page title.',
+  'engine.createForm.page.name.label': 'Name',
+  'engine.createForm.page.name.help': 'Page key (snake_case).',
+  'engine.createForm.page.type.label': 'Page type',
+  'engine.createForm.page.type.help': 'List / Interface page = a data view (Airtable-style: columns, filters, visualizations). Record page renders one object record.',
+  'engine.createForm.page.object.label': 'Object',
+  'engine.createForm.page.object.help': 'The object this page reads from — the data source for a list page, or the record object for a record page.',
+  'engine.createForm.page.kind.label': 'Kind',
+  'engine.createForm.page.kind.help': 'A record page starts slotted: no slot is overridden, so it shows the default record page and keeps up with the object. Choose full to own the whole layout, starting from a copy of the default.',
+  'engine.createForm.page.kind.option.full': 'Full',
+  'engine.createForm.page.kind.option.slotted': 'Slotted',
+  'engine.createForm.view.label.label': 'Label',
+  'engine.createForm.view.label.help': 'Human-readable view name.',
+  'engine.createForm.view.name.label': 'Name',
+  'engine.createForm.view.name.help': 'View key (snake_case). Qualified to object.key on save.',
+  'engine.createForm.view.object.label': 'Object',
+  'engine.createForm.view.object.help': 'The object this view displays.',
+  'engine.createForm.view.kind.label': 'List layout',
+  'engine.createForm.view.kind.help': 'Pick a starter layout. Switch later in the designer.',
+  'engine.createForm.action.label.label': 'Label',
+  'engine.createForm.action.label.help': 'Human-readable action name.',
+  'engine.createForm.action.name.label': 'Name',
+  'engine.createForm.action.name.help': 'Action key (snake_case). Used in URLs.',
+  'engine.createForm.action.objectName.label': 'Object',
+  'engine.createForm.action.objectName.help': 'The object this action is bound to. Leave empty for a global / record-scoped action.',
+  'engine.createForm.action.icon.label': 'Icon',
+  'engine.createForm.action.icon.help': 'Optional icon shown on the action button.',
   // objectui#8218 — the metadata-admin form is now the Studio 「界面」 property
   // panel an AI-build maker edits, so every literal it still printed in English
   // landed inside an otherwise-Chinese surface. Swept from `widgets.tsx` +
@@ -3080,6 +3112,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.explain.ruleKind.rls_policy': 'RLS policy',
   // Access pillar: a create over a taken identifier, and the draft discard (objectstack#26836).
   'engine.studio.access.createTaken': 'This package already has a permission set with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.access.createTakenNoLabel': 'This package already has a permission set with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.access.createTakenElsewhere': 'A permission set with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.access.createDraftTaken': 'A draft permission set with the identifier “{name}” already exists. Choose another identifier.',
   'engine.studio.access.discardConfirm': 'Discard the pending draft of “{item}”? The published set stays as it is; only its unpublished changes are removed.',
@@ -3088,10 +3121,14 @@ const STUDIO_EN: Record<string, string> = {
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': 'Open “{label}”',
+  'engine.studio.create.taken': 'This package already has an item of type {type} with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.create.takenNoLabel': 'This package already has an item of type {type} with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.auto.createTaken': 'This package already has an automation with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.auto.createTakenNoLabel': 'This package already has an automation with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.auto.createTakenElsewhere': 'An automation with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.app.createTaken': 'An app with the identifier “{name}” already exists: {label}. Choose another identifier.',
   'engine.studio.data.createTaken': 'This package already has an object with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.data.createTakenNoLabel': 'This package already has an object with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.data.createTakenElsewhere': 'An object with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   // The rest of engine.studio.* (all but engine.studio.inspector) and the
   // metadata preview panes (engine.*Preview, engine.previewShell; the doc, book,
@@ -3286,13 +3323,25 @@ const STUDIO_EN: Record<string, string> = {
   'engine.appPreview.areas': 'Areas',
   'engine.emailTemplatePreview.empty': 'Fill in the subject / body in the Form tab to see a preview.',
   'engine.emailTemplatePreview.emptyBody': '(empty body)',
-  'engine.emailTemplatePreview.from': 'From',
-  'engine.emailTemplatePreview.to': 'To',
   'engine.emailTemplatePreview.subject': 'Subject',
   'engine.emailTemplatePreview.frameTitle': 'Email preview',
   'engine.emailTemplatePreview.variables': 'Variables',
   'engine.emailTemplatePreview.noVariables': 'No {var} placeholders found.',
   'engine.emailTemplatePreview.samplePlaceholder': 'sample for {name}',
+  // objectstack#39571 — the pane shows the server render door's answer.
+  'engine.emailTemplatePreview.unsaved': 'Save the template to preview it: the preview is rendered on the server from the saved template.',
+  'engine.emailTemplatePreview.rendering': 'Rendering',
+  'engine.emailTemplatePreview.refresh': 'Refresh',
+  'engine.emailTemplatePreview.savedNote': 'Rendered on the server from the saved template, exactly as a send would render it. Save your edits, then refresh.',
+  'engine.emailTemplatePreview.versionDraft': 'Pending draft',
+  'engine.emailTemplatePreview.versionPublished': 'Published',
+  'engine.emailTemplatePreview.renderedLocale': 'Language: {locale}',
+  'engine.emailTemplatePreview.verdictClean': 'This draft passes the publish checks.',
+  'engine.emailTemplatePreview.verdictRefused': 'Publishing this draft would be refused:',
+  'engine.emailTemplatePreview.verdictUnverified': 'This draft has not been checked against the publish rules: it may have been published or discarded since. Refresh to try again.',
+  'engine.emailTemplatePreview.refused': 'A send of this template would be refused:',
+  'engine.emailTemplatePreview.failed': 'The preview could not be rendered. Refresh to try again.',
+  'engine.emailTemplatePreview.badLocale': "The template's language tag '{locale}' is not a valid language tag, so the preview is not rendered. Correct the locale and save.",
   'engine.permissionPreview.empty': 'Grant at least one object, system, or tab permission to see the matrix.',
   'engine.permissionPreview.kind.default': 'Default Permission Set',
   'engine.permissionPreview.kind.set': 'Permission Set',
@@ -3389,7 +3438,6 @@ const STUDIO_EN: Record<string, string> = {
     "The view's `type` may not be registered, or required fields are missing.",
   'engine.viewPreview.noObject':
     'This view has no object binding yet. Set the bound {object} in the right panel to fetch live data and field options.',
-  'engine.viewPreview.formFailed': "The form view references an object or field that doesn't resolve.",
   'engine.viewPreview.listFailed': "The view references an object or field that doesn't resolve.",
   'engine.viewPreview.listHeldForColumns':
     'The list preview is held: the server refuses its query while a column names a field the object does not have. Fix or remove the columns above to preview the list.',
@@ -3751,6 +3799,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.switchTitle': 'Switch / create package',
   'engine.studio.pkg.readonly': 'Read-only',
   'engine.studio.pkg.readonlyHint': 'Read-only package — switch to or create a writable package to edit.',
+  // objectstack#39472 — the reason on a read-only package Studio customizes: an edit is saved in its customization.
+  'engine.studio.pkg.customizableHint': 'Read-only package — your changes are saved as this environment’s customization of it, and the package itself stays as installed.',
+  // objectstack#39472 — the translation readers see, beside the source text Studio edits.
+  'engine.studio.shownTranslated': 'Shown in {language} as “{label}”.',
   // objectui#12453 — the item header's read-only link, every pillar.
   'engine.studio.pkg.readonlyLink': 'Read-only · Customize with an overlay',
   // objectstack#28562 (ADR-0146 D2, D3) — Customize a read-only package's view, dashboard or report.
@@ -3832,10 +3884,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.designer.groupUpFirst': 'Already the first group',
   'engine.studio.designer.groupDownLast': 'Already the last group',
   'engine.studio.designer.groupDelete': 'Delete group',
-  'engine.studio.designer.groupDeleteTitle': 'Delete group (its fields move to Ungrouped)',
+  'engine.studio.designer.groupDeleteTitle': 'Delete group (its fields move to Other)',
   'engine.studio.designer.dropHere': 'Drag fields here',
   'engine.studio.designer.relatedTable': 'Related table: {name} — this group places a related list, so it holds no fields',
-  'engine.studio.designer.ungrouped': 'Ungrouped',
   'engine.studio.designer.newGroup': 'New group',
   // objectui#12453 — a read-only field card's title: what a click still does.
   'engine.studio.designer.fieldTitleReadOnly': 'Click a field to view its properties',
@@ -4086,6 +4137,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.designer.group.collapseExpanded': 'Collapsible · expanded by default',
   'engine.studio.designer.group.collapseCollapsed': 'Collapsible · collapsed by default',
   'engine.studio.designer.group.collapseHint': 'Controls how this group appears in the actual form (see Preview).',
+  'engine.studio.designer.group.columnsLabel': 'Columns',
+  'engine.studio.designer.group.columnsAuto': 'Auto',
+  'engine.studio.designer.group.columnsOne': '1 column',
+  'engine.studio.designer.group.columnsTwo': '2 columns',
+  'engine.studio.designer.group.columnsHint': 'How many columns this group\'s fields take on the record page. Auto keeps the page\'s own layout. A drawer or a phone always shows one column, and long text takes the whole row.',
   'engine.studio.designer.group.relatedListLabel': 'Place a related table here',
   'engine.studio.designer.group.relatedListNone': 'None (this group holds fields)',
   'engine.studio.designer.group.relatedListHint': 'The group then stands for that related list\'s table, drawn at this position in the record\'s details column. Only body tables are offered: a relationship marked Primary (in body), or an inline-edited master-detail child. A group that places a table holds no fields.',

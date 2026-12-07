@@ -29,6 +29,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The auth plugin's reach loads this dynamically inside a case; pay it at collection.
+import '@objectstack/core/egress';
 import {
   ObjectKernel,
   resolvePluginOrder,
@@ -40,6 +42,7 @@ import {
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { Field } from '@objectstack/spec/data';
 import {
   IDENTITY_OBJECTS_PLUGIN_NAME,
@@ -48,6 +51,9 @@ import {
 } from './identity-objects-plugin.js';
 import { AUTH_PLUGIN_ID, authIdentityManifest, authIdentityObjects, authObjectExtensions } from './manifest.js';
 import { AuthPlugin } from './auth-plugin.js';
+
+/** A kernel that composes SecurityPlugin boots only with an enforcing record-sharing service. */
+const sharing = () => new SharingServicePlugin({ registerShareLinkRoutes: false });
 
 const SYS = { isSystem: true } as const;
 
@@ -79,7 +85,9 @@ function appPlugin(): Plugin {
         version: '1.0.0',
         type: 'app',
         name: 'Kit App',
-        objects: [{ name: 'kit_account', label: 'Account', fields: { name: Field.text({ label: 'Name' }) } }],
+        // Org-wide readable: these cases are about identity and boot, not row
+        // sharing.
+        objects: [{ name: 'kit_account', label: 'Account', sharingModel: 'public_read', fields: { name: Field.text({ label: 'Name' }) } }],
       });
     },
   };
@@ -128,7 +136,7 @@ describe('createIdentityObjectsPlugin() — identity objects for a kernel withou
   });
 
   it('2. with SecurityPlugin added, the kernel boots and permissions resolve from sys_member', async () => {
-    const ql = await boot([createIdentityObjectsPlugin(), new SecurityPlugin()]);
+    const ql = await boot([createIdentityObjectsPlugin(), new SecurityPlugin(), sharing()]);
 
     await ql.insert('sys_user', { id: 'usr_kit', name: 'Kit User', email: 'kit@example.com' }, { context: SYS });
     await ql.insert('sys_organization', { id: 'org_kit', name: 'Kit Org' }, { context: SYS });
@@ -145,7 +153,7 @@ describe('createIdentityObjectsPlugin() — identity objects for a kernel withou
   });
 
   it('3. SecurityPlugin without them is refused at boot, and the refusal names this export', async () => {
-    const refusal = await boot([new SecurityPlugin()]).then(() => undefined, (err: unknown) => err as Error);
+    const refusal = await boot([new SecurityPlugin(), sharing()]).then(() => undefined, (err: unknown) => err as Error);
 
     expect(refusal?.name).toBe('AuthzIdentityObjectsMissingError');
     expect(refusal?.message).toContain('createIdentityObjectsPlugin()');
@@ -156,6 +164,7 @@ describe('createIdentityObjectsPlugin() — identity objects for a kernel withou
     const ql = await boot([
       new AuthPlugin({ secret: 'test-secret-at-least-32-chars-long', baseUrl: 'http://localhost:3000' }),
       new SecurityPlugin(),
+      sharing(),
     ]);
 
     const registered = ql.registry.getAllObjects(AUTH_PLUGIN_ID).map((o) => o.name).sort();
@@ -209,7 +218,7 @@ describe('[ADR-0131 D3] 5. the Default Organization, kept by the plugin that reg
   const organizations = async (ql: ObjectQL) => rowsOf(await ql.find('sys_organization', { context: SYS }));
 
   it('under single, without AuthPlugin: a system insert on a tenant-scoped object is stamped with the Default Organization', async () => {
-    const ql = await boot([createIdentityObjectsPlugin(), new SecurityPlugin()]);
+    const ql = await boot([createIdentityObjectsPlugin(), new SecurityPlugin(), sharing()]);
 
     // The seed loader's and a hook's shape: system context, no organization named.
     const row = await ql.insert('kit_account', { name: 'Seeded by the system' }, { context: SYS });

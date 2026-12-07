@@ -7,8 +7,8 @@
 // holds — so a block that names such a directory sends the agent's work
 // somewhere it silently does nothing, and validate still passes. This pins the
 // block's `src/` directories to the barrels each bundled template's config
-// imports, both ways: no directory the config never loads, none it loads left
-// out.
+// imports — whole, or exports listed by name — both ways: no directory the
+// config never loads, none it loads left out.
 
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -37,9 +37,18 @@ function projectStructureDirs(markdown: string): string[] {
   return dirs;
 }
 
-/** The `./src/<dir>` barrels a template's config imports, in order. */
+/**
+ * The `./src/<dir>` barrels a template's config imports, in order: a whole
+ * barrel (`import * as x`) or exports of it listed by name (`import { x }`,
+ * the sample rows and the translation bundle). A file imported by its own
+ * path is not a directory's barrel and is not counted.
+ */
 function configBarrels(configSource: string): string[] {
-  return [...configSource.matchAll(/^import \* as \w+ from '\.\/src\/([a-z0-9_-]+)(?:\/index(?:\.js|\.ts)?)?';$/gm)].map((m) => m[1]);
+  return [
+    ...configSource.matchAll(
+      /^import (?:\* as \w+|\{[^}]*\}) from '\.\/src\/([a-z0-9_-]+)(?:\/index(?:\.js|\.ts)?)?';$/gm,
+    ),
+  ].map((m) => m[1]);
 }
 
 const bundled = Object.entries(TEMPLATES).flatMap(([name, t]) => {

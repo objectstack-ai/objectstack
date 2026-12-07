@@ -1,17 +1,21 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The flow start rules two different askers share — ONE spelling, asked by
- * both:
+ * The flow start rules several askers share — ONE spelling, asked by
+ * each:
  *
  *  - every door that starts a published flow by name
  *    (`flowStartRefusal`, `@objectstack/runtime`'s `flow-start-admission.ts`,
  *    whose header is the authority on the rules and their order there);
  *  - a dry run of an unpublished definition
  *    (`IAutomationService.dryRun`, `@objectstack/service-automation`), which
- *    the contract admits by "the rules that admit a start by name".
+ *    the contract admits by "the rules that admit a start by name";
+ *  - a child flow started from a running flow's `subflow` or `map` step,
+ *    which asks {@link requiredPermissionsStartRefusal} of the acting user
+ *    (`@objectstack/service-automation`'s `child-flow-start-admission.ts`;
+ *    ruling record 6377848497, letter A, with #33684 comment 7450613672).
  *
- * They live here, below both, because `@objectstack/service-automation` does
+ * They live here, below all three, because `@objectstack/service-automation` does
  * not depend on `@objectstack/runtime`, and a rule each asker spelled for
  * itself is a rule that drifts: the account reading, the capability
  * arithmetic, the refusals' code and status, and their words are written here
@@ -26,7 +30,8 @@
  *    an action its author opted into AI.
  *  - **The flow's own `requiredPermissions`**
  *    ({@link requiredPermissionsStartRefusal}; ruling record 6377848497,
- *    letter A): a caller must hold every capability the flow names.
+ *    letter A; #33684 comment 7450613672 for the child flow start): a caller
+ *    must hold every capability the flow names.
  *
  * The elevated self-triggered rule stays in `flow-start-admission.ts`: only
  * the by-name doors ask it. A dry run admits such a draft for the named user,

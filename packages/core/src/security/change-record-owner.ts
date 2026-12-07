@@ -186,38 +186,57 @@ async function writeOwner(engine: ChangeOwnerEngine, object: string, id: string,
 export const CHANGE_OWNER_NOTIFICATION_TOPIC = 'record.owner_changed';
 
 /**
- * {@link CHANGE_OWNER_NOTIFICATION_TOPIC} as the messaging service's topic
- * registry describes it to an administrator picking a topic: the name and the
- * one sentence on when it fires, each a `{ fallback }` text. This package
- * cannot depend on `@objectstack/service-messaging` (which depends on it), so
- * `MessagingServicePlugin` registers this constant beside its own topics, the
- * way its bundle already carries {@link CHANGE_OWNER_NOTIFICATION_TEXT}; that
- * call is where its shape is checked against the registry's descriptor.
- */
-export const CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR = {
-  topic: CHANGE_OWNER_NOTIFICATION_TOPIC,
-  label: { fallback: 'Record handed to a new owner' },
-  description: { fallback: 'Someone used Change Owner to make a person the owner of one or more records; the new owner is told.' },
-} as const;
-
-/**
- * The new owner's notification title, as catalog ids of the `messages` face and
- * their English text. The notice rides `keyedText`, so the messaging service
- * renders it per recipient, in the new owner's own language, at delivery; the
- * English is the literal it delivers whenever a key cannot be rendered.
+ * Change Owner's catalog entries in English, ids of the `messages` face: the
+ * new owner's notification title, and the texts that describe
+ * {@link CHANGE_OWNER_NOTIFICATION_TOPIC} to an administrator picking a topic.
+ * The title rides `keyedText`, so the messaging service renders it per
+ * recipient, in the new owner's own language, at delivery; the English is the
+ * literal it delivers whenever a key cannot be rendered.
  *
  * The entries in every shipped locale live in `@objectstack/service-messaging`'s
  * bundle (`translations/messages.ts`), beside the topic in its platform topic
  * list: this package loads no bundle of its own. That bundle's `en` entries ARE
  * these strings, so the two cannot drift.
  *
- * Holes: `{{object}}`, the object's label (itself rendered in the recipient's
- * language from `objects.<object>.label`, else the declared label), and, for a
- * bulk move of two or more, `{{count}}`.
+ * Title holes: `{{object}}`, the object's label (itself rendered in the
+ * recipient's language from `objects.<object>.label`, else the declared
+ * label), and, for a bulk move of two or more, `{{count}}`.
  */
 export const CHANGE_OWNER_NOTIFICATION_TEXT = {
   recordOwnerChangedTitle: 'You are now the owner of this {{object}} record',
   recordsOwnerChangedTitle: 'You are now the owner of {{count}} {{object}} records',
+  recordOwnerChangedTopicLabel: 'Record handed to a new owner',
+  recordOwnerChangedTopicDescription: 'Someone used Change Owner to make a person the owner of one or more records; the new owner is told.',
+  recordOwnerChangedTopicTitleVariable: "The notice's title: the records' object and, when there are several, how many",
+  recordOwnerChangedTopicObjectVariable: "The API name of the records' object",
+  recordOwnerChangedTopicRecordIdsVariable: 'The ids of the records handed over, separated by commas',
+} as const;
+
+/** The `messages.<id>` text of {@link CHANGE_OWNER_NOTIFICATION_TEXT}, its fallback the English entry. */
+function changeOwnerTopicText<Id extends keyof typeof CHANGE_OWNER_NOTIFICATION_TEXT>(id: Id) {
+  return { key: `messages.${id}` as const, fallback: CHANGE_OWNER_NOTIFICATION_TEXT[id] };
+}
+
+/**
+ * {@link CHANGE_OWNER_NOTIFICATION_TOPIC} as the messaging service's topic
+ * registry describes it to an administrator picking a topic (ruling 7409753977
+ * on #39412): the name, the one sentence on when it fires, and the payload
+ * members {@link notifyNewOwner} sends, each a `{ key, fallback }` text of
+ * {@link CHANGE_OWNER_NOTIFICATION_TEXT}. This package cannot depend on
+ * `@objectstack/service-messaging` (which depends on it), so
+ * `MessagingServicePlugin` registers this constant beside its own topics, the
+ * way its bundle already carries the texts; that call is where its shape is
+ * checked against the registry's descriptor.
+ */
+export const CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR = {
+  topic: CHANGE_OWNER_NOTIFICATION_TOPIC,
+  label: changeOwnerTopicText('recordOwnerChangedTopicLabel'),
+  description: changeOwnerTopicText('recordOwnerChangedTopicDescription'),
+  variables: [
+    { name: 'title', description: changeOwnerTopicText('recordOwnerChangedTopicTitleVariable') },
+    { name: 'object', description: changeOwnerTopicText('recordOwnerChangedTopicObjectVariable') },
+    { name: 'recordIds', description: changeOwnerTopicText('recordOwnerChangedTopicRecordIdsVariable') },
+  ],
 } as const;
 
 /** `{{name}}` holes filled in English, for the literal a recipient reads when no key renders. */
@@ -441,7 +460,7 @@ async function notifyNewOwner(
   if (actorId === ownerId) return false;
   const organizationId = ctx?.tenantId != null ? String(ctx.tenantId) : undefined;
   const single = ids.length === 1;
-  const messageId: keyof typeof CHANGE_OWNER_NOTIFICATION_TEXT = single ? 'recordOwnerChangedTitle' : 'recordsOwnerChangedTitle';
+  const messageId: 'recordOwnerChangedTitle' | 'recordsOwnerChangedTitle' = single ? 'recordOwnerChangedTitle' : 'recordsOwnerChangedTitle';
   const count = String(ids.length);
   try {
     const result = await messaging.emit({

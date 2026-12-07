@@ -459,6 +459,9 @@ When an answer carries a verified record-citations part (the
 `data-record-citations` part, `RecordCitationsSchema` in `@objectstack/spec/ai`),
 the console draws it beside that block, one chip per citation showing the quoted
 passage, and verifies nothing again; a part that does not parse draws nothing.
+Nothing is listed before the turn draws an answer (text, a question card, or,
+once the turn has ended, a chart or a draft review): the list reaches the chat
+before the answer's first word.
 The chips appear on a live answer whose stream carries the part, and are drawn
 again when the conversation is reloaded or reopened: the history rebuild, the
 display cache and the `useObjectChat` store rebuild keep the data parts one
@@ -575,7 +578,7 @@ export function TurnDrafts({ review, navigate }: {
   read) and a Review link to the draft's own review in Studio. A verdict read
   by the save rather than at the turn's end says "checked when saved".
 - Rows are grouped by package, in save order; each package has one "Review and
-  publish" link to its Changes drawer. `omitted` shows as "+N more".
+  publish" link to its Pending changes drawer in App Studio. `omitted` shows as "+N more".
 - The card has no publish and no discard control: a person publishes or
   discards in Studio, through the links.
 - A plain click on a link calls `onOpenReviewLink` with the Console path; a
@@ -631,6 +634,151 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 - The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a
   reload from server history and from the message cache.
 - Strings come from the `chatbot.continueTurn.*` keys of `@object-ui/i18n`.
+
+#### Stop the turn on the server: `turnStopApiBase`
+
+Closing the stream alone tells the server nothing. With `turnStopApiBase` set
+to the AI service base (the console passes `/api/v1/ai`), the person's Stop
+first sends `POST {turnStopApiBase}/conversations/:id/turns/:turnId/stop`
+(`StopAiTurnResponseSchema` from `@objectstack/spec/api`) for the turn in
+flight, then closes the stream:
+
+```tsx
+import { useObjectChat } from '@object-ui/plugin-chatbot';
+
+export function useAskChat(api: string, conversationId: string) {
+  return useObjectChat({ api, conversationId, turnStopApiBase: '/api/v1/ai' });
+}
+```
+
+- The stop addresses the last chat request's `conversationId` and its
+  `turnId`, or `resume.turnId` on a resume. It is sent only while a request is
+  in flight, with `keepalive`, and is not awaited: the stream closes at once.
+- It rides the host's authenticated `apiFetch` (`SchemaRendererContext`) when
+  one is mounted, with `credentials: 'include'`, like the package's other
+  route clients; otherwise the global `fetch`.
+- The turn is labelled Stopped (`TurnStoppedNote`, "Stopped · Changes already
+  made are not undone.") only on the server's word: a stop answered
+  `stopped` or `already_stopped`, or a stored turn end with `stopped: true`.
+  The hook sets `stopped: true` on the turn's last message, and
+  `ChatbotEnhanced` draws the note under a message with `stopped` once it is
+  not streaming. A refused or failed stop, `already_ended`, or no
+  `turnStopApiBase` draws nothing, because the turn may still be running.
+- After a reload the label comes from the stored turn end, which a stopped
+  turn keeps on its last stored message of any kind: the answer, or the
+  person's own message when the stop came before any round was stored.
+- A stopped turn is never run again: a Regenerate or a resume that names it is
+  answered with its stopped turn end and runs nothing.
+- Strings come from the `chatbot.turnStopped.*` keys of `@object-ui/i18n`.
+
+#### After Stop: `onStopped`
+
+Without a stop the server holds (no `turnStopApiBase`, or a server that does
+not serve the route yet), the server keeps working after a Stop and stores
+the turn's final answer before it would have streamed it, so an answer the
+person stopped can still land in the conversation. The AI SDK's Stop never reaches `onError`, so in API
+mode `useObjectChat` reports it separately:
+
+```tsx
+import { useObjectChat, type StoppedTurn } from '@object-ui/plugin-chatbot';
+
+export function useChatWithStop(
+  api: string,
+  conversationId: string,
+  lookForStoredAnswer: (turnId: string) => void,
+) {
+  return useObjectChat({
+    api,
+    conversationId,
+    onStopped: ({ turnId }: StoppedTurn) => {
+      if (turnId) lookForStoredAnswer(turnId);
+    },
+  });
+}
+```
+
+- `onStopped` fires after the person's Stop (the `stop` the hook returns)
+  ends a turn. `turnId` is the turn the stopped request was sent for: a
+  resume's `resume.turnId`, otherwise the request's top-level `turnId`;
+  `null` when it named none.
+- It fires from the first render that shows the chat idle (`isLoading`
+  false), so a host that reads its own loading state sees the chat as idle.
+  A new request before that render drops the report.
+- The stop the SDK makes itself when the chat unmounts does not fire it.
+- A host compares the stored answer's `turnId` with it before showing that
+  answer: a stored thread that still ends on an earlier turn's answer is not
+  the stopped turn's. The console's chat pane looks at once and then at about
+  2, 7, 17, 37 and 77 seconds after the Stop, and stops when the person sends
+  again.
+- A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
+  server's per-turn dedup answers from the store when the answer was stored.
+
+### Rate and save an answer: `rateAnswers`, `saveAnswers`
+
+Two switches on `ChatbotEnhanced` add member controls to a finished assistant
+answer. Both are off by default: a host turns one on where its AI service
+serves the routes that control calls.
+
+```tsx
+import { ChatbotEnhanced, toRuntimeMessages, useObjectChat } from '@object-ui/plugin-chatbot';
+
+export function AskChat({ api, conversationId }: { api: string; conversationId: string }) {
+  const chat = useObjectChat({ api, conversationId });
+  return (
+    <ChatbotEnhanced
+      messages={toRuntimeMessages(chat.messages)}
+      isLoading={chat.isLoading}
+      onSendMessage={chat.sendMessage}
+      conversationId={conversationId}   // both controls address this conversation
+      rateAnswers
+      saveAnswers
+    />
+  );
+}
+```
+
+| Prop | Type | Default | What it does |
+|:--|:--|:--|:--|
+| `rateAnswers` | `boolean` | `false` | Draws a thumbs up / thumbs down pair on each finished answer |
+| `answerFeedbackApiBase` | `string` | `/api/v1/ai` | The AI service base the rating routes hang off |
+| `saveAnswers` | `boolean` | `false` | Draws a Save button on each finished answer whose turn ran an object query, and the composer's "Saved questions" panel |
+| `answerSaveApiBase` | `string` | `/api/v1/ai` | The AI service base the save routes hang off |
+
+- `rateAnswers`: a thumb opens a short form with an optional note of up to 500
+  characters, and nothing is sent until the member presses Send. The stored
+  rating draws pressed, and the member can change or remove it. The control
+  calls `GET`, `POST` and `DELETE
+  {answerFeedbackApiBase}/conversations/:id/turns/:turnId/feedback`.
+- `saveAnswers`: the Save button opens a row of four actions under the answer.
+  "Save question" calls `POST {answerSaveApiBase}/saved-questions` with
+  `conversationId`, `turnId` and `toolCallId` (the turn's last object query).
+  "Save as my view", "Save as report draft" and "Add as dashboard widget
+  draft" call `POST
+  {answerSaveApiBase}/conversations/:id/turns/:turnId/artifact` with `kind`
+  `view`, `report` or `widget`. The report and the widget are drafts: nothing
+  is published from the chat.
+- The "Saved questions" panel reads `GET {answerSaveApiBase}/saved-questions`
+  each time it opens. Each question runs again with `POST
+  {answerSaveApiBase}/saved-questions/:id/run`, the fresh result drawn under
+  it, or is deleted with `DELETE {answerSaveApiBase}/saved-questions/:id`.
+- When the server refuses a draft action with 403 and the reason
+  `report_authoring_requires_manage_metadata`, the chat says that saving report and
+  dashboard drafts needs permission to manage metadata, and stops offering the
+  two draft actions on every answer of the mounted chat. "Save question" and "Save as
+  my view" stay. Any other refusal shows the server's message.
+- Neither control is drawn on a `readOnly` transcript, without a
+  `conversationId`, while the answer streams, or on an answer with no
+  `turnId`. A turn stored as several assistant messages draws its controls
+  once, on the last one. The Save button also needs an object-query `source`
+  on the turn: a dataset answer's `provenance` is not one.
+- A live answer takes the `turnId` of the user message that started its turn.
+  A host that passes restored `initialMessages` to `useObjectChat` hands each
+  message's `turnId` in; a restored message without one gets no control.
+- Requests ride the host's authenticated `apiFetch` (`SchemaRendererContext`)
+  when one is mounted, with `credentials: 'include'`; otherwise the global
+  `fetch`.
+- Strings come from the `chatbot.answerFeedback.*`, `chatbot.answerSave.*` and
+  `chatbot.savedQuestions.*` keys of `@object-ui/i18n`.
 
 ### Diagrams in answers
 

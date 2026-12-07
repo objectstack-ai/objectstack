@@ -81,6 +81,7 @@ import type {
 import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
 import { PageShell, WritabilityBadge } from './PageShell.js';
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
+import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
   ItemToolTabPanel,
   ItemToolTabStrip,
@@ -156,6 +157,7 @@ import { useRegisteredMetadataInspector } from './inspector-registry.js';
 import { useRegisteredMetadataDefaultInspector } from './default-inspector-registry.js';
 import { DisabledControlReason, InspectorReadOnlyReason } from './inspectors/_shared.js';
 import { isZhLocale, useMetadataLocale, t, tFormat, translateMetadataType, translateSchemaIssue, translateValidationMessage } from './i18n.js';
+import { useLocalizedCreateSchema } from './create-form-locale.js';
 import { JsonSourceEditor } from '../item-tools/JsonSourceEditor.js';
 import { validateMetadataDraft, hasClientValidator, type DraftMode } from './clientValidation.js';
 import {
@@ -179,6 +181,7 @@ import { useActionLedger } from '../setup/packagedActionLedger.js';
 import { standaloneActionObjectName } from '../setup/packagedActions.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { studioCreateLandsInApp } from '../studio-design/studioAppEdit.js';
+import { createTakenSentence, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';
 import { declarationOnlyAuthoredObject } from './sharing-rule-catalog.js';
 import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
@@ -729,12 +732,15 @@ function MetadataResourceEditPageImpl({
   // would put those hooks *after* the loading early-return, which
   // breaks the rules of hooks when navigating new→edit (a different
   // number of hooks runs across renders of the same instance).
+  const locale = useMetadataLocale();
+  // objectstack#39710 — the create form's words in the reader's language
+  // (`./create-form-locale.ts`); a hook, so it runs on every render.
+  const createSchema = useLocalizedCreateSchema(type, createMode ? config.createSchema : undefined, locale);
   const schema =
-    (createMode && config.createSchema
-      ? config.createSchema
+    (createMode && createSchema
+      ? createSchema
       : (entry?.schema as Record<string, unknown> | undefined)) ??
     (config.defaultSchema as Record<string, unknown> | undefined);
-  const locale = useMetadataLocale();
   // objectui#11939 — the designer registries, read so that this page re-renders
   // when a preview or inspector for `type` is registered after its first render
   // (a designer that arrives in a lazily loaded chunk). Hooks, so they are read
@@ -1954,6 +1960,9 @@ function MetadataResourceEditPageImpl({
   // package's item of an overlay-allowed type. Outside the area, no change.
   const areaHost = useMetadataAreaHost();
   const hostReadOnly = !!areaHost?.readOnly;
+  // objectstack#39472 — a read-only package's app is customized in the
+  // console's design mode: under the area the page says so and links there.
+  const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
   // objectstack#29148 — and none while the pending draft's read is refused.
   const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && !draftRefused;
   // Auto-enable design mode for designer-capable types. We do this once
@@ -2044,7 +2053,8 @@ function MetadataResourceEditPageImpl({
         }
       }
       const props = (schema?.properties ?? {}) as Record<string, any>;
-      return String(props[key]?.title ?? key);
+      // A create form's row names itself in the reader's language (`formField`).
+      return String(props[key]?.formField?.label ?? props[key]?.title ?? key);
     })();
     // For a NESTED path (e.g. `widgets.2.layout`) append a readable trail naming
     // the offending element + sub-field, so a terse "Widgets: Invalid input"
@@ -2061,6 +2071,9 @@ function MetadataResourceEditPageImpl({
       setRevealIssues(true);
       setCreateDirty(true);
     }
+    // objectstack#39998 — the name a create's pinned write is in flight for,
+    // so a `409 METADATA_CONFLICT` it draws is told as a taken name.
+    let pinnedCreateName: string | undefined;
     try {
       // Ensure identity is set on create, and that any `createDefaults`
       // / `createBuildBody` shape (e.g. `{ fields: {} }` for object,
@@ -2186,6 +2199,19 @@ function MetadataResourceEditPageImpl({
         chosenCreatePackageRef.current = chosen;
         activePackage = chosen;
       }
+      // objectstack#39998 — a create never saves over an item its package
+      // already holds, published or as a draft: the first-write pin below
+      // refuses only a draft, so over a published item the publish would
+      // replace it live. The same name in another package is allowed
+      // (ADR-0150 D2/D9).
+      if (createMode) {
+        const taken = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {});
+        if (taken) {
+          setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), taken, locale));
+          setSaving(false);
+          return;
+        }
+      }
       const saveOptions = {
         force,
         mode: 'draft' as const,
@@ -2211,7 +2237,13 @@ function MetadataResourceEditPageImpl({
         // objectstack#38149 — a create names a package now (the ask above), so
         // such a type takes the draft-and-publish path like every other.
         const live = !!config.createLive && !activePackage;
-        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*' });
+        // objectstack#39998 — and states it IS a create (`createOnly`): the
+        // pin alone covers only this lifecycle's row, so a published item with
+        // no pending draft would pass it. The door refuses a name held in the
+        // package in either lifecycle, the race the check above cannot close.
+        pinnedCreateName = savedName;
+        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*', createOnly: true });
+        pinnedCreateName = undefined;
         wroteDraft = !live;
         draftVersion = draftReceiptVersion(receipt);
       } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
@@ -2371,6 +2403,19 @@ function MetadataResourceEditPageImpl({
       if (err?.status === 409 && errorCodeIs(err, 'DESTRUCTIVE_CHANGE')) {
         setDestructiveIssues(parsedIssues as Array<{ kind?: string; path?: string; message?: string }>);
         setPendingItem(draft);
+      }
+      // objectstack#39998 — the create's first-write pin refused: the name was
+      // taken after the check above read it. Said in the translated sentence,
+      // never the door's wire text.
+      else if (pinnedCreateName !== undefined && err?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
+        setError(
+          createTakenSentence(
+            type,
+            translateMetadataType(type, locale, entry?.label ?? type),
+            { name: pinnedCreateName, label: pinnedCreateName },
+            locale,
+          ),
+        );
       }
       // ADR-0070 D1/D3 — the kernel rejects authoring into a read-only
       // code/installed package (`writable_package_required`, also HTTP 422,
@@ -3121,7 +3166,7 @@ function MetadataResourceEditPageImpl({
       });
     }
     if (!readOnly) return undefined;
-    if (hostReadOnly) return t('engine.studio.pkg.readonlyHint', locale);
+    if (hostReadOnly) return t(appDesignMode ? 'engine.edit.appDesignModeHint' : 'engine.studio.pkg.readonlyHint', locale);
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
@@ -3151,8 +3196,9 @@ function MetadataResourceEditPageImpl({
   const saveTitle = saving
     ? t('engine.edit.saving', locale)
     : inspectorBlocking > 0
-      // Neutral: the inspector channel carries CEL faults AND the
-      // objectui#6900 required-field refusal (ruling 5831744213).
+      // Neutral: the inspector channel carries more than CEL faults (a
+      // dataset dimension with no field, for one), so the title names no one
+      // kind (objectui#6900, ruling 5831744213).
       ? t('perm.inspector.saveBlocked', locale)
       : refusalBlocking > 0
         ? tFormat('engine.validation.serverRefused', locale, {
@@ -3528,7 +3574,8 @@ function MetadataResourceEditPageImpl({
             )}
             {/* objectstack ADR-0146 D1 (#28561) — in a read-only package's
                 area the package is the reason, so it is the one named. */}
-            {hostReadOnly && !createMode && (
+            {appDesignMode && <AppDesignModeBanner target={appDesignMode} locale={locale} />}
+            {hostReadOnly && !createMode && !appDesignMode && (
               <div
                 data-testid="package-readonly-banner"
                 className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"

@@ -7,8 +7,8 @@
  * icons, not a wall of marketing cards.
  *
  * Scales from a few apps to hundreds: a capped grid with a "+N more / Show all"
- * toggle keeps the fold stable no matter how many apps exist. Favorites sort
- * first.
+ * toggle keeps the fold stable no matter how many apps exist. The tiles keep
+ * the order of `apps`.
  *
  * Each app tile is a router `Link` to the app's route, not a button that
  * navigates on click (objectui#12305). An app is an addressable place, so its
@@ -37,9 +37,9 @@
  *
  * @module
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LayoutGrid, Plus, Settings, Star } from 'lucide-react';
+import { LayoutGrid, Plus, Settings } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
@@ -58,14 +58,25 @@ const HEADER_LINK_CLASSES =
   'inline-flex items-center gap-1.5 rounded-sm text-xs transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11';
 
 /**
- * One app's 56 px icon square, drawn from the app's branding (see the module
- * header). `children` is the favourite badge, which rides on every face.
+ * One app's icon square, drawn from the app's branding (see the module
+ * header): 56 px here, the box `boxClassName` names elsewhere (the workbench
+ * home's Dock draws it at 48 px).
  */
-function LauncherAppIcon({ app, children }: { app: any; children?: ReactNode }) {
+export function LauncherAppIcon({
+  app,
+  boxClassName = ICON_BOX_CLASSES,
+  glyphClassName = 'size-[26px]',
+}: {
+  app: any;
+  /** The square's box classes; defaults to the launcher tile's 56 px one. */
+  boxClassName?: string;
+  /** The icon glyph's size classes, for a face with no logo. */
+  glyphClassName?: string;
+}) {
   const logo = typeof app?.branding?.logo === 'string' && app.branding.logo ? app.branding.logo : undefined;
   // The URL that failed to load, so a later, different logo is tried afresh.
   const [failedLogo, setFailedLogo] = useState<string | undefined>(undefined);
-  const box = cn(ICON_BOX_CLASSES, 'shadow-sm transition-transform group-hover:scale-105');
+  const box = cn(boxClassName, 'shadow-sm transition-transform group-hover:scale-105');
 
   if (logo && logo !== failedLogo) {
     return (
@@ -75,9 +86,8 @@ function LauncherAppIcon({ app, children }: { app: any; children?: ReactNode }) 
           alt=""
           aria-hidden
           onError={() => setFailedLogo(logo)}
-          className="size-full rounded-[14px] object-contain"
+          className="size-full rounded-[inherit] object-contain"
         />
-        {children}
       </span>
     );
   }
@@ -93,8 +103,7 @@ function LauncherAppIcon({ app, children }: { app: any; children?: ReactNode }) 
       data-branded={face.kind === 'declared' ? 'true' : undefined}
     >
       {/* eslint-disable-next-line react-hooks/static-components -- getIcon returns a stable icon component from a static registry, not one created during render */}
-      <Icon className="size-[26px]" />
-      {children}
+      <Icon className={glyphClassName} />
     </span>
   );
 }
@@ -102,7 +111,6 @@ function LauncherAppIcon({ app, children }: { app: any; children?: ReactNode }) 
 export function HomeAppsStrip({
   apps,
   routeApps,
-  favorites,
   onBrowseMarketplace,
   isAdmin,
   canAuthorMetadata = true,
@@ -120,7 +128,13 @@ export function HomeAppsStrip({
    * package id, so the tile list alone would misaddress the package's others.
    */
   routeApps: readonly any[];
-  favorites: FavoriteItem[];
+  /**
+   * @deprecated Read by nothing. The tiles no longer sort `app:`-prefixed
+   * favourites first: that id's only writer (`AppCard`'s star) is mounted
+   * nowhere, so the sort never moved a tile. Kept only so the two mounts that
+   * still pass it compile until they stop.
+   */
+  favorites?: FavoriteItem[];
   onBrowseMarketplace: () => void;
   isAdmin: boolean;
   /**
@@ -171,17 +185,8 @@ export function HomeAppsStrip({
   const displayLocale = useDisplayLocale();
   const [showAll, setShowAll] = useState(false);
 
-  const favNames = useMemo(
-    () => new Set(favorites.filter((f) => f.id.startsWith('app:')).map((f) => f.id.slice(4))),
-    [favorites],
-  );
-  const ordered = useMemo(
-    () => [...apps].sort((a, b) => (favNames.has(b.name) ? 1 : 0) - (favNames.has(a.name) ? 1 : 0)),
-    [apps, favNames],
-  );
-
-  const overflow = ordered.length - COMPACT_LIMIT;
-  const visible = showAll ? ordered : ordered.slice(0, COMPACT_LIMIT);
+  const overflow = apps.length - COMPACT_LIMIT;
+  const visible = showAll ? apps : apps.slice(0, COMPACT_LIMIT);
   // The marketplace shortcut and the "Add app" tile open one route, so one
   // gate decides both: an admin, on a session that may author metadata, on a
   // runtime that mounts a marketplace.
@@ -197,7 +202,7 @@ export function HomeAppsStrip({
           className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-muted px-1.5 text-xs font-medium tabular-nums text-muted-foreground"
           data-testid="home-apps-count"
         >
-          {ordered.length}
+          {apps.length}
         </span>
         <div className="ml-auto flex items-center gap-4">
           {canInstallApps && (
@@ -228,7 +233,6 @@ export function HomeAppsStrip({
       <div className="-ml-2 flex flex-wrap gap-1">
         {visible.map((app) => {
           const label = appLabel(app);
-          const fav = favNames.has(app.name);
           const openedAgo = timeAgo(lastOpened?.get(app.name), displayLocale, TILE_OPENED_TIME_FORMAT);
           return (
             <Link
@@ -240,13 +244,7 @@ export function HomeAppsStrip({
               className={TILE_CLASSES}
               data-testid={`app-tile-${app.name}`}
             >
-              <LauncherAppIcon app={app}>
-                {fav && (
-                  <span className="absolute -right-1 -top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 ring-2 ring-background">
-                    <Star className="h-2.5 w-2.5 fill-white text-white" />
-                  </span>
-                )}
-              </LauncherAppIcon>
+              <LauncherAppIcon app={app} />
               <span className="w-full truncate text-sm font-medium">{label}</span>
               {openedAgo && (
                 <span

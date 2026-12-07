@@ -58,6 +58,8 @@ const ru = {
     all: "Все",
     noApprovedYet: "Пока нет одобренных приложений.",
     noMatchFilters: "Нет приложений, соответствующих фильтрам.",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "Можно также начать с пустого приложения и собрать его самостоятельно.",
     noDescription: "Описание отсутствует.",
     back: "Назад в маркетплейс",
     browseLink: "Маркетплейс →",
@@ -83,6 +85,7 @@ const ru = {
     detail: {
       homepage: "Сайт",
       installedV: "Установлено · v{{version}}",
+      installedAsCopy: 'Установлено как копия · {{base}}',
       upToDate: "Установлена последняя версия",
       about: "О приложении",
       noReadme: "README отсутствует.",

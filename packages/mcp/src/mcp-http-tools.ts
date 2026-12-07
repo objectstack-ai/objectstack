@@ -3575,6 +3575,22 @@ export const SEARCH_PACKAGE_DOCS_TOOL_NAME = 'search_package_docs';
 /** [#35442] The app-docs read tool's name, the one the cloud `service-ai` registry already holds. */
 export const READ_PACKAGE_DOC_TOOL_NAME = 'read_package_doc';
 
+/**
+ * [#39778] What counts as a question about the installed apps besides one that
+ * names them, in the words both the answer-order rule (`packageDocAnswerRule`,
+ * `mcp-server-runtime.ts`) and the `search_package_docs` lead sentence use:
+ * how work is done, named by its business areas. Eval-run #38830 measured an
+ * agent that answered questions phrased as general business advice ("how do I
+ * chase a late payment") from general knowledge, with no tool call, although
+ * the rule was in the instructions it received: it did not read them as
+ * questions about the installed apps. The description carries it too because
+ * some clients drop server instructions, and a client that defers tools finds
+ * one by its description's words. One constant, so the two cannot drift.
+ */
+export const PACKAGE_DOC_QUESTION_SCOPE =
+  'how work is done (customers, sales, approvals, collections, projects, tickets, budgets, who does what, what '
+  + 'happens when)';
+
 /** [#35442] The most pages one `search_package_docs` answer lists; its description states it. */
 export const PACKAGE_DOC_SEARCH_MAX_RESULTS = 10;
 
@@ -3652,7 +3668,8 @@ export function registerPackageDocTools(
     {
       description:
         'Find pages in the manuals of the apps installed here that contain business words, before you answer what '
-        + 'a term means or how a process works. Send each term as the user wrote it, without question words '
+        + `a term means, how a process works or ${PACKAGE_DOC_QUESTION_SCOPE}, even when the question is phrased `
+        + 'as general business advice. Send each term as the user wrote it, without question words '
         + '("回款", not "什么是回款"). A page matches when its title, a heading or its text contains a term, case '
         + 'aside. Pages that contain more of the terms come first, then pages where the terms sit higher (title, '
         + `then heading, then text), then by title; at most ${PACKAGE_DOC_SEARCH_MAX_RESULTS}, each with an excerpt `
@@ -4153,9 +4170,9 @@ export function registerObjectTools(
       },
     );
 
-    // #36806, #37448: the uiReadonly clause names the console as a whole — every
-    // console surface honours the hand lock but the in-app assistant acting for
-    // a person, whose writes run in the AI service and do not read it yet.
+    // #36806, #37448: the uiReadonly clause names the console as a whole — the
+    // hand lock binds every console surface and the in-app assistant acting for
+    // a person alike (the AI service judges it with fieldReadOnlyByHand).
     server.registerTool(
       note('describe_object'),
       {
@@ -4163,8 +4180,7 @@ export function registerObjectTools(
           'Get the schema of a data object as you may read it, with what a write needs: name, label, description; '
           + 'each field\'s name, type, label, description (where set: the author\'s, or the platform\'s on a column '
           + 'it injects), required, readonly (leave it out of a write), uiReadonly / uiReadonlyWhen where set '
-          + '(a person cannot edit the field on any console surface, though the in-app assistant acting for a person '
-          + 'does not honour it yet; '
+          + '(neither a person on any console surface nor the in-app assistant acting for a person may edit the field; '
           + 'your write may still set it, judged by the validations), system, '
           + 'options (send the value) and defaultValue (omit the field to get it; never copy the value); the active '
           + 'validations; the enabled features; the object\'s uiReadonlyWhen where set (while true no person edits '

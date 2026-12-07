@@ -173,7 +173,7 @@ async function openDropdown(
 
 /** Each listed option's label, as its row shows it. */
 function optionLabels(): string[] {
-  return screen.getAllByRole('option').map((el) => el.querySelector('span.block')?.textContent ?? '');
+  return screen.getAllByRole('option').map((el) => el.querySelector('[data-lookup-option-name]')?.textContent ?? '');
 }
 
 function previews(field: string): string[] {
@@ -220,7 +220,9 @@ describe('LookupField — the dropdown previews only readable columns (objectui#
 
     expect(previews('secret')).toHaveLength(CANDIDATES);
     expect(previews('code')).toHaveLength(CANDIDATES);
-    expect(previews('region')[0]).toBe('Region 0');
+    // A row shows two values at most (objectstack#40008): `region`, the third
+    // highlight field, is the one the denied `secret` makes room for above.
+    expect(previews('region')).toEqual([]);
   });
 
   it('a denied display field: the label a stripping backend yields, no option dropped, the id committed', async () => {

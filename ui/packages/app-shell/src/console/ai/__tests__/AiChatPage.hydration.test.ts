@@ -335,3 +335,39 @@ describe('AiChatPage hydration — the turn a reloaded message was stored under 
     expect('turnId' in chat[3]).toBe(false);
   });
 });
+
+describe('AiChatPage hydration — a turn\'s citations land on its answer (objectstack#39507)', () => {
+  const CITATION = { object: 'policy', id: 'pol_7', quote: 'Applies to every contractor on site.' };
+  const citeRow = (id: string, output: unknown): HydratedUIMessage => ({
+    id,
+    role: 'assistant',
+    parts: [{ type: 'tool-cite_records', toolCallId: `c-${id}`, toolName: 'cite_records', state: 'output-available', output }],
+  });
+
+  it('the stored cite_records step\'s list moves to the turn\'s last assistant message, and the next turn carries none', () => {
+    const chat = hydratedMessagesToChatMessages([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Who does the policy cover?' }] },
+      citeRow('a1', { type: 'text', value: JSON.stringify({ citations: [CITATION] }) }),
+      { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: 'Every contractor on site.' }] },
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'Thanks' }] },
+      { id: 'a3', role: 'assistant', parts: [{ type: 'text', text: 'You are welcome.' }] },
+    ]);
+    const byId = Object.fromEntries(chat.map((m) => [m.id, m]));
+    expect('recordCitations' in byId.a1).toBe(false);
+    expect(byId.a2.recordCitations).toEqual([CITATION]);
+    expect('recordCitations' in byId.a3).toBe(false);
+  });
+
+  it('a turn\'s last message that carries its own list keeps it; CONTROL: a single cited answer is unchanged', () => {
+    const own = { ...CITATION, quote: 'Revision 3 published 2026-10-01' };
+    const chat = hydratedMessagesToChatMessages([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'q' }] },
+      citeRow('a1', { citations: [CITATION] }),
+      citeRow('a2', { citations: [own] }),
+    ]);
+    expect('recordCitations' in chat[1]).toBe(false);
+    expect(chat[2].recordCitations).toEqual([own]);
+    const [single] = hydratedMessagesToChatMessages([citeRow('a9', { citations: [CITATION] })]);
+    expect(single.recordCitations).toEqual([CITATION]);
+  });
+});

@@ -1,5 +1,92 @@
 # @object-ui/components
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 37a2151: fix(components): a progress bar states its value to assistive technology
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `Progress` exported by `@object-ui/components`, and the `progress` renderer, now hand `value` and `max` to the Radix root. A determinate bar carries `aria-valuenow`, `aria-valuetext` and `data-state="loading"` (`"complete"` at the maximum); a bar with no value stays indeterminate. Before, the synced Shadcn primitive kept `value` for the painted fill only, so a screen reader announced every bar as busy whatever its value. The painted fill is unchanged. The public export keeps its name and props.
+  
+  The attachment upload rows and the `usage-bar` block no longer set `aria-valuenow` themselves. The `usage-bar` reading is now the unrounded percent (for example `33.33…`, with `aria-valuetext` `33%`) instead of a rounded integer.
+- f61773f: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(components): a filter row stored with an operator its field no longer offers opens showing that operator
+  
+  `FilterBuilder` now mounts a row's own operator on every field type, not only on JSON-column fields. A sharing-rule condition saved on a radio field with a text operator (`$contains`, `$startsWith`, …) before radio joined the select operators used to open with a blank operator; it now opens showing that operator as one extra entry, and opening and saving the rule leaves it unchanged. A new row is still offered only the field's own operators.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [4494911]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [8d081ed]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [5baf187]
+- Updated dependencies [04eba3d]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @object-ui/types@19.0.0-next.5
+  - @object-ui/i18n@19.0.0-next.5
+  - @object-ui/core@19.0.0-next.5
+  - @object-ui/react@19.0.0-next.5
+  - @objectstack/sdui-parser@19.0.0-next.5
+  - @object-ui/react-runtime@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

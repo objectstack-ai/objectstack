@@ -954,6 +954,13 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 // the engine the auth service reads through: the route's own
                 // identity step is answered by this read, so a request reads
                 // its session once with the limiter armed.
+                //
+                // These are the HOST plugin context's `auth` and `objectql` on
+                // purpose: the limiter runs before any environment is resolved,
+                // and the principal it reads only keys a rate-limit bucket. It
+                // admits nobody and authorizes nothing; who is calling is
+                // judged per request off the request's kernel by the identity
+                // step and, for a declared endpoint, the step below.
                 resolvePrincipalId: (headers) =>
                     resolveSessionPrincipalId(
                         safeGetService<IAuthService>(ctx, 'auth'),
@@ -2623,14 +2630,22 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                                 // already admitted (the identity step above,
                                 // `resolveRequestScope`) is answered from that
                                 // read: the session is read once per request.
-                                resolvePrincipalId: (headers) => {
+                                //
+                                // The `auth` asked is the one THIS request's
+                                // identity is judged with, resolved per request
+                                // off the request's kernel
+                                // (`HttpDispatcher.resolveIdentityAuth`), ⛔
+                                // never the host plugin context's: the session
+                                // and the policy gate answer for the kernel the
+                                // request was placed on. One that cannot be read
+                                // keys no principal here, and answers the
+                                // outage in the gate read below.
+                                resolvePrincipalId: async (headers) => {
                                     const admitted = sessionAdmittedPrincipal(protocolContext);
-                                    return admitted
-                                        ? Promise.resolve(admitted.userId)
-                                        : resolveSessionPrincipalId(
-                                            safeGetService<IAuthService>(ctx, 'auth'),
-                                            headers as Record<string, unknown>,
-                                        );
+                                    if (admitted) return admitted.userId;
+                                    const authService = await dispatcher.resolveIdentityAuth(protocolContext)
+                                        .catch(() => undefined) as IAuthService | undefined;
+                                    return resolveSessionPrincipalId(authService, headers as Record<string, unknown>);
                                 },
                                 // ADR-0069: the session the authentication-policy
                                 // gate is asked about, read only while a gate feature
@@ -2642,11 +2657,11 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                                 // seam, as the dispatcher's gate judges it: the
                                 // owner's account-scope posture, or none. ⛔ No cookie
                                 // re-read for it.
-                                resolveGatedSessionUser: (headers) =>
+                                resolveGatedSessionUser: async (headers) =>
                                     protocolContext.admission?.credential === 'api_key'
-                                        ? Promise.resolve({ authGate: protocolContext.admission.authGate })
+                                        ? { authGate: protocolContext.admission.authGate }
                                         : readGatedSessionUser(
-                                            safeGetService<IAuthService>(ctx, 'auth'),
+                                            await dispatcher.resolveIdentityAuth(protocolContext) as IAuthService | undefined,
                                             headers as Record<string, unknown>,
                                             // The posture off the identity step's
                                             // read, for a principal the request's

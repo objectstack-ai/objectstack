@@ -75,7 +75,9 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, isAiServiceAccount } from '../flow-start-admission.js';
+import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
+import { flowRunPrincipal } from '../flow-run-principal.js';
+import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
 //
@@ -254,13 +256,18 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // re-resolve them and this is the only way it gets one.
     // `AutomationContext.posture` names its readers.
     if (typeof ec?.posture === 'string' && ec.posture.length > 0) automationContext.posture = ec.posture;
-    // [ADR-0151 D3] An AI service account's kind, forwarded beside its grants
-    // for the same reason: the run carries those grants, so its setup does not
-    // re-resolve them, and without the kind the account's run would be
-    // evaluated as a person's (the member baseline, no agent ceiling). Only the
-    // account (`agent` with no `onBehalfOf`); an OAuth-delegated agent is
-    // forwarded as before. Read by `runPrincipalKind` (`@objectstack/service-automation`).
-    if (isAiServiceAccount(ec)) automationContext.principalKind = 'agent';
+    // [ADR-0151 D3 · ADR-0090 D10] The principal the run is started as,
+    // forwarded beside the grants for the same reason: the run carries the
+    // caller's grants, so what those grants are travels beside them: an AI
+    // service account's kind; for an OAuth-delegated agent its kind, its
+    // delegator and its scope ceiling as the run's grants. See `flowRunPrincipal`; read by
+    // `runPrincipalKind` and `runOnBehalfOf` (`@objectstack/service-automation`).
+    Object.assign(automationContext, flowRunPrincipal(ec));
+    // The system-start mark, read off the server-built execution context alone
+    // (`systemStartMark`): only the system principal with no user, no
+    // principal kind, no guest position, no flow run and no app-automation
+    // elevation. Never a request key.
+    if (!userIdFromAuth) Object.assign(automationContext, systemStartMark(ec));
     // [#22450] The caller's language, already resolved (the request's
     // `Accept-Language` first, then the `localization` settings) — forwarded,
     // never re-derived, so a refused run's message renders in the language of
@@ -1986,6 +1993,16 @@ async function refuseUnrelatedResume(
     automationService: Partial<IAutomationService>,
     runId: string,
 ): Promise<HttpDispatcherResult | undefined> {
+    // [ADR-0090 D10] A delegated agent resumes only a run that carries its own
+    // delegation, whatever else would admit it here: the resumed segment runs
+    // on the run's stored context, never on the caller's.
+    const delegatedRefusal = await delegatedResumeRefusal(automationService, runId, context?.executionContext);
+    if (delegatedRefusal) {
+        return {
+            handled: true,
+            response: deps.error(delegatedRefusal, DELEGATED_RESUME_DENY_STATUS, { code: DELEGATED_RESUME_DENY_CODE }),
+        };
+    }
     if (await isRunStarterOrRunStateReader(deps, context, automationService, runId)) return undefined;
     return {
         handled: true,
@@ -3084,16 +3101,16 @@ async function unregisterAndDeleteFlow(
  * serve it. The smallest composition of the two resolvers that exist:
  *
  *  1. `resolveService`, the order every `/actions` read uses (`getObjectQL`
- *     included): the request's own kernel first on a host that routes a
- *     request to a kernel of its own, then the host kernel's scoped factory,
- *     then its singletons. An instance it answers is the door's instance,
+ *     included): on a host that routes a request to a kernel of its own,
+ *     that kernel alone; on a host with one kernel, its scoped factory, then
+ *     its singletons. An instance it answers is the door's instance,
  *     whichever leg answers it, a leg that did not resolve before it included.
  *  2. Only on a miss, `resolveServiceOrLoud` classifies it: a name nothing
  *     registered (or a scoped registration with no instance in this scope) is
  *     absent, `undefined`; any other rejection is re-raised. The quiet probe
  *     absorbs every rejection, so a miss there is absence or a failure it
- *     swallowed, and this step is what tells the two apart. Its own order
- *     (the host's scoped leg first) never decides WHICH instance is read: it
+ *     swallowed, and this step is what tells the two apart. It reads the
+ *     same kernels as step 1 and never decides WHICH instance is read: it
  *     is asked only when step 1 found none.
  *
  * Scoped by the request's environment, as the door's reads are: unscoped, a

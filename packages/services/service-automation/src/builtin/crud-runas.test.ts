@@ -806,6 +806,9 @@ describe("flow.runAs decides isSystem for every flow writer kind (#15953 row 8)"
     const { engine, calls } = writerEngine();
     engine.registerFlow('sys_child', childFlow('sys_child', 'child_thing', 'system'));
     engine.registerFlow('user_parent', parentFlow('user_parent', 'sys_child'));
+    // The grants resolver a host with a data engine wires, answering a person:
+    // a step starts an elevated child only for a user whose kind it read.
+    engine.setUserGrantsResolver(async () => ({ positions: [], permissions: [] }));
 
     const res = await engine.execute('user_parent', { userId: 'u1', tenantId: 'org1' });
     expect(res.success, `run failed: ${JSON.stringify(res)}`).toBe(true);

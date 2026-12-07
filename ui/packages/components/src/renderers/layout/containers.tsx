@@ -3691,6 +3691,9 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
                 ? () => ctx.onToggleFavorite?.()
                 : undefined
             }
+            // objectstack#39945 — starred in another app: the star offers
+            // that app's choices instead of toggling.
+            favoriteElsewhere={ctx?.favoriteElsewhere}
             className="text-foreground [&_h1]:text-base [&_h1]:font-medium [&_h1]:sm:text-base [&>div]:flex-nowrap [&>div]:items-center"
           />
           {stageTag}
@@ -3734,6 +3737,9 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
                 ? () => ctx.onToggleFavorite?.()
                 : undefined
             }
+            // objectstack#39945 — starred in another app: the star offers
+            // that app's choices instead of toggling.
+            favoriteElsewhere={ctx?.favoriteElsewhere}
           />
           {/* objectstack#35593 — the record state's tags (an approval's
               status) where no host bar takes the record's header; with them

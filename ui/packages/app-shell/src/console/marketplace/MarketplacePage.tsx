@@ -44,6 +44,7 @@ import { PackageIcon } from './PackageIcon.js';
 import { MarketplaceAccessDenied } from './MarketplaceAccessDenied.js';
 import { MarketplaceResolving } from './MarketplaceResolving.js';
 import { MarketplaceDisabled } from './MarketplaceDisabled.js';
+import { MarketplaceEmptyNextStep } from './MarketplaceEmptyNextStep.js';
 import { localizePackage } from './usePackageL10n.js';
 import {
   listMarketplacePackages,
@@ -1007,6 +1008,7 @@ function MarketplacePageBody() {
       ) : shown.length === 0 ? (
         <div className="text-center py-12 text-sm text-muted-foreground" data-testid="marketplace-empty">
           {filtering ? t('marketplace.noMatchFilters') : t('marketplace.noApprovedYet')}
+          {filtering ? null : <MarketplaceEmptyNextStep />}
         </div>
       ) : (
         <>

@@ -13,7 +13,7 @@
  * does not have and whose "Your apps" tiles are the control plane's own
  * internal management apps.
  *
- * The policy itself is `resolveDeclaredHomePath` — see `utils/homePath.ts` for
+ * The policy itself is `resolveHomePath` — see `utils/homePath.ts` for
  * why the declaration, and not a hostname or a product name, is the signal.
  *
  * While the app list is still loading, `useMetadata().apps` is empty and this
@@ -33,27 +33,25 @@ import { useServedApps, useServedAppsSettled } from './useLauncherApps.js';
 import {
   HOME_LAUNCHER_PATH,
   resolveDeclaredHomePath,
-  resolveDesktopHomePath,
+  resolveHomePath,
   type DeclaredHomeApp,
 } from '../utils/homePath.js';
 
 /**
  * The path the console chrome's Home affordances navigate to. From 768 px up
- * the platform home page is retired (objectstack#36732), so Home is where `/`
- * lands a desktop: the last-used app, the first app a held permission set
- * marks `default_on` (the merged `tabPermissions` of `/auth/me/permissions`,
- * the maintainer's ruling on #39408 item 2), the declared default, the first product app
- * (`resolveDesktopHomePath`), among the apps the member's permission sets
- * show — and `/home`, which resolves that order itself, until a `/me/apps`
- * answer is held. A phone keeps the declared landing, else its app list at
- * `/home`.
+ * it is where `/` lands (`resolveHomePath` — the declared default, the first
+ * app a held permission set marks `default_on`, the last-used app, the
+ * workbench, the first product app), among the apps the member's permission
+ * sets show — and `/home`, which resolves that order itself, until a
+ * `/me/apps` answer is held. A phone names the declared landing, else `/home`,
+ * which resolves the same order (objectstack#39872).
  */
 export function useHomePath(): string {
   const { apps } = useMetadata();
   const phone = usePhoneViewport();
   const { lastApp } = useLastApp();
-  // objectstack#36732 — never an app the member's permission sets hide
-  // (`/me/apps`), the same narrowing the desktop landing reads.
+  // Never an app the member's permission sets hide (`/me/apps`), the same
+  // narrowing the landing reads — the workbench included.
   const served = useServedApps((apps ?? []) as DeclaredHomeApp[]);
   const settled = useServedAppsSettled();
   // The caller's merged tab map; `undefined` with no permissions answer, which
@@ -62,8 +60,8 @@ export function useHomePath(): string {
   if (phone) return resolveDeclaredHomePath(apps as DeclaredHomeApp[] | undefined) ?? HOME_LAUNCHER_PATH;
   // Outside a `LauncherAppsProvider` (`/studio/*`, `/ai/*`) nothing narrows the
   // list, and inside one the first read may still be out: either way this
-  // hook cannot tell which apps a set hides, so it names `/home`, whose
-  // desktop route resolves the same order once the answer is held.
+  // hook cannot tell which apps a set hides, so it names `/home`, whose route
+  // resolves the same order once the answer is held.
   if (!settled) return HOME_LAUNCHER_PATH;
-  return resolveDesktopHomePath(served, lastApp, tabPermissions);
+  return resolveHomePath(served, lastApp, tabPermissions);
 }

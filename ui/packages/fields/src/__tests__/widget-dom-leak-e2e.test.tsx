@@ -145,6 +145,7 @@ import { ObjectRefField } from '../widgets/ObjectRefField';
 import { ShareableObjectRefField } from '../widgets/ShareableObjectRefField';
 import { FilterConditionField } from '../widgets/FilterConditionField';
 import { RecipientPickerField } from '../widgets/RecipientPickerField';
+import { QueueRefField } from '../widgets/QueueRefField';
 import {
   PositionRefField,
   PermissionRefField,
@@ -213,6 +214,7 @@ const WIDGETS: Record<string, ComponentType<any>> = {
   'shareable-object-ref': ShareableObjectRefField,
   'filter-condition': FilterConditionField,
   'recipient-picker': RecipientPickerField,
+  'queue-ref': QueueRefField,
   'position-ref': PositionRefField,
   'permission-ref': PermissionRefField,
   'notification-topic': NotificationTopicField,

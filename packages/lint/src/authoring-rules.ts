@@ -3512,6 +3512,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // carries, and the target's own rules the door's live objects carry are
   // judged in the baseline too, so an extension write is charged with its
   // entry's rules alone. A rule switched off (`active: false`) is not judged.
+  //
+  // [#39722] The same entry judges a field's own rules with the same reading,
+  // under its own id (`field-rule-option-label`): a field's `requiredWhen`,
+  // `readonlyWhen` and `visibleWhen` and each option's `visibleWhen`, on an
+  // object's fields and on the fields an extension entry adds. One entry, so
+  // the doors and commands above are its doors and commands too.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

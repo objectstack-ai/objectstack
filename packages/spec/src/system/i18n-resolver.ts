@@ -736,13 +736,26 @@ function pickData<D>(
 /**
  * [#15711] Whether `locale` names the deployment's default locale. BCP-47
  * tags are case-insensitive (`zh-cn` names `zh-CN`), the same rule
- * {@link resolveBundleLocale} applies; a different tag (`zh` against
- * `zh-CN`) is a different locale.
+ * {@link resolveBundleLocale} applies. [#39867] Two spellings of one platform
+ * table language are one locale: the i18n providers hold and report a
+ * language by its table tag, so a request negotiated to `zh-Hans` names a
+ * default declared as `zh-CN` (and `ja` names `ja-JP`). A code outside the
+ * table compares as written: `fr-CA` is not `fr`.
  */
 function isDefaultLocale(locale: string, defaultLocale: string | undefined): boolean {
-  return typeof defaultLocale === 'string'
-    && defaultLocale.length > 0
-    && locale.toLowerCase() === defaultLocale.toLowerCase();
+  if (typeof defaultLocale !== 'string' || defaultLocale.length === 0) return false;
+  return locale.toLowerCase() === defaultLocale.toLowerCase()
+    || sameLanguageTag(locale, defaultLocale);
+}
+
+/**
+ * [#39867] Whether two codes name one platform table language — `zh-CN`,
+ * `zh`, `zh-Hans-CN` and `zh-Hans` do; a code outside the table names no
+ * table language and matches nothing here.
+ */
+function sameLanguageTag(a: string, b: string): boolean {
+  const tag = platformLocaleTagOf(a);
+  return tag !== undefined && tag === platformLocaleTagOf(b);
 }
 
 /**
@@ -4474,13 +4487,29 @@ export interface LocaleDescriptor {
  * anyway — declared ≠ enforced, one field wide. #7634 made the declaration say
  * what this produces instead; the `label === code` convention is pinned in the
  * tests below, on both sides.
+ *
+ * One entry per language, by its platform locale table tag (ruling F of
+ * #29349: `zh-Hans` is the write tag, `zh-CN` a read alias). A provider's
+ * list can name one language twice — a platform bundle loaded as `zh-CN`
+ * beside a package's `zh-Hans`, or a declaration written before the table
+ * existed — and a client that negotiates against the codes would then pick
+ * the legacy spelling and miss whatever was written under the table tag.
+ * Each code is read through {@link platformLocaleTagOf}; the first code of
+ * a language keeps the slot, under the table tag, and later spellings of it
+ * are dropped. A code the table does not know (`th`, `fr-CA`) is listed as
+ * written. `isDefault` marks the entry whose language is the default's, so a
+ * `zh-CN` default marks the `zh-Hans` entry.
  */
 export function toLocaleDescriptors(
   codes: readonly string[] | undefined,
   defaultLocale?: string,
 ): LocaleDescriptor[] {
   if (!codes) return [];
-  return codes.map((code) => ({ code, label: code, isDefault: code === defaultLocale }));
+  const fold = (locale: string): string => platformLocaleTagOf(locale) ?? locale;
+  const defaultTag = typeof defaultLocale === 'string' ? fold(defaultLocale) : undefined;
+  // A Set keeps first-seen order: the first spelling of a language holds its slot.
+  const tags = [...new Set(codes.map(fold))];
+  return tags.map((code) => ({ code, label: code, isDefault: code === defaultTag }));
 }
 
 /**

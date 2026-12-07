@@ -89,7 +89,8 @@ describe('QuestionCard — one question', () => {
     fireEvent.change(textRow(), { target: { value: '   ' } });
     fireEvent.keyDown(textRow(), { key: 'Enter' });
     expect(onAnswer).not.toHaveBeenCalled();
-    expect((button('Send') as HTMLButtonElement).disabled).toBe(true);
+    // Blank text is no answer, so one question offers no Send for it.
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
   });
 
   it('calls onSkip and never onAnswer on Skip', () => {
@@ -99,15 +100,62 @@ describe('QuestionCard — one question', () => {
     expect(onAnswer).not.toHaveBeenCalled();
   });
 
-  it('keeps the picked option across a re-render with new props, so Send can retry', () => {
+  it('keeps the picked option across a re-render with new props, and picking it again retries', () => {
     const { onAnswer, view } = renderCard([REGION]);
     fireEvent.click(screen.getByRole('radio', { name: /West only/ }));
     const retry = vi.fn<(text: string) => void>();
     view.rerender(<QuestionCard questions={[{ ...REGION }]} onAnswer={retry} onSkip={() => {}} />);
     expect(screen.getByRole('radio', { name: /West only/ }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(button('Send'));
+    fireEvent.click(screen.getByRole('radio', { name: /West only/ }));
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(retry).toHaveBeenCalledWith('West only');
+  });
+});
+
+/**
+ * objectstack#39750 — one question answers on the pick, so its card draws no
+ * Send beside the options: "pick, then Send" sent the answer, the card closed,
+ * and the second click landed on the composer's Stop where Send had been,
+ * stopping the request just sent. Send appears only for typed text, the one
+ * answer a pick does not send.
+ */
+describe('QuestionCard — one question offers Send only for typed text (objectstack#39750)', () => {
+  it('draws no Send before anything is chosen, and none after a pick', () => {
+    const { onAnswer } = renderCard([REGION]);
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /East only/ }));
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    // Skip stays: it is the card's other way out.
+    expect(button('Skip')).toBeTruthy();
+  });
+
+  it('draws Send once the typed row holds text, and Send sends it', () => {
+    const { onAnswer } = renderCard([REGION]);
+    fireEvent.change(textRow(), { target: { value: 'North' } });
+    fireEvent.click(button('Send'));
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith('North');
+  });
+
+  it('takes Send away again when the typed text is cleared or an option is picked', () => {
+    const { onAnswer } = renderCard([REGION]);
+    fireEvent.change(textRow(), { target: { value: 'North' } });
+    expect(button('Send')).toBeTruthy();
+    fireEvent.change(textRow(), { target: { value: '' } });
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    fireEvent.change(textRow(), { target: { value: 'North' } });
+    fireEvent.click(screen.getByRole('radio', { name: /West only/ }));
+    expect(onAnswer).toHaveBeenCalledWith('West only');
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  });
+
+  it('several questions keep Next and Send as before', () => {
+    renderCard([REGION, PERIOD]);
+    expect(button('Next')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /East only/ }));
+    expect(button('Send')).toBeTruthy();
   });
 });
 

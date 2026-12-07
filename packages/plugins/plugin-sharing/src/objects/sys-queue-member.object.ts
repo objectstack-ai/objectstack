@@ -45,10 +45,17 @@ export const SysQueueMember = ObjectSchema.create({
   },
 
   fields: {
+    // `queue-ref`: the console offers the queues by label, from both of a
+    // queue's sources (a package's declared queue and the organization's own
+    // `sys_queue` row, ADR-0142 D7), and stores the machine name, so the
+    // column stays a text name and takes every value it took before. The
+    // list and the record page name the stored queue by its label. A console
+    // without the widget draws the text input.
     queue: Field.text({
       label: 'Queue',
       required: true,
       maxLength: 100,
+      widget: 'queue-ref',
       description: 'The name of the queue this member belongs to.',
       group: 'Queue',
     }),

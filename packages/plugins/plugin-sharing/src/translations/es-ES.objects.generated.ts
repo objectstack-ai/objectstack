@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Compartición de registro",
-    pluralLabel: "Comparticiones de registro",
+    label: "Detalle de uso compartido",
+    pluralLabel: "Detalle de uso compartido",
     description: "Registros compartidos más allá de su propietario, una fila por concesión.",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "Por objeto"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "El nombre debe empezar por una letra minúscula y usar solo letras minúsculas, dígitos y guiones bajos, por ejemplo route_web_leads. Identifica la regla y no puede ser el nombre de una regla que proporciona una aplicación instalada."
       }
     }
   }

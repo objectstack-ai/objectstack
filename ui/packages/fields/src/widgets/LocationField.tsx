@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Input, EmptyValue, cn } from '@object-ui/components';
+import { Button, Input, EmptyValue, cn } from '@object-ui/components';
+import { LocateFixed } from 'lucide-react';
 import { LocationValueSchema } from '@objectstack/spec/data';
 import type { LocationValue } from '@objectstack/spec/data';
 import { FieldWidgetComponentProps } from './types.js';
@@ -381,47 +382,6 @@ function coordinateName(t: TranslateFn, label: CoordinateLabel): string {
 }
 
 /**
- * The box's own hint when the field author declared no `placeholder`
- * (objectui#8149): the pair this widget reads, in the reader's words.
- *
- * objectui#6755 ruled that a widget's own refusal sentence is keyed; this
- * extends that principle to the widget's own placeholder copy, as objectui#3342
- * did for `TagsField`'s. Before it, a zh form showed the English literal
- * `latitude, longitude` in the box while the refusal one line beneath it named
- * the same coordinate in Chinese — `320374d2a` had already keyed the nouns.
- *
- * ⭐ Two halves, two owners:
- *
- *  - The WORDS are the locale's. They are the same two noun keys
- *    {@link coordinateName} reads for the residue refusal, so a pack spells each
- *    coordinate in exactly one place and the box and its refusal cannot name it
- *    differently. No new key: every pack already carries both nouns.
- *  - The ORDER and the SEPARATOR are this widget's INPUT GRAMMAR, not
- *    punctuation. {@link parseDraft} splits on an ASCII `,` and reads the first
- *    part as the latitude — the order of `COORDINATE_LABELS`, which this reads.
- *    So both are written here, and ⛔ deliberately NOT handed to a pack through
- *    a joiner key (the `validation.formInvalidJoiner` shape) or through a pair
- *    value such as `{{latitude}}, {{longitude}}`. Either would let a pack
- *    re-punctuate the pair with its own script's comma — U+FF0C in zh, U+3001
- *    in ja, U+060C in ar — and `parseDraft` refuses every one of those as not a
- *    pair, so the hint would teach a format this box will not read.
- *
- * That is how objectui#8148 settled the comma-decimal concern for the example
- * digits: the widget fills them in ASCII, so no pack spells a digit and the
- * collision cannot occur rather than being avoided by good behaviour. Here no
- * pack spells the separator. It is also the separator each pack's own
- * `fields.location.refusedFormat` example is written with; both facts are
- * pinned in `__tests__/LocationField.placeholderI18n-8149.test.tsx`.
- *
- * English and provider-less rendering are byte-identical to the literal this
- * replaces: the `en` nouns and their `FIELD_DEFAULTS` rows are `latitude` and
- * `longitude`.
- */
-function placeholderPair(t: TranslateFn): string {
-  return COORDINATE_LABELS.map(label => coordinateName(t, label)).join(', ');
-}
-
-/**
  * LocationField - Geographic coordinate input for a `type: 'location'` value.
  *
  * Reads and writes `@objectstack/spec`'s `LocationValue` (`{ lat, lng }`) and
@@ -430,7 +390,10 @@ function placeholderPair(t: TranslateFn): string {
  * are the spec's (objectui#6272), which is why the placeholder names the two
  * coordinates rather than the `lat`/`lng` keys. That is a statement about KEY
  * NAMES, not about language: the placeholder's words are the reader's, from
- * the locale packs (objectui#8149, {@link placeholderPair}).
+ * the locale packs (objectui#8149, {@link coordinateName}). Since
+ * objectstack#40010 the pair is typed into two boxes, one per coordinate, each
+ * named and hinted by its own noun; a pair typed or pasted into either box
+ * still fills both.
  *
  * ⚠️ BREAKING (objectui#6272): a record stored in the deprecated
  * `{ latitude, longitude }` spelling — including one this widget itself wrote
@@ -439,6 +402,40 @@ function placeholderPair(t: TranslateFn): string {
  * which read the spec spelling first. That cost was presented and accepted as
  * part of the A1 ruling; it is not an oversight to route around with a shim.
  */
+/**
+ * The two halves of a pair draft, as the latitude and longitude boxes show
+ * them (objectstack#40010). The draft is still ONE text, `"LAT, LNG"`, so the
+ * parse, refusal and echo rules above read it unchanged: the boxes are two
+ * views of it. Split at the first comma; the space the pair spelling puts
+ * after it is not part of the longitude.
+ */
+function draftHalves(draft: string): [string, string] {
+  const at = draft.indexOf(',');
+  if (at === -1) return [draft, ''];
+  return [draft.slice(0, at), draft.slice(at + 1).replace(/^ /, '')];
+}
+
+/**
+ * The draft after one box changed. Text with a comma in it, typed or pasted
+ * into either box, is a whole pair and fills both; otherwise the box's half
+ * replaces its side. Two empty boxes are the cleared draft.
+ */
+function draftFromBox(draft: string, side: 0 | 1, text: string): string {
+  if (text.includes(',')) {
+    const at = text.indexOf(',');
+    return `${text.slice(0, at).trim()}, ${text.slice(at + 1).trim()}`;
+  }
+  const halves = draftHalves(draft);
+  // A space before a number is nothing; dropping it keeps "LAT, LNG" one spelling.
+  halves[side] = text.replace(/^\s+/, '');
+  return halves[0] || halves[1] ? `${halves[0]}, ${halves[1]}` : '';
+}
+
+/** Whether this browser can be asked for the device's position. */
+function canLocate(): boolean {
+  return typeof navigator !== 'undefined' && !!navigator.geolocation;
+}
+
 export function LocationField({
   value,
   onChange,
@@ -469,6 +466,8 @@ export function LocationField({
    * reason.
    */
   const [draft, setDraft] = useState(() => coordinateText(value));
+  // The longitude box, which a comma typed after the latitude moves to.
+  const longitudeRef = useRef<HTMLInputElement>(null);
 
   /**
    * This widget's OWN refusal state (objectui#6716).
@@ -570,8 +569,7 @@ export function LocationField({
    */
   const ownNotice = refusalError && !(onInvalidInputChange && error === refusalError) ? refusalError : null;
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const text = e.target.value;
+  const applyDraft = (text: string) => {
     // The box keeps what was typed — including text about to be refused, which
     // is the only thing the diagnostic below can point at (objectui#6716).
     setDraft(text);
@@ -619,25 +617,81 @@ export function LocationField({
     setRefusalError(refusedRangeMessage(t as TranslateFn, emitted));
   };
 
+  const [latText, lngText] = draftHalves(draft);
+  const domProps = toDomProps(props) as Record<string, unknown> & { id?: string; disabled?: boolean };
+  const { className: _className, id, disabled: domDisabled, ...rest } = domProps;
+  const disabled = !!(readonly || props.disabled || domDisabled);
+  const invalid = !!error || !!refusalError;
+  const box = cn('w-32', refusalError ? 'border-red-500 focus-visible:ring-red-500' : '');
+
+  /** "Use my location": the device's position goes through the same check as typing. */
+  const locate = () => {
+    navigator.geolocation.getCurrentPosition((position) => {
+      applyDraft(`${position.coords.latitude}, ${position.coords.longitude}`);
+    });
+  };
+
   return (
-    <div className="space-y-1">
-      <Input
-        // DOM pass-through onto the real focusable control (objectui#3318).
-        {...toDomProps(props)}
-        type="text"
-        value={draft}
-        onChange={handleChange}
-        // The author's declared placeholder wins; otherwise the widget's own
-        // hint, in the reader's nouns (objectui#8149).
-        placeholder={config?.placeholder || placeholderPair(t as TranslateFn)}
-        disabled={readonly || props.disabled}
-        className={cn(refusalError ? 'border-red-500 focus-visible:ring-red-500' : '', props.className)}
-        // AFTER the spread so this widget's own computation wins: `error` is
-        // the published validation slot (#3222) the HOST authors, and
-        // `refusalError` is this widget's own refusal, which no host can
-        // produce (objectui#6716). Same OR, and same reason, as `ObjectField`.
-        aria-invalid={!!error || !!refusalError}
-      />
+    <div className={cn('space-y-1', props.className)} data-slot="location-field">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          // DOM pass-through onto the first focusable control (objectui#3318):
+          // the host's label points at the latitude box.
+          {...rest}
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={latText}
+          onChange={(e) => {
+            const text = e.target.value;
+            applyDraft(draftFromBox(draft, 0, text));
+            // A comma typed at the end of the latitude moves on to the
+            // longitude, so "LAT, LNG" can be typed straight through.
+            if (/,\s*$/.test(text) && !text.slice(0, -1).includes(',')) longitudeRef.current?.focus();
+          }}
+          // The author's declared placeholder wins, on the first box
+          // (objectui#8149); otherwise each box names its own coordinate.
+          placeholder={config?.placeholder || coordinateName(t as TranslateFn, 'latitude')}
+          aria-label={coordinateName(t as TranslateFn, 'latitude')}
+          disabled={disabled}
+          className={box}
+          data-testid="location-latitude"
+          // AFTER the spread: the host's validation slot (#3222) or this
+          // widget's own refusal (objectui#6716), as `ObjectField` does.
+          aria-invalid={invalid}
+        />
+        <Input
+          ref={longitudeRef}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={lngText}
+          onChange={(e) => applyDraft(draftFromBox(draft, 1, e.target.value))}
+          placeholder={config?.placeholder ? undefined : coordinateName(t as TranslateFn, 'longitude')}
+          aria-label={coordinateName(t as TranslateFn, 'longitude')}
+          aria-describedby={rest['aria-describedby'] as string | undefined}
+          onBlur={rest.onBlur as React.FocusEventHandler<HTMLInputElement> | undefined}
+          disabled={disabled}
+          className={box}
+          data-testid="location-longitude"
+          aria-invalid={invalid}
+        />
+        {canLocate() && !disabled ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0"
+            aria-label={t('fields.location.useMyLocation')}
+            title={t('fields.location.useMyLocation')}
+            data-testid="location-use-my-location"
+            onClick={locate}
+          >
+            <LocateFixed className="h-4 w-4" />
+          </Button>
+        ) : null}
+      </div>
       {ownNotice && <p className="text-xs text-red-500">{ownNotice}</p>}
     </div>
   );

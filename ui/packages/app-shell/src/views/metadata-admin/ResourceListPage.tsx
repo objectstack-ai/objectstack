@@ -855,9 +855,6 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       <X className="h-3 w-3" aria-hidden="true" />
     </Button>
   ) : null;
-  // objectstack#36903 — a host that says what its empty list means reads an
-  // unsearched, empty list as empty, not as a search with no match.
-  const hintedEmpty = !!host?.emptyListHint && !query.trim() && filtered.length === 0;
   // The list context every row link carries to its detail (decision 10).
   const listContext = listContextQuery(listState);
 
@@ -1009,7 +1006,6 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
   const emptyHint: string | null =
-    (scopedItems.length === 0 || hintedEmpty ? host?.emptyListHint : undefined) ??
     config.emptyStateHint ??
     (canCreate
       ? tFormat('engine.list.createHint', locale, { type: typeLabel })
@@ -1873,7 +1869,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         {!loading && !error && !packagesPending && (envScope || !!host || (projectPackages?.length ?? 0) > 0) && filtered.length === 0 && (
           <Empty>
             <EmptyTitle>
-              {scopedItems.length === 0 || hintedEmpty
+              {scopedItems.length === 0
                 ? tFormat('engine.list.emptyType', locale, { type: typeLabel })
                 : tFormat('engine.list.emptyQuery', locale, { query })}
             </EmptyTitle>

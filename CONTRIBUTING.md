@@ -430,6 +430,7 @@ start when you add a component.
 | [`@objectstack/studio`](packages/apps/studio) | Studio — the visual metadata builder app |
 | [`@objectstack/setup`](packages/apps/setup) | Setup — the platform administration app |
 | [`@objectstack/account`](packages/apps/account) | Account — sign in, organizations, connected apps |
+| [`@objectstack/workbench`](packages/apps/workbench) | Workbench — the built-in everyday app: home, tasks, notes, approvals |
 | [`@objectstack/docs`](apps/docs) | Documentation site (Fumadocs + Next.js) |
 
 #### Examples

@@ -457,10 +457,11 @@ describe('the declarations are read from the services the request\'s own /action
         expectConfirmationRefusal(await start(new HttpDispatcher(host as never), { kernel: env, environmentId: ENV_ID }), automation.execute);
     });
 
-    // Records today's limitation: this answer changes when per-leg loud resolution lands for every dispatcher door.
-    it('kernel-resolver host (records today\'s limitation, changes when per-leg loud resolution lands): where the request\'s own kernel fails to resolve the slot and the host kernel answers it, the start is judged on the host instance, as the /actions door would serve it', async () => {
+    it('kernel-resolver host: where the request\'s own kernel fails to resolve the slot, the start is refused 503 and the host kernel\'s instance is never read', async () => {
         const host = bareKernel();
-        host.registerService('protocol', protocolServing(true));
+        const hostProtocol = protocolServing(true);
+        const hostRead = vi.spyOn(hostProtocol, 'getMetaItems');
+        host.registerService('protocol', hostProtocol);
         const env = bareKernel();
         const automation = automationService();
         env.registerService('automation', automation);
@@ -468,7 +469,10 @@ describe('the declarations are read from the services the request\'s own /action
         // The request's own slot is wired and fails, not absent: the case is not vacuous.
         await expect(env.getServiceAsync('protocol')).rejects.toThrow('environment protocol factory failed');
 
-        expectConfirmationRefusal(await start(new HttpDispatcher(host as never), { kernel: env, environmentId: ENV_ID }), automation.execute);
+        const answer = await start(new HttpDispatcher(host as never), { kernel: env, environmentId: ENV_ID });
+        expect(answer.status).toBe(503);
+        expect(automation.execute).not.toHaveBeenCalled();
+        expect(hostRead).not.toHaveBeenCalled();
     });
 
     it('kernel-resolver host: a shape that merely lacks every source gains no 503 — the account starts the flow', async () => {

@@ -1,5 +1,267 @@
 # @objectstack/cli
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- a549983: feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v1/automation` is retired; a flow saved through `/meta` is refused for a `notify` channel no plugin registers
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/permissions/permission-sets.mdx (a clone with no package to land in is refused, and the Console's "New similar" offers the writable packages; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
+  
+  <!-- adr-0087: registered packageless-create-refused -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling 7184753035; Q-g C, ruling 7234518908).
+  
+  - **A package-less create is refused.** FROM a metadata save naming no package, of an item no package holds and no stored loose row carries, answering `200` and storing a new package-less ("loose") row, TO `422 WRITABLE_PACKAGE_REQUIRED` naming the writable packages, nothing stored. It holds on every door that reaches the kernel save: `PUT /api/v1/meta/{type}/{name}` publish and `?mode=draft`, `os meta register` (non-zero exit, the server's sentence printed), `client.meta.saveItem`, the MCP and AI authoring doors, the automation definition door, and the permission-set clone door (a copy with no package to land in; its sentence names the body's `package`). An `action` is keyed by its object (ADR-0150 D4): a package-less save of an action whose holders all bind other objects is the environment's new item and is refused the same way. In publish mode a package's draft of the name does not hold it, so a publish-mode save of a name only a package's draft carries is refused too.
+  - **Not reached.** An in-place save, draft save, delete and per-item publish of an existing package-less item; a package-less save of an item a package holds (ADR-0150 D4: for an action, a holder at the body's object), and a draft-mode save of a name a package's draft holds (the draft address binds it into that package, as before); the five named exemptions: the kernel-item overlay, the external-datasource import, the binding-preserving migrations (`os migrate meta --stored`, the flow-credential move), platform registration at boot, and (ruling 7380917604) `os migrate organization-ownership --apply`'s conversions of rows stored before the upgrade (an organization's authored positions and permission sets, a promoted email template), which land loose under a server-stated provenance only the create judgment reads, every other save gate still judging them, and the ceremony's report lists them and names the move door (`POST /api/v1/packages/:id/move-in`). There is no flag or environment switch. Sharing rules, queues and assignment rules are data rows (Q-d A) and are not reached.
+  - **`POST /api/v1/automation` is retired** with `client.automation.create`, `AutomationApiContracts.createFlow`, `CreateFlowRequestSchema` and `CreateFlowResponseSchema`. The door held no package, so it is retired rather than given one. `PUT /api/v1/automation/{name}` still updates a flow that exists; for a new name it answers `422 WRITABLE_PACKAGE_REQUIRED` naming the metadata door.
+  - **The clone door lands a kernel source's copy in a named package (widening).** `POST /api/v1/security/permission-sets/{name}/clone` with `package` naming a writable package, for a set a kernel package ships (`member_default`), was refused `409 RESOURCE_CONFLICT` because no such package declares a dependency on the kernel package; it now lands there (a kernel package is in every resolution closure, ADR-0150 D3), and the objects the set grants on are still judged against the target's closure.
+  - **One notify-channel judge on both flow doors.** A flow written through the metadata save (`PUT /api/v1/meta/flow/{name}`, and every other caller of the runtime publish gate: a runtime package install, the MCP and AI doors) whose `notify` node names a channel no plugin registers was stored and armed (the `/automation` door refused it). The runtime publish gate now refuses it too (rule `flow-notify-channel-unregistered`), once the boot has settled; both doors ask the one predicate `unregisteredNotifyChannels` (`@objectstack/lint`).
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `PUT /api/v1/meta/view/my_grid` (new name, no package) | `PUT /api/v1/meta/view/my_grid?package=my_pkg` |
+  | `os meta register view --data v.json` (new item) | `os meta register view --data v.json --package my_pkg` |
+  | `client.meta.saveItem('view', 'my_grid', body)` (new item) | `client.meta.saveItem('view', 'my_grid', body, { packageId: 'my_pkg' })` |
+  | `POST /api/v1/automation` / `client.automation.create('f', def)` | `PUT /api/v1/meta/flow/f?package=my_pkg` / `client.meta.saveItem('flow', 'f', def, { packageId: 'my_pkg' })` |
+  
+  One-line fix: name the package a new item belongs to. A flow triggered on an object another package ships needs a package that declares that package as a dependency. Existing package-less items keep saving in place, and Studio's "move into package" moves them.
+- 8fdb82a: feat(cli)!: `os validate` and `os build` refuse a `.custom` package's validation rule under another package's rule name, or without the `__c` suffix
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered pair-validation-rule-suffix -->
+  
+  **BREAKING** for a project whose `.custom` package's `objectExtensions[].validations` name a rule without the `__c` suffix, or with the name of a rule another package of the artifact ships for the object: `os validate` and `os build` passed it; they now exit 1 with the save door's own sentence, located at `objectExtensions[N].validations[M].name` (prefixed `packages[J].manifest.` in a multi-package artifact), and `os build` writes no artifact.
+  
+  **Migration (FROM → TO):** a validation rule a `.custom` package's object extension adds, FROM `NAME` TO `NAME__c` (`credit_check` → `credit_check__c`); a rule already ending in `__c` that a package also ships takes another name of its own ending in `__c`; a rule whose only purpose was to switch off or reword a package rule is deleted (a customer rule never replaces or switches off a package rule). Rename it in Studio's Validations tab or through `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then publish. The upgrade notice is `pair-validation-rule-suffix` (`os migrate meta`).
+
+### Patch Changes
+
+- f32b7d6: fix(cli): `os migrate meta --from 18` says which 18.x release its own-field-row answer describes, and what differs for a source last run on an earlier 18.x
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer running `os migrate meta --from 18` (with or without `--write`) to move a project to protocol 19. The `--stored` review's rows are unchanged; the step-19 entry's note covers a deployment last run on an earlier 18.x.
+  
+  - **The own-field-row list names its releases.** The list of own field rows beside Modify All that protocol 19 narrows printed a "protocol 18" answer that is the one 18.3.0 to 18.6.0 give. Its header and each row's protocol-18 line now say so.
+  - **The View All and Modify All manual change carries a note for an earlier 18.x.** `--from` names a major, so the tool cannot tell which 18.x a source last ran on. The note, printed in every run that crosses into 19 whether the list is empty or not, says what differs:
+    - from 18.3.0 to 18.5.0 View All also read a field over the set's own `readable: false` row, so beside View All without Modify All that row now hides its field and is not listed: delete it where the set's holders should still read the field;
+    - before 18.3.0 neither bit cast a field vote, so a listed row already answered as it does on 19.
+- 42fd0fc: feat(cli): default `os lint` summarizes missing translations in non-source locales in one line instead of listing them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer running `os lint` on a project whose `i18n.supportedLocales` declares more than its source language.
+  
+  - **Default `os lint` lists no non-source-locale gap as an issue.** Every missing translation in a locale other than the source locale leaves `issues` and is counted in one console line, ``translations: N locales have untranslated keys (M missing) — run `os i18n check` for the list``, and in a new `--json` field outside `issues`, `untranslated: { locales: [{ locale, missing }], missing }` (`{ locales: [], missing: 0 }` when nothing was left out). Translation completeness is reported by `os i18n check`, which is unchanged.
+  - **What stays an issue:** a gap in the source locale (`i18n/missing-*`, error), and a bundle that references metadata which does not exist (the translation-reference rules, unchanged).
+  - **`--i18n-strict` reports exactly as before:** every gap, in every declared locale, is an error issue, and `untranslated` is empty.
+  
+  **Behaviour change for `os lint --strict` users.** A non-source-locale gap was a warning, so `os lint --strict` failed on it (exit 1). It is no longer an issue, so the same project now passes `os lint --strict`. A CI job that relied on `os lint --strict` to fail on an incomplete translation should add `--i18n-strict` (`os lint --strict --i18n-strict`) or run `os i18n check --strict`.
+- 55d673c: feat(cli): `os g` prints one hint when the project declares locales other than its source locale
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer running `os g <kind>` in a project whose `i18n` block declares more languages than the source language (the blank template and the Starter declare every platform locale).
+  
+  - After a successful write, `os g` prints one line: the scaffold's labels were written in the source locale only, run `os i18n check` to list what is untranslated, and translations go in the stack's `translations` bundles (`os i18n extract` scaffolds them).
+  - The declared locales are read the way `os i18n check` reads them: `i18n.supportedLocales`, plus the users' `i18n.defaultLocale` on a stack that also declares `i18n.sourceLocale`, minus the source locale (`sourceLocale`, else `defaultLocale`, else `en`).
+  - A single-locale project, a project with no `i18n` block, a `--dry-run` and a refused generation print no such line.
+  - No translation stub is written: coverage counts any string in a bundle as translated, so a stub would hide the gap.
+- ad9ba58: fix(cli): `os migrate meta --from 18 --write` writes a moved form as a `form` item, or leaves it in its view; it no longer deletes it from the source and writes it nowhere
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer upgrading a project with view forms (`form`, `formViews.KEY`, `viewKind: 'form'` items) to protocol 19 with `os migrate meta --from 18 --write`.
+  
+  - **A moved form is written, with its view block taken out only then.** Before, `--write` listed each form move to `forms[name=OBJECT.KEY]` as written, deleted the block from the view file and wrote no `form` item, so the form (a public intake form included) was gone, the re-run said "no mechanical change remains" and `os validate` could pass. Now the form is written into the stack's `forms:` list with the body the chain converted, and the write report names that line beside the view site (`forms[name=OBJECT.KEY] ← views[i].formViews.KEY`; `--json` adds `movedTo` to the written site).
+  - **A form's translation tails move the same way.** A `_views.KEY.title` or `submitBehavior` tail moves into the bundle's `forms['OBJECT.KEY']` in the same file, instead of being deleted.
+  - **Where the destination cannot be written, nothing of the move is.** When the stack's `forms` is built by a call (`forms: exportsOf(forms)`) or another value `--write` cannot edit, the view block stays where it is, the move is listed under "left for you to apply by hand" with the reason, and the run exits 1. Move such a form into your `forms` barrel by hand as a `form` item named `OBJECT.KEY`, then run the command again.
+  - An internal record form (a record-form slot, no public link, no action that opens it) is still deleted, as before.
+  
+  If you already ran `--write` on 19.0.0-next.4 or earlier: restore the deleted `form` / `formViews` blocks from version control (or from a `--out` snapshot taken before the write) and run `os migrate meta --from 18 --write` again.
+- 198301b: fix(cli): `os migrate protocol --to 19 --apply` writes each moved stored form without the old `data` binding, and never switches over a form the runtime would serve invalid
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator upgrading a deployment whose 18.x database holds forms edited in Studio (a view's `form` or `formViews` saved with the view).
+  
+  - **A moved form no longer keeps `data`.** The protocol-19 switch moved each stored form "with its body as written", and an 18.x Studio save stores a form's object binding as `data: { provider: 'object', object }`. A `form` item refuses `data` by name, so every moved form was served `valid: false` and the `form` door refused the same body. The switch now drops a plain object binding, as `os migrate meta --from 18 --write` does for a form in source; the rest of the body moves as written.
+  - **No switch over a form the `form` schema refuses.** The census (`os migrate stored-forms`, and the preview of `os migrate protocol --to 19`) now judges every form body the switch would write, and every stored `form` row it keeps, with the runtime's own schema. A body it refuses is listed with the site, the schema's words and the action; `os migrate protocol --to 19` then exits 1 and writes nothing, and `--apply` records no switch while one stands. `--json` carries the list as `bodyRefusals`, and `canSwitch` is `false` beside it. This includes a form served under a name the protocol-19 naming rule refuses, such as a form a container serves as `OBJECT.CONTAINER.KEY` when the container's package (none, a customization package, or any other) is not the package that owns the object: the switch renames no form, so it no longer writes one there.
+  - **The fix names the package.** For a stored `form` row served invalid, the action is `PUT /api/v1/meta/form/NAME?package=PACKAGE`: the save door addresses a package's row only with `?package=`. `os migrate meta --stored` does the same: its fix line for any row saved in a package (every type) now reads `PUT /api/v1/meta/TYPE/NAME?package=PACKAGE`, where it printed a door that refused the save.
+  - **A form whose name cannot move says what can be done.** Such a form is refused rather than renamed. Its action names the remedy that exists on the release you are running, and it keeps the container's list views: save the container again without its `form` and `formViews` (its lists, named in the action, stay where they are), or delete it when it serves no list view; then re-create each of its forms as its own form named `OBJECT.KEY`, point anything that opened the old name at the new one, and run the upgrade again.
+  
+  A deployment that already switched on `19.0.0-next.4` and holds moved forms with `data`: run `os migrate stored-forms` to list them, and save each again without `data` through the door it names.
+- 8682ef1: fix(cli): `os migrate meta --write` no longer skips the stock generator's object modules as `not written [shared]`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer upgrading a project whose modules have the shape `os generate` writes, `export const X = …;` followed by `export default X;`.
+  
+  - **The edit is now written.** `--write` counted the `export default X;` line as a second use of `X`, so it left each edit in such a module for hand edits, reported as `not written [shared]`. That line only hands the module's value out. Now it counts as an export, like `export { X }`.
+  - **A real second use is still refused.** If another module imports `X`, by name or as the default, and reads it, or the module reads `X` again itself, the edit stays `[shared]` and is listed for a hand edit.
+- 6d2c25b: fix(cli): `os package export` refuses a package id that is not a single path segment, before writing anything
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a CLI command's accepted export entries narrow; no metadata key, value or stored row changes, so there is nothing for an upgrader to migrate -->
+  
+  **BREAKING** (CLI command, no metadata surface): FROM `os package export` writing an entry under any non-empty package id TO each entry's id required to be one path segment inside `--out`.
+  
+  - Each exported package's directory is one path segment directly inside `--out`. An entry whose id is not one path segment is refused, the export exits 1 and nothing is written.
+  - Every entry is checked before the first directory is made, so the export stays all-or-nothing.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [49b2dd8]
+- Updated dependencies [27bfd02]
+- Updated dependencies [af457fe]
+- Updated dependencies [959b20f]
+- Updated dependencies [c966840]
+- Updated dependencies [ce01a26]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [05c3f32]
+- Updated dependencies [e43597b]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [91f131b]
+- Updated dependencies [9674b7f]
+- Updated dependencies [79697ea]
+- Updated dependencies [bb2c500]
+- Updated dependencies [1324973]
+- Updated dependencies [4fed008]
+- Updated dependencies [198301b]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [a92f1ed]
+- Updated dependencies [b5911b2]
+- Updated dependencies [a53022e]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [ea18263]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [8feef82]
+- Updated dependencies [e6f8428]
+- Updated dependencies [c0c6154]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [fb9b1a5]
+- Updated dependencies [deeb51e]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [6477f39]
+- Updated dependencies [b2006d3]
+- Updated dependencies [8b67dcd]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [0b5a370]
+- Updated dependencies [953ccfd]
+- Updated dependencies [011532e]
+- Updated dependencies [51395e7]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [4b5311b]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [259cc46]
+- Updated dependencies [0bfa522]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [6b551a0]
+- Updated dependencies [96fa9ef]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [791e151]
+- Updated dependencies [9317722]
+- Updated dependencies [04eba3d]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [29588f4]
+- Updated dependencies [f7c60e5]
+- Updated dependencies [56bed06]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/metadata-protocol@19.0.0-next.5
+  - @objectstack/runtime@19.0.0-next.5
+  - @objectstack/client@19.0.0-next.5
+  - @objectstack/lint@19.0.0-next.5
+  - @objectstack/plugin-sharing@19.0.0-next.5
+  - create-objectstack@19.0.0-next.5
+  - @objectstack/service-knowledge@19.0.0-next.5
+  - @objectstack/plugin-approvals@19.0.0-next.5
+  - @objectstack/rest@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/plugin-audit@19.0.0-next.5
+  - @objectstack/mcp@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/plugin-auth@19.0.0-next.5
+  - @objectstack/service-automation@19.0.0-next.5
+  - @objectstack/service-storage@19.0.0-next.5
+  - @objectstack/plugin-security@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/service-datasource@19.0.0-next.5
+  - @objectstack/plugin-email@19.0.0-next.5
+  - @objectstack/service-messaging@19.0.0-next.5
+  - @objectstack/plugin-webhooks@19.0.0-next.5
+  - @objectstack/service-settings@19.0.0-next.5
+  - @objectstack/cloud-connection@19.0.0-next.5
+  - @objectstack/plugin-hono-server@19.0.0-next.5
+  - @objectstack/objectql@19.0.0-next.5
+  - @objectstack/service-record-context@19.0.0-next.5
+  - @objectstack/driver-sql@19.0.0-next.5
+  - @objectstack/metadata@19.0.0-next.5
+  - @objectstack/setup@19.0.0-next.5
+  - @objectstack/account@19.0.0-next.5
+  - @objectstack/plugin-pinyin-search@19.0.0-next.5
+  - @objectstack/service-job@19.0.0-next.5
+  - @objectstack/service-mailbox@19.0.0-next.5
+  - @objectstack/service-queue@19.0.0-next.5
+  - @objectstack/service-realtime@19.0.0-next.5
+  - @objectstack/verify@19.0.0-next.5
+  - @objectstack/driver-memory@19.0.0-next.5
+  - @objectstack/driver-mongodb@19.0.0-next.5
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.5
+  - @objectstack/driver-turso@19.0.0-next.5
+  - @objectstack/observability@19.0.0-next.5
+  - @objectstack/knowledge-pgvector@19.0.0-next.5
+  - @objectstack/service-analytics@19.0.0-next.5
+  - @objectstack/service-cache@19.0.0-next.5
+  - @objectstack/service-package@19.0.0-next.5
+  - @objectstack/service-push@19.0.0-next.5
+  - @objectstack/service-sms@19.0.0-next.5
+  - @objectstack/trigger-api@19.0.0-next.5
+  - @objectstack/trigger-record-change@19.0.0-next.5
+  - @objectstack/trigger-schedule@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+  - @objectstack/console@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

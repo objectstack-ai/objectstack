@@ -24,6 +24,9 @@
  * [#39641] The two upgrade reports' topics are described to the messaging
  * service's topic registry at `kernel:ready`: a real `MessagingService`
  * registry behind the `messaging` service, so its own checks judge them.
+ *
+ * [#39646] Each variable the access upgrade topic declares renders against
+ * the payload this report really emitted.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +37,7 @@ import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
 import { resetPlatformAdminEmailMemo } from '@objectstack/core';
-import { MessagingService } from '@objectstack/service-messaging';
+import { interpolate, MessagingService } from '@objectstack/service-messaging';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
@@ -42,7 +45,8 @@ import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
-import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './security-plugin-start-hooks.js';
+import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
+import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const POSTURE_ENV = 'OS_TENANCY_POSTURE';
@@ -113,6 +117,9 @@ async function boot(
       for (const ps of m.permissions ?? []) (engine as any).registry.registerItem('permission', structuredClone(ps), 'name', m.id);
     }) },
     objectql: engine,
+    // The kernel this stands in for composes SecurityPlugin, so it carries an
+    // enforcing sharing service (the sharing floor reads only this flag).
+    sharing: { byIdWriteGateInstalled: true },
     metadata,
     protocol,
     messaging: { emit, ...messagingMembers },
@@ -174,6 +181,13 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
       candidates: [{ name: 'u1_sales_representative', positions: ['u1_sales_lead'] }],
     }]);
     expect(logger.error.mock.calls.some(([m]: any[]) => String(m).includes('no longer shipped under that name'))).toBe(true);
+  });
+
+  it('[#39646] every variable the topic declares renders against the payload this report sent', async () => {
+    const { emit } = await boot('single', true);
+    const input = (emit.mock.calls[0] as any[])[0];
+    expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === ACCESS_UPGRADE_TOPIC)!, input.payload, interpolate);
+    expect(input.payload.counts.reEnablements).toBe(1);
   });
 
   for (const posture of ['isolated', 'group'] as const) {
@@ -241,6 +255,7 @@ describe('the upgrade reports describe their topics to the messaging service at 
     for (const d of UPGRADE_REPORT_NOTIFICATION_TOPICS) {
       expect(rendered.find((t) => t.topic === d.topic)).toEqual({
         topic: d.topic, label: d.label.fallback, description: d.description.fallback,
+        variables: d.variables.map((v) => ({ name: v.name, description: v.description.fallback })),
       });
     }
     expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('notification topics were NOT described'))).toBe(false);

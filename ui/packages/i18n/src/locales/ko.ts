@@ -80,6 +80,10 @@ const ko = {
     collapse: '접기',
     addToFavorites: "즐겨찾기에 추가",
     removeFromFavorites: "즐겨찾기에서 제거",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}}에서 즐겨찾기됨",
+    openInApp: "{{app}}에서 열기",
+    unstar: "즐겨찾기 해제",
     loading: "로딩 중…",
     save: "저장",
     discard: "버리기",
@@ -363,6 +367,25 @@ const ko = {
       format: "형식: {{format}}",
       basicEditorHint: "서식 있는 텍스트 편집기 (기본)",
       placeholder: "내용을 입력하세요…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "서식",
+        bold: "굵게",
+        italic: "기울임꼴",
+        strike: "취소선",
+        heading2: "제목 2",
+        heading3: "제목 3",
+        bulletList: "글머리 기호 목록",
+        orderedList: "번호 매기기 목록",
+        quote: "인용",
+        code: "인라인 코드",
+        link: "링크",
+        linkAddress: "링크 주소",
+        linkApply: "적용",
+        linkRemove: "제거",
+        clearFormatting: "서식 지우기",
+        sourceNotice: "이 텍스트에는 편집기에서 표시할 수 없는 서식이 있어 HTML로 열립니다. 저장해도 아무것도 제거되지 않습니다.",
+      },
     },
     options: {
       empty: "선택할 수 있는 옵션이 없습니다",
@@ -390,6 +413,16 @@ const ko = {
       notConfigured: "{{value}} (구성되지 않음)",
       notInList: "{{value}} (목록에 없음)",
       useTyped: '"{{value}}" 사용',
+    },
+    notificationTopicVariables: {
+      declared: '이 주제가 보내는 값',
+      none: '이 주제는 자체 값을 보내지 않습니다.',
+      alwaysToo: '모든 템플릿에서 다음도 사용할 수 있습니다',
+      generic: '모든 템플릿에서 사용할 수 있는 값',
+      genericTitle: '알림 자체의 제목',
+      genericBody: '알림 자체의 본문',
+      genericTopic: '전송에 사용된 주제',
+      genericPayload: '이 주제가 보내는 그 밖의 값(키 이름으로 지정)',
     },
     quietHours: {
       timeZone: "시간대",
@@ -451,6 +484,7 @@ const ko = {
       refusedRange: "저장되지 않았습니다: {{detail}}",
       latitude: "위도",
       longitude: "경도",
+      useMyLocation: "내 위치 사용",
       refusedResidueOne:
         "저장되지 않았습니다: {{name}} “{{text}}”은(는) 숫자가 아닙니다. 일반 소수로 입력하세요(예: 30.2741, 120.1551).",
       refusedResidue:
@@ -477,13 +511,18 @@ const ko = {
       invalid:
         "저장되지 않음: “{{value}}”은(는) 날짜가 아닙니다. {{format}} 형식으로 입력하거나 달력에서 선택하세요.",
     },
+    timePicker: {
+      openClock: "시간 선택 열기",
+      invalid:
+        "저장되지 않음: “{{value}}”은(는) 시간이 아닙니다. {{format}} 형식으로 입력하거나 시계에서 선택하세요.",
+    },
     number: {
       badInput:
         "저장되지 않았습니다: 이 입력란의 텍스트는 숫자가 아닙니다. 일반 소수로 입력하세요(예: {{example}}).",
     },
     tags: {
       placeholder: "입력 후 Enter 키로 추가…",
-      add: "“{{value}}” 추가",
+      add: "{{value}} 추가",
     },
     color: {
       swatches: "색상",
@@ -1415,6 +1454,17 @@ const ko = {
   },
   detail: {
     editInlineHint: "더블클릭하여 편집",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '편집 모드',
+    longContentWrite: '작성',
+    longContentPreview: '미리 보기',
+    longContentSource: '소스',
+    longContentExpand: '펼치기',
+    longContentHint: '{{modifier}}↵ 저장 · Esc 취소',
+    longContentDiscardPrompt: '변경 사항을 버릴까요?',
+    longContentKeepEditing: '계속 편집',
+    longContentDiscard: '버리기',
+    editInForm: '폼에서 편집',
     systemActor: "시스템",
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
     unknownUser: "알 수 없음",
@@ -2219,9 +2269,14 @@ const ko = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '아직 불러오는 중',
+      retrying: '불러오기가 느립니다. 다시 시도하는 중…',
+      failed: '서버가 응답하지 않아 이 페이지를 불러오지 못했습니다.',
+    },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 권한 집합 할당'에서 권한 세트로 부여할 수 있습니다.",
+      accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 액세스 및 공유 → 권한 세트 부여'에서 권한 세트로 부여할 수 있습니다.",
     },
     saveAdvisoryTitle: "저장되었습니다 — 작성 검사에서 {{count}}건의 권장 사항이 발견되었습니다",
     saveAdvisoryTitle_one: "저장되었습니다 — 작성 검사에서 {{count}}건의 권장 사항이 발견되었습니다",
@@ -2466,6 +2521,7 @@ const ko = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: '추천 질문',
       discussing: "보는 중: {{target}}",
+      scopeAllApps: "범위: 모든 앱",
       focus: {
         pinned: "질문 대상: {{target}}",
         remove: "이 레코드에 대한 질문 중지",
@@ -2557,7 +2613,7 @@ const ko = {
       sourceBadgeModified: "수정됨",
       defaultValueHint: "기본값: {{value}}",
       envLockBadge: "환경 변수로 잠김",
-      envLockBadgeTitle: "환경 변수로 고정되어 UI에서 편집할 수 없습니다.",
+      envLockBadgeTitle: "플랫폼 관리자가 고정한 값이므로 여기에서 변경할 수 없습니다.",
       savedBeneathPin: "여기에도 값이 저장되어 있습니다. 환경 변수 값이 계속 적용되며, 변수를 제거하면 저장된 값이 다시 적용됩니다.",
       clearSaved: "저장된 값 지우기",
       clearSavedConfirm: "여기에 저장된 값을 지웁니다. 환경 변수를 제거해도 이 값으로 돌아가지 않습니다. 환경 변수 값은 계속 적용됩니다.",
@@ -2644,7 +2700,7 @@ const ko = {
       },
       connectAssistant: {
         title: '외부 AI 어시스턴트 연결',
-        todo: 'MCP를 통해 Claude, Doubao 같은 어시스턴트에서 본인으로서 이 시스템을 사용하세요. 내장 AI는 설정 → AI 및 Embedder에서 따로 설정합니다.',
+        todo: 'MCP를 통해 Claude, Doubao 같은 어시스턴트에서 본인으로서 이 시스템을 사용하세요. 내장 AI는 \'설정 → 앱 및 AI → AI 모델 서비스\'에서 따로 설정합니다.',
         done: 'AI 어시스턴트 또는 API 키가 연결되어 있습니다.',
         action: '연결',
       },
@@ -3245,6 +3301,15 @@ const ko = {
       socialButton: "{provider} 계정으로 가입",
       orText: "또는 이메일로 계속",
       captchaRetry: "다시 시도",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "계정을 만들면 {{terms}} 및 {{privacy}}에 동의하는 것으로 간주됩니다.",
+        termsOnly: "계정을 만들면 {{terms}}에 동의하는 것으로 간주됩니다.",
+        privacyOnly: "계정을 만들면 {{privacy}}을(를) 확인한 것으로 간주됩니다.",
+        terms: "서비스 약관",
+        privacy: "개인정보 처리방침",
+      },
       errors: {
         userExists: "해당 이메일로 이미 계정이 존재합니다. 로그인해 보세요.",
         selfRegistrationClosed: "이 시스템에서는 직접 가입을 받지 않습니다. 관리자에게 초대를 요청하세요.",
@@ -3289,7 +3354,7 @@ const ko = {
       phoneSuccessTitle: "비밀번호가 재설정되었습니다",
       phoneSuccessDescription: "비밀번호가 재설정되었습니다. 이제 새 비밀번호로 로그인할 수 있습니다.",
       noDeliveryTitle: "여기서는 재설정 링크를 이메일로 보낼 수 없습니다",
-      noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 비밀번호 재설정 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 '설정 → 사용자'에서 새 비밀번호를 설정해 줄 수 있습니다.",
+      noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 비밀번호 재설정 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 '설정 → 사용자 및 조직 → 사용자'에서 새 비밀번호를 설정해 줄 수 있습니다.",
     },
     resetPassword: {
       title: "새 비밀번호 설정",
@@ -3307,7 +3372,7 @@ const ko = {
     },
     verifyEmail: {
       title: "이메일 주소 확인",
-      description: "이메일 주소로 확인 링크를 보냈습니다. 링크를 클릭하여 계정을 확인하세요.",
+      description: "이메일 주소로 확인 링크와 6자리 코드를 보냈습니다. 링크를 클릭하거나 아래에 코드를 입력하세요.",
       sentTo: "전송 대상:",
       verifyingTitle: "확인 중…",
       verifyingDescription: "이메일을 확인하고 있습니다. 잠시 기다리세요.",
@@ -3324,7 +3389,12 @@ const ko = {
         "이메일 주소가 아직 확인되지 않았습니다. {{email}}(으)로 확인 링크를 보낸 후 링크를 클릭하여 계정을 확인하세요.",
       sendButton: "확인 이메일 보내기",
       resending: "전송 중…",
-      resent: "이메일이 전송되었습니다! 받은 편지함을 확인하세요",
+      codeLabel: "또는 이메일의 6자리 코드를 입력하세요",
+      codeInvalid: "코드가 올바르지 않습니다. 이메일을 확인하고 다시 시도하세요.",
+      codeExpired: "코드가 만료되었습니다. 새 이메일을 보내 새 코드를 받으세요.",
+      codeAttemptsExhausted: "잘못된 코드를 너무 많이 입력했습니다. 이메일의 링크를 사용하거나 나중에 새 이메일을 보내세요.",
+      codeFailed: "코드를 확인할 수 없습니다. 다시 시도하거나 이메일의 링크를 사용하세요.",
+      resendIn: "{{seconds}}초 후 다시 보내기",
       resentSuccess: "확인 이메일이 전송되었습니다!",
       resentDescription: "받은 편지함을 확인하고 확인 링크를 클릭하세요.",
       resendFailed: "확인 이메일을 다시 보낼 수 없습니다",
@@ -3534,7 +3604,8 @@ const ko = {
     default: "내 조직",
     switch: "조직 전환",
     createTitle: "조직 만들기",
-    createDescription: "조직은 팀이 협업할 수 있는 공유 공간입니다.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "조직은 팀이 함께 쓰는 공간입니다. 조직을 만들면 팀의 앱과 데이터가 있는 환경도 함께 준비됩니다.",
     createButton: "조직 생성",
     nameLabel: "조직 이름",
     namePlaceholder: "예: Acme Inc",
@@ -3603,6 +3674,11 @@ const ko = {
     starred: "즐겨찾기",
     removeFromFavorites: "즐겨찾기에서 {{name}} 제거",
     conversationUnavailable: "이 대화는 더 이상 사용할 수 없습니다",
+    appUnavailable: "앱을 사용할 수 없음",
+    starredWhen: "{{time}} 즐겨찾기함",
+    allFavorites: "전체 즐겨찾기",
+    favoritesUnowned: "기타",
+    favoriteEvicted: "즐겨찾기 한도({{max}}개)에 도달하여 “{{name}}”이(가) 즐겨찾기에서 제거되었습니다",
     allReports: "모든 보고서",
     collapse: '사이드바 접기',
     expand: '사이드바 펼치기',
@@ -3786,6 +3862,47 @@ const ko = {
     openAppInStudio: "App Studio에서 {{app}} 보기",
     viewInStudio: "App Studio에서 보기",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '오늘',
+    },
+    tasks: {
+      title: '내 작업',
+      open: '나에게 할당된 작업 열기',
+      empty: '아직 할당된 작업이 없습니다',
+      overdue: '기한 지남 · {{when}}',
+      untitled: '제목 없는 작업',
+      emptyInvite: '아직 목록이 비어 있습니다. 아래에서 첫 작업을 추가하세요.',
+      quickAdd: {
+        open: '작업 추가',
+        titleLabel: '작업 제목',
+        titlePlaceholder: '무엇을 해야 하나요?',
+        due: '마감',
+        assignee: '담당자',
+        submit: '작업 추가',
+        added: '작업이 추가되었습니다.',
+        addedElsewhere: '작업이 추가되었습니다. 다른 사람에게 할당되어 여기에는 표시되지 않습니다.',
+        failed: '작업을 추가하지 못했습니다.',
+      },
+    },
+    dock: {
+      label: '앱',
+      allApps: '모든 앱',
+      empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
+    },
+    ask: {
+      placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
+      send: '질문하기',
+      suggestions: {
+        overdueTasks: '기한이 지난 내 작업은?',
+        pendingApprovals: '내 승인을 기다리는 항목은?',
+        addField: '앱에 필드 추가 도와줘',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "이 시스템에서는 앱 만들기를 사용할 수 없습니다 — ‘메타데이터 관리’ 권한이 필요하지만 계정에 해당 권한이 없습니다.",
@@ -3875,12 +3992,24 @@ const ko = {
       approvals_one: "오늘 승인 대기 중인 항목이 {{count}}건 있습니다",
       approvals_other: "오늘 승인 대기 중인 항목이 {{count}}건 있습니다",
       none: "오늘은 처리할 일이 없습니다",
+      tasks: "완료되지 않은 작업이 {{count}}건 있습니다",
+      tasks_one: "완료되지 않은 작업이 {{count}}건 있습니다",
+      tasks_other: "완료되지 않은 작업이 {{count}}건 있습니다",
+      tasksOverdue: "완료되지 않은 작업이 {{count}}건 있습니다(기한 초과 {{overdue}}건)",
+      tasksOverdue_one: "완료되지 않은 작업이 {{count}}건 있습니다(기한 초과 {{overdue}}건)",
+      tasksOverdue_other: "완료되지 않은 작업이 {{count}}건 있습니다(기한 초과 {{overdue}}건)",
+      andTasks: ". 완료되지 않은 작업도 {{count}}건 있습니다",
+      andTasks_one: ". 완료되지 않은 작업도 {{count}}건 있습니다",
+      andTasks_other: ". 완료되지 않은 작업도 {{count}}건 있습니다",
+      andTasksOverdue: ". 완료되지 않은 작업도 {{count}}건 있습니다(기한 초과 {{overdue}}건)",
+      andTasksOverdue_one: ". 완료되지 않은 작업도 {{count}}건 있습니다(기한 초과 {{overdue}}건)",
+      andTasksOverdue_other: ". 완료되지 않은 작업도 {{count}}건 있습니다(기한 초과 {{overdue}}건)",
     },
     addApp: "앱 추가",
     appOpened: "{{time}}에 열람",
     open: "열기",
     recentApps: {
-      title: "최근 열린 항목",
+      title: "최근",
       itemType: {
         object: "오브젝트",
         dashboard: "대시보드",
@@ -3890,6 +4019,7 @@ const ko = {
         view: "목록 보기",
         record: "레코드",
         metadata: "메타데이터",
+        conversation: "대화",
       },
     },
     starredApps: {
@@ -4085,7 +4215,7 @@ const ko = {
     },
     page: {
       title: "휴지통",
-      subtitle: "개체를 선택하면 삭제된 레코드를 보고, 복원하거나, 휴지통을 비울 수 있습니다. 삭제된 레코드는 표시된 날짜까지 보관된 후 영구 삭제됩니다.",
+      subtitle: "관리하는 휴지통의 삭제된 레코드를 모두 최신순으로 표시합니다. 개체를 선택하면 해당 레코드만 보거나 휴지통을 비울 수 있습니다. 삭제된 레코드는 표시된 날짜까지 보관된 후 영구 삭제됩니다.",
       objectsList: "개체",
       objectsFilter: "개체 필터",
       noObjectsTitle: "관리할 휴지통이 없습니다",
@@ -4110,6 +4240,13 @@ const ko = {
       emptied_one: "삭제된 레코드 {{count}}개를 영구 삭제했습니다",
       emptied_other: "삭제된 레코드 {{count}}개를 영구 삭제했습니다",
       emptyFailed: "{{object}}의 휴지통을 비울 수 없습니다.",
+      allTitle: "삭제된 모든 레코드",
+      colObject: "개체",
+      overviewEmpty: "관리하는 휴지통에 삭제된 레코드가 없습니다.",
+      overviewLoadFailed: "휴지통을 읽을 수 없습니다.",
+      entryCount: "삭제된 레코드 {{count}}개",
+      entryCount_one: "삭제된 레코드 {{count}}개",
+      entryCount_other: "삭제된 레코드 {{count}}개",
     },
   },
   objectActions: {
@@ -4162,6 +4299,16 @@ const ko = {
     preferences: "환경설정",
     theme: "테마",
     language: "언어",
+    languageSearch: '언어 검색',
+    languageDialogDescription: '화면 표시 언어이자 회원님에게 발송되는 메시지에 사용되는 언어입니다.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '언어, 테마 및 알림',
+      accountTitle: '이 계정',
+      accountDescription: '화면 표시 언어이자 회원님에게 발송되는 알림과 메시지에 사용되는 언어입니다. 어디서 로그인하든 적용됩니다.',
+      browserTitle: '이 브라우저',
+      browserDescription: '이 브라우저에만 저장됩니다. 다른 브라우저나 기기는 각자의 설정을 사용합니다.',
+    },
   },
   report: {
     total: "합계",
@@ -4586,7 +4733,7 @@ const ko = {
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. 설정 → 현지화에서 변경할 수 있습니다.",
+    seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",
   },
   deploymentNotice: {
     title: "이 서버는 데이터와 시크릿을 자체 디스크에 보관하고 있습니다",
@@ -4626,6 +4773,7 @@ const ko = {
     statusRejected: "거부됨",
     statusExpired: "만료됨",
     expiredDetail: "기한 내에 처리되지 않았거나 요청한 사람이 접근 권한을 잃었습니다.",
+    sessionRequired: "서버가 이 결정을 거부했습니다. AI 작업은 본인의 로그인 세션에서만 승인하거나 거부할 수 있습니다.",
     colTool: "도구",
     colAction: "작업",
     colObject: "객체",
@@ -4764,6 +4912,14 @@ const ko = {
     recordCitations: {
       title: '레코드에서 인용',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '전체 레코드 열기',
+      notLocated: '인용된 구절을 본문에서 찾지 못했습니다.',
+      noBody: '이 레코드에는 표시할 본문이 없습니다.',
+      body: '본문',
+      resize: '드래그하여 너비 조정, 더블클릭하여 초기화',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '이 답변 평가',
@@ -4845,6 +5001,10 @@ const ko = {
       left_one: '{{count}}회 더 가능',
       left_other: '{{count}}회 더 가능',
     },
+    turnStopped: {
+      label: '중지됨',
+      note: '이미 적용된 변경 사항은 되돌려지지 않습니다.',
+    },
     questionCard: {
       aiAsks: 'AI 질문:',
       progress: '질문 {{current}}/{{total}}',
@@ -4861,6 +5021,7 @@ const ko = {
       aggregate_data: "관련 데이터 집계하기",
       get_record: "이 레코드 읽기",
       get_record_context: "이 레코드의 자료 읽기",
+      cite_records: '인용된 구절 확인',
       list_datasets: "사용 가능한 지표 확인하기",
       query_data: "필요한 데이터 조회하기",
       query_dataset: "지표로 조회하기",
@@ -4905,6 +5066,13 @@ const ko = {
       update_record: "레코드 변경하기",
       validate_expression: "표현식이 맞는지 확인하기",
       verify_build: "빌드 결과 대조하기",
+      start_app_building: "앱 구축 시작하기",
+      read_skill: "구축 가이드 읽기",
+      list_metadata_items: "메타데이터 항목 나열하기",
+      get_metadata_item: "메타데이터 항목 읽기",
+      list_drafts: "게시 대기 중인 초안 나열하기",
+      save_metadata_draft: "초안으로 저장하기",
+      delete_metadata_draft: "초안 삭제하기",
     },
     toolState: {
       agentActivity: "에이전트 활동",
@@ -4923,6 +5091,8 @@ const ko = {
       stepCount_other: "{{count}}단계",
       expand: "단계 보기",
       collapse: "단계 숨기기",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "답변을 작성하는 중…",
     },
     build: {
       issuesSummary: "이번 빌드에는 사용하기 전에 수정해야 할 부분이 있습니다. \"문제를 수정해 줘\"라고 답하면 어시스턴트가 수정합니다.",
@@ -5035,6 +5205,7 @@ const ko = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '이 승인은 결정 항목을 입력해야 합니다. 열어서 결정하세요.',
     recordUnresolvable: '이 레코드를 열 수 없습니다',
     loadMore: '더 보기',
     loadingMore: '로딩 중…',
@@ -5925,6 +6096,7 @@ const ko = {
     relatedList: {
       sourceUnresolved: "이 관련 목록의 데이터 소스를 확인할 수 없습니다",
       parentUnreadable: "이 관련 목록의 상위 레코드를 읽을 수 없습니다",
+      parentAbsent: "이 관련 목록의 상위 바인딩과 일치하는 “{{object}}” 레코드가 없어 관련 레코드를 나열할 상위 레코드가 없습니다.",
     },
     form: {
       sourceUnresolved: "이 양식의 데이터 소스를 확인할 수 없습니다",

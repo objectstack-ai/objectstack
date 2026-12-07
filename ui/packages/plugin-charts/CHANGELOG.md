@@ -1,5 +1,61 @@
 # @object-ui/plugin-charts
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 3e44a67: fix(plugin-charts): a chart's value axis is wide enough for its tick labels, so a currency tick such as `US$1.2万` is no longer cut to `JS$1.2万`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a bar, line, area, combo or scatter chart whose value-axis labels are long, such as a currency amount in a zh-CN session (`US$1.2万`, `US$3000万`).
+  
+  - **Each value axis is as wide as its widest tick label.** Every value axis drawn up the side of a chart was a fixed 48px wide, so the first letters of a long label were cut off at the chart's edge. The left axis, the right axis of a two-axis chart, both axes of a combo and the scatter y axis now grow to hold their labels.
+  - **The width is bounded.** An axis is never narrower than the 48px it used to be, so a chart with short labels looks exactly as before. It is never wider than 120px. On a measured chart, the axes drawn beside the plot together take at most a third of the chart's width, so a narrow dashboard tile keeps most of its room for the plot. Past that bound a very long label can still be cut at its first letter.
+- Updated dependencies [c9ea363]
+- Updated dependencies [37a2151]
+- Updated dependencies [f00ab66]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [4494911]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [8d081ed]
+- Updated dependencies [259cc46]
+- Updated dependencies [347998b]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [5baf187]
+- Updated dependencies [04eba3d]
+  - @object-ui/types@19.0.0-next.5
+  - @object-ui/components@19.0.0-next.5
+  - @object-ui/i18n@19.0.0-next.5
+  - @object-ui/core@19.0.0-next.5
+  - @object-ui/react@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

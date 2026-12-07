@@ -19,9 +19,10 @@
  *
  * ## What stays as served
  *
- * A served `lockedReason` (the server's "Set via env: NAME") is the server's
- * text and is shown verbatim as the title; only the fallback title, used when
- * the server names no reason, is the page's own copy.
+ * A served `lockedReason` on a lock a person stored is the reason they wrote,
+ * and is shown verbatim as the title. An `env`-sourced value's reason (the
+ * server's "Set via env: NAME") names a deployment variable the reader cannot
+ * set, so its title is the page's own sentence instead (objectstack#39710).
  *
  * ## The `Deprecated` chip has no producer today
  *
@@ -63,12 +64,20 @@ const DEPRECATED_REPLACED: Specifier = { ...COUNTRY, deprecated: true, replacedB
 /** Pinned by env, the server naming no reason: the chip shows the fallback title. */
 const LOCKED_NO_REASON: ResolvedSettingValue = { value: 'CN', source: 'env', locked: true };
 
-/** Pinned by env with a served reason: the server's text is the title, verbatim. */
+/** Pinned by env with a served reason: the reason names the variable, for the operator. */
 const LOCKED_WITH_REASON: ResolvedSettingValue = {
   value: 'CN',
   source: 'env',
   locked: true,
   lockedReason: 'Set via env: OS_LOCALIZATION_DEFAULT_COUNTRY',
+};
+
+/** Locked by a stored row with the reason its author wrote: shown as served. */
+const LOCKED_BY_ROW: ResolvedSettingValue = {
+  value: 'CN',
+  source: 'global',
+  locked: true,
+  lockedReason: 'Fixed by head office',
 };
 
 type Lang = 'en' | 'zh-CN';
@@ -99,10 +108,18 @@ describe('the env-lock chip under zh-CN reads in zh (objectui#12821)', () => {
     expect(el.getAttribute('title')).not.toMatch(LATIN);
   });
 
-  it("a served reason is the server's text, shown as served", async () => {
+  it('an env-pinned value says the platform administrator pinned it, never the variable (objectstack#39710)', async () => {
     renderRow('zh-CN', COUNTRY, LOCKED_WITH_REASON);
     const el = await chip(view.envLockBadge);
-    expect(el).toHaveAttribute('title', 'Set via env: OS_LOCALIZATION_DEFAULT_COUNTRY');
+    expect(el).toHaveAttribute('title', view.envLockBadgeTitle);
+    expect(el.getAttribute('title')).toContain('平台管理员');
+    expect(el.getAttribute('title')).not.toContain('OS_LOCALIZATION_DEFAULT_COUNTRY');
+  });
+
+  it('CONTROL: a reason stored with a row lock is shown as served', async () => {
+    renderRow('zh-CN', COUNTRY, LOCKED_BY_ROW);
+    const el = await chip(view.envLockBadge);
+    expect(el).toHaveAttribute('title', 'Fixed by head office');
   });
 });
 
@@ -123,11 +140,11 @@ describe('the Deprecated chip under zh-CN reads in zh (objectui#12821)', () => {
 });
 
 describe('the chips under en read exactly as they did (objectui#12821, must-not-change)', () => {
-  it('Locked by env, with the old fallback title', async () => {
+  it('Locked by env, its title naming who pinned it (objectstack#39710)', async () => {
     renderRow('en', COUNTRY, LOCKED_NO_REASON);
     const el = await chip('Locked by env');
     expect(el.textContent).toBe('Locked by env');
-    expect(el).toHaveAttribute('title', 'Pinned by environment variable — cannot be edited from the UI.');
+    expect(el).toHaveAttribute('title', 'Pinned by the platform administrator — it cannot be changed here.');
   });
 
   it('Deprecated, and Deprecated → replacedBy', async () => {

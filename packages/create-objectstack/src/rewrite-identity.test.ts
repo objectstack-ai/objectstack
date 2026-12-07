@@ -15,6 +15,9 @@ import {
   readTemplateNamespace,
   rewriteObjectNamePrefix,
   findStaleNamespacePrefixes,
+  readTemplatePackageIdentity,
+  rewritePackageIdentity,
+  findStalePackageIdentity,
 } from './rewrite-identity.js';
 
 let dir: string;
@@ -209,6 +212,140 @@ describe('findStaleNamespacePrefixes', () => {
   });
 });
 
+// ── Translation bundles: unquoted keys and the package entry ────────────────
+//
+// A translation bundle names what it translates by KEY, unquoted
+// (`objects: { blank_company: {`), and files the package's display name under
+// the package id (`packages: { 'com.example.blank': { name } }`). Both have to
+// move with the scaffold, or every language translates an object, an app and
+// a package the project does not have.
+describe('a translation bundle moves with the namespace', () => {
+  const writeBundle = (text: string) => {
+    fs.mkdirSync(path.join(dir, 'src', 'translations'), { recursive: true });
+    const file = path.join(dir, 'src', 'translations', 'ja.translation.ts');
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  const BUNDLE = [
+    'export const ja = {',
+    '  objects: {',
+    "    blank_company: { label: '会社', _views: { all: { label: 'すべて' } } },",
+    '    blank_contact: {',
+    "      label: '連絡先',",
+    '    },',
+    '  },',
+    "  apps: { blank_main_app: { label: 'メイン' } },",
+    '};',
+    '',
+  ].join('\n');
+
+  it('rewrites every unquoted `<ns>_x:` key, and the stale check then reads clean', () => {
+    const file = writeBundle(BUNDLE);
+    expect(rewriteObjectNamePrefix(path.join(dir, 'src'), 'blank', 'my_app')).toBe(3);
+    const after = fs.readFileSync(file, 'utf8');
+    expect(after).not.toMatch(/blank_/);
+    expect(after).toContain('    my_app_company: {');
+    expect(after).toContain('    my_app_contact: {');
+    expect(after).toContain('apps: { my_app_main_app: {');
+    expect(findStaleNamespacePrefixes(path.join(dir, 'src'), 'blank', 'my_app')).toEqual([]);
+  });
+
+  it('CONTROL: the stale check reports each unquoted key a skipped rewrite leaves', () => {
+    writeBundle(BUNDLE);
+    const stale = findStaleNamespacePrefixes(path.join(dir, 'src'), 'blank', 'my_app');
+    expect(stale.map((s) => s.line)).toEqual([3, 4, 8]);
+  });
+
+  it('judges a key by the new namespace too, when the new one extends the old (blank → blank_probe)', () => {
+    writeBundle(BUNDLE);
+    expect(rewriteObjectNamePrefix(path.join(dir, 'src'), 'blank', 'blank_probe')).toBe(3);
+    expect(findStaleNamespacePrefixes(path.join(dir, 'src'), 'blank', 'blank_probe')).toEqual([]);
+  });
+
+  it('leaves a key that merely contains the prefix, or a member access, alone', () => {
+    const text = "export const t = { nav_blank_tasks: 1, a: x.blank_company, 'blank': 2, crm_blank_contact: 3 };\n";
+    const file = writeBundle(text);
+    expect(rewriteObjectNamePrefix(path.join(dir, 'src'), 'blank', 'my_app')).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+  });
+});
+
+describe('the package entry moves with the package id and name', () => {
+  const from = { id: 'com.example.blank', name: 'Blank Starter' };
+  const to = { id: 'com.example.tasks-app', name: 'Tasks App' };
+  const writeBundle = (text: string) => {
+    fs.mkdirSync(path.join(dir, 'src', 'translations'), { recursive: true });
+    const file = path.join(dir, 'src', 'translations', 'de.translation.ts');
+    fs.writeFileSync(file, text);
+    return file;
+  };
+
+  it('reads the id and the name off the config, the literals the scaffolder overwrites', () => {
+    fs.writeFileSync(
+      path.join(dir, 'objectstack.config.ts'),
+      "export default defineStack({\n  manifest: {\n    id: 'com.example.blank',\n    namespace: 'blank',\n    name: 'Blank Starter',\n  },\n});\n",
+    );
+    expect(readTemplatePackageIdentity(dir)).toEqual(from);
+  });
+
+  it('rewrites the key and the name, inline or across lines, and a subscript of the id', () => {
+    const file = writeBundle(
+      [
+        "export const de = { packages: { 'com.example.blank': { name: 'Blank Starter' } } };",
+        'export const fr = { packages: {',
+        '  "com.example.blank": {',
+        '    name: "Blank Starter",',
+        '  },',
+        '} };',
+        "export const pick = bundle.packages['com.example.blank'];",
+        '',
+      ].join('\n'),
+    );
+    expect(rewritePackageIdentity(path.join(dir, 'src'), from, to)).toBe(5);
+    const after = fs.readFileSync(file, 'utf8');
+    expect(after).not.toMatch(/com\.example\.blank|Blank Starter/);
+    expect(after).toContain("{ 'com.example.tasks-app': { name: 'Tasks App' } }");
+    expect(after).toContain('"com.example.tasks-app": {\n    name: "Tasks App",');
+    expect(after).toContain("packages['com.example.tasks-app']");
+    expect(findStalePackageIdentity(path.join(dir, 'src'), from, to)).toEqual([]);
+  });
+
+  it('CONTROL: the stale check reports the entry a skipped rewrite leaves, on the line it starts', () => {
+    writeBundle("export const de = {\n  packages: { 'com.example.blank': { name: 'Blank Starter' } },\n};\n");
+    const stale = findStalePackageIdentity(path.join(dir, 'src'), from, to);
+    expect(stale).toEqual([
+      { file: path.join('translations', 'de.translation.ts'), line: 2, text: "packages: { 'com.example.blank': { name: 'Blank Starter' } }," },
+    ]);
+  });
+
+  it('CONTROL: a moved id still carrying the template name is stale', () => {
+    writeBundle("export const de = { packages: { 'com.example.tasks-app': { name: 'Blank Starter' } } };\n");
+    expect(findStalePackageIdentity(path.join(dir, 'src'), from, to)).toHaveLength(1);
+  });
+
+  it('moves the id only where it is a key: the same text as a value stays', () => {
+    const bare = { id: 'todo' };
+    const text = "export const t = { status: 'todo', options: ['todo', 'done'] };\n";
+    const file = writeBundle(text);
+    expect(rewritePackageIdentity(path.join(dir, 'src'), bare, { id: 'com.example.my-app', name: 'My App' })).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+  });
+
+  it('escapes a quote in the project name rather than breaking the literal', () => {
+    const file = writeBundle("export const de = { packages: { 'com.example.blank': { name: 'Blank Starter' } } };\n");
+    rewritePackageIdentity(path.join(dir, 'src'), from, { id: to.id, name: "Bob's App" });
+    expect(fs.readFileSync(file, 'utf8')).toContain("name: 'Bob\\'s App'");
+  });
+
+  it('is a no-op when nothing changes', () => {
+    const text = "export const de = { packages: { 'com.example.blank': { name: 'Blank Starter' } } };\n";
+    const file = writeBundle(text);
+    expect(rewritePackageIdentity(path.join(dir, 'src'), from, from)).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+    expect(findStalePackageIdentity(path.join(dir, 'src'), from, from)).toEqual([]);
+  });
+});
+
 // ── deriveManifestId — the pin the scaffold's id is held against ─────────────
 //
 // The rule is imported, never restated. A local copy of the regex is the very
@@ -264,5 +401,29 @@ describe('the bundled blank template', () => {
     const id = /\bid:\s*'([^']+)'/.exec(config)?.[1];
     expect(id, 'the template must declare a manifest id').toBeTruthy();
     expect(MANIFEST_ID_PATTERN.test(id as string), `template id ${id}`).toBe(true);
+  });
+
+  it('its whole src/, rewritten as a scaffold rewrites it, keeps no template namespace, id or name', () => {
+    // The real tree, translations included: every key the bundle files under
+    // the template's namespace and its package entry move, and the two stale
+    // checks the scaffolder throws on read clean.
+    const blank = path.join(path.dirname(fileURLToPath(import.meta.url)), 'templates', 'blank');
+    fs.cpSync(path.join(blank, 'src'), path.join(dir, 'src'), { recursive: true });
+    fs.copyFileSync(path.join(blank, 'objectstack.config.ts'), path.join(dir, 'objectstack.config.ts'));
+    const identity = readTemplatePackageIdentity(dir);
+    expect(identity).toEqual({ id: 'com.example.blank', name: 'Blank Starter' });
+    const src = path.join(dir, 'src');
+    // Vacuity guard: the bundle really carries unquoted keys and the package entry.
+    const ja = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
+    expect(ja).toMatch(/^ {4}blank_company: \{$/m);
+    expect(ja).toContain("'com.example.blank': { name: 'Blank Starter' }");
+    const to = { id: 'com.example.tasks-app', name: 'Tasks App' };
+    rewriteObjectNamePrefix(src, 'blank', 'tasks_app');
+    rewritePackageIdentity(src, { id: identity.id!, name: identity.name }, to);
+    expect(findStaleNamespacePrefixes(src, 'blank', 'tasks_app')).toEqual([]);
+    expect(findStalePackageIdentity(src, { id: identity.id!, name: identity.name }, to)).toEqual([]);
+    const after = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
+    expect(after).toMatch(/^ {4}tasks_app_company: \{$/m);
+    expect(after).toContain("'com.example.tasks-app': { name: 'Tasks App' }");
   });
 });

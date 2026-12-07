@@ -196,6 +196,14 @@ export interface RecordContextValue<TData = any, TObjectSchema = any> {
    */
   onToggleFavorite?: () => void;
   /**
+   * Host-injected, optional (objectstack#39945): the record is a favorite
+   * starred in another app. The record-header star then draws lit, and its
+   * press opens 「已收藏于 X」 with 「在 X 中打开」 and 「取消收藏」 in place of
+   * the toggle — one favorite per record, never a second one, never moved.
+   * Absent (`undefined` or `null`), the star toggles exactly as before.
+   */
+  favoriteElsewhere?: RecordFavoriteElsewhere | null;
+  /**
    * Host-injected, optional (objectui#13385): a one-line note about how the
    * object is managed, shown on hover and focus of the record header's
    * object-label chip (`RecordTitleChip` via `PageHeaderRenderer`), e.g.
@@ -212,6 +220,20 @@ export interface RecordContextValue<TData = any, TObjectSchema = any> {
    * controls in the overlay chrome.
    */
   embedded?: boolean;
+}
+
+/**
+ * What the record-header star offers for a record starred in another app
+ * (objectstack#39945): the owning app's name, already resolved by the host,
+ * and the two choices that app leaves.
+ */
+export interface RecordFavoriteElsewhere {
+  /** The owning app's display name, the X of 「已收藏于 X」. */
+  appLabel: string;
+  /** 「在 X 中打开」: open the record where it was starred. */
+  onOpen: () => void;
+  /** 「取消收藏」: remove the one favorite, in every app. */
+  onRemove: () => void;
 }
 
 const RecordContext = React.createContext<RecordContextValue | null>(null);
@@ -258,6 +280,7 @@ export const RecordContextProvider: React.FC<RecordContextProviderProps> = ({
     value.headerSystemActions,
     value.isFavorite,
     value.onToggleFavorite,
+    value.favoriteElsewhere,
     value.objectLabelNote,
   ]);
   return <RecordContext.Provider value={memo}>{children}</RecordContext.Provider>;

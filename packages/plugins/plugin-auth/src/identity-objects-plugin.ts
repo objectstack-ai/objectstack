@@ -15,6 +15,7 @@
  * await kernel.use(new ObjectQLPlugin());
  * await kernel.use(createIdentityObjectsPlugin());
  * await kernel.use(new SecurityPlugin());
+ * await kernel.use(new SharingServicePlugin()); // SecurityPlugin boots only beside it
  * ```
  *
  * It registers {@link authIdentityManifest}, the same list `AuthPlugin`

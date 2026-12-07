@@ -2529,6 +2529,9 @@ export class AutomationEngine implements IAutomationService {
         return RegistrationFacet.dryRun.call(registrationHost.of(this), definition, options);
     }
 
+    /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
+    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof RunFacet.childFlowStartRefusal> { return RunFacet.childFlowStartRefusal.call(runHost.of(this), flowName, context); }
+
     /**
      * @param options [#39282] `posture`, `strict` when omitted: the definition
      *   is refused for every rule, as at a write door. The automation plugin's
@@ -4454,27 +4457,27 @@ export class AutomationEngine implements IAutomationService {
     /**
      * Seed a `runAs:'user'` run context's authorization facts — `positions`,
      * `permissions` with the posture rung derived from them, the peer list
-     * `org_user_ids` and the user's `email` — for
-     * its `userId`, through the wired grants resolver: the one resolver the
-     * request path seeds a request's envelope through
-     * (`resolveUserAuthzGrants`, bridged by the automation plugin). Mutates
-     * `runContext`; a fact it already carries is kept verbatim, so only the
-     * missing ones are resolved (see the setup comment in
-     * {@link resolveRunContext} for why carried positions and permissions are
-     * never re-broadened).
+     * `org_user_ids` and the user's `email` — for its `userId`, through the wired
+     * grants resolver: the one resolver the request path seeds a request's envelope
+     * through (`resolveUserAuthzGrants`, bridged by the automation plugin). Mutates
+     * `runContext`; a fact it already carries is kept verbatim, so only the missing
+     * ones are resolved (see the setup comment in {@link resolveRunContext} for why
+     * carried positions and permissions are never re-broadened).
      *
      * Two callers, one resolution: run setup for the TRIGGER user
      * ({@link resolveRunContext}), and the decision switch for the DECIDER
      * ({@link resolveDecisionSegmentContext}), which hands this a context whose
-     * trigger-user facts it has already removed — so the decider's segment
-     * carries the decider's own positions, permission sets, peers and email,
-     * resolved exactly as the decider's own request resolves them, and never a
-     * copy of anybody else's.
+     * trigger-user facts it has already removed — so the decider's segment carries
+     * the decider's own positions, permission sets, peers and email, resolved exactly
+     * as the decider's own request resolves them, and never a copy of anybody else's.
      *
-     * A `runAs:'system'` run, a user-less run, a context carrying every fact,
-     * and an engine with no resolver wired resolve nothing. A `runAs:'system'`
-     * run therefore keeps the `principalKind` its launch door forwarded: no
-     * resolution here would re-seed it (ADR-0151 Non-goals).
+     * A `runAs:'system'` run, a user-less run, a context carrying every fact, and an
+     * engine with no resolver wired resolve nothing. A `runAs:'system'` run
+     * therefore keeps the `principalKind` its launch door forwarded: no resolution
+     * here would re-seed it (ADR-0151 Non-goals). [ADR-0090 D10] A run carrying
+     * `onBehalfOf` is the agent principal on the ceiling its launch door forwarded
+     * as `permissions`: it is never resolved from the person's grants, and a
+     * delegated run whose door forwarded no ceiling runs on an empty one.
      */
     private seedRunGrants(
         flowName: string,
@@ -5067,6 +5070,7 @@ export class AutomationEngine implements IAutomationService {
     hasSuspendedRun(runId: string): Promise<boolean> {
         return ResumeFacet.hasSuspendedRun.call(resumeHost.of(this), runId);
     }
+    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return ResumeFacet.suspendedRunDelegation.call(resumeHost.of(this), runId); }
 
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
@@ -5391,9 +5395,9 @@ export class AutomationEngine implements IAutomationService {
          * #33019 — this child's drop events (the ones its own terminal answer
          * carries), credited to the parent's awaiting step beside `summary`.
          */
-        droppedFields?: readonly DroppedFieldsEvent[],
+        droppedFields?: readonly DroppedFieldsEvent[], endingContext?: AutomationContext, // [ADR-0090 D10] ./run-parent-delegation.ts
     ): Promise<void> {
-        return ResumeFacet.bubbleToParent.call(resumeHost.of(this), run, output, summary, refusal, droppedFields);
+        return ResumeFacet.bubbleToParent.call(resumeHost.of(this), run, output, summary, refusal, droppedFields, endingContext);
     }
 
     /**
@@ -7803,6 +7807,7 @@ export class AutomationEngine implements IAutomationService {
             get store() { return engine.store; },
             validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
             warnIfNodeTypeVocabularyNeverSealed: (...a) => engine.warnIfNodeTypeVocabularyNeverSealed(...a),
+            get userGrantsResolver() { return engine.userGrantsResolver; },
         }));
         resumeHost.install((engine) => ({
             buildSubflowResumeSignal: (...a) => engine.buildSubflowResumeSignal(...a),

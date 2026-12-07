@@ -57,6 +57,8 @@ import { applyExtensionPlacements, fieldGroupKeysOf, placementContributorsOf } f
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
+import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { packageRuleHoldersOf, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
 import { recordUnitSummaryRefusal } from './record-unit-aggregate-door.js';
@@ -894,7 +896,7 @@ export class ObjectRegistrationFacet {
    * {@link foldObjectExtendersOnto} can apply it to a body that never came
    * from this registry without growing a second copy of the merge.
    */
-  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
+  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
     // [ADR-0029 D9.2a] Computed ONCE, over the base the fold starts from — never
     // re-derived from the running `merged`, which would make an extender's own
     // scalar look "authored" to the next extender and silently invert
@@ -931,6 +933,10 @@ export class ObjectRegistrationFacet {
     // [ADR-0162 D1] A tenant overlay base may add closed values of its own
     // and may not shorten the package's list, or break a field it names.
     if (owner && owner !== baseDefinition) merged = withPackagedClosedStates(owner, merged);
+    // [ruling 7411414171 (B)] The rule names the packages ship for this
+    // object: a `.custom` package's extension never replaces or switches off
+    // one of them. Computed once, over the contributors, as the sets above are.
+    const packaged = packageRuleHoldersOf(contributors);
     // [#28835] Each extension's `fields` as the merge took them, in fold order.
     const folded: FoldedExtensionFields[] = [];
     for (const contrib of contributors) {
@@ -956,7 +962,9 @@ export class ObjectRegistrationFacet {
           : extension;
         // [ADR-0162 D1] An extension's redeclaration of a field the served
         // `closedStates` names is refused where it would break the declaration.
-        merged = mergeObjectDefinitions(merged, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), tenantAuthored, tenantRules, tenantPatched, ownFields);
+        const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
+        merged = mergeObjectDefinitions(merged, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
+        if (customerLayer) reportHeldPairRules.call(this, String(baseDefinition.name ?? extension.name ?? ''), contrib, packaged);
         // [#28809] …and the same judge once more, over the admitted patches
         // against the owner's fields as MERGED, which only names: an admitted
         // option an earlier layer left out (an extension's `fields`

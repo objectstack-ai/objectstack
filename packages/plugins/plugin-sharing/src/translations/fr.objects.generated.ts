@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Partage d’enregistrement",
-    pluralLabel: "Partages d’enregistrements",
+    label: "Détail des partages",
+    pluralLabel: "Détail des partages",
     description: "Enregistrements partagés au-delà de leur propriétaire, une ligne par octroi.",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "Par objet"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "Le nom doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des tirets bas, par exemple route_web_leads. Il identifie la règle et ne peut pas être le nom d’une règle fournie par une application installée."
       }
     }
   }

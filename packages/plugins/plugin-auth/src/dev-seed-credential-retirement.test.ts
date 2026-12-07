@@ -31,6 +31,7 @@ import { ObjectKernel, hashApiKey, resolveApiKeyAdmission, type Plugin, type Plu
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AuthPlugin } from './auth-plugin.js';
 import type { AuthManager } from './auth-manager.js';
 import { DEV_SEED_CREDENTIAL_FIELD } from './dev-seed-credential.js';
@@ -163,6 +164,7 @@ async function boot(nodeEnv: string, options: { secondaryStorage?: SecondaryStor
     } as never),
   );
   await kernel.use(new SecurityPlugin());
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   if (options.also) await kernel.use(options.also);
   await kernel.bootstrap();
   const ql = kernel.getService<ObjectQL>('objectql');

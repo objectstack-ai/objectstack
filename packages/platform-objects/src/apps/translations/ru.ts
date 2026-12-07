@@ -12,6 +12,16 @@ export const ru: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('ru'),
   apps: {
+    workbench: {
+      label: 'Рабочее место',
+      description: 'Ваша повседневная работа: задачи, заметки и согласования',
+      navigation: {
+        nav_workbench_home: { label: 'Главная' },
+        nav_workbench_tasks: { label: 'Задачи' },
+        nav_workbench_notes: { label: 'Заметки' },
+        nav_workbench_approvals: { label: 'Согласования' },
+      },
+    },
     account: {
       label: 'Учётная запись',
       description: 'Личные настройки безопасности и удостоверения',
@@ -20,8 +30,15 @@ export const ru: TranslationData = {
         grp_account_security: { label: 'Безопасность' },
         grp_account_developer: { label: 'Разработчик' },
         grp_account_ai_assistant: { label: 'ИИ-ассистент' },
+        grp_account_menu: { label: 'Меню аккаунта' },
+        grp_account_menu_organization: { label: 'Организация' },
+        grp_account_menu_admin: { label: 'Администрирование' },
+        nav_account_menu_organizations: { label: 'Мои организации' },
+        nav_account_menu_create_organization: { label: 'Создать организацию' },
+        nav_account_menu_settings: { label: 'Настройки аккаунта' },
+        nav_account_menu_setup: { label: 'Настройка' },
         nav_account_profile: { label: 'Профиль' },
-        nav_account_mobile_app: { label: 'Мобильное приложение' },
+        nav_account_preferences: { label: 'Настройки' },
         nav_account_notifications: { label: 'Уведомления' },
         nav_account_notification_settings: { label: 'Настройки уведомлений' },
         nav_account_approvals: { label: 'Ждут моего решения' },
@@ -34,6 +51,7 @@ export const ru: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Подключить ИИ-ассистента' },
+        nav_authorized_assistants: { label: 'Разрешённые ИИ-ассистенты' },
       },
     },
     setup: {
@@ -114,6 +132,7 @@ export const ru: TranslationData = {
         nav_settings_ai: { label: 'Сервис моделей ИИ', keywords: ['ИИ и Embedder'] },
         nav_settings_knowledge: { label: 'Знания' },
         nav_knowledge_sync_states: { label: 'Состояние синхронизации знаний' },
+        nav_search_terms: { label: 'Поисковые термины' },
         nav_settings_lifecycle: { label: 'Хранение данных', keywords: ['Жизненный цикл данных'] },
         nav_recycle_bin: { label: 'Корзина' },
         nav_public_forms: { label: 'Публичные формы' },
@@ -260,9 +279,11 @@ export const ru: TranslationData = {
     },
     connect_agent: {
       label: 'Подключить ИИ-ассистента',
-      subtitle:
-        'Работайте с этой системой из Claude, Doubao и других ИИ-ассистентов. '
-        + 'Каждый действует от вашего имени: он видит и изменяет только то, что разрешают ваши собственные разрешения.',
+      subtitle: 'Находите данные и выполняйте задачи в этой системе прямо из Claude, Doubao и других ИИ-ассистентов.',
+    },
+    authorized_assistants: {
+      label: 'Разрешённые ИИ-ассистенты',
+      subtitle: 'ИИ-ассистенты, которым вы разрешили действовать от вашего имени. Отзовите доступ, и ассистент больше не сможет обращаться к этой системе.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

@@ -25,15 +25,13 @@ import { useFavorites } from '../hooks/useFavorites.js';
 import { useNavMemberGates, navEntriesShownToMember } from '../hooks/useNavMemberGates.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { matchAppBySegment } from '../utils/index.js';
+import { favoriteAppSegment, useFavoriteElsewhere, type FavoriteElsewhere } from './favoriteOwner.js';
+
+export { favoriteAppSegment };
 
 /** The favorite id of `objectName`'s list view `viewId`. */
 export function listViewFavoriteId(objectName: string, viewId: string): string {
   return ['view', objectName, viewId].join(':');
-}
-
-/** The app segment a console address names (`/apps/APP/...`), or `undefined`. */
-export function favoriteAppSegment(href: string): string | undefined {
-  return /^\/apps\/([^/?#]+)/.exec(href)?.[1];
 }
 
 /** The object a `view` favorite's id names (`view:OBJECT:VIEW`), or `undefined`. */
@@ -81,6 +79,12 @@ export interface ListViewFavorites {
   isFavorite: (viewId: string) => boolean;
   /** Whether the app's navigation already opens view `viewId` (its ☆ is disabled). */
   inMenu: (viewId: string) => boolean;
+  /**
+   * When view `viewId` is starred in another app (objectstack#39945): what its
+   * lit ☆ offers instead of a toggle, 「已收藏于 X」 with 「在 X 中打开」 and
+   * 「取消收藏」. `null` when it is not starred, or is starred here.
+   */
+  elsewhere?: (viewId: string) => FavoriteElsewhere | null;
   /** Star view `viewId` (shown as `label`), or take its star off. */
   toggle: (viewId: string, label: string) => void;
 }
@@ -105,6 +109,7 @@ export function useListViewFavorites({
   const { apps } = useMetadata();
   const gates = useNavMemberGates();
   const { isFavorite, toggleFavorite } = useFavorites();
+  const favoriteElsewhere = useFavoriteElsewhere(appSegment);
   const app = appSegment
     ? matchAppBySegment(((apps ?? []) as NavApp[]).filter((a) => a.active !== false), appSegment)
     : undefined;
@@ -124,8 +129,11 @@ export function useListViewFavorites({
   return {
     isFavorite: (viewId) => isFavorite(listViewFavoriteId(objectName, viewId)),
     inMenu: (viewId) => menuViewIds.has(viewId),
+    elsewhere: (viewId) => favoriteElsewhere(listViewFavoriteId(objectName, viewId)),
     toggle: (viewId, label) => {
       if (menuViewIds.has(viewId)) return;
+      // Starred in another app: the star offers the owner's choices, never a move.
+      if (favoriteElsewhere(listViewFavoriteId(objectName, viewId))) return;
       toggleFavorite({
         id: listViewFavoriteId(objectName, viewId),
         label,

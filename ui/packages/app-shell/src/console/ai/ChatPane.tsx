@@ -88,6 +88,7 @@ import {
   useComposerDraftHandoff,
   type PendingFirstMessage,
 } from './useDeferredFirstSend.js';
+import { useRecordReader } from './recordReader.js';
 
 interface ChatPaneProps {
   /**
@@ -104,8 +105,8 @@ interface ChatPaneProps {
    * "discussing" chip reads it, with the internal `type · name` pair on the
    * chip's tooltip (objectui#7254). Deliberately a SEPARATE prop and never part
    * of `surfaceContext` — that object is the `context.surface` data the agent
-   * receives (cloud#1610), which this must not change. Absent = the chip reads
-   * `type · name`, as before.
+   * receives (cloud#1610), which this must not change. Absent = no page chip:
+   * the internal pair is never drawn as its text.
    */
   surfaceArtifactLabel?: string;
   /**
@@ -140,6 +141,10 @@ interface ChatPaneProps {
   /** Page-owned stash for a first message sent before the conversation id resolved
    *  (survives this pane's id-keyed remount). See {@link useDeferredFirstSend}. */
   pendingFirstMessageRef: React.MutableRefObject<PendingFirstMessage | null>;
+  /** Bumped by the host each time it seeds `pendingFirstMessageRef` itself (the
+   *  drawer's handoff), so the replay runs for a seed no send of this pane made.
+   *  See {@link useDeferredFirstSend}'s `pendingSignal`. */
+  pendingSignal?: number;
   /** objectstack#32031 — creates the conversation on the first send (the host's
    *  `useChatConversation().ensureConversation`); no row exists before it.
    *  See {@link useDeferredFirstSend}. */
@@ -216,6 +221,7 @@ export function ChatPane({
   conversationFocus,
   initialMessages,
   pendingFirstMessageRef,
+  pendingSignal,
   ensureConversation,
   conversationCreateError,
   selectedModelId: hostSelectedModelId,
@@ -262,8 +268,31 @@ export function ChatPane({
     },
     [routerRootHref],
   );
+  // The `ai:chat` page's body reader (`RecordReaderDrawer.tsx`): where the
+  // host offers one, a record an answer cites or links opens in it, the body
+  // alone at the cited passage, and the conversation stays where it is.
+  const recordReader = useRecordReader();
   const openRecord = useCallback(
-    async (handoff: { objectName: string; recordId: string; anchor?: string }) => {
+    async (handoff: { objectName: string; recordId: string; anchor?: string; quote?: string; siblingQuotes?: string[]; context?: string }) => {
+      // Only a record opened FOR a passage (a cited quote, or a 出处 link whose
+      // answer cites passages of it) goes to the body reader; any other
+      // record link or `open_record` card opens the record as before.
+      if (recordReader && (handoff.quote || handoff.siblingQuotes?.length)) {
+        recordReader.open(
+          {
+            objectName: handoff.objectName,
+            recordId: handoff.recordId,
+            ...(handoff.anchor ? { anchor: handoff.anchor } : {}),
+            ...(handoff.quote ? { quote: handoff.quote } : {}),
+            ...(handoff.siblingQuotes?.length ? { siblingQuotes: handoff.siblingQuotes } : {}),
+            ...(handoff.context ? { context: handoff.context } : {}),
+          },
+          () => {
+            void appOfObject(handoff.objectName).then((app) => openInNewTab(recordOpenTarget(app, handoff)));
+          },
+        );
+        return;
+      }
       const app = await appOfObject(handoff.objectName);
       const to = recordOpenTarget(app, handoff);
       if (openLinksInNewTab) {
@@ -272,7 +301,7 @@ export function ChatPane({
       }
       navigate(to, handoff.anchor ? { state: { [RECORD_SECTION_OPENED_STATE]: nextSectionOpening() } } : undefined);
     },
-    [navigate, openLinksInNewTab, openInNewTab],
+    [navigate, openLinksInNewTab, openInNewTab, recordReader],
   );
 
   // objectstack#31869 — a `/list/OBJECT` link in an answer opens that list.
@@ -353,7 +382,8 @@ export function ChatPane({
 
   // ADR-0013 D2: reconcile a stream-transport failure instead of blindly
   // retrying. Shared across chat surfaces — see useReconcileOnError.
-  const { errorSuppressed, handleChatError, setMessagesRef, resetSuppression } =
+  // objectstack#40046: and after the person's Stop, which never reaches onError.
+  const { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, resetSuppression } =
     useReconcileOnError({ chatApi, conversationId });
 
   // ADR-0028: plan-filtered selectable AI model on the full-page Build/Ask
@@ -399,9 +429,13 @@ export function ChatPane({
   } = useObjectChat({
     api: chatApi,
     conversationId,
+    // objectstack#40047 — Stop tells the server to stop the turn, on the same
+    // AI service the conversation is read from.
+    turnStopApiBase: apiBase,
     // ADR-0028: the user's picked model (or the env default) rides each request.
     model: effectiveModelId,
     onError: handleChatError,
+    onStopped: handleChatStop,
     body: {
       context: {
         // objectstack#30043 — the app the user has selected, never a constant:
@@ -432,6 +466,9 @@ export function ChatPane({
   useEffect(() => {
     setMessagesRef.current = setMessages;
   }, [setMessages]);
+  // Assigned in render, not in an effect: a look after a Stop must see a
+  // Regenerate that started in this very render as busy.
+  busyRef.current = isLoading;
 
   // ── The one conversion: where the hook's values enter this page's
   // runtime-typed world (objectui#4437) ──────────────────────────────────────
@@ -650,6 +687,7 @@ export function ChatPane({
     conversationId,
     pendingRef: pendingFirstMessageRef,
     doSend,
+    pendingSignal,
     // #2450 — this pane's agent surface; a stash targeted at another surface
     // is held, never consumed here.
     agentRoute: activeAgent ? agentRouteName(activeAgent) : undefined,
@@ -818,15 +856,16 @@ export function ChatPane({
   );
 
   // objectui#8219 / objectui#7254 — the page chip READS the artifact's display
-  // label when the host has one, and keeps the internal `type · name` pair
-  // REACHABLE on its tooltip. No label → the pair, as before.
+  // label, and keeps the internal `type · name` pair REACHABLE on its tooltip.
+  // No label → no chip: the pair is never the chip's text, so a page whose
+  // label is still loading shows nothing rather than flashing the pair.
   const surfaceChipTitle = surfaceContext?.artifact
     ? `${surfaceContext.artifact.type} · ${surfaceContext.artifact.name}`
     : undefined;
-  const surfaceChipLabel = surfaceContext?.artifact
+  const surfaceChipLabel = surfaceContext?.artifact && surfaceArtifactLabel
     ? t('console.ai.discussing', {
         defaultValue: 'Viewing: {{target}}',
-        target: surfaceArtifactLabel || surfaceChipTitle,
+        target: surfaceArtifactLabel,
       })
     : undefined;
   // objectstack#36999 / objectstack#37861 — while the agent honours a focus,

@@ -65,7 +65,9 @@ export function useChatDockControl(): ChatDockControl | null {
 /**
  * Open the assistant on a target: in place, in the hosting layout's drawer; with
  * no host, by navigating to the target's pre-drawer address (the handoff rides
- * navigation state, never the URL).
+ * navigation state, never the URL). Its files ride there too: a `File` is
+ * structured-cloneable, so it survives the history entry, and the console
+ * reads the handoff once and clears that entry's state.
  */
 export function useOpenAssistant(): (target?: ChatDockTarget | null, handoff?: BuilderHandoffState) => void {
   const control = useChatDockControl();
@@ -79,6 +81,8 @@ export function useOpenAssistant(): (target?: ChatDockTarget | null, handoff?: B
       const state: BuilderHandoffState = {};
       if (handoff?.handoffPrompt) state.handoffPrompt = handoff.handoffPrompt;
       if (handoff?.parentConversationId) state.parentConversationId = handoff.parentConversationId;
+      // objectstack#39878 — the prompt's files ride with it, as they would in memory.
+      if (handoff?.files && handoff.files.length > 0) state.files = handoff.files;
       const to = aiAddressOf(target ?? undefined, agentRouteName);
       if (Object.keys(state).length > 0) navigate(to, { state });
       else navigate(to);

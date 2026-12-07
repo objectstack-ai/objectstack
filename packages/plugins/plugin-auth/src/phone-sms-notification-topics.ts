@@ -15,28 +15,55 @@
  * and the registry keeps nothing from the refused call: the template topic
  * picker then does not offer either topic, unless the organization has
  * stored it. The texts are sent either way.
+ *
+ * Each text is a catalog key of this package's own bundle (the `messages`
+ * group, `translations/phone-sms-topics.ts`, loaded on the same hook) with its
+ * English entry as the fallback.
  */
 
-import type { NotificationTopicDescriptor } from '@objectstack/service-messaging';
+import type { NotificationTopicDescriptor, NotificationTopicText } from '@objectstack/service-messaging';
 import { PHONE_SMS_TOPICS } from './phone-sms-texts.js';
+import {
+  enPhoneSmsTopicMessages as EN,
+  type PhoneSmsTopicMessageId,
+} from './translations/phone-sms-topics.js';
 
-/** The two topics, each with its name and when it fires. */
-export const PHONE_SMS_NOTIFICATION_TOPICS: readonly NotificationTopicDescriptor[] = [
+function text(id: PhoneSmsTopicMessageId): Required<NotificationTopicText> {
+  return { key: `messages.${id}`, fallback: EN[id] };
+}
+
+function variable(name: string, id: PhoneSmsTopicMessageId) {
+  return { name, description: text(id) };
+}
+
+/**
+ * The two topics, each with its name, when it fires and the variables it
+ * sends: exactly the `data` members `deliverPhoneOtp` and `sendPhoneInviteSms`
+ * (`auth-manager-email-sms-delivery.ts`) hand `renderPhoneSmsBody`, which a
+ * template row renders as `{{ name }}` or `{{ payload.name }}`.
+ */
+export const PHONE_SMS_NOTIFICATION_TOPICS = [
   {
     topic: PHONE_SMS_TOPICS.otp,
-    label: { fallback: 'Phone verification code' },
-    description: {
-      fallback: 'A person asked to sign in or reset their password with their phone number; the text message carries a one-time code.',
-    },
+    label: text('authPhoneOtpTopicLabel'),
+    description: text('authPhoneOtpTopicDescription'),
+    variables: [
+      variable('code', 'authPhoneOtpCodeVariable'),
+      variable('appName', 'authPhoneSmsAppNameVariable'),
+      variable('minutes', 'authPhoneOtpMinutesVariable'),
+    ],
   },
   {
     topic: PHONE_SMS_TOPICS.invite,
-    label: { fallback: 'Phone account invitation' },
-    description: {
-      fallback: 'An administrator imported a person with a phone number and chose to invite them; the text message tells them how to sign in.',
-    },
+    label: text('authPhoneInviteTopicLabel'),
+    description: text('authPhoneInviteTopicDescription'),
+    variables: [
+      variable('appName', 'authPhoneSmsAppNameVariable'),
+      variable('baseUrl', 'authPhoneInviteBaseUrlVariable'),
+      variable('loginUrl', 'authPhoneInviteLoginUrlVariable'),
+    ],
   },
-];
+] as const satisfies readonly NotificationTopicDescriptor[];
 
 /** The logger slice the refusal is reported on. */
 export interface PhoneSmsTopicLogger {

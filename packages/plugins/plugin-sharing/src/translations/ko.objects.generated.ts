@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "레코드 공유",
-    pluralLabel: "레코드 공유",
+    label: "공유 내역",
+    pluralLabel: "공유 내역",
     description: "소유자 외의 사람에게 공유된 레코드로, 부여마다 한 행입니다.",
     fields: {
       id: {
@@ -416,6 +416,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       by_object: {
         label: "객체별"
+      }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다(예: route_web_leads). 이름은 규칙을 식별하며, 설치된 앱이 제공하는 규칙의 이름과 같을 수 없습니다."
       }
     }
   }

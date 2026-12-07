@@ -97,6 +97,7 @@ import type { HandleClickModifiers } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
+import { useFormSaveFeedback } from './formSaveFeedback';
 
 /**
  * The create / edit form, loaded the first time one opens (objectstack#37444).
@@ -966,8 +967,10 @@ type FormMode = 'create' | 'edit' | 'view';
  *
  *   - `packages/app-shell/src/views/ObjectView.tsx:1718` — the React host
  *     defines the callback; it is passed at `:2481` and `:2524`.
- *   - `packages/app-shell/src/views/studio-design/StudioDesignSurface.tsx:2575`
- *     — the Studio design surface, as `renderListView={renderStudioGridList}`.
+ *   - `packages/app-shell/src/views/studio-design/DataPillar.tsx` — the Studio
+ *     object designer's Records tab, as `renderListView={renderStudioGridList}`.
+ *     The ruling's base measured this supplier in `StudioDesignSurface.tsx`,
+ *     before the surface was split into its pillar files.
  *
  * The registered renderer is `ObjectViewRenderer` (`./index.tsx:58`), which
  * renders `ObjectView` with `schema` and `dataSource` only and passes no
@@ -1939,12 +1942,25 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     if (schema.objectName) notifyDataChanged({ objectName: schema.objectName });
   }, [schema.objectName]);
 
+  // The form's save names the record it wrote (`ux-conventions.write-feedback`).
+  const toastFormSave = useFormSaveFeedback({
+    dataSource,
+    objectName: schema.objectName,
+    objectDef: objectSchema,
+    mode: formMode,
+    isOpen: isFormOpen,
+    recordId: selectedRecord
+      ? ((selectedRecord.id || selectedRecord._id) as string | undefined)
+      : undefined,
+  });
+
   // Handle form submission
-  const handleFormSuccess = useCallback(() => {
+  const handleFormSuccess = useCallback((saved?: unknown) => {
+    toastFormSave(saved);
     setIsFormOpen(false);
     setSelectedRecord(null);
     announceOwnWrite();
-  }, [announceOwnWrite]);
+  }, [announceOwnWrite, toastFormSave]);
 
   // Handle form cancellation
   const handleFormCancel = useCallback(() => {

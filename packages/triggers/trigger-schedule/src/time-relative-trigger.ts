@@ -744,6 +744,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     record,
                     object: desc.object,
                     event: 'time_relative',
+                    // A sweep is the system's own start: the positive mark a
+                    // subflow or map step admits a user-less run on.
+                    startedBySystem: true,
                     // [commit ecdfc9411] The acting organization — the same key a
                     // record-change run inherits from its triggering session,
                     // and the one `notify-node.ts` and the run-history writer

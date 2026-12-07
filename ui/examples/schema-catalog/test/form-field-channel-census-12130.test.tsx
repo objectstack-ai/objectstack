@@ -304,32 +304,50 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
   },
   // objectstack#35688 — the list grid's cell editor (`ObjectGrid` through
   // `FieldEditWidget`) sets these two; a form never does. The typed inputs,
-  // rating and record pickers read them since S3 (objectstack#36023).
+  // rating and record pickers read them since S3 (objectstack#36023); radio
+  // and checkboxes since objectstack#40007; `inCell` alone also by the code
+  // and JSON boxes (objectstack#40010), which size the in-place popover.
   inCell: {
     readers: [
-      'props@fields/src/widgets/ColorField.tsx', 'props@fields/src/widgets/CurrencyField.tsx',
-      'props@fields/src/widgets/EmailField.tsx', 'props@fields/src/widgets/LookupField.tsx',
-      'props@fields/src/widgets/MultiSelectField.tsx', 'props@fields/src/widgets/NumberField.tsx',
-      'props@fields/src/widgets/PercentField.tsx', 'props@fields/src/widgets/PhoneField.tsx',
+      'props@fields/src/widgets/CheckboxesField.tsx', 'props@fields/src/widgets/CodeField.tsx',
+      'props@fields/src/widgets/ColorField.tsx',
+      'props@fields/src/widgets/CurrencyField.tsx', 'props@fields/src/widgets/EmailField.tsx',
+      'props@fields/src/widgets/LookupField.tsx', 'props@fields/src/widgets/MultiSelectField.tsx',
+      'props@fields/src/widgets/NumberField.tsx', 'props@fields/src/widgets/ObjectField.tsx',
+      'props@fields/src/widgets/PercentField.tsx',
+      'props@fields/src/widgets/PhoneField.tsx', 'props@fields/src/widgets/RadioField.tsx',
       'props@fields/src/widgets/RatingField.tsx', 'props@fields/src/widgets/TagsField.tsx',
-      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/TimeField.tsx',
-      'props@fields/src/widgets/UrlField.tsx',
+      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/UrlField.tsx',
+      // The `time` picker (objectstack#40010) in place of the native `TimeField`.
+      'props@fields/src/widgets/date-picker/TimePickerField.tsx',
     ],
     why: 'RUNTIME SLOT (objectstack#35688) — host plumbing: the grid cell editor asks for the in-cell face; where a '
       + 'widget is drawn is the host\'s fact, not something a form document authors.',
   },
   onCommit: {
     readers: [
-      'props@fields/src/widgets/ColorField.tsx', 'props@fields/src/widgets/CurrencyField.tsx',
-      'props@fields/src/widgets/EmailField.tsx', 'props@fields/src/widgets/LookupField.tsx',
-      'props@fields/src/widgets/MultiSelectField.tsx', 'props@fields/src/widgets/NumberField.tsx',
-      'props@fields/src/widgets/PercentField.tsx', 'props@fields/src/widgets/PhoneField.tsx',
+      'props@fields/src/widgets/CheckboxesField.tsx', 'props@fields/src/widgets/ColorField.tsx',
+      'props@fields/src/widgets/CurrencyField.tsx', 'props@fields/src/widgets/EmailField.tsx',
+      'props@fields/src/widgets/LookupField.tsx', 'props@fields/src/widgets/MultiSelectField.tsx',
+      'props@fields/src/widgets/NumberField.tsx', 'props@fields/src/widgets/PercentField.tsx',
+      'props@fields/src/widgets/PhoneField.tsx', 'props@fields/src/widgets/RadioField.tsx',
       'props@fields/src/widgets/RatingField.tsx', 'props@fields/src/widgets/TagsField.tsx',
-      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/TimeField.tsx',
-      'props@fields/src/widgets/UrlField.tsx',
+      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/UrlField.tsx',
+      // The `time` picker (objectstack#40010) in place of the native `TimeField`.
+      'props@fields/src/widgets/date-picker/TimePickerField.tsx',
     ],
     why: 'RUNTIME SLOT (objectstack#35688) — a host-supplied function (the grid cell editor\'s commit); JSON has no '
       + 'function value (the objectui#6124 shape).',
+  },
+  // objectstack#39988 — the side the in-cell figure sits on: the list grid
+  // hands its column's; the record page hands none.
+  inCellAlign: {
+    readers: [
+      'props@fields/src/widgets/CurrencyField.tsx', 'props@fields/src/widgets/NumberField.tsx',
+      'props@fields/src/widgets/PercentField.tsx',
+    ],
+    why: 'RUNTIME SLOT (objectstack#39988) — host plumbing: the side of the cell the host draws the value on is the '
+      + 'host\'s fact, not something a form document authors.',
   },
   // ── runtime-only, by an existing ruling ─────────────────────────────────
   field: {
@@ -365,6 +383,15 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       + 'loose `FormFieldSchema` or anywhere else, is no stamp; and a record form stamps every field it draws, '
       + 'generated or inline, in the one step every layout draws through (`gateFormFields`), dropping an authored '
       + 'key first. Not declared here, deliberately: no document authors it.',
+  },
+  formObject: {
+    readers: ['entry@fields/src/widgets/permissionSetHolders.ts'],
+    why: 'RUNTIME-ONLY (objectstack#32795, objectstack#39660) — the object a record form edits, stamped '
+      + '(`withFormObject`, `FORM_OBJECT_KEY`) by the record form\'s field builders on the widgets that read it: '
+      + '`permission-ref`, `notification-topic`, `notification-channel`. A widget receives one field, not the '
+      + 'object; which object a form edits is the host\'s fact, not something a form document authors. The '
+      + '`permission-ref` and topic reads wait for a loaded list, so a render with no list never reaches them; '
+      + 'the channel face reads it on render to pick which list to load.',
   },
   homeAmountSource: {
     readers: [CURRENCY],
@@ -408,7 +435,7 @@ const DECLARED_BY_12130: Readonly<Record<string, readonly string[]>> = {
   // recorder sees. The effects file measures where it lands, type by type.
   className: [
     'checkboxes', 'currency', 'filter-condition', 'multiselect', 'object-ref', 'password',
-    'percent', 'radio', 'rating', 'recipient-picker', 'shareable-object-ref', 'tags',
+    'percent', 'queue-ref', 'radio', 'rating', 'recipient-picker', 'shareable-object-ref', 'tags',
   ],
 };
 

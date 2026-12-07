@@ -9,10 +9,16 @@
  *   the spec says the console offers creating, switching and leaving
  *   organizations only when it is on. It is default-on: absent reads as on.
  * - `features.cloudManaged` — the cloud's control plane runs this environment.
- *   Organizations are created on the cloud there, so the console offers no
- *   create entry; the cloud adds its own entries through the existing
- *   `manifest.navigationContributions` path, never through this menu. Absent
- *   reads as not managed.
+ *   Organizations live on the cloud there, so the built-in organization rows
+ *   and the switcher yield; the cloud adds its own row through the existing
+ *   `manifest.navigationContributions` path into the Account app's
+ *   `grp_account_menu_organization`, never through a menu slot. Absent reads
+ *   as not managed.
+ * - `features.hostOrganizationMenu` — the host serves its own organization
+ *   entries (objectstack#40089): a host option, never package metadata, for a
+ *   host the cloud does not manage that still contributes its own row (the
+ *   cloud control plane). The built-in rows and the switcher yield, as under
+ *   `cloudManaged`. Absent reads as off.
  * - `features.tenancyPosture` — how to render organization context (ADR-0105
  *   D1): under `group` the switcher picks the WRITE target, so it says so.
  *
@@ -36,6 +42,8 @@ export interface OrgMenuPosture {
   multiOrgEnabled: boolean;
   /** `features.cloudManaged === true`. */
   cloudManaged: boolean;
+  /** `features.hostOrganizationMenu === true` (objectstack#40089). */
+  hostOrganizationMenu: boolean;
   /** `features.tenancyPosture` when it is a recognised posture, else `undefined`. */
   tenancyPosture: TenancyPosture | undefined;
 }
@@ -43,6 +51,7 @@ export interface OrgMenuPosture {
 const UNRESOLVED: OrgMenuPosture = {
   multiOrgEnabled: true,
   cloudManaged: false,
+  hostOrganizationMenu: false,
   tenancyPosture: undefined,
 };
 
@@ -52,6 +61,7 @@ export function readOrgMenuPosture(features: AuthPublicConfig['features'] | null
   return {
     multiOrgEnabled: features?.multiOrgEnabled !== false,
     cloudManaged: features?.cloudManaged === true,
+    hostOrganizationMenu: features?.hostOrganizationMenu === true,
     tenancyPosture:
       typeof posture === 'string' && (POSTURES as readonly string[]).includes(posture)
         ? (posture as TenancyPosture)
@@ -59,57 +69,61 @@ export function readOrgMenuPosture(features: AuthPublicConfig['features'] | null
   };
 }
 
-export interface OrgMenuEntries {
-  /** "My Organizations" → `/organizations?manage=1`. */
-  myOrganizations: boolean;
-  /** "Switch organization" — the organization switcher, inside the avatar menu. */
-  switchOrganization: boolean;
-  /** "Create organization" → `/organizations?create=1`. */
-  createOrganization: boolean;
+/**
+ * Whether the account menu offers the built-in organization switcher: on a
+ * multi-organization deployment the cloud does not manage, at two or more
+ * memberships (one has nothing to switch to). The menu's organization ROWS are
+ * the Account app's declared `grp_account_menu_organization` (objectstack#39901),
+ * gated by the same served flags in metadata; on a cloud-managed environment
+ * the cloud contributes its own there, so the switcher yields as well, and so
+ * it does where the host serves its own organization entries
+ * (`hostOrganizationMenu`, objectstack#40089).
+ */
+export function offersOrganizationSwitcher(input: {
+  posture: Pick<OrgMenuPosture, 'multiOrgEnabled' | 'cloudManaged'> & Partial<Pick<OrgMenuPosture, 'hostOrganizationMenu'>>;
+  membershipCount: number;
+}): boolean {
+  return (
+    input.posture.multiOrgEnabled &&
+    !input.posture.cloudManaged &&
+    input.posture.hostOrganizationMenu !== true &&
+    input.membershipCount > 1
+  );
 }
 
 /**
- * The avatar menu's organization entries for one deployment and one member.
- *
- * - single-tenant (`multiOrgEnabled` off) ⇒ none;
- * - multi-organization ⇒ My Organizations and Create organization, plus Switch
- *   organization only at two or more memberships (one has nothing to switch to);
- * - cloud-managed ⇒ no Create organization.
- *
- * `hasOrgSection` is the member's own organization context (memberships still
- * loading, any membership, or an active organization): with none there is
- * nothing to manage or switch, as before.
+ * The served `features` of `GET /auth/config`: `undefined` until the answer is
+ * in, then the answer's `features` (`null` when it carried none or the read
+ * failed — the server still enforces).
  */
-export function orgMenuEntries(input: {
-  posture: Pick<OrgMenuPosture, 'multiOrgEnabled' | 'cloudManaged'>;
-  hasOrgSection: boolean;
-  membershipCount: number;
-}): OrgMenuEntries {
-  const offered = input.posture.multiOrgEnabled && input.hasOrgSection;
-  return {
-    myOrganizations: offered,
-    switchOrganization: offered && input.membershipCount > 1,
-    createOrganization: offered && !input.posture.cloudManaged,
-  };
-}
-
-export function useOrgMenuPosture(): OrgMenuPosture {
+export function useServedFeatures(): AuthPublicConfig['features'] | null | undefined {
   const { getAuthConfig } = useAuth();
-  const [posture, setPosture] = useState<OrgMenuPosture>(UNRESOLVED);
+  // A host with no config read has no answer to wait for.
+  const [features, setFeatures] = useState<AuthPublicConfig['features'] | null | undefined>(() =>
+    typeof getAuthConfig === 'function' ? undefined : null,
+  );
 
   useEffect(() => {
     let cancelled = false;
-    getAuthConfig?.()
+    if (typeof getAuthConfig !== 'function') return;
+    getAuthConfig()
       .then((cfg) => {
-        if (!cancelled) setPosture(readOrgMenuPosture(cfg?.features));
+        if (!cancelled) setFeatures(cfg?.features ?? null);
       })
       .catch(() => {
-        /* config unavailable — keep the absent readings; the server still enforces */
+        if (!cancelled) setFeatures(null);
       });
     return () => {
       cancelled = true;
     };
   }, [getAuthConfig]);
 
-  return posture;
+  return features;
+}
+
+export function useOrgMenuPosture(): OrgMenuPosture {
+  const features = useServedFeatures();
+  // Until the answer is in, and when it carries no features, the spec's
+  // absent readings stand.
+  return features ? readOrgMenuPosture(features) : UNRESOLVED;
 }

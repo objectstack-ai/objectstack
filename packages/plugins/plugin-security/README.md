@@ -27,11 +27,19 @@ pnpm add @objectstack/plugin-security
 ```typescript
 import { ObjectKernel } from '@objectstack/core';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 
 const kernel = new ObjectKernel();
 kernel.use(new SecurityPlugin());
+kernel.use(new SharingServicePlugin());
 await kernel.bootstrap();
 ```
+
+A kernel that composes `SecurityPlugin` boots only with an enforcing record-sharing service:
+mount `SharingServicePlugin` from `@objectstack/plugin-sharing` on the same kernel, or
+`bootstrap()` is refused with `SecurityWithoutSharingError`. `SecurityPlugin` decides which
+objects and operations a principal may use; the sharing service decides which rows. On a host
+that runs one kernel per environment, mount it on every kernel that composes `SecurityPlugin`.
 
 ### Multi-tenant vs single-tenant
 

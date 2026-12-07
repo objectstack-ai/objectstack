@@ -15,8 +15,8 @@
  */
 
 // Plugin
-export { MessagingServicePlugin } from './messaging-service-plugin.js';
-export type { MessagingServicePluginOptions } from './messaging-service-plugin.js';
+export { MessagingServicePlugin, MESSAGING_HTTP_DOORS_SERVICE } from './messaging-service-plugin.js';
+export type { MessagingServicePluginOptions, MessagingHttpDoors } from './messaging-service-plugin.js';
 
 // Service + types
 export { MessagingService, NOTIFICATION_EVENT_OBJECT } from './messaging-service.js';

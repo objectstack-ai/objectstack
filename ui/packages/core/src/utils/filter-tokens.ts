@@ -119,6 +119,17 @@ export interface FilterTokenScope {
    */
   recordId?: string | null;
   /**
+   * objectstack#40179 — the host is still learning the session values: `true`
+   * while `currentUserId` / `currentOrgId` are not known YET (the console's
+   * organization list has not answered), as opposed to known to be absent.
+   * Resolution ignores it (an unknown value is still left as written, so a
+   * filter never widens); it lets a surface that reads ONE row by such a
+   * filter draw its pending face instead of reading "no row" early and
+   * drawing a loud absence that the session answer then takes back. Unset
+   * reads as settled, so a host that never says it keeps today's behaviour.
+   */
+  sessionResolving?: boolean;
+  /**
    * Called when a placeholder cannot be resolved — either a recognised token
    * with no value in scope (signed out, or no record in context), or a
    * near-miss spelling that resolves in no vocabulary. Defaults to a

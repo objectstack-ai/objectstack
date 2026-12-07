@@ -66,16 +66,22 @@ export function confirmDropUnsavedWork(unsaved: boolean, locale: string): boolea
  * replace the live item with it. The pin stays on the save for a draft that
  * lands between this read and the write; an item published in that window is
  * not refused by it.
+ *
+ * `packageId` narrows both reads to that one package (objectstack#39998): a
+ * create that allows the same name in another package (ADR-0150 D2/D9) asks
+ * only whether ITS package holds it.
  */
 export async function findTakenIdentifier(
   client: Pick<MetadataClient, 'list' | 'listDrafts'>,
   type: string,
   name: string,
   locale: string,
+  options: { packageId?: string } = {},
 ): Promise<{ name: string; label: string } | null> {
+  const scope = options.packageId ? { packageId: options.packageId } : {};
   const [published, drafts] = await Promise.all([
-    client.list<Record<string, unknown>>(type),
-    client.listDrafts({ type }) as Promise<Array<{ name?: string; label?: I18nLabel | null }>>,
+    client.list<Record<string, unknown>>(type, scope),
+    client.listDrafts({ type, ...scope }) as Promise<Array<{ name?: string; label?: I18nLabel | null }>>,
   ]);
   const publishedRow = (published ?? []).find((row) => row?.name === name);
   const draftRow = (drafts ?? []).find((row) => row?.name === name);
@@ -83,6 +89,48 @@ export async function findTakenIdentifier(
   const label = navItemLabelText((publishedRow?.label as I18nLabel | undefined) ?? draftRow?.label ?? undefined, locale);
   return { name, label: label.trim() || name };
 }
+
+/**
+ * objectstack#39998 — the sentence that refuses a create over an identifier
+ * its own package already holds (`findTakenIdentifier` with `packageId`). A
+ * type with its pillar's own sentence says that one; every other type says the
+ * type-neutral one, naming the type by its translated label (`typeLabel`).
+ *
+ * objectstack#40125 — an item with no label of its own (a blank `label`, or
+ * the identifier standing in for one, as `findTakenIdentifier` returns it) is
+ * said in the sentence that names only the identifier: the label slot never
+ * repeats the identifier the sentence already quotes.
+ */
+export function createTakenSentence(
+  type: string,
+  typeLabel: string,
+  taken: { name: string; label: string },
+  locale: string,
+): string {
+  const label = taken.label.trim();
+  const keys = CREATE_TAKEN_KEYS.get(type) ?? CREATE_TAKEN_NEUTRAL_KEYS;
+  return label && label !== taken.name
+    ? tFormat(keys.labelled, locale, { type: typeLabel, name: taken.name, label })
+    : tFormat(keys.bare, locale, { type: typeLabel, name: taken.name });
+}
+
+interface CreateTakenKeys {
+  /** The sentence naming the holder's label. */
+  labelled: string;
+  /** The sentence for a holder with no label of its own. */
+  bare: string;
+}
+
+const CREATE_TAKEN_NEUTRAL_KEYS: CreateTakenKeys = {
+  labelled: 'engine.studio.create.taken',
+  bare: 'engine.studio.create.takenNoLabel',
+};
+
+const CREATE_TAKEN_KEYS: ReadonlyMap<string, CreateTakenKeys> = new Map([
+  ['permission', { labelled: 'engine.studio.access.createTaken', bare: 'engine.studio.access.createTakenNoLabel' }],
+  ['object', { labelled: 'engine.studio.data.createTaken', bare: 'engine.studio.data.createTakenNoLabel' }],
+  ['flow', { labelled: 'engine.studio.auto.createTaken', bare: 'engine.studio.auto.createTakenNoLabel' }],
+]);
 
 /**
  * A create refused over a taken identifier (`findTakenIdentifier`), in the

@@ -113,7 +113,9 @@ const EVERY_TOKEN = {
  * publish rule reads a call (`memberLeafCalls`, `objectLeafCalls`,
  * `calledWithArgument`): plain, `?.` before the leaf, the optional call
  * `LEAF?.(…)` where the rule reads one, whitespace around the dot and before
- * the paren, and a comment between the steps (the rule blanks comments).
+ * the paren, and a comment between the steps (the rule blanks comments); an
+ * `.object(…)` leaf also through a handle bound once to it, its receiver chain
+ * split by a line break or a comment.
  */
 function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
   if (gate.shape === 'object-leaf') {
@@ -122,6 +124,12 @@ function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
       `await ${receiver}?.object('x')?.${leaf}({});`,
       `await ${receiver} . object('x') . ${leaf} ({});`,
       `await ${receiver}.object('x')/* c */.${leaf}({});`,
+      // [#38777] A handle bound once to `.object(…)`, its receiver chain split
+      // the ways the rule's step reads: a line break, a line comment, a block comment.
+      `const h = ${receiver}.object('x'); await h.${leaf}({});`,
+      `const h = ${receiver}\n  .object('x');\n  await h.${leaf}({});`,
+      `const h = ${receiver} // c\n  .object('x');\n  await h.${leaf}({});`,
+      `const h = ${receiver}/* c */.object('x'); await h.${leaf}({});`,
     ]);
   }
   if (gate.shape === 'member-leaf') {

@@ -43,6 +43,7 @@ import {
   type DeploymentAcceptance,
 } from './suggested-audience-bindings.js';
 import { refuseAgentCeilingInBaselineOptions } from './agent-ceiling-grant-refusal.js';
+import { refuseSecurityWithoutSharing } from './sharing-floor.js';
 import { RLSCompiler, RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import {
   andComposeLayers,
@@ -128,6 +129,7 @@ import {
 import {
   refuseGuestWithoutOrganization,
   resolveOperationPrincipals,
+  resolveVettedDelegator,
   type OperationPrincipalsHost,
   type principalLessDenial,
 } from './security-plugin-operation-principals.js';
@@ -1952,6 +1954,10 @@ export class SecurityPlugin implements Plugin {
     // suppresses `start()`) arms nothing that reads the store, and is not refused.
     if (typeof (ctx as any).hook === 'function') {
       (ctx as any).hook('kernel:ready', () => refuseMissingAuthzIdentityObjects(ctx));
+      // A kernel that composes this plugin boots only with an enforcing
+      // record-sharing service — judged once every `kernel:ready` handler has
+      // installed what it installs (`sharing-floor.ts`).
+      (ctx as any).hook('kernel:bootstrapped', () => refuseSecurityWithoutSharing(ctx));
     }
 
     // [#10706] Bind the report sink FIRST — above the two bail-outs below.
@@ -2403,7 +2409,7 @@ export class SecurityPlugin implements Plugin {
       const readPermissionEvaluator = () => this.permissionEvaluator;
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2440,6 +2446,7 @@ export class SecurityPlugin implements Plugin {
         get resolveKernelService() { return readResolveKernelService(); },
         resolvePreImageFloorDrop: (...a) => this.resolvePreImageFloorDrop(...a),
         resolveSharingWriteVerdict: (...a) => this.resolveSharingWriteVerdict(...a),
+        resolveVettedDelegator: (...a) => this.resolveVettedDelegator(...a),
         resolveWriteScopeForSharing: (...a) => this.resolveWriteScopeForSharing(...a),
         writeCheckFieldOptions: (...a) => this.writeCheckFieldOptions(...a),
       };
@@ -3445,7 +3452,7 @@ export class SecurityPlugin implements Plugin {
    * covers and why it writes nothing: `record-row-write-probe.ts`.
    *
    * The sharing leg answers as the chain does: no sharing service, or one
-   * whose middleware is not installed (`enforce: false`), imposes nothing; a
+   * whose middleware is not installed, imposes nothing; a
    * service without the method, or a throw, refuses (fail closed).
    */
   private isRecordRowWritable(object: string, recordId: string, context: any): Promise<boolean> {
@@ -5495,6 +5502,32 @@ export class SecurityPlugin implements Plugin {
       get tenancyPosture() { return readTenancyPosture(); },
     };
     return resolveOperationPrincipals.call(host, operation, object, context);
+  }
+
+  /**
+   * [ADR-0090 D10] The delegator an on-behalf-of context acts for, vetted
+   * with the prologue's own refusals ({@link resolveOperationPrincipals}):
+   * its context, or `null` for a context that acts for nobody. Read by the
+   * organization wall an app-authored elevation meets
+   * (`app-automation-organization-wall.ts`), which hands its own resolution as
+   * `resolve`.
+   */
+  private resolveVettedDelegator(
+    operation: string,
+    object: string,
+    context: any,
+    resolve?: (context: any) => Promise<DelegatorResolution>,
+  ): Promise<any | null> {
+    // The body lives in `security-plugin-operation-principals.ts` (see `OperationPrincipalsHost`).
+    const readLogger = () => this.logger;
+    const readQl = () => this.ql;
+    const readTenancyPosture = () => this.tenancyPosture;
+    const host: Pick<OperationPrincipalsHost, 'logger' | 'ql' | 'tenancyPosture'> = {
+      get logger() { return readLogger(); },
+      get ql() { return readQl(); },
+      get tenancyPosture() { return readTenancyPosture(); },
+    };
+    return resolveVettedDelegator.call(host, operation, object, context, resolve);
   }
 
   /**

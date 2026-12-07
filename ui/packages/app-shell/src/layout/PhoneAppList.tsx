@@ -9,7 +9,9 @@
  *
  * The apps are the launcher's (`useLauncherApps`: active, not hidden, and not
  * withheld by `/me/apps`), the same set the desktop switcher and the Home
- * tiles offer. Setup is in the list like any other app, last.
+ * tiles offer. The workbench, when offered, is the first row, above 「Current
+ * app」 (inside the workbench it is the current app); Setup is in the list
+ * like any other app, last.
  *
  * @module
  */
@@ -23,6 +25,7 @@ import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/ConsoleShell.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
 
 export interface PhoneAppListProps {
@@ -49,12 +52,17 @@ export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListPro
   const [query, setQuery] = React.useState('');
 
   const current = activeAppName ? matchAppBySegment(launcherApps, activeAppName) : undefined;
+  // The workbench, when the viewer is offered it, is the list's first row from
+  // inside any other app: the way back to it, above 「Current app」. Inside the
+  // workbench it is the current app, checked, as any app is.
+  const workbench = launcherApps.find((app) => isWorkbenchApp(app));
   const ordered = [
-    ...launcherApps.filter((app: any) => !isSetupApp(app)),
-    ...launcherApps.filter((app: any) => isSetupApp(app)),
+    ...launcherApps.filter((app: any) => !isSetupApp(app) && app !== workbench),
+    ...launcherApps.filter((app: any) => isSetupApp(app) && app !== workbench),
   ];
   const needle = query.trim().toLocaleLowerCase();
   const matches = (app: any) => !needle || String(appLabel(app) ?? '').toLocaleLowerCase().includes(needle);
+  const showWorkbench = !!workbench && workbench !== current && matches(workbench);
   const showCurrent = !!current && matches(current);
   const others = ordered.filter((app: any) => app !== current && matches(app));
 
@@ -82,6 +90,7 @@ export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListPro
       className={cn('flex min-h-0 flex-col', variant === 'page' ? 'min-h-full' : 'max-h-[80vh]')}
     >
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-3">
+        {showWorkbench && <ul className="space-y-2">{row(workbench, false)}</ul>}
         {showCurrent && (
           <section>
             <h3 className="mb-1.5 px-1 text-xs text-muted-foreground">
@@ -100,7 +109,7 @@ export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListPro
             <ul className="space-y-2">{others.map((app: any) => row(app, false))}</ul>
           </section>
         )}
-        {!showCurrent && others.length === 0 && (
+        {!showWorkbench && !showCurrent && others.length === 0 && (
           <p data-testid="phone-app-list-empty" className="px-1 py-6 text-center text-sm text-muted-foreground">
             {t('layout.appSwitcher.noAppsMatch', { defaultValue: 'No apps match' })}
           </p>

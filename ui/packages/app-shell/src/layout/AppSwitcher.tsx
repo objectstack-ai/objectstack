@@ -8,7 +8,8 @@
  * (objectui#12605).
  *
  * The dropdown (objectui#12605): a 「Switch Application」 group of the
- * installed apps with the current one checked — the Setup app is not in it —
+ * installed apps with the current one checked — the workbench first when the
+ * viewer is offered it, the Setup app not in it —
  * then 「Back to app start page」 with its `⌘⇧H` keycaps (where `/` lands from
  * 768 px up, the platform home page being retired: objectstack#36732), and
  * 「Settings」 (the Setup app, when the viewer's app list carries it). The
@@ -51,6 +52,7 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/ConsoleShell.js';
+import { workbenchFirst } from '../console/workbenchApp.js';
 import { GO_HOME_SHORTCUT, shortcutKeycaps } from '../chrome/advertisedShortcuts.js';
 import { isSingleAppSwitcherHidden } from '../runtime-config.js';
 import { AppMark } from './AppMark.js';
@@ -207,7 +209,9 @@ export function AppSwitcher({
   }
 
   const setupApp = findSetupApp(activeApps);
-  const switchApps = setupApp ? activeApps.filter((app) => app !== setupApp) : activeApps;
+  // The workbench, when the viewer is offered it, is the first app row: the
+  // way back to it from any app (`workbenchFirst`). The rest keep their order.
+  const switchApps = workbenchFirst(setupApp ? activeApps.filter((app) => app !== setupApp) : activeApps);
   const setupPath = setupApp ? `/apps/${appRouteSegment(setupApp) ?? setupApp.name}` : null;
 
   // `min-w-0` lets the pill shrink inside the bar's left zone, so a long app

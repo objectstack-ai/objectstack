@@ -86,6 +86,7 @@ import { formatChangedAt } from '../metadata-admin/listChangedAt.js';
 import { exportPackageFile, revertPackage } from '../metadata-admin/packageActions.js';
 import { StudioItemHeader, StudioTab } from './StudioItemHeader.js';
 import { STUDIO_KIND_CHIP } from './studio-tokens.js';
+import { useCustomizeDoorWalled } from './customizeOverride.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from './packages-io.js';
 import { appHomePath, packageAppSegment, type StudioAppTarget } from './studioAppEdit.js';
 import { RECORD_DETAIL_TAB_PARAM } from '../../urlParams.js';
@@ -262,11 +263,21 @@ export function StudioPackageOverviewPage({
   const [busy, setBusy] = React.useState<Busy>(null);
   const [revertOpen, setRevertOpen] = React.useState(false);
   const ids = React.useId();
-  const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
+  // objectstack#39472 — a read-only package Studio customizes (listed, not a
+  // kernel package, the ensure door open to this caller) saves an edit as this
+  // environment's customization: its reason says so, never "switch packages".
+  // With no customization yet there is nothing to revert, which is what that
+  // button then says.
+  const walled = useCustomizeDoorWalled();
+  const kernelScope = row?.manifest.scope === 'system' || row?.manifest.scope === 'cloud';
+  const customizable = readOnly && row !== null && !kernelScope && !walled;
+  const readOnlyReason = t(customizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint', locale);
   // Greyed where nothing can be published here, or nothing is pending. A count
   // the surface has not learned yet greys nothing: the server answers.
   const revertReason = publishReadOnly
-    ? readOnlyReason
+    ? customizable
+      ? t('engine.studio.packageMenu.noChanges', locale)
+      : readOnlyReason
     : pendingCount === 0
       ? t('engine.studio.packageMenu.noChanges', locale)
       : null;
@@ -318,7 +329,7 @@ export function StudioPackageOverviewPage({
         <span
           data-testid="studio-overview-chip-access"
           data-writable={String(writable)}
-          title={readOnly ? t('engine.studio.pkg.readonlyHint', locale) : undefined}
+          title={readOnly ? readOnlyReason : undefined}
           className={cn(
             STUDIO_KIND_CHIP,
             'gap-1',

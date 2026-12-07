@@ -28,6 +28,14 @@ export default defineConfig({
         find: /^@objectstack\/plugin-security$/,
         replacement: path.resolve(here, '../plugin-security/src/index.ts'),
       },
+      // A kernel that composes SecurityPlugin boots only with an enforcing
+      // record-sharing service, so the suites that boot one mount the REAL
+      // `SharingServicePlugin` beside it. Same reason and the same anchoring
+      // as the entry above.
+      {
+        find: /^@objectstack\/plugin-sharing$/,
+        replacement: path.resolve(here, '../plugin-sharing/src/index.ts'),
+      },
       // [#14762] `auth-manager.ts` takes a VALUE import on
       // `@objectstack/service-messaging` (`normalizeRecipientLocale`). Same
       // reason as the entry above, and the same anchoring: a unit test is a

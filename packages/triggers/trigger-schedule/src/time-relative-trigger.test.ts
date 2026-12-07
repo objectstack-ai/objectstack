@@ -289,6 +289,26 @@ describe('TimeRelativeTrigger', () => {
         });
     });
 
+    it('every run a time-relative sweep launches is a system start', async () => {
+        const rows: Row[] = [
+            { id: 'c1', end_date: '2026-08-01T00:00:00.000Z', status: 'active' },
+            { id: 'c3', end_date: '2026-07-25T00:00:00.000Z', status: 'active' },
+        ];
+        const job = fakeJobService();
+        const { engine } = fakeDataEngine(rows);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const seen: AutomationContext[] = [];
+        trigger.start(binding({ object: 'contracts', dateField: 'end_date', withinDays: 60 }), async (ctx) => {
+            seen.push(ctx);
+        });
+        await flush();
+        await job.fire('flow-time-relative:renewal_alert');
+
+        expect(seen).toHaveLength(2);
+        expect(seen.map((c) => c.startedBySystem)).toEqual([true, true]);
+        expect(seen.map((c) => c.userId)).toEqual([undefined, undefined]);
+    });
+
     it('offset mode fires one query per offset and dedups records by id', async () => {
         const rows: Row[] = [
             { id: 'c1', end_date: '2026-09-16T09:00:00.000Z' }, // T-60

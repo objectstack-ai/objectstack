@@ -168,7 +168,7 @@ describe('the form designer announces labels, not ids (objectui#11802)', () => {
   it('dragging Name into New group: picked up, over and dropped, each by label and place', () => {
     renderDesigner();
     const heard = pointerDrag(card('Name'), ['g:new_group', 'f:name']);
-    expect(heard[0]).toBe('Picked up Name. It is in Ungrouped, position 1 of 2.');
+    expect(heard[0]).toBe('Picked up Name. It is in Other, position 1 of 2.');
     expect(heard[1]).toBe('Name is over New group, position 1 of 1.');
     // The field over its own moved card names no new place, so the region keeps
     // the sentence about the group rather than repeating it.
@@ -185,7 +185,7 @@ describe('the form designer announces labels, not ids (objectui#11802)', () => {
   it('says it in zh, with the zh labels the cards show', () => {
     renderDesigner('zh');
     const heard = pointerDrag(card('名称'), ['g:new_group', 'f:name']);
-    expect(heard[0]).toBe('已拿起 名称，当前在 未分组，第 1 个，共 2 个。');
+    expect(heard[0]).toBe('已拿起 名称，当前在 其他，第 1 个，共 2 个。');
     expect(heard[1]).toBe('名称 正移到 新分组，第 1 个，共 1 个。');
 
     pointerDrop();
@@ -249,7 +249,7 @@ describe('the form designer announces labels, not ids (objectui#11802)', () => {
     expect(heard[2]).toBe('Name is not over a group.');
 
     pointerDrop();
-    expect(said()).toBe('Name was dropped outside the groups and is back in Ungrouped, position 1 of 2.');
+    expect(said()).toBe('Name was dropped outside the groups and is back in Other, position 1 of 2.');
     // Control: nothing was committed, and the card is back in its section.
     expect(commits).toHaveLength(0);
   });
@@ -259,12 +259,12 @@ describe('the form designer announces labels, not ids (objectui#11802)', () => {
     const industry = card('Industry');
     industry.focus();
     fireEvent.keyDown(industry, { code: 'Space', key: ' ' });
-    expect(said()).toBe('Picked up Industry. It is in Ungrouped, position 2 of 2.');
+    expect(said()).toBe('Picked up Industry. It is in Other, position 2 of 2.');
 
     // dnd-kit's keyboard sensor listens for the next key one tick later.
     await tick();
     fireEvent.keyDown(document, { code: 'Escape', key: 'Escape' });
-    expect(said()).toBe('Dragging cancelled. Industry is back in Ungrouped, position 2 of 2.');
+    expect(said()).toBe('Dragging cancelled. Industry is back in Other, position 2 of 2.');
     expect(said()).not.toMatch(NO_ID);
     expect(commits).toHaveLength(0);
   });

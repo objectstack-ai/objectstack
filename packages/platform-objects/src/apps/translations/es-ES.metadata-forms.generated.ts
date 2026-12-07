@@ -124,6 +124,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Descripción",
         helpText: "Texto que se muestra bajo el encabezado, en el formulario de entrada y en la página de detalle del registro."
       },
+      "fieldGroups.columns": {
+        label: "Columnas",
+        helpText: "En cuántas columnas distribuye el grupo sus campos en la página de detalle del registro: 1 (un campo por fila) o 2. Es un máximo: una página estrecha sigue plegándose a una columna, y un campo ancho (texto largo, texto enriquecido, una lista incrustada) sigue ocupando toda la fila. El formulario de entrada no lo lee. Sin valor: la página del registro elige el número como hasta ahora. No se permite junto con Lista relacionada."
+      },
       "fieldGroups.relatedList": {
         label: "Lista relacionada",
         helpText: "Convierte esta entrada en la tabla de una lista relacionada en lugar de una sección de campos: indica el objeto hijo (u objeto.campo) cuya lista se dibuja en esta posición de la columna de detalles del registro. Un grupo así no contiene campos; se rechaza un campo que lo indique como su grupo, y también un nombre que no coincide con ninguna relación que apunte a este objeto. Los formularios de creación y edición del registro padre también incluyen la tabla en línea, y «Editar» en la página de registro guarda el registro y sus filas a la vez."
@@ -443,7 +447,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonlyWhen: {
         label: "Condición de solo lectura en la interfaz para todo el registro",
-        helpText: "Predicado CEL sobre el registro (p. ej. record.status in ['confirmed', 'done']): mientras sea TRUE, nadie puede editar ningún campo de un registro existente en la consola (el diálogo de edición, la página del registro, las cuadrículas, el kanban, el arrastre del calendario y del Gantt, la hoja de horas); el diálogo de creación de un registro nuevo no se evalúa. Un campo que declara su propio bloqueo manual (uiReadonly activado, o uiReadonlyWhen) se juzga por él, así que uiReadonlyWhen: false en un campo lo mantiene editable; uiReadonly desactivado no cuenta y el campo sigue este bloqueo. Las acciones, las importaciones, la API y los flujos siguen escribiendo todos los campos, juzgados por las validaciones del objeto. Lee las columnas propias del registro. El asistente integrado que actúa por una persona aún no lo respeta."
+        helpText: "Predicado CEL sobre el registro (p. ej. record.status in ['confirmed', 'done']): mientras sea TRUE, nadie puede editar ningún campo de un registro existente en la consola (el diálogo de edición, la página del registro, las cuadrículas, el kanban, el arrastre del calendario y del Gantt, la hoja de horas); el diálogo de creación de un registro nuevo no se evalúa. Un campo que declara su propio bloqueo manual (uiReadonly activado, o uiReadonlyWhen) se juzga por él, así que uiReadonlyWhen: false en un campo lo mantiene editable; uiReadonly desactivado no cuenta y el campo sigue este bloqueo. Las acciones, las importaciones, la API y los flujos siguen escribiendo todos los campos, juzgados por las validaciones del objeto. Lee las columnas propias del registro. El asistente integrado que actúa por una persona también lo respeta."
       },
       closedStates: {
         label: "Estados cerrados",
@@ -1097,7 +1101,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonly: {
         label: "Solo lectura en la interfaz",
-        helpText: "Nadie puede editar este campo a mano en la consola (diálogos, página del registro, cuadrículas, arrastre en kanban, calendario y Gantt, la hoja de horas), mientras que las acciones, las importaciones, la API y los flujos siguen escribiéndolo, y las validaciones del objeto juzgan cada escritura. Déjelo desactivado cuando Solo lectura esté activado: ese ya impide toda escritura de cliente. El asistente integrado que actúa en nombre de una persona todavía no lo respeta."
+        helpText: "Nadie puede editar este campo a mano en la consola (diálogos, página del registro, cuadrículas, arrastre en kanban, calendario y Gantt, la hoja de horas), mientras que las acciones, las importaciones, la API y los flujos siguen escribiéndolo, y las validaciones del objeto juzgan cada escritura. Déjelo desactivado cuando Solo lectura esté activado: ese ya impide toda escritura de cliente. El asistente integrado que actúa en nombre de una persona también lo respeta."
       },
       hidden: {
         label: "Oculto",
@@ -1125,7 +1129,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonlyWhen: {
         label: "Condición de solo lectura en la interfaz",
-        helpText: "Predicado CEL sobre el registro (p. ej., record.status != 'draft'): mientras sea TRUE, nadie puede editar el campo de un registro existente en la consola (el diálogo de edición, la página del registro, las cuadrículas y el arrastre en kanban, calendario y Gantt, la hoja de horas); el diálogo de creación de un registro nuevo no lo evalúa. Las acciones, las importaciones, la API y los flujos siguen escribiéndolo, juzgados por las validaciones del objeto. Lee las columnas propias del registro, como Solo lectura cuando. El asistente integrado que actúa en nombre de una persona todavía no lo respeta."
+        helpText: "Predicado CEL sobre el registro (p. ej., record.status != 'draft'): mientras sea TRUE, nadie puede editar el campo de un registro existente en la consola (el diálogo de edición, la página del registro, las cuadrículas y el arrastre en kanban, calendario y Gantt, la hoja de horas); el diálogo de creación de un registro nuevo no lo evalúa. Las acciones, las importaciones, la API y los flujos siguen escribiéndolo, juzgados por las validaciones del objeto. Lee las columnas propias del registro, como Solo lectura cuando. El asistente integrado que actúa en nombre de una persona también lo respeta."
       },
       requiredWhen: {
         label: "Condición de obligatoriedad",
@@ -2925,7 +2929,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       requiredPermissions: {
         label: "Permisos requeridos",
-        helpText: "Capacidades (systemPermissions de conjuntos de permisos) que quien llama debe tener —todas las enumeradas— para iniciar este flujo. Cada puerta de inicio (la ruta de disparo, una acción de flujo por REST y MCP, un endpoint de flujo) rechaza a cualquier otro con 403, y una acción que inicia este flujo hereda la lista. El paso de subflujo de un flujo padre no se vuelve a comprobar."
+        helpText: "Capacidades (systemPermissions de conjuntos de permisos) que quien llama debe tener —todas las enumeradas— para iniciar este flujo. Cada puerta de inicio (la ruta de disparo, una acción de flujo por REST y MCP, un endpoint de flujo) rechaza a cualquier otro con 403, y una acción que inicia este flujo hereda la lista. El paso de subflujo o de map de un flujo padre que inicia este flujo comprueba la misma lista contra el usuario en cuyo nombre se ejecuta. Una ejecución sin usuario lo inicia como lo hace el sistema solo cuando la inició una programación, un barrido relativo a una fecha o el propio sistema en una puerta de inicio; cualquier otra ejecución sin usuario, incluida una disparada por un cambio de registro, se trata como si no tuviera ninguna de estas capacidades, por lo que el paso falla."
       },
       errorHandling: {
         label: "Manejo de errores",

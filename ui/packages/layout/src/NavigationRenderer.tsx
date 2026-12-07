@@ -235,9 +235,23 @@ export type NavLabelTarget =
  *
  * This layer holds no metadata, so the host supplies it: the console shell
  * reads the metadata cache it already loads (`useNavTargetLabel` in
- * `@object-ui/app-shell`). Because it is asked on every render and nothing is
- * stored, a renamed target shows its new name on the next render. Without it,
- * an unlabelled entry falls through to its target's machine name.
+ * `@object-ui/app-shell`). Without it, an unlabelled entry falls through to
+ * its target's machine name.
+ *
+ * ## Contract: a resolver's answers are fixed for its identity
+ *
+ * The rows are memoised (`sameRowAnswers`, objectstack#37575): a row keeps its
+ * current resolver when a new one answers the same for it, and the comparison
+ * asks BOTH resolvers when it runs. So one resolver must give the same answer
+ * for a target every time it is asked, and a host whose metadata changes hands
+ * the renderer a NEW resolver. A resolver that read live host state would
+ * answer the landed value for the old identity too, the comparison would find
+ * nothing changed, and the row would keep what it first drew
+ * (objectstack#38835).
+ *
+ * What a resolver may keep: the answers it has given, for its own lifetime,
+ * never across a metadata version. A renamed target shows its new name once
+ * the host's metadata changes and a new resolver is made.
  */
 export type NavTargetLabelResolver = (target: NavLabelTarget) => string | undefined;
 
@@ -253,17 +267,17 @@ export type NavIconTarget = { kind: 'object'; objectName: string };
 /**
  * Answers the icon name the target declares in the host's metadata (the object
  * schema's `icon`), or `undefined` when it declares none or is not loaded.
- * Asked on every render and nothing is stored, like
- * {@link NavTargetLabelResolver}; without it an entry with no `icon` keeps the
- * generic icon.
+ * Its answers are fixed for its identity, and it may keep them for its own
+ * lifetime only, under the same contract as {@link NavTargetLabelResolver}.
+ * Without it an entry with no `icon` keeps the generic icon.
  */
 export type NavTargetIconResolver = (target: NavIconTarget) => string | undefined;
 
 /**
  * Answers the palette colour the target declares in the host's metadata (the
  * object schema's `color`, objectstack#35985), or `undefined` when it declares
- * none or is not loaded. Asked on every render, like
- * {@link NavTargetIconResolver}. An `object` entry is always drawn as an
+ * none or is not loaded. Its answers are fixed for its identity, under the
+ * same contract as {@link NavTargetLabelResolver}. An `object` entry is always drawn as an
  * {@link ObjectIconTile}; without this resolver, or without a colour, the tile
  * is the neutral gray.
  */
@@ -419,6 +433,29 @@ export interface NavigationRendererProps {
    * the section holds pinned entries only, as before.
    */
   extraFavorites?: React.ReactNode;
+
+  /**
+   * Whether the Favorites section is closed (objectstack#39948): its header
+   * still shows, its rows do not. Read only with
+   * {@link NavigationRendererProps.onFavoritesCollapsedChange}.
+   */
+  favoritesCollapsed?: boolean;
+
+  /**
+   * Makes the Favorites section's header a disclosure button
+   * (objectstack#39948), with `aria-expanded` and a chevron: a click or Enter
+   * calls this with the state the section is to take, and the host keeps it
+   * (the console keeps one choice per person, in every app). Omitted ⇒ the
+   * header is a plain label and the section is always open, as before.
+   */
+  onFavoritesCollapsedChange?: (collapsed: boolean) => void;
+
+  /**
+   * Where the Favorites section sits (objectstack#39946): `start`, above the
+   * menu (the default), or `end`, after it — the console's workbench, whose
+   * Favorites list every app's and follow its own short menu.
+   */
+  favoritesPlacement?: 'start' | 'end';
 
   // RETIRED (objectui#12059): `enableReorder` / `onReorder`, drag-to-reorder of
   // the app's menu. A menu's order is authored in Studio and every user sees
@@ -2228,6 +2265,10 @@ const ROW_ANSWER_PROPS = new Set([...ROW_TARGET_RESOLVERS, 'checkCap']);
  * those asks its own questions, so a group with any new resolver is redrawn and
  * its entries are compared one by one.
  *
+ * This holds only because a resolver's answers are fixed for its identity
+ * (the contract on {@link NavTargetLabelResolver}): asked now, the current
+ * resolver answers what it drew.
+ *
  * The capability checker is compared the same way: the host rebuilds it with
  * the resolvers, and a leaf row asks it about its own `requiresObject` and
  * `requiresService` only.
@@ -2278,7 +2319,8 @@ function sameRowAnswers(prev: NavRowRendererProps, next: NavRowRendererProps): b
  *   order and reorderable by dragging a pinned row (objectui#12059)
  * - A host control on every entry in place of the pin action
  *   (`renderItemAction`), and host rows after the pinned ones in the Favorites
- *   section (`extraFavorites`) (objectui#12427)
+ *   section (`extraFavorites`) (objectui#12427), above the menu or after it
+ *   (`favoritesPlacement`, objectstack#39946)
  *
  * @example
  * ```tsx
@@ -2308,6 +2350,9 @@ export function NavigationRenderer({
   onPinToggle,
   renderItemAction,
   extraFavorites,
+  favoritesCollapsed = false,
+  onFavoritesCollapsedChange,
+  favoritesPlacement = 'start',
   pinnedOrder,
   onPinnedReorder,
   resolveTargetLabel,
@@ -2398,13 +2443,39 @@ export function NavigationRenderer({
   // that order, and the section draws when either kind is there.
   const showPinned = !!enablePinning && pinnedItems.length > 0;
   const hasExtraFavorites = React.Children.toArray(extraFavorites).length > 0;
+  // objectstack#39948 — a host that keeps the section's state makes its
+  // header a disclosure button; a closed section draws its header alone.
+  const favoritesToggle = !!onFavoritesCollapsedChange;
+  const favoritesOpen = !(favoritesToggle && favoritesCollapsed);
+  const favoritesListId = React.useId();
+  const favoritesTitle = tProp ? tProp('console.nav.favorites', { defaultValue: 'Favorites' }) : 'Favorites';
   const favoritesSection = showPinned || hasExtraFavorites ? (
-    <SidebarGroup>
-      <SidebarGroupLabel className={cn('flex items-center gap-1.5', HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
-        <Star className="h-3.5 w-3.5" />
-        {tProp ? tProp('console.nav.favorites', { defaultValue: 'Favorites' }) : 'Favorites'}
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
+    <SidebarGroup data-testid="nav-favorites-section">
+      {favoritesToggle ? (
+        <SidebarGroupLabel asChild className={cn(HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+          <button
+            type="button"
+            aria-expanded={favoritesOpen}
+            aria-controls={favoritesOpen ? favoritesListId : undefined}
+            onClick={() => onFavoritesCollapsedChange?.(favoritesOpen)}
+            className="flex w-full items-center gap-1.5"
+          >
+            <Star className="h-3.5 w-3.5" />
+            {favoritesTitle}
+            <ChevronRight
+              aria-hidden="true"
+              className={cn('ml-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
+            />
+          </button>
+        </SidebarGroupLabel>
+      ) : (
+        <SidebarGroupLabel className={cn('flex items-center gap-1.5', HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+          <Star className="h-3.5 w-3.5" />
+          {favoritesTitle}
+        </SidebarGroupLabel>
+      )}
+      {favoritesOpen && (
+      <SidebarGroupContent id={favoritesListId}>
         {showPinned && (onPinnedReorder ? (
           <PinnedNavigationList items={pinnedItems} onReorder={onPinnedReorder} rowProps={itemProps} />
         ) : (
@@ -2424,18 +2495,26 @@ export function NavigationRenderer({
           </SidebarMenu>
         )}
       </SidebarGroupContent>
+      )}
     </SidebarGroup>
   ) : null;
-  const favoritesRows = favoritesSection
-    ? 1 + (showPinned ? pinnedItems.length : 0) + React.Children.toArray(extraFavorites).length
-    : 0;
+  // A closed section's first frame is its header alone. Placed after the menu,
+  // the section is no row above it.
+  const favoritesAtEnd = favoritesPlacement === 'end';
+  const favoritesRows = !favoritesSection || favoritesAtEnd
+    ? 0
+    : favoritesOpen
+      ? 1 + (showPinned ? pinnedItems.length : 0) + React.Children.toArray(extraFavorites).length
+      : 1;
+  const favoritesAbove = favoritesAtEnd ? null : favoritesSection;
+  const favoritesBelow = favoritesAtEnd ? favoritesSection : null;
 
   // --- No explicit groups → wrap in a single SidebarGroup ---
   if (!hasGroups) {
     return (
       <NavMobileSource>
         <ActiveNavIdContext.Provider value={activeNavId}>
-          {favoritesSection}
+          {favoritesAbove}
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -2453,6 +2532,7 @@ export function NavigationRenderer({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {favoritesBelow}
         </ActiveNavIdContext.Provider>
       </NavMobileSource>
     );
@@ -2508,7 +2588,7 @@ export function NavigationRenderer({
   return (
     <NavMobileSource>
       <ActiveNavIdContext.Provider value={activeNavId}>
-        {favoritesSection}
+        {favoritesAbove}
         <PhoneFirstFrame
           firstFrame={() =>
             firstFrameSectionCount(
@@ -2519,6 +2599,7 @@ export function NavigationRenderer({
         >
           {fragments}
         </PhoneFirstFrame>
+        {favoritesBelow}
       </ActiveNavIdContext.Provider>
     </NavMobileSource>
   );

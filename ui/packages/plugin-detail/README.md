@@ -806,6 +806,21 @@ Two ways into an edit, one write path:
   save keeps the editor open with the typed value and the server's reason
   under the field. Offered where the record context can write the record the
   page shows; elsewhere the click enters the whole-record session below.
+  A `markdown`, `html` or `richtext` value opens `LongContentEditorPanel`
+  instead (objectstack#40011): a panel of its own size with Write | Preview
+  (Preview is the type's read renderer, so HTML is sanitized as on the page),
+  Expand to the fullscreen editor dialog (the editor fills it down to the
+  footer), and Cancel / Save in a footer. Esc over a changed value asks
+  "Discard changes?" first. `richtext` is written in its formatted editor
+  (`RichTextField`), with a "Source" toggle for the raw HTML in place of Write |
+  Preview (objectstack#40012). Each type's faces are a row of
+  `LONG_CONTENT_FACES`.
+  A `password`, `secret` or container row (`object`, `grid` and their
+  aliases) the reader may change offers "Edit in form" instead
+  (objectstack#40011): `isEditInFormDetailFieldType` picks the types, and the
+  click calls the host's `RecordFormOpenerContext`, which opens the record
+  form at that field. No editor opens on the page and the edit state draws no
+  input for these rows.
 - **The whole record** (#2407): the header's Edit, and on a page an author
   laid out a double-click on a field (or its hover pencil), stages edits into
   ONE shared draft (`InlineEditProvider` from `@object-ui/react`), committed by

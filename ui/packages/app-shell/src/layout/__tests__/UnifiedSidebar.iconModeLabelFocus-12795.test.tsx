@@ -111,6 +111,8 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 }));
 
 import { SidebarProvider } from '@object-ui/components';
+// The sidebar's source reaches `@objectstack/lint` lazily; its load is paid at collection.
+import '@objectstack/lint';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
 const tailwind = await compile('@tailwind utilities;');
@@ -282,7 +284,9 @@ describe('UnifiedSidebar — a hidden group label is no focus stop in icon mode 
     for (const label of labelsIn(container)) expectShown(label);
 
     const walk = await tabWalk(screen.getByRole('link', { name: 'Page Authoring' }), sidebarOf(container));
-    expect(walk.map((el) => el.textContent?.trim())).toEqual(['Page Authoring', 'Workspace', 'My Work', 'Tasks']);
+    // objectstack#39948 — Recent's header is a disclosure button now, so it is
+    // a focus stop too, after the menu.
+    expect(walk.map((el) => el.textContent?.trim())).toEqual(['Page Authoring', 'Workspace', 'My Work', 'Tasks', 'Recent']);
 
     const user = userEvent.setup();
     const workspace = screen.getByRole('button', { name: 'Workspace' });

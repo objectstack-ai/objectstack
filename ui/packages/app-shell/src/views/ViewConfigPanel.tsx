@@ -37,7 +37,6 @@ import { Button } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ViewVariantInspector } from './metadata-admin/inspectors/ViewVariantInspector.js';
 import { RuntimeDraftBar } from './RuntimeDraftBar.js';
-import { isFormFamilyKey } from './metadata-admin/view-variant-model.js';
 import { useMetadataLocale, t as tStudio, tFormat } from './metadata-admin/i18n.js';
 import { authoredBuffer, formatMetadataError, type AuthoredLayers } from '@object-ui/data-objectstack';
 import { unwrapDraftBody } from './runtime-metadata-persistence.js';
@@ -416,8 +415,6 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
     // already holds.
     const objectFields = useMemo(() => mapObjectFields(objectDef), [objectDef.fields]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const familyKey = isFormFamilyKey(draft.viewKind) ? 'form' : 'list';
-
     // Shallow-merge an inspector patch into the draft, then mirror the
     // flattened runtime view back to the host field-by-field (matching the
     // legacy onViewUpdate(field, value) contract ObjectView expects).
@@ -574,7 +571,6 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
                     name={draft.name}
                     draft={draft as unknown as Record<string, unknown>}
                     variantKey="config"
-                    familyKey={familyKey}
                     isHome
                     readOnly={readOnly}
                     locale={locale}

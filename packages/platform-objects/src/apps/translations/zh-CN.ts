@@ -12,6 +12,16 @@ export const zhCN: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('zh-CN'),
   apps: {
+    workbench: {
+      label: '工作台',
+      description: '日常工作：任务、备忘与审批',
+      navigation: {
+        nav_workbench_home: { label: '首页' },
+        nav_workbench_tasks: { label: '任务' },
+        nav_workbench_notes: { label: '备忘' },
+        nav_workbench_approvals: { label: '审批' },
+      },
+    },
     account: {
       label: '账户',
       description: '个人安全与身份设置',
@@ -20,8 +30,15 @@ export const zhCN: TranslationData = {
         grp_account_security: { label: '安全' },
         grp_account_developer: { label: '开发者' },
         grp_account_ai_assistant: { label: 'AI 助手' },
+        grp_account_menu: { label: '账户菜单' },
+        grp_account_menu_organization: { label: '组织' },
+        grp_account_menu_admin: { label: '管理' },
+        nav_account_menu_organizations: { label: '我的组织' },
+        nav_account_menu_create_organization: { label: '创建组织' },
+        nav_account_menu_settings: { label: '账户设置' },
+        nav_account_menu_setup: { label: '系统设置' },
         nav_account_profile: { label: '个人资料' },
-        nav_account_mobile_app: { label: '移动应用' },
+        nav_account_preferences: { label: '偏好' },
         nav_account_notifications: { label: '通知' },
         nav_account_notification_settings: { label: '通知设置' },
         nav_account_approvals: { label: '待我审批' },
@@ -34,6 +51,7 @@ export const zhCN: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: '连接 AI 助手' },
+        nav_authorized_assistants: { label: '已授权的 AI 助手' },
       },
     },
     setup: {
@@ -106,6 +124,7 @@ export const zhCN: TranslationData = {
         nav_settings_ai: { label: 'AI 模型服务', keywords: ['AI 与向量化'] },
         nav_settings_knowledge: { label: '知识库' },
         nav_knowledge_sync_states: { label: '知识库同步状态' },
+        nav_search_terms: { label: '检索词条' },
         nav_settings_lifecycle: { label: '数据保留', keywords: ['数据生命周期'] },
         nav_recycle_bin: { label: '回收站' },
         nav_public_forms: { label: '对外表单' },
@@ -252,7 +271,11 @@ export const zhCN: TranslationData = {
     },
     connect_agent: {
       label: '连接 AI 助手',
-      subtitle: '在 Claude、豆包等 AI 助手里使用本系统。助手始终以你的身份操作：只能查看和修改你有权限的内容。',
+      subtitle: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
+    },
+    authorized_assistants: {
+      label: '已授权的 AI 助手',
+      subtitle: '你授权以你的身份操作的 AI 助手。撤销后，它就不能再访问本系统。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

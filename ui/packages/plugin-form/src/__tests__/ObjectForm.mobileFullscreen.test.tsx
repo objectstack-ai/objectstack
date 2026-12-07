@@ -136,9 +136,11 @@ function renderForm(
 }
 
 /** The widget's INLINE control, as opposed to the one inside its dialog. */
-function inlineControl(fieldName: string): HTMLTextAreaElement {
-  const el = document.querySelector<HTMLTextAreaElement>(
-    `[data-field="${fieldName}"] textarea`,
+function inlineControl(fieldName: string): HTMLElement {
+  // A `richtext` field's control is the formatted editor's editable element
+  // (objectstack#40012); the other long-text types keep a textarea.
+  const el = document.querySelector<HTMLElement>(
+    `[data-field="${fieldName}"] textarea, [data-field="${fieldName}"] [contenteditable="true"]`,
   );
   if (!el) throw new Error(`no control rendered for field "${fieldName}"`);
   return el;

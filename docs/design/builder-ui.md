@@ -26,6 +26,23 @@ tagged `data-build` / `data-reuse`, the implementation blueprint (see
 > earlier sketch, this doc has been updated to the built shape (noted inline). Each
 > per-pillar surface below is marked **[built]** or **[designed]**.
 
+> **Note (2026-12-06, card [#36910](https://github.com/objectstack-ai/objectstack/issues/36910) of epic [#36890](https://github.com/objectstack-ai/objectstack/issues/36890)).**
+> The shell this doc draws is no longer the shell in force.
+> [ADR-0084](../adr/0084-application-builder-information-architecture.md) was amended in
+> place (2026-11-24, 2026-11-25, 2026-11-26): the four pillars became groups of one left
+> menu, the top bar went, and Studio became the entry for developing one package
+> ([Amendment (2026-11-26)](../adr/0084-application-builder-information-architecture.md#amendment-2026-11-26)).
+> [ADR-0146 D1](../adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md#d1)
+> places every metadata item's one editor in Studio. Today a menu entry opens a list at
+> `/studio/<package>/metadata/<type>` and a row opens the item full-screen at
+> `/studio/<package>/metadata/<type>/<name>` — the object designer, the flow designer and
+> a permission set's page among them. The per-pillar addresses
+> (`/studio/<package>/data`, `/automations`, `/interfaces`, `/access`, and `?surface=`)
+> redirect there. An item is saved with its header's **Save**, which publishes it; a
+> package's pending drafts are on its **Overview → Pending** tab. §2 and §4–§8 below
+> stand as the record of the pillar design and its mockups, not as the layout to build
+> against.
+
 ---
 
 ## 1. Core constraints — AI-first, human-confirmable, reuse-first

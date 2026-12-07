@@ -60,8 +60,8 @@ import { SharingRulesNotRunningError, type ShareableObject } from './shareable-o
  *
  *  - **Success:** `200` with `{ objects }` (`ShareableObject[]`), business
  *    objects first.
- *  - **Sharing rules not running on this kernel** (`enforce: false`, or the
- *    rule subsystem did not start): `501` / `NOT_IMPLEMENTED`, the answer the
+ *  - **Sharing rules not running on this kernel** (the rule subsystem did
+ *    not start): `501` / `NOT_IMPLEMENTED`, the answer the
  *    REST sharing-rule routes give for the same state.
  *  - **An engine that cannot enumerate its objects** is a fault: `500` /
  *    `INTERNAL_ERROR` with this door's sentence and the error in the fault log.

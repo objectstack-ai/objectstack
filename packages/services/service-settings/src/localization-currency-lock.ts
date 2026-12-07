@@ -29,6 +29,7 @@
 
 import { resolveLocale } from '@objectstack/core';
 import { arabicCount, russianCount, type SettingsCopyLocale } from './settings-copy-locale.js';
+import type { CurrencyLockObjectLabel } from './currency-lock-object-labels.js';
 import type {
   SettingsLiveStatus,
   SettingsLiveStatusProvider,
@@ -332,6 +333,15 @@ export function currencyLockCopy(locale: string | undefined): CurrencyLockCopy {
   return CURRENCY_LOCK_COPY[(picked ?? 'en') as keyof typeof CURRENCY_LOCK_COPY];
 }
 
+/**
+ * `usage` with each object named in `locale` by `objectLabel`
+ * (objectstack#39710); unchanged without a reader.
+ */
+function inLocale(usage: CurrencyUsage, objectLabel: CurrencyLockObjectLabel | undefined, locale: string | undefined): CurrencyUsage {
+  if (!objectLabel) return usage;
+  return { ...usage, objects: usage.objects.map((o) => ({ name: o.name, label: objectLabel(o, locale) })) };
+}
+
 /** "2 objects (Invoice, Order) and 14 exchange rates", in the copy's language. */
 export function describeCurrencyUsage(copy: CurrencyLockCopy, usage: CurrencyUsage): string {
   const parts: string[] = [];
@@ -359,14 +369,17 @@ function usageConstraint(usage: CurrencyUsage): Record<string, unknown> {
  * `localization.currency`'s write predicate: a change to a SET currency is
  * refused while the currency is used. Setting it while unset passes.
  */
-export function localizationCurrencyWritePredicate(engine: CurrencyUsageEngine): SettingsWritePredicate {
+export function localizationCurrencyWritePredicate(
+  engine: CurrencyUsageEngine,
+  objectLabel?: CurrencyLockObjectLabel,
+): SettingsWritePredicate {
   return async ({ current, organizationId, locale }) => {
     if (isUnset(current)) return undefined;
     const usage = await readCurrencyUsage(engine, organizationId ?? null);
     if (!isUsed(usage)) return undefined;
     const copy = currencyLockCopy(locale);
     return {
-      message: copy.refusal(String(current), describeCurrencyUsage(copy, usage)),
+      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale))),
       constraint: usageConstraint(usage),
     };
   };
@@ -383,6 +396,7 @@ export function localizationCurrencyWritePredicate(engine: CurrencyUsageEngine):
 export function localizationCurrencyLiveStatus(
   engine: CurrencyUsageEngine,
   currentCurrency: (ctx: Parameters<SettingsLiveStatusProvider>[0]['ctx']) => Promise<unknown>,
+  objectLabel?: CurrencyLockObjectLabel,
 ): SettingsLiveStatusProvider {
   return async ({ ctx, organizationId, locale }): Promise<SettingsLiveStatus | undefined> => {
     const organization = await organizationId();
@@ -390,7 +404,7 @@ export function localizationCurrencyLiveStatus(
     const usage = await readCurrencyUsage(engine, organization);
     if (!isUsed(usage)) return undefined;
     const copy = currencyLockCopy(locale);
-    const described = describeCurrencyUsage(copy, usage);
+    const described = describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale));
     const current = await currentCurrency(ctx);
     if (isUnset(current)) {
       return { label: copy.unsetLabel, bannerText: copy.unsetText(described), bannerSeverity: 'warning' };
@@ -411,17 +425,28 @@ export interface CurrencyLockHost {
  * Register the lock on a settings service bound to `engine`. Returns `false`,
  * registering nothing, when the service carries no `localization` namespace
  * (a host that replaced the built-in manifests).
+ *
+ * `objectLabel` names the listed objects in the caller's language
+ * (`./currency-lock-object-labels.ts`); without it they read as authored.
  */
-export function registerLocalizationCurrencyLock(host: CurrencyLockHost, engine: CurrencyUsageEngine): boolean {
+export function registerLocalizationCurrencyLock(
+  host: CurrencyLockHost,
+  engine: CurrencyUsageEngine,
+  objectLabel?: CurrencyLockObjectLabel,
+): boolean {
   try {
     host.getManifest('localization');
   } catch {
     return false;
   }
-  host.registerWritePredicate('localization', 'currency', localizationCurrencyWritePredicate(engine));
+  host.registerWritePredicate('localization', 'currency', localizationCurrencyWritePredicate(engine, objectLabel));
   host.registerLiveStatus(
     'localization',
-    localizationCurrencyLiveStatus(engine, async (ctx) => (await host.get('localization', 'currency', ctx)).value),
+    localizationCurrencyLiveStatus(
+      engine,
+      async (ctx) => (await host.get('localization', 'currency', ctx)).value,
+      objectLabel,
+    ),
   );
   return true;
 }

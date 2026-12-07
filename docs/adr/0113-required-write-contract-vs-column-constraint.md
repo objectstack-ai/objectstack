@@ -3,6 +3,7 @@
 **Status**: Accepted (2026-07-30) — Q1/Q2/Q3 adjudicated same day (uniform semantics; `storage.notNull` spelling; the non-regression invariant unifies `required` and `requiredWhen`). **P0 implemented**: spec knob + parse-seam exclusivity, record-validator null-out rejection, rule-validator non-regression, driver DDL + drift rewired, `field-required-notnull-explicit` conversion. P1 (Console required-marker from the write contract) and P2 (criteria_json flip) follow.
 **Amended (2026-11-17)** — D1 and D5: a field that declares `required: true` together with its own `visibleWhen` is required **when shown** (maintainer ruling A on #34905, recorded in comment 6956761249). See [Amendment — required when shown](#amendment-2026-11-17--required-when-shown).
 **Amended (2026-11-20)** — the author-time fence: a dated note ([#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) records that the formula warning fires only for a formula the form cannot compute (PR #35475). The paragraph is left as written.
+**Amended (2026-12-05)** — the author-time fence: a dated note ([#39852](https://github.com/objectstack-ai/objectstack/issues/39852)) records that the gated-section fence left Studio with PR #39783 and that its future is an open question. The paragraph is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert metadata), the #3896/#3929 sharing-criteria case study, `driver-sql/schema-drift.ts` (the drift classifier whose `destructive` class this ADR exists to route around)
 **Consumers**: `@objectstack/spec` (`FieldSchema`), `@objectstack/objectql` (`validation/record-validator.ts`), `@objectstack/driver-sql` (`sql-driver.ts` column DDL, `schema-drift.ts`), `@objectstack/lint`, objectui form renderers (the required marker)
@@ -408,6 +409,14 @@ older `required` field; for those fields this amendment changes nothing on creat
 `visibleWhen`, a form view's field or section predicate, a hidden tab and static
 `hidden` are not read: the validator does not consume view metadata (ruled on
 #13252; Studio's gated-section fence covers the section case at authoring).
+
+> **Note (2026-12-05) — the author-time fence named above is no longer in Studio.** The fence
+> (objectui#6900, rulings 5749269225 letter c and 5831744213) lived only in the `view`
+> inspector. It has been unreachable since protocol 19 made `view` lists-only (ADR-0159 D7),
+> and PR #39783 removes its code. A `form` item has no such check today: the Studio form
+> designer refuses nothing of the kind, and `@objectstack/lint` has no rule for it. The
+> paragraph is left as written. The open question (re-home the fence on the form item, or
+> retire it) is carried by [#39852](https://github.com/objectstack-ai/objectstack/issues/39852).
 
 **Which server answer is canonical.** Three server sites answer "required, but
 hidden". For the **record write contract** this rule is canonical; it is the

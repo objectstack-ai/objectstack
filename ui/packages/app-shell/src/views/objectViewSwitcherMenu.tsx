@@ -12,7 +12,8 @@
  *
  * Each row offers on hover the reader's ☆ (sidebar Favorites) and 📌 (the
  * view this object's list opens by default), and on the reader's own views
- * Rename and Delete. The trigger (type icon, name, count, caret) and the
+ * Rename and Delete. A view starred in another app (objectstack#39945) shows
+ * its ☆ lit, and the press opens 「已收藏于 X」 rather than toggling. The trigger (type icon, name, count, caret) and the
  * popover around this body are the switcher's (`./objectViewTitleSwitcher.tsx`).
  */
 
@@ -21,6 +22,7 @@ import { cn, Input } from '@object-ui/components';
 import type { useObjectTranslation } from '@object-ui/i18n';
 import { Check, ListOrdered, Pencil, Pin, Plus, Star, Trash2 } from 'lucide-react';
 import type { ListViewFavorites } from '../layout/listViewFavorites.js';
+import { FavoriteElsewherePopover } from '../layout/SidebarItemMenu.js';
 import { VIEW_TYPE_ICONS } from './objectViewHelpers.js';
 import type { CreateViewCardProps } from './CreateViewDialog.js';
 import type { TitleSwitcherView } from './objectViewTitleSwitcher.js';
@@ -160,12 +162,15 @@ export function ObjectViewSwitcherMenu({
         const active = view.id === activeViewId;
         const isPinned = view.id === pinned?.id;
         const inMenu = !!favorites?.inMenu(view.id);
-        const starred = !inMenu && !!favorites?.isFavorite(view.id);
+        const elsewhere = inMenu ? null : favorites?.elsewhere?.(view.id) ?? null;
+        const starred = !inMenu && (!!elsewhere || !!favorites?.isFavorite(view.id));
         const starLabel = inMenu
             ? t('view.switcher.inMenu', { defaultValue: 'Already in the menu' })
-            : starred
-                ? t('common.removeFromFavorites', { defaultValue: 'Remove from favorites' })
-                : t('common.addToFavorites', { defaultValue: 'Add to favorites' });
+            : elsewhere
+                ? t('common.starredInApp', { defaultValue: 'Starred in {{app}}', app: elsewhere.appLabel })
+                : starred
+                    ? t('common.removeFromFavorites', { defaultValue: 'Remove from favorites' })
+                    : t('common.addToFavorites', { defaultValue: 'Add to favorites' });
         const pinLabel = isPinned
             ? t('view.switcher.unpin', { defaultValue: 'Unpin: the list opens its default view again' })
             : t('view.switcher.pin', { defaultValue: 'Pin: open this view by default' });
@@ -175,6 +180,27 @@ export function ObjectViewSwitcherMenu({
         // Shown on hover or focus, and always while set; a touch screen has no
         // hover, so there they always show.
         const reveal = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100';
+        const starButton = favorites ? (
+            <button
+                type="button"
+                data-testid="view-switcher-star"
+                data-favorite-elsewhere={elsewhere ? '' : undefined}
+                aria-label={starLabel}
+                title={starLabel}
+                aria-pressed={elsewhere ? undefined : starred}
+                aria-haspopup={elsewhere ? 'dialog' : undefined}
+                aria-disabled={inMenu || undefined}
+                onClick={elsewhere ? undefined : () => { if (!inMenu) favorites.toggle(view.id, view.label); }}
+                className={cn(
+                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-sm max-sm:h-11 max-sm:w-11',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    inMenu ? 'cursor-default text-muted-foreground/40' : 'text-muted-foreground hover:text-foreground',
+                    !starred && reveal,
+                )}
+            >
+                <Star className={cn('h-3.5 w-3.5', starred && 'fill-current text-amber-500')} />
+            </button>
+        ) : null;
         return (
             <div
                 key={`${group}:${view.id}`}
@@ -200,25 +226,9 @@ export function ObjectViewSwitcherMenu({
                     <span className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="view-switcher-name">{view.label}</span>
                     {active && <Check className="ml-auto mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </button>
-                {favorites && (
-                    <button
-                        type="button"
-                        data-testid="view-switcher-star"
-                        aria-label={starLabel}
-                        title={starLabel}
-                        aria-pressed={starred}
-                        aria-disabled={inMenu || undefined}
-                        onClick={() => { if (!inMenu) favorites.toggle(view.id, view.label); }}
-                        className={cn(
-                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-sm max-sm:h-11 max-sm:w-11',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            inMenu ? 'cursor-default text-muted-foreground/40' : 'text-muted-foreground hover:text-foreground',
-                            !starred && reveal,
-                        )}
-                    >
-                        <Star className={cn('h-3.5 w-3.5', starred && 'fill-current text-amber-500')} />
-                    </button>
-                )}
+                {starButton && (elsewhere
+                    ? <FavoriteElsewherePopover elsewhere={elsewhere} onLeave={onClose}>{starButton}</FavoriteElsewherePopover>
+                    : starButton)}
                 {onPinnedViewChange && (
                     <button
                         type="button"

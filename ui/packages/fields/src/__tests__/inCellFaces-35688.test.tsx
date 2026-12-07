@@ -171,7 +171,7 @@ describe('in-cell multi-select and tags (objectstack#35688)', () => {
     fireEvent.change(box, { target: { value: 'vip' } });
     const rows = optionRows();
     expect(rows[0].getAttribute('data-testid')).toBe('in-cell-option-add');
-    expect(rows[0].textContent).toBe('Add "vip"');
+    expect(rows[0].textContent).toBe('Add vip');
     expect(rows[1].textContent).toBe('vip-customer');
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onChange).toHaveBeenLastCalledWith(['urgent', 'vip-customer', 'vip']);
@@ -334,9 +334,9 @@ describe('in-cell typed inputs are the cell itself (objectstack#36023)', () => {
     }
   });
 
-  it('number: the raw number, right-aligned', () => {
+  it('number: the raw number, on the side the host hands (objectstack#39988)', () => {
     const onChange = vi.fn();
-    const { container } = render(<NumberField field={{ name: 'qty', type: 'number' } as never} value={1234.5} onChange={onChange} inCell />);
+    const { container } = render(<NumberField field={{ name: 'qty', type: 'number' } as never} value={1234.5} onChange={onChange} inCell inCellAlign="end" />);
     const input = inCellInput(container);
     expect(input.type).toBe('number');
     expect(input.value).toBe('1234.5');
@@ -345,9 +345,9 @@ describe('in-cell typed inputs are the cell itself (objectstack#36023)', () => {
     expect(onChange).toHaveBeenCalledWith(12);
   });
 
-  it('currency: the currency code, then the raw amount right-aligned (34,500.50 shows whole)', () => {
+  it('currency: the currency code, then the raw amount on the side the host hands (34,500.50 shows whole)', () => {
     const { container } = render(
-      <CurrencyField field={{ name: 'amount', type: 'currency', currency: 'USD' } as never} value={34500.5} onChange={() => {}} inCell />,
+      <CurrencyField field={{ name: 'amount', type: 'currency', currency: 'USD' } as never} value={34500.5} onChange={() => {}} inCell inCellAlign="end" />,
     );
     const input = inCellInput(container);
     expect(input.value).toBe('34500.5');

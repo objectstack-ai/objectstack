@@ -261,6 +261,15 @@ export default defineConfig({
         find: /^@objectstack\/service-record-context$/,
         replacement: path.resolve(__dirname, '../services/service-record-context/src/index.ts'),
       },
+      // src/domains/i18n-legacy-tag-reads-package-copy.test.ts serves the
+      // `/i18n` routes over the REAL `I18nServicePlugin` (its `FileI18nAdapter`
+      // and authored-translation sync), so the bundle a legacy locale tag reads
+      // is the adapter's in the checkout, never a built copy of it. Anchored:
+      // the pin imports only the root entry.
+      {
+        find: /^@objectstack\/service-i18n$/,
+        replacement: path.resolve(__dirname, '../services/service-i18n/src/index.ts'),
+      },
     ],
   },
   test: {

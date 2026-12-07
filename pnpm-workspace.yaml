@@ -342,10 +342,11 @@ overrides:
   # GHSA-7r86-cg39-jmmj and GHSA-23c5-xmqv-rm74 are fixed in 3.1.4, 5.1.8 and
   # 10.2.3; GHSA-g3hv-75wg-m249 affects 7.0.0 up to 11.0.1 and nothing below,
   # so a 3.x or 5.x holder is safe on its own major and only a lift into 10.x
-  # exposes it. glob 7.2.3 (^3.1.1) and readdir-glob 1.1.3 (^5.1.0), both
-  # under exceljs's archiver 5 and unzipper 0.10, therefore stay on their own
-  # majors. The 6.0.0 to 11.0.0 floor holds no copy today; it stays as the
-  # floor for a holder that arrives later, which the OSV gate would then flag.
+  # exposes it. readdir-glob 1.1.3 (^5.1.0), under exceljs's archiver 5,
+  # therefore stays on its own major. The <4.0.0 floor and the 6.0.0 to
+  # 11.0.0 floor hold no copy today (glob 7.2.3 was the one 3.x holder until
+  # the glob entries below took it out); each stays as the floor for a holder
+  # that arrives later, which the OSV gate would then flag.
   'minimatch@<4.0.0': '^3.1.4'
   'minimatch@>=4.0.0 <6.0.0': '^5.1.8'
   'minimatch@>=6.0.0 <11.0.0': '^10.2.3'
@@ -357,9 +358,31 @@ overrides:
   # Its one call into minimatch is the named `minimatch()` export, which v11
   # keeps, so the parent-scoped route to 11 changes nothing a build runs. It
   # names a parent, not a version range, so the selector-shape rule above has
-  # no bound to place. DELETE this line once an api-extractor release drops
-  # its exact 10.x pin and this lockfile takes it.
-  '@microsoft/api-extractor>minimatch': '^11.0.9'
+  # no bound to place. Its target is ^11.0.10 because GHSA-3924-r96c-gp9w
+  # reaches 11.0.6 up to 11.0.9; the 11.x floor further down moves with it.
+  # DELETE this line once an api-extractor release drops its exact 10.x pin
+  # and this lockfile takes it.
+  '@microsoft/api-extractor>minimatch': '^11.0.10'
+  # glob 7.2.3, the last copy inside GHSA-c6wh-w8c3-cv3g's range (<= 14.0.5,
+  # first patched 14.0.6), all under exceljs 4.4.0, which is still exceljs's
+  # latest release and declares archiver ^5 and unzipper ^0.10. Its two
+  # holder lines, each routed by parent, never by a glob version range: a
+  # range selector would hand the same jump to any later glob 7 holder, and
+  # glob 9 and up drop the callback API that glob 7 callers use.
+  #   unzipper 0.10.14 -> fstream -> rimraf 2.7.1, which calls glob 7's
+  #     callback form `glob(p, opts, cb)`; glob 9 and up export no callable
+  #     default, so moving rimraf's glob would break it. unzipper 0.12 drops
+  #     fstream and rimraf altogether, so exceljs's unzipper moves there.
+  #     exceljs calls one unzipper entry, `Parse({ forceStream: true })` in
+  #     its streaming WorkbookReader, which 0.12 keeps (measured: a
+  #     WorkbookWriter-written sheet read back through WorkbookReader).
+  #   archiver-utils 2.1.0 (archiver 5) and 3.0.4 (zip-stream 4) call glob
+  #     in one place, `glob.sync(pattern, options)` in `file.expand`, which
+  #     neither archiver, zip-stream nor exceljs calls; glob 14 still exports
+  #     `sync`. The target dedupes onto the 14.x copy the tree already holds.
+  # DELETE both once an exceljs release leaves archiver 5 and unzipper 0.10.
+  'exceljs>unzipper': '^0.12.3'
+  'archiver-utils>glob': '^14.0.7'
   'tar@>=2.0.0 <8.0.0': '^7.5.11'
   'form-data@<5.0.0': '>=4.0.6'
   'undici@>=7.23.0 <8.0.0': '^7.30.2'
@@ -826,15 +849,16 @@ overrides:
   #     longer installs it at all, so the lockfile carries no happy-dom. The
   #     entry stays as the floor a future declaration lands on.
   #     The imported objectui tree (ui/, objectstack#25677) is that declaration:
-  #     ui/package.json and ui/apps/console declare ^20.11.2 and objectui's
-  #     vitest runs on the happy-dom environment, so this floor moves both onto
-  #     21.0.4, one major above what objectui locked. Kept on purpose: 20.x has
-  #     no fix, and no red class of the verification runs (objectstack#25718)
-  #     traces to happy-dom. It is the one override that still moves an
-  #     objectui dependency (measured on objectui main 3b7b04007f by step 6 of
-  #     the import recipe, scripts/ui-import/README.md, which retired with its
-  #     splice tool in #25753; read it at 1c632311); the react-router floor
-  #     above is scoped to 8.x so objectui's 7.x line stays its own.
+  #     ui/package.json and ui/apps/console declared ^20.11.2 and objectui's
+  #     vitest runs on the happy-dom environment, so this floor moved both onto
+  #     21.0.4. Both manifests now declare ^21.0.4 themselves (a stale 20.x
+  #     range kept Dependabot's manifest alerts open although the lockfile
+  #     already held 21.0.4), so the floor moves nothing today: no other
+  #     manifest declares happy-dom, and the lockfile resolves 21.0.4 with or
+  #     without it (measured). It stays, as before the import, as the floor a
+  #     future 17.x to 21.0.3 declaration lands on: 20.x has no fix. The
+  #     react-router floor above is scoped to 8.x so objectui's 7.x line stays
+  #     its own.
   'body-parser@>=2.0.0 <3.0.0': '^2.4.0'
   'happy-dom@>=17.0.0 <22.0.0': '^21.0.4'
   # pnpm audit 2026-12-02 (#39068) — seven advisories on main 78148226, every
@@ -856,14 +880,17 @@ overrides:
   #     minimatch GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
   #       GHSA-hqmv-qgp3-jx75 (fixed 11.0.8) — one flagged copy, 11.0.3,
   #       under @typescript-eslint/typescript-estree; the 11.x line sat
-  #       outside the three minimatch selectors above. The api-extractor
-  #       parent-scoped entry above (^11.0.9) already clears this floor.
+  #       outside the three minimatch selectors above. Target now ^11.0.10
+  #       for GHSA-3924-r96c-gp9w (11.0.6 up to 11.0.9): eslint,
+  #       @eslint/config-array, @oclif/core, @ts-morph/common,
+  #       typescript-estree and glob 14 all held 11.0.9, so lifting only the
+  #       api-extractor parent-scoped entry above would have left it here.
   #   Same card, the patch-level refresh: the better-auth family target
   #     above moves 1.7.12 -> 1.7.29 (all eleven, one commit), and undici's
   #     8.x target moves ^8.12.2 -> ^8.14.0 (jsdom's range admits it).
   'ws@>=8.0.0 <9.0.0': '^8.23.0'
   'cross-spawn@>=7.0.0 <8.0.0': '^7.1.0'
-  'minimatch@>=11.0.0 <12.0.0': '^11.0.8'
+  'minimatch@>=11.0.0 <12.0.0': '^11.0.10'
   # Snyk 2026-12-04 (#39524) — a customer's Snyk scan of 19.0.0-next.4 listed
   # critical and high advisories our OSV gate had not reported. Every one
   # names a fixed version, so this is the "take the fix" path

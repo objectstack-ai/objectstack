@@ -317,3 +317,104 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
     expect(screen.queryByTestId('widget-new-dataset-open')).toBeNull();
   });
 });
+
+/**
+ * objectstack#40125 — New dataset states it is a create: both of its writes
+ * send `createOnly: true` beside the first-write pin, and the door's refusal
+ * of a name the package already holds (published or as a draft the dialog's
+ * own list check did not see) is said in the dialog's taken-name sentence,
+ * with nothing published and nothing bound.
+ */
+describe('New dataset is a create: createOnly, and the door\'s refusal (objectstack#40125)', () => {
+  const taken = () =>
+    Object.assign(new Error('dataset/work_orders: this save is a create (createOnly), but the name is held'), {
+      status: 409,
+      code: 'METADATA_CONFLICT',
+    });
+  const sentence = () => t('engine.studio.interfaces.newDataset.taken', 'en-US').replace('{name}', 'work_orders');
+
+  function renderInspector(onPatch: (patch: Record<string, unknown>) => void, wrap: (node: React.ReactElement) => React.ReactElement) {
+    return render(
+      <MemoryRouter initialEntries={[`/studio/${PKG}`]}>
+        {wrap(
+          <DashboardWidgetInspector
+            type="dashboard"
+            name="ops"
+            locale="en-US"
+            readOnly={false}
+            draft={{ widgets: [{ id: 'w1', type: 'bar', title: 'Hours' }] }}
+            selection={{ kind: 'widget', id: 'w1' }}
+            onPatch={onPatch}
+            onClearSelection={vi.fn()}
+          />,
+        )}
+      </MemoryRouter>,
+    );
+  }
+
+  it('the Studio draft: sent with createOnly, and refused in the taken-name sentence', async () => {
+    mockClient.save.mockRejectedValueOnce(taken());
+    const onPatch = vi.fn();
+    renderInspector(onPatch, (node) => (
+      <StudioDatasetAuthoringContext.Provider value={authoring}>{node}</StudioDatasetAuthoringContext.Provider>
+    ));
+    await createWorkOrders('widget-new-dataset');
+    expect(mockClient.save).toHaveBeenCalledWith(
+      'dataset',
+      'work_orders',
+      expect.anything(),
+      expect.objectContaining({ mode: 'draft', packageId: PKG, ifNoneMatch: '*', createOnly: true }),
+    );
+    expect(await screen.findByText(sentence())).toBeInTheDocument();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('the design mode\'s save-and-publish: sent with createOnly, refused in the taken-name sentence, nothing published', async () => {
+    mockClient.save.mockRejectedValueOnce(taken());
+    const onPatch = vi.fn();
+    renderInspector(onPatch, (node) => (
+      <DatasetPublishAuthoringContext.Provider value={{ packageId: PKG, pickPackage: vi.fn(async () => PKG) }}>
+        {node}
+      </DatasetPublishAuthoringContext.Provider>
+    ));
+    fireEvent.click(await screen.findByTestId('widget-new-dataset-open'));
+    const dialog = await screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
+    fireEvent.change(within(dialog).getByLabelText(t('engine.studio.interfaces.newDataset.nameLabel', 'en-US')), {
+      target: { value: 'Work orders' },
+    });
+    // The package's one object is preselected once its fields are read.
+    await within(dialog).findByRole('checkbox', { name: /^Status\b/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.createLive', 'en-US') }));
+    expect(await within(dialog).findByText(sentence())).toBeInTheDocument();
+    expect(mockClient.save).toHaveBeenCalledWith(
+      'dataset',
+      'work_orders',
+      expect.anything(),
+      expect.objectContaining({ mode: 'draft', packageId: PKG, ifNoneMatch: '*', createOnly: true }),
+    );
+    expect(mockClient.publish).not.toHaveBeenCalled();
+    expect(mockClient.reset).not.toHaveBeenCalled();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: the publish\'s own 409 (its draft pin) is not read as a taken name', async () => {
+    mockClient.publish.mockRejectedValueOnce(
+      Object.assign(new Error('The draft changed since this save (40125 control).'), { status: 409, code: 'METADATA_CONFLICT' }),
+    );
+    renderInspector(vi.fn(), (node) => (
+      <DatasetPublishAuthoringContext.Provider value={{ packageId: PKG, pickPackage: vi.fn(async () => PKG) }}>
+        {node}
+      </DatasetPublishAuthoringContext.Provider>
+    ));
+    fireEvent.click(await screen.findByTestId('widget-new-dataset-open'));
+    const dialog = await screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
+    fireEvent.change(within(dialog).getByLabelText(t('engine.studio.interfaces.newDataset.nameLabel', 'en-US')), {
+      target: { value: 'Work orders' },
+    });
+    // The package's one object is preselected once its fields are read.
+    await within(dialog).findByRole('checkbox', { name: /^Status\b/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.createLive', 'en-US') }));
+    expect(await within(dialog).findByText(/40125 control/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(sentence())).toBeNull();
+  });
+});

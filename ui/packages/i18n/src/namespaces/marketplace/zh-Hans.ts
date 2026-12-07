@@ -23,6 +23,8 @@ const zh = {
       all: '全部',
       noApprovedYet: '应用市场暂无已通过审核的应用。',
       noMatchFilters: '没有应用匹配当前筛选条件。',
+      // objectstack#39869 item 5 — the way on under an empty catalog.
+      emptyNextStep: '你也可以先新建一个空白应用，自己搭建。',
       noDescription: '未提供描述。',
       back: '返回应用市场',
       browseLink: '去应用市场看看 →',
@@ -48,6 +50,7 @@ const zh = {
       detail: {
         homepage: '主页',
         installedV: '已安装 · v{{version}}',
+        installedAsCopy: '已安装（副本：{{base}}）',
         upToDate: '已是最新版本',
         about: '简介',
         noReadme: '未提供 README。',

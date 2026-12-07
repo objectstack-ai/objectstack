@@ -37,10 +37,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   SidebarMenuAction,
 } from '@object-ui/components';
-import { ExternalLink, Link2, MoreHorizontal, Settings2, Star, StarOff } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, Link2, MoreHorizontal, Settings2, Star, StarOff } from 'lucide-react';
 import { toast } from 'sonner';
 import type { NavigationItem } from '@object-ui/types';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -52,6 +58,7 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { appStudioObjectPath } from '../utils/appRoute.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
+import { useFavoriteElsewhere, type FavoriteElsewhere } from './favoriteOwner.js';
 
 /**
  * Where Object settings takes an object of `app` (objectstack#36487): the
@@ -164,17 +171,24 @@ export function ObjectSettingsMenuItem({ path, testId }: { path: string; testId?
  * favorites, or Remove from favorites once the target is one. The sidebar's
  * entry menu and the list page's overflow menu draw this one item, so the two
  * places say the same thing in the same words.
+ *
+ * Given `elsewhere` (objectstack#39945: the target is starred in another app),
+ * the entry reads 「已收藏于 X」 and opens a submenu of the two choices the
+ * owner leaves: 「在 X 中打开」 and 「取消收藏」. It never stars a second time.
  */
 export function FavoriteMenuItem({
   isFavorite,
   onToggle,
+  elsewhere,
   testId,
 }: {
   isFavorite: boolean;
   onToggle: () => void;
+  elsewhere?: FavoriteElsewhere | null;
   testId?: string;
 }) {
   const { t } = useObjectTranslation();
+  if (elsewhere) return <FavoriteElsewhereSubmenu elsewhere={elsewhere} testId={testId} />;
   return (
     <DropdownMenuItem data-testid={testId} onSelect={onToggle}>
       {isFavorite ? <StarOff className="h-4 w-4" /> : <Star className="h-4 w-4" />}
@@ -184,6 +198,88 @@ export function FavoriteMenuItem({
           : t('common.addToFavorites', { defaultValue: 'Add to favorites' })}
       </span>
     </DropdownMenuItem>
+  );
+}
+
+/** The two choices a favorite starred in another app offers, as their labels read. */
+function useFavoriteElsewhereChoices(elsewhere: FavoriteElsewhere) {
+  const { t } = useObjectTranslation();
+  const navigate = useNavigate();
+  return {
+    title: t('common.starredInApp', { defaultValue: 'Starred in {{app}}', app: elsewhere.appLabel }),
+    openLabel: t('common.openInApp', { defaultValue: 'Open in {{app}}', app: elsewhere.appLabel }),
+    removeLabel: t('common.unstar', { defaultValue: 'Remove from favorites' }),
+    open: () => confirmUnsavedLeave(() => navigate(elsewhere.href)),
+  };
+}
+
+function FavoriteElsewhereSubmenu({ elsewhere, testId }: { elsewhere: FavoriteElsewhere; testId?: string }) {
+  const choices = useFavoriteElsewhereChoices(elsewhere);
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger data-testid={testId} data-favorite-elsewhere="">
+        <Star className="h-4 w-4 fill-current text-amber-500" />
+        <span>{choices.title}</span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="min-w-44">
+        <DropdownMenuItem data-testid="favorite-elsewhere-open" onSelect={choices.open}>
+          <ArrowUpRight className="h-4 w-4" />
+          <span>{choices.openLabel}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem data-testid="favorite-elsewhere-remove" onSelect={elsewhere.remove}>
+          <StarOff className="h-4 w-4" />
+          <span>{choices.removeLabel}</span>
+        </DropdownMenuItem>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/**
+ * A lit star of a favorite starred in another app (objectstack#39945): the
+ * press opens a small popover, 「已收藏于 X」, with 「在 X 中打开」 (the stored
+ * address) and 「取消收藏」. `children` is the star button itself, drawn by the
+ * surface; it becomes the popover's trigger. `onLeave` runs before 「在 X 中打开」
+ * leaves the page (a surface that sits in a dropdown closes it).
+ */
+export function FavoriteElsewherePopover({
+  elsewhere,
+  children,
+  onLeave,
+}: {
+  elsewhere: FavoriteElsewhere;
+  children: React.ReactElement;
+  onLeave?: () => void;
+}) {
+  const choices = useFavoriteElsewhereChoices(elsewhere);
+  const [open, setOpen] = React.useState(false);
+  const item =
+    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11';
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="end" className="w-56 p-1" data-testid="favorite-elsewhere-popover">
+        <p className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{choices.title}</p>
+        <button
+          type="button"
+          data-testid="favorite-elsewhere-open"
+          className={item}
+          onClick={() => { setOpen(false); onLeave?.(); choices.open(); }}
+        >
+          <ArrowUpRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 break-words">{choices.openLabel}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="favorite-elsewhere-remove"
+          className={item}
+          onClick={() => { setOpen(false); elsewhere.remove(); }}
+        >
+          <StarOff className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span>{choices.removeLabel}</span>
+        </button>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -237,7 +333,9 @@ function objectListNavEntry(
  * in the sidebar's Favorites section and one `nav:ID` favorite, never a
  * second `object:` favorite for the same wish. Otherwise (an object the app
  * does not list) it toggles the object favorite, `object:NAME`, which the same
- * section draws as a row of its own.
+ * section draws as a row of its own; when that favorite was starred in another
+ * app, `elsewhere` says so (objectstack#39945), and the menu hands it to
+ * {@link FavoriteMenuItem}.
  */
 export function useObjectListFavorite({
   appSegment,
@@ -247,11 +345,12 @@ export function useObjectListFavorite({
   appSegment: string | undefined;
   objectName: string | undefined;
   label: string;
-}): { isFavorite: boolean; toggle: () => void } | null {
+}): { isFavorite: boolean; toggle: () => void; elsewhere: FavoriteElsewhere | null } | null {
   const { apps } = useMetadata();
   const gates = useNavMemberGates();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { isPinned, togglePin } = useNavPins();
+  const favoriteElsewhere = useFavoriteElsewhere(appSegment);
   if (!appSegment || !objectName) return null;
   const basePath = `/apps/${appSegment}`;
   const app = matchAppBySegment(
@@ -261,12 +360,15 @@ export function useObjectListFavorite({
   const entry = objectListNavEntry(app, objectName, gates);
   if (entry) {
     const pinned = isPinned(entry.id);
-    return { isFavorite: pinned, toggle: () => togglePin(entry.id, !pinned, entry, basePath) };
+    // A pin belongs to the navigation it pins, never to another app.
+    return { isFavorite: pinned, toggle: () => togglePin(entry.id, !pinned, entry, basePath), elsewhere: null };
   }
   const id = `object:${objectName}`;
   return {
     isFavorite: isFavorite(id),
     toggle: () => toggleFavorite({ id, label, href: `${basePath}/${objectName}`, type: 'object' }),
+    // objectstack#39945 — starred in another app: the entry offers that app's choices.
+    elsewhere: favoriteElsewhere(id),
   };
 }
 
@@ -285,6 +387,12 @@ export interface SidebarItemMenuProps {
   isFavorite: boolean;
   /** Adds the entry to the Favorites section, or removes it. */
   onToggleFavorite: () => void;
+  /**
+   * objectstack#39945 — the entry is a favorite starred in another app: the
+   * menu's first entry reads 「已收藏于 X」 with its two choices as a submenu,
+   * in place of the toggle. The host reads it with `useFavoriteElsewhere`.
+   */
+  favoriteElsewhere?: FavoriteElsewhere | null;
   /**
    * The router path the entry's Object settings opens
    * ({@link sidebarItemDesignPath}, {@link favoriteDesignPath}). The entry
@@ -313,6 +421,7 @@ export function SidebarItemMenu({
   external = false,
   isFavorite,
   onToggleFavorite,
+  favoriteElsewhere = null,
   designPath,
 }: SidebarItemMenuProps) {
   const { t } = useObjectTranslation();
@@ -337,11 +446,13 @@ export function SidebarItemMenu({
   // was about 1,700 components in one commit, before first paint. The latest
   // `onToggleFavorite`, `t` and address are kept after every commit and read
   // when used, so a stable callback never acts on a stale one.
-  const latest = React.useRef({ onToggleFavorite, t, documentAddress });
+  const latest = React.useRef({ onToggleFavorite, t, documentAddress, favoriteElsewhere });
   React.useLayoutEffect(() => {
-    latest.current = { onToggleFavorite, t, documentAddress };
+    latest.current = { onToggleFavorite, t, documentAddress, favoriteElsewhere };
   });
   const toggleFavorite = React.useCallback(() => latest.current.onToggleFavorite(), []);
+  // objectstack#39945 — handed down as text and a stable callback, as above.
+  const removeElsewhere = React.useCallback(() => latest.current.favoriteElsewhere?.remove(), []);
   const copyLink = React.useCallback(async () => {
     const { documentAddress: address, t: tr } = latest.current;
     if (!address) return;
@@ -362,6 +473,9 @@ export function SidebarItemMenu({
       copyLinkLabel={t('console.nav.copyLink', { defaultValue: 'Copy link' })}
       isFavorite={isFavorite}
       onToggleFavorite={toggleFavorite}
+      elsewhereAppLabel={favoriteElsewhere?.appLabel ?? null}
+      elsewhereHref={favoriteElsewhere?.href ?? null}
+      onRemoveElsewhere={removeElsewhere}
       documentAddress={documentAddress}
       onCopyLink={copyLink}
       objectSettings={objectSettings}
@@ -378,6 +492,10 @@ interface SidebarItemMenuViewProps {
   copyLinkLabel: string;
   isFavorite: boolean;
   onToggleFavorite: () => void;
+  /** The owning app's name when the entry is starred in another app, else `null`. */
+  elsewhereAppLabel: string | null;
+  elsewhereHref: string | null;
+  onRemoveElsewhere: () => void;
   documentAddress: string | null;
   onCopyLink: () => void;
   objectSettings: string | null;
@@ -391,11 +509,18 @@ const SidebarItemMenuView = React.memo(function SidebarItemMenuView({
   copyLinkLabel,
   isFavorite,
   onToggleFavorite,
+  elsewhereAppLabel,
+  elsewhereHref,
+  onRemoveElsewhere,
   documentAddress,
   onCopyLink,
   objectSettings,
 }: SidebarItemMenuViewProps) {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const favoriteElsewhere: FavoriteElsewhere | null =
+    elsewhereAppLabel !== null && elsewhereHref !== null
+      ? { appLabel: elsewhereAppLabel, href: elsewhereHref, remove: onRemoveElsewhere }
+      : null;
 
   // A right-click on the row opens this menu. The listener sits on the row the
   // trigger is drawn in, and answers only for a click whose own row is that
@@ -426,7 +551,12 @@ const SidebarItemMenuView = React.memo(function SidebarItemMenuView({
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start" className="min-w-44">
-        <FavoriteMenuItem isFavorite={isFavorite} onToggle={onToggleFavorite} testId="sidebar-item-menu-favorite" />
+        <FavoriteMenuItem
+          isFavorite={isFavorite}
+          onToggle={onToggleFavorite}
+          elsewhere={favoriteElsewhere}
+          testId="sidebar-item-menu-favorite"
+        />
         {documentAddress && (
           <DropdownMenuItem
             data-testid="sidebar-item-menu-open-new-tab"

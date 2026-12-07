@@ -113,8 +113,6 @@ vi.mock('@object-ui/collaboration', async (importOriginal) => ({
   useTenantPresence: () => [],
 }));
 
-vi.mock('../ModeToggle', () => ({ ModeToggle: () => <span data-testid="mode-toggle" /> }));
-vi.mock('../LocaleSwitcher', () => ({ LocaleSwitcher: () => <span data-testid="locale-switcher" /> }));
 vi.mock('../NotificationPreferencesMenu', () => ({ NotificationPreferencesMenu: () => null }));
 vi.mock('../WorkspaceSwitcher', () => ({ WorkspaceSwitcher: () => null }));
 vi.mock('../ConnectionStatus', () => ({ ConnectionStatus: () => null }));
@@ -196,7 +194,10 @@ describe('AppHeader `studio` variant: the /studio frame (objectui#11863)', () =>
     expect(brandLink().compareDocumentPosition(crumb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Neither of the sibling variants' own drawings.
     expect(screen.queryByText('«organizations.title»')).not.toBeInTheDocument();
-    expect(screen.queryByText(getProductName())).not.toBeInTheDocument();
+    // (The help menu's stage row names the product too, objectstack#39902; it is not the header's.)
+    expect(
+      screen.queryByText(getProductName(), { ignore: '[data-testid="help-menu-stage"] *, script, style' }),
+    ).not.toBeInTheDocument();
   });
 
   it.each<AppHeaderVariant>(['home', 'orgs'])('CONTROL: the `%s` variant draws no Studio crumb', (variant) => {
@@ -228,10 +229,10 @@ describe('AppHeader `studio` variant: the /studio frame (objectui#11863)', () =>
 
     expect(screen.getByTestId('inbox-bell')).toBeInTheDocument();
     expect(screen.getByLabelText('«sidebar.helpTooltip»')).toBeInTheDocument();
-    for (const key of ['user.profile', 'user.theme', 'user.language', 'user.logout']) {
+    for (const key of ['user.language', 'user.logout']) {
       expect(screen.getByText(`«${key}»`)).toBeInTheDocument();
     }
-    expect(screen.getByTestId('mode-toggle')).toBeInTheDocument();
-    expect(screen.getByTestId('locale-switcher')).toBeInTheDocument();
+    // Language is one row opening a dialog; theme moved to the Preferences page (objectstack#39902).
+    expect(screen.getByTestId('account-menu-language')).toBeInTheDocument();
   });
 });

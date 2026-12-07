@@ -33,8 +33,8 @@
  */
 
 import * as React from 'react';
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, cleanup, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 import { t, tFormat, translateMetadataType } from '../i18n';
@@ -300,29 +300,43 @@ describe('EmailTemplatePreview reads the designer locale (objectui#10862)', () =
       expectSites(lang, [{ key: 'engine.emailTemplatePreview.empty' }]);
     });
 
-    it(`${lang}: a subject-only template with a variable`, () => {
-      const draft = { subject: 'Hi {{first_name}}', from: 'team@example.com' };
+    it(`${lang}: a subject-only template with a variable, not yet saved`, () => {
+      const draft = { subject: 'Hi {{first_name}}' };
       inLang(lang, <EmailTemplatePreview type="email_template" name="" draft={draft} locale={LOCALE[lang]} />);
       expectSites(lang, [
-        { key: 'engine.emailTemplatePreview.from' },
-        { key: 'engine.emailTemplatePreview.to' },
-        { key: 'engine.emailTemplatePreview.subject' },
-        { key: 'engine.emailTemplatePreview.frameTitle', in: 'title' },
+        { key: 'engine.emailTemplatePreview.unsaved' },
+        { key: 'engine.emailTemplatePreview.savedNote' },
         { key: 'engine.emailTemplatePreview.variables' },
         { key: 'engine.emailTemplatePreview.samplePlaceholder', vars: { name: 'first_name' }, in: 'placeholder' },
+      ]);
+      expectAsWritten(['first_name']);
+    });
+
+    it(`${lang}: the door's answer, labelled, with an empty body`, async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(
+        JSON.stringify({ success: true, data: { subject: 'Hi', html: '', text: '', version: 'draft', locale: 'en-US' } }),
+        { status: 200 },
+      )));
+      inLang(lang, <EmailTemplatePreview type="email_template" name="welcome" draft={{ subject: 'Hi' }} locale={LOCALE[lang]} />);
+      await waitFor(() => expect(document.body.querySelector('iframe')).not.toBeNull(), { timeout: 3000 });
+      expectSites(lang, [
+        { key: 'engine.emailTemplatePreview.subject' },
+        { key: 'engine.emailTemplatePreview.frameTitle', in: 'title' },
+        { key: 'engine.emailTemplatePreview.versionDraft' },
+        { key: 'engine.emailTemplatePreview.renderedLocale', vars: { locale: 'en-US' } },
+        { key: 'engine.emailTemplatePreview.verdictUnverified' },
       ]);
       // The sandboxed body: the empty-body note is the designer's own word too.
       const emptyBody = row(lang, 'engine.emailTemplatePreview.emptyBody');
       expect(srcDoc()).toContain(`<p style="color:#888">${emptyBody}</p>`);
       if (lang === 'zh') zhRow('engine.emailTemplatePreview.emptyBody');
-      expectAsWritten(['team@example.com', 'Hi', 'first_name']);
+      vi.unstubAllGlobals();
     });
 
     it(`${lang}: a body with no variables`, () => {
       const draft = { subject: 'Hello', bodyHtml: '<p>Welcome</p>' };
       inLang(lang, <EmailTemplatePreview type="email_template" name="" draft={draft} locale={LOCALE[lang]} />);
       expectSites(lang, [{ key: 'engine.emailTemplatePreview.noVariables', vars: { var: '{{var}}' } }]);
-      expect(srcDoc()).toContain('<p>Welcome</p>');
     });
   }
 });

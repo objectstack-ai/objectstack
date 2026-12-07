@@ -79,7 +79,11 @@ import {
   type PendingActionStatus,
   type UsePendingActionsOptions,
 } from './usePendingActions';
-import { isLapsedPendingAction, isPendingActionLapsedConflict } from './pendingActionLapse';
+import {
+  isLapsedPendingAction,
+  isPendingActionLapsedConflict,
+  PENDING_ACTION_SESSION_REQUIRED_REASON,
+} from './pendingActionLapse';
 
 export interface AiPendingActionsInboxProps {
   /**
@@ -230,6 +234,23 @@ function isLapsedConflict(err: unknown): boolean {
 }
 
 /**
+ * The words for a refused decision: the localized sentence when the server
+ * said why in `error.details.reason` and this inbox knows that reason, else
+ * the server's own message as `usePendingActions` read it.
+ */
+function decisionErrorMessage(err: unknown, t: InboxTranslate): string {
+  if (err instanceof Error) {
+    const { body } = err as Error & { body?: unknown };
+    const error = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+    const details = error && typeof error === 'object' ? (error as { details?: unknown }).details : undefined;
+    const reason = details && typeof details === 'object' ? (details as { reason?: unknown }).reason : undefined;
+    if (reason === PENDING_ACTION_SESSION_REQUIRED_REASON) return t('aiApprovals.sessionRequired');
+    return err.message;
+  }
+  return String(err);
+}
+
+/**
  * The outcome line for a decision that met a lapsed item: not an error to fix
  * and not a rejection, so it reads "Expired" and why, in the neutral style.
  */
@@ -328,7 +349,7 @@ export function AiPendingActionsInbox({
         setLastOutcome(expiredOutcome(id, 'approve', t));
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = decisionErrorMessage(err, t);
       setMutationError(msg);
       setLastOutcome({ id, kind: 'approve', ok: false, message: msg });
     } finally {
@@ -351,7 +372,7 @@ export function AiPendingActionsInbox({
         setRejectReason('');
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = decisionErrorMessage(err, t);
       setMutationError(msg);
       setLastOutcome({ id, kind: 'reject', ok: false, message: msg });
     } finally {

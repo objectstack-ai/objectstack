@@ -116,7 +116,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **stream** | `boolean` | optional | false → JSON response; otherwise the UI Message Stream Protocol |
 | **conversationId** | `string` | optional | Conversation to persist this turn into (auto-created when omitted) |
 | **turnId** | `string` | optional | Stable per-turn idempotency key (ADR-0013 D1); not read on a resume (`resume`) |
-| **resume** | `{ turnId: string }` | optional | Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume names its turn itself: the request's top-level `turnId` is not read on a resume (the console sends none), so the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on as the request's `messageId` (the UI-message-stream transport's key, not declared here); the resume stream's `start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a second answer |
+| **resume** | `{ turnId: string }` | optional | Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise, except for a turn the person stopped (`StopAiTurnResponseSchema`): a resume naming one is held, not refused. It runs nothing and answers `200` with the stopped turn's end, as a request held by a stop does. A resume names its turn itself: the request's top-level `turnId` is not read on a resume (the console sends none), so the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on as the request's `messageId` (the UI-message-stream transport's key, not declared here); the resume stream's `start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a second answer |
 | **options** | `{ model?: string; temperature?: number; maxTokens?: integer; tools?: any[] }` | optional | Legacy nested request options. Closed to the keys the hosted `/chat` door honours: `model`, `temperature`, `maxTokens` and (build permission only) `tools`. This schema and the `AiChatRequest` type refuse any other key; the door itself drops one. A flat top-level key of the same name wins over its nested twin |
 
 ### Nested Shape: `AiChatRequest.messages[number]`
@@ -151,7 +151,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **content** | `string` | ✅ | Generated text |
+| **content** | `string` | ✅ | Generated text. The empty string for a request held by a stop of its turn, which ran nothing |
 | **model** | `string` | optional | Model that produced it |
 | **toolCalls** | `any[]` | optional | Tool calls the model requested (Vercel `ToolCallPart`) |
 | **usage** | `{ promptTokens: number; completionTokens: number; totalTokens: number }` | optional | Token usage |
@@ -211,7 +211,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
-| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. Absent or null on every other message, and on a turn stored with none |
+| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only, whatever its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit on the person's own message or on a `tool` row. Absent or null on every other message, and on a turn stored with none |
 
 
 ---
@@ -226,7 +226,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
-| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. Absent or null on every other message, and on a turn stored with none |
+| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only, whatever its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit on the person's own message or on a `tool` row. Absent or null on every other message, and on a turn stored with none |
 
 ### Nested Shape: `AiConversationMessage.turnEnd`
 
@@ -237,6 +237,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **resumable** | `boolean` | ✅ | The server's verdict that a resume of this turn would be accepted now. The chat offers Continue only when it is `true` and `resumesLeft` is above zero |
 | **resumesLeft** | `integer` | ✅ | How many more times this turn may be resumed; `0` once none are left |
 | **turnId** | `string` | ✅ | The turn this end belongs to: the `turnId` a resume names in `AiChatRequestSchema.resume.turnId` |
+| **stopped** | `boolean` | optional | `true` when the person stopped the turn (`POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, `StopAiTurnResponseSchema`): the server ended it before its next round and stored no answer that arrived after the stop. A stopped turn is never run again, so its end carries `resumable: false`. Stored on the turn's last stored message whatever its role, which is the person's own message when the stop came before any round was stored. The chat labels the turn Stopped, and says that writes already made are not undone. Absent reads as `false` |
 
 
 ---
@@ -1442,13 +1443,13 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **locales** | `{ code: string; label: string; isDefault?: boolean }[]` | ✅ | Available locales |
 | **sourceLocale** | `string` | optional | The language the app's own text (a plain-string `label`) is written in: the declared `i18n.sourceLocale`, else the default locale. Absent when the server knows neither. Text typed in any other locale is a translation |
-| **fallbackChain** | `string[]` | optional | The locales the server consults, in order, after the requested one and before the authored text: the deployment's declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain is not walked for a request that negotiates to `sourceLocale` |
+| **fallbackChain** | `string[]` | optional | The locales the server consults, in order, after the requested one and before the authored text: the deployment's declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain is not walked for a request that negotiates to `sourceLocale`'s language (`zh-Hans` and `zh-CN` are one) |
 
 ### Nested Shape: `GetLocalesResponse.locales[number]`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `string` | ✅ | BCP-47 locale code (e.g., en-US, zh-CN) |
+| **code** | `string` | ✅ | BCP-47 locale code: the platform locale table tag for a language the table names (e.g., en, zh-Hans, ja), else the code as held. One entry per language |
 | **label** | `string` | ✅ | Locale label. Equals `code` on every serving surface today — the client names locales for its UI |
 | **isDefault** | `boolean` | optional (default: `false`) | Whether this is the default locale |
 
