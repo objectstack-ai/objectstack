@@ -184,8 +184,9 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
     if (item.type === 'action') {
       open = () => dispatchNavAction(item);
     } else {
-      const { href, external } = resolveHref(item, basePath, templateContext);
-      leaves = external || ABSOLUTE_HREF.test(href);
+      const { href, external, server } = resolveHref(item, basePath, templateContext);
+      // A server path leaves the console by a document load, by the url action's rule (objectstack#40204).
+      leaves = external || Boolean(server) || ABSOLUTE_HREF.test(href);
       open = external
         ? () => window.open(href, '_blank', 'noopener,noreferrer')
         : leaves

@@ -86,6 +86,9 @@ export const FLOW_MULTI_UPDATE_MOVES_STORED_INPUT_EXPLANATION: RuleExplanation =
       'another stored field that reads it. Setting a stored field itself is not reported: its value is computed, ' +
       'never taken from the patch. This is a warning, not a gate: a patch that sets the inputs to values that ' +
       'compute the same result on every matched row is stored, and which case a run meets depends on its rows.',
+    'A filter that pins `id` by equality (`id: V` or `id: { $eq: V }`, at the top level or in an `$and` member) ' +
+      'matches at most one row, so it is not reported: that is the compare-and-set form, one row written only ' +
+      'while it still holds the values the filter reads. An `id` under `$or` or `$not`, or an `$in`, is still judged.',
   ],
 };
 

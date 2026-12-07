@@ -543,6 +543,23 @@ export interface McpCurrentUser {
   businessUnits?: McpBusinessUnitFact[];
   /** Why the business units end where they do, when they are not the whole chain up to the top. */
   businessUnitNote?: string;
+  /**
+   * [#40165] Where the caller's business unit is (province and city, as an
+   * administrator wrote it), and where the value came from: the caller's own
+   * unit, the nearest parent unit that carries one (named), or Company
+   * Settings' state and city when no unit on the chain carries one and no
+   * company unit sits on it. Absent when none of these answers, including at
+   * a company unit with no location, where the resolution stops.
+   */
+  location?: McpCallerLocation;
+}
+
+/** [#40165] {@link McpCurrentUser.location}: the value and its source. */
+export interface McpCallerLocation {
+  value: string;
+  source: 'own_unit' | 'parent_unit' | 'company_settings';
+  /** The unit the value was read from, for `own_unit` and `parent_unit`. */
+  businessUnit?: { id: string; name?: string };
 }
 
 /** [#35442] Where a manual page lives: its name, app, title, manual and the console address to cite. */
@@ -3891,10 +3908,10 @@ export function registerCurrentUserTool(
     GET_CURRENT_USER_TOOL_NAME,
     {
       description:
-        'Who is signed in here: your user id and name, active organization, and primary business unit then each '
-        + 'parent up to the top (businessUnits). Read with your own permissions: a unit you may not read is left '
-        + 'out, and businessUnitNote says why the chain stops. Call it instead of asking the user who they are or '
-        + 'which company or unit they are in.',
+        'Who is signed in here: your user id and name, active organization, primary business unit then each '
+        + 'parent up to the top (businessUnits), and where that unit is (location, with its source). Read as you: '
+        + 'a unit you may not read is left out; businessUnitNote says why the chain stops. Call it instead of '
+        + 'asking the user who they are or which company or unit they are in.',
       inputSchema: strictToolInput({ surface: `this ${GET_CURRENT_USER_TOOL_NAME} call` }, {}),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },

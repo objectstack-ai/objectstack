@@ -117,18 +117,18 @@ describe('[#39647] each declared variable renders against what the auth SMS send
   const ORG = 'org_1';
 
   /** A stored template row naming every declared variable of `topic`, in both spellings. */
-  function templateFor(topic: string): string {
+  function templateFor(topic: string, tail = ''): string {
     const d = PHONE_SMS_NOTIFICATION_TOPICS.find((t) => t.topic === topic)!;
-    return d.variables.map((v) => `${v.name}=[{{ ${v.name} }}|{{ payload.${v.name} }}]`).join(' ');
+    return d.variables.map((v) => `${v.name}=[{{ ${v.name} }}|{{ payload.${v.name} }}]`).join(' ') + tail;
   }
 
   /** The real send body for `topic`, over the real render, with that row stored for the default organization. */
-  async function send(topic: string): Promise<{ data: Record<string, unknown>; body: string }> {
+  async function send(topic: string, tail = ''): Promise<{ data: Record<string, unknown>; body: string }> {
     const engine = {
       find: async (_object: string, query: any) => {
         const w = query?.where ?? {};
         return w.organization_id === ORG && w.topic === topic && w.channel === 'sms' && w.locale === 'en' && w.is_active === true
-          ? [{ body: templateFor(topic) }]
+          ? [{ body: templateFor(topic, tail) }]
           : [];
       },
     };
@@ -169,6 +169,20 @@ describe('[#39647] each declared variable renders against what the auth SMS send
         })
         .join(' ');
       expect(body).toBe(expected);
+    });
+  }
+
+  // The template form names `{{ topic }}` under every topic's own list (ui
+  // `NotificationTopicVariables`, "Every template can also use"), and offers
+  // no `{{ title }}` / `{{ body }}` for these topics: the real send fills the
+  // one and, carrying no notification title or text, leaves the other two empty.
+  for (const d of PHONE_SMS_NOTIFICATION_TOPICS) {
+    it(`${d.topic}: the real send fills {{ topic }}, and title and body stay undeclared and empty`, async () => {
+      const { body } = await send(d.topic, ' topic=[{{ topic }}] title=[{{ title }}] body=[{{ body }}]');
+      expect(body.endsWith(` topic=[${d.topic}] title=[] body=[]`), body).toBe(true);
+      const names: string[] = d.variables.map((v) => v.name);
+      expect(names).not.toContain('title');
+      expect(names).not.toContain('body');
     });
   }
 

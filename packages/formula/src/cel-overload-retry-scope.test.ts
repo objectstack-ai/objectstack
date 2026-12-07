@@ -21,6 +21,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { celEngine } from './cel-engine';
+import { validateExpression, type ExprSchemaHint } from './validate';
 import type { Expression } from '@objectstack/spec';
 
 const cel = (source: string): Expression => ({ dialect: 'cel', source });
@@ -216,5 +217,93 @@ describe('§1c retry — a date field ordered against any Timestamp-returning ca
   it('stays LOUD for text that is no date, against the same counterpart', () => {
     expect(celEngine.evaluate(cel('record.due < addDays(today(), 30)'), row('soon')).ok).toBe(false);
     expect(celEngine.evaluate(cel('record.due < addDays(today(), 30)'), row('7')).ok).toBe(false);
+  });
+});
+
+/**
+ * #39104 — a date field's text meets a Timestamp the AST cannot name.
+ *
+ * The retry coerced the text only where the counterpart was a call the
+ * environment declares a Timestamp, a literal, or a scope path. A ternary, a
+ * sum and an index are none of those, so these spellings validated clean and
+ * faulted on every row (`no such overload: google.protobuf.Timestamp -
+ * dyn<string>`), while `now() - record.picked_up_at` evaluated. The fix lands
+ * on the EVALUATOR side: a counterpart the AST cannot read is read off its own
+ * value in the scope, so every spelling evaluates and the check, which already
+ * types each of them a Timestamp, refuses nothing new.
+ */
+describe('§1c retry — a date field\'s text against any Timestamp-valued counterpart (#39104)', () => {
+  const now = new Date('2026-12-07T12:00:00.000Z');
+  const row = { picked_up_at: '2026-12-07T09:00:00.000Z', status: 'open', title: 'printer jam', due: '2026-12-01' };
+  const inRecord = { now, record: row };
+  /** A flow condition's scope: the record's fields as bare names. */
+  const inFlow = { now, record: {}, extra: row };
+  const RECORD_HINT: ExprSchemaHint = {
+    scope: 'record',
+    objectName: 'hd_ticket',
+    fields: ['picked_up_at', 'status', 'title', 'due'],
+    fieldTypes: { picked_up_at: 'datetime', status: 'text', title: 'text', due: 'date' },
+  };
+  const FLOW_HINT: ExprSchemaHint = { fields: RECORD_HINT.fields, fieldTypes: RECORD_HINT.fieldTypes };
+
+  // [the spelling, the minutes the Duration holds over `row` at `now`]
+  const SPELLINGS: ReadonlyArray<readonly [string, number]> = [
+    ['now() - record.picked_up_at', 180],
+    ["(record.status == 'open' ? now() : today()) - record.picked_up_at", 180],
+    ["(now() + duration('1h')) - record.picked_up_at", 240],
+    ['[now()][0] - record.picked_up_at', 180],
+  ];
+
+  for (const [spelling, minutes] of SPELLINGS) {
+    it(`\`${spelling}\` validates clean and evaluates, the text coerced to its instant`, () => {
+      const condition = `${spelling} > duration('1h')`;
+      expect(validateExpression('predicate', condition, RECORD_HINT).errors).toEqual([]);
+      expect(celEngine.evaluate(cel(condition), inRecord)).toEqual({ ok: true, value: true });
+      expect(celEngine.evaluate(cel(`(${spelling}).getMinutes()`), inRecord)).toEqual({ ok: true, value: minutes });
+    });
+  }
+
+  it('the flow condition spellings (bare names) validate clean and evaluate too', () => {
+    for (const [spelling] of SPELLINGS) {
+      const condition = `${spelling.replaceAll('record.', '')} > duration('1h')`;
+      expect(validateExpression('predicate', condition, FLOW_HINT).errors, condition).toEqual([]);
+      expect(celEngine.evaluate(cel(condition), inFlow), condition).toEqual({ ok: true, value: true });
+    }
+  });
+
+  it('reads the counterpart on either side, and under an ordering as under a subtraction', () => {
+    const ternary = "(record.status == 'open' ? now() : today())";
+    expect(celEngine.evaluate(cel(`record.picked_up_at - ${ternary} < duration('1h')`), inRecord))
+      .toEqual({ ok: true, value: true });
+    expect(celEngine.evaluate(cel(`${ternary} > record.picked_up_at`), inRecord)).toEqual({ ok: true, value: true });
+    expect(celEngine.evaluate(cel(`record.due < ${ternary}`), inRecord)).toEqual({ ok: true, value: true });
+  });
+
+  it('coerces the counterpart\'s own faulted operands first: a date field in the ternary\'s condition', () => {
+    expect(celEngine.evaluate(
+      cel("(record.due < today() ? now() : today()) - record.picked_up_at > duration('1h')"),
+      inRecord,
+    )).toEqual({ ok: true, value: true });
+  });
+
+  it('the null-guard ternary (`dyn()`) evaluates on the rows its branch is a Timestamp, and faults on the rest', () => {
+    const source = "(record.status == 'open' ? now() : null) - record.picked_up_at > duration('1h')";
+    expect(celEngine.evaluate(cel(source), inRecord)).toEqual({ ok: true, value: true });
+    // `null` minus anything has no answer: the original fault is kept.
+    expect(celEngine.evaluate(cel(source), { now, record: { ...row, status: 'closed' } })).toMatchObject({
+      ok: false,
+      error: { kind: 'runtime' },
+    });
+  });
+
+  it('stays LOUD where the counterpart is no Timestamp, or the operand no date', () => {
+    // A counterpart that evaluates to a number: a date's text never meets it.
+    expect(celEngine.evaluate(cel('(1 + 2) - record.picked_up_at'), inRecord).ok).toBe(false);
+    // A counterpart that faults by itself.
+    expect(celEngine.evaluate(cel("(record.title - 1 == 0 ? now() : today()) - record.picked_up_at"), inRecord).ok)
+      .toBe(false);
+    // Text that is no date, opposite a Timestamp-valued ternary.
+    expect(celEngine.evaluate(cel("(record.status == 'open' ? now() : today()) - record.title"), inRecord).ok)
+      .toBe(false);
   });
 });

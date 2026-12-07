@@ -1182,6 +1182,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "Cost Center"
         }
       },
+      location: {
+        label: "Location",
+        help: "Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit's. It is read once per conversation, so a change applies from the next conversation."
+      },
       parent_business_unit_id: {
         label: "Parent Business Unit",
         help: "The unit this one sits under. Leave empty for a top-level unit. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted."

@@ -31,7 +31,7 @@
  * reads the same sets from the same position for the same reason.
  */
 
-import { STRING_VALUE_TYPES, isMultiValueField, type ValueShapeFieldDef } from './field-value.zod';
+import { STRING_VALUE_TYPES, isMultiValueField, type ValueShapeFieldDef } from './field-value-types';
 
 /**
  * [#20311] The three rows of the ruled 「is empty」 table:

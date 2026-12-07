@@ -29,7 +29,7 @@ import { hasDeclaredPredicate } from '../evaluator/declaredPredicate.js';
 import { globalUndoManager } from './UndoManager.js';
 import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionKeys.js';
 import { readActionPayload } from './actionResponse.js';
-import { classifyNavigationTarget } from './navigationTarget.js';
+import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
 
 /**
@@ -2889,7 +2889,8 @@ export class ActionRunner {
     // and the browser silently falls back to the home page instead of
     // following better-auth's 302 to the IdP.
     const apiBase = typeof this.context.apiBase === 'string' ? this.context.apiBase.replace(/\/+$/, '') : '';
-    if (apiBase && /^\/(api|_auth|_account)\//.test(url)) {
+    const serverPath = isServerPath(url);
+    if (apiBase && serverPath) {
       url = `${apiBase}${url}`;
     }
 
@@ -2908,7 +2909,12 @@ export class ActionRunner {
     // server-side redirect dance — better-auth's `/sign-in/social` is the
     // canonical case. Detect "looks like a same-origin API path" both for
     // bare-relative input AND for the apiBase-prefixed form.
-    const isApiCall = /\/(api|_auth|_account)\//.test(url) && (isExternal || url.startsWith('/'));
+    // The rule is `isServerPath`, the one a url nav entry uses too
+    // (objectstack#40204), read on the target BEFORE the `apiBase` prefix. An
+    // absolute URL the author wrote with `/api/` in it (no prefix involved)
+    // keeps the segment test it always had.
+    const isApiCall =
+      serverPath || (isExternal && /\/(api|_auth|_account)\//.test(url));
     if (isApiCall) {
       window.location.href = url;
       return { success: true };

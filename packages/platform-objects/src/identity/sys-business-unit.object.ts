@@ -142,6 +142,30 @@ export const SysBusinessUnit = ObjectSchema.create({
       ],
     }),
 
+    // #40165 — the maintainer's request (verbatim on the card) and ruling
+    // 7486249942: where this unit is, as province and city, so the AI
+    // assistant answers policies that differ by place (an in-province and an
+    // out-of-province travel tier) from the asker's own location instead of a
+    // guess. Free text, optional, no format validation; no `defaultValue`,
+    // because empty means "take the parent unit's". Read by
+    // `resolveCallerIdentity` (`@objectstack/core`, `caller-identity.ts`) on
+    // its parent walk and answered by MCP `get_current_user` with its source:
+    // own unit → nearest ancestor with a value → Company Settings' state and
+    // city, the last only when no `kind = company` unit sits on the chain (a
+    // company unit with no location stops the walk: silence beats a wrong
+    // tier). `maxLength: 80` is the cut the per-conversation asker block
+    // applies to every value it prints (cloud `asker-context.ts`
+    // `MAX_NAME_LENGTH`), so a stored value is never longer than what the
+    // model is told; a province and city is far shorter.
+    location: Field.text({
+      label: 'Location',
+      required: false,
+      maxLength: 80,
+      description:
+        'Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit\'s. It is read once per conversation, so a change applies from the next conversation.',
+      group: 'Identity',
+    }),
+
     // ── Hierarchy ────────────────────────────────────────────────
     // `restrict`, not the lookup default `set_null`: deleting a unit that still
     // has child units is refused (`409 DELETE_RESTRICTED`, naming this object and
@@ -171,8 +195,13 @@ export const SysBusinessUnit = ObjectSchema.create({
     // then `UTC`.
     //
     // ⚠️ The inheritance is a DOCUMENTED CONTRACT, not a mechanism. Measured on
-    // the tree while this column landed: nothing on the platform walks this
-    // chain UPWARD to resolve an attribute. The three existing walkers of
+    // the tree while this column landed, nothing on the platform walked this
+    // chain UPWARD to resolve an attribute. One does now (#38363):
+    // `resolveCallerIdentity` (`@objectstack/core`, `caller-identity.ts`)
+    // walks the caller's primary unit up to the root for `get_current_user`,
+    // and resolves `location` on that walk (#40165) — but it reads no
+    // `timezone`, so this column is still inherited by nobody. The three
+    // descending walkers of
     // `parent_business_unit_id` — plugin-sharing's `BusinessUnitGraphService`
     // (`business-unit-graph.ts`, the `unit_and_subordinates` subtree walk),
     // plugin-approvals' recursive department approver (`approval-service.ts`)
@@ -182,7 +211,8 @@ export const SysBusinessUnit = ObjectSchema.create({
     // with this column (the ruling: option B, "the effective zone for this
     // record", waits for a second consumer), so a reader that needs the
     // effective zone walks the chain itself, in exactly the order above, and
-    // nothing on the platform reads this column yet. Do not read inheritance
+    // nothing on the platform reads this column yet (the upward walk above
+    // reads `location`, not this). Do not read inheritance
     // onto a field that does not inherit: the column stores what was written.
     //
     // Validated on write by `valueDomain: 'iana_time_zone'` (#14168 / #15161 —

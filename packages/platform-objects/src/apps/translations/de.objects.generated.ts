@@ -1182,6 +1182,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "Kostenstelle"
         }
       },
+      location: {
+        label: "Standort",
+        help: "Provinz bzw. Bundesland und Stadt, in der sich diese Einheit befindet, z. B. 浙江省绍兴市. Der KI-Assistent beantwortet damit Richtlinien, die je nach Ort unterschiedlich sind, etwa Reisekostenpauschalen innerhalb und außerhalb der Provinz. Leer lassen, um den Standort der übergeordneten Einheit zu verwenden. Der Wert wird einmal pro Unterhaltung gelesen; eine Änderung gilt ab der nächsten Unterhaltung."
+      },
       parent_business_unit_id: {
         label: "Übergeordnete Geschäftseinheit",
         help: "Die Einheit, unter der diese liegt. Für eine Einheit der obersten Ebene leer lassen. Eine Einheit, unter der noch Einheiten liegen, kann erst gelöscht werden, wenn diese unter eine andere Einheit verschoben oder gelöscht wurden."

@@ -32,7 +32,7 @@ import { useAdapter } from '../providers/AdapterProvider.js';
 import { matchAppBySegment } from '../utils/appRoute.js';
 import { resolveKeyedI18nLabel, getRecordDisplayName } from '../utils/index.js';
 import { getIcon } from '../utils/getIcon.js';
-import { resolveHref, resolveNavItemLabel } from '@object-ui/layout';
+import { NavTargetLink, resolveHref, resolveNavItemLabel } from '@object-ui/layout';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
 import { useAuth } from '@object-ui/auth';
 
@@ -331,7 +331,7 @@ export function SearchResultsPage() {
                     const ItemIcon = TYPE_ICONS[item.type] || Database;
                     const itemBadgeKey = `search.badge${item.type.charAt(0).toUpperCase()}${item.type.slice(1)}`;
                     return (
-                    <Link key={item.id} to={item.href} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    <NavTargetLink key={item.id} to={item.href} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                       <Card className="hover:bg-accent/50 transition-colors cursor-pointer">
                         <CardContent className="flex items-center gap-3 p-3">
                           <div className={`flex h-8 w-8 items-center justify-center rounded ${TYPE_COLORS[item.type] || ''}`}>
@@ -348,7 +348,7 @@ export function SearchResultsPage() {
                           </Badge>
                         </CardContent>
                       </Card>
-                    </Link>
+                    </NavTargetLink>
                     );
                   })}
                 </div>
