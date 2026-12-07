@@ -105,9 +105,12 @@ none applies they restrict nothing — an
 caller could write without it (on a `controlled_by_parent` detail it bounds
 every row): on `update` the owner, `writeScope` depth, an `edit` share, the
 record's queue and, on `public_read_write`, every internal member, with no
-`using` stand-in. `modifyAllRecords` adds no row beside the policy: its holder
-keeps rows they own or created; an `edit` share or queue gives them nothing.
-To restrict edit, tighten `sharingModel` or declare `check`.
+`using` stand-in. On `delete`, and on `update` of a `private`/`public_read`
+object, `modifyAllRecords` adds no row beside the policy: its holder keeps rows
+they own or created (an `edit` share or queue gives nothing), and an update
+still gets the stand-in: the stored row must match a `using` or stay one they
+own or created, so transferring away a row they did not create needs a
+matching `using`. To restrict edit, tighten `sharingModel` or declare `check`.
 
 ```typescript
 rowLevelSecurity: [
