@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, Input, EmptyValue, cn } from '@object-ui/components';
-import { optionDisplayLabel, type OptionLike } from '@object-ui/core';
+import { optionDisplayLabel } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
@@ -52,9 +52,7 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
   if (inCell && !props.disabled) {
     // A tag the field declares as an option draws that option's badge, as the
     // read face does (objectstack#40007); any other tag is a neutral badge.
-    const declared: Array<OptionLike & { color?: string }> = Array.isArray((field as any)?.options)
-      ? (field as any).options
-      : [];
+    const declared = field && 'options' in field && Array.isArray(field.options) ? field.options : [];
     return (
       <InCellOptionList
         options={offered.map((v) => {
