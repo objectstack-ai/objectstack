@@ -132,7 +132,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
    * V8 OOM during collection, not a test assertion). Reading the `let` at CALL
    * time keeps per-case control without touching identity.
    */
-  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled, cloudManaged: false } });
+  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled, cloudManaged: false, hostOrganizationMenu: false } });
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     useAuth: () => ({

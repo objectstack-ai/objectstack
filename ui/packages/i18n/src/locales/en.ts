@@ -4647,12 +4647,26 @@ const en = {
     // objectui#12601 — the field in Home's top bar that opens the command palette.
     search: 'Search apps, records, pages…',
     // objectui#12601 — the line under the greeting that sums up what is
-    // waiting: the approvals count, or `none` at zero.
+    // waiting: the approvals count, or `none` at zero. objectstack#39873 —
+    // the open tasks assigned to the person join it: `tasks*` alone, or the
+    // `andTasks*` tail (joiner included) after the approvals sentence.
     summary: {
       approvals: 'You have {{count}} approval(s) waiting today',
       approvals_one: 'You have {{count}} approval waiting today',
       approvals_other: 'You have {{count}} approvals waiting today',
       none: 'Nothing is waiting for you today',
+      tasks: 'You have {{count}} open task(s)',
+      tasks_one: 'You have {{count}} open task',
+      tasks_other: 'You have {{count}} open tasks',
+      tasksOverdue: 'You have {{count}} open task(s), {{overdue}} overdue',
+      tasksOverdue_one: 'You have {{count}} open task, {{overdue}} overdue',
+      tasksOverdue_other: 'You have {{count}} open tasks, {{overdue}} overdue',
+      andTasks: ', and {{count}} open task(s)',
+      andTasks_one: ', and {{count}} open task',
+      andTasks_other: ', and {{count}} open tasks',
+      andTasksOverdue: ', and {{count}} open task(s) ({{overdue}} overdue)',
+      andTasksOverdue_one: ', and {{count}} open task ({{overdue}} overdue)',
+      andTasksOverdue_other: ', and {{count}} open tasks ({{overdue}} overdue)',
     },
     // objectui#12601 — an admin's trailing tile in the apps strip; opens the marketplace.
     addApp: 'Add app',
@@ -5912,6 +5926,10 @@ const en = {
       left: '{{count}} more times',
       left_one: '{{count}} more time',
       left_other: '{{count}} more times',
+    },
+    turnStopped: {
+      label: 'Stopped',
+      note: 'Changes already made are not undone.',
     },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
