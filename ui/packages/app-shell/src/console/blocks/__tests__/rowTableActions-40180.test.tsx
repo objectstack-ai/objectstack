@@ -146,6 +146,14 @@ describe('row-table row actions (objectstack#40180)', () => {
     [{ ...UNINSTALL, name: 'Uninstall App' }, 'row-table: rowActions[0].name is not a snake_case name.'],
     [{ ...UNINSTALL, target: '' }, 'row-table: rowActions[0].target is not a URL or an API path.'],
     [{ ...UNINSTALL, visible: 42 }, 'row-table: rowActions[0].visible is not a CEL predicate over the row.'],
+    [{ ...UNINSTALL, visible: '  ' }, 'row-table: rowActions[0].visible is not a CEL predicate over the row.'],
+    [{ ...UNINSTALL, label: ' ' }, 'row-table: rowActions[0].label is not a string or a translation map.'],
+    [{ ...UNINSTALL, target: 'api/v1/x' }, 'row-table: rowActions[0].target is not an API path that starts with / or an http(s):// URL.'],
+    [{ ...UNINSTALL, target: '//evil.example/x' }, 'row-table: rowActions[0].target is not an API path that starts with / or an http(s):// URL.'],
+    [{ name: 'open', label: 'Open', type: 'url', target: 'javascript:alert(1)' }, 'row-table: rowActions[0].target'],
+    [{ name: 'open', label: 'Open', type: 'url', target: '//evil.example' }, 'row-table: rowActions[0].target opens with `//`'],
+    [{ ...UNINSTALL, values: { _rowRecord: 'id' } }, 'row-table: rowActions[0].values._rowRecord is a key the action runner keeps for itself'],
+    [{ ...UNINSTALL, values: { recordId: 'id' } }, 'row-table: rowActions[0].values.recordId is a key the action runner keeps for itself'],
   ])('refuses a malformed action with the read-error face naming the key (%#)', (action, sentence) => {
     renderTable({ rows: APPS, columns: COLUMNS, rowActions: [action] });
     const panel = screen.getByTestId('row-table-datasource-error');
@@ -192,6 +200,39 @@ describe('row-table row actions — the zod arm (objectstack#40180)', () => {
     const parsed = RowTableRowActionSchema.safeParse(action);
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(path);
+  });
+
+  it.each([
+    [{ ...UNINSTALL, label: '  ' }, ['label']],
+    [{ ...UNINSTALL, confirmText: ' ' }, ['confirmText']],
+    [{ ...UNINSTALL, visible: ' ' }, ['visible']],
+    [{ ...UNINSTALL, visible: { dialect: 'cel', source: ' ' } }, ['visible']],
+    [{ ...UNINSTALL, target: '  ' }, ['target']],
+    [{ ...UNINSTALL, target: 'api/v1/x' }, ['target']],
+    [{ ...UNINSTALL, target: '//evil.example/x' }, ['target']],
+    [{ name: 'open', label: 'Open', type: 'url', target: 'javascript:alert(1)' }, ['target']],
+    [{ name: 'open', label: 'Open', type: 'url', target: 'thanks' }, ['target']],
+    [{ ...UNINSTALL, values: { _rowRecord: 'id' } }, ['values', '_rowRecord']],
+    [{ ...UNINSTALL, values: { recordId: 'id' } }, ['values', 'recordId']],
+  ])('refuses a blank, an unopenable target or a reserved values key at its path (%#)', (action, path) => {
+    const parsed = RowTableRowActionSchema.safeParse(action);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(path);
+  });
+
+  it.each([
+    { name: 'open', label: 'Open', type: 'url', target: '/apps/crm/account/record/${ctx.record.id}' },
+    { name: 'open', label: 'Open', type: 'url', target: 'https://example.com/a?id=${ctx.record.id}' },
+    { name: 'open', label: 'Open', type: 'url', target: '${ctx.record.url}' },
+    { name: 'call', label: 'Call', type: 'api', target: 'https://api.example.com/x' },
+  ])('accepts the targets a page button opens and an api path or URL (%#)', (action) => {
+    const parsed = RowTableRowActionSchema.safeParse(action);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it('refuses a blank fallback', () => {
+    const parsed = RowTableBlockSchema.safeParse(node({ rows: [], columns: COLUMNS, rowActions: [UNINSTALL], rowActionsFallback: ' ' }));
+    expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(['properties', 'rowActionsFallback']);
   });
 
   it('refuses a repeated name and a fallback with no actions', () => {

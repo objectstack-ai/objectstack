@@ -53,6 +53,7 @@ import { z } from 'zod';
 import {
   ElementApiDataSourceSchema as SpecElementApiDataSourceSchema,
   I18nLabelSchema as SpecI18nLabelSchema,
+  navigationTargetRefusal,
 } from '@objectstack/spec/ui';
 import { BaseSchema, SchemaNodeSchema } from './base.zod.js';
 import { ExpressionWireSchema } from './expression.zod.js';
@@ -314,12 +315,33 @@ export const RowTableColumnSchema = z
 const ROW_ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
 
 /**
+ * A row action's `api` target: an API path on this origin (`/…`), an
+ * `http(s)://` address; `${ctx.record.FIELD}` tokens may follow. Anything
+ * else would reach the console's api handler as a relative name and be sent
+ * down its data-source lane, not as a request.
+ */
+const ROW_ACTION_API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
+
+/**
+ * The `values` keys the action runner keeps for itself: a key opening with `_`
+ * (`_rowRecord`, the row stash the block writes last, `_selectedIds`) and
+ * `recordId`. A body key spelled so would be overwritten, or read as the
+ * runner's own.
+ */
+const isReservedValuesKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
+
+/** A copy string that is not blank: a translation map, or a string with a non-space character. */
+const isBlankCopy = (value: unknown): boolean => typeof value === 'string' && value.trim() === '';
+
+/**
  * One `row-table` row action (objectstack#40180): an entry of the row's
  * trailing "⋮" menu. `type` / `target` / `confirmText` are the page button's
  * (`action:button`) `url` and `api` vocabulary, run through the same action
- * runner; `visible` is the action family's row predicate. The block's reader
- * (`readRowTableActions`, `@object-ui/app-shell`) refuses the same keys at
- * render, naming the key.
+ * runner; a `url` target is judged by `@objectstack/spec`'s
+ * `navigationTargetRefusal`, the grammar a page button's url target is judged
+ * by, by reference. `visible` is the action family's row predicate. The
+ * block's reader (`readRowTableActions`, `@object-ui/app-shell`) refuses the
+ * same keys at render, naming the key.
  */
 export const RowTableRowActionSchema = z
   .strictObject({
@@ -335,8 +357,11 @@ export const RowTableRowActionSchema = z
     type: z.enum(['url', 'api']).describe('`url` opens `target`; `api` sends a `POST` to `target`.'),
     target: z
       .string()
-      .min(1)
-      .describe('A URL or an API path; it may carry `${ctx.record.FIELD}` tokens filled from the row.'),
+      .describe(
+        'For `type: \'url\'`: what a page button\'s url action opens (an `http(s)://` URL, a `mailto:` address, or an '
+        + 'in-app path starting with `/` or `./`). For `type: \'api\'`: an API path starting with `/`, or an '
+        + '`http(s)://` URL. Either may carry `${ctx.record.FIELD}` tokens filled from the row.',
+      ),
     values: z
       .record(
         z.string(),
@@ -345,16 +370,51 @@ export const RowTableRowActionSchema = z
         }),
       )
       .optional()
-      .describe('For `type: \'api\'`: the request body, `{ key: dotted row path }`, each value read from the row.'),
+      .describe(
+        'For `type: \'api\'`: the request body, `{ key: dotted row path }`, each value read from the row. It is not '
+        + 'an action\'s `params` (the input list a dialog collects). A key opening with `_` and `recordId` are the '
+        + 'runner\'s own and are refused.',
+      ),
     confirmText: label('Asked before the action runs.').optional(),
   })
   .superRefine((action, ctx) => {
+    const blank = (path: string, what: string) =>
+      ctx.addIssue({ code: 'custom', path: [path], message: `A row action's \`${path}\` is blank: write ${what}.` });
+    if (isBlankCopy(action.label)) blank('label', 'the menu entry\'s text');
+    if (isBlankCopy(action.confirmText)) blank('confirmText', 'the question, or drop `confirmText`');
+    const visible = action.visible;
+    if (visible !== undefined && (typeof visible === 'string' ? visible : visible.source).trim() === '') {
+      blank('visible', 'a CEL predicate over the row, or drop `visible`');
+    }
+    if (action.target.trim() === '') {
+      blank('target', action.type === 'url' ? 'the address or in-app path it opens' : 'the API path it calls');
+    } else if (action.type === 'url') {
+      const refusal = navigationTargetRefusal(action.target, "A `row-table` row action's url `target`");
+      if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: ['target'], message: refusal });
+    } else if (!ROW_ACTION_API_TARGET_RE.test(action.target)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['target'],
+        message: "A `row-table` row action's api `target` is an API path that starts with `/` (such as "
+          + '`/api/v1/cloud/installations/${ctx.record.id}/uninstall`) or an `http(s)://` URL.',
+      });
+    }
     if (action.values !== undefined && action.type !== 'api') {
       ctx.addIssue({
         code: 'custom',
         path: ['values'],
         message: '`values` is read only by a row action of `type: \'api\'`.',
       });
+    }
+    for (const key of Object.keys(action.values ?? {})) {
+      if (isReservedValuesKey(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['values', key],
+          message: `\`values.${key}\` is a key the action runner keeps for itself (a key opening with \`_\`, or `
+            + '`recordId`): name the request key otherwise.',
+        });
+      }
     }
   });
 
@@ -376,6 +436,13 @@ export const RowTableBlockSchema = BaseSchema.extend({
       rowActionsFallback: label('Drawn in place of the menu on a row that offers no action.').optional(),
     })
     .superRefine((bag, ctx) => {
+      if (isBlankCopy(bag.rowActionsFallback)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['rowActionsFallback'],
+          message: '`rowActionsFallback` is blank: write the text, or drop it.',
+        });
+      }
       if (bag.rowActionsFallback !== undefined && bag.rowActions === undefined) {
         ctx.addIssue({
           code: 'custom',

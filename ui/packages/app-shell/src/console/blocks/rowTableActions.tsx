@@ -50,6 +50,7 @@ import {
 } from '@object-ui/components';
 import { selectElementApiPath, useAction, usePredicateScope } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
+import { navigationTargetRefusal } from '@objectstack/spec/ui';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -62,6 +63,16 @@ const ROW_TABLE_ACTION_TYPES = new Set(['url', 'api']);
 
 /** An action's `name`: a snake_case identifier. */
 const ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * An `api` target: a path on this origin, or an `http(s)://` address — the
+ * `@object-ui/types` arm's rule. Anything else would reach the console's api
+ * handler as a relative name and go down its data-source lane.
+ */
+const API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
+
+/** The `values` keys the action runner keeps for itself: `_…` (the row stash among them) and `recordId`. */
+const isReservedValuesKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
 
 /** A dotted path into one row: the grammar of a column's `path`. */
 const ROW_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
@@ -140,6 +151,13 @@ export function readRowTableActions(
     if (typeof action.target !== 'string' || action.target.trim() === '') {
       return { ok: false, message: `${at}.target is not a URL or an API path.` };
     }
+    if (action.type === 'url') {
+      // The page button's url grammar, by reference (`@objectstack/spec`).
+      const refusal = navigationTargetRefusal(action.target, `${at}.target`);
+      if (refusal !== undefined) return { ok: false, message: refusal };
+    } else if (!API_TARGET_RE.test(action.target)) {
+      return { ok: false, message: `${at}.target is not an API path that starts with / or an http(s):// URL.` };
+    }
     let values: Record<string, string> | undefined;
     if (action.values !== undefined) {
       if (action.type !== 'api') {
@@ -150,6 +168,12 @@ export function readRowTableActions(
       }
       values = {};
       for (const [key, path] of Object.entries(action.values)) {
+        if (isReservedValuesKey(key)) {
+          return {
+            ok: false,
+            message: `${at}.values.${key} is a key the action runner keeps for itself (_… or recordId).`,
+          };
+        }
         if (typeof path !== 'string' || !ROW_PATH_RE.test(path)) {
           return { ok: false, message: `${at}.values.${key} is not a dotted path into the row.` };
         }
@@ -207,7 +231,9 @@ export function RowTableActionsCell({
   if (admitted.length === 0) {
     const text = fallback === undefined ? '' : pickLocalized(fallback, language);
     return text ? (
-      <span className="text-sm text-muted-foreground" data-testid={`row-table-actions-fallback-${rowIndex}`}>
+      // Wraps on a phone, where the column must stay narrow enough for the
+      // table to fit; one line from `sm` up.
+      <span className="text-sm text-muted-foreground sm:whitespace-nowrap" data-testid={`row-table-actions-fallback-${rowIndex}`}>
         {text}
       </span>
     ) : null;
@@ -223,7 +249,6 @@ export function RowTableActionsCell({
       ...(confirmText ? { confirmText } : {}),
     });
   };
-  const openMenu = t('grid.openMenu');
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -234,7 +259,7 @@ export function RowTableActionsCell({
           data-testid={`row-table-actions-trigger-${rowIndex}`}
         >
           <MoreVertical className="h-4 w-4" aria-hidden />
-          <span className="sr-only">{openMenu === 'grid.openMenu' ? 'Open menu' : openMenu}</span>
+          <span className="sr-only">{t('grid.openMenu', { defaultValue: 'Open menu' })}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

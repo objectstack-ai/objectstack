@@ -587,8 +587,10 @@ confirmText? }`: `name` a snake_case id, `visible` a CEL predicate over the row
 as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
-row, and an `api` action `POST`s `values` (`{ key: dotted row path }`, read
-from the row) after its confirmation. On success the page's bound lists read
+row (a `url` target is judged as a page button's url target is; an `api` target
+starts with `/` or `http(s)://`), and an `api` action `POST`s `values`
+(`{ key: dotted row path }`, read from the row; a key opening with `_` and
+`recordId` are the runner's own and refused) after its confirmation. On success the page's bound lists read
 again; a refusal shows the server's sentence. A row that admits no action draws
 `rowActionsFallback`, or nothing. A key an action does not read, or a value it
 cannot use, draws the error panel naming it:
