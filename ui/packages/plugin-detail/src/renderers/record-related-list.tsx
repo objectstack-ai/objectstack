@@ -45,6 +45,7 @@ import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedListC
 import { relatedCardId } from '../synth/relatedArrangement';
 import { useRecordAriaProps } from './recordComponentAria';
 import { ParentRecordBinding } from './recordBinding';
+import { RelatedListPendingSkeleton } from './record-related-list.pending';
 import { RelatedListStackSlot } from '../RelatedListEmptyFold';
 import {
   describeRelatedListActionRefusals,
@@ -885,18 +886,26 @@ const NoParentRecord: React.FC<{
   object: unknown;
   className?: string;
   designer: Record<string, unknown>;
-}> = ({ object, className, designer }) => (
-  <div className={className} {...designer}>
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="record-related-list-parent-absent"
-      className="text-sm text-muted-foreground px-3 py-2 border border-dashed rounded"
-    >
-      {`No “${typeof object === 'string' ? object : 'parent'}” record matches this related list’s parent binding, so there is no parent record to list related records for.`}
+}> = ({ object, className, designer }) => {
+  // objectstack#40179 — the sentence reads the bundle, as the block's other two do.
+  const { t } = useObjectTranslation();
+  const name = typeof object === 'string' ? object : 'parent';
+  return (
+    <div className={className} {...designer}>
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="record-related-list-parent-absent"
+        className="text-sm text-muted-foreground px-3 py-2 border border-dashed rounded"
+      >
+        {t('element.relatedList.parentAbsent', {
+          object: name,
+          defaultValue: 'No “{{object}}” record matches this related list’s parent binding, so there is no parent record to list related records for.',
+        })}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 /**
  * `record:related_list`, with its TWO bindings (ruling B on objectui#12296):
@@ -968,6 +977,8 @@ const RecordRelatedListBound: React.FC<RecordRelatedListRendererProps> = (props)
           defaultValue: 'This related list’s parent record could not be read',
         })}
         absent={<NoParentRecord object={parentBinding?.object} className={className} designer={splitDesigner(rest).designer} />}
+        // objectstack#40179 — while the parent is not known yet, the list's own skeleton.
+        pending={<RelatedListPendingSkeleton title={schema?.title} />}
       >
         <RecordRelatedListChildRows {...props} />
       </ParentRecordBinding>
