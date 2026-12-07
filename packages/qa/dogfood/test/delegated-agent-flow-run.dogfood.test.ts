@@ -802,8 +802,14 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
 //     trigger route;
 //   - a screen flow the agent starts and resumes: the resumed segment's write
 //     names the same pair;
+//   - a screen flow the agent starts and the member resumes herself: the
+//     resumed segment runs on the context the run stored, so its write still
+//     names the agent's client beside her;
 //   - CONTROL: the member starting the same flows herself records her as
-//     `user_id` and no performer at all.
+//     `user_id` and no performer at all;
+//   - CONTROL: an AI service account (ADR-0151) starting the same flow with
+//     its own key records the account as `user_id` and no performer: it acts
+//     for nobody, so its run carries no client.
 
 const DA_FLOWS = [flow('dlga_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlga_note', fields: { title: 'by flow' } } })];
 const DA_SCREEN_FLOWS = [askThen('dlga_ask_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlga_note', fields: { title: 'after screen' } } })];
@@ -834,6 +840,9 @@ describe('[ADR-0090 D10 rule 4] the audit row of a write a delegated agent\'s fl
   let writeAgent: string;
   let clientId: string;
   let anchorId: string;
+  let accountId: string;
+  let accountKey: string;
+  let accountAnchorId: string;
 
   const noteIds = async () => new Set(rowsOf(await ql.find('dlga_note', { context: SYS })).map((r: any) => String(r.id)));
   /** Run `start`, and answer the one note it created. */
@@ -874,7 +883,7 @@ describe('[ADR-0090 D10 rule 4] the audit row of a write a delegated agent\'s fl
       extraPlugins: [new MCPServerPlugin(), new AuditPlugin()],
     });
     ql = await stack.kernel.getServiceAsync('objectql');
-    await stack.signIn();
+    const admin = await stack.signIn();
     memberSession = await stack.signUp(DA_MEMBER.email, DA_MEMBER.password);
     memberId = String(rowsOf(await ql.find('sys_user', { where: { email: DA_MEMBER.email }, limit: 1, context: SYS }))[0]?.id);
     const res = await stack.apiAs(memberSession, 'POST', '/data/dlga_note', { title: 'anchor' });
@@ -882,6 +891,26 @@ describe('[ADR-0090 D10 rule 4] the audit row of a write a delegated agent\'s fl
     anchorId = String(body?.data?.id ?? body?.id ?? body?.record?.id);
     writeAgent = await mintMcpAgentToken(stack, DA_MEMBER, WRITE_SCOPE);
     clientId = String(CLIENT_OF_TOKEN.get(writeAgent));
+    // An AI service account acting for itself (ADR-0151): registered by the
+    // administrator, its key minted for it.
+    const adminId = String(((await (await stack.apiAs(admin, 'GET', '/auth/get-session')).json()) as any)?.user?.id ?? '');
+    const registered = await stack.apiAs(admin, 'POST', '/auth/service-account/register', { name: 'Note bot', ownerId: adminId });
+    const registeredBody: any = await registered.json();
+    expect(registered.status, JSON.stringify(registeredBody)).toBe(201);
+    accountId = String(registeredBody.data.userId);
+    const minted = await stack.apiAs(admin, 'POST', '/auth/service-account/create-key', { userId: accountId, name: 'note bot key' });
+    const mintedBody: any = await minted.json();
+    expect(minted.status, JSON.stringify(mintedBody)).toBe(201);
+    accountKey = String(mintedBody.data.key);
+    // On the note grants every member holds, and an anchor note of its own
+    // to start the flow action on.
+    await ql.insert('sys_user_permission_set', { user_id: accountId, permission_set: daBaselineSet.name }, { context: SYS });
+    const own = await stack.api('/data/dlga_note', {
+      method: 'POST', headers: { 'x-api-key': accountKey, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'account anchor' }),
+    });
+    const ownBody: any = await own.json();
+    expect(own.status, JSON.stringify(ownBody)).toBe(201);
+    accountAnchorId = String(ownBody?.data?.id ?? ownBody?.id ?? ownBody?.record?.id);
   }, 300_000);
 
   afterAll(async () => {
@@ -927,6 +956,34 @@ describe('[ADR-0090 D10 rule 4] the audit row of a write a delegated agent\'s fl
       return resumed;
     });
     expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: clientId, on_behalf_of: memberId });
+  });
+
+  it('a screen flow the agent starts and the member resumes herself: the resumed segment\'s write still names the agent\'s client beside her', async () => {
+    const recordId = await created(async () => {
+      const started = await agentAction('run_dlga_ask_make_note');
+      expect(started.isError, started.raw).toBe(false);
+      const runId = String(started.body?.result?.runId);
+      const res = await stack.apiAs(memberSession, 'POST', `/automation/dlga_ask_make_note/runs/${runId}/resume`, { inputs: { comment: 'mine' } });
+      const raw = await res.text();
+      expect(res.status, raw).toBe(200);
+      return { raw };
+    });
+    expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: clientId, on_behalf_of: memberId });
+  });
+
+  it('CONTROL: an AI service account starting the same flow with its own key is recorded as the account, with no performer', async () => {
+    expect(accountId).toMatch(/\S/);
+    expect(accountId).not.toBe('undefined');
+    expect(accountAnchorId).not.toBe('undefined');
+    const recordId = await created(async () => {
+      const res = await stack.api(`/actions/dlga_note/run_dlga_make_note/${accountAnchorId}`, {
+        method: 'POST', headers: { 'x-api-key': accountKey, 'content-type': 'application/json' }, body: '{}',
+      });
+      const raw = await res.text();
+      expect(res.status, raw).toBe(200);
+      return { raw };
+    });
+    expect(await attribution(recordId)).toEqual({ user_id: accountId, performed_by: undefined, on_behalf_of: undefined });
   });
 
   it('CONTROL: the member starting the same flow herself is recorded as herself, with no performer', async () => {
