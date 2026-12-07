@@ -621,8 +621,9 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
                     subject: rendered.subject,
                     ...(rendered.html !== undefined ? { html: rendered.html } : {}),
                     ...(rendered.text !== undefined ? { text: rendered.text } : {}),
-                    // The inline part rides only with the html that references it.
-                    ...(avatar && rendered.html !== undefined ? { attachments: [avatar.attachment] } : {}),
+                    // The inline part rides with the html that references it: an
+                    // avatar is resolved only for a template whose html face places it.
+                    ...(avatar ? { attachments: [avatar.attachment] } : {}),
                     // Commit b706af987 — same threading as the template arm above.
                     ...(n.organizationId ? { organizationId: n.organizationId } : {}),
                 });

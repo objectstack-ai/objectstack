@@ -67,7 +67,7 @@ type AnyRec = Record<string, unknown>;
  * (`platform-inline-image-holes.ts`). A closed list: a member is added by
  * ruling, in both files.
  */
-export const PLATFORM_INLINE_IMAGE_HOLES: readonly string[] = Object.freeze(['sender_avatar']);
+const PLATFORM_INLINE_IMAGE_HOLES: readonly string[] = Object.freeze(['sender_avatar']);
 
 export const EMAIL_TEMPLATE_HOLE_PLACEMENT = 'email-template-hole-placement';
 
