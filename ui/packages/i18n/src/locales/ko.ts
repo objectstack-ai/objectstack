@@ -4282,6 +4282,16 @@ const ko = {
     preferences: "환경설정",
     theme: "테마",
     language: "언어",
+    languageSearch: '언어 검색',
+    languageDialogDescription: '화면 표시 언어이자 회원님에게 발송되는 메시지에 사용되는 언어입니다.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '언어, 테마 및 알림',
+      accountTitle: '이 계정',
+      accountDescription: '화면 표시 언어이자 회원님에게 발송되는 알림과 메시지에 사용되는 언어입니다. 어디서 로그인하든 적용됩니다.',
+      browserTitle: '이 브라우저',
+      browserDescription: '이 브라우저에만 저장됩니다. 다른 브라우저나 기기는 각자의 설정을 사용합니다.',
+    },
   },
   report: {
     total: "합계",

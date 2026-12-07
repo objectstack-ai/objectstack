@@ -4633,6 +4633,16 @@ const zhHant = {
     preferences: '偏好設定',
     theme: '主題',
     language: '語言',
+    languageSearch: '搜尋語言',
+    languageDialogDescription: '介面以及傳送給您的訊息所使用的語言。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '您的語言、主題和通知',
+      accountTitle: '本帳戶',
+      accountDescription: '介面以及傳送給您的通知和訊息所使用的語言，在任何地方登入都生效。',
+      browserTitle: '本瀏覽器',
+      browserDescription: '只儲存在這個瀏覽器中，其他瀏覽器或裝置各自儲存。',
+    },
   },
   organizations: {
     mine: '我的組織',

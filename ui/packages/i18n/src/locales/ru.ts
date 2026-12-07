@@ -4480,6 +4480,16 @@ const ru = {
     preferences: "Настройки",
     theme: "Тема",
     language: "Язык",
+    languageSearch: 'Поиск языка',
+    languageDialogDescription: 'Язык интерфейса и сообщений, которые вам отправляются.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Язык, тема и уведомления',
+      accountTitle: 'Этот аккаунт',
+      accountDescription: 'Язык интерфейса, а также уведомлений и сообщений, которые вам отправляются, где бы вы ни вошли.',
+      browserTitle: 'Этот браузер',
+      browserDescription: 'Хранится только в этом браузере. Другой браузер или устройство хранит свои настройки.',
+    },
   },
   report: {
     total: "Итого",

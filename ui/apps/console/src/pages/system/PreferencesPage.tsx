@@ -1,0 +1,206 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Preferences — the Account app's `account:preferences_card` page
+ * (objectstack#39902). Two sections:
+ *
+ *  - **This account** — the language, stored on the person's own
+ *    `sys_user.locale`: the shared language list (`LanguageOptions`, the same
+ *    one the account menu's dialog draws) plus "Use the deployment default",
+ *    which clears the column. Whether the person may change it is the field's
+ *    edit affordance (`resolveFieldAffordance`); when they may not, the list
+ *    is read-only and says the administrator manages it. A failed read of the
+ *    row hides the section: a control that cannot state the current value is
+ *    worse than no control.
+ *  - **This browser** — the theme and the two inbox announcement switches,
+ *    kept in this browser's storage.
+ *
+ * A language pick goes through `useLanguageOptions`, the account menu's own
+ * path: it asks a page holding unsaved edits first, then switches the
+ * interface and writes the column. The console remounts its pages under the
+ * new language, so this page reads the stored value again and shows it.
+ *
+ * @module
+ */
+
+import { useEffect, useState } from 'react';
+import { Monitor, Moon, Sun } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, cn } from '@object-ui/components';
+import {
+  ConsolePageHeader,
+  LanguageOptions,
+  NotificationPreferencesMenu,
+  confirmUnsavedLeave,
+  useLanguageOptions,
+  useTheme,
+} from '@object-ui/app-shell';
+import { useAuth } from '@object-ui/auth';
+import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
+import { useAdapter, extractWriteErrorMessage } from '@object-ui/react';
+import { usePermissions } from '@object-ui/permissions';
+import { resolveFieldAffordance } from '@object-ui/core';
+
+/** The stored column as the list carries it: a table tag, or `null` when unset. */
+type StoredLocale = string | null;
+
+export function PreferencesPage() {
+  const { t } = useObjectTranslation();
+  return (
+    <div>
+      <ConsolePageHeader
+        title={t('user.preferences', { defaultValue: 'Preferences' })}
+        subtitle={t('user.preferencesPage.subtitle', { defaultValue: 'Your language, theme and notifications' })}
+      />
+      <div className="flex max-w-3xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+        <AccountLanguageCard />
+        <BrowserPreferencesCard />
+      </div>
+    </div>
+  );
+}
+
+function AccountLanguageCard() {
+  const { t } = useObjectTranslation();
+  const { user } = useAuth();
+  const adapter = useAdapter();
+  const perms = usePermissions();
+  const { codes, appContentInDefault, pick } = useLanguageOptions();
+  const userId = user?.id ? String(user.id) : null;
+
+  // `undefined` until the row is read; the section stays hidden until then.
+  const [stored, setStored] = useState<StoredLocale | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!adapter || !userId) return;
+    let cancelled = false;
+    adapter
+      .findOne('sys_user', userId)
+      .then((row) => {
+        if (cancelled) return;
+        const raw = (row as { locale?: unknown } | null)?.locale;
+        // A stored spelling of a table language (`zh-CN`) is read as its table
+        // tag (`zh-Hans`), the value the list carries; any other tag stays.
+        setStored(typeof raw === 'string' && raw.length > 0 ? (resolveBuiltInLanguage(raw) ?? raw) : null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn('[preferences] Could not read your language preference:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, userId]);
+
+  if (!adapter || !userId || stored === undefined) return null;
+
+  const writable = resolveFieldAffordance('editFormFields', perms, 'sys_user', 'locale');
+  // A stored tag the deployment no longer offers is still this account's
+  // truth: it is listed first so the list can say what is stored.
+  const listed = stored !== null && !codes.includes(stored) ? [stored, ...codes] : codes;
+
+  const useDeploymentDefault = () =>
+    confirmUnsavedLeave(async () => {
+      setBusy(true);
+      try {
+        // `null`, not `''`: an unset column is the documented "use the
+        // deployment default".
+        await adapter.update('sys_user', userId, { locale: null });
+        setStored(null);
+      } catch (err) {
+        toast.error(t('form.saveError', { defaultValue: 'Failed to save' }), {
+          description: extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err)),
+        });
+      } finally {
+        setBusy(false);
+      }
+    });
+
+  return (
+    <Card data-testid="preferences-account">
+      <CardHeader>
+        <CardTitle className="text-base sm:text-lg">
+          {t('user.preferencesPage.accountTitle', { defaultValue: 'This account' })}
+        </CardTitle>
+        <CardDescription>
+          {t('user.preferencesPage.accountDescription', {
+            defaultValue:
+              'The language of the interface and of the notifications and messages sent to you, wherever you sign in.',
+          })}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <LanguageOptions
+          codes={listed}
+          current={stored}
+          appContentInDefault={appContentInDefault}
+          onPick={(code) => pick(code)}
+          leading={{
+            label: t('profile.language.systemDefault', { defaultValue: 'Use the deployment default' }),
+            selected: stored === null,
+            onPick: useDeploymentDefault,
+          }}
+          disabled={!writable || busy}
+          testId="preferences-language"
+        />
+        {!writable && (
+          <p className="text-xs text-muted-foreground" data-testid="preferences-language-read-only">
+            {t('profile.language.readOnly', {
+              defaultValue: 'Your administrator manages the language for your account.',
+            })}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const THEMES = [
+  { value: 'light', icon: Sun, key: 'console.theme.light', fallback: 'Light' },
+  { value: 'dark', icon: Moon, key: 'console.theme.dark', fallback: 'Dark' },
+  { value: 'system', icon: Monitor, key: 'console.theme.system', fallback: 'System' },
+] as const;
+
+function BrowserPreferencesCard() {
+  const { t } = useObjectTranslation();
+  const { theme, setTheme } = useTheme();
+  return (
+    <Card data-testid="preferences-browser">
+      <CardHeader>
+        <CardTitle className="text-base sm:text-lg">
+          {t('user.preferencesPage.browserTitle', { defaultValue: 'This browser' })}
+        </CardTitle>
+        <CardDescription>
+          {t('user.preferencesPage.browserDescription', {
+            defaultValue: 'Kept in this browser only. Another browser or device keeps its own.',
+          })}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="space-y-2 px-2">
+          <span className="text-sm text-foreground/80" id="preferences-theme-label">
+            {t('user.theme', { defaultValue: 'Theme' })}
+          </span>
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="preferences-theme-label">
+            {THEMES.map(({ value, icon: Icon, key, fallback }) => (
+              <Button
+                key={value}
+                type="button"
+                variant="outline"
+                aria-pressed={theme === value}
+                className={cn('min-h-11 gap-2 md:min-h-9', theme === value && 'border-primary/40 bg-primary/10')}
+                onClick={() => setTheme(value)}
+                data-testid={`preferences-theme-${value}`}
+              >
+                <Icon className="h-4 w-4" aria-hidden />
+                {t(key, { defaultValue: fallback })}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <NotificationPreferencesMenu />
+      </CardContent>
+    </Card>
+  );
+}
