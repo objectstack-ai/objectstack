@@ -1,11 +1,12 @@
 ---
 '@object-ui/plugin-chatbot': patch
 '@object-ui/app-shell': patch
+'@object-ui/console': patch
 ---
 
 feat(plugin-chatbot): the composer's accept list, size limit and refusal notice on the `/core` entry; the workbench ask box refuses a file in the composer's words
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: everyone who attaches a file in the ask box under the workbench greeting.
