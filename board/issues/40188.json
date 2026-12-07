@@ -1,0 +1,33 @@
+{
+  "number": 40188,
+  "kind": "pull_request",
+  "title": "fix(lint): an id-pinned multi update is not reported as moving a stored input",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T15:26:46Z",
+  "updated_at": "2026-12-07T19:47:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40188",
+  "body": "Fixes #39655\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用流程按主键锁定单条记录做\"比对后写入\"的应用,严格检查不再误报这条警告,其余情况照旧提示。\n- 为什么做:工作流自动化的检查误报,挡住了下游应用的严格检查流水线,逼他们改用更不安全的写法。\n- 出错会怎样:若判断放得过宽,少数真正会写多行的更新将不再被提醒;这只是一条警告,可直接撤回本改动。\n- 要你做什么:无\n\n## What changes\n\n- `flow-multi-update-moves-stored-input` (`packages/lint/src/lint-flow-patterns.ts`) skips an `update_record` whose `filter` pins `id` to one value by equality. A new helper `filterPinsId` reads the filter as the filter grammar does: the top-level keys of a condition and the members of an `$and` list are a conjunction, so an `id: V` or `id: { $eq: V, ... }` there bounds the match to at most one row. `V` must be a scalar literal or a CEL value envelope.\n- Still reported: `id` under `$or` or `$not`, `$in`, `$ne`, a `{ $field }` cross-field comparand (also under `$eq`), an `$and` that is not a list, and no `id` at all.\n- `os explain flow-multi-update-moves-stored-input` gains one sentence naming the exemption (the compare-and-set form).\n- Patch changeset for `@objectstack/lint`.\n\nPremise check: the engine's predicate-update path (`packages/objectql/src/engine-update.ts`, `settleBulkStoredExpressions`) computes the stored value per matched row and refuses only when the values differ. With one matched row they cannot differ, so the warning was a false positive for the card's shape. Reproduced at the rule's test harness before the fix: the seven id-pinned shapes were all reported (commit `c349a4a0`, 7 failed / 8 passed).\n\n## Tests\n\n- `packages/lint/src/lint-flow-patterns.test.ts`: a new `describe` with 7 silent shapes (implicit equality with a CEL id beside the read value, literal id, `$eq`, `$eq` beside `$ne`, top-level `$and` member, nested `$and`, `id` beside an `$or`) and 8 controls that still warn. The `os explain` pin also checks the new sentence.\n- `pnpm --filter @objectstack/lint test`: 264 files, 10458 passed, 5 skipped. `pnpm --filter @objectstack/lint typecheck`: exit 0.\n\n## Acceptance notes\n\n- Boundary: a CEL envelope in the `id` slot is taken as one value. An array result is refused by the query (array equality is rejected), but a CEL expression that evaluates to an operator map is not provably one value. No author writes that, so it is accepted here.\n- `id: { $in: [V] }` with a single element also means one row, but it stays reported. That errs toward a warning.\n\n## Verification\n\nRead first: `packages/lint/src/lint-flow-patterns.ts` (`filterPinsId` and its call in `scanBulkUpdatesMovingStoredInputs`).\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run src/lint-flow-patterns.test.ts -t \"pins .id. by equality\"` should show 15 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5\n"
+}

@@ -2,8 +2,8 @@
   "number": 40137,
   "kind": "issue",
   "title": "Bell Activity tab and the layout ActivityFeed panel print rich text / markdown changes as raw markup and ∅",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T10:17:26Z",
-  "updated_at": "2026-12-07T14:06:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T16:23:21Z",
+  "closed_at": "2026-12-07T16:22:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40137",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbah6KX3W5yYfrQyJDu\n\n## 维护者速读\n- 右上角铃铛的「动态」页签和布局里的动态面板，跟 #40112 修的两处一样：富文本/Markdown 字段改动直接显示 HTML 标签或 Markdown 符号，空值显示成「∅」。\n- #40112 只修记录页「动态」和工作台首页；这两处是同一问题的剩余面，修好后可复用 #40112 的共享函数。\n\nFound by: #40112's card thread (zone o2-U2) while building PR for #40112; out of that card's scope.\nRelated: #40112 (same defect, record tab + workbench home), #40041 / #40063 (rich text stored as HTML).\n\n## Reading (from the #40112 dev; re-measure before fixing)\n- `ui/packages/app-shell/src/layout/InboxPopover.tsx` (bell → Activity tab) and `ui/packages/app-shell/src/layout/ActivityFeed.tsx` print a `richtext` / `html` / `markdown` field change as stored markup, and the audit writer's empty marker `∅` literally.\n\n## Expected\n- Same reading as #40112: plain text (tags stripped, newlines kept, existing truncation), `∅` read as 空 — through the helper #40112 adds, not a second copy.\n- Test per surface; ablation red.\n\nBlocked-by: #40112"

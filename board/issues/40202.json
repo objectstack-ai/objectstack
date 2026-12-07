@@ -1,0 +1,32 @@
+{
+  "number": 40202,
+  "kind": "issue",
+  "title": "notification template form: the subject and body help text promises {{ title }} and {{ body }} on every topic, but the auth SMS topics render them empty",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T18:09:52Z",
+  "updated_at": "2026-12-07T19:47:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40202",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpi8r1r3wuENTWXmU5\n\nFiling gate: ① (user-visible misleading text with a named landing point and a measured reproduction) · Source: fleet — found by the #39990 dev (report 7490435673, out-of-scope finding class a) and confirmed by L1 on PR #40199. ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：通知模板表单里「主题 / 正文」两个字段下面的帮助文字，对所有主题都写着可以用 `{{ title }}` 和 `{{ body }}`。但短信验证码（auth.phone_otp）和短信邀请（auth.phone_invite）这两个主题发出时这两个变量是空的。\n- 用户看到的：管理员照帮助文字写模板，短信发出去对应位置是空白。PR #40199 已把表单上方的变量列表改对了，这两段帮助文字就在它下面，仍然说错。\n- 要你做什么：无（分诊定级与路由）。\n\n## Business rationale\n\nAn administrator writing an SMS template for `auth.phone_otp` or `auth.phone_invite` reads, right under the topic's (now correct) variable list, that `{{ title }}` and `{{ body }}` are available. On these topics they render empty, so the SMS goes out with blanks.\n\n## Where\n\n- `packages/services/service-messaging/src/objects/notification-template.object.ts` (the `subject` help ~`:186` and the `body` help ~`:195`), plus the ten hand-written locale bundles under `packages/services/service-messaging/src/translations/` (`es-ES.objects.generated.ts:290`, `:294` and the other locales). The English text: \"Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends.\"\n- The code comment beside it says no topic declares its own payload keys; topics now register variables, so it is stale too.\n\nreach: Setup → Notification Templates → New, topic `auth.phone_otp`, channel `sms`: the help shows under Subject / Title and Body (screenshot taken by the #39990 dev at PR #40199's head `b6357565`, 2880x1800, light theme). The empty render of `{{ title }}` / `{{ body }}` on the OTP send was measured at base `27d92b103` (`interpolatePhoneSms` printed `[][]` for them).\n\n## Expected\n\nThe help text says what renders: `{{ topic }}`, each value the chosen topic sends (the topic picker lists them), and `{{ title }}` / `{{ body }}` only for topics sent as notifications. Proposed wording from the dev: \"Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} (the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} (the notification's own title and text).\" All locales updated together; pin the English source.\n\nDedupe: `notification template help text title body` (106 hits, top 6 read: #39990 the parent, #39752 avatar mail, unrelated; rest closed), `sys_notification_template help variables` (10: same), `subject body variables SMS empty` (35: same). No card covers this text.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 (same harm and area as #39990) · Request: triage (first-touch audit)."
+}

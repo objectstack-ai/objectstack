@@ -1,0 +1,33 @@
+{
+  "number": 40180,
+  "kind": "issue",
+  "title": "row-table: a row can carry declared actions in a trailing ⋯ menu, drawn per row by a condition on that row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T14:50:42Z",
+  "updated_at": "2026-12-07T17:02:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40180",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **④ child of a cross-repo coordination parent** · Source: topic (maintainer in session 2026-12-07 「全部采纳」: a marketplace app can be uninstalled from the apps tab)\nDedupe: objectstack `row-table in:title` 0 open hits (`row-table actions` full-text is too broad: 594).\nTopic: objectstack-ai/cloud#5533\n\nReader: the objectstack lane whose seat holds `ui/`; then the `repo:cloud` seat, which consumes it in cloud objectstack-ai/cloud#5543 after a pin bump.\n\n`domain:ui` and the queue label are triage's to write.\n\n## Problem\n`row-table` draws the rows of a bound list as a table with three cell formats and nothing else. A page whose rows come from an API summary (not from an object) cannot offer an action on a row. The cloud console's apps table is such a list: its rows mix marketplace installs with apps the system reported, so it cannot be a `record:related_list`, and uninstall has nowhere to sit.\n\n## Decision\nMaintainer, 2026-12-07 (「全部采纳」): uninstall is offered from a row's 「⋯」 menu on the apps tab. Reading confirms the block cannot carry it today.\n\n## Scope\n- A `row-table` may declare row actions: each with a label, an optional condition on the row, and an action of the kinds a page button already runs (a URL, or a call to a declared API with the row's values, with a confirmation).\n- A row whose conditions admit no action draws no menu, or draws the declared fallback text in its place.\n- A declaration the block cannot read is refused loudly, as its columns are today; an unknown key is not silently dropped.\n- No new widget name owned by a product: this is the generic block gaining a generic capability.\n\n## Acceptance criteria\n- [ ] A page declares one row action with a condition; rows that meet it show 「⋯」 with the action, others do not.\n- [ ] Running the action sends the row's declared values, shows the confirmation the declaration asks for, and refreshes the bound list on success; a refusal shows the server's sentence.\n- [ ] A malformed declaration draws the block's read-error face naming the bad key.\n- [ ] The block's contract (schema, manifest entry, docs) names the new key; the liveness ledger row is not left `planned`.\n- [ ] Keyboard and screen-reader access to the menu matches the list view's row menu.\n\n## Out of scope\n- Bulk actions, inline editing, sorting or paging in `row-table`.\n- The uninstall copy and flow: cloud objectstack-ai/cloud#5543.\n\n## Code pointers (objectstack `origin/main` `3dbe4fef35`)\n- `ui/packages/app-shell/src/console/blocks/productBlocks.tsx:533-545` (formats `text`, `datetime`, `enum`; the column shape), `:551-600` (`readRowTable`, the loud refusals), `:621-660` (the render: header and cells only), `:823` (registration).\n- `ui/packages/app-shell/src/index.ts:463`.\n- Consumer: cloud `packages/service-tenant/src/pages/sys-environment.page.ts:1519-1544`.\n\n## Open items\n- to-verify: whether `row-table`'s props are governed by a `packages/spec` contract or by the block's own manifest; if spec, the PR owes contract review (L2) and the key ships with its first reader.\n- to-verify: the alternative that needs no platform change — cloud draws marketplace installs as a `record:related_list` over `sys_package_installation` with its row actions and lists reported apps separately. If the maintainer or the seat prefers it, this card is closed not planned and objectstack-ai/cloud#5543 says so.\n- to-verify: whether an existing block already offers per-row actions over API rows; one search of `ui/packages/app-shell/src/console/blocks` found none.\n"
+}

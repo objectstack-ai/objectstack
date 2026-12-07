@@ -1,0 +1,32 @@
+{
+  "number": 40187,
+  "kind": "issue",
+  "title": "datetime display falls back to UTC when the workspace has no time zone, while the resultDialog spec says the viewer's own zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T15:23:07Z",
+  "updated_at": "2026-12-07T16:14:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40187",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbaSL539dajVLXwGuTH\n\nFiling gate: ① (spec text and console disagree on a shipped contract; follow-up owed by PR #40185 L1 7486630203) · Source: fleet (zone o2-D2, #39428 card thread zh-CN reading)\nGrade: area:data · Bug · p3 · reach: measured — console in zh-CN, workspace zone unset, browser zone America/Los_Angeles: the key-created dialog and the list both draw `15:09Z` as 「下午3:09」 (UTC) · evidence: screenshots in the #39428 card thread's report 7486484374 (PR #40185)\nDedupe: `repo:objectstack-ai/objectstack \"workspace time zone viewer\" is:issue is:open` (5 hits; #39632 is the skills-docs follow-up, none on this mismatch); `timezone UTC fallback is:issue is:open` (4 hits, none on this)\n\n## What happens\n\nThe `resultDialog` contract in `packages/spec/src/ui/action.zod.ts` (~2163-2165, `datetime` bullet) says a `datetime` answer draws in \"the workspace's time zone when one is set, else the viewer's own\". With no workspace zone, the server answers `timezone: 'UTC'` (`packages/core/src/security/resolve-authz-context.ts:3752`, and `:3797`), the console declares that as its display zone, and the dialog and every list cell draw in UTC rather than the viewer's zone. The dialog and the list agree with each other, so this is the spec sentence against the console's real fallback, not a dialog bug. It predates PR #40185.\n\n## Expected\n\n- [ ] Measure first: whether any console path ever falls back to the browser zone when the workspace has none, and who else reads the `'UTC'` default.\n- [ ] Then make the two agree. If the platform's fallback is meant to be the deployment default (UTC), correct the spec sentence (prose only, but a published schema face: contract review owed). If the viewer's own zone is meant, the change is platform-wide (lists too) and goes to the maintainer as a decision before code.\n\n## Who acts\n\nZone o2-D2 (repo:objectstack#2) or the area:data sweep. Size S, domain:ui."
+}

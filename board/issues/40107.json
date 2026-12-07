@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T05:49:40Z",
-  "updated_at": "2026-12-07T12:12:38Z",
+  "updated_at": "2026-12-07T19:46:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40107",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding (code reading, not measured)\n\nFrom the fable re-analysis of #40056 (comment 7473124000, L2 seat `l2-review@os-steve`), outside that card's scope.\n\n**Suspected symptom:** in a single-organization deployment, if the grant of the last platform administrator is revoked and only the organization owner remains, nobody holds `studio.access`, so nobody can open Studio (and with it the permission-set editor) to grant it back. The \"last administrator cannot be removed\" protection guards the organization role, not Studio entry. Recovery would need a restart or a deployment-config change.\n\n**Ask:** measure it on a local boot first (revoke the last platform admin's grant, sign in as the remaining owner, try Studio). If confirmed, decide the guard (refuse the revoke that would leave no Studio holder, or seed the owner) in the auth lane. Precedent: #33082.\n\nDedupe words: last platform admin · studio.access lockout · single-org owner · revoke last admin grant."

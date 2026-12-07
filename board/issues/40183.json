@@ -1,0 +1,37 @@
+{
+  "number": 40183,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the bell's activity surfaces draw a rich text or markdown change as plain text",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T15:04:46Z",
+  "updated_at": "2026-12-07T16:22:07Z",
+  "closed_at": "2026-12-07T16:22:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T16:22:05Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40183",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8AdyQmgpWHP9d8QdLWyjLHo)_\n\nFixes #40137\n\n## What changes\n\n- New `useActivityLineText` (`ui/packages/app-shell/src/layout/activityLineText.tsx`): what one activity row says happened. A row with a field-change code is worded through plugin-detail/core's `useFieldChangeWording` (#40147), each side cut to a glance (`glanceSide`, 2 lines / 120 chars); otherwise the server's sentence. This is Home's `HomeActivityLine` reading from #40147, moved out of `HomeRail.tsx` unchanged so every shell activity surface shares it. Nothing is forked: no second extractor, no second wording.\n- The bell's Activity tab, phone sheet (`InboxPopover.tsx`): the row's text comes from that hook. The row stays one line cut with an ellipsis and now carries the whole line as its `title`.\n- The bell's Activity tab, desktop (`views/inbox/InboxPage.tsx`): on a desktop the bell opens the full-page inbox (#36741), not the popover. Its Activity list rows (summary line) and the right pane's heading now read through the same hook. **This surface is beyond the order's file surface**: the live repro showed it is what a desktop user sees for \"the bell's Activity tab\". The zone is asked to amend the Claim.\n- `ActivityFeed.tsx` (published panel, not mounted by the console): its rows read through the same hook and keep their line breaks (`whitespace-pre-line`). Mounted with no metadata provider, it keeps the server's sentence.\n- `HomeRail.tsx`: `HomeActivityLine` calls the moved hook; behaviour unchanged (its #40112 test passes unchanged).\n\n## Why\n\n#40112 fixed the record 动态 tab, the change-history card and the workbench home feed; the bell's Activity surfaces still printed `说明: ∅ → <p>回电要点：<strong>报价</strong></p>…` and raw markdown.\n\n## Verification\n\nLocal Starter stack (`os dev --seed-admin`), console from source on :5180, zh-CN, admin. Edits written by REST PATCH through the plugin-audit writer: `sys_task.description` (richtext) empty → `<p>回电要点：<strong>报价</strong></p><ul><li><p>确认交期</p></li></ul>`; `biz_article.body` (markdown) → `# 退货政策\\n\\n收到货后 **7 天内**可申请退货。\\n\\n- 保留原包装\\n- 附上发票`.\n\n- Before (origin/main 3dbe4fef, #40147 merged): phone sheet `说明: ∅ → <p>回电要点：<strong>报价</strong></p><ul><li><p>确认交期</p></li></ul>` and the article row `正文: # Meeting rooms reference ## Rooms at a glance | Room | …`; desktop full-page inbox list and heading print the same raw markdown, the whole old body. #40147 fixed neither surface.\n- After (this head): phone `说明： 空 → 回电要点：报价 • 确认交期`, article `正文： Meeting rooms reference Rooms at a glance… → 退货政策 收到货后 7 天内可申请退货。…`; desktop list row and heading `说明： 空 → 回电要点：报价 • 确认交期`.\n- New tests: `InboxPopover.richTextChange-40137` 7/7, `InboxPage.richTextChange-40137` 4/4, `ActivityFeed.richTextChange-40137` 6/6 (zh-CN and en, richtext, markdown, long old side, stored `<script>`/`onerror` never runs, CONTROLs). With the existing `HomeActivity.richTextChange-40112`, `InboxPage-36741`, `ActivityFeed.unknownKindFailsOpen-6816`, `InboxPopover.activityObjectLabel-12212`: 7 files, 53/53.\n- Ablation: popover + panel rows put back on `description` → 9 failed / 4 passed (CONTROLs green); inbox page list + heading put back on `description` → 3 failed / 1 passed.\n- `@object-ui/app-shell` `tsc --noEmit` and `tsc -p tsconfig.test.json` exit 0; eslint 0 errors. Derived gates: 35 of 38 run, all exit 0 (`dispatch-gates --ran` accounted). NOT-MEASURED: `ui vitest run scripts/`, `check:query-options-erasure`, `check:type-check-debt` (each too long for this container; CI runs them).\n- Bundle: `vite.config.ts` not edited. `fieldChangeText` is already in the `plugin-detail-core` chunk rule, and `activityItemType.ts` (on the bell's path) already imported `/core` since #40147, so no new plugin-detail module joins the first load. Not measured with a console build.\n\n## Screenshots\n\nIn the project files folder `40137-bell-activity/`. Light theme, zh-CN, local Starter stack. Before = origin/main 3dbe4fef; after = this head.\n\n- Desktop 1366 (full-page inbox, Activity tab): `before-desktop-1366-bell-activity.png` (list row and heading: the article's raw markdown, `#`, `|` table pipes, `**`) → `after-desktop-1366-bell-activity.png` (list row and heading `说明： 空 → 回电要点：报价 • 确认交期`; the article row cut to a glance).\n- Phone (iPhone 13, 390): `before-phone-390-bell-activity.png` (`说明: ∅ → <p>回电要点：<strong>…`) → `after-phone-390-bell-activity.png` (`说明： 空 → 回电要点：报价 • 确认交期`, one line per row).\n- UI quality: each surface keeps its existing row, clamp and truncation; who and when stay muted metadata; no new blank area.\n\n## Acceptance notes\n\n- In the one-line phone row and the two-line desktop list, a kept line break shows as a space (the row's existing `truncate` / `line-clamp-2`); the `ActivityFeed` panel shows the break.\n- The desktop heading is the glance too (each side cut); the embedded record below it shows the whole value.\n- A row whose object's fields are not loaded yet keeps the server's sentence, as Home does (#40147's reading).\n\nNot verified: `ActivityFeed` live (the console mounts it nowhere; tests only). No `html`-typed field live (Starter has none; tests pin it). Dark mode, a non-admin reader, and en locale live were not checked (en is pinned in tests).\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbWUYABzXj4vZ8LvsRN\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbWUYABzXj4vZ8LvsRN -->\n"
+}

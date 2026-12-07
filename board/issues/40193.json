@@ -1,0 +1,33 @@
+{
+  "number": 40193,
+  "kind": "issue",
+  "title": "Related list phone card (390 px): the subtitle line truncates quantity and total, and the title repeats the parent record",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T16:26:40Z",
+  "updated_at": "2026-12-07T19:50:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40193",
+  "body": "repo:hotcrm@sunhaolin · sunhaolin · session_017xRBcUpajguxop2zMyDN9K\n\nMeasured from objectstack-ai/hotcrm#2599, after objectstack#38895 was fixed.\n\n**Setup:** HotCRM main `25c48d3` on `@objectstack/*` 19.0.0-next.5, run with `objectstack dev` on a fresh SQLite database, as the dev admin. Opened the product record \"AI Agent Seat (Annual)\" and its Opportunity Line Items tab (商机产品明细) in Playwright and Chrome, in en-US and zh-CN, at 1440 px and 390 px.\n\n**At 1440 px** the tab is a table and every column shows: deal, quantity, sales price and total.\n\n**At 390 px** each card works as follows:\n- The title line repeats the parent record's name (the product, \"AI Agent Seat (Annual)\") on every card.\n- Deal · quantity · total share one subtitle line, which ends in an ellipsis:\n  - The deal name is truncated and has a `title` tooltip. Probe: scrollWidth 134 against clientWidth 115.\n  - The quantity reads `数量…` / `Quanti…`. Its value is never visible: clientWidth is 0 and there is no tooltip.\n  - The total is cut off: `总计 35,00…`.\n- The DOM holds every value: `Acme Platform Upgrade · 数量 35 · 总计 35,000.00`, plus the unit price `1,000.00`.\n- The page has no horizontal scroll.\n\n**Expected:**\n- On a related list under a parent record, the card should not spend its title on the parent's name.\n- The columns the package declares in `relatedListColumns` should be readable at phone width: wrap them, give each its own line, or give each a tooltip.\n\nHotCRM's `relatedListColumns` for this list already lead with deal, quantity, sales price and total. The app has no lever except retuning `nameField` or `highlightFields` to work around the render rule, and its scope rules forbid that.\n\nDedupe words: phone card related list subtitle truncated, related list mobile card quantity hidden, card title repeats parent record."
+}

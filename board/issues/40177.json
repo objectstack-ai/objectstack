@@ -1,0 +1,37 @@
+{
+  "number": 40177,
+  "kind": "pull_request",
+  "title": "perf(console): ask the boot language's translations and the locale list at parse time, and adopt them",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T14:33:16Z",
+  "updated_at": "2026-12-07T15:19:17Z",
+  "closed_at": "2026-12-07T15:19:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T15:19:15Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40177",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9GneVZFrxJpZn5JrW9RoPv8)_\n\nPart of #39929. This is card step 2's first-route translation slot, the second PR after #40159 (merged). Step 3, the first data page on bundle arrival, is left for a later PR with its own claim amendment. The hosted 5-load reading stays on the card.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：已登录的人再次打开控制台（任意页面）时，应用翻译和语言列表这两个请求在页面还在加载时就发出，界面本身不变。\n- 为什么做：托管环境启动提速专题的一部分，接着上一步把首屏翻译也提前。\n- 出错会怎样：提前拿到的答复只有和控制台自己要发的请求完全一样时才会用；换了语言等情况下照旧自己再请求一次，最多多一次请求，不会拿错数据。可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **`index.html` `startEarlyBootReads`.** On every route it now also asks `GET /api/v1/i18n/translations/LANG` and `GET /api/v1/i18n/locales` during parse. It needs a stored Bearer and a kept boot language, as before. LANG is the kept boot language (`os:boot:lang`): the language `I18nProvider` boots in, and the one it hands `loadLanguage` (`resolveBootstrapLanguage` and the provider must agree). The headers and the drop-on-signed-out rule are the shell reads'. The shell's own reads (permissions, app lists, bundle) stay limited to an app route, `/` and `/home`. The route check now gates only those reads, not the whole script.\n- **Nothing on the console side changes.** `loadLanguage` and `readLocales` already ask through `createAuthenticatedFetch` (`i18nFetch`), so #40159's one adoption seam (`@object-ui/auth` `earlyBootReads.ts`) takes these reads under the same rules: the same URL and headers, a plain `GET`, once, within 60 s, and the same session user. `loadLanguage.ts` is untouched; #39930 holds it.\n\n## Tests\n\n- `ui/apps/console/src/__tests__/earlyBootReads-39929.test.ts`, now 15 tests. It runs the shipped `index.html` scripts, then the real `loadLanguage` and `readLocales` over the real `createAuthenticatedFetch()`. Three new cases:\n  - both reads go on the wire at parse with the console's headers, and are adopted, so each goes out once;\n  - a route with no shell reads (`/studio`) still asks and adopts both;\n  - a language switch since the last load asks the new language itself.\n  The no-Bearer, no-kept-language and stale-Bearer cases now also assert the `/i18n` reads: none asked, or aborted and not adopted.\n- Ablation: with the translations ask removed from `index.html`, 2 cases go red, the adoption case and the stale-Bearer case. Restored, and `git status` is clean.\n- Local run at `1dec8401`, on main `5a65139c`: both `earlyBootReads-39929` files, `loadLanguage.test.tsx`, `loadLanguage.fallbackChain-36809`, `loadLocales.test.ts`, `loadLocales.afterBootPaint-12980`, `localesRead.sharedRead-4964` and `i18nAfterSignIn-12034`: 8 files, 67 tests passed. eslint on the test file and `check:nul-bytes`: exit 0. `console:build`: exit 0, eager closure 1835.0 KB, the same as #40159's head. The script is inline HTML, outside every chunk.\n\n## Acceptance notes\n\n- **Measured locally.** The setup matches #40159: production console build, showcase backend, route `/_console/apps/showcase_app/showcase_project`, 300 ms / 4 Mbps CDP throttling, service worker blocked, backend restarted per build. Three interleaved rounds of 6 loads per build, with the cold first load of each round left out, give 15 vs 15:\n  - The translation and locale reads now leave at parse: about 350 ms, against about 670 ms before.\n  - They answer at the same time, about 976 ms. The local server speaks HTTP/1.1 and Chromium opens at most 6 connections per host. Parse now sends 9 reads, so the last 3 queue behind the first 6.\n  - Content painted median 1810 → 1771 ms, within noise. No URL was asked twice in any load.\n  - The hosted stack serves HTTP/2, where the cap does not apply, so the gain there should be the full ~300 ms head start. That reading is the card's, not this container's.\n- **A changed language costs one request.** After a language switch since the last load, the parse-time read is for the old language and is not adopted. `keepBootLanguage` (#40159) then stores the new one for the next load.\n- **Claim surface.** `check-handover --inflight` on `index.html` and the test file reads NO OVERLAP. #40029's claim names the whole `.changeset/` directory. This PR adds one new changeset file there, `39929-boot-translation-reads.md`, and touches no existing one.\n\n## Verification\n\n- Two-minute check: `pnpm --dir ui exec vitest run apps/console/src/__tests__/earlyBootReads-39929.test.ts` → 15 passed.\n- Read first: the `startEarlyBootReads` block in `ui/apps/console/index.html`, specifically the `shell` route gate and the two new `/i18n` asks.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRoAwnAhegMTncAPUa\n"
+}

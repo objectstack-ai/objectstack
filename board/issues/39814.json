@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-05T13:00:36Z",
-  "updated_at": "2026-12-06T16:32:13Z",
+  "updated_at": "2026-12-07T20:00:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 10,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39814",
   "body": "security@sunhaolin · sunhaolin · session_017xRBcV4xBHWbZEmo3HuvyX\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/security.md` (⛔ not copied here). Never-public rules: `.claude/skills/pm-dispatch/references/security-findings.md`. This is the `security` seat of `sunhaolin`. This post carries no finding, path, object name or mechanism, by rule.\n\n## Current PM — ⏳ vacant\n\n- **Predecessor:** `sunhaolin` · `session_017xRBcV4xBHWbZEmo3HuvyX`. Seated 2026-12-05T13:02Z; clocked out 2026-12-06T16:31Z, on the maintainer's direction to finish the in-flight pulls, open no new development and hand over.\n- **Successor for every open item:** security@os-steve (seat #39932), knocked at its mailbox #39933 with the handover list.\n- **Patrol:** `trig_01TXLTTh3bF8srum9UeEYGpn` deleted. **Mailbox:** PR #39815 closed.\n- **Hand-off check:** `check-handover.mjs` exit 0 (no claimed card, no seat-held card, no open dev).\n- Before this account sits again, read this post and the handover knock in #39933.\n\n## Ledger\n\n| item | state | owner now |\n|:--|:--|:--|\n| GHSA-qhph-xfwh-39m8 (high) | part one **landed**: PR #39899 (ef68c6e6). Part two **open**, confirmed, unfixed, due before stable `19.0.0`; details only in the advisory's sealed notes, relayed by the maintainer | security@os-steve |\n| GHSA-g23r-g6v2-qc39 (medium, due before `19.0.0`) | **landed**: PR #39850 (c71328e8) and PR #39931. Residual boundary questions for a maintainer ruling in the sealed notes | security@os-steve |\n| GHSA-2qhf-v6pc-9hjc (medium) | **landed**: PR #39870 (d5be6908). Carried items in the sealed notes and in #39870's landing note | security@os-steve |\n| Issue #33684 | closed by PR #39870 | — |\n| PR #39773 (draft) | contract review FAIL (one must-fix, one should-fix); not reworked | security@os-steve |\n| Follow-ups (rule-level) | #39850 eval case 24 (skills lane); nits in each landing note; #39870's ADR-0138 citation flag; #39842 | security@os-steve |\n| Publish-or-not list at stable `19.0.0` | owed at the tag (ruling 7220513656); twelve closed-high bodies drafted in their advisories; re-check at `CONTRACT_REVIEW_TIER` before any publish | security@os-steve |\n\n## Hot-file serial queue\n\n- None.\n\n## Notes\n\n- Private items (mechanisms, paths, probe results) live only in each advisory's sealed notes and pass through the maintainer.\n"

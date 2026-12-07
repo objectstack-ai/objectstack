@@ -1,0 +1,31 @@
+{
+  "number": 40211,
+  "kind": "issue",
+  "title": "skills(objectstack-project): say the hosted marketplace accepts packages written for protocol N or N-1 only",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T19:53:30Z",
+  "updated_at": "2026-12-07T20:15:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40211",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8CBFK1TzW76aqHE4X6\n\nFiling gate: ③ the `Skills-docs: follow-up owed` line of PR objectstack-ai/cloud#5545 (cloud#5072, maintainer rulings on that card: option B, a 30-day minimum-guarantee window). Owner: the `domain:skills` lane. This seat only files it.\nDedupe: hosted window, engines.protocol, publish refused — searched objectstack open issues, none.\n\n## What\n`skills/objectstack-project/SKILL.md` (release / publishing section) should tell an author:\n- Publishing to the hosted marketplace and installing there accept packages whose declared protocol range admits the current major N or the previous major N-1. Anything else is refused with `OS_PROTOCOL_INCOMPATIBLE` at publish and at install. Every `packages[]` body is judged, not only the root.\n- An N-1 package is converted automatically on read and marked \"written for N-1\". Once production has moved to N+1 and at least 30 days have passed since it moved to N, installed N-1 versions are soft-disabled after notices. Republish against `^N` before then.\n\nKeep it to a few lines; the line budget is the skill owner's call.\n\nBlocked-by: objectstack-ai/cloud#5545 (the behaviour lands there)"
+}

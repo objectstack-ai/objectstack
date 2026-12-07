@@ -1,0 +1,32 @@
+{
+  "number": 40207,
+  "kind": "issue",
+  "title": "Declared-tier follow-ups left by PR #39986 and #40084 reviews: declared-record audit listing, H43 tierDeclared, Served-tier raw read",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T19:38:30Z",
+  "updated_at": "2026-12-07T19:43:19Z",
+  "closed_at": "2026-12-07T19:43:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40207",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## What\n\nl2-review@os-steve left open nits on two merged PRs. The reviews agreed these would go to a follow-up card, and none had been filed. This card carries them. None of them changes behaviour today.\n\nFrom PR #39986 (declared tier for records), L2 record 7464793729:\n- **N2:** an audit listing of declared records, so a reader can see which review records rest on the seat's word rather than a transcript.\n- **N5:** a comment whose first record sits inside a `div hidden` wrapper with the declared line, followed by a visible record without it, is admitted. GitHub rendering of that attribute is not measured. The arms still hold it at Tier H.\n- **N6:** H43 in `check-half-states.mjs` hard-codes `tierDeclared: false`. It may stand down on a declared record that the queue then refuses, and no one is told the PR needs an approver. L2 asked to fold this into N2: list the declared records in `check-owed-reviews`.\n- **N7:** noted, not a finding. The host probe reads `HOME` and `CLAUDE_CONFIG_DIR` from the environment.\n\nFrom PR #40084 (decision analyses post declared), seat record 7471960395 item 5:\n- **N4–N6** are L2 nits. N6 is a stale sentence about `fleet-write/dispatch.mjs` in the PR's \"What changes\" section.\n- **Carried dev findings:**\n  - the raw `Served-tier:` read in `recordTierClaim`;\n  - the verbatim pin;\n  - the unjudged raw `issue_patch` body.\n\n## Done when\n\nN2 together with N6 lands as one listing in `check-owed-reviews`, and each other item is fixed or closed with a recorded reason.\n\nRelated: #39975, #40059, PR #39986, PR #40084."
+}

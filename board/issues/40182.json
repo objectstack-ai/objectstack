@@ -1,0 +1,31 @@
+{
+  "number": 40182,
+  "kind": "issue",
+  "title": "chat: a live, permission-checked result-table part bound to a query, so the assistant can show a full list in the answer (platform half of cloud#5532)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T15:03:13Z",
+  "updated_at": "2026-12-07T15:15:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40182",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Source: the maintainer on the triage thread, 2026-12-07, verbatim 「都按你的建议，5532 选 B」, ruling option B on cloud#5532. That card's post-ruling section names this platform card: \"the triage seat files the platform card in objectstack at this card's priority\". Grade: area:ux · Task · p3 · domain:ui. The priority is cloud#5532's, p3 until pull is measured.\n\n## 维护者速读\n\n- **要做的**：聊天回答里能嵌一张表格。表格按查询条件实时读取，按看的人自己的权限读，可以翻页，表头带「在列表中打开全部」的入口和读取时间。\n- **为什么**：问答助手一次只能读一部分记录，完整明细交给界面直接给用户看，助手只拿总数、前 20 条和各列统计。\n- **顺序**：平台先做这张表（本卡）；cloud 那边先上「打开全部」的链接，表格部分等本卡完成再接。\n\n## What\n\nThe chat renders a `data-chart` part for charts, but nothing tabular for data results. Raw tool results appear only in debug mode (`git grep -n \"'data-\" origin/main -- ui/packages/plugin-chatbot/src`). The pattern \"the user sees everything, the model sees a preview\" already exists for charts: cloud `visualize-data.tool.ts` sends the part to the user and gives the model 20 rows. Grid and list renderers exist (`ui/packages/plugin-grid`, `ui/packages/plugin-list`), but `ui/packages/plugin-chatbot` depends on neither.\n\n## Expected\n\n1. **Part contract.** A new chat stream part, for example `data-table`, that carries the query and never the rows:\n   - object, filter, sort, columns (at most the answer-rule cap), the total at ask time, and the ask time itself.\n   - Declare it beside `data-chart`, wherever that part's shape is declared.\n2. **Renderer.**\n   - Built on the existing grid plugin, not a new table component.\n   - Paged, read through the normal data API as the viewer on every open, so access is checked at read time.\n   - A viewer without access sees the platform's refusal in the table and no rows.\n   - The header states its read time, because the table is live and the answer's prose is from ask time.\n   - The header carries the filtered list link the chat already understands (`/list/OBJECT?uf__filter=…`, `ui/packages/plugin-chatbot/src/recordLink.ts`).\n3. **Reload.** The part survives conversation reload and rehydration the way chart parts do. The nearest precedent is objectstack#27396 (+540/−34).\n4. **No stored rows.** Neither the part nor the conversation record keeps row data. That is the reason option C was rejected on cloud#5532.\n\n## Acceptance\n\n- Unit tests:\n  - the part shape round-trips;\n  - the renderer pages;\n  - a viewer without read access gets a refusal, not rows;\n  - a reloaded conversation re-reads live.\n- A browser check on the showcase app, with screenshots at 1440 px and 390 px. A 1,916-row list renders paged inside an answer, and the header shows the read time and the open-in-list link.\n\n## Defaults set by the ruling (unless overturned on cloud#5532)\n\n- The table appears when more than 20 rows match.\n- The model gets the total, the first 20 rows, and stats for at most 6 columns: select and boolean columns get their top 5 values with counts, number and date columns get min and max.\n- The cloud side emits the part and the summary. That is cloud#5532's work, blocked on this card, and cloud builds no table of its own.\n\nRelated: cloud#5532 (decision), cloud#5413 (size budget), objectstack#31902 (list link in chat), objectstack#27396 (reload precedent)."
+}

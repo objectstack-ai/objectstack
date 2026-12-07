@@ -1,0 +1,35 @@
+{
+  "number": 40201,
+  "kind": "pull_request",
+  "title": "fix(core): a switched-off permission set grants nothing, whoever holds it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T17:39:55Z",
+  "updated_at": "2026-12-07T18:45:43Z",
+  "closed_at": "2026-12-07T18:45:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T18:45:40Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40201",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:权限判定内部收紧,已关停的权限集不再授予任何持有者。\n- 为什么做:统一\"关停即不授予\"这一规则,对所有持有者一致。\n- 出错会怎样:最坏情况是某个已关停的权限集不再生效;可直接撤回本 PR。\n- 要你做什么:无。\n\n## What changes\n\nA switched-off permission set grants nothing, whoever holds it. `resolveUserAuthzGrants` judges the activation ledger for every principal it resolves; the ledger rows are the ones already read in the first wave, so the resolver issues no new read and no new round.\n\n## Tests\n\n`packages/core/src/security/resolve-authz-context.request-rounds.test.ts`, new describe `a switched-off permission set grants nothing, whoever holds it`: the envelope, the leg count (1), a switched-on control, and the 503 `SERVICE_UNAVAILABLE` envelope (code + status) on an unanswered ledger.\n\n## Acceptance notes\n\nNone.\n\n## Verification\n\nRead first: `packages/core/src/security/resolve-authz-context.ts`, the `readPositionLedger` hunk.\n\nTwo-minute check: `pnpm --filter @objectstack/core exec vitest run --maxWorkers=2 src/security/resolve-authz-context.request-rounds.test.ts` (after building the core closure) shows 13 passed.\n\n<details><summary>Local readings</summary>\n\n- `@objectstack/core` test: 164 files, 3876 tests passed.\n- `@objectstack/core` typecheck: exit 0 (test layer included).\n- Ablation (rule removed, via `scripts/ablation-replace.mjs`, restored to HEAD blob): 2 of the new cases red.\n- Derived gate families: see the report; CI runs the full set.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPa955GQ7VScPywWWb\n\n<!-- signed: security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb -->\n\n"
+}

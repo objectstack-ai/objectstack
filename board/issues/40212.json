@@ -1,0 +1,32 @@
+{
+  "number": 40212,
+  "kind": "issue",
+  "title": "Action bodies: a caller-scoped read API, so a body can check a param-supplied record id as the caller (after 19.0)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T20:01:39Z",
+  "updated_at": "2026-12-07T20:16:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40212",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxba5KWjW8X9oi5KUSoQ\n\n③ · Source: maintainer — 「你接手吧，我同意。」 (2026-12-07 19:58Z, seat repo:objectstack#2's project), approving security@os-mickey's 12-05 recommendation on PR #39773 (handover 7438540538): \"file the caller-scoped read API for action bodies as a separate feature card for after 19.0\". Ruling record on PR #39773.\n\nGrade: p3 · area:workflow · domain:server · Feature (new capability) · pm:on-hold. Restart-when: 19.0.0 has shipped.\n\n## Why\nA script body or registered action handler runs through the elevated `ctx.api`. The platform reads only `recordId` and `params._selectedIds` as the caller. A record id that arrives in the action's own params is the body's input, and today the only check a body can make is a hand-written one with `ctx.user` against the row (L2 7452452091 ①: no caller-scoped read is offered to `ctx` on main; `body-runner.ts`'s `callerApi` serves only the email and activity doors). PR #39773 teaches that hand check. Who benefits: app authors writing actions that take a lookup param (add to campaign, add invoice line), who would otherwise get a cross-tenant or cross-owner read or write wrong. Without it, each body hand-rolls an ownership rule and can drift from the object's real sharing rules.\n\n## What\nOffer action bodies a read of a named record in the caller's own scope (sharing and permissions applied), so \"may this caller see row X\" is one call that matches the platform's own record-load. API shape, naming and whether it lands as `ctx.callerApi`, a `ctx.api.asCaller()` view or a param-contract option (`checkAsCaller: true` on a lookup param) are open. That's the card's first deliverable: a design note for the maintainer.\n\n## Reader\nThe seat that holds area:workflow after 19.0.0 (dispatch on restart); first step = design note, then spec + runtime PRs, then the skill page (`skills/objectstack-ui/rules/actions.md`) swaps the hand check for the API.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue caller-scoped action body read` (89 hits, none on this capability), `… action body ctx.user caller read api` (9 hits, all closed and on other surfaces: flow CEL user, EvalContext.api). No open card covers it.\n\nRefs #39773"
+}

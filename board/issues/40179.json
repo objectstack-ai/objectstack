@@ -1,0 +1,36 @@
+{
+  "number": 40179,
+  "kind": "issue",
+  "title": "record:related_list bound by parentDataSource draws a skeleton while its parent is loading, and its no-parent sentence is translated",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T14:50:14Z",
+  "updated_at": "2026-12-07T17:22:41Z",
+  "closed_at": "2026-12-07T17:19:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40179",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect with a named location** · Source: topic (child of the cloud console phase-1 parent, maintainer in session 2026-12-07 「全部采纳」)\nDedupe: objectstack `related_list parent skeleton` 0 hits.\nTopic: objectstack-ai/cloud#5533\n\nreach: public entry, measured once on the local stack (cloud `fd75481fcc`, objectstack `ad77eb1776`): the hosted console's 「成员」 page flashes an English error sentence before its rows arrive.\n\nGrading (proposed): `area:ux · Bug · experience: an error is shown where a wait is meant · every viewer of an app page whose related list is bound by parentDataSource · read in code, flash measured`\n\n`domain:ui` and the queue label are triage's to write.\n\n## Problem\nOn an `app` page a related list has no record context, so it names its parent with `parentDataSource`. While that parent read is pending, the block draws an error-shaped English sentence for a moment and then the rows. On the hosted console's members page this is the first thing a manager sees, in English, in every locale.\n\n## Decision\nMaintainer, 2026-12-07 (「全部采纳」): the members page shows skeleton rows while loading and no longer flashes an English error. The cause is in the platform block, so it is fixed here (cross-repo rule 1), not worked around in cloud.\n\n## Scope\n- While the parent binding is pending, `record:related_list` draws the list's skeleton (heading and placeholder rows), not the absent face and not an error panel.\n- The absent face (no parent row answered) stays loud, and its sentence reads the i18n bundle like the block's other two sentences.\n- No change to what is drawn after the parent read answers or fails.\n\n## Acceptance criteria\n- [ ] With the parent read delayed (a throttled or mocked data source), the block shows skeleton rows until it answers; no error-shaped text is in the DOM during the wait.\n- [ ] Parent read answers with no row: the absent face is drawn, in the viewer's language (en, zh-CN, ja-JP, es-ES).\n- [ ] Parent read fails: today's error panel, unchanged.\n- [ ] A related list on a record page (no `parentDataSource`) is unchanged.\n- [ ] A test pins the pending face; the cloud members page, after the pin moves, shows no English sentence while loading in zh-CN.\n\n## Out of scope\n- The members page's layout: cloud objectstack-ai/cloud#5538.\n- Any change to `ParentRecordBinding`'s contract for other blocks, unless the pending face belongs there; then say so in the PR and list the blocks it changes.\n\n## Code pointers (objectstack `origin/main` `3dbe4fef35`)\n- `ui/packages/plugin-detail/src/renderers/record-related-list.tsx:884-901` (`NoParentRecord`: a hard-coded English sentence, `:899`), `:947-975` (`RecordRelatedListBound`: `ParentRecordBinding` with `errorTitle` at `:967` and `absent` at `:970`), `:855-876` (the child-rows gate, `errorTitle` at `:869`).\n- `ui/packages/plugin-detail/src/renderers/recordBinding` (imported at `record-related-list.tsx:47`): where pending, absent and failed are told apart.\n- `ui/packages/i18n/src/locales/en.ts:6992-6994` (`element.relatedList.sourceUnresolved`, `parentUnreadable`).\n- Consumer: cloud `packages/service-tenant/src/pages/team.page.ts:113` (`CURRENT_ORGANIZATION`), `:238`.\n\n## Open items\n- to-verify: which of the three faces flashes (the absent sentence at `:899`, the parent-unreadable panel at `:967`, or the unresolved-source panel at `:869`). The first is the only one not translated; the dev measures before editing.\n- to-verify: whether other blocks bound through `ParentRecordBinding` show the same flash; if so they are one family and belong on this card.\n- The archived `objectstack-ai/objectui` repository is not the place: Object UI lives in objectstack `ui/` since 2026-10-26.\n"
+}

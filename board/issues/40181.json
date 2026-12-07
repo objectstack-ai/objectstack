@@ -1,0 +1,32 @@
+{
+  "number": 40181,
+  "kind": "issue",
+  "title": "Hosted console: the legacy /organizations routes redirect to Cloud's 我的组织 page when the deployment is cloud-managed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:cloud",
+    "pm:blocked",
+    "priority:p2",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T14:54:12Z",
+  "updated_at": "2026-12-07T15:16:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40181",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **④ child of a cross-repo coordination parent** · Source: topic (maintainer in session 2026-12-07 「全部采纳」)\nDedupe: objectstack `organizations redirect hosted` 29 hits; open ones are #39279 (a seat post), #6015, #12708, none on this redirect.\nTopic: objectstack-ai/cloud#5533\n\nBlocked-by: objectstack-ai/cloud objectstack-ai/cloud#5539\n\nReader: the `repo:cloud` seat (a card that serves only the hosted edition belongs to the cloud PM); the fix lands in objectstack `ui/`.\n\n## Problem\nIn hosted mode the console still serves the pre-cloud organization pages at `/organizations` and `/organizations/:slug/{members,invitations,settings}`. They duplicate Cloud's 「我的组织」, 「成员」 and 「组织设置」 with another layout, show the slug, and are reached by old links, by the sign-in and register pages, and by several in-app `navigate('/organizations')` calls.\n\n## Decision\nMaintainer, 2026-12-07 (「全部采纳」): in hosted mode the legacy routes redirect to 「我的组织」. The plan page placed the legacy pages in the framework repository; reading confirms they live in objectstack `ui/` (Object UI moved here on 2026-10-26).\n\n## Scope\n- When the deployment is cloud-managed (`features.cloudManaged`, the reading the account menu already yields on), `/organizations` and every `/organizations/:slug/*` route answer a redirect to the page the cloud app names for the person's organizations.\n- `?create=1` on the legacy route opens the create dialog of the target page, or lands on the page with the dialog open.\n- The callers inside the console (sign-in, register, accept-invitation, the shell's no-organization redirect) end on the same target in hosted mode.\n- Self-hosted and local deployments are unchanged.\n\n## Acceptance criteria\n- [ ] Hosted: `/organizations`, `/organizations/acme/members`, `/organizations/acme/invitations`, `/organizations/acme/settings` each end on 「我的组织」; no legacy layout is drawn, not for a frame.\n- [ ] Hosted: `/organizations?create=1` ends with the new create dialog open.\n- [ ] Hosted: a person with no organization after sign-in or registration, and a person who just accepted an invitation, end on a Cloud page, not on the legacy list.\n- [ ] No redirect loop when the person belongs to more than 20 organizations (the target no longer links back to `/organizations`: cloud objectstack-ai/cloud#5539).\n- [ ] Self-hosted: every route above behaves as today; tests pin both modes.\n- [ ] The console does not hard-code a cloud page name: the target comes from what the cloud app declares, or from a setting; the PR says which.\n\n## Out of scope\n- Removing the legacy pages from the codebase.\n- The create dialog itself and the overflow exit: cloud objectstack-ai/cloud#5539.\n\n## Code pointers (objectstack `origin/main` `3dbe4fef35`)\n- `ui/apps/console/src/App.tsx:522-526` (`/organizations`), `:535-544` (`/organizations/:slug` and its three children).\n- `ui/packages/app-shell/src/console/ConsoleShell.tsx:503`, `:508` (redirects to `/organizations`).\n- `ui/apps/console/src/pages/auth/LoginPage.tsx:396`, `ui/apps/console/src/pages/auth/RegisterPage.tsx:277`.\n- `ui/packages/app-shell/src/console/organizations/manage/AcceptInvitationPage.tsx:298`, `:399`; `OrganizationLayout.tsx:69`, `:97`; `SettingsPage.tsx:184`, `:201`.\n- `packages/platform-objects/src/apps/account.app.ts:315` (the account menu's create row, `url: '/organizations?create=1'`).\n- cloud `packages/app-cloud/src/organization-switch.ts` (the page name the cloud app exports), cloud `packages/service-tenant/src/pages/sys-organization.page.ts:86` (a comment naming the legacy members route).\n\n## Open items\n- to-verify: how the console learns the target without naming a cloud page (a declared landing in the app metadata, or an existing setting). If it needs a new metadata key, that key is a separate `Feature` card with its spec reader, not part of this one.\n- to-verify: the sign-in and register pages run before an organization exists; whether `features.cloudManaged` is readable there.\n- to-verify: `domain:*` on this card is triage's to write; the labels above follow the \"card that serves only hosted goes to the cloud PM\" rule and may be corrected at first touch.\n- After merge, cloud needs a pin bump before objectstack-ai/cloud#5539's acceptance \"never navigates to /organizations\" can be walked end to end."
+}

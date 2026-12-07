@@ -1,0 +1,33 @@
+{
+  "number": 40189,
+  "kind": "pull_request",
+  "title": "fix(formula): a date field's text meets any Timestamp-valued operand, not only a direct call",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T15:37:49Z",
+  "updated_at": "2026-12-07T19:48:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40189",
+  "body": "Fixes #39104\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：流程作者写的条件里，用三元、加法或下标算出的当前时间再减去一个日期字段，以前发布成功却在每次运行时失败，现在能正常算出结果。\n- 为什么做：属于流程表达式日期计算这一族问题，替写流程条件的作者解决“检查说没问题、运行却每行都报错”的落差。\n- 出错会怎样：只影响以前本来就会运行失败的表达式；若判断有误，这类条件仍按旧样失败，可直接撤回本次改动。\n- 要你做什么：无。\n\n## What changes\n\nThe fix lands on the **evaluator** side (the card's first option). The check side is unchanged: it already types each spelling a Timestamp minus a date, so it refused none of them and refuses nothing new.\n\n- `packages/formula/src/cel-engine.ts`: the ADR-0032 §1c overload retry (`rewriteFaultedOperands`) coerced a date field's ISO text against a Timestamp only when `operandKind` could name the counterpart from the AST: a call the environment declares a Timestamp (`now()`, `addDays(...)`), a literal, or a scope path holding a `Date`. A ternary, a sum and an index are none of those, so those spellings faulted with `no such overload: google.protobuf.Timestamp - dyn<string>` on every row.\n- Now, where `operandKind` answers `unknown` and the operand's value is ISO date text, the retry evaluates the counterpart sub-tree in the same scope and binding (`evaluatesToTimestamp`). It coerces only when the counterpart's value is a `Date`. A sub-tree that faults, or answers anything else (a number, `null`), is still `unknown`, and the original fault is kept. The three conditions in the retry's docblock still hold. The only change is that condition 2 can now be met by reading the counterpart's value as well as by reading the AST.\n- The walk now rewrites children before their parent, so a counterpart is evaluated with its own faulted operands already coerced (`(record.due < today() ? now() : today()) - record.picked_up_at`). For the arms that existed before, the order changes nothing: they read only literals, calls by name and scope paths, and a child rewrite never replaces any of those.\n- Numeric counterparts are deliberately not widened. The new arm is asked only for ISO date text and only answers `temporal`.\n- Side effect on the #38959 item 3 record: the `dyn()` nullable-ternary case `(status == 'open' ? now() : null) - record.picked_up_at` now evaluates on rows where the branch is a Timestamp. Where the branch is `null` it still faults, because `null` minus anything has no answer. That record is not reopened. On those rows the case is still fail-open, as recorded.\n\n## Tests\n\n- `packages/formula/src/cel-overload-retry-scope.test.ts`: a new top-level `describe` in the retry's shared harness pins each spelling on both sides: `validateExpression` is clean, and the evaluator answers, including the exact Duration in minutes. It covers the record scope and the flow's flattened (bare-name) scope, the counterpart on either side, an ordering as well as a subtraction, the post-order case, the `dyn()` ternary on both kinds of row, and three loud controls (a counterpart that is a number, a counterpart that faults, an operand that is not date text).\n\n<details><summary>Readings (head 81c58627; ablation from the committed fix)</summary>\n\n- Pre-fix measurement at base `1e3d7bdd`: in the flattened flow scope `validateExpression` is clean for every spelling. Evaluation answers `true` for `now() - …` and faults with `no such overload: google.protobuf.Timestamp - dyn<string>` for the ternary, sum and index spellings. The `dyn()` form faults with `dyn<google.protobuf.Timestamp> - dyn<string>`.\n- Public-door reading, pre-fix: `runAuthoringRules('validate', …)` (the authoring-rule run `os validate` makes) over a stack with a `decision` node whose `condition` is each spelling. No expression finding appeared for any spelling, and the finding set was identical to the `now() - …` control. The other findings come from the throwaway stack's own shape and do not depend on the condition.\n- `pnpm --filter @objectstack/formula test`: 74 files, 2336 tests passed. `pnpm --filter @objectstack/formula typecheck` (tsc plus `check:test-typecheck`): exit 0.\n- Ablation 1: `cel-engine.ts` restored to the base blob, so the marker `evaluatesToTimestamp` counted 0 on disk. The new describe went red, 7 failed and 35 passed. The failures were the ternary, sum and index spellings, the flow form, either-side/ordering, post-order and `dyn()`. The `now()` control and the loud controls stayed green. Restored with `git checkout HEAD`: `git diff HEAD` is empty and the blob hash equals HEAD's.\n- Ablation 2: the walk mutated back to pre-order (marker counted 1 on disk). Exactly 1 test failed, the post-order case. Restored the same way (marker 0, porcelain empty).\n\n</details>\n\n## Acceptance notes\n\n- `dispatch-gates --commands` derived family list (73 commands): run locally on head `81c58627`. Readings are in the dev report on the card. `check:dual-build-cjs-loads` and `check:lean-entry-closure` answer `PREREQUISITE NOT MET` (a whole-repo build is needed) and are NOT MEASURED locally. CI runs them.\n- The fix is not limited to the four spellings: any counterpart whose value is a Timestamp now takes the coercion, for example a `map` lookup or a macro result.\n\n## Verification\n\nRead first, by risk:\n1. `packages/formula/src/cel-engine.ts`, the `rewriteFaultedOperands` visit, which is now post-order with the new `counterpart === 'unknown'` arm.\n2. `packages/formula/src/cel-engine.ts`, `evaluatesToTimestamp` and the evaluator callback passed at the retry call site in `celEngine.evaluate`.\n3. The new describe in `packages/formula/src/cel-overload-retry-scope.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/formula exec vitest run src/cel-overload-retry-scope.test.ts`. Expect 42 passed, with the `#39104` describe green.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5\n"
+}
