@@ -16,6 +16,8 @@ import { StorageMetadataStore, type FileRecord } from './metadata-store.js';
 import { registerStorageRoutes } from './storage-routes.js';
 import {
   STANDALONE_IMAGE_MAX_BYTES,
+  createStandaloneImageReader,
+  inspectStandaloneImage,
   readStandaloneImage,
   sniffImageType,
 } from './standalone-image-read.js';
@@ -117,6 +119,30 @@ describe('readStandaloneImage', () => {
     // A row that understates its size is caught on the bytes.
     await put({ id: 'f_liar', name: 'a.png', size: 10 }, big);
     expect(await readStandaloneImage(store, adapter, 'f_liar')).toEqual({ ok: false, refusal: 'too_large' });
+  });
+
+  it('inspect judges the same row rule as read, and downloads no byte', async () => {
+    const big = new Uint8Array(STANDALONE_IMAGE_MAX_BYTES + 1);
+    await put({ id: 'f_ok', name: 'logo.png' }, PNG);
+    await put({ id: 'f_pending', name: 'a.png', status: 'pending' }, PNG);
+    await put({ id: 'f_att', name: 'a.png', scope: 'attachments' }, PNG);
+    await put({ id: 'f_rel', name: 'a.png', released_ref_object: 'contact', released_ref_id: 'c1' }, PNG);
+    await put({ id: 'f_big', name: 'a.png' }, big);
+    await put({ id: 'f_pdf', name: 'logo.pdf' }, PNG);
+    const download = vi.spyOn(adapter, 'download').mockRejectedValue(new Error('inspect read the bytes'));
+    expect(await inspectStandaloneImage(store, 'f_ok')).toEqual({
+      ok: true, file: { fileId: 'f_ok', declaredType: 'image/png', ownerId: 'u_admin', organizationId: 'org_1' },
+    });
+    const refused: Array<[string, string]> = [
+      ['f_none', 'not_found'], ['../x', 'not_found'], ['f_pending', 'not_committed'], ['f_att', 'record_owned'],
+      ['f_rel', 'record_owned'], ['f_big', 'too_large'], ['f_pdf', 'not_an_image'],
+    ];
+    for (const [id, refusal] of refused) {
+      expect(await inspectStandaloneImage(store, id), id).toEqual({ ok: false, refusal });
+    }
+    expect(download).not.toHaveBeenCalled();
+    // The registered reader offers the same verb.
+    expect(typeof createStandaloneImageReader(() => null, () => adapter).inspect).toBe('function');
   });
 });
 

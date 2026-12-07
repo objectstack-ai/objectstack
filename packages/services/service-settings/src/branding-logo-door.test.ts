@@ -412,8 +412,8 @@ describe('SettingsService.getWithRow over a real settings service', () => {
 
   it('a stored tenant row answers its writer and its organization', async () => {
     const svc = fresh();
-    await svc.set('branding', 'workspace_name', 'Acme', { userId: 'u_admin', organizationId: 'org_1' });
-    const { resolved, row } = await svc.getWithRow('branding', 'workspace_name', { organizationId: 'org_1' });
+    await svc.set('branding', 'workspace_name', 'Acme', { userId: 'u_admin', tenantId: 'org_1' });
+    const { resolved, row } = await svc.getWithRow('branding', 'workspace_name', { tenantId: 'org_1' });
     expect(resolved).toMatchObject({ value: 'Acme', source: 'tenant' });
     expect(row).toEqual({ updatedBy: 'u_admin', organizationId: 'org_1' });
   });
