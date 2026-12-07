@@ -17,7 +17,8 @@
  * A child ended in person, by the system, by an SLA or by the run itself
  * carries no delegation of its own, and wakes its parent exactly as before.
  * A parent that already runs as the same delegation (an agent started it,
- * and its children inherit it) is left as it is.
+ * and its children inherit it) keeps its own context, on the narrower of its
+ * stored ceiling and the ending act's: never wider than its own.
  *
  * The carried delegation rides under a module-private symbol: no transport
  * produces a symbol key, so a caller's signal cannot name one, and it is
@@ -98,8 +99,14 @@ export function carryDelegatedChildEnding(signal: ResumeSignal, callerSignal: Re
 /**
  * The signal whose decider a resumed segment honours: `signal` itself when
  * the owning service marked it, the delegation a child's ending act carried
- * to its parent, or `undefined`. A parent that already runs as that same
- * delegation is left as it is.
+ * to its parent, or `undefined`.
+ *
+ * A parent that already runs as that same delegation (the same person, the
+ * same agent client) keeps its own context, on the narrower of the two
+ * ceilings: its own stored ceiling, intersected with the ending act's. An
+ * ending act whose ceiling holds every name the parent's does leaves the
+ * parent exactly as it is; one that holds fewer bounds the parent's next
+ * segment on what both hold. Never wider than the parent's own.
  */
 export function decidingSignalOf(signal: ResumeSignal, context: AutomationContext | undefined): ResumeSignal | undefined {
     if (signal[RESUME_AUTHORITY_SERVICE] === true) return signal;
@@ -111,6 +118,28 @@ export function decidingSignalOf(signal: ResumeSignal, context: AutomationContex
         && own.userId === act.onBehalfOf?.userId
         && context?.userId === act.resumedBy
         && clientOf(context) === act.performedBy?.clientId
-    ) return undefined;
+    ) return narrowedOwnDelegation(context, act);
     return act as ResumeSignal;
+}
+
+/**
+ * The same-delegation arm of {@link decidingSignalOf}: `undefined` (the
+ * parent keeps its context) when the ending act's ceiling holds every name
+ * the parent's stored ceiling does, else the parent's own delegation on the
+ * intersection of the two.
+ */
+function narrowedOwnDelegation(context: AutomationContext | undefined, act: EndingAct): ResumeSignal | undefined {
+    const stored = (context as SeededRunContext | undefined)?.permissions;
+    const ownCeiling = Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : [];
+    const actCeiling = new Set(Array.isArray(act.permissions) ? act.permissions : []);
+    const narrowed = ownCeiling.filter((p) => actCeiling.has(p));
+    if (narrowed.length === ownCeiling.length) return undefined;
+    const impersonatedBy = (context as SeededRunContext | undefined)?.impersonatedBy;
+    return {
+        resumedBy: act.resumedBy,
+        onBehalfOf: { userId: act.onBehalfOf!.userId },
+        ...(act.performedBy ? { performedBy: { clientId: act.performedBy.clientId } } : {}),
+        permissions: narrowed,
+        ...(typeof impersonatedBy === 'string' && impersonatedBy !== '' ? { impersonatedBy } : {}),
+    } as ResumeSignal;
 }

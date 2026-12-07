@@ -508,4 +508,42 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
     const out = await parentWrite(() => automation.resume(parentId, throughAgent(READ) as never));
     expect(out.landed).toBe(0);
   });
+
+  describe('a parent the same agent started for the same person', () => {
+    /** The start context a launch door hands the engine for Mia's agent (`client_mia`) with `ceiling`. */
+    const sameAgent = (ceiling: string[]) => ({
+      userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA],
+      principalKind: 'agent', onBehalfOf: { userId: 'usr_mia', principalKind: 'human' },
+      performedBy: { clientId: 'client_mia' }, positions: [], permissions: ceiling,
+    });
+    async function agentParkedChild(ceiling: string[]) {
+      const res = await automation.execute('dlg_bubble_sub', sameAgent(ceiling) as never);
+      expect(res.status, JSON.stringify(res)).toBe('paused');
+      const child = automation.listSuspendedRuns().filter((r) => r.flowName === 'dlg_wait_child').pop();
+      expect(child, 'a dlg_wait_child child is parked').toBeDefined();
+      return child!.runId;
+    }
+
+    it('the same agent\'s act ending the child, on the same ceiling: the parent keeps its own delegation', async () => {
+      const childId = await agentParkedChild(WRITE);
+      const out = await parentWrite(() => automation.resume(childId, throughAgent(WRITE) as never));
+      expect(out.landed).toBe(1);
+      expect(out.context).toMatchObject({
+        userId: 'usr_mia', principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE,
+      });
+    });
+
+    it('the same agent\'s act on a WIDER ceiling: the parent keeps its own, never the wider one', async () => {
+      const childId = await agentParkedChild(WRITE);
+      const out = await parentWrite(() => automation.resume(childId, throughAgent([...WRITE, 'dlg_note_editor']) as never));
+      expect(out.landed).toBe(1);
+      expect(out.context?.permissions).toEqual(WRITE);
+    });
+
+    it('the same agent\'s act on a NARROWER ceiling: the parent runs on the intersection, and its write beyond it is refused', async () => {
+      const childId = await agentParkedChild(WRITE);
+      const out = await parentWrite(() => automation.resume(childId, throughAgent(READ) as never));
+      expect(out.landed).toBe(0);
+    });
+  });
 });
