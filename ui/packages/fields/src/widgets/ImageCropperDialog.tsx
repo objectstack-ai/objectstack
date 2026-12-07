@@ -249,7 +249,8 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
           </div>
         </div>
 
-        <DialogFooter className="flex justify-between sm:justify-between">
+        {/* Below `sm` the footer stacks: the two exits on one row, the rotate button under them. */}
+        <DialogFooter className="gap-2 sm:justify-between">
           <Button
             type="button"
             variant="outline"
@@ -259,7 +260,7 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
             <RotateCw className="size-4 mr-2" />
             {t('fields.image.cropRotate')}
           </Button>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>

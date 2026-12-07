@@ -409,7 +409,7 @@ export function NotificationSettingsPage() {
                                 )}
                                 onCheckedChange={(on: boolean) => void apply(cellWrite(userId!, topic, cell, on))}
                               />
-                              <span className="text-xs text-muted-foreground">{t(SOURCE_KEY[cell.source])}</span>
+                              <span className="whitespace-nowrap text-xs text-muted-foreground">{t(SOURCE_KEY[cell.source])}</span>
                             </div>
                           </TableCell>
                         );
