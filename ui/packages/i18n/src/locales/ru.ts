@@ -2622,6 +2622,7 @@ const ru = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Предлагаемые вопросы',
       discussing: "Просмотр: {{target}}",
+      scopeAllApps: "Область: все приложения",
       focus: {
         pinned: "Вопросы о записи: {{target}}",
         remove: "Больше не спрашивать об этой записи",
@@ -5194,6 +5195,8 @@ const ru = {
       stepCount_other: "{{count}} шага",
       expand: "Показать шаги",
       collapse: "Скрыть шаги",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Пишется ответ…",
     },
     build: {
       issuesSummary: "Часть этой сборки нужно исправить, прежде чем ею можно будет пользоваться. Ответьте «исправь проблемы», и ассистент всё починит.",

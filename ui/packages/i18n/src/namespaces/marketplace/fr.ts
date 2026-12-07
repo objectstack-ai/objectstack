@@ -82,6 +82,7 @@ const fr = {
     detail: {
       homepage: "Page d'accueil",
       installedV: "Installé · v{{version}}",
+      installedAsCopy: 'Installé en tant que copie · {{base}}',
       upToDate: "À jour",
       about: "À propos",
       noReadme: "Aucun readme disponible.",

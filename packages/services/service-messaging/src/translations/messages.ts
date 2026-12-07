@@ -26,6 +26,10 @@
  * `record.owner_changed` (holes `{{object}}`, the object's label in the
  * recipient's language, and `{{count}}`, two or more). Russian and Arabic word
  * the plural count-neutrally, as a tally after a colon, for the reason below.
+ * Beside them, the `recordOwnerChangedTopic…` entries: the name, description
+ * and variable descriptions core's `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`
+ * keys for the messaging service's topic registry, which renders them in the
+ * reader's language (`notification-topic-registry.ts`).
  *
  * The `slackLinkRemovedTopic…` entries are not sentences of a notification:
  * they are the name, description and variable descriptions of the topic the
@@ -82,8 +86,9 @@ export const enMessages = {
     slackLinkRemovedTopicTitleVariable: 'The notice\'s title, saying the person\'s Slack link was removed',
     slackLinkRemovedTopicBodyVariable: 'The notice\'s text, naming the Slack workspace and saying how to connect again',
     // [#35402] The Change Owner notice's title, produced by `@objectstack/core`
-    // (`changeRecordOwner` / `changeRecordsOwner`), which loads no bundle of
-    // its own: the English is core's own literal, so the two cannot drift.
+    // (`changeRecordOwner` / `changeRecordsOwner`), and its topic's texts
+    // (#39650): core loads no bundle of its own, and the English is core's own
+    // literal, so the two cannot drift.
     ...CHANGE_OWNER_NOTIFICATION_TEXT,
 } as const satisfies Messages;
 
@@ -103,6 +108,11 @@ export const zhCNMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: '通知正文，写明 Slack 工作区名称以及如何重新关联',
     recordOwnerChangedTitle: '您现在是这条{{object}}记录的负责人',
     recordsOwnerChangedTitle: '您现在是 {{count}} 条{{object}}记录的负责人',
+    recordOwnerChangedTopicLabel: '记录移交给新负责人',
+    recordOwnerChangedTopicDescription: '有人使用“更改负责人”将一条或多条记录交给某人负责；新负责人会收到通知。',
+    recordOwnerChangedTopicTitleVariable: '通知标题：记录所属的对象，多条记录时还包括数量',
+    recordOwnerChangedTopicObjectVariable: '记录所属对象的 API 名称',
+    recordOwnerChangedTopicRecordIdsVariable: '移交的记录的 ID，以逗号分隔',
 };
 
 export const jaJPMessages: MessagingMessages = {
@@ -116,6 +126,11 @@ export const jaJPMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: '通知の本文（Slack ワークスペース名と、再度連携する方法を含む）',
     recordOwnerChangedTitle: 'この{{object}}レコードの所有者になりました',
     recordsOwnerChangedTitle: '{{count}} 件の{{object}}レコードの所有者になりました',
+    recordOwnerChangedTopicLabel: 'レコードの所有者の変更',
+    recordOwnerChangedTopicDescription: '誰かが「所有者の変更」で 1 件以上のレコードの所有者を別の人に変更したとき、新しい所有者に通知されます。',
+    recordOwnerChangedTopicTitleVariable: '通知のタイトル（レコードのオブジェクトと、複数件の場合はその件数）',
+    recordOwnerChangedTopicObjectVariable: 'レコードのオブジェクトの API 名',
+    recordOwnerChangedTopicRecordIdsVariable: '引き渡されたレコードの ID（カンマ区切り）',
 };
 
 export const esESMessages: MessagingMessages = {
@@ -129,6 +144,11 @@ export const esESMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: 'El texto del aviso, con el nombre del espacio de trabajo de Slack y cómo volver a conectarse',
     recordOwnerChangedTitle: 'Ahora es el propietario de este registro de {{object}}',
     recordsOwnerChangedTitle: 'Ahora es el propietario de {{count}} registros de {{object}}',
+    recordOwnerChangedTopicLabel: 'Registro entregado a un nuevo propietario',
+    recordOwnerChangedTopicDescription: 'Alguien usó Cambiar propietario para hacer a una persona propietaria de uno o varios registros; se avisa al nuevo propietario.',
+    recordOwnerChangedTopicTitleVariable: 'El título del aviso: el objeto de los registros y, si son varios, cuántos',
+    recordOwnerChangedTopicObjectVariable: 'El nombre de API del objeto de los registros',
+    recordOwnerChangedTopicRecordIdsVariable: 'Los identificadores de los registros entregados, separados por comas',
 };
 
 export const zhHantMessages: MessagingMessages = {
@@ -142,6 +162,11 @@ export const zhHantMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: '通知內文，寫明 Slack 工作區名稱以及如何重新連結',
     recordOwnerChangedTitle: '您現在是這筆{{object}}記錄的負責人',
     recordsOwnerChangedTitle: '您現在是 {{count}} 筆{{object}}記錄的負責人',
+    recordOwnerChangedTopicLabel: '記錄移交給新負責人',
+    recordOwnerChangedTopicDescription: '有人使用「變更負責人」將一筆或多筆記錄交給某人負責；新負責人會收到通知。',
+    recordOwnerChangedTopicTitleVariable: '通知標題：記錄所屬的物件，多筆記錄時還包括數量',
+    recordOwnerChangedTopicObjectVariable: '記錄所屬物件的 API 名稱',
+    recordOwnerChangedTopicRecordIdsVariable: '移交的記錄的 ID，以逗號分隔',
 };
 
 export const arMessages: MessagingMessages = {
@@ -155,6 +180,11 @@ export const arMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: 'نص الإشعار، ويذكر اسم مساحة عمل Slack وكيفية الربط مرة أخرى',
     recordOwnerChangedTitle: 'أصبحت الآن مالك هذا السجل ({{object}})',
     recordsOwnerChangedTitle: 'السجلات التي أصبحت مالكها ({{object}}): {{count}}',
+    recordOwnerChangedTopicLabel: 'تسليم سجل إلى مالك جديد',
+    recordOwnerChangedTopicDescription: 'استخدم أحدهم «تغيير المالك» لجعل شخص ما مالكًا لسجل واحد أو أكثر؛ ويتم إشعار المالك الجديد.',
+    recordOwnerChangedTopicTitleVariable: 'عنوان الإشعار: كائن السجلات، وعددها عندما تكون أكثر من سجل',
+    recordOwnerChangedTopicObjectVariable: 'اسم API لكائن السجلات',
+    recordOwnerChangedTopicRecordIdsVariable: 'معرّفات السجلات التي تم تسليمها، مفصولة بفواصل',
 };
 
 export const frMessages: MessagingMessages = {
@@ -168,6 +198,11 @@ export const frMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: 'Le texte de l’avis, avec le nom de l’espace de travail Slack et la façon de se reconnecter',
     recordOwnerChangedTitle: 'Vous êtes désormais propriétaire de cet enregistrement {{object}}',
     recordsOwnerChangedTitle: 'Vous êtes désormais propriétaire de {{count}} enregistrements {{object}}',
+    recordOwnerChangedTopicLabel: 'Enregistrement confié à un nouveau propriétaire',
+    recordOwnerChangedTopicDescription: 'Quelqu’un a utilisé Changer de propriétaire pour rendre une personne propriétaire d’un ou plusieurs enregistrements ; le nouveau propriétaire est prévenu.',
+    recordOwnerChangedTopicTitleVariable: 'Le titre de l’avis : l’objet des enregistrements et, s’il y en a plusieurs, leur nombre',
+    recordOwnerChangedTopicObjectVariable: 'Le nom d’API de l’objet des enregistrements',
+    recordOwnerChangedTopicRecordIdsVariable: 'Les identifiants des enregistrements confiés, séparés par des virgules',
 };
 
 export const ptBRMessages: MessagingMessages = {
@@ -181,6 +216,11 @@ export const ptBRMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: 'O texto do aviso, com o nome do espaço de trabalho do Slack e como se conectar novamente',
     recordOwnerChangedTitle: 'Agora você é o proprietário deste registro de {{object}}',
     recordsOwnerChangedTitle: 'Agora você é o proprietário de {{count}} registros de {{object}}',
+    recordOwnerChangedTopicLabel: 'Registro entregue a um novo proprietário',
+    recordOwnerChangedTopicDescription: 'Alguém usou Alterar proprietário para tornar uma pessoa proprietária de um ou mais registros; o novo proprietário é avisado.',
+    recordOwnerChangedTopicTitleVariable: 'O título do aviso: o objeto dos registros e, quando são vários, quantos',
+    recordOwnerChangedTopicObjectVariable: 'O nome de API do objeto dos registros',
+    recordOwnerChangedTopicRecordIdsVariable: 'Os IDs dos registros entregues, separados por vírgulas',
 };
 
 export const ruMessages: MessagingMessages = {
@@ -194,6 +234,11 @@ export const ruMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: 'Текст уведомления с названием рабочего пространства Slack и тем, как подключиться снова',
     recordOwnerChangedTitle: 'Теперь вы владелец этой записи ({{object}})',
     recordsOwnerChangedTitle: 'Записи, владельцем которых вы стали ({{object}}): {{count}}',
+    recordOwnerChangedTopicLabel: 'Запись передана новому владельцу',
+    recordOwnerChangedTopicDescription: 'Кто-то с помощью «Сменить владельца» сделал человека владельцем одной или нескольких записей; новый владелец получает уведомление.',
+    recordOwnerChangedTopicTitleVariable: 'Заголовок уведомления: объект записей и, если записей несколько, их количество',
+    recordOwnerChangedTopicObjectVariable: 'API-имя объекта записей',
+    recordOwnerChangedTopicRecordIdsVariable: 'Идентификаторы переданных записей через запятую',
 };
 
 export const deMessages: MessagingMessages = {
@@ -207,6 +252,11 @@ export const deMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: 'Der Text der Benachrichtigung mit dem Namen des Slack-Workspace und dem Hinweis, wie man sich erneut verbindet',
     recordOwnerChangedTitle: 'Sie sind jetzt Besitzer dieses Datensatzes vom Typ {{object}}',
     recordsOwnerChangedTitle: 'Sie sind jetzt Besitzer von {{count}} Datensätzen vom Typ {{object}}',
+    recordOwnerChangedTopicLabel: 'Datensatz an neuen Besitzer übergeben',
+    recordOwnerChangedTopicDescription: 'Jemand hat mit „Besitzer ändern“ eine Person zum Besitzer eines oder mehrerer Datensätze gemacht; der neue Besitzer wird benachrichtigt.',
+    recordOwnerChangedTopicTitleVariable: 'Der Titel der Benachrichtigung: das Objekt der Datensätze und bei mehreren deren Anzahl',
+    recordOwnerChangedTopicObjectVariable: 'Der API-Name des Objekts der Datensätze',
+    recordOwnerChangedTopicRecordIdsVariable: 'Die IDs der übergebenen Datensätze, durch Kommas getrennt',
 };
 
 export const koMessages: MessagingMessages = {
@@ -220,6 +270,11 @@ export const koMessages: MessagingMessages = {
     slackLinkRemovedTopicBodyVariable: '알림 본문으로, Slack 워크스페이스 이름과 다시 연결하는 방법을 담고 있습니다',
     recordOwnerChangedTitle: '이제 이 {{object}} 레코드의 소유자입니다',
     recordsOwnerChangedTitle: '이제 {{count}}개의 {{object}} 레코드의 소유자입니다',
+    recordOwnerChangedTopicLabel: '새 소유자에게 넘겨진 레코드',
+    recordOwnerChangedTopicDescription: '누군가 소유자 변경으로 한 사람을 하나 이상의 레코드의 소유자로 지정했으며, 새 소유자에게 알림이 전송됩니다.',
+    recordOwnerChangedTopicTitleVariable: '알림 제목: 레코드의 개체와, 여러 개인 경우 그 개수',
+    recordOwnerChangedTopicObjectVariable: '레코드 개체의 API 이름',
+    recordOwnerChangedTopicRecordIdsVariable: '넘겨진 레코드의 ID(쉼표로 구분)',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */

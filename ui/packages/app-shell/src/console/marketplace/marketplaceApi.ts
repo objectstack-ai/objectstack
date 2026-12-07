@@ -793,12 +793,65 @@ export async function getCloudInstalledVersion(
  * Richer companion to {@link getCloudInstalledVersion}. Returns the
  * full installation handle (id, version, sample-data flag) so the
  * Marketplace UI can render reseed / purge actions.
+ *
+ * objectstack#39881 — given the listing's `manifestId`, an unmanaged copy the
+ * environment holds answers `{ copy }` (see {@link getCloudInstallState});
+ * without it, only a MANAGED installation answers, and a copy reads `null` as
+ * it always did.
  */
 export async function getCloudInstallationInfo(
   packageId: string,
   environmentId: string,
-): Promise<CloudInstallationInfo | null> {
-  if (!packageId) return null;
+): Promise<CloudInstallationInfo | null>;
+export async function getCloudInstallationInfo(
+  packageId: string,
+  environmentId: string,
+  manifestId: string,
+): Promise<CloudInstallationInfo | { copy: CloudUnmanagedCopyInfo } | null>;
+export async function getCloudInstallationInfo(
+  packageId: string,
+  environmentId: string,
+  manifestId?: string,
+): Promise<CloudInstallationInfo | { copy: CloudUnmanagedCopyInfo } | null> {
+  const state = await getCloudInstallState(packageId, environmentId, manifestId);
+  if (state.managed) return state.managed;
+  return manifestId !== undefined && state.copy ? { copy: state.copy } : null;
+}
+
+/**
+ * objectstack#39881 — an unmanaged copy (ADR-0131 D6) of the listed package
+ * that the environment holds: the environment's own base under another id
+ * (`packageId`, where its app lives), copied from `version`. It is no package
+ * installation — the control plane keeps no row of it, and it follows no
+ * upgrade — so it carries no installation id and no update.
+ */
+export interface CloudUnmanagedCopyInfo {
+  packageId: string;
+  version?: string;
+}
+
+/** What the environment holds of one listed package: a managed installation, an unmanaged copy, or neither. */
+export interface CloudInstallState {
+  managed: CloudInstallationInfo | null;
+  copy: CloudUnmanagedCopyInfo | null;
+}
+
+/**
+ * The installed state of one listed package, in one read.
+ *
+ * `manifestId` (the listing's `manifest_id`) is what an unmanaged copy is
+ * recorded under; the route's `packageId` can be the marketplace record id,
+ * so the tenant probe is sent both. Only a hosted environment's tenant probe
+ * (`/cloud-connection/installation`) can answer a copy: the control plane's
+ * own console reads its installation rows, and a copy has none.
+ */
+export async function getCloudInstallState(
+  packageId: string,
+  environmentId: string,
+  manifestId?: string,
+): Promise<CloudInstallState> {
+  const none: CloudInstallState = { managed: null, copy: null };
+  if (!packageId) return none;
 
   // ── In-environment (tenant runtime) path ──────────────────────────────
   // When `getCloudBase()` is non-empty we're a tenant runtime browsing a
@@ -812,21 +865,38 @@ export async function getCloudInstallationInfo(
   const cloudBase = getCloudBase();
   if (cloudBase) {
     try {
+      const manifestParam = manifestId && manifestId !== packageId
+        ? `&manifest_id=${encodeURIComponent(manifestId)}`
+        : '';
       const res = await serverFetch(
-        `/api/v1/cloud-connection/installation?package_id=${encodeURIComponent(packageId)}`,
+        `/api/v1/cloud-connection/installation?package_id=${encodeURIComponent(packageId)}${manifestParam}`,
         { credentials: 'include', headers: withEnvAuth({ 'Accept': 'application/json' }) },
       );
-      if (!res.ok) return null;
+      if (!res.ok) return none;
       const payload: any = await res.json().catch(() => ({}));
       const data: any = payload?.data ?? payload ?? {};
-      if (!data.installed) return null;
+      if (!data.installed) return none;
+      if (data.installMode === 'unmanaged') {
+        const base = typeof data.copy?.packageId === 'string' ? data.copy.packageId.trim() : '';
+        if (!base) return none;
+        return {
+          managed: null,
+          copy: {
+            packageId: base,
+            ...(typeof data.copy.version === 'string' && data.copy.version ? { version: data.copy.version } : {}),
+          },
+        };
+      }
       return {
-        installationId: String(data.installationId ?? ''),
-        version: String(data.version ?? 'installed'),
-        withSampleData: data.withSampleData === true,
+        managed: {
+          installationId: String(data.installationId ?? ''),
+          version: String(data.version ?? 'installed'),
+          withSampleData: data.withSampleData === true,
+        },
+        copy: null,
       };
     } catch {
-      return null;
+      return none;
     }
   }
 
@@ -838,24 +908,27 @@ export async function getCloudInstallationInfo(
   // a version string. The dedicated route reads the control DB directly and
   // resolves the human-readable version — and now enforces org membership for
   // user-mode callers. Same response shape as the tenant proxy above.
-  if (!environmentId) return null;
+  if (!environmentId) return none;
   const base = SERVER_URL;
   try {
     const res = await serverFetch(
       `${base}/api/v1/cloud/environments/${encodeURIComponent(environmentId)}/installations/${encodeURIComponent(packageId)}`,
       { credentials: 'include', headers: { 'Accept': 'application/json' } },
     );
-    if (!res.ok) return null;
+    if (!res.ok) return none;
     const payload: any = await res.json().catch(() => ({}));
     const data: any = payload?.data ?? payload ?? {};
-    if (!data.installed) return null;
+    if (!data.installed) return none;
     return {
-      installationId: String(data.installationId ?? ''),
-      version: String(data.version ?? 'installed'),
-      withSampleData: data.withSampleData === true,
+      managed: {
+        installationId: String(data.installationId ?? ''),
+        version: String(data.version ?? 'installed'),
+        withSampleData: data.withSampleData === true,
+      },
+      copy: null,
     };
   } catch {
-    return null;
+    return none;
   }
 }
 

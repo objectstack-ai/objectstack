@@ -2548,6 +2548,7 @@ const es = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Preguntas sugeridas',
       discussing: "Viendo: {{target}}",
+      scopeAllApps: "Alcance: todas las apps",
       focus: {
         pinned: "Preguntando sobre: {{target}}",
         remove: "Dejar de preguntar sobre este registro",
@@ -5085,6 +5086,8 @@ const es = {
       stepCount_other: "{{count}} pasos",
       expand: "Mostrar pasos",
       collapse: "Ocultar pasos",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Redactando la respuesta…",
     },
     build: {
       issuesSummary: "Algunas partes de esta construcción deben corregirse antes de poder usarse. Responde «corrige los problemas» y el asistente las reparará.",

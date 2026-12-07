@@ -2478,6 +2478,7 @@ const ja = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'おすすめの質問',
       discussing: "表示中: {{target}}",
+      scopeAllApps: "範囲: すべてのアプリ",
       focus: {
         pinned: "質問対象: {{target}}",
         remove: "このレコードについての質問をやめる",
@@ -4987,6 +4988,8 @@ const ja = {
       stepCount_other: "{{count}} ステップ",
       expand: "ステップを表示",
       collapse: "ステップを隠す",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "回答を作成しています…",
     },
     build: {
       issuesSummary: "この構築には、使えるようになる前に修正が必要な部分があります。「問題を修正して」と返信すると、アシスタントが修正します。",

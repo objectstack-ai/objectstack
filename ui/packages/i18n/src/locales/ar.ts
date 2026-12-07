@@ -2756,6 +2756,7 @@ const ar = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'أسئلة مقترحة',
       discussing: "قيد العرض: {{target}}",
+      scopeAllApps: "النطاق: كل التطبيقات",
       focus: {
         pinned: "السؤال عن: {{target}}",
         remove: "التوقف عن السؤال عن هذا السجل",
@@ -5383,6 +5384,8 @@ const ar = {
       stepCount_other: "{{count}} خطوة",
       expand: "إظهار الخطوات",
       collapse: "إخفاء الخطوات",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "جارٍ كتابة الإجابة…",
     },
     build: {
       issuesSummary: "تحتاج بعض أجزاء هذا البناء إلى إصلاح قبل أن يصبح جاهزًا. أجب بـ «أصلح المشكلات» وسيقوم المساعد بإصلاحها.",

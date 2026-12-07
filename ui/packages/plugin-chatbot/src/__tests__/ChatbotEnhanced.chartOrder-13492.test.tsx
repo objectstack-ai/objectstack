@@ -173,3 +173,30 @@ describe('assistant text and charts render in stream order (objectui#13492)', ()
     expect(answers(container)[1].contains(charts(container)[0])).toBe(false);
   });
 });
+
+/**
+ * objectstack#39749 — the chart's box is sized to the message column, never
+ * the viewport. It used to be `min(520px, 80vw)`: in the ~390px docked chat
+ * that is 520px, so the last bars ran past the column and were clipped. The
+ * class contract is pinned here; happy-dom lays nothing out, so the widths
+ * themselves are measured in Chromium by
+ * `ui/e2e/chat-chart-column-width-39749.spec.ts`.
+ */
+describe('a chart is sized to the chat column (objectstack#39749)', () => {
+  it('the chart box fills its column up to 520px and takes no width from the viewport', async () => {
+    const { container } = renderChat(answer([text('By stage:'), chartPart('c1', 'Pipeline')]));
+    await waitFor(() => expect(charts(container)).toHaveLength(1));
+    const box = charts(container)[0];
+    expect(box.className.split(/\s+/)).toEqual(expect.arrayContaining(['w-full', 'max-w-[520px]']));
+    expect(box).toHaveAttribute('data-answer-chart');
+    expect(box.getAttribute('style') ?? '').not.toMatch(/vw|width/);
+  });
+
+  it('the bubble that carries a chart widens to its column, so the box has a definite width', async () => {
+    const { container } = renderChat(answer([chartPart('c1', 'Pipeline'), text('Won leads.')]));
+    await waitFor(() => expect(charts(container)).toHaveLength(1));
+    const bubble = charts(container)[0].closest('.is-assistant > div div.w-fit');
+    expect(bubble, 'the chart sits in no shrink-to-fit bubble').not.toBeNull();
+    expect(bubble!.className.split(/\s+/)).toContain('has-[[data-answer-chart]]:w-full');
+  });
+});

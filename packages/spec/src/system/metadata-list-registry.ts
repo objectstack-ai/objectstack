@@ -104,7 +104,7 @@ export const METADATA_LIST_REGISTRY: Readonly<Record<string, MetadataListViewPar
     }),
     report: defineList({
         schemaId: 'report',
-        columns: [NAME, LABEL, { field: 'type', label: 'Type', type: 'badge' }, { field: 'dataset', label: 'Data Source' }, DESCRIPTION],
+        columns: [NAME, LABEL, { field: 'type', label: 'Report format', type: 'badge' }, { field: 'dataset', label: 'Data Source' }, DESCRIPTION],
     }),
     dataset: defineList({
         schemaId: 'dataset',
