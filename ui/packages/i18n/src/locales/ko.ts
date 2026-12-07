@@ -80,6 +80,10 @@ const ko = {
     collapse: '접기',
     addToFavorites: "즐겨찾기에 추가",
     removeFromFavorites: "즐겨찾기에서 제거",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}}에서 즐겨찾기됨",
+    openInApp: "{{app}}에서 열기",
+    unstar: "즐겨찾기 해제",
     loading: "로딩 중…",
     save: "저장",
     discard: "버리기",
@@ -3256,6 +3260,15 @@ const ko = {
       socialButton: "{provider} 계정으로 가입",
       orText: "또는 이메일로 계속",
       captchaRetry: "다시 시도",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "계정을 만들면 {{terms}} 및 {{privacy}}에 동의하는 것으로 간주됩니다.",
+        termsOnly: "계정을 만들면 {{terms}}에 동의하는 것으로 간주됩니다.",
+        privacyOnly: "계정을 만들면 {{privacy}}을(를) 확인한 것으로 간주됩니다.",
+        terms: "서비스 약관",
+        privacy: "개인정보 처리방침",
+      },
       errors: {
         userExists: "해당 이메일로 이미 계정이 존재합니다. 로그인해 보세요.",
         selfRegistrationClosed: "이 시스템에서는 직접 가입을 받지 않습니다. 관리자에게 초대를 요청하세요.",
@@ -3545,7 +3558,8 @@ const ko = {
     default: "내 조직",
     switch: "조직 전환",
     createTitle: "조직 만들기",
-    createDescription: "조직은 팀이 협업할 수 있는 공유 공간입니다.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "조직은 팀이 함께 쓰는 공간입니다. 조직을 만들면 팀의 앱과 데이터가 있는 환경도 함께 준비됩니다.",
     createButton: "조직 생성",
     nameLabel: "조직 이름",
     namePlaceholder: "예: Acme Inc",
@@ -3932,7 +3946,7 @@ const ko = {
     appOpened: "{{time}}에 열람",
     open: "열기",
     recentApps: {
-      title: "최근 열린 항목",
+      title: "최근",
       itemType: {
         object: "오브젝트",
         dashboard: "대시보드",

@@ -50,7 +50,7 @@ export function RecentApps({ items }: RecentAppsProps) {
           <Clock className="h-4 w-4" />
         </span>
         <h2 className="text-2xl font-semibold tracking-tight">
-          {t('home.recentApps.title', { defaultValue: 'Recently Accessed' })}
+          {t('home.recentApps.title', { defaultValue: 'Recent' })}
         </h2>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">

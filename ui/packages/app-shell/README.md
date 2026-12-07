@@ -668,6 +668,31 @@ product alone (`build` / `ask`). Enablement is the single access-filtered
 agent-catalog gate (`useAiSurfaceEnabled`, ADR-0068): a seat-less user's empty
 catalog hides the whole AI surface.
 
+### Workbench ask box
+
+The workbench home draws an ask-AI box under its greeting
+(`src/console/workbench/WorkbenchAskSlot.tsx`; on a phone the same slot sits
+above the workbench's menu in `PhoneAppHome`). It is drawn only where the runtime
+serves the `ask` agent (`useHomeAiAvailability`); with none the slot collapses
+and nothing behind it is read.
+
+- **Asking.** Enter or the send button calls `useOpenAssistant` with a fresh `ask`
+  conversation and the question as the drawer handoff (`BuilderHandoffState`),
+  never the address or storage. The workbench is a built-in app, so the drawer is
+  app-less: the conversation is filed under *All*, and `ChatDockConversation`
+  draws the **Scope: all apps** label (`console.ai.scopeAllApps`) above the chat.
+  Inside a product app nothing changes.
+- **Suggestions** (`workbenchAskSuggestions.ts`, React-free and unit-tested): at
+  most four chips, in order — an overdue `sys_task` assigned to the person (the
+  task column's own reader, `useWorkbenchTasks`), a pending approval (the shared
+  `useHomeInbox` feed, counted only once it is `ready`), the `suggestions` of each
+  product app's `ai:chat` navigation entry (`readAiChatPageCopy`), and one building
+  chip for an administrator who may author where the build agent is served, which
+  opens the build agent. No chip when there is no product app.
+- **Attachments.** The paperclip offers the drawer composer's accept list; the
+  picked files ride the same handoff, and the drawer's composer sends them with
+  the thread's first message, the question or a chip's.
+
 ### App → Studio reverse bridge
 
 Inside a running app, workspace admins get an "Edit app" button in the top bar

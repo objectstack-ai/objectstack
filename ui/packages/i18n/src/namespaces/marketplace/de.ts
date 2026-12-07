@@ -56,6 +56,8 @@ const de = {
     all: "Alle",
     noApprovedYet: "Noch keine Apps für den Marktplatz genehmigt.",
     noMatchFilters: "Keine Apps entsprechen Ihren Filtern.",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "Sie können auch mit einer leeren App beginnen und sie selbst aufbauen.",
     noDescription: "Keine Beschreibung vorhanden.",
     back: "Zurück zum Marktplatz",
     browseLink: "Marktplatz durchsuchen →",

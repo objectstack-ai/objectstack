@@ -56,6 +56,8 @@ const ko = {
     all: "전체",
     noApprovedYet: "아직 마켓플레이스에 승인된 앱이 없습니다.",
     noMatchFilters: "필터와 일치하는 앱이 없습니다.",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "빈 앱에서 시작해 직접 만들 수도 있습니다.",
     noDescription: "사용 가능한 설명이 없습니다.",
     back: "마켓플레이스로 돌아가기",
     browseLink: "마켓플레이스 탐색 →",

@@ -81,6 +81,10 @@ const fr = {
     collapse: 'Réduire',
     addToFavorites: "Ajouter aux favoris",
     removeFromFavorites: "Retirer des favoris",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favori dans {{app}}",
+    openInApp: "Ouvrir dans {{app}}",
+    unstar: "Retirer des favoris",
     loading: "Chargement…",
     save: "Enregistrer",
     discard: "Abandonner",
@@ -3332,6 +3336,15 @@ const fr = {
       socialButton: "S'inscrire avec {provider}",
       orText: "ou continuer avec l'e-mail",
       captchaRetry: "Réessayer",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "En créant un compte, vous acceptez les {{terms}} et la {{privacy}}.",
+        termsOnly: "En créant un compte, vous acceptez les {{terms}}.",
+        privacyOnly: "En créant un compte, vous reconnaissez avoir lu la {{privacy}}.",
+        terms: "Conditions d'utilisation",
+        privacy: "Politique de confidentialité",
+      },
       errors: {
         userExists: "Un compte avec cet e-mail existe déjà. Essayez de vous connecter.",
         selfRegistrationClosed: "L'inscription libre n'est pas ouverte sur ce système. Demandez une invitation à un administrateur.",
@@ -3621,7 +3634,8 @@ const fr = {
     default: "Mon organisation",
     switch: "Changer d'organisation",
     createTitle: "Créer une organisation",
-    createDescription: "Une organisation est un lieu partagé pour la collaboration de votre équipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Une organisation est l'espace partagé de votre équipe. Sa création prépare aussi son environnement, où se trouvent les apps et les données de votre équipe.",
     createButton: "Créer une organisation",
     nameLabel: "Nom de l'organisation",
     namePlaceholder: "p.ex., Acme Inc",
@@ -4013,7 +4027,7 @@ const fr = {
     appOpened: "{{time}}",
     open: "Ouvrir",
     recentApps: {
-      title: "Récemment ouverts",
+      title: "Récent",
       itemType: {
         object: "Objet",
         dashboard: "Tableau de bord",

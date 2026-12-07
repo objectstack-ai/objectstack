@@ -26,10 +26,11 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SysNotification } from '@objectstack/platform-objects';
 import { ApiErrorSchema, envelopeViolations } from '@objectstack/spec/api';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { currentCredentialUseClient, hashApiKey } from '@objectstack/core';
+import { createMemoryI18n, currentCredentialUseClient, hashApiKey } from '@objectstack/core';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
 import { MessagingService } from './messaging-service.js';
 import type { MessagingChannel } from './channel.js';
+import type { NotificationTopicDescriptor, NotificationTopicI18n } from './notification-topic-registry.js';
 
 const SYS_ORGANIZATION = { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: { type: 'text', label: 'Name' } } };
 const SYSTEM = { context: { isSystem: true } as ExecutionContext };
@@ -112,6 +113,12 @@ function channel(id: string): MessagingChannel {
 interface DoorSetup {
     ql: ObjectQL;
     flows?: () => Promise<readonly unknown[] | undefined>;
+    /** The `i18n` service the registered topics render through; none when absent. */
+    i18n?: NotificationTopicI18n;
+    /** The `settings` service the caller's reference localization is read through; none when absent. */
+    settings?: unknown;
+    /** The topics the composition's sending features register; the three above when absent. */
+    topics?: readonly NotificationTopicDescriptor[];
 }
 
 function door(setup: DoorSetup) {
@@ -135,7 +142,7 @@ function door(setup: DoorSetup) {
     };
     // inbox and sms mounted; email known, its transport absent.
     const service = new MessagingService({ logger: silent });
-    service.registerNotificationTopics([REQUESTED, REMINDER, ANNOUNCEMENT]);
+    service.registerNotificationTopics(setup.topics ?? [REQUESTED, REMINDER, ANNOUNCEMENT]);
     service.registerChannel(channel('inbox'));
     service.registerChannelProvider('email', () => undefined);
     service.registerChannelProvider('sms', () => channel('sms'));
@@ -160,13 +167,14 @@ function door(setup: DoorSetup) {
         }),
         getAuth: () => auth as never,
         tenancy: undefined,
+        getSettings: () => setup.settings,
         knownChannels: () => service.getKnownChannels(),
         getData: () => setup.ql as never,
         readFlows: flows,
-        registeredTopics: (locale) => service.notificationTopics.render(undefined, locale),
+        registeredTopics: (locale) => service.notificationTopics.render(setup.i18n, locale),
     });
 
-    async function call(opts: { bearer?: string; query?: Record<string, string> } = {}) {
+    async function call(opts: { bearer?: string; query?: Record<string, string>; acceptLanguage?: string } = {}) {
         const handler = handlers.get(`GET ${PREFERENCE_OPTIONS_ROUTE}`);
         if (!handler) throw new Error('the door mounted no GET handler at its route');
         const answer: { status: number; body: any } = { status: 0, body: undefined };
@@ -180,7 +188,10 @@ function door(setup: DoorSetup) {
             {
                 params: {},
                 query: opts.query ?? {},
-                headers: opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {},
+                headers: {
+                    ...(opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {}),
+                    ...(opts.acceptLanguage ? { 'accept-language': opts.acceptLanguage } : {}),
+                },
                 method: 'GET',
                 path: PREFERENCE_OPTIONS_ROUTE,
             },
@@ -282,6 +293,59 @@ describe('the preference options door — the list', () => {
         expect(answer.status).toBe(200);
         expect(valuesOf(answer.body.data.topics)).not.toContain('deal.won');
         expect(valuesOf(answer.body.data.topics)).not.toContain('notify');
+    });
+});
+
+describe("the preference options door — the topic texts in the caller's language", () => {
+    /** A registered topic whose texts are catalog keys, as a sending feature's bundle contributes them. */
+    const APPROVED = {
+        topic: 'approval.approved',
+        label: { key: 'messaging.topics.approval_approved.label', fallback: 'Request approved' },
+        description: { key: 'messaging.topics.approval_approved.description', fallback: 'An approval request was approved.' },
+    };
+
+    /** The `i18n` service with the sender's zh-CN bundle loaded, and an `en` one beside it. */
+    function bundles() {
+        const i18n = createMemoryI18n();
+        const texts = (label: string, description: string) => ({
+            messaging: { topics: { approval_approved: { label, description } } },
+        });
+        i18n.loadTranslations('en', texts('Request approved', 'An approval request was approved.'));
+        i18n.loadTranslations('zh-CN', texts('申请已批准', '一个审批申请已被批准。'));
+        return i18n;
+    }
+
+    const approved = (answer: { body: any }) =>
+        (answer.body.data.topics as Array<{ value: string; label?: string; description?: string }>).find(
+            (t) => t.value === 'approval.approved',
+        );
+
+    it('an Accept-Language: zh-CN request is answered the zh-CN label and description', async () => {
+        const d = door({ ql: await boot(), i18n: bundles(), topics: [APPROVED] });
+        const answer = await d.call({ bearer: 'alice', acceptLanguage: 'zh-CN,zh;q=0.9,en;q=0.8' });
+        expect(answer.status).toBe(200);
+        expect(approved(answer)).toMatchObject({ label: '申请已批准', description: '一个审批申请已被批准。' });
+    });
+
+    it('a request with no Accept-Language and no localization setting is answered the default (English)', async () => {
+        const d = door({ ql: await boot(), i18n: bundles(), topics: [APPROVED] });
+        const answer = await d.call({ bearer: 'alice' });
+        expect(answer.status).toBe(200);
+        expect(approved(answer)).toMatchObject({ label: 'Request approved' });
+    });
+
+    it("with no Accept-Language, the organization's localization setting decides the language", async () => {
+        const settings = {
+            get: vi.fn(async (namespace: string, key: string) =>
+                (namespace === 'localization' && key === 'locale' ? { value: 'zh-CN' } : undefined)),
+        };
+        const d = door({ ql: await boot(), i18n: bundles(), topics: [APPROVED], settings });
+        const answer = await d.call({ bearer: 'alice' });
+        expect(answer.status).toBe(200);
+        expect(approved(answer)).toMatchObject({ label: '申请已批准' });
+        // The request's own header still wins over the setting.
+        const english = await d.call({ bearer: 'alice', acceptLanguage: 'en' });
+        expect(approved(english)).toMatchObject({ label: 'Request approved' });
     });
 });
 
