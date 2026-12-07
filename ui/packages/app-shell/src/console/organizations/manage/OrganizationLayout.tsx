@@ -16,8 +16,22 @@ import { useNavigationContext } from '../../../context/NavigationContext.js';
 import { AppHeader } from '../../../layout/AppHeader.js';
 import { CONSOLE_TOP_BAR } from '../../../layout/consoleTopBar.js';
 import { CONSOLE_FULL_HEIGHT } from '../../../layout/chromeBannerHost.js';
+import { HostOrganizationsGate } from '../hostOrganizations.js';
 
+/**
+ * Where the host serves its own organization entries, none of this is drawn
+ * and the slug is never made active: the gate sends the person to the host's
+ * organizations page (objectstack#40181).
+ */
 export function OrganizationLayout() {
+  return (
+    <HostOrganizationsGate>
+      <LegacyOrganizationLayout />
+    </HostOrganizationsGate>
+  );
+}
+
+function LegacyOrganizationLayout() {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
