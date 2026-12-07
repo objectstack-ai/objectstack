@@ -44,10 +44,10 @@ describe('@objectstack/spec/browser-safe', () => {
   it('serves the names the console first load reads (positive control: the list is not empty)', () => {
     // A barrel that silently exported nothing would pass the identity loop
     // below vacuously; these are names the card names.
-    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup']) {
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField']) {
       expect(names).toContain(name);
     }
-    expect(names.length).toBeGreaterThanOrEqual(65);
+    expect(names.length).toBeGreaterThanOrEqual(80);
   });
 
   it.each(names)('%s is the same object its home subpath serves', (name) => {
@@ -82,5 +82,24 @@ describe('@objectstack/spec/browser-safe', () => {
       .toEqual(['case_number', 'owner']);
     expect(Ui.thankYouRecordFieldNames({ kind: 'redirect', url: '/x' })).toEqual([]);
     expect(Object.keys(Ui.VIEW_CONSOLE_ROUND_TRIP_KEYS)).toContain('isDefault');
+  });
+
+  it('the moved data helpers still answer through ./data, and the schemas over them still parse', () => {
+    // field-value type classes and predicates.
+    expect(Data.isMultiValueField({ type: 'multiselect' })).toBe(true);
+    expect(Data.isMultiValueField({ type: 'lookup', multiple: true })).toBe(true);
+    expect(Data.isMultiValueField({ type: 'text' })).toBe(false);
+    expect(Data.NUMERIC_VALUE_TYPES.has('currency')).toBe(true);
+    expect(Data.referenceTargetOf({ type: 'lookup', reference: 'account' })).toBe('account');
+    // `expandEmptyOperator` now reads the type classes from the zod-free module.
+    expect(Data.expandEmptyOperator).toBe(BrowserSafe.expandEmptyOperator);
+    // date macros and context tokens, and the zod schemas left over them.
+    expect(Data.isDateMacroToken('today')).toBe(true);
+    expect(Data.isDateMacroToken('30_days_ago')).toBe(true);
+    expect(Data.DateMacroPlaceholderSchema.safeParse('{today}').success).toBe(true);
+    expect(Data.DateMacroPlaceholderSchema.safeParse('{tomorrowish}').success).toBe(false);
+    expect(Data.isContextToken('current_user_id')).toBe(true);
+    expect(Data.ContextTokenPlaceholderSchema.safeParse('{current_user_id}').success).toBe(true);
+    expect(Data.ContextTokenSchema.safeParse('nobody').success).toBe(false);
   });
 });
