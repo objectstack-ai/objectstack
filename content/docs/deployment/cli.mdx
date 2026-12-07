@@ -490,7 +490,8 @@ os db orphans --delete --export ./orphans-backup.json
   owner-only and read back before the first delete; refuses to overwrite an existing file
 - `--max-rows <n>` — rows read per object and in total (default 100000); the report names every object it
   could not read in full
-- `-y, --yes` — skip the confirmation prompt
+- `-y, --yes` — skip the confirmation prompt; without it, a `--delete` run whose stdin is not a terminal (or
+  `--json`) writes no export, deletes nothing and exits `1`
 - `--database-url <url>`, `--json`
 
 `--delete` deletes only what the same run listed. Just before deleting it reads the
@@ -671,7 +672,8 @@ os secret orphans --delete --export ./secrets-backup.json --no-declared-datasour
 - `--export <path>` — **mandatory with `--delete`**; refuses to overwrite an existing file
 - `--declared-datasources <path>` — JSON file (an array, or `{"datasources": [...]}`) of the datasource artefacts this host declares in code
 - `--no-declared-datasources` — state that this host declares none
-- `-y, --yes` — skip the confirmation prompt
+- `-y, --yes` — skip the confirmation prompt; without it, a `--delete` run whose stdin is not a terminal (or
+  `--json`) writes no export, deletes nothing and exits `1`
 - `--database-url <url>`, `--json`
 
 A rotation performed before the settings subsystem learned to reap left the previous
@@ -735,7 +737,8 @@ os secret rewrap --apply --no-declared-datasources    # write the re-wrapped row
 - `--apply` — write the re-wrapped rows (default off)
 - `--declared-datasources <path>` — JSON file (an array, or `{"datasources": [...]}`) of the datasource artefacts this host declares in code
 - `--no-declared-datasources` — state that this host declares none
-- `-y, --yes` — skip the confirmation prompt
+- `-y, --yes` — skip the confirmation prompt; without it, an `--apply` run with rows to re-wrap whose stdin
+  is not a terminal (or `--json`) opens no row, writes nothing and exits `1`
 - `--database-url <url>`, `--json`
 
 Run it with the data key the deployment seals with (`OS_SECRET_KEY`, or the persisted
