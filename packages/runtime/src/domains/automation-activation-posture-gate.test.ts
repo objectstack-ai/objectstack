@@ -280,7 +280,10 @@ describe('ADR-0126 §5 — the activation write is operator-gated in walled post
             it('does not over-block the legacy execution door for a flow named `toggle`', async () => {
                 const h = boot(posture);
 
-                await h.dispatcher.handleAutomation('/trigger/toggle', 'POST', {}, TENANT_ADMIN(), undefined);
+                // The body carries `enabled`: this harness's service has no
+                // `execute`, so the path falls through to the toggle arm, which
+                // refuses a body without the key before the gate is in question.
+                await h.dispatcher.handleAutomation('/trigger/toggle', 'POST', { enabled: true }, TENANT_ADMIN(), undefined);
 
                 // `POST /automation/trigger/toggle` RUNS a flow literally named
                 // `toggle`; gating it would over-block an execution door, which
