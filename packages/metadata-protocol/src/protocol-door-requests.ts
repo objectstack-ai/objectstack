@@ -78,8 +78,9 @@ type SaveMetaItemRequest = {
      * [#39998] The create intent (`SaveMetaItemRequestSchema.createOnly`):
      * `true` refuses the save `409 METADATA_CONFLICT` when the name already
      * has a row, active or draft, in the package the save writes into.
-     * Absent or `false`, the save is unchanged (`createOnlyRefusal`,
-     * `protocol-save-conflict.ts`).
+     * Absent or `false`, the save is unchanged. The check is
+     * `createOnlyTaken` and the refusal it builds is `createOnlyConflict`
+     * (`protocol-save-conflict.ts`).
      */
     createOnly?: boolean,
 };

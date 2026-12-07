@@ -37,6 +37,7 @@ import { Plus } from 'lucide-react';
 import { customizationBasePackageId, getMetadataCreateSeed } from '@objectstack/spec/kernel';
 import type { Dataset } from '@objectstack/spec/ui';
 import { Button } from '@object-ui/components';
+import { errorCodeIs } from '@object-ui/types';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { seedStructuralDefaults } from '../metadata-admin/createBody.js';
@@ -198,6 +199,52 @@ export interface DatasetPublishClient {
 }
 
 /**
+ * objectstack#40125 — a dataset create refused because its package already
+ * holds the name, published or as a pending draft: the create's own save
+ * answered `409 METADATA_CONFLICT` and wrote nothing. Told apart from the
+ * publish's `409` (its draft pin), which means something else and is thrown
+ * as the server sent it.
+ */
+export class DatasetNameTaken extends Error {
+  constructor(
+    readonly datasetName: string,
+    readonly refusal: unknown,
+  ) {
+    super(`dataset/${datasetName}: the package already holds this name`);
+    this.name = 'DatasetNameTaken';
+  }
+}
+
+/**
+ * The create's draft save, the one write both of the dialog's paths make
+ * first: the first-write pin (`ifNoneMatch: '*'`) and the create intent
+ * (`createOnly: true`). The pin alone asks only about the draft lifecycle, so
+ * over a dataset published under the name with no pending draft it would
+ * write this one as that dataset's draft; `createOnly` asks about both, and
+ * the door's refusal comes back as {@link DatasetNameTaken}.
+ */
+async function saveDatasetCreate(
+  client: Pick<DatasetPublishClient, 'save'>,
+  name: string,
+  body: Dataset,
+  packageId: string,
+): Promise<unknown> {
+  try {
+    return await client.save('dataset', name, body, {
+      mode: 'draft',
+      packageId,
+      ifNoneMatch: '*',
+      createOnly: true,
+      surface: 'studio',
+    });
+  } catch (err) {
+    const e = err as { status?: unknown } | null;
+    if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) throw new DatasetNameTaken(name, err);
+    throw err;
+  }
+}
+
+/**
  * objectstack#39413 — the report builder's write of a new dataset: saved as a
  * draft in `packageId` and published from it in the same act, the rule the
  * new report itself follows (a confirmed save is published at once, ruling
@@ -205,7 +252,9 @@ export interface DatasetPublishClient {
  * every member who opens that report can read it.
  *
  * The draft carries the first-write pin (`ifNoneMatch: '*'`), so nothing is
- * written over a draft somebody left at that name; the publish is pinned to
+ * written over a draft somebody left at that name, and states it is a create
+ * (`createOnly`, objectstack#40125), so nothing is written over a dataset the
+ * package holds published either ({@link DatasetNameTaken}); the publish is pinned to
  * the draft this call wrote (its receipt's version). A refused publish takes
  * that draft back, pinned to the same version, and the refusal is rethrown as
  * the server sent it: a refusal leaves nothing behind.
@@ -216,9 +265,7 @@ export async function saveAndPublishDataset(
   body: Dataset,
   packageId: string,
 ): Promise<void> {
-  const draftVersion = draftReceiptVersion(
-    await client.save('dataset', name, body, { mode: 'draft', packageId, ifNoneMatch: '*', surface: 'studio' }),
-  );
+  const draftVersion = draftReceiptVersion(await saveDatasetCreate(client, name, body, packageId));
   try {
     await client.publish('dataset', name, { packageId, ...(draftVersion ? { draftVersion } : {}) });
   } catch (err) {
@@ -383,19 +430,21 @@ export function NewDatasetDialog({
         if (!packageId) return;
         await saveAndPublishDataset(client, name, body, packageId);
       } else {
-        // The first-write pin refuses a draft that lands between the check above and this save.
-        await client.save('dataset', name, body, {
-          mode: 'draft',
-          packageId: authoring.packageId,
-          ifNoneMatch: '*',
-          surface: 'studio',
-        });
+        // The first-write pin refuses a draft that lands between the check
+        // above and this save; `createOnly` a published dataset too.
+        await saveDatasetCreate(client, name, body, authoring.packageId);
         authoring.onDraftSaved?.({ type: 'dataset', name });
       }
       onOpenChange(false);
       onCreated(name);
     } catch (e) {
-      setError(plainRefusal(e).message);
+      // objectstack#40125 — the door's create refusal, in the dialog's own
+      // taken-name sentence (the check above says it for a name it can see).
+      setError(
+        e instanceof DatasetNameTaken
+          ? tFormat('engine.studio.interfaces.newDataset.taken', locale, { name: e.datasetName })
+          : plainRefusal(e).message,
+      );
     } finally {
       setBusy(false);
     }
