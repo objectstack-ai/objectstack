@@ -4,7 +4,7 @@
 
 test(plugin-sharing): the sharing rule service's keyset reads take a page size a test can set
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - `SharingRuleServiceOptions` gains an optional `keysetPageSize`: the rows per page of every keyset read the
