@@ -10,7 +10,6 @@ import { createI18n, getDirection, pickInitialLanguage, type I18nConfig } from '
 import { interpolateFallback, optionsOf } from './fallbackInterpolation.js';
 import {
   BUILT_IN_LANGUAGE_CODES as BUILT_IN_CODES,
-  DEFAULT_BUILT_IN_LANGUAGE,
   isBuiltInLanguage,
   loadBuiltInLocale,
   matchLanguageTag,
@@ -455,25 +454,14 @@ export function resolveBootstrapLanguage(options: BootstrapLocaleOptions = {}): 
  *   - **catalogue already resident** — the first paint is in the user's
  *     language, exactly as it was when all ten packs shipped eagerly;
  *   - **catalogue still in flight** — the first paint renders through
- *     `fallbackLng: 'en'` when `en` is resident, and as raw keys when it is not
- *     (since objectstack#39937 nothing is resident at module evaluation; the
- *     miss fetches `en`), then re-renders in the user's language when the
- *     fetch lands.
+ *     `fallbackLng: 'en'` and re-renders in the user's language when the fetch
+ *     lands. Correct, never blank, and a flash of English for a `zh-CN` viewer.
  *
  * ⇒ any host that owns an await before `createRoot().render()` should spend it
  * here; `apps/console/src/main.tsx` does, alongside the runtime-config and auth
  * preflight round-trips it already waits on. A host that has no such seam gets
- * the loading render above instead, which is why this is a function a host
- * CALLS rather than a requirement the provider imposes.
- *
- * ## Which catalogue (objectstack#39937)
- *
- * The one that serves the boot language. A language this package ships no
- * catalogue for (an app-supplied locale) renders the interface through its
- * fallback, so for it this loads `en`, the fallback catalogue. `en` is
- * otherwise never loaded here: a member in another built-in language gets it
- * only if a lookup misses (`createI18n`'s missing-key handler), so it is not
- * part of their first load.
+ * the documented `en`-while-loading behaviour instead, which is why this is a
+ * function a host CALLS rather than a requirement the provider imposes.
  *
  * Never rejects: a catalogue that will not download must not take the boot
  * down, and the provider retries on mount.
@@ -482,8 +470,7 @@ export async function preloadBootstrapLocale(
   options: BootstrapLocaleOptions = {},
 ): Promise<void> {
   try {
-    const language = resolveBootstrapLanguage(options);
-    await loadBuiltInLocale(isBuiltInLanguage(language) ? language : DEFAULT_BUILT_IN_LANGUAGE);
+    await loadBuiltInLocale(resolveBootstrapLanguage(options));
   } catch (err) {
     console.warn('[i18n] Failed to preload the bootstrap locale catalogue:', err);
   }
