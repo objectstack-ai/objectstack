@@ -55,6 +55,7 @@ import {
   I18nLabelSchema as SpecI18nLabelSchema,
 } from '@objectstack/spec/ui';
 import { BaseSchema, SchemaNodeSchema } from './base.zod.js';
+import { ExpressionWireSchema } from './expression.zod.js';
 import { stripImportedDefaults } from './imported-defaults.js';
 import { retirementTombstone } from './tombstone.zod.js';
 
@@ -309,6 +310,54 @@ export const RowTableColumnSchema = z
     }
   });
 
+/** A row action's `name`: a snake_case id. */
+const ROW_ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * One `row-table` row action (objectstack#40180): an entry of the row's
+ * trailing "⋮" menu. `type` / `target` / `confirmText` are the page button's
+ * (`action:button`) `url` and `api` vocabulary, run through the same action
+ * runner; `visible` is the action family's row predicate. The block's reader
+ * (`readRowTableActions`, `@object-ui/app-shell`) refuses the same keys at
+ * render, naming the key.
+ */
+export const RowTableRowActionSchema = z
+  .strictObject({
+    name: z
+      .string()
+      .regex(ROW_ACTION_NAME_RE, { error: () => 'A row action `name` is a snake_case id, such as `uninstall`.' })
+      .describe('A snake_case id, unique in the block.'),
+    label: label('The menu entry\'s text.'),
+    visible: ExpressionWireSchema.optional().describe(
+      'A CEL predicate over the row as `record`, e.g. `record.source == \'marketplace\'`: a row it rejects does not '
+      + 'offer the action. Every row offers it when omitted.',
+    ),
+    type: z.enum(['url', 'api']).describe('`url` opens `target`; `api` sends a `POST` to `target`.'),
+    target: z
+      .string()
+      .min(1)
+      .describe('A URL or an API path; it may carry `${ctx.record.FIELD}` tokens filled from the row.'),
+    values: z
+      .record(
+        z.string(),
+        z.string().regex(ROW_PATH_RE, {
+          error: () => 'A row action `values` entry is a dotted path into the row, such as `id` or `owner.id`.',
+        }),
+      )
+      .optional()
+      .describe('For `type: \'api\'`: the request body, `{ key: dotted row path }`, each value read from the row.'),
+    confirmText: label('Asked before the action runs.').optional(),
+  })
+  .superRefine((action, ctx) => {
+    if (action.values !== undefined && action.type !== 'api') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['values'],
+        message: '`values` is read only by a row action of `type: \'api\'`.',
+      });
+    }
+  });
+
 /** `row-table` — the rows a bound list holds, as a table. */
 export const RowTableBlockSchema = BaseSchema.extend({
   type: z.literal('row-table'),
@@ -319,6 +368,32 @@ export const RowTableBlockSchema = BaseSchema.extend({
         .describe('The rows, or a hole naming a list of them in the bound `data`. Every row is drawn.'),
       columns: z.array(RowTableColumnSchema).min(1).describe('The columns, in order.'),
       emptyLabel: label('What the table says when there are no rows.').optional(),
+      rowActions: z
+        .array(RowTableRowActionSchema)
+        .min(1)
+        .optional()
+        .describe('Actions on each row, drawn in a trailing "⋮" menu (objectstack#40180).'),
+      rowActionsFallback: label('Drawn in place of the menu on a row that offers no action.').optional(),
+    })
+    .superRefine((bag, ctx) => {
+      if (bag.rowActionsFallback !== undefined && bag.rowActions === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['rowActionsFallback'],
+          message: '`rowActionsFallback` is read only beside `rowActions`.',
+        });
+      }
+      const names = new Set<string>();
+      for (const [index, action] of (bag.rowActions ?? []).entries()) {
+        if (names.has(action.name)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['rowActions', index, 'name'],
+            message: `Row action name "${action.name}" names an earlier action too.`,
+          });
+        }
+        names.add(action.name);
+      }
     })
     .describe('The `row-table` props bag.'),
   dataSource: apiBinding(),

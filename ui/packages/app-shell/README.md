@@ -540,7 +540,7 @@ viewer's language.
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum? }]`, `emptyLabel?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -577,6 +577,35 @@ block cannot draw, draws the binding's error panel instead of an empty table:
     ],
     "emptyLabel": { "en": "No agents yet" }
   }
+}
+```
+
+A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
+trailing "⋮" menu of the actions it admits, the list view row menu's trigger
+and dropdown. An action is `{ name, label, visible?, type, target, values?,
+confirmText? }`: `name` a snake_case id, `visible` a CEL predicate over the row
+as `record` (a row it rejects does not offer the action), and `type` / `target`
+/ `confirmText` the page button's `url` and `api` vocabulary, run through the
+page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
+row, and an `api` action `POST`s `values` (`{ key: dotted row path }`, read
+from the row) after its confirmation. On success the page's bound lists read
+again; a refusal shows the server's sentence. A row that admits no action draws
+`rowActionsFallback`, or nothing. A key an action does not read, or a value it
+cannot use, draws the error panel naming it:
+
+```json
+{
+  "rowActions": [
+    {
+      "name": "uninstall",
+      "label": { "en": "Uninstall", "zh-CN": "卸载" },
+      "visible": "record.source == 'marketplace'",
+      "type": "api",
+      "target": "/api/v1/cloud/installations/${ctx.record.installationId}/uninstall",
+      "confirmText": { "en": "Uninstall this app? Its data is kept." }
+    }
+  ],
+  "rowActionsFallback": { "en": "Managed in Studio" }
 }
 ```
 
