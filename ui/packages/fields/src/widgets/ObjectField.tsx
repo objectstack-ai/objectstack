@@ -9,7 +9,13 @@ import { CodeSurface } from './CodeSurface.js';
 /** The JSON text the box shows for a stored value — empty for no value. */
 function jsonText(value: unknown): string {
   if (value === undefined || value === null) return '';
-  return JSON.stringify(value, null, 2);
+  // A value JSON cannot write (a cycle, a BigInt) shows its string form
+  // rather than taking the page down; the read face reads through here too.
+  try {
+    return JSON.stringify(value, null, 2) ?? String(value);
+  } catch {
+    return String(value);
+  }
 }
 
 /**
@@ -104,7 +110,7 @@ export function ObjectField({ value, onChange, field, readonly, error, inCell, .
     // test drew a stored `0` or `false` as empty.
     if (isEmptyValue(value) && !Array.isArray(value)) return <EmptyValue />;
     // The same box as the editor, read-only and coloured (objectstack#40010).
-    return <CodeSurface value={JSON.stringify(value, null, 2)} language="json" readOnly className={props.className} />;
+    return <CodeSurface value={jsonText(value)} language="json" readOnly className={props.className} />;
   }
 
   const handleChange = (str: string) => {

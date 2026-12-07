@@ -50,6 +50,8 @@ import {
   FormulaField,
   SummaryField,
   TextAreaField,
+  CodeField,
+  ObjectField,
   TextCellRenderer,
   TextField,
   ReferenceChipContext,
@@ -790,6 +792,32 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           <TextAreaField
             field={enrichedField as unknown as FieldMetadata}
             value={String(coerceToSafeValue(value))}
+            onChange={ignoreReadOnlyChange}
+            readonly
+          />
+        );
+      }
+      // `code` and `json` read through their widgets' own read face too, the
+      // coloured code box sized to the value (objectstack#40010), rather than
+      // the grid's one-line cells, which wrapped code as prose and folded a
+      // JSON value onto one compact line. Same move as `textarea` above.
+      if (resolvedType === 'code') {
+        return (
+          <CodeField
+            // `language` is the code field's own key, which the detail
+            // enrichment does not copy; read it from the object definition.
+            field={{ ...enrichedField, language: (objectDefField as { language?: unknown } | undefined)?.language ?? (enrichedField as { language?: unknown }).language } as unknown as FieldMetadata}
+            value={String(coerceToSafeValue(value))}
+            onChange={ignoreReadOnlyChange}
+            readonly
+          />
+        );
+      }
+      if (resolvedType === 'json') {
+        return (
+          <ObjectField
+            field={enrichedField as unknown as FieldMetadata}
+            value={value}
             onChange={ignoreReadOnlyChange}
             readonly
           />
