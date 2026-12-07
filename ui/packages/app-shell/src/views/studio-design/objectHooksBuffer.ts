@@ -37,6 +37,7 @@
  *    A person's own draft, or one whose read recorded nothing, is not marked.
  */
 
+import { createTakenText, isCreateConflict } from '../runtimeCreateTaken.js';
 import * as React from 'react';
 import { authoredPublished, extractDraftBody, formatMetadataError, readDraftChanges } from '@object-ui/data-objectstack';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
@@ -440,9 +441,18 @@ export function useObjectHooksBuffer({
       if (isNew) {
         // objectui#11773 — a create is the first-write pin: refused where the
         // name already holds a draft, instead of written over it.
-        draftVersion = draftReceiptVersion(
-          await client.save('hook', name, body, { mode: 'draft', packageId, ifNoneMatch: '*', surface: 'studio' }),
-        );
+        // objectstack#40125 — and says it is a create (`createOnly`): a hook the
+        // package holds PUBLISHED refuses it too, said as the taken name.
+        try {
+          draftVersion = draftReceiptVersion(
+            await client.save('hook', name, body, { mode: 'draft', packageId, ifNoneMatch: '*', createOnly: true, surface: 'studio' }),
+          );
+        } catch (e) {
+          if (!isCreateConflict(e)) throw e;
+          const reason = await createTakenText(client, 'hook', name, locale, packageId);
+          setError(reason);
+          return { kind: 'refused', reason };
+        }
       } else if (
         (await saveHookDraft('hook', name, body, { mode: 'draft', packageId, surface: 'studio' })) === 'reloaded'
       ) {
@@ -497,7 +507,7 @@ export function useObjectHooksBuffer({
     } finally {
       setSaving(false);
     }
-  }, [client, draft, draftFor, created, drafted, packageId, objectName, saveHookDraft, recordHookRead, recordHookPublished, publishHook, heldHookDraftVersion]);
+  }, [client, draft, draftFor, created, drafted, packageId, objectName, saveHookDraft, recordHookRead, recordHookPublished, publishHook, heldHookDraftVersion, locale]);
 
   // objectstack#36660 (epic objectstack#36510 decision 1) — 放弃 AI 的改动: the
   // open hook's pending draft is dropped at the package its saves write

@@ -20,6 +20,7 @@ import type { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { isSavedViewId } from '../utils/viewIdentity.js';
 import type { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import type { useMetadataClient } from './metadata-admin/useMetadata.js';
+import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
 import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
 import type { PackageAskRequest } from './metadata-admin/PackageCreateAsk.js';
 import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata-persistence.js';
@@ -384,6 +385,11 @@ export function useObjectViewViewCrud({
         } catch (err) {
             // objectstack#38149 — no package took it: nothing was written.
             if (reportViewNotSaved(err, locale)) return false;
+            // objectstack#40125 — the name is taken in its package: nothing was written.
+            if (isRuntimeCreateTaken(err) && metadataClient) {
+                toast.error(t('form.saveError'), { description: await runtimeCreateTakenText(err, metadataClient, locale) });
+                return false;
+            }
             console.error('[ViewConfigPanel] Failed to create view:', err);
             // objectui#11578: a refused save is SAID, with the door's own
             // message (the field-anchored issues of a 422, or the refusal's
