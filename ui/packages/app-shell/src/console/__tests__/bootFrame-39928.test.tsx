@@ -184,7 +184,7 @@ describe('`/` and `/home` land in an app root, and draw its kept landing kind (o
     ['/homes', undefined, 'another route'],
     ['/docs/manual', undefined, 'another route'],
     ['/login', undefined, 'another route'],
-  ] as const)('%s (base %s): the cold frame, %s', (path, base) => {
+  ] as const)('%s (base %s): the cold frame, %s', (path, base, _why) => {
     localStorage.setItem(LAST_LANDING_KIND_KEY, 'grid');
     expect(drawAt(path, 1440, base).getAttribute('data-frame')).toBe('cold');
   });
