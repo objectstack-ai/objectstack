@@ -34,7 +34,7 @@
 //     admitted).
 
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MCPServerPlugin } from '@objectstack/mcp';
 import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
@@ -43,6 +43,7 @@ import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { AuditPlugin } from '@objectstack/plugin-audit';
 
 const SYS = { isSystem: true } as const;
 const rowsOf = (r: any): any[] => (Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : []);
@@ -119,9 +120,13 @@ const baselineSet: PermissionSet = PermissionSetSchema.parse({
   },
 });
 
+/** The OAuth client each token {@link mintMcpAgentToken} minted was issued to. */
+const CLIENT_OF_TOKEN = new Map<string, string>();
+
 /**
  * A real OAuth access token for `who`, with the MCP resource: DCR, sign-in,
- * authorize with PKCE, consent, token. Each call registers its own client.
+ * authorize with PKCE, consent, token. Each call registers its own client,
+ * recorded in {@link CLIENT_OF_TOKEN}.
  */
 async function mintMcpAgentToken(stack: VerifyStack, who: { email: string; password: string }, scope: string): Promise<string> {
   const authSvc: any = await stack.kernel.getServiceAsync('auth');
@@ -151,6 +156,7 @@ async function mintMcpAgentToken(stack: VerifyStack, who: { email: string; passw
   });
   const tj: any = await tok.json();
   expect(tok.status, JSON.stringify(tj)).toBe(200);
+  CLIENT_OF_TOKEN.set(tj.access_token, regBody.client_id);
   return tj.access_token;
 }
 
@@ -776,5 +782,165 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
       expect((await requestRow(requestId))?.status).toBe('rejected');
       expect(await count('dlgc_secret')).toBe(before + 1);
     });
+  });
+});
+
+// ── The audit record of a write a delegated agent's run makes ─────────────────
+//
+// [ADR-0090 D10 rule 4] A write an OAuth-connected agent makes through its own
+// doors records its client as `performed_by` beside the person as
+// `on_behalf_of` (`mcp-oauth-api-action-forward.dogfood.test.ts`). A write a
+// flow run that agent started makes records the same pair: the run carries
+// the agent's client into every data operation as the agent's own request
+// carries it (`ExecutionContext.performedBy`), at both launch doors and
+// through a pause the same agent resumes.
+//
+// Directions decided before running:
+//   - the agent's run creates a note: its audit row names the member as
+//     `user_id` and `on_behalf_of`, and the agent's client as `performed_by`,
+//     at the flow action door and at the api action door forwarding to the
+//     trigger route;
+//   - a screen flow the agent starts and resumes: the resumed segment's write
+//     names the same pair;
+//   - CONTROL: the member starting the same flows herself records her as
+//     `user_id` and no performer at all.
+
+const DA_FLOWS = [flow('dlga_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlga_note', fields: { title: 'by flow' } } })];
+const DA_SCREEN_FLOWS = [askThen('dlga_ask_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlga_note', fields: { title: 'after screen' } } })];
+const daStackConfig = defineStack({
+  manifest: {
+    id: 'com.dogfood.delegated-agent-run-audit', namespace: 'dlga', version: '0.0.0', type: 'app',
+    name: 'Delegated agent run audit', description: 'A member, one object, flows an agent starts on the member\'s behalf, and the audit trail.',
+  },
+  requires: ['automation'],
+  objects: [ObjectSchema.create({
+    name: 'dlga_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text() },
+    actions: [...DA_FLOWS.flatMap((f) => [flowAction(f.name), triggerAction(f.name)]), ...DA_SCREEN_FLOWS.map((f) => flowAction(f.name))],
+  } as never)],
+  flows: [...DA_FLOWS, ...DA_SCREEN_FLOWS],
+} as never);
+const daBaselineSet: PermissionSet = PermissionSetSchema.parse({
+  name: 'dlga_baseline', label: 'Delegated agent run audit baseline',
+  objects: { dlga_note: { allowRead: true, allowCreate: true, allowEdit: true } },
+});
+const DA_MEMBER = { email: 'dlga-member@verify.test', password: 'Member-Pass-123' };
+let priorDaOidc: string | undefined;
+
+describe('[ADR-0090 D10 rule 4] the audit row of a write a delegated agent\'s flow run makes names the agent beside the person', () => {
+  let stack: VerifyStack;
+  let ql: any;
+  let memberSession: string;
+  let memberId: string;
+  let writeAgent: string;
+  let clientId: string;
+  let anchorId: string;
+
+  const noteIds = async () => new Set(rowsOf(await ql.find('dlga_note', { context: SYS })).map((r: any) => String(r.id)));
+  /** Run `start`, and answer the one note it created. */
+  const created = async (start: () => Promise<{ raw: string }>): Promise<string> => {
+    const before = await noteIds();
+    const r = await start();
+    const fresh = [...(await noteIds())].filter((id) => !before.has(id));
+    expect(fresh, r.raw).toHaveLength(1);
+    return fresh[0];
+  };
+  /** Who the create row of `recordId` names: the row's user, and the performer keys of its metadata. */
+  const attribution = async (recordId: string) => {
+    let row: any;
+    await vi.waitFor(async () => {
+      row = rowsOf(await ql.find('sys_audit_log', { where: { object_name: 'dlga_note', record_id: recordId, action: 'create' }, context: SYS }))[0];
+      expect(row, `the create audit row of dlga_note/${recordId}`).toBeDefined();
+    }, { timeout: 10_000 });
+    const meta = row.metadata ? JSON.parse(String(row.metadata)) : {};
+    return { user_id: row.user_id, performed_by: meta.performed_by, on_behalf_of: meta.on_behalf_of };
+  };
+  const agentAction = (actionName: string) =>
+    callMcpTool(stack, writeAgent, 'run_action', { actionName, objectName: 'dlga_note', recordId: anchorId });
+  const memberAction = async (actionName: string) => {
+    const res = await stack.apiAs(memberSession, 'POST', `/actions/dlga_note/${actionName}/${anchorId}`, {});
+    const raw = await res.text();
+    expect(res.status, raw).toBe(200);
+    return { raw, body: JSON.parse(raw) };
+  };
+
+  beforeAll(async () => {
+    priorDaOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
+    process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    stack = await bootStack(daStackConfig as unknown as Parameters<typeof bootStack>[0], {
+      security: new SecurityPlugin({
+        defaultPermissionSets: [...securityDefaultPermissionSets, daBaselineSet],
+        fallbackPermissionSet: daBaselineSet.name,
+      }),
+      extraPlugins: [new MCPServerPlugin(), new AuditPlugin()],
+    });
+    ql = await stack.kernel.getServiceAsync('objectql');
+    await stack.signIn();
+    memberSession = await stack.signUp(DA_MEMBER.email, DA_MEMBER.password);
+    memberId = String(rowsOf(await ql.find('sys_user', { where: { email: DA_MEMBER.email }, limit: 1, context: SYS }))[0]?.id);
+    const res = await stack.apiAs(memberSession, 'POST', '/data/dlga_note', { title: 'anchor' });
+    const body: any = await res.json();
+    anchorId = String(body?.data?.id ?? body?.id ?? body?.record?.id);
+    writeAgent = await mintMcpAgentToken(stack, DA_MEMBER, WRITE_SCOPE);
+    clientId = String(CLIENT_OF_TOKEN.get(writeAgent));
+  }, 300_000);
+
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (priorDaOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED; else process.env.OS_OIDC_PROVIDER_ENABLED = priorDaOidc;
+  });
+
+  it('the fixture: a member, her anchor note, and an agent client of her own', () => {
+    expect(memberId).toMatch(/\S/);
+    expect(memberId).not.toBe('undefined');
+    expect(anchorId).not.toBe('undefined');
+    expect(clientId).toMatch(/\S/);
+    expect(clientId).not.toBe('undefined');
+  });
+
+  it('the shape: the agent\'s own direct create names the member and the agent\'s client', async () => {
+    const recordId = await created(async () => {
+      const r = await callMcpTool(stack, writeAgent, 'create_record', { objectName: 'dlga_note', data: { title: 'by agent' } });
+      expect(r.isError, r.raw).toBe(false);
+      return r;
+    });
+    expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: clientId, on_behalf_of: memberId });
+  });
+
+  for (const [door, actionName] of [['the flow action door', 'run_dlga_make_note'], ['the api action door forwarding to the trigger route', 'fwd_dlga_make_note']] as const) {
+    it(`${door}: the agent's run's write names the member and the agent's client`, async () => {
+      const recordId = await created(async () => {
+        const r = await agentAction(actionName);
+        expect(r.isError, r.raw).toBe(false);
+        return r;
+      });
+      expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: clientId, on_behalf_of: memberId });
+    });
+  }
+
+  it('a screen flow the agent starts and resumes: the resumed segment\'s write names the member and the agent\'s client', async () => {
+    const recordId = await created(async () => {
+      const started = await agentAction('run_dlga_ask_make_note');
+      expect(started.isError, started.raw).toBe(false);
+      const runId = String(started.body?.result?.runId);
+      const resumed = await callMcpTool(stack, writeAgent, 'resume_run', { runId, values: { comment: 'go on' } });
+      expect(resumed.isError, resumed.raw).toBe(false);
+      return resumed;
+    });
+    expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: clientId, on_behalf_of: memberId });
+  });
+
+  it('CONTROL: the member starting the same flow herself is recorded as herself, with no performer', async () => {
+    const recordId = await created(() => memberAction('run_dlga_make_note'));
+    expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: undefined, on_behalf_of: undefined });
+  });
+
+  it('CONTROL: the member\'s own direct create is recorded as herself, with no performer', async () => {
+    const recordId = await created(async () => {
+      const res = await stack.apiAs(memberSession, 'POST', '/data/dlga_note', { title: 'direct' });
+      const raw = await res.text();
+      expect(res.status, raw).toBe(201);
+      return { raw };
+    });
+    expect(await attribution(recordId)).toEqual({ user_id: memberId, performed_by: undefined, on_behalf_of: undefined });
   });
 });
