@@ -157,7 +157,7 @@ function makeLiveEngine(pool: pg.Pool) {
             return (await engine.find(table, { ...opts, limit: 1 }))[0] ?? null;
         },
         async insert(table: string, data: Record<string, unknown>, opts?: { context?: unknown }) {
-            const row = { id: randomUUID(), ...data };
+            const row: Record<string, unknown> = { id: randomUUID(), ...data };
             const keys = Object.keys(row);
             const { rows } = await on(opts?.context).query(
                 `INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
