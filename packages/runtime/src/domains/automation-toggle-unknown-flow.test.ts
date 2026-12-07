@@ -100,7 +100,7 @@ describe('#7535 — toggling a flow that does not exist is 404, not 500', () => 
 
     it('does not reach 500 by any other route — no retry-on-5xx client is provoked', async () => {
         const { dispatcher } = makeDispatcher();
-        for (const body of [{ enabled: true }, { enabled: false }, undefined]) {
+        for (const body of [{ enabled: true }, { enabled: false }]) {
             const result = await dispatcher.handleAutomation('/nope/toggle', 'POST', body, CTX);
             expect(result.response?.status, JSON.stringify(body ?? null)).toBe(404);
         }
@@ -119,11 +119,6 @@ describe('#7535 — toggling a flow that does not exist is 404, not 500', () => 
         expect(on.response?.status).toBe(200);
         expect(spies.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', true, expect.anything());
         expect(enabled.get('welcome_flow')).toBe(true);
-
-        // The documented legacy shape: a bodyless toggle enables.
-        const legacy = await dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', undefined, CTX);
-        expect(legacy.response?.status).toBe(200);
-        expect(spies.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', true, expect.anything());
     });
 
     it('leaves #3899 strict-body validation intact — a bad body is still a located 400', async () => {

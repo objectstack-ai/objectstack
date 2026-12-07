@@ -96,7 +96,7 @@ describe('#3899 ③ — POST /automation (retired by #38174) registers nothing',
     });
 });
 
-describe('#3899 ③ — POST /automation/:name/toggle is { enabled?: boolean }, strictly', () => {
+describe('#3899 ③ — POST /automation/:name/toggle is { enabled: boolean }, strictly', () => {
     it('rejects the one-letter-off key that used to ENABLE a flow being switched off', async () => {
         const { dispatcher, spies } = makeDispatcher();
         const thrown = await expectValidationFailure(
@@ -129,11 +129,69 @@ describe('#3899 ③ — POST /automation/:name/toggle is { enabled?: boolean }, 
         expect(spies.toggleFlow).toHaveBeenCalledWith('welcome_flow', false, expect.anything());
     });
 
-    it('keeps the documented legacy shape: an empty body enables', async () => {
-        const { dispatcher, spies } = makeDispatcher();
-        const result = await dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', undefined, CTX);
-        expect(result.response?.status).toBe(200);
-        expect(spies.toggleFlow).toHaveBeenCalledWith('welcome_flow', true, expect.anything());
+});
+
+/**
+ * The toggle body's one key is required (`ToggleFlowRequestSchema.enabled`,
+ * spec `api/automation-api.zod.ts`, declares no `.optional()`). An empty or
+ * absent body used to read as "enable": a malformed call switched a flow an
+ * admin had turned off back ON and wrote its activation-ledger row. Driven
+ * through `dispatch()`, the path a real request takes, so the status is the
+ * wire's and not a recomputation of the mapping.
+ */
+describe('POST /automation/:name/toggle refuses a body without `enabled`', () => {
+    function boot() {
+        const toggleFlow = vi.fn(async () => undefined);
+        const services: Record<string, unknown> = {
+            automation: {
+                handlerReady: true,
+                toggleFlow,
+                getFlow: vi.fn(async (name: string) => (name === 'welcome_flow' ? { name } : undefined)),
+                listFlows: vi.fn(async () => ['welcome_flow']),
+            },
+        };
+        const resolve = (name: string) => services[name];
+        const kernel: any = { getService: resolve, getServiceAsync: async (name: string) => resolve(name), context: { getService: resolve } };
+        const dispatcher = new HttpDispatcher(kernel);
+        // The seam `dispatch` resolves identity through (the deny-message pins drive it the same way).
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CTX.executionContext });
+        return {
+            toggleFlow,
+            dispatch: (method: string, body: unknown) =>
+                dispatcher.dispatch(method, '/automation/welcome_flow/toggle', body, {}, { request: {} } as any),
+        };
+    }
+
+    it.each([
+        ['an empty object', {}],
+        ['no body at all', undefined],
+        ['a null body', null],
+        ['`enabled` explicitly undefined', { enabled: undefined }],
+    ])('%s: 400 VALIDATION_FAILED naming `enabled` as `required`, and nothing is switched', async (_label, body) => {
+        const h = boot();
+        const result: any = await h.dispatch('POST', body);
+        expect(result.response?.status).toBe(400);
+        const error = result.response?.body?.error;
+        expect(error?.code).toBe('VALIDATION_FAILED');
+        expect(error?.details?.fields).toMatchObject([{ field: 'enabled', code: 'required' }]);
+        expect(h.toggleFlow).not.toHaveBeenCalled();
+    });
+
+    it('answers the same 400 the wrong-type body does, on the same field', async () => {
+        const h = boot();
+        const wrongType: any = await h.dispatch('POST', { enabled: 'no' });
+        expect(wrongType.response?.status).toBe(400);
+        expect(wrongType.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect(wrongType.response?.body?.error?.details?.fields).toMatchObject([{ field: 'enabled', code: 'invalid_type' }]);
+        expect(h.toggleFlow).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL — an explicit `enabled` still switches the flow, both ways', async () => {
+        const h = boot();
+        expect(((await h.dispatch('POST', { enabled: true })) as any).response?.status).toBe(200);
+        expect(h.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', true, expect.anything());
+        expect(((await h.dispatch('POST', { enabled: false })) as any).response?.status).toBe(200);
+        expect(h.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', false, expect.anything());
     });
 });
 
