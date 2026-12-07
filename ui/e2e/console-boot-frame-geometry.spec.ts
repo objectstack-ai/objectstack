@@ -17,9 +17,14 @@ import { CONSOLE_BASE } from './helpers';
  *     boot holds in `ConsoleBootShell` (the frame `RoutedBootFallback` draws
  *     on an app route once the session is known).
  *
- * Compared: the sidebar panel (from 768 px up), the top bar, and the route
- * slot. The slot's inner bars change with the skeleton components
- * (`skeletons/`), so a change there fails here first, which is the point.
+ * Compared: the sidebar panel (from 768 px up), the top bar, the route slot,
+ * and every grey bar inside the frame (the static `.bs-k` blocks against the
+ * `Skeleton` primitive's `animate-pulse` blocks), in reading order. The bars
+ * change with the skeleton components (`skeletons/`), so a change there fails
+ * here first, which is the point.
+ *
+ * The app root, `/` and `/home` name no entry: from 768 px up both frames draw
+ * the kind the last landing drew (`lastLandingKind`), so those cases keep one.
  *
  * jsdom has no layout, so this lives in Playwright; the route-table half
  * (which slot kind each URL draws) is pinned in
@@ -31,6 +36,8 @@ interface Boxes {
   side: Box | null;
   bar: Box | null;
   slot: Box | null;
+  /** Every grey bar on screen, in reading order (top, then left). */
+  bars: Box[];
 }
 
 const VIEWPORTS = [
@@ -39,12 +46,22 @@ const VIEWPORTS = [
   { name: 'phone 390', width: 390, height: 844 },
 ] as const;
 
-const ROUTES = [
+/** The `localStorage` key `lastLandingKind` keeps the last landing's kind under. */
+const LAST_LANDING_KIND_KEY = 'os:console:last-landing-kind';
+
+const ROUTES: ReadonlyArray<{ name: string; path: string; kept?: string; desktopOnly?: boolean }> = [
   { name: 'object list', path: '/apps/crm/account' },
   { name: 'record', path: '/apps/crm/account/record/rec_1' },
   { name: 'dashboard', path: '/apps/crm/dashboard/sales' },
   { name: 'page', path: '/apps/crm/page/welcome' },
-] as const;
+  { name: 'workbench home', path: '/apps/com.objectstack.workbench/component/workbench/home' },
+  { name: 'app root, nothing kept', path: '/apps/crm' },
+  { name: 'app root, page kept', path: '/apps/crm', kept: 'page' },
+  { name: 'app root, workbench home kept', path: '/apps/crm', kept: 'workbench-home' },
+  // A phone's `/home` keeps the cold frame (its root is its menu).
+  { name: '/home, dashboard kept', path: '/home', kept: 'dashboard', desktopOnly: true },
+  { name: '/, grid kept', path: '/', kept: 'grid', desktopOnly: true },
+];
 
 const NOW = new Date().toISOString();
 const SESSION = {
@@ -62,7 +79,7 @@ const SESSION = {
  */
 async function servedWithBaseHref(page: Page) {
   await page.route(
-    (url) => url.pathname.startsWith(`${CONSOLE_BASE}/apps/`),
+    (url) => url.pathname === `${CONSOLE_BASE}/` || url.pathname === `${CONSOLE_BASE}/home` || url.pathname.startsWith(`${CONSOLE_BASE}/apps/`),
     async (route) => {
       if (route.request().resourceType() !== 'document') return route.fallback();
       const response = await route.fetch();
@@ -84,7 +101,11 @@ async function staticBoxes(page: Page, path: string): Promise<Boxes> {
       const r = el.getBoundingClientRect();
       return r.width > 0 ? [r.x, r.y, r.width, r.height] : null;
     };
-    return { side: box(frame.querySelector('.bs-side')), bar: box(frame.querySelector('.bs-bar')), slot: box(frame.querySelector('.bs-main')) };
+    const bars = Array.from(frame.querySelectorAll('.bs-k'))
+      .map(box)
+      .filter((b): b is Box => b !== null && b[0] + b[2] > 0 && b[0] < window.innerWidth)
+      .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    return { side: box(frame.querySelector('.bs-side')), bar: box(frame.querySelector('.bs-bar')), slot: box(frame.querySelector('.bs-main')), bars };
   });
 }
 
@@ -111,16 +132,30 @@ async function reactBoxes(page: Page, path: string): Promise<Boxes> {
     };
     // The panel is the fixed container around shadcn's `data-sidebar="sidebar"`.
     const inner = shell.querySelector('[data-sidebar="sidebar"]');
+    const bars = Array.from(shell.querySelectorAll('.animate-pulse'))
+      .map(box)
+      .filter((b): b is Box => b !== null && b[0] + b[2] > 0 && b[0] < window.innerWidth)
+      .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
     return {
       side: box(inner?.parentElement ?? null),
       bar: box(shell.querySelector('header')),
       slot: box(shell.querySelector('[data-testid="route-metadata-skeleton"]')),
+      bars,
     };
   });
 }
 
-async function measure(browser: Browser, viewport: { width: number; height: number }, path: string, read: typeof staticBoxes) {
+async function measure(
+  browser: Browser,
+  viewport: { width: number; height: number },
+  path: string,
+  kept: string | undefined,
+  read: typeof staticBoxes,
+) {
   const context = await browser.newContext({ viewport });
+  if (kept) {
+    await context.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [LAST_LANDING_KIND_KEY, kept] as const);
+  }
   try {
     return await read(await context.newPage(), path);
   } finally {
@@ -144,14 +179,18 @@ test.describe('Console warm boot frame: static boxes equal React first frame (ob
 
   for (const viewport of VIEWPORTS) {
     for (const route of ROUTES) {
+      if (route.desktopOnly && viewport.width < 768) continue;
       test(`${viewport.name}: ${route.name}`, async ({ browser }) => {
-        const react = await measure(browser, viewport, route.path, reactBoxes);
-        const drawn = await measure(browser, viewport, route.path, staticBoxes);
+        const react = await measure(browser, viewport, route.path, route.kept, reactBoxes);
+        const drawn = await measure(browser, viewport, route.path, route.kept, staticBoxes);
         // The comparison is only worth something when React draws a slot.
         expect(react.slot, 'React drew no route slot').not.toBeNull();
         expectSameBox(drawn.side, react.side, 'sidebar');
         expectSameBox(drawn.bar, react.bar, 'top bar');
         expectSameBox(drawn.slot, react.slot, 'route slot');
+        expect(react.bars.length, 'React drew no grey bar').toBeGreaterThan(0);
+        expect(drawn.bars.length, `grey bars: static ${drawn.bars.length} vs React ${react.bars.length}`).toBe(react.bars.length);
+        react.bars.forEach((expected, i) => expectSameBox(drawn.bars[i], expected, `grey bar ${i}`));
       });
     }
   }
