@@ -361,6 +361,7 @@ import {
     type UnmanagedCopyInstance,
     type UnmanagedCopyPackageStore,
 } from './marketplace-install-local-unmanaged-copies.js';
+import { SysUnmanagedCopy } from './sys-unmanaged-copy.object.js';
 import {
     isStampableOwner,
     stampSeedOwner,
@@ -2063,15 +2064,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      */
     private readonly unmanagedCopies: UnmanagedCopyRecord;
 
+    /** [#40004] The data engine the copy record is kept in, read at each call; set by init(). */
+    private copyRecordEngine?: () => unknown;
+
     constructor(config: MarketplaceInstallLocalPluginConfig = {}) {
         this.cloudUrl = resolveCloudUrl(config.controlPlaneUrl);
         this.ledger = new LocalManifestSource(config.storageDir);
         this.storageDir = this.ledger.dir;
-        this.unmanagedCopies = new UnmanagedCopyRecord(this.storageDir);
+        // [#40004] The records live in the environment's database once init()
+        // has registered the object on this kernel's data engine.
+        this.unmanagedCopies = new UnmanagedCopyRecord(this.storageDir, () => this.copyRecordEngine?.());
         this.credentials = new ConnectionCredentialStore();
     }
 
     init = async (ctx: PluginContext): Promise<void> => {
+        // [#40004] The copy record's table, `sys_unmanaged_copy`, registered on
+        // this kernel's data engine so every replica and every later container
+        // reads the same record ({@link UnmanagedCopyRecord}).
+        this.registerUnmanagedCopyObject(ctx);
         // [#30964] The install door, in process ({@link INSTALL_LOCAL_DOOR_SERVICE}):
         // the cloud-connection door hands it the copy an unmanaged grant asks
         // for. The same handler `POST ${ROUTE_BASE}` mounts at kernel:ready.
@@ -2091,6 +2101,44 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // MarketplaceInstallRenamePlannerPlugin registers too: whichever of the
         // two initializes first registers it, once.
         registerInstallRenamePlanner(ctx);
+    };
+
+    /**
+     * [#40004] Register {@link SysUnmanagedCopy} through the `manifest`
+     * service and read the copy record through the data engine that holds it.
+     * A kernel with no `manifest` service keeps the record under the ledger
+     * directory, as before: said once at `info`, with where it is kept, since
+     * on a hosted container that directory does not outlive a redeploy.
+     */
+    private registerUnmanagedCopyObject = (ctx: PluginContext): void => {
+        try {
+            ctx.getService<{ register(m: unknown): void }>('manifest').register({
+                id: 'com.objectstack.runtime.marketplace-install-local.copies',
+                name: 'Unmanaged Copy Record',
+                version: '1.0.0',
+                type: 'plugin',
+                scope: 'system',
+                // No `defaultDatasource`: the rows ride the engine's default
+                // datasource, the database the package store's base rows are in.
+                namespace: 'sys',
+                objects: [SysUnmanagedCopy],
+            });
+        } catch {
+            ctx.logger?.info?.(
+                '[MarketplaceInstallLocal] no manifest service to register sys_unmanaged_copy: the record of the unmanaged '
+                + 'copies this door makes is kept under its ledger directory, on this runtime\'s disk only',
+            );
+            return;
+        }
+        this.copyRecordEngine = () => {
+            for (const name of ['objectql', 'data']) {
+                try {
+                    const engine = ctx.getService<{ find?: unknown } | undefined>(name);
+                    if (typeof engine?.find === 'function') return engine;
+                } catch { /* not registered under this name */ }
+            }
+            return undefined;
+        };
     };
 
     start = async (ctx: PluginContext): Promise<void> => {
@@ -5982,7 +6030,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             copyRecordSaid = 'the import did not answer with the new base\'s stored row';
         } else {
             try {
-                this.unmanagedCopies.write({
+                await this.unmanagedCopies.write({
                     baseId: result.targetPackageId,
                     sourcePackageId: result.sourcePackageId,
                     ...(result.sourceVersion !== undefined ? { sourceVersion: result.sourceVersion } : {}),
@@ -5992,8 +6040,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     ...(tie.instance !== undefined ? { instance: tie.instance } : {}),
                 });
             } catch (err: any) {
-                copyRecordFailure = `it could not be written under ${this.unmanagedCopies.dir}: ${err?.message ?? err}`;
-                copyRecordSaid = `it could not be written under ${this.unmanagedCopies.dir}`;
+                copyRecordFailure = `it could not be written to ${this.unmanagedCopies.where()}: ${err?.message ?? err}`;
+                copyRecordSaid = `it could not be written to ${this.unmanagedCopies.where()}`;
             }
         }
         if (copyRecordFailure !== undefined) {
@@ -6924,7 +6972,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!protocol || typeof protocol.registerUninstallCleanup !== 'function') return;
         protocol.registerUninstallCleanup(UNMANAGED_COPY_RECORD_UNINSTALL_CLEANUP, async ({ packageId }) => {
             try {
-                return { success: true, removed: this.unmanagedCopies.remove(packageId) ? 1 : 0 };
+                return { success: true, removed: (await this.unmanagedCopies.remove(packageId)) ? 1 : 0 };
             } catch (err: any) {
                 return { success: false, removed: 0, error: String(err?.message ?? err) };
             }
@@ -6954,8 +7002,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         let ql: NamespaceHoldingEngine | undefined;
         try { ql = ctx.getService<NamespaceHoldingEngine>('objectql'); } catch { return null; /* no data engine — no base */ }
         if (!ql?.registry?.getPackage?.(packageId) || !isWritablePackage(ql, packageId)) return null;
-        const record = this.unmanagedCopies.read(packageId);
-        if (record.failure !== undefined) return { failure: record.failure, recordFile: this.unmanagedCopies.fileOf(packageId) };
+        const record = await this.unmanagedCopies.read(packageId);
+        if (record.failure !== undefined) {
+            return { failure: record.failure, ...(record.file !== undefined ? { recordFile: record.file } : {}) };
+        }
         if (record.entry === null) return null;
         const recorded = record.entry.instance;
         if (recorded !== undefined) {
@@ -6999,9 +7049,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ? `The sample data of '${manifestId}' cannot be ${act} now: this door's record of the copy could not be `
                 + `read (${copy.failure}). Repair ${copy.recordFile}; removing it leaves this copy out of the sample-data `
                 + `doors' reach. ${nothing}`
-            : `The sample data of '${manifestId}' cannot be ${act} now: its seed items or its base's row could not `
-                + `be read, and a receipt that was not read is never taken for "no sample data". ${nothing} `
-                + 'Retry once the metadata and package stores answer.';
+            : `The sample data of '${manifestId}' cannot be ${act} now: this door's record of the copy, its seed items or `
+                + `its base's row could not be read, and a receipt that was not read is never taken for "no sample data". `
+                + `${nothing} Retry once the database, the metadata and package stores answer.`;
         return c.json({ success: false, error: { code: 'SERVICE_UNAVAILABLE', message } }, 503);
     };
 

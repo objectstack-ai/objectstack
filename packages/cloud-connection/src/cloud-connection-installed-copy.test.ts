@@ -193,7 +193,7 @@ describe('[#39881] findHeldUnmanagedCopy — the door\'s read of its own copy re
 
     it('answers the copy whose base is installed, writable and still the instance it landed as', async () => {
         const { record, ctx } = world();
-        record.write(entry());
+        await record.write(entry());
         expect(await findHeldUnmanagedCopy(record, ctx, 'com.example.starter')).toEqual({
             baseId: 'com.example.starter-copy', sourcePackageId: 'com.example.starter', sourceVersion: '1.2.0', copiedAt: '2026-12-06T09:00:00.000Z',
         });
@@ -201,37 +201,37 @@ describe('[#39881] findHeldUnmanagedCopy — the door\'s read of its own copy re
 
     it('CONTROL: another package\'s copy, a removed base, a read-only base or a later base under the same id is no copy', async () => {
         const other = world();
-        other.record.write(entry());
+        await other.record.write(entry());
         expect(await findHeldUnmanagedCopy(other.record, other.ctx, 'com.example.other')).toBeNull();
 
         const removed = world({ installed: [] });
-        removed.record.write(entry());
+        await removed.record.write(entry());
         expect(await findHeldUnmanagedCopy(removed.record, removed.ctx, 'com.example.starter')).toBeNull();
 
         const readOnly = world({ scope: { 'com.example.starter-copy': 'cloud' } });
-        readOnly.record.write(entry());
+        await readOnly.record.write(entry());
         expect(await findHeldUnmanagedCopy(readOnly.record, readOnly.ctx, 'com.example.starter')).toBeNull();
 
         const later = world({ rows: { 'com.example.starter-copy': { version: '1.0.0', created_at: '2026-12-06 10:30:00' } } });
-        later.record.write(entry());
+        await later.record.write(entry());
         expect(await findHeldUnmanagedCopy(later.record, later.ctx, 'com.example.starter')).toBeNull();
 
         const noStore = world({ noStore: true });
-        noStore.record.write(entry());
+        await noStore.record.write(entry());
         expect(await findHeldUnmanagedCopy(noStore.record, noStore.ctx, 'com.example.starter')).toBeNull();
     });
 
     it('a record with no instance is held by its installed base alone', async () => {
         const { record, ctx } = world({ noStore: true });
-        record.write(entry({ instance: undefined }));
+        await record.write(entry({ instance: undefined }));
         expect((await findHeldUnmanagedCopy(record, ctx, 'com.example.starter'))?.baseId).toBe('com.example.starter-copy');
     });
 
     it('answers the newest held copy, skipping one whose base is gone and any file that is not a record', async () => {
         const { record, dir, ctx } = world({ installed: ['com.example.starter-copy', 'starter_two'] });
-        record.write(entry());
-        record.write(entry({ baseId: 'starter_two', copiedAt: '2026-12-06T11:00:00.000Z', instance: undefined }));
-        record.write(entry({ baseId: 'starter_three', copiedAt: '2026-12-06T12:00:00.000Z', instance: undefined }));
+        await record.write(entry());
+        await record.write(entry({ baseId: 'starter_two', copiedAt: '2026-12-06T11:00:00.000Z', instance: undefined }));
+        await record.write(entry({ baseId: 'starter_three', copiedAt: '2026-12-06T12:00:00.000Z', instance: undefined }));
         writeFileSync(join(dir, 'unmanaged-copies', 'broken.json'), '{ not json');
         writeFileSync(join(dir, 'unmanaged-copies', 'renamed.json'), JSON.stringify(entry({ baseId: 'elsewhere' })));
         expect((await findHeldUnmanagedCopy(record, ctx, 'com.example.starter'))?.baseId).toBe('starter_two');
@@ -240,7 +240,7 @@ describe('[#39881] findHeldUnmanagedCopy — the door\'s read of its own copy re
     it('no record directory and no data engine are both no copy', async () => {
         const { record, ctx } = world();
         expect(await findHeldUnmanagedCopy(record, ctx, 'com.example.starter')).toBeNull();
-        record.write(entry());
+        await record.write(entry());
         expect(await findHeldUnmanagedCopy(record, { getService: () => { throw new Error('no objectql'); } }, 'com.example.starter')).toBeNull();
     });
 });
