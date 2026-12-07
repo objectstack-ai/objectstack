@@ -96,6 +96,10 @@ export const AiTurnStopErrorSchema = lazySchema(() => ApiErrorSchema.extend({
 }));
 
 export type AiTurnStopOutcome = z.input<typeof AiTurnStopOutcomeSchema>;
+export type AiTurnStopOutcomeParsed = z.infer<typeof AiTurnStopOutcomeSchema>;
 export type StopAiTurnResponse = z.input<typeof StopAiTurnResponseSchema>;
+export type StopAiTurnResponseParsed = z.infer<typeof StopAiTurnResponseSchema>;
 export type AiTurnStopErrorCode = z.input<typeof AiTurnStopErrorCodeSchema>;
+export type AiTurnStopErrorCodeParsed = z.infer<typeof AiTurnStopErrorCodeSchema>;
 export type AiTurnStopError = z.input<typeof AiTurnStopErrorSchema>;
+export type AiTurnStopErrorParsed = z.infer<typeof AiTurnStopErrorSchema>;
