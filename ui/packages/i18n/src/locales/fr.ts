@@ -3711,6 +3711,8 @@ const fr = {
     starred: "Étoilés",
     removeFromFavorites: "Retirer {{name}} des favoris",
     conversationUnavailable: "Cette conversation n’est plus disponible",
+    appUnavailable: "Application indisponible",
+    starredWhen: "Ajouté aux favoris {{time}}",
     allReports: "Tous les rapports",
     collapse: 'Réduire la barre latérale',
     expand: 'Développer la barre latérale',
@@ -4042,6 +4044,7 @@ const fr = {
         view: "Vue de liste",
         record: "Enregistrement",
         metadata: "Métadonnées",
+        conversation: "Conversation",
       },
     },
     starredApps: {

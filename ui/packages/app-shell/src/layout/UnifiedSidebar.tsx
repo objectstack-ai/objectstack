@@ -98,7 +98,7 @@ import { SidebarWidthHandle } from './SidebarWidthHandle.js';
 import { useWorkspacePreference } from '../utils/workspacePreference.js';
 import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './SidebarItemMenu.js';
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
-import { favoriteAppSegment } from './listViewFavorites.js';
+import { CompactFavoriteButton, sidebarContentFavorites, useCompactFavoriteFace } from './sidebarContentFavorites.js';
 import { useChatDockControl } from './chatDockControl.js';
 import {
   conversationFavoritePage,
@@ -695,10 +695,10 @@ export function UnifiedSidebar({
       className="-mx-0.5"
     />
   );
-  const contentFavorites = favorites
-    .filter(f => f.type !== 'nav')
-    .filter(f => f.type !== 'view' || matchAppBySegment(apps.filter((a: any) => a.active !== false), favoriteAppSegment(f.href)) === activeApp)
-    .slice(0, 8);
+  // objectstack#39946 — a business app lists its own favorites (and those no
+  // app owns); the workbench lists every app's, compact (`sidebarContentFavorites`).
+  const contentFavorites = sidebarContentFavorites(favorites, enabledApps, activeApp, workbench);
+  const compactFavoriteFace = useCompactFavoriteFace(enabledApps, contentObjectReading);
   // objectstack#37863 — a favourite conversation's row opens the drawer in
   // place on it (the target its history row opens), and its address only where
   // no drawer takes it: no host, the app's AI inquiry page (A4), or a click
@@ -733,8 +733,19 @@ export function UnifiedSidebar({
   const contentFavoriteRow = (item: FavoriteItem, drag?: FavoriteRowDragProps) => {
     const unavailable = unavailableConversations.has(item.id);
     const unavailableText = t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' });
+    const face = workbench ? compactFavoriteFace(item) : undefined;
     return (
       <>
+        {face ? (
+          <CompactFavoriteButton
+            favorite={item}
+            face={face}
+            drag={drag}
+            onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
+            goneNote={unavailable ? unavailableText : undefined}
+            isMobile={isMobile}
+          />
+        ) : (
         <SidebarMenuButton asChild tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}>
           <Link
             to={item.href}
@@ -751,12 +762,13 @@ export function UnifiedSidebar({
             {unavailable ? <span className="sr-only">{`(${unavailableText})`}</span> : null}
           </Link>
         </SidebarMenuButton>
+        )}
         <SidebarItemMenu
           label={item.label}
           href={item.href}
           isFavorite
           onToggleFavorite={() => removeFavorite(item.id)}
-          favoriteElsewhere={favoriteElsewhere(item.id)}
+          favoriteElsewhere={face?.unavailable ? null : favoriteElsewhere(item.id)}
           designPath={favoriteDesignPath(item, apps)}
         />
       </>
@@ -859,6 +871,8 @@ export function UnifiedSidebar({
              // (objectstack#35881), nor while the design mode is on (objectstack#36362).
              extraFavorites={where === 'home' || designMode ? undefined : contentFavoriteRows}
              favoritesCollapsed={!sections.favorites}
+             // objectstack#39946 — the workbench's Favorites follow its menu.
+             favoritesPlacement={workbench ? 'end' : 'start'}
              onFavoritesCollapsedChange={where === 'home' ? undefined : onFavoritesCollapsedChange}
              pinnedOrder={pinnedIds}
              onPinnedReorder={reorderPins}

@@ -450,6 +450,13 @@ export interface NavigationRendererProps {
    */
   onFavoritesCollapsedChange?: (collapsed: boolean) => void;
 
+  /**
+   * Where the Favorites section sits (objectstack#39946): `start`, above the
+   * menu (the default), or `end`, after it — the console's workbench, whose
+   * Favorites list every app's and follow its own short menu.
+   */
+  favoritesPlacement?: 'start' | 'end';
+
   // RETIRED (objectui#12059): `enableReorder` / `onReorder`, drag-to-reorder of
   // the app's menu. A menu's order is authored in Studio and every user sees
   // that order (maintainer ruling on objectui#12059, reversing objectui#11626).
@@ -2312,7 +2319,8 @@ function sameRowAnswers(prev: NavRowRendererProps, next: NavRowRendererProps): b
  *   order and reorderable by dragging a pinned row (objectui#12059)
  * - A host control on every entry in place of the pin action
  *   (`renderItemAction`), and host rows after the pinned ones in the Favorites
- *   section (`extraFavorites`) (objectui#12427)
+ *   section (`extraFavorites`) (objectui#12427), above the menu or after it
+ *   (`favoritesPlacement`, objectstack#39946)
  *
  * @example
  * ```tsx
@@ -2344,6 +2352,7 @@ export function NavigationRenderer({
   extraFavorites,
   favoritesCollapsed = false,
   onFavoritesCollapsedChange,
+  favoritesPlacement = 'start',
   pinnedOrder,
   onPinnedReorder,
   resolveTargetLabel,
@@ -2489,19 +2498,23 @@ export function NavigationRenderer({
       )}
     </SidebarGroup>
   ) : null;
-  // A closed section's first frame is its header alone.
-  const favoritesRows = !favoritesSection
+  // A closed section's first frame is its header alone. Placed after the menu,
+  // the section is no row above it.
+  const favoritesAtEnd = favoritesPlacement === 'end';
+  const favoritesRows = !favoritesSection || favoritesAtEnd
     ? 0
     : favoritesOpen
       ? 1 + (showPinned ? pinnedItems.length : 0) + React.Children.toArray(extraFavorites).length
       : 1;
+  const favoritesAbove = favoritesAtEnd ? null : favoritesSection;
+  const favoritesBelow = favoritesAtEnd ? favoritesSection : null;
 
   // --- No explicit groups → wrap in a single SidebarGroup ---
   if (!hasGroups) {
     return (
       <NavMobileSource>
         <ActiveNavIdContext.Provider value={activeNavId}>
-          {favoritesSection}
+          {favoritesAbove}
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -2519,6 +2532,7 @@ export function NavigationRenderer({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {favoritesBelow}
         </ActiveNavIdContext.Provider>
       </NavMobileSource>
     );
@@ -2574,7 +2588,7 @@ export function NavigationRenderer({
   return (
     <NavMobileSource>
       <ActiveNavIdContext.Provider value={activeNavId}>
-        {favoritesSection}
+        {favoritesAbove}
         <PhoneFirstFrame
           firstFrame={() =>
             firstFrameSectionCount(
@@ -2585,6 +2599,7 @@ export function NavigationRenderer({
         >
           {fragments}
         </PhoneFirstFrame>
+        {favoritesBelow}
       </ActiveNavIdContext.Provider>
     </NavMobileSource>
   );

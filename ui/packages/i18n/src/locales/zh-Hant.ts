@@ -3769,6 +3769,8 @@ const zhHant = {
     starred: '已收藏',
     removeFromFavorites: '從收藏中移除 {{name}}',
     conversationUnavailable: '該對話已不可用',
+    appUnavailable: '應用不可用',
+    starredWhen: '{{time}}收藏',
     allReports: '全部報表',
     collapse: '收起側邊欄',
     expand: '展開側邊欄',
@@ -4094,6 +4096,7 @@ const zhHant = {
         view: '列表檢視',
         record: '記錄',
         metadata: '中繼資料',
+        conversation: '對話',
       },
     },
     starredApps: {

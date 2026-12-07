@@ -3633,6 +3633,8 @@ const ko = {
     starred: "즐겨찾기",
     removeFromFavorites: "즐겨찾기에서 {{name}} 제거",
     conversationUnavailable: "이 대화는 더 이상 사용할 수 없습니다",
+    appUnavailable: "앱을 사용할 수 없음",
+    starredWhen: "{{time}} 즐겨찾기함",
     allReports: "모든 보고서",
     collapse: '사이드바 접기',
     expand: '사이드바 펼치기',
@@ -3961,6 +3963,7 @@ const ko = {
         view: "목록 보기",
         record: "레코드",
         metadata: "메타데이터",
+        conversation: "대화",
       },
     },
     starredApps: {

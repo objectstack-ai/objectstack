@@ -3802,6 +3802,8 @@ const ru = {
     starred: "Отмеченные",
     removeFromFavorites: "Убрать {{name}} из избранного",
     conversationUnavailable: "Этот диалог больше недоступен",
+    appUnavailable: "Приложение недоступно",
+    starredWhen: "Добавлено в избранное {{time}}",
     allReports: "Все отчёты",
     collapse: 'Свернуть боковую панель',
     expand: 'Развернуть боковую панель',
@@ -4136,6 +4138,7 @@ const ru = {
         view: "Представление списка",
         record: "Запись",
         metadata: "Метаданные",
+        conversation: "Диалог",
       },
     },
     starredApps: {
