@@ -463,6 +463,45 @@ describe('every width lands by one order: isDefault, default_on, the last app, t
     expect(location()).toBe('/apps/com.objectstack.workbench');
   });
 
+  // objectstack#40049 — a phone's app root draws the app's menu, so a phone
+  // opening the environment on the workbench goes on to the workbench HOME,
+  // where the desktop's app root already ends. Every other app keeps its root.
+  const WORKBENCH_SHIPPED = {
+    ...WORKBENCH,
+    navigation: [
+      { id: 'nav_workbench_home', type: 'component', componentRef: 'workbench:home' },
+      { id: 'nav_workbench_tasks', type: 'object', objectName: 'sys_task' },
+    ],
+  };
+
+  it('objectstack#40049 — phone: a first sign-in opens the workbench home, not its menu list', () => {
+    metadata.value.apps = [{ name: 'setup', _packageId: 'com.objectstack.setup' }, OTHER_APP, WORKBENCH_SHIPPED];
+    phone.value = { isPhone: true, lastApp: null, settled: true };
+    renderAt('/?palette=1');
+    expect(location()).toBe('/apps/com.objectstack.workbench/component/workbench/home?palette=1');
+  });
+
+  it('objectstack#40049 CONTROL — desktop: the workbench root, whose own landing opens the home', () => {
+    metadata.value.apps = [OTHER_APP, WORKBENCH_SHIPPED];
+    phone.value = { isPhone: false, lastApp: null, settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('objectstack#40049 — phone: another landing app keeps its root (its menu page, objectstack#35881)', () => {
+    metadata.value.apps = [OTHER_APP, WORKBENCH_SHIPPED];
+    phone.value = { isPhone: true, lastApp: 'showcase_app', settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/showcase_app');
+  });
+
+  it('objectstack#40049 — phone: a workbench served with no home entry keeps its root', () => {
+    metadata.value.apps = [OTHER_APP, { ...WORKBENCH, navigation: [{ id: 'nav_workbench_tasks', type: 'object', objectName: 'sys_task' }] }];
+    phone.value = { isPhone: true, lastApp: null, settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/com.objectstack.workbench');
+  });
+
   it.each(WIDTHS)('phone=%s: a workbench a permission set hides is skipped — the first app the member can see', (isPhone) => {
     metadata.value.apps = [{ name: 'setup', _packageId: 'com.objectstack.setup' }, WORKBENCH, OTHER_APP];
     served.value = { hidden: ['workbench'], pending: false };

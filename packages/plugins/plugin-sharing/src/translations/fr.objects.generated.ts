@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Partage d’enregistrement",
-    pluralLabel: "Partages d’enregistrements",
+    label: "Détail des partages",
+    pluralLabel: "Détail des partages",
     description: "Enregistrements partagés au-delà de leur propriétaire, une ligne par octroi.",
     fields: {
       id: {

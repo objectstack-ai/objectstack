@@ -279,7 +279,7 @@ describe('objectstack#26917 — Automations: New automation over a taken identif
     expect([type, name, opts]).toEqual([
       'flow',
       'close_stale',
-      { mode: 'draft', packageId: PKG, ifNoneMatch: '*', surface: 'studio' },
+      { mode: 'draft', packageId: PKG, ifNoneMatch: '*', createOnly: true, surface: 'studio' },
     ]);
     expect(door.drafts.has('flow/close_stale')).toBe(true);
     expect(screen.queryByTestId('flow-create-taken')).toBeNull();
@@ -333,7 +333,7 @@ describe('objectstack#26917 — Data: New object over a taken identifier', () =>
     expect([type, name, opts]).toEqual([
       'object',
       'acme_ticket',
-      { mode: 'draft', packageId: PKG, ifNoneMatch: '*', surface: 'studio' },
+      { mode: 'draft', packageId: PKG, ifNoneMatch: '*', createOnly: true, surface: 'studio' },
     ]);
   });
 });

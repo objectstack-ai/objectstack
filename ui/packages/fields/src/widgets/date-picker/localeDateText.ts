@@ -140,11 +140,28 @@ export function parseLocaleDateText(text: string, locale: string, withTime: bool
   if (!withTime) return rest.length === 0 ? day : null;
 
   if (rest.length === 0) return `${day}T00:00`;
-  const [hourText = '', minuteText = '0'] = rest;
-  if (rest.length > 3 || hourText.length > 2 || minuteText.length > 2) return null;
+  const clock = readClock(rest, trimmed, locale);
+  return clock ? `${day}T${pad2(clock.hour)}:${pad2(clock.minute)}` : null;
+}
+
+/**
+ * The hour, minute and second named by the digit groups of a typed clock time
+ * (`[hour, minute?, second?]`), 24-hour, or 12-hour with `AM` / `PM` or the
+ * locale's own afternoon marker anywhere in `text`. `null` when they name no
+ * clock time.
+ */
+function readClock(
+  groups: string[],
+  text: string,
+  locale: string,
+): { hour: number; minute: number; second?: number } | null {
+  const [hourText = '', minuteText = '0', secondText] = groups;
+  if (groups.length > 3 || hourText.length > 2 || minuteText.length > 2) return null;
+  if (secondText !== undefined && secondText.length > 2) return null;
   let hour = Number(hourText);
   const minute = Number(minuteText);
-  const lower = trimmed.toLowerCase();
+  const second = secondText === undefined ? undefined : Number(secondText);
+  const lower = text.toLowerCase();
   const marker = pmMarker(locale);
   const pm = /\bp\.?\s?m\.?/.test(lower) || (!!marker && lower.includes(marker));
   const am = /\ba\.?\s?m\.?/.test(lower);
@@ -153,8 +170,63 @@ export function parseLocaleDateText(text: string, locale: string, withTime: bool
     if (pm && hour < 12) hour += 12;
     if (am && hour === 12) hour = 0;
   }
-  if (hour > 23 || minute > 59) return null;
-  return `${day}T${pad2(hour)}:${pad2(minute)}`;
+  if (hour > 23 || minute > 59 || (second !== undefined && second > 59)) return null;
+  return { hour, minute, second };
+}
+
+/** Arabic-Indic and extended Arabic-Indic digits, read as Latin ones. */
+function latinDigits(text: string): string {
+  return text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf));
+}
+
+/**
+ * Reads what was typed into the `time` picker's text box (objectstack#40010).
+ *
+ * Returns `''` for blank text, `{ hour, minute, second? }` for a clock time,
+ * and `null` for text that names none. Accepted, in every locale:
+ *
+ *   - the face the box shows (`2:30 pm`, `下午2:30`), digits in any script the
+ *     locale writes them in;
+ *   - an hour and minute with any separator, 24-hour or 12-hour with `AM` /
+ *     `PM` or the locale's afternoon marker (`9:5` is `09:05`, `14.30` is
+ *     `14:30`), with seconds after the minute;
+ *   - an hour alone (`9`, `9 pm`), or three or four digits with no separator
+ *     (`930`, `1430`).
+ */
+export function parseLocaleTimeText(
+  text: string,
+  locale: string,
+): { hour: number; minute: number; second?: number } | '' | null {
+  const trimmed = latinDigits(text).trim();
+  if (!trimmed) return '';
+  let groups = trimmed.match(/\d+/g) ?? [];
+  if (groups.length === 0) return null;
+  if (groups.length === 1 && (groups[0].length === 3 || groups[0].length === 4)) {
+    const run = groups[0];
+    groups = [run.slice(0, run.length - 2), run.slice(-2)];
+  }
+  return readClock(groups, trimmed, locale);
+}
+
+/**
+ * The pattern the `time` picker's text box expects, for its placeholder and
+ * its refusal: the locale's own clock with `h` / `mm` for the digits and its
+ * own morning / afternoon markers (`h:mm am/pm` in `en`, `上午/下午h:mm` in
+ * `zh`), the 12-hour clock the time face is written on.
+ */
+export function localeTimePattern(locale: string): string {
+  const clock = (h: number) =>
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'UTC', numberingSystem: 'latn' })
+      .formatToParts(Date.UTC(2026, 0, 1, h, 5));
+  const markers = [clock(9), clock(21)]
+    .map((parts) => parts.find((p) => p.type === 'dayPeriod')?.value.toLowerCase())
+    .filter((m): m is string => !!m);
+  const tokens: Record<string, string> = { hour: 'h', minute: 'mm' };
+  return clock(9)
+    .map((part) => (part.type === 'dayPeriod' ? markers.join('/') : tokens[part.type] ?? part.value))
+    .join('')
+    // ICU writes a narrow no-break space before `AM`; the face is typed with a space.
+    .replace(/[\u00a0\u202f]/g, ' ');
 }
 
 /**

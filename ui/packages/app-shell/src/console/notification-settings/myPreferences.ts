@@ -48,6 +48,10 @@ export interface PreferenceTopic {
   wildcard: boolean;
   mandatory: boolean;
   channels: PreferenceCell[];
+  /** The name its sending feature registered, in the reader's language; absent on a topic no feature registered, and on `*`. */
+  label?: string;
+  /** When the topic fires, as its sending feature registered it; absent with `label`. */
+  description?: string;
 }
 
 export interface PreferenceChannel {
@@ -138,11 +142,17 @@ export function parseMyPreferences(body: unknown): MyPreferences {
   });
   const topics = data.topics.map((raw): PreferenceTopic => {
     if (!isObject(raw) || typeof raw.topic !== 'string' || !Array.isArray(raw.channels)) throw shapeError('topic');
+    // The registered texts are optional, and a string when present.
+    for (const text of ['label', 'description'] as const) {
+      if (raw[text] !== undefined && typeof raw[text] !== 'string') throw shapeError(`topic ${text}`);
+    }
     return {
       topic: raw.topic,
       wildcard: raw.wildcard === true,
       mandatory: raw.mandatory === true,
       channels: raw.channels.map(readCell),
+      ...(typeof raw.label === 'string' ? { label: raw.label } : {}),
+      ...(typeof raw.description === 'string' ? { description: raw.description } : {}),
     };
   });
   const g = data.general;

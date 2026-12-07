@@ -74,11 +74,11 @@ describe('an instant renders in the display zone when one is set, else in the vi
   });
 
   it('the compact face and its two halves take ONE zone', () => {
-    expect(formatDateTimeCompactParts(INSTANT, { locale: L })).toEqual({ date: '9/2/2026', time: '3:00 am' });
-    expect(formatDateTime(INSTANT, { locale: L, style: 'compact' })).toBe('9/2/2026 3:00 am');
+    expect(formatDateTimeCompactParts(INSTANT, { locale: L })).toEqual({ date: 'Sep 2, 2026', time: '3:00 am' });
+    expect(formatDateTime(INSTANT, { locale: L, style: 'compact' })).toBe('Sep 2, 2026 3:00 am');
     setDisplayTimeZone(WEST);
-    expect(formatDateTimeCompactParts(INSTANT, { locale: L })).toEqual({ date: '9/1/2026', time: '8:00 pm' });
-    expect(formatDateTime(INSTANT, { locale: L, style: 'compact' })).toBe('9/1/2026 8:00 pm');
+    expect(formatDateTimeCompactParts(INSTANT, { locale: L })).toEqual({ date: 'Sep 1, 2026', time: '8:00 pm' });
+    expect(formatDateTime(INSTANT, { locale: L, style: 'compact' })).toBe('Sep 1, 2026 8:00 pm');
   });
 
   it('a Date instant takes the zone too, as the datetime cell hands one', () => {
@@ -132,7 +132,7 @@ describe('a date-only value names its day whatever the display zone (objectui#11
     expect(formatDate(DAY, undefined, { locale: L })).toBe('Sep 1');
     expect(formatDate(DAY, 'short', { locale: L })).toBe("Sep 1, '26");
     expect(formatDateTime(DAY, { locale: L })).toBe('Sep 1, 2026, 12:00 AM');
-    expect(formatDateTimeCompactParts(DAY, { locale: L })).toEqual({ date: '9/1/2026', time: '12:00 am' });
+    expect(formatDateTimeCompactParts(DAY, { locale: L })).toEqual({ date: 'Sep 1, 2026', time: '12:00 am' });
   });
 
   it('the Date toDisplayDate built for it, as the sub-grid date cell hands one on', () => {

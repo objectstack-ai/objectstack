@@ -17,10 +17,13 @@
  *    null) and every linked sign-in account the account held: the key no
  *    longer admits, the link is gone, the password row stays and the new
  *    password signs in; a key minted after the reset admits;
- *  - where the OAuth provider and device authorization are mounted, it ends
- *    the apps authorized to the account (consents, refresh and access
- *    tokens) and its approved device sign-ins, and no other account's;
- *    where they are not mounted, it reads none of those stores;
+ *  - it ends the apps authorized to the account (consents, refresh and
+ *    access tokens) and its approved device sign-ins, and no other
+ *    account's, whatever plugins are mounted now: where the OAuth provider
+ *    and device authorization are mounted, and where neither is, by every
+ *    reset; every reset chooses the store the same way, so a forced reset
+ *    with no data engine that can read ends them through better-auth's own
+ *    adapter, as a self-service reset does;
  *  - a reset that does not complete ends nothing;
  *  - a password change ends none of these, and mails the account
  *    `auth.password_changed_notice` listing what stays active (not a revoked
@@ -63,6 +66,7 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { setOperatorPassword } from './operator-password-reset.js';
+import { runAdminSetUserPassword, type AdminUserEndpointDeps } from './admin-user-endpoints.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
 import { inviteForAudienceGate } from './audience-gate-test-support';
@@ -404,7 +408,7 @@ describe('a completed self-service password reset ends what the account added be
   }, 60_000);
 });
 
-describe('where the OAuth provider is mounted, a completed reset and a forced reset end the apps authorized to the account', () => {
+describe('a password reset ends every OAuth grant the account holds, whatever plugins are mounted now', () => {
   const ENV_KEYS = ['OS_OIDC_PROVIDER_ENABLED', 'OS_MCP_SERVER_ENABLED'] as const;
   const saved: Record<string, string | undefined> = {};
   beforeEach(() => {
@@ -496,30 +500,34 @@ describe('where the OAuth provider is mounted, a completed reset and a forced re
   }, 60_000);
 
   /**
-   * A stage on which neither plugin is mounted (the provider is on by default,
-   * since it follows the MCP server, so it is turned off), its grant rows
-   * written straight to the stores, as an earlier mount would have left them.
+   * A stage on which neither plugin is mounted, the grant rows of the account
+   * and of another account written straight to the stores.
    */
   async function unmountedStage() {
     const s = await stage({ plugins: { oidcProvider: false } });
     expect(s.auth.getPlugin('oauth-provider'), 'the provider is not mounted').toBeFalsy();
-    for (const [object, row] of [
-      ['sys_oauth_consent', { client_id: CLIENT_ID, user_id: s.userId, scopes: JSON.stringify(['openid']) }],
-      ['sys_oauth_refresh_token', { token: 'refresh-unmounted', client_id: CLIENT_ID, user_id: s.userId, scopes: JSON.stringify(['openid']), expires_at: LATER() }],
-      ['sys_oauth_access_token', { token: 'access-unmounted', client_id: CLIENT_ID, user_id: s.userId, scopes: JSON.stringify(['openid']), expires_at: LATER() }],
-      ['sys_device_code', { device_code: 'device-unmounted', user_code: 'USER-UNMOUNTED', user_id: s.userId, status: 'approved', expires_at: LATER() }],
-    ] as const) {
-      await s.engine.insert(object, row as never, SYS);
+    expect(s.auth.getPlugin('device-authorization'), 'device authorization is not mounted').toBeFalsy();
+    for (const [userId, tag] of [[s.userId, 'user'], [s.adminUserId, 'admin']] as const) {
+      for (const [object, row] of [
+        ['sys_oauth_consent', { client_id: CLIENT_ID, user_id: userId, scopes: JSON.stringify(['openid']) }],
+        ['sys_oauth_refresh_token', { token: `refresh-unmounted-${tag}`, client_id: CLIENT_ID, user_id: userId, scopes: JSON.stringify(['openid']), expires_at: LATER() }],
+        ['sys_oauth_access_token', { token: `access-unmounted-${tag}`, client_id: CLIENT_ID, user_id: userId, scopes: JSON.stringify(['openid']), expires_at: LATER() }],
+        ['sys_device_code', { device_code: `device-unmounted-${tag}`, user_code: `USER-UNMOUNTED-${tag}`, user_id: userId, status: 'approved', expires_at: LATER() }],
+      ] as const) {
+        await s.engine.insert(object, row as never, SYS);
+      }
     }
     return s;
   }
 
-  it('the control: where neither plugin is mounted, a reset reads none of those stores', async () => {
+  it('where neither plugin is mounted, a completed reset ends every grant the account holds; another account keeps its own', async () => {
     const s = await unmountedStage();
+    expect(await grantsOf(s, s.userId)).toEqual(ALL);
 
     expect(await s.reset(SECOND)).toEqual({ status: 200 });
 
-    expect(await grantsOf(s, s.userId)).toEqual(ALL);
+    expect(await grantsOf(s, s.userId)).toEqual(NONE);
+    expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
   }, 60_000);
 
   it("an administrator's forced reset ends them too and reports the apps; with revocation off it ends none", async () => {
@@ -564,6 +572,46 @@ describe('where the OAuth provider is mounted, a completed reset and a forced re
     expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
   }, 60_000);
 
+  it("an administrator's forced reset with no data engine that can read ends them through better-auth's own adapter; another account keeps its own", async () => {
+    const s = await stage({ plugins: { oidcProvider: true, deviceAuthorization: true } });
+    await authorize(s, s.userId, 'user');
+    await authorize(s, s.adminUserId, 'admin');
+    const m = s.manager;
+    const quiet = { warn() {}, info() {}, error() {}, debug() {} };
+    // The deps the auth plugin hands the forced-reset door, from the same
+    // manager, but with no data engine to read through.
+    const deps = {
+      getAuthApi: () => m.getApi(),
+      getAuthContext: () => m.getAuthContext(),
+      getDataEngine: () => undefined,
+      assertPasswordComplexity: (pw: string) => m.checkPasswordComplexity(pw),
+      noteMustChangePasswordIssued: () => m.noteMustChangePasswordIssued(),
+      phoneNumberEnabled: () => m.isPhoneNumberEnabled(),
+      getMembershipPolicy: () => m.getMembershipPolicy(),
+      logger: quiet,
+    } as unknown as AdminUserEndpointDeps;
+    expect(await grantsOf(s, s.userId)).toEqual(ALL);
+
+    const forced = await runAdminSetUserPassword(
+      deps,
+      new Request(`${ORIGIN}${BASE}/admin/set-user-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', origin: ORIGIN },
+        body: JSON.stringify({ userId: s.userId, newPassword: SECOND, mustChangePassword: false }),
+      }),
+      { id: s.adminUserId, email: ADMIN_EMAIL },
+    );
+
+    expect(forced.status, JSON.stringify(forced.body)).toBe(200);
+    // What it could not read keeps the outcome incomplete; the grants it could reach are ended.
+    expect((forced.body as { data?: { revoked?: Record<string, unknown> } }).data?.revoked).toMatchObject({
+      authorizedApps: 1,
+      complete: false,
+    });
+    expect(await grantsOf(s, s.userId)).toEqual(NONE);
+    expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
+  }, 60_000);
+
   it("the operator's reset ends them too, as the project database holds them", async () => {
     const s = await stage({ plugins: { oidcProvider: true, deviceAuthorization: true } });
     await registerClient(s);
@@ -577,7 +625,7 @@ describe('where the OAuth provider is mounted, a completed reset and a forced re
     expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
   }, 60_000);
 
-  it("the control: where neither plugin is mounted, the administrator's forced reset reads none of those stores", async () => {
+  it("where neither plugin is mounted, the administrator's forced reset ends every grant the account holds and reports the app; another account keeps its own", async () => {
     const s = await unmountedStage();
 
     const forced = await s.fire(
@@ -587,18 +635,29 @@ describe('where the OAuth provider is mounted, a completed reset and a forced re
     );
     expect(forced.status, await forced.clone().text()).toBe(200);
     const body = (await forced.json()) as { data?: { revoked?: Record<string, unknown> } };
-    expect(body.data?.revoked).toMatchObject({ authorizedApps: 0, failed: 0, complete: true });
-    expect(await grantsOf(s, s.userId)).toEqual(ALL);
+    expect(body.data?.revoked).toMatchObject({ authorizedApps: 1, failed: 0, complete: true });
+    expect(await grantsOf(s, s.userId)).toEqual(NONE);
+    expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
+  }, 60_000);
+
+  it("where neither plugin is mounted, the operator's reset ends them too", async () => {
+    const s = await unmountedStage();
+
+    const outcome = await setOperatorPassword(s.engine as never, { email: EMAIL, password: SECOND });
+
+    expect(outcome).toMatchObject({ outcome: 'set', authorizedAppsEnded: 1, revocationComplete: true });
+    expect(await grantsOf(s, s.userId)).toEqual(NONE);
+    expect(await grantsOf(s, s.adminUserId)).toEqual(ALL);
   }, 60_000);
 
   it("a forced reset reports the apps it ended though a later grant store fails; the failure keeps it incomplete", async () => {
     const s = await stage({ plugins: { oidcProvider: true, deviceAuthorization: true } });
     await registerClient(s);
     await authorize(s, s.userId, 'user');
-    const deleteRow = s.auth.adapter.delete.bind(s.auth.adapter);
-    vi.spyOn(s.auth.adapter, 'delete').mockImplementation((async (query: { model: string }) => {
-      if (query.model === 'oauthRefreshToken') throw new Error('the refresh token store refused the delete');
-      return deleteRow(query);
+    const deleteRow = s.engine.delete.bind(s.engine);
+    vi.spyOn(s.engine, 'delete').mockImplementation((async (object: string, options: unknown) => {
+      if (object === 'sys_oauth_refresh_token') throw new Error('the refresh token store refused the delete');
+      return deleteRow(object, options as never);
     }) as never);
 
     const forced = await s.fire(

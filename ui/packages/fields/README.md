@@ -163,9 +163,9 @@ The app-shell `ActionParamDialog` uses these to render declared action params
 through the exact same widgets as the object form — with a drift test pinning
 param support ⊇ form support.
 
-### The grid cell editor's face (`inCell`, `onCommit`)
+### The grid cell editor's face (`inCell`, `inCellAlign`, `onCommit`)
 
-`FieldEditWidget` forwards two optional host keys of `FieldWidgetComponentProps`
+`FieldEditWidget` forwards three optional host keys of `FieldWidgetComponentProps`
 to the widget it draws. `inCell` asks for the face a list grid's cell editor
 needs: a select, multi-select, radio or checkboxes field draws a searchable
 list of its options that is open from the start, a tags field the same list of
@@ -176,6 +176,12 @@ picker, and a colour offers swatches. `onCommit` is the host's "write the last
 pick and the in-cell colour face after a swatch.
 A host that passes neither gets the form faces unchanged; `ObjectGrid` passes
 both.
+
+`inCellAlign` (`'start' | 'end'`) is the side a number, currency or percent
+`inCell` face types its figure on, so the editor keeps the alignment of the
+value it replaces. `ObjectGrid` passes `end` for a column that lines its
+figures up on the right; a host that passes nothing, such as the record page's
+in-place editor, gets `start`.
 
 Each row of that option list draws its option as the read face draws it, an
 `OptionBadge` in the colour the option declares (neutral when it declares

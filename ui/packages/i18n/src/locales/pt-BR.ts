@@ -488,6 +488,7 @@ const pt = {
       refusedRange: "Não salvo: {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Usar minha localização",
       refusedResidueOne:
         "Não salvo: {{name}} “{{text}}” não é um número. Informe decimais simples (exemplo: 30.2741, 120.1551).",
       refusedResidue:
@@ -513,6 +514,11 @@ const pt = {
       minute: "Minuto",
       invalid:
         "Não salvo: “{{value}}” não é uma data. Digite no formato {{format}} ou escolha no calendário.",
+    },
+    timePicker: {
+      openClock: "Abrir seletor de horário",
+      invalid:
+        "Não salvo: “{{value}}” não é um horário. Digite no formato {{format}} ou escolha no relógio.",
     },
     number: {
       badInput:
@@ -1490,6 +1496,7 @@ const pt = {
     longContentDiscardPrompt: 'Descartar alterações?',
     longContentKeepEditing: 'Continuar editando',
     longContentDiscard: 'Descartar',
+    editInForm: 'Editar no formulário',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} em nome de {{user}}",
     unknownUser: "Desconhecido",
@@ -3746,6 +3753,9 @@ const pt = {
     conversationUnavailable: "Esta conversa não está mais disponível",
     appUnavailable: "Aplicativo indisponível",
     starredWhen: "Favoritado {{time}}",
+    allFavorites: "Todos os favoritos",
+    favoritesUnowned: "Outros",
+    favoriteEvicted: "Limite de {{max}} favoritos atingido: “{{name}}” foi removido dos favoritos",
     allReports: "Todos os relatórios",
     collapse: 'Recolher a barra lateral',
     expand: 'Expandir a barra lateral',
@@ -4291,7 +4301,7 @@ const pt = {
     },
     page: {
       title: "Lixeira",
-      subtitle: "Escolha um objeto para ver seus registros excluídos, restaurá-los ou esvaziar a lixeira dele. Um registro excluído é mantido até a data mostrada e depois removido definitivamente.",
+      subtitle: "Todos os registros excluídos das lixeiras que você gerencia, os mais recentes primeiro. Escolha um objeto para ver só os registros dele ou esvaziar a lixeira dele. Um registro excluído é mantido até a data mostrada e depois removido definitivamente.",
       objectsList: "Objetos",
       objectsFilter: "Filtrar objetos",
       noObjectsTitle: "Nenhuma lixeira para gerenciar",
@@ -4318,6 +4328,14 @@ const pt = {
       emptied_many: "{{count}} de registros excluídos removidos definitivamente",
       emptied_other: "{{count}} registros excluídos removidos definitivamente",
       emptyFailed: "Não foi possível esvaziar a lixeira de {{object}}.",
+      allTitle: "Todos os registros excluídos",
+      colObject: "Objeto",
+      overviewEmpty: "Não há registros excluídos nas lixeiras que você gerencia.",
+      overviewLoadFailed: "Não foi possível ler a lixeira.",
+      entryCount: "{{count}} registros excluídos",
+      entryCount_one: "{{count}} registro excluído",
+      entryCount_many: "{{count}} de registros excluídos",
+      entryCount_other: "{{count}} registros excluídos",
     },
   },
   objectActions: {
@@ -4372,6 +4390,16 @@ const pt = {
     preferences: "Preferências",
     theme: "Tema",
     language: "Idioma",
+    languageSearch: 'Pesquisar idiomas',
+    languageDialogDescription: 'O idioma da interface e das mensagens enviadas a você.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Seu idioma, tema e notificações',
+      accountTitle: 'Esta conta',
+      accountDescription: 'O idioma da interface e das notificações e mensagens enviadas a você, onde quer que você entre.',
+      browserTitle: 'Este navegador',
+      browserDescription: 'Guardado somente neste navegador. Outro navegador ou dispositivo guarda as próprias configurações.',
+    },
   },
   report: {
     total: "Total",
@@ -5278,6 +5306,7 @@ const pt = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Esta aprovação coleta dados da decisão — abra-a para decidir.',
     recordUnresolvable: 'Este registro não pode ser aberto',
     loadMore: 'Carregar mais',
     loadingMore: 'Carregando…',
@@ -6226,6 +6255,7 @@ const pt = {
     relatedList: {
       sourceUnresolved: "Não foi possível resolver a fonte de dados desta lista relacionada",
       parentUnreadable: "Não foi possível ler o registro pai desta lista relacionada",
+      parentAbsent: "Nenhum registro “{{object}}” corresponde ao vínculo pai desta lista relacionada, então não há registro pai para listar registros relacionados.",
     },
     form: {
       sourceUnresolved: "Não foi possível resolver a fonte de dados deste formulário",

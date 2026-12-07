@@ -494,6 +494,7 @@ const zhHant = {
       refusedRange: '未儲存：{{detail}}',
       latitude: '緯度',
       longitude: '經度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未儲存：{{name}}“{{text}}”不是數字。請輸入普通小數（例如 30.2741, 120.1551）。',
       refusedResidue:
@@ -519,6 +520,11 @@ const zhHant = {
       minute: '分鐘',
       invalid:
         '未儲存：“{{value}}”不是有效日期。請按 {{format}} 格式輸入，或從日曆中選擇。',
+    },
+    timePicker: {
+      openClock: '開啟時間選擇',
+      invalid:
+        '未儲存：“{{value}}”不是有效時間。請按 {{format}} 格式輸入，或從時鐘中選擇。',
     },
     number: {
       badInput:
@@ -1492,6 +1498,7 @@ const zhHant = {
     longContentDiscardPrompt: '放棄更改？',
     longContentKeepEditing: '繼續編輯',
     longContentDiscard: '放棄',
+    editInForm: '在表單中編輯',
     lockedByApproval: '審批中已鎖定',
     lockedTooltip: '該記錄有待審批的請求，編輯已被鎖定',
     lockedByState: '當前狀態下不可編輯',
@@ -3805,6 +3812,9 @@ const zhHant = {
     conversationUnavailable: '該對話已不可用',
     appUnavailable: '應用不可用',
     starredWhen: '{{time}}收藏',
+    allFavorites: '全部收藏',
+    favoritesUnowned: '其他',
+    favoriteEvicted: '已達 {{max}} 個上限，「{{name}}」已移出收藏',
     allReports: '全部報表',
     collapse: '收起側邊欄',
     expand: '展開側邊欄',
@@ -4556,7 +4566,7 @@ const zhHant = {
     },
     page: {
       title: "回收站",
-      subtitle: "選擇一個物件，檢視它已刪除的記錄，恢復記錄或清空它的回收站。已刪除的記錄會保留到所示日期，之後被永久移除。",
+      subtitle: "你所管理的回收站中的全部已刪除記錄，最新刪除的在前。選擇一個物件，可只看它的記錄或清空它的回收站。已刪除的記錄會保留到所示日期，之後被永久移除。",
       objectsList: "物件",
       objectsFilter: "篩選物件",
       noObjectsTitle: "沒有可管理的回收站",
@@ -4581,6 +4591,13 @@ const zhHant = {
       emptied_one: "已永久移除 {{count}} 條已刪除的記錄",
       emptied_other: "已永久移除 {{count}} 條已刪除的記錄",
       emptyFailed: "無法清空{{object}}的回收站。",
+      allTitle: "全部已刪除記錄",
+      colObject: "物件",
+      overviewEmpty: "你所管理的回收站中沒有已刪除的記錄。",
+      overviewLoadFailed: "無法讀取回收站。",
+      entryCount: "{{count}} 條已刪除記錄",
+      entryCount_one: "{{count}} 條已刪除記錄",
+      entryCount_other: "{{count}} 條已刪除記錄",
     },
   },
   objectActions: {
@@ -4633,6 +4650,16 @@ const zhHant = {
     preferences: '偏好設定',
     theme: '主題',
     language: '語言',
+    languageSearch: '搜尋語言',
+    languageDialogDescription: '介面以及發給您的訊息所使用的語言。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '您的語言、主題和通知',
+      accountTitle: '本賬戶',
+      accountDescription: '介面以及發給您的通知和訊息所使用的語言，在任何地方登入都生效。',
+      browserTitle: '本瀏覽器',
+      browserDescription: '只儲存在這個瀏覽器裡，其他瀏覽器或裝置各自儲存。',
+    },
   },
   organizations: {
     mine: '我的組織',
@@ -5437,6 +5464,7 @@ const zhHant = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '此審批需要填寫決策資訊，請開啟後再處理。',
     recordUnresolvable: '無法開啟此記錄',
     loadMore: '載入更多',
     loadingMore: '載入中…',
@@ -6116,6 +6144,7 @@ const zhHant = {
     relatedList: {
       sourceUnresolved: '無法解析此相關列表的資料來源',
       parentUnreadable: '無法讀取此相關列表的父記錄',
+      parentAbsent: '沒有與此相關列表的父記錄繫結匹配的“{{object}}”記錄，因此沒有可列出相關記錄的父記錄。',
     },
     form: {
       sourceUnresolved: '無法解析此表單的資料來源',

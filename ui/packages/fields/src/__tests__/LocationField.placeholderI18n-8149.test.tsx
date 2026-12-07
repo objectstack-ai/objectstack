@@ -60,6 +60,7 @@ import { builtInLocales } from '@object-ui/i18n/locales';
 
 import { LocationField } from '../widgets/LocationField';
 import { AddressField } from '../widgets/AddressField';
+import { latitudeBox } from './locationPairBoxes';
 
 type LocationFieldMeta = React.ComponentProps<typeof LocationField>['field'];
 
@@ -83,7 +84,13 @@ function placeholderIn(language: string, field: LocationFieldMeta): string | nul
     language,
     <LocationField value={null} onChange={vi.fn()} field={field} />,
   );
-  return (container.querySelector('input') as HTMLInputElement).getAttribute('placeholder');
+  // Two boxes since objectstack#40010, each hinted by its own noun; read
+  // together, latitude first, they are the pair hint this file pins. An
+  // authored placeholder sits on the latitude box alone.
+  const hints = Array.from(container.querySelectorAll('input'))
+    .map((input) => input.getAttribute('placeholder'))
+    .filter((hint): hint is string => hint !== null);
+  return hints.length ? hints.join(', ') : null;
 }
 
 beforeEach(() => {
@@ -164,7 +171,7 @@ describe('the separator is the parser\'s, not the pack\'s (objectui#8149)', () =
     // show a hint whose own format this box refuses.
     const onChange = vi.fn();
     const { container } = renderIn('zh-CN', <LocationField value={null} onChange={onChange} field={undeclared} />);
-    fireEvent.change(container.querySelector('input') as HTMLElement, {
+    fireEvent.change(latitudeBox(), {
       target: { value: `30.27${comma} 120.15` },
     });
     expect(onChange).not.toHaveBeenCalled();
@@ -176,7 +183,7 @@ describe('the separator is the parser\'s, not the pack\'s (objectui#8149)', () =
     // separator the placeholder shows, is a coordinate.
     const onChange = vi.fn();
     const { container } = renderIn('zh-CN', <LocationField value={null} onChange={onChange} field={undeclared} />);
-    fireEvent.change(container.querySelector('input') as HTMLElement, { target: { value: '30.27, 120.15' } });
+    fireEvent.change(latitudeBox(), { target: { value: '30.27, 120.15' } });
     expect(onChange).toHaveBeenCalledWith({ lat: 30.27, lng: 120.15 });
   });
 });

@@ -20,6 +20,7 @@ export const ptBR: PlatformTranslationData = {
         api_key: { title: 'Chave de API' },
         from_address: { title: 'Endereço do remetente' },
         delivery: { title: 'Entrega', description: 'Como os e-mails de saída são entregues ao provedor.' },
+        notifications: { title: 'E-mail de notificação', description: 'O que o e-mail de notificação mostra aos destinatários.' },
       },
       keys: {
         provider: {
@@ -46,6 +47,10 @@ export const ptBR: PlatformTranslationData = {
         queue_delivery: {
           label: 'Entrega por fila durável',
           help: 'Entrega cada mensagem à fila de tarefas em vez de enviá-la diretamente, para que uma entrega com falha seja repetida com espera progressiva por um worker e sobreviva a uma reinicialização. Requer a capacidade de fila com um adaptador durável. "Enviar e-mail de teste" sempre envia diretamente.',
+        },
+        sender_avatar_outside_recipients: {
+          label: 'Mostrar a foto do remetente a destinatários externos',
+          help: 'Um e-mail de notificação mostra a foto da pessoa que agiu, incorporada à mensagem. Membros da organização sempre a veem; destinatários externos só a veem quando esta opção está ativada.',
         },
       },
       actions: {

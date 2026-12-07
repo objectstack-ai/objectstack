@@ -38,6 +38,18 @@ import { SysActivity, SysAuditLog, SysComment } from './objects/index.js';
 import { AuditTranslations } from './translations/index.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
+/**
+ * The built-in mail as a reader sees it: the body paragraph, a blank line, the
+ * link line. The built-in is html since ruling 7473784420 (the text part is
+ * derived by the mail service, not by the channel this rig records).
+ */
+function readText(mail: any): string {
+  const html = String(mail?.html ?? '');
+  const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  return [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => decode(m[1])).join('\n\n');
+}
+
+
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.mention-email';
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const TASK = 'me_task';
@@ -196,7 +208,7 @@ describe('an @mention reaches the mentioned person by e-mail as well as the inbo
     expect(byChannel(rows, CAROL)).toEqual(['email:success', 'inbox:success']);
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${CAROL}@example.com`, subject: 'Alice mentioned you' });
-    expect(rig.sent[0].text).toBe(
+    expect(readText(rig.sent[0])).toBe(
       `Carol, can you review the launch plan?\n\nOpen the comment: ${ORIGIN}/_console/${TASK}/t1?comments=${id}`,
     );
     // The author is never notified, on either channel.
@@ -211,7 +223,7 @@ describe('an @mention reaches the mentioned person by e-mail as well as the inbo
     expect(byChannel(rows, MEI)).toEqual(['email:success', 'inbox:success']);
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${MEI}@example.com`, subject: 'Alice 提到了你' });
-    expect(rig.sent[0].text).toBe(`请看一下发布计划\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${id}`);
+    expect(readText(rig.sent[0])).toBe(`请看一下发布计划\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${id}`);
   });
 
   it('muted: a person whose collab.mention e-mail preference is off gets the inbox notice only', async () => {
@@ -244,14 +256,14 @@ describe('an @mention reaches the mentioned person by e-mail as well as the inbo
     let rows = await drained(rig.engine);
     expect(byChannel(rows, CAROL)).toEqual(['email:success', 'inbox:success', 'inbox:success', 'inbox:success']);
     expect(rig.sent).toHaveLength(1);
-    expect(rig.sent[0].text).toMatch(/^first\n\n/);
+    expect(readText(rig.sent[0])).toMatch(/^first\n\n/);
 
     // The next window: the first mention there sends one more e-mail.
     vi.setSystemTime(WINDOW_START + MENTION_EMAIL_WINDOW_MS + 60_000);
     await mention(rig.engine, [CAROL], 'fourth');
     rows = await drained(rig.engine);
     expect(byChannel(rows, CAROL).filter((c) => c.startsWith('email:'))).toEqual(['email:success', 'email:success']);
-    expect(rig.sent.map((m) => String(m.text).split('\n')[0])).toEqual(['first', 'fourth']);
+    expect(rig.sent.map((m) => readText(m).split('\n')[0])).toEqual(['first', 'fourth']);
   });
 
   it('the window is per person: a burst naming two people sends each of them one e-mail', async () => {

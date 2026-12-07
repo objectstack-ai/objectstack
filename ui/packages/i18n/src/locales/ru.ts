@@ -495,6 +495,7 @@ const ru = {
       refusedRange: "Не сохранено: {{detail}}",
       latitude: "широта",
       longitude: "долгота",
+      useMyLocation: "Использовать моё местоположение",
       refusedResidueOne:
         "Не сохранено: {{name}} «{{text}}» — не число. Введите обычные десятичные дроби (например: 30.2741, 120.1551).",
       refusedResidue:
@@ -520,6 +521,11 @@ const ru = {
       minute: "Минуты",
       invalid:
         "Не сохранено: «{{value}}» — не дата. Введите её в формате {{format}} или выберите в календаре.",
+    },
+    timePicker: {
+      openClock: "Открыть выбор времени",
+      invalid:
+        "Не сохранено: «{{value}}» — не время. Введите его в формате {{format}} или выберите на часах.",
     },
     number: {
       badInput:
@@ -1528,6 +1534,7 @@ const ru = {
     longContentDiscardPrompt: 'Отменить изменения?',
     longContentKeepEditing: 'Продолжить редактирование',
     longContentDiscard: 'Отменить',
+    editInForm: 'Изменить в форме',
     systemActor: "Система",
     impersonatedActor: "{{admin}} от имени {{user}}",
     unknownUser: "Неизвестно",
@@ -3838,6 +3845,9 @@ const ru = {
     conversationUnavailable: "Этот диалог больше недоступен",
     appUnavailable: "Приложение недоступно",
     starredWhen: "Добавлено в избранное {{time}}",
+    allFavorites: "Всё избранное",
+    favoritesUnowned: "Другое",
+    favoriteEvicted: "Достигнут предел в {{max}} избранных: «{{name}}» удалено из избранного",
     allReports: "Все отчёты",
     collapse: 'Свернуть боковую панель',
     expand: 'Развернуть боковую панель',
@@ -4395,7 +4405,7 @@ const ru = {
     },
     page: {
       title: "Корзина",
-      subtitle: "Выберите объект, чтобы увидеть его удалённые записи, восстановить их или очистить его корзину. Удалённая запись хранится до указанной даты, а затем удаляется навсегда.",
+      subtitle: "Все удалённые записи из корзин, которыми вы управляете, сначала самые новые. Выберите объект, чтобы увидеть только его записи или очистить его корзину. Удалённая запись хранится до указанной даты, а затем удаляется навсегда.",
       objectsList: "Объекты",
       objectsFilter: "Фильтр объектов",
       noObjectsTitle: "Нет корзины для управления",
@@ -4424,6 +4434,15 @@ const ru = {
       emptied_many: "Удалено навсегда записей: {{count}}",
       emptied_other: "Удалено навсегда записей: {{count}}",
       emptyFailed: "Не удалось очистить корзину объекта {{object}}.",
+      allTitle: "Все удалённые записи",
+      colObject: "Объект",
+      overviewEmpty: "В корзинах, которыми вы управляете, нет удалённых записей.",
+      overviewLoadFailed: "Не удалось прочитать корзину.",
+      entryCount: "Удалённых записей: {{count}}",
+      entryCount_one: "Удалённых записей: {{count}}",
+      entryCount_few: "Удалённых записей: {{count}}",
+      entryCount_many: "Удалённых записей: {{count}}",
+      entryCount_other: "Удалённых записей: {{count}}",
     },
   },
   objectActions: {
@@ -4480,6 +4499,16 @@ const ru = {
     preferences: "Настройки",
     theme: "Тема",
     language: "Язык",
+    languageSearch: 'Поиск языка',
+    languageDialogDescription: 'Язык интерфейса и сообщений, которые вам отправляются.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Язык, тема и уведомления',
+      accountTitle: 'Этот аккаунт',
+      accountDescription: 'Язык интерфейса, а также уведомлений и сообщений, которые вам отправляются, где бы вы ни вошли.',
+      browserTitle: 'Этот браузер',
+      browserDescription: 'Хранится только в этом браузере. Другой браузер или устройство хранит свои настройки.',
+    },
   },
   report: {
     total: "Итого",
@@ -5396,6 +5425,7 @@ const ru = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Это согласование требует данных решения — откройте его, чтобы принять решение.',
     recordUnresolvable: 'Эту запись невозможно открыть',
     loadMore: 'Загрузить ещё',
     loadingMore: 'Загрузка…',
@@ -6401,6 +6431,7 @@ const ru = {
     relatedList: {
       sourceUnresolved: "Не удалось определить источник данных этого связанного списка",
       parentUnreadable: "Не удалось прочитать родительскую запись этого связанного списка",
+      parentAbsent: "Ни одна запись «{{object}}» не соответствует родительской привязке этого связанного списка, поэтому нет родительской записи, для которой можно показать связанные записи.",
     },
     form: {
       sourceUnresolved: "Не удалось определить источник данных этой формы",

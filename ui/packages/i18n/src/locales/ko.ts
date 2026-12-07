@@ -484,6 +484,7 @@ const ko = {
       refusedRange: "저장되지 않았습니다: {{detail}}",
       latitude: "위도",
       longitude: "경도",
+      useMyLocation: "내 위치 사용",
       refusedResidueOne:
         "저장되지 않았습니다: {{name}} “{{text}}”은(는) 숫자가 아닙니다. 일반 소수로 입력하세요(예: 30.2741, 120.1551).",
       refusedResidue:
@@ -509,6 +510,11 @@ const ko = {
       minute: "분",
       invalid:
         "저장되지 않음: “{{value}}”은(는) 날짜가 아닙니다. {{format}} 형식으로 입력하거나 달력에서 선택하세요.",
+    },
+    timePicker: {
+      openClock: "시간 선택 열기",
+      invalid:
+        "저장되지 않음: “{{value}}”은(는) 시간이 아닙니다. {{format}} 형식으로 입력하거나 시계에서 선택하세요.",
     },
     number: {
       badInput:
@@ -1458,6 +1464,7 @@ const ko = {
     longContentDiscardPrompt: '변경 사항을 버릴까요?',
     longContentKeepEditing: '계속 편집',
     longContentDiscard: '버리기',
+    editInForm: '폼에서 편집',
     systemActor: "시스템",
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
     unknownUser: "알 수 없음",
@@ -3669,6 +3676,9 @@ const ko = {
     conversationUnavailable: "이 대화는 더 이상 사용할 수 없습니다",
     appUnavailable: "앱을 사용할 수 없음",
     starredWhen: "{{time}} 즐겨찾기함",
+    allFavorites: "전체 즐겨찾기",
+    favoritesUnowned: "기타",
+    favoriteEvicted: "즐겨찾기 한도({{max}}개)에 도달하여 “{{name}}”이(가) 즐겨찾기에서 제거되었습니다",
     allReports: "모든 보고서",
     collapse: '사이드바 접기',
     expand: '사이드바 펼치기',
@@ -4205,7 +4215,7 @@ const ko = {
     },
     page: {
       title: "휴지통",
-      subtitle: "개체를 선택하면 삭제된 레코드를 보고, 복원하거나, 휴지통을 비울 수 있습니다. 삭제된 레코드는 표시된 날짜까지 보관된 후 영구 삭제됩니다.",
+      subtitle: "관리하는 휴지통의 삭제된 레코드를 모두 최신순으로 표시합니다. 개체를 선택하면 해당 레코드만 보거나 휴지통을 비울 수 있습니다. 삭제된 레코드는 표시된 날짜까지 보관된 후 영구 삭제됩니다.",
       objectsList: "개체",
       objectsFilter: "개체 필터",
       noObjectsTitle: "관리할 휴지통이 없습니다",
@@ -4230,6 +4240,13 @@ const ko = {
       emptied_one: "삭제된 레코드 {{count}}개를 영구 삭제했습니다",
       emptied_other: "삭제된 레코드 {{count}}개를 영구 삭제했습니다",
       emptyFailed: "{{object}}의 휴지통을 비울 수 없습니다.",
+      allTitle: "삭제된 모든 레코드",
+      colObject: "개체",
+      overviewEmpty: "관리하는 휴지통에 삭제된 레코드가 없습니다.",
+      overviewLoadFailed: "휴지통을 읽을 수 없습니다.",
+      entryCount: "삭제된 레코드 {{count}}개",
+      entryCount_one: "삭제된 레코드 {{count}}개",
+      entryCount_other: "삭제된 레코드 {{count}}개",
     },
   },
   objectActions: {
@@ -4282,6 +4299,16 @@ const ko = {
     preferences: "환경설정",
     theme: "테마",
     language: "언어",
+    languageSearch: '언어 검색',
+    languageDialogDescription: '화면 표시 언어이자 회원님에게 발송되는 메시지에 사용되는 언어입니다.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '언어, 테마 및 알림',
+      accountTitle: '이 계정',
+      accountDescription: '화면 표시 언어이자 회원님에게 발송되는 알림과 메시지에 사용되는 언어입니다. 어디서 로그인하든 적용됩니다.',
+      browserTitle: '이 브라우저',
+      browserDescription: '이 브라우저에만 저장됩니다. 다른 브라우저나 기기는 각자의 설정을 사용합니다.',
+    },
   },
   report: {
     total: "합계",
@@ -5178,6 +5205,7 @@ const ko = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '이 승인은 결정 항목을 입력해야 합니다. 열어서 결정하세요.',
     recordUnresolvable: '이 레코드를 열 수 없습니다',
     loadMore: '더 보기',
     loadingMore: '로딩 중…',
@@ -6068,6 +6096,7 @@ const ko = {
     relatedList: {
       sourceUnresolved: "이 관련 목록의 데이터 소스를 확인할 수 없습니다",
       parentUnreadable: "이 관련 목록의 상위 레코드를 읽을 수 없습니다",
+      parentAbsent: "이 관련 목록의 상위 바인딩과 일치하는 “{{object}}” 레코드가 없어 관련 레코드를 나열할 상위 레코드가 없습니다.",
     },
     form: {
       sourceUnresolved: "이 양식의 데이터 소스를 확인할 수 없습니다",

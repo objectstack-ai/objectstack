@@ -36,6 +36,18 @@ import { SysActivity, SysAuditLog, SysComment } from './objects/index.js';
 import { AuditTranslations } from './translations/index.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
+/**
+ * The built-in mail as a reader sees it: the body paragraph, a blank line, the
+ * link line. The built-in is html since ruling 7473784420 (the text part is
+ * derived by the mail service, not by the channel this rig records).
+ */
+function readText(mail: any): string {
+  const html = String(mail?.html ?? '');
+  const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  return [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => decode(m[1])).join('\n\n');
+}
+
+
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.reply-notice';
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const TASK = 'rn_task';
@@ -222,7 +234,7 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
     expect(byChannel(reply, BOB)).toEqual([]);
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${ALICE}@example.com`, subject: 'Bob replied to your comment' });
-    expect(rig.sent[0].text).toBe(`Not yet, two items left.\n\nOpen the comment: ${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
+    expect(readText(rig.sent[0])).toBe(`Not yet, two items left.\n\nOpen the comment: ${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
   });
 
   it('Alice comments, Bob replies, Carol replies: Alice and Bob get one notice each, Carol none', async () => {
@@ -264,7 +276,7 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
     await drained(rig.engine);
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${MEI}@example.com`, subject: 'Bob 回复了你的评论' });
-    expect(rig.sent[0].text).toBe(`已更新\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
+    expect(readText(rig.sent[0])).toBe(`已更新\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${bobs}`);
   });
 
   it('burst: three replies within the window are three inbox notices and one e-mail to the starter', async () => {
@@ -278,7 +290,7 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
 
     const { reply } = await drained(rig.engine);
     expect(byChannel(reply, ALICE)).toEqual(['email:success', 'inbox:success', 'inbox:success', 'inbox:success']);
-    expect(rig.sent.map((m) => String(m.text).split('\n')[0])).toEqual(['first']);
+    expect(rig.sent.map((m) => readText(m).split('\n')[0])).toEqual(['first']);
   });
 
   it('the reply e-mail window does not hold back a mention e-mail in the same window', async () => {
@@ -398,7 +410,7 @@ describe('[#36410] a comment notice opens the record with its comment panel at t
     const reply = await say(rig.engine, BOB, { parentId: root, mentions: [CAROL] });
     await drained(rig.engine);
     expect(await inboxLinks(rig.engine, 'collab.mention', CAROL)).toEqual([`/${TASK}/t1?comments=${root}&comment=${reply}`]);
-    expect(rig.sent.find((m) => m.to === `${CAROL}@example.com`)?.text).toContain(
+    expect(readText(rig.sent.find((m) => m.to === `${CAROL}@example.com`))).toContain(
       `${ORIGIN}/_console/${TASK}/t1?comments=${root}&comment=${reply}`,
     );
   });

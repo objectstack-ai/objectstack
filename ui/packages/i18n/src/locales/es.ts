@@ -493,6 +493,7 @@ const es = {
       refusedRange: "No guardado: {{detail}}",
       latitude: "latitud",
       longitude: "longitud",
+      useMyLocation: "Usar mi ubicación",
       refusedResidueOne:
         "No guardado: {{name}} «{{text}}» no es un número. Introduce decimales simples (ejemplo: 30.2741, 120.1551).",
       refusedResidue:
@@ -518,6 +519,11 @@ const es = {
       minute: "Minutos",
       invalid:
         "No guardado: «{{value}}» no es una fecha. Escríbela como {{format}} o elígela en el calendario.",
+    },
+    timePicker: {
+      openClock: "Abrir selector de hora",
+      invalid:
+        "No guardado: «{{value}}» no es una hora. Escríbela como {{format}} o elígela en el reloj.",
     },
     number: {
       badInput:
@@ -1495,6 +1501,7 @@ const es = {
     longContentDiscardPrompt: '¿Descartar los cambios?',
     longContentKeepEditing: 'Seguir editando',
     longContentDiscard: 'Descartar',
+    editInForm: 'Editar en el formulario',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} en nombre de {{user}}",
     unknownUser: "Desconocido",
@@ -3751,6 +3758,9 @@ const es = {
     conversationUnavailable: "Esta conversación ya no está disponible",
     appUnavailable: "Aplicación no disponible",
     starredWhen: "Añadido a favoritos {{time}}",
+    allFavorites: "Todos los favoritos",
+    favoritesUnowned: "Otros",
+    favoriteEvicted: "Se alcanzó el límite de {{max}} favoritos: «{{name}}» se quitó de favoritos",
     allReports: "Todos los informes",
     collapse: 'Contraer la barra lateral',
     expand: 'Expandir la barra lateral',
@@ -4296,7 +4306,7 @@ const es = {
     },
     page: {
       title: "Papelera",
-      subtitle: "Elija un objeto para ver sus registros eliminados, restaurarlos o vaciar su papelera. Un registro eliminado se conserva hasta la fecha indicada y después se elimina definitivamente.",
+      subtitle: "Todos los registros eliminados de las papeleras que administra, los más recientes primero. Elija un objeto para ver solo sus registros o vaciar su papelera. Un registro eliminado se conserva hasta la fecha indicada y después se elimina definitivamente.",
       objectsList: "Objetos",
       objectsFilter: "Filtrar objetos",
       noObjectsTitle: "No hay papelera que administrar",
@@ -4323,6 +4333,14 @@ const es = {
       emptied_many: "{{count}} de registros eliminados se quitaron definitivamente",
       emptied_other: "{{count}} registros eliminados se quitaron definitivamente",
       emptyFailed: "No se pudo vaciar la papelera de {{object}}.",
+      allTitle: "Todos los registros eliminados",
+      colObject: "Objeto",
+      overviewEmpty: "No hay registros eliminados en las papeleras que administra.",
+      overviewLoadFailed: "No se pudo leer la papelera.",
+      entryCount: "{{count}} registros eliminados",
+      entryCount_one: "{{count}} registro eliminado",
+      entryCount_many: "{{count}} de registros eliminados",
+      entryCount_other: "{{count}} registros eliminados",
     },
   },
   objectActions: {
@@ -4377,6 +4395,16 @@ const es = {
     preferences: "Preferencias",
     theme: "Tema",
     language: "Idioma",
+    languageSearch: 'Buscar idiomas',
+    languageDialogDescription: 'El idioma de la interfaz y de los mensajes que se le envían.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Su idioma, tema y notificaciones',
+      accountTitle: 'Esta cuenta',
+      accountDescription: 'El idioma de la interfaz y de las notificaciones y mensajes que se le envían, dondequiera que inicie sesión.',
+      browserTitle: 'Este navegador',
+      browserDescription: 'Se guarda solo en este navegador. Otro navegador o dispositivo guarda su propia configuración.',
+    },
   },
   report: {
     total: "Total",
@@ -5283,6 +5311,7 @@ const es = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Esta aprobación recopila datos de la decisión: ábrela para decidir.',
     recordUnresolvable: 'Este registro no se puede abrir',
     loadMore: 'Cargar más',
     loadingMore: 'Cargando…',
@@ -6231,6 +6260,7 @@ const es = {
     relatedList: {
       sourceUnresolved: "No se pudo resolver el origen de datos de esta lista relacionada",
       parentUnreadable: "No se pudo leer el registro principal de esta lista relacionada",
+      parentAbsent: "Ningún registro «{{object}}» coincide con el vínculo principal de esta lista relacionada, así que no hay un registro principal del que listar registros relacionados.",
     },
     form: {
       sourceUnresolved: "No se pudo resolver el origen de datos de este formulario",

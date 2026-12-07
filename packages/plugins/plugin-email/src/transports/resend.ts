@@ -63,6 +63,11 @@ export class ResendTransport implements IEmailTransport {
           ? a.content
           : (a.content as any)?.toString?.('base64') ?? String(a.content),
         ...(a.contentType ? { content_type: a.contentType } : {}),
+        // An inline part: Resend's field is `content_id`, the bare id the html
+        // references as `cid:<id>` (no `cid:` prefix here, unlike Postmark's
+        // `ContentID`). Without it the part arrives as an ordinary attachment
+        // beside a broken image.
+        ...(a.cid ? { content_id: a.cid } : {}),
       }));
     }
 

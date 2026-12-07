@@ -2800,6 +2800,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.explain.ruleKind.rls_policy': 'RLS 策略',
   // Access pillar: a create over a taken identifier, and the draft discard (objectstack#26836).
   'engine.studio.access.createTaken': '此软件包已有标识为「{name}」的权限集：{label}。请打开它，或换一个标识。',
+  'engine.studio.access.createTakenNoLabel': '此软件包已有标识为「{name}」的权限集。请打开它，或换一个标识。',
   'engine.studio.access.createTakenElsewhere': '此软件包之外已有标识为「{name}」的权限集：{label}。请换一个标识。',
   'engine.studio.access.createDraftTaken': '已有标识为「{name}」的权限集草稿。请换一个标识。',
   'engine.studio.access.discardConfirm': '放弃「{item}」的待发布草稿吗？已发布的权限集保持不变，只移除未发布的修改。',
@@ -2809,10 +2810,13 @@ const STUDIO_ZH: Record<string, string> = {
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': '打开「{label}」',
   'engine.studio.create.taken': '此软件包已有标识为「{name}」的{type}：{label}。请打开它，或换一个标识。',
+  'engine.studio.create.takenNoLabel': '此软件包已有标识为「{name}」的{type}。请打开它，或换一个标识。',
   'engine.studio.auto.createTaken': '此软件包已有标识为「{name}」的自动化：{label}。请打开它，或换一个标识。',
+  'engine.studio.auto.createTakenNoLabel': '此软件包已有标识为「{name}」的自动化。请打开它，或换一个标识。',
   'engine.studio.auto.createTakenElsewhere': '此软件包之外已有标识为「{name}」的自动化：{label}。请换一个标识。',
   'engine.studio.app.createTaken': '已有标识为「{name}」的应用：{label}。请换一个标识。',
   'engine.studio.data.createTaken': '此软件包已有标识为「{name}」的对象：{label}。请打开它，或换一个标识。',
+  'engine.studio.data.createTakenNoLabel': '此软件包已有标识为「{name}」的对象。请打开它，或换一个标识。',
   'engine.studio.data.createTakenElsewhere': '此软件包之外已有标识为「{name}」的对象：{label}。请换一个标识。',
   // The rest of engine.studio.* (all but engine.studio.inspector) and the
   // metadata preview panes (engine.*Preview, engine.previewShell; the doc, book,

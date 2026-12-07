@@ -20,6 +20,7 @@ import { SqlHttpOutbox } from './sql-http-outbox.js';
 import { DEFAULT_MAX_IDLE_INTERVAL_MS, NotificationDispatcher, type DispatchCluster } from './dispatcher.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { createEmailChannel } from './email-channel.js';
+import { senderAvatarServices } from './sender-avatar.js';
 import { createSmsChannel } from './sms-channel.js';
 import { createPushChannel } from './push-channel.js';
 import { mountSlackChannel } from './slack-channel.js';
@@ -669,7 +670,11 @@ export class MessagingServicePlugin implements Plugin {
             ctx.hook('kernel:ready', async () => {
                 service.registerChannelProvider('email', lazyChannelMount({
                     resolveTransport: getEmail,
-                    create: () => createEmailChannel({ getEmail, getData, store: templateStore, getDefaultTemplateLocale, getTenantCurrency }),
+                    create: () => createEmailChannel({
+                        getEmail, getData, store: templateStore, getDefaultTemplateLocale, getTenantCurrency,
+                        // [ruling 7473784420] The sender's picture: the storage it is read from and the outside-recipient setting.
+                        ...senderAvatarServices(<T,>(name: string) => ctx.getService<T>(name)),
+                    }),
                     announce: '[messaging] email channel registered (renders sys_notification_template; notify `template` refs resolve sys_email_template by (name, locale) — resolved per recipient: sys_user.locale, else the deployment default)',
                     logger: ctx.logger,
                 }));

@@ -1,14 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → Configuration → Recycle bin (ADR-0148 D2, objectstack#30239): pick
- * an object whose recycle bin you manage, then list its deleted records,
- * restore one, or empty the bin.
+ * Setup → Configuration → Recycle bin (ADR-0148 D2, objectstack#30239): every
+ * deleted record whose object's recycle bin you manage, newest first; pick an
+ * object to list only its records, restore one, or empty its bin.
  *
- * - The object list costs no bin read: it is the `object` catalog narrowed to
- *   the business objects whose `manageRecycleBin` the caller holds (the
- *   spec's fold over `/auth/me/permissions`). A caller who manages none sees
- *   that said, and no bin read is sent.
+ * - The object list is the `object` catalog narrowed to the business objects
+ *   whose `manageRecycleBin` the caller holds (the spec's fold over
+ *   `/auth/me/permissions`). A caller who manages none sees that said, and no
+ *   bin read is sent.
+ * - With no object picked the page shows the overview (objectstack#39474,
+ *   `recycleBin.overview`): one page of every managed object's entries, newest
+ *   first, with an Object column; each object's count sits beside it in the
+ *   list. The server builds that set from the caller's own grants and masks
+ *   each row by its object, so the page shows what it is served. There is no
+ *   empty across objects: emptying stays on a picked object.
  * - Picking an object reads one page of its bin (`limit` 50, the door's own
  *   default); "Load more" reads the next page while the door says there is one.
  * - Restore is the delete toast's own Undo (`recordDelete.undo`): a restore
@@ -37,16 +43,19 @@ import { getRecordDisplayName, recordDelete, recycleBinRestoreRefusalText } from
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAdapter, useMetadata } from '@object-ui/react';
+import { useSearchParams } from 'react-router-dom';
 import { recycleBinRefusalLabelsOf, recycleBinRestoreOf } from '../../utils/recycleBinRestore.js';
 import { CatalogAssignmentPage } from './CatalogAssignmentPage.js';
 import type { CatalogEntry } from './peopleAssignments.js';
 import {
   RECYCLE_BIN_OBJECT_PARAM,
   RECYCLE_BIN_PAGE_SIZE,
+  countsByObject,
   entryRecord,
   managedRecycleBinObjects,
   recycleBinDoorsOf,
   type RecycleBinListEntry,
+  type RecycleBinOverviewPage,
 } from './recycleBin.js';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -54,9 +63,51 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 export function RecycleBinPage() {
   const { t } = useObjectTranslation();
   const { isLoaded, effectiveObjects } = usePermissions();
+  const adapter = useAdapter();
+  const doors = React.useMemo(() => recycleBinDoorsOf(adapter), [adapter]);
+  const [search] = useSearchParams();
+  const picked = search.get(RECYCLE_BIN_OBJECT_PARAM) ?? '';
   const select = React.useCallback(
     (entries: CatalogEntry[]) => managedRecycleBinObjects(entries, effectiveObjects),
     [effectiveObjects],
+  );
+  // objectstack#39474 — each managed object's entry count, beside it in the
+  // list. The overview's own read carries them; with an object picked, one
+  // smallest overview page reads them, and again after a restore or an empty.
+  const [counts, setCounts] = React.useState<Record<string, number> | undefined>(undefined);
+  const [countsNonce, setCountsNonce] = React.useState(0);
+  const refreshCounts = React.useCallback(() => setCountsNonce((n) => n + 1), []);
+  const takeCounts = React.useCallback((page: RecycleBinOverviewPage) => setCounts(countsByObject(page.counts)), []);
+  React.useEffect(() => {
+    if (!isLoaded || !picked || typeof doors?.overview !== 'function') return;
+    let live = true;
+    doors.overview({ limit: 1 }).then(
+      (page) => {
+        if (live) setCounts(countsByObject(page.counts));
+      },
+      () => {
+        /* no count is shown; the list itself is unaffected */
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [doors, isLoaded, picked, countsNonce]);
+  const entryBadge = React.useCallback(
+    (entry: CatalogEntry) => {
+      const count = counts?.[entry.name];
+      if (!count) return null;
+      return (
+        <span
+          className="shrink-0 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground"
+          aria-label={t('recycleBin.page.entryCount', { count })}
+          data-testid="recycle-bin-object-count"
+        >
+          {count}
+        </span>
+      );
+    },
+    [counts, t],
   );
   if (!isLoaded) {
     return (
@@ -73,6 +124,12 @@ export function RecycleBinPage() {
       testId="setup-recycle-bin"
       icon={<Trash2 className="h-4 w-4" />}
       select={select}
+      entryBadge={entryBadge}
+      renderUnpicked={
+        typeof doors?.overview === 'function'
+          ? (entries) => <RecycleBinOverview objects={entries} onCounts={takeCounts} />
+          : undefined
+      }
       copy={{
         title: t('recycleBin.page.title'),
         subtitle: t('recycleBin.page.subtitle'),
@@ -87,7 +144,9 @@ export function RecycleBinPage() {
         retry: t('setupAssignments.retry'),
         refresh: t('setupAssignments.refresh'),
       }}
-      renderSection={(name, entry) => <RecycleBinSection objectName={name} objectLabel={entry.label} />}
+      renderSection={(name, entry) => (
+        <RecycleBinSection objectName={name} objectLabel={entry.label} onChanged={refreshCounts} />
+      )}
     />
   );
 }
@@ -107,9 +166,67 @@ const personLabel = (u: Record<string, unknown>): string => {
   return text(u.full_name) || text(u.name) || text(u.display_name) || text(u.email);
 };
 
-export function RecycleBinSection({ objectName, objectLabel }: { objectName: string; objectLabel: string }) {
-  const { t } = useObjectTranslation();
+/**
+ * Name the people a page cites: one batched `sys_user` read per page; a
+ * refused read leaves the ids as the text.
+ */
+function usePeopleLookUp(
+  adapter: unknown,
+  setPeople: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+  people: Record<string, string>,
+) {
+  const lookUpPeople = React.useCallback(
+    async (entries: RecycleBinListEntry[], known: Record<string, string>) => {
+      const wanted = [...new Set(entries.map((e) => e.deletedBy).filter((id): id is string => !!id && !(id in known)))];
+      const find = (adapter as { find?: (o: string, q: unknown) => Promise<unknown> } | null)?.find;
+      if (wanted.length === 0 || typeof find !== 'function') return;
+      try {
+        const res = await find.call(adapter, 'sys_user', { $filter: { id: { $in: wanted } }, $top: wanted.length });
+        const rows = (Array.isArray(res) ? res : ((res as { data?: unknown[] } | null)?.data ?? [])) as Record<string, unknown>[];
+        const found: Record<string, string> = {};
+        for (const row of rows) {
+          const label = row?.id != null ? personLabel(row) : '';
+          if (label) found[String(row.id)] = label;
+        }
+        if (Object.keys(found).length > 0) setPeople((prev) => ({ ...prev, ...found }));
+      } catch {
+        /* the id stays the text */
+      }
+    },
+    [adapter, setPeople],
+  );
+  const peopleRef = React.useRef(people);
+  peopleRef.current = people;
+  return { lookUpPeople, peopleRef };
+}
+
+/** A timestamp and a date in the display locale; an unreadable one as given, none as a dash. */
+function useDisplayTimes() {
   const displayLocale = useDisplayLocale();
+  const when = (at: string | null) => {
+    if (!at) return '—';
+    const d = new Date(at);
+    return Number.isNaN(d.getTime()) ? at : d.toLocaleString(displayLocale);
+  };
+  const day = (at: string | null) => {
+    if (!at) return '—';
+    const d = new Date(at);
+    return Number.isNaN(d.getTime()) ? at : d.toLocaleDateString(displayLocale);
+  };
+  return { when, day };
+}
+
+export function RecycleBinSection({
+  objectName,
+  objectLabel,
+  onChanged,
+}: {
+  objectName: string;
+  objectLabel: string;
+  /** Told after a restore or an empty changed the bin (the page re-reads its counts). */
+  onChanged?: () => void;
+}) {
+  const { t } = useObjectTranslation();
   const adapter = useAdapter();
   const metadata = useMetadata();
   const { effectiveObjects } = usePermissions();
@@ -138,31 +255,7 @@ export function RecycleBinSection({ objectName, objectLabel }: { objectName: str
   const [emptying, setEmptying] = React.useState(false);
   const [people, setPeople] = React.useState<Record<string, string>>({});
   const [nonce, setNonce] = React.useState(0);
-
-  /** Name the people a page cites: one batched `sys_user` read; a refused read leaves the ids. */
-  const lookUpPeople = React.useCallback(
-    async (entries: RecycleBinListEntry[], known: Record<string, string>) => {
-      const wanted = [...new Set(entries.map((e) => e.deletedBy).filter((id): id is string => !!id && !(id in known)))];
-      const find = (adapter as { find?: (o: string, q: unknown) => Promise<unknown> } | null)?.find;
-      if (wanted.length === 0 || typeof find !== 'function') return;
-      try {
-        const res = await find.call(adapter, 'sys_user', { $filter: { id: { $in: wanted } }, $top: wanted.length });
-        const rows = (Array.isArray(res) ? res : ((res as { data?: unknown[] } | null)?.data ?? [])) as Record<string, unknown>[];
-        const found: Record<string, string> = {};
-        for (const row of rows) {
-          const label = row?.id != null ? personLabel(row) : '';
-          if (label) found[String(row.id)] = label;
-        }
-        if (Object.keys(found).length > 0) setPeople((prev) => ({ ...prev, ...found }));
-      } catch {
-        /* the id stays the text */
-      }
-    },
-    [adapter],
-  );
-
-  const peopleRef = React.useRef(people);
-  peopleRef.current = people;
+  const { lookUpPeople, peopleRef } = usePeopleLookUp(adapter, setPeople, people);
 
   React.useEffect(() => {
     let live = true;
@@ -218,6 +311,7 @@ export function RecycleBinSection({ objectName, objectLabel }: { objectName: str
       setRead((prev) =>
         prev.kind === 'ready' ? { ...prev, entries: prev.entries.filter((e) => e.id !== entry.id) } : prev,
       );
+      onChanged?.();
     }
   };
 
@@ -228,6 +322,7 @@ export function RecycleBinSection({ objectName, objectLabel }: { objectName: str
       const { removed } = await doors.empty(objectName);
       toast.success(t('recycleBin.page.emptied', { count: removed }));
       setRead({ kind: 'ready', entries: [], hasMore: false });
+      onChanged?.();
     } catch (err) {
       toast.error(t('recycleBin.page.emptyFailed', { object: objectLabel }), { description: failureText(t, err, labels) });
     } finally {
@@ -235,16 +330,7 @@ export function RecycleBinSection({ objectName, objectLabel }: { objectName: str
     }
   };
 
-  const when = (at: string | null) => {
-    if (!at) return '—';
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleString(displayLocale);
-  };
-  const day = (at: string | null) => {
-    if (!at) return '—';
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleDateString(displayLocale);
-  };
+  const { when, day } = useDisplayTimes();
 
   let body: React.ReactNode;
   if (read.kind === 'loading') {
@@ -377,6 +463,234 @@ export function RecycleBinSection({ objectName, objectLabel }: { objectName: str
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/**
+ * objectstack#39474 — the overview: one page of the entries of every object
+ * whose bin the caller manages (`recycleBin.overview`), newest first, with an
+ * Object column. `objects` are the listed (managed) catalog entries, which
+ * name each entry's object by label. Restore is per entry, under the entry's
+ * own object, as the per-object page restores; there is no empty here.
+ */
+export function RecycleBinOverview({
+  objects,
+  onCounts,
+}: {
+  objects: CatalogEntry[];
+  /** Told each page's per-object counts, for the list beside it. */
+  onCounts?: (page: RecycleBinOverviewPage) => void;
+}) {
+  const { t } = useObjectTranslation();
+  const adapter = useAdapter();
+  const metadata = useMetadata();
+  const { effectiveObjects } = usePermissions();
+  const doors = React.useMemo(() => recycleBinDoorsOf(adapter), [adapter]);
+  const { when, day } = useDisplayTimes();
+
+  const definitions = (metadata.objects ?? []) as Array<{ name?: unknown; label?: unknown } | null>;
+  const definitionOf = (name: string) => definitions.find((o) => o?.name === name);
+  const labelOf = (name: string) => {
+    const listed = objects.find((o) => o.name === name)?.label;
+    if (listed) return listed;
+    const label = definitionOf(name)?.label;
+    return typeof label === 'string' && label !== '' ? label : name;
+  };
+
+  const [read, setRead] = React.useState<BinRead>({ kind: 'loading' });
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [restoring, setRestoring] = React.useState<string | null>(null);
+  const [people, setPeople] = React.useState<Record<string, string>>({});
+  const [nonce, setNonce] = React.useState(0);
+  const { lookUpPeople, peopleRef } = usePeopleLookUp(adapter, setPeople, people);
+  const onCountsRef = React.useRef(onCounts);
+  onCountsRef.current = onCounts;
+  const countsRef = React.useRef<RecycleBinOverviewPage['counts']>([]);
+
+  /** The sentence for a failed read: a known door code's, else the server message. */
+  const failure = (err: unknown) =>
+    recycleBinRestoreRefusalText(t, err, recycleBinRefusalLabelsOf('', undefined, labelOf)) ??
+    (err instanceof Error ? err.message : '');
+
+  React.useEffect(() => {
+    let live = true;
+    setRead({ kind: 'loading' });
+    if (typeof doors?.overview !== 'function') {
+      setRead({ kind: 'failed', message: t('recycleBin.refusal.notAvailable') });
+      return;
+    }
+    doors.overview({ limit: RECYCLE_BIN_PAGE_SIZE, offset: 0 }).then(
+      (page) => {
+        if (!live) return;
+        setRead({ kind: 'ready', entries: page.entries, hasMore: page.hasMore });
+        countsRef.current = page.counts;
+        onCountsRef.current?.(page);
+        void lookUpPeople(page.entries, peopleRef.current);
+      },
+      (err) => {
+        if (live) setRead({ kind: 'failed', message: failure(err) });
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // `t` and the labels only word a failure; a language change does not re-read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doors, nonce, lookUpPeople]);
+
+  const loadMore = async () => {
+    if (typeof doors?.overview !== 'function' || read.kind !== 'ready') return;
+    setLoadingMore(true);
+    try {
+      const page = await doors.overview({ limit: RECYCLE_BIN_PAGE_SIZE, offset: read.entries.length });
+      setRead((prev) =>
+        prev.kind === 'ready' ? { kind: 'ready', entries: [...prev.entries, ...page.entries], hasMore: page.hasMore } : prev,
+      );
+      countsRef.current = page.counts;
+      onCountsRef.current?.(page);
+      void lookUpPeople(page.entries, peopleRef.current);
+    } catch (err) {
+      toast.error(t('recycleBin.page.overviewLoadFailed'), { description: failure(err) });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const restoreEntry = async (entry: RecycleBinListEntry) => {
+    const restore = recycleBinRestoreOf(adapter as Parameters<typeof recycleBinRestoreOf>[0], entry.object, effectiveObjects);
+    if (!restore) return;
+    const objectDef = definitionOf(entry.object);
+    setRestoring(entry.id);
+    const restored = await recordDelete.undo(
+      {
+        t,
+        label: labelOf(entry.object),
+        objectDef,
+        toast,
+        refusalLabels: recycleBinRefusalLabelsOf(entry.object, objectDef, labelOf),
+        restore,
+      },
+      entryRecord(entry),
+      entry.id,
+    );
+    setRestoring(null);
+    if (restored) {
+      setRead((prev) =>
+        prev.kind === 'ready' ? { ...prev, entries: prev.entries.filter((e) => e.id !== entry.id) } : prev,
+      );
+      // The count beside the list moves with it.
+      const counts = countsRef.current.map((c) => (c.object === entry.object ? { ...c, count: c.count - 1 } : c));
+      countsRef.current = counts;
+      onCountsRef.current?.({ counts, entries: [], hasMore: false });
+    }
+  };
+
+  let body: React.ReactNode;
+  if (read.kind === 'loading') {
+    body = (
+      <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground" data-testid="recycle-bin-overview-loading">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      </div>
+    );
+  } else if (read.kind === 'failed') {
+    body = (
+      <div role="alert" className="space-y-2 text-sm" data-testid="recycle-bin-overview-load-failed">
+        <div className="flex items-start gap-2 text-destructive">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            {t('recycleBin.page.overviewLoadFailed')} {read.message}
+          </span>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setNonce((n) => n + 1)}>
+          {t('setupAssignments.retry')}
+        </Button>
+      </div>
+    );
+  } else if (read.entries.length === 0) {
+    body = (
+      <p className="py-2 text-sm text-muted-foreground" data-testid="recycle-bin-overview-empty">
+        {t('recycleBin.page.overviewEmpty')}
+      </p>
+    );
+  } else {
+    body = (
+      <>
+        <table className="w-full text-sm" data-testid="recycle-bin-overview-entries">
+          <thead>
+            <tr className="border-b text-left text-xs text-muted-foreground">
+              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colRecord')}</th>
+              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colObject')}</th>
+              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colDeletedBy')}</th>
+              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colDeletedAt')}</th>
+              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colKeptUntil')}</th>
+              <th className="py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {read.entries.map((entry) => {
+              const name = getRecordDisplayName(definitionOf(entry.object), entryRecord(entry));
+              const related = entry.recordCount - 1;
+              const canRestore = !!recycleBinRestoreOf(
+                adapter as Parameters<typeof recycleBinRestoreOf>[0],
+                entry.object,
+                effectiveObjects,
+              );
+              return (
+                <tr key={entry.id} className="border-b last:border-0" data-testid="recycle-bin-overview-entry">
+                  <td className="py-2 pr-3">
+                    <span className="block font-medium">{name}</span>
+                    {related > 0 && (
+                      <span className="block text-xs text-muted-foreground">
+                        {t('recycleBin.page.related', { count: related })}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-3">{labelOf(entry.object)}</td>
+                  <td className="py-2 pr-3">{entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'}</td>
+                  <td className="py-2 pr-3 whitespace-nowrap">{when(entry.deletedAt)}</td>
+                  <td className="py-2 pr-3 whitespace-nowrap">{day(entry.purgeAfter)}</td>
+                  <td className="py-2 text-right">
+                    {canRestore && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1 text-xs"
+                        disabled={restoring !== null}
+                        onClick={() => void restoreEntry(entry)}
+                      >
+                        {restoring === entry.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        )}
+                        {t('recycleBin.page.restore')}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {read.hasMore && (
+          <div className="pt-3">
+            <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+              {loadingMore && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {t('recycleBin.page.loadMore')}
+            </Button>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div data-testid="recycle-bin-overview">
+      <h2 className="text-base font-semibold">{t('recycleBin.page.allTitle')}</h2>
+      <div className="mt-4 rounded-md border">
+        <div className="overflow-x-auto px-4 py-3">{body}</div>
+      </div>
     </div>
   );
 }

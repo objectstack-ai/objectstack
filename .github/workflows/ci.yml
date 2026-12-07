@@ -616,6 +616,15 @@ jobs:
               # the build (its step says why there): a change to the gate runs
               # the gate.
               - 'scripts/check-temporal-live-filter.mjs'
+              # [#40122] The skill eval gate Build Core runs for the catalog's
+              # own-answer walk (its step says why there), and its first-party
+              # imports. Lint UI runs it too; these rows make a change to the
+              # gate start Build Core as well. (`ui/scripts/invoked-as.mjs`,
+              # its fifth import, is a build-input row above.)
+              - 'ui/scripts/check-skill-eval-tokens.mjs'
+              - 'ui/scripts/skill-bundle-root.mjs'
+              - 'ui/scripts/skill-eval-own-answer.mjs'
+              - 'ui/scripts/ui-root.mjs'
             # Test inputs that live OUTSIDE every package (#9829, #10015). Packages
             # whose suites read across their own boundary declare that radius in
             # scripts/check-cross-package-test-inputs.mjs, and turbo.json mirrors each
@@ -730,7 +739,12 @@ jobs:
             #     objectstack#26097. Lint UI's skill gates (skills-paths,
             #     skill-examples, skill-eval-tokens, doc-json,
             #     shell-escape-residue) and Test UI's skill readers find it
-            #     through `ui/scripts/skill-bundle-root.mjs`;
+            #     through `ui/scripts/skill-bundle-root.mjs`. It is not the
+            #     only bundle they read: since objectstack#40120
+            #     skill-eval-tokens also walks every other `skills/*/evals/`
+            #     for cases that forbid their own answer, and this row does
+            #     not schedule that read. Build Core runs the same gate for
+            #     it (`core` holds `skills/**`, objectstack#40122);
             #   - `content/docs/frontend/**`, the ObjectUI SDK pages since the
             #     objectui.org docs folded into this site. Lint UI's doc gates
             #     (doc-types, doc-snippets, doc-json, doc-fences, spec-symbols)
@@ -3506,7 +3520,22 @@ jobs:
       - name: temporal_live covers every source a live test loads
         run: node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs
 
-      # ── Turbo remote cache (#21186) ─────────────────────────────────────
+      # [#40122] The skill eval gate's own-answer walk over the WHOLE catalog
+      # (`ui/scripts/skill-eval-own-answer.mjs`, #40120): a case whose
+      # `must_not_contain` holds a token its own `expected_output` writes. Lint
+      # UI runs the same gate, but the `ui` filter holds `skills/objectui/**`
+      # alone, so a PR editing only `skills/objectstack-*/evals/**` started
+      # neither Lint UI nor Test UI: a self-forbidding case landed green and
+      # went red on the next ui PR instead. `core` holds `skills/**`, so Build
+      # Core starts on that edit, on its PR and in the queue. The gate and its
+      # imports are Node builtins only (Lint UI runs it before its own
+      # install), so no ui install happens here; it reads no `dist/`, so it
+      # runs before the build. Self-test first, as Lint UI runs it: a broken
+      # judgement must not read as a clean catalog (milliseconds).
+      - name: Skill eval own-answer walk over the whole catalog
+        run: node ui/scripts/check-skill-eval-tokens.mjs --self-test && node ui/scripts/check-skill-eval-tokens.mjs
+
+      # ── Turbo remote cache (#21186)─────────────────────────────────────
       # Vercel's managed Turborepo remote cache. objectstack-ai/cloud's
       # test.yml builds this repo at its pinned SHA with the same command and
       # reads/writes the same Vercel team, and the task hashes are identical

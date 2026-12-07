@@ -506,6 +506,7 @@ const ar = {
       refusedRange: "لم يتم الحفظ: {{detail}}",
       latitude: "خط العرض",
       longitude: "خط الطول",
+      useMyLocation: "استخدام موقعي",
       refusedResidueOne:
         "لم يتم الحفظ: {{name}} «{{text}}» ليس رقمًا. أدخل أرقامًا عشرية عادية (مثال: 30.2741, 120.1551).",
       refusedResidue:
@@ -531,6 +532,11 @@ const ar = {
       minute: "الدقيقة",
       invalid:
         "لم يتم الحفظ: «{{value}}» ليس تاريخًا. اكتبه بالصيغة {{format}} أو اختره من التقويم.",
+    },
+    timePicker: {
+      openClock: "فتح منتقي الوقت",
+      invalid:
+        "لم يتم الحفظ: «{{value}}» ليس وقتًا. اكتبه بالصيغة {{format}} أو اختره من الساعة.",
     },
     number: {
       badInput:
@@ -1595,6 +1601,7 @@ const ar = {
     longContentDiscardPrompt: 'تجاهل التغييرات؟',
     longContentKeepEditing: 'متابعة التحرير',
     longContentDiscard: 'تجاهل',
+    editInForm: 'تعديل في النموذج',
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
     unknownUser: "غير معروف",
@@ -3992,6 +3999,9 @@ const ar = {
     conversationUnavailable: "لم تعد هذه المحادثة متاحة",
     appUnavailable: "التطبيق غير متاح",
     starredWhen: "أُضيف إلى المفضلة {{time}}",
+    allFavorites: "كل المفضلة",
+    favoritesUnowned: "أخرى",
+    favoriteEvicted: "تم بلوغ الحد الأقصى للمفضلة ({{max}}): أُزيل «{{name}}» من المفضلة",
     allReports: "كل التقارير",
     collapse: 'طي الشريط الجانبي',
     expand: 'توسيع الشريط الجانبي',
@@ -4564,7 +4574,7 @@ const ar = {
     },
     page: {
       title: "سلة المحذوفات",
-      subtitle: "اختر كائنًا لعرض سجلاته المحذوفة أو استعادتها أو إفراغ سلة المحذوفات الخاصة به. يُحتفظ بالسجل المحذوف حتى التاريخ المعروض، ثم يُزال نهائيًا.",
+      subtitle: "كل السجلات المحذوفة في سلال المحذوفات التي تديرها، الأحدث أولًا. اختر كائنًا لعرض سجلاته فقط أو لإفراغ سلة المحذوفات الخاصة به. يُحتفظ بالسجل المحذوف حتى التاريخ المعروض، ثم يُزال نهائيًا.",
       objectsList: "الكائنات",
       objectsFilter: "تصفية الكائنات",
       noObjectsTitle: "لا توجد سلة محذوفات لإدارتها",
@@ -4597,6 +4607,17 @@ const ar = {
       emptied_many: "السجلات المحذوفة التي أُزيلت نهائيًا: {{count}}",
       emptied_other: "السجلات المحذوفة التي أُزيلت نهائيًا: {{count}}",
       emptyFailed: "تعذّر إفراغ سلة محذوفات {{object}}.",
+      allTitle: "كل السجلات المحذوفة",
+      colObject: "الكائن",
+      overviewEmpty: "لا توجد سجلات محذوفة في سلال المحذوفات التي تديرها.",
+      overviewLoadFailed: "تعذّرت قراءة سلة المحذوفات.",
+      entryCount: "السجلات المحذوفة: {{count}}",
+      entryCount_zero: "السجلات المحذوفة: {{count}}",
+      entryCount_one: "السجلات المحذوفة: {{count}}",
+      entryCount_two: "السجلات المحذوفة: {{count}}",
+      entryCount_few: "السجلات المحذوفة: {{count}}",
+      entryCount_many: "السجلات المحذوفة: {{count}}",
+      entryCount_other: "السجلات المحذوفة: {{count}}",
     },
   },
   objectActions: {
@@ -4657,6 +4678,16 @@ const ar = {
     preferences: "التفضيلات",
     theme: "السمة",
     language: "اللغة",
+    languageSearch: 'البحث عن لغة',
+    languageDialogDescription: 'لغة الواجهة والرسائل المرسلة إليك.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'لغتك وسمتك وإشعاراتك',
+      accountTitle: 'هذا الحساب',
+      accountDescription: 'لغة الواجهة والإشعارات والرسائل المرسلة إليك، أينما سجّلت الدخول.',
+      browserTitle: 'هذا المتصفح',
+      browserDescription: 'محفوظة في هذا المتصفح فقط. يحتفظ كل متصفح أو جهاز آخر بإعداداته الخاصة.',
+    },
   },
   report: {
     total: "الإجمالي",
@@ -5593,6 +5624,7 @@ const ar = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'تتطلب هذه الموافقة إدخال بيانات القرار — افتحها لاتخاذ القرار.',
     recordUnresolvable: 'لا يمكن فتح هذا السجل',
     loadMore: 'تحميل المزيد',
     loadingMore: 'جارٍ التحميل…',
@@ -6717,6 +6749,7 @@ const ar = {
     relatedList: {
       sourceUnresolved: "تعذّر تحديد مصدر بيانات هذه القائمة المرتبطة",
       parentUnreadable: "تعذّرت قراءة السجل الأصل لهذه القائمة المرتبطة",
+      parentAbsent: "لا يطابق أي سجل «{{object}}» ربط السجل الأصل لهذه القائمة المرتبطة، لذلك لا يوجد سجل أصل لعرض السجلات المرتبطة به.",
     },
     form: {
       sourceUnresolved: "تعذّر تحديد مصدر بيانات هذا النموذج",

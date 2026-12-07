@@ -53,6 +53,7 @@ export const en: TranslationData = {
         nav_account_menu_settings: { label: 'Account Settings' },
         nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profile' },
+        nav_account_preferences: { label: 'Preferences' },
         nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Notification Settings' },
         nav_account_approvals: { label: 'Approvals' },

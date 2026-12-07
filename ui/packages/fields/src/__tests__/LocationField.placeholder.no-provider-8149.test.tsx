@@ -36,7 +36,13 @@ const undeclared: LocationFieldMeta = { name: 'site', label: 'Site', type: 'loca
 
 function placeholderOf(field: LocationFieldMeta): string | null {
   const { container } = render(<LocationField value={null} onChange={vi.fn()} field={field} />);
-  return (container.querySelector('input') as HTMLInputElement).getAttribute('placeholder');
+  // Two boxes since objectstack#40010, each hinted by its own noun; read
+  // together, latitude first, they are the pair hint this file pins. An
+  // authored placeholder sits on the latitude box alone.
+  const hints = Array.from(container.querySelectorAll('input'))
+    .map((input) => input.getAttribute('placeholder'))
+    .filter((hint): hint is string => hint !== null);
+  return hints.length ? hints.join(', ') : null;
 }
 
 describe('LocationField placeholder with no i18n configured (objectui#8149)', () => {

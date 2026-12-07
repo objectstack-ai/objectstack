@@ -494,6 +494,7 @@ const zh = {
       refusedRange: '未保存：{{detail}}',
       latitude: '纬度',
       longitude: '经度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未保存：{{name}}“{{text}}”不是数字。请输入普通小数（例如 30.2741, 120.1551）。',
       refusedResidue:
@@ -519,6 +520,11 @@ const zh = {
       minute: '分钟',
       invalid:
         '未保存：“{{value}}”不是有效日期。请按 {{format}} 格式输入，或从日历中选择。',
+    },
+    timePicker: {
+      openClock: '打开时间选择',
+      invalid:
+        '未保存：“{{value}}”不是有效时间。请按 {{format}} 格式输入，或从时钟中选择。',
     },
     number: {
       badInput:
@@ -1492,6 +1498,7 @@ const zh = {
     longContentDiscardPrompt: '放弃更改？',
     longContentKeepEditing: '继续编辑',
     longContentDiscard: '放弃',
+    editInForm: '在表单中编辑',
     lockedByApproval: '审批中已锁定',
     lockedTooltip: '该记录有待审批的请求，编辑已被锁定',
     lockedByState: '当前状态下不可编辑',
@@ -3805,6 +3812,9 @@ const zh = {
     conversationUnavailable: '该对话已不可用',
     appUnavailable: '应用不可用',
     starredWhen: '{{time}}收藏',
+    allFavorites: '全部收藏',
+    favoritesUnowned: '其他',
+    favoriteEvicted: '已达 {{max}} 个上限，「{{name}}」已移出收藏',
     allReports: '全部报表',
     collapse: '收起侧边栏',
     expand: '展开侧边栏',
@@ -4556,7 +4566,7 @@ const zh = {
     },
     page: {
       title: "回收站",
-      subtitle: "选择一个对象，查看它已删除的记录，恢复记录或清空它的回收站。已删除的记录会保留到所示日期，之后被永久移除。",
+      subtitle: "你所管理的回收站中的全部已删除记录，最新删除的在前。选择一个对象，可只看它的记录或清空它的回收站。已删除的记录会保留到所示日期，之后被永久移除。",
       objectsList: "对象",
       objectsFilter: "筛选对象",
       noObjectsTitle: "没有可管理的回收站",
@@ -4581,6 +4591,13 @@ const zh = {
       emptied_one: "已永久移除 {{count}} 条已删除的记录",
       emptied_other: "已永久移除 {{count}} 条已删除的记录",
       emptyFailed: "无法清空{{object}}的回收站。",
+      allTitle: "全部已删除记录",
+      colObject: "对象",
+      overviewEmpty: "你所管理的回收站中没有已删除的记录。",
+      overviewLoadFailed: "无法读取回收站。",
+      entryCount: "{{count}} 条已删除记录",
+      entryCount_one: "{{count}} 条已删除记录",
+      entryCount_other: "{{count}} 条已删除记录",
     },
   },
   objectActions: {
@@ -4633,6 +4650,16 @@ const zh = {
     preferences: '偏好设置',
     theme: '主题',
     language: '语言',
+    languageSearch: '搜索语言',
+    languageDialogDescription: '界面以及发给您的消息所使用的语言。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '您的语言、主题和通知',
+      accountTitle: '本账户',
+      accountDescription: '界面以及发给您的通知和消息所使用的语言，在任何地方登录都生效。',
+      browserTitle: '本浏览器',
+      browserDescription: '只保存在这个浏览器里，其他浏览器或设备各自保存。',
+    },
   },
   organizations: {
     mine: '我的组织',
@@ -5437,6 +5464,7 @@ const zh = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '此审批需要填写决策信息，请打开后再处理。',
     recordUnresolvable: '无法打开此记录',
     loadMore: '加载更多',
     loadingMore: '加载中…',
@@ -6116,6 +6144,7 @@ const zh = {
     relatedList: {
       sourceUnresolved: '无法解析此相关列表的数据源',
       parentUnreadable: '无法读取此相关列表的父记录',
+      parentAbsent: '没有与此相关列表的父记录绑定匹配的“{{object}}”记录，因此没有可列出相关记录的父记录。',
     },
     form: {
       sourceUnresolved: '无法解析此表单的数据源',

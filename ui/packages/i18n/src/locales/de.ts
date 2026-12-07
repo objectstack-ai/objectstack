@@ -484,6 +484,7 @@ const de = {
       refusedRange: "Nicht gespeichert: {{detail}}",
       latitude: "Breitengrad",
       longitude: "Längengrad",
+      useMyLocation: "Meinen Standort verwenden",
       refusedResidueOne:
         "Nicht gespeichert: {{name}} „{{text}}“ ist keine Zahl. Geben Sie einfache Dezimalzahlen ein (Beispiel: 30.2741, 120.1551).",
       refusedResidue:
@@ -509,6 +510,11 @@ const de = {
       minute: "Minute",
       invalid:
         "Nicht gespeichert: „{{value}}“ ist kein Datum. Geben Sie es als {{format}} ein oder wählen Sie es im Kalender aus.",
+    },
+    timePicker: {
+      openClock: "Uhrzeitauswahl öffnen",
+      invalid:
+        "Nicht gespeichert: „{{value}}“ ist keine Uhrzeit. Geben Sie sie als {{format}} ein oder wählen Sie sie in der Uhr aus.",
     },
     number: {
       badInput:
@@ -1458,6 +1464,7 @@ const de = {
     longContentDiscardPrompt: 'Änderungen verwerfen?',
     longContentKeepEditing: 'Weiter bearbeiten',
     longContentDiscard: 'Verwerfen',
+    editInForm: 'Im Formular bearbeiten',
     systemActor: "System",
     impersonatedActor: "{{admin}} im Auftrag von {{user}}",
     unknownUser: "Unbekannt",
@@ -3669,6 +3676,9 @@ const de = {
     conversationUnavailable: "Diese Unterhaltung ist nicht mehr verfügbar",
     appUnavailable: "App nicht verfügbar",
     starredWhen: "Als Favorit markiert {{time}}",
+    allFavorites: "Alle Favoriten",
+    favoritesUnowned: "Sonstige",
+    favoriteEvicted: "Limit von {{max}} Favoriten erreicht: „{{name}}“ wurde aus den Favoriten entfernt",
     allReports: "Alle Berichte",
     collapse: 'Seitenleiste einklappen',
     expand: 'Seitenleiste ausklappen',
@@ -4206,7 +4216,7 @@ const de = {
     },
     page: {
       title: "Papierkorb",
-      subtitle: "Wählen Sie ein Objekt, um seine gelöschten Datensätze zu sehen, sie wiederherzustellen oder seinen Papierkorb zu leeren. Ein gelöschter Datensatz wird bis zum angezeigten Datum aufbewahrt und danach endgültig entfernt.",
+      subtitle: "Alle gelöschten Datensätze der Papierkörbe, die Sie verwalten, die neuesten zuerst. Wählen Sie ein Objekt, um nur seine Datensätze zu sehen oder seinen Papierkorb zu leeren. Ein gelöschter Datensatz wird bis zum angezeigten Datum aufbewahrt und danach endgültig entfernt.",
       objectsList: "Objekte",
       objectsFilter: "Objekte filtern",
       noObjectsTitle: "Kein Papierkorb zu verwalten",
@@ -4231,6 +4241,13 @@ const de = {
       emptied_one: "{{count}} gelöschter Datensatz endgültig entfernt",
       emptied_other: "{{count}} gelöschte Datensätze endgültig entfernt",
       emptyFailed: "Der Papierkorb von {{object}} konnte nicht geleert werden.",
+      allTitle: "Alle gelöschten Datensätze",
+      colObject: "Objekt",
+      overviewEmpty: "In den Papierkörben, die Sie verwalten, liegen keine gelöschten Datensätze.",
+      overviewLoadFailed: "Der Papierkorb konnte nicht gelesen werden.",
+      entryCount: "{{count}} gelöschte Datensätze",
+      entryCount_one: "{{count}} gelöschter Datensatz",
+      entryCount_other: "{{count}} gelöschte Datensätze",
     },
   },
   objectActions: {
@@ -4283,6 +4300,16 @@ const de = {
     preferences: "Einstellungen",
     theme: "Design",
     language: "Sprache",
+    languageSearch: 'Sprachen suchen',
+    languageDialogDescription: 'Die Sprache der Oberfläche und der Nachrichten, die an Sie gesendet werden.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Ihre Sprache, Ihr Design und Ihre Benachrichtigungen',
+      accountTitle: 'Dieses Konto',
+      accountDescription: 'Die Sprache der Oberfläche und der Benachrichtigungen und Nachrichten an Sie, wo immer Sie sich anmelden.',
+      browserTitle: 'Dieser Browser',
+      browserDescription: 'Nur in diesem Browser gespeichert. Andere Browser oder Geräte behalten ihre eigenen Einstellungen.',
+    },
   },
   report: {
     total: "Gesamt",
@@ -5179,6 +5206,7 @@ const de = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Diese Genehmigung erfasst Entscheidungsangaben – öffnen Sie sie, um zu entscheiden.',
     recordUnresolvable: 'Dieser Datensatz kann nicht geöffnet werden',
     loadMore: 'Mehr laden',
     loadingMore: 'Wird geladen…',
@@ -6070,6 +6098,7 @@ const de = {
     relatedList: {
       sourceUnresolved: "Die Datenquelle dieser Bezugsliste konnte nicht aufgelöst werden",
       parentUnreadable: "Der übergeordnete Datensatz dieser Bezugsliste konnte nicht gelesen werden",
+      parentAbsent: "Kein „{{object}}“-Datensatz entspricht der übergeordneten Bindung dieser Bezugsliste, daher gibt es keinen übergeordneten Datensatz, zu dem Bezugsdatensätze aufgelistet werden können.",
     },
     form: {
       sourceUnresolved: "Die Datenquelle dieses Formulars konnte nicht aufgelöst werden",

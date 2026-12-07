@@ -38,6 +38,7 @@ export const ptBR: TranslationData = {
         nav_account_menu_settings: { label: 'Configurações da conta' },
         nav_account_menu_setup: { label: 'Configuração' },
         nav_account_profile: { label: 'Perfil' },
+        nav_account_preferences: { label: 'Preferências' },
         nav_account_notifications: { label: 'Notificações' },
         nav_account_notification_settings: { label: 'Configurações de notificação' },
         nav_account_approvals: { label: 'Minhas aprovações pendentes' },

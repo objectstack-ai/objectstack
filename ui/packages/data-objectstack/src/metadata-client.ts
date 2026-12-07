@@ -491,6 +491,16 @@ export interface MetadataClientSaveOptions {
    * so this client cannot send them. Omit for any other caller.
    */
   surface?: Exclude<DraftChange['by'], 'copilot' | 'mcp'>;
+  /**
+   * The create intent (objectstack#39998), sent as `?createOnly=true`: this
+   * save is a CREATE, refused `409 METADATA_CONFLICT` with nothing written
+   * when an item of this name already exists in the target package, published
+   * or as a pending draft (`SaveMetaItemRequestSchema.createOnly`). A create
+   * page sends it; {@link ifNoneMatch} alone does not cover a published item
+   * with no pending draft. The same name in another package is not judged.
+   * Only `true` reaches the wire; `false` or omitted, the save is the plain one.
+   */
+  createOnly?: boolean;
 }
 
 export interface MetadataGetOptions {
@@ -532,8 +542,8 @@ export interface MetadataGetOptions {
 
 // `surface` is a SAVE input (`?surface=` on `PUT`); the delete door reads no
 // such parameter, so a delete option of that name would be declared and never
-// sent (objectui#12725).
-export interface MetadataDeleteOptions extends Omit<MetadataClientSaveOptions, 'surface'> {
+// sent (objectui#12725). `createOnly` is a save input too (objectstack#39998).
+export interface MetadataDeleteOptions extends Omit<MetadataClientSaveOptions, 'surface' | 'createOnly'> {
   /**
    * Target state. `'draft'` discards the pending draft (keeps the
    * published overlay intact). Omit to reset the active overlay back
@@ -1524,6 +1534,8 @@ export class MetadataClient {
     // objectui#12725 - once, and only when stated: the doors refuse a repeated
     // `?surface=` (the arity rule), and an absent one is recorded as `api`.
     if (options.surface) params.push(`surface=${encodeURIComponent(options.surface)}`);
+    // objectstack#39998 - only the opt-in reaches the wire.
+    if (options.createOnly) params.push('createOnly=true');
     const qs = params.length ? `?${params.join('&')}` : '';
     const url = `${this.base}/${encodeURIComponent(type)}/${encodeURIComponent(name)}${qs}`;
     const headers: Record<string, string> = {

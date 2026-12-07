@@ -188,7 +188,8 @@ describe('an approval request reaches a linked approver by Slack DM (#34730)', (
     expect(dm.text).toMatch(new RegExp(`^\\*<${t.link.replace(/[.?]/g, '\\$&')}\\|Approval requested>\\*\\nA decision on Invoice .+ is waiting on you\\.$`));
     // The same link the e-mail carries.
     const mail = t.sent.find((m) => m.to === `${APPROVER}@example.com`);
-    expect(String(mail?.text).endsWith(`Open the approval: ${t.link}`)).toBe(true);
+    // The built-in mail is html (ruling 7473784420): the link line is element text, escaped.
+    expect(String(mail?.html)).toContain(`<p>Open the approval: ${t.link.replace(/&/g, '&amp;')}</p>`);
   });
 
   it('the approver muted slack: inbox and e-mail, no DM', async () => {

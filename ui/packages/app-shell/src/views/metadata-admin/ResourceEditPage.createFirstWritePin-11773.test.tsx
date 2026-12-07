@@ -39,6 +39,8 @@ const server = {
   /** Rows the list reads do not serve yet: a draft another writer saves between the create's check and its write. */
   unlisted: new Set<string>(),
   puts: [] as Array<{ name: string; ifMatch: string | null; ifNoneMatch: string | null; status: number }>,
+  /** objectstack#39998 — each PUT's `?createOnly=` values, in order. */
+  createOnly: [] as string[][],
   seq: 0,
 };
 
@@ -86,6 +88,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       (ifMatch !== null && ifMatch !== head) || (ifNoneMatch !== null && head !== null);
     const status = ifMatch !== null && ifNoneMatch !== null ? 400 : refused ? 409 : 200;
     server.puts.push({ name: seg[1]!, ifMatch, ifNoneMatch, status });
+    server.createOnly.push(url.searchParams.getAll('createOnly'));
     if (status === 400) return json(400, { error: { code: 'VALIDATION_ERROR', message: 'Send If-Match or If-None-Match, not both.' } });
     if (status === 409) {
       return json(409, {
@@ -152,6 +155,7 @@ beforeEach(() => {
   server.packages.clear();
   server.unlisted.clear();
   server.puts = [];
+  server.createOnly = [];
   server.seq = 0;
 });
 afterEach(() => {
@@ -208,7 +212,8 @@ describe('MetadataResourceEditPage — a create sends If-None-Match: * (objectui
     server.drafts.set('doc/new_guide', { body: { name: 'new_guide', content: '# Someone else\'s' }, version: 'hmac-sha256:theirs' });
     server.packages.set('doc/new_guide', 'app.test');
     await createNewGuide();
-    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('new_guide'));
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence());
+    expect(screen.getByTestId('resource-edit-error')).not.toHaveTextContent('”: new_guide');
     expect(server.puts).toEqual([]);
     expect(server.drafts.get('doc/new_guide')?.body).toEqual({ name: 'new_guide', content: '# Someone else\'s' });
     // The page stays on the create form: nothing was created.
@@ -219,13 +224,16 @@ describe('MetadataResourceEditPage — a create sends If-None-Match: * (objectui
 /**
  * The page's refusal of a taken identifier, in the translated catalog's words:
  * its lead sentence, which the error box shows unfolded (`RefusalMessage`).
+ * A holder with no label of its own (objectstack#40125) is named once, by its
+ * identifier: the sentence with no label slot.
  */
-function takenSentence(label: string): string {
-  const sentence = tFormat('engine.studio.create.taken', 'en', {
-    type: translateMetadataType('doc', 'en', 'Documentation'),
-    name: 'new_guide',
-    label,
-  });
+function takenSentence(label?: string): string {
+  const vars = { type: translateMetadataType('doc', 'en', 'Documentation'), name: 'new_guide' };
+  if (label === undefined) {
+    const bare = tFormat('engine.studio.create.takenNoLabel', 'en', vars);
+    return bare.slice(0, bare.indexOf('”') + 1);
+  }
+  const sentence = tFormat('engine.studio.create.taken', 'en', { ...vars, label });
   return sentence.slice(0, sentence.indexOf(label) + label.length);
 }
 
@@ -257,9 +265,19 @@ describe('MetadataResourceEditPage — a create never saves over a same-package 
     server.packages.set('doc/new_guide', 'app.test');
     server.unlisted.add('doc/new_guide');
     await createNewGuide();
-    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('new_guide'));
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence());
+    expect(screen.getByTestId('resource-edit-error')).not.toHaveTextContent('”: new_guide');
     expect(server.puts).toEqual([{ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', status: 409 }]);
     expect(screen.queryByText(/has been modified since you loaded it/)).toBeNull();
     expect(server.drafts.get('doc/new_guide')?.body).toEqual({ name: 'new_guide', content: '# Raced' });
+  });
+});
+
+describe('MetadataResourceEditPage — a create states it is one: ?createOnly=true (objectstack#39998)', () => {
+  it('the create\'s PUT carries createOnly=true, once, beside the first-write pin', async () => {
+    await createNewGuide();
+    await waitFor(() => expect(server.puts).toHaveLength(1), { timeout: 8000 });
+    expect(server.puts[0]).toMatchObject({ name: 'new_guide', ifNoneMatch: '*' });
+    expect(server.createOnly).toEqual([['true']]);
   });
 });

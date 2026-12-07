@@ -691,6 +691,7 @@ const en = {
       refusedRange: 'Not saved: {{detail}}',
       latitude: 'latitude',
       longitude: 'longitude',
+      useMyLocation: 'Use my location',
       refusedResidueOne:
         'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
       refusedResidue:
@@ -751,6 +752,11 @@ const en = {
       minute: 'Minute',
       invalid:
         'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
+    },
+    timePicker: {
+      openClock: 'Open time picker',
+      invalid:
+        'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
     },
     number: {
       badInput:
@@ -1777,6 +1783,7 @@ const en = {
     longContentDiscardPrompt: 'Discard changes?',
     longContentKeepEditing: 'Keep editing',
     longContentDiscard: 'Discard',
+    editInForm: 'Edit in form',
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
@@ -4393,6 +4400,9 @@ const en = {
     conversationUnavailable: 'This conversation is no longer available',
     appUnavailable: 'App unavailable',
     starredWhen: 'Starred {{time}}',
+    allFavorites: 'All favorites',
+    favoritesUnowned: 'Other',
+    favoriteEvicted: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
     allReports: 'All reports',
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
@@ -5197,7 +5207,7 @@ const en = {
     },
     page: {
       title: "Recycle bin",
-      subtitle: "Pick an object to see its deleted records, restore them, or empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
+      subtitle: "Every deleted record whose recycle bin you manage, newest first. Pick an object to see only its records or to empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
       objectsList: "Objects",
       objectsFilter: "Filter objects",
       noObjectsTitle: "No recycle bin to manage",
@@ -5222,6 +5232,13 @@ const en = {
       emptied_one: "{{count}} deleted record removed for good",
       emptied_other: "{{count}} deleted records removed for good",
       emptyFailed: "Could not empty the recycle bin of {{object}}.",
+      allTitle: "All deleted records",
+      colObject: "Object",
+      overviewEmpty: "No deleted records are in the recycle bins you manage.",
+      overviewLoadFailed: "Could not read the recycle bin.",
+      entryCount: "{{count}} deleted records",
+      entryCount_one: "{{count}} deleted record",
+      entryCount_other: "{{count}} deleted records",
     },
   },
   objectActions: {
@@ -5277,6 +5294,16 @@ const en = {
     preferences: 'Preferences',
     theme: 'Theme',
     language: 'Language',
+    languageSearch: 'Search languages',
+    languageDialogDescription: 'The language of the interface and of the messages sent to you.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Your language, theme and notifications',
+      accountTitle: 'This account',
+      accountDescription: 'The language of the interface and of the notifications and messages sent to you, wherever you sign in.',
+      browserTitle: 'This browser',
+      browserDescription: 'Kept in this browser only. Another browser or device keeps its own.',
+    },
   },
   organizations: {
     mine: 'My Organizations',
@@ -6132,6 +6159,10 @@ const en = {
     },
   },
   approvalsInbox: {
+    // The quick-decision buttons' hint on a request whose step declares decision
+    // outputs (#2829). It lived only as the call site's inline English default,
+    // so no pack held it and every language read it in English.
+    needsDecisionInputs: 'This approval collects decision outputs — open it to decide.',
     recordUnresolvable: 'This record cannot be opened',
     loadMore: 'Load more',
     loadingMore: 'Loading…',
@@ -6972,6 +7003,8 @@ const en = {
       sourceUnresolved: 'This related list’s data source could not be resolved',
       // The panel drawn when the list's `parentDataSource` read fails.
       parentUnreadable: 'This related list’s parent record could not be read',
+      // The loud absence drawn when the list's `parentDataSource` answers no row (objectstack#40179).
+      parentAbsent: 'No “{{object}}” record matches this related list’s parent binding, so there is no parent record to list related records for.',
     },
     form: {
       sourceUnresolved: 'This form’s data source could not be resolved',

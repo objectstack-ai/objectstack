@@ -29,6 +29,7 @@ import {
   type EncodedAttachments,
 } from './sys-email-payload.js';
 import { withRecoveredHeaders } from './internal-header-readback.js';
+import { withDerivedTextPart } from './derived-text-part.js';
 import { SENDER_HEADER_NAMES } from '@objectstack/core';
 import {
   EMAIL_ATTACHMENT_RECLAIM_QUEUE,
@@ -508,7 +509,9 @@ export function normalizeMessage(
   if (input.replyTo) msg.replyTo = formatCallerAddress(input.replyTo, 'replyTo');
   if (input.attachments && input.attachments.length > 0) msg.attachments = input.attachments;
   if (input.headers && Object.keys(input.headers).length > 0) msg.headers = input.headers;
-  return msg;
+  // An html-only message gets its text part here, before the row is written,
+  // so a row-based re-delivery sends the same text (ruling 7480619614).
+  return withDerivedTextPart(msg);
 }
 
 /**

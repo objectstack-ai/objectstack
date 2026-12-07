@@ -453,6 +453,14 @@ export interface SharingRuleServiceOptions {
    * nothing), a queue rule grants nobody — the recipient fails closed.
    */
   ownershipQueues?: () => Pick<IOwnershipQueueService, 'expandMembers' | 'isMember'> | null | undefined;
+  /**
+   * Rows per page of every keyset read the service makes (the criteria read,
+   * the grant reads and purges, the orphaned-grant sweep, the declared-rule
+   * reconcile). A test seam, not configuration: the plugin never sets it, and
+   * absent it is `DECLARED_RULE_RECONCILE_PAGE`. A test sets a small page so
+   * a fixture of a few hundred rows is read across many pages.
+   */
+  keysetPageSize?: number;
   logger?: {
     info?: (msg: any, ...rest: any[]) => void;
     /**
@@ -587,12 +595,16 @@ export class SharingRuleService implements ISharingRuleService {
   /** Rules whose criteria the engine refused, reported once each ({@link reportCriteriaRefusedOnce}). */
   private readonly criteriaRefusalReported = new Set<string>();
 
+  /** {@link SharingRuleServiceOptions.keysetPageSize}: absent in production. */
+  private readonly keysetPageSize: number | undefined;
+
   constructor(opts: SharingRuleServiceOptions) {
     this.engine = opts.engine;
     this.sharing = opts.sharing;
     this.logger = opts.logger;
     this.declaredSource = opts.declaredRules;
     this.ownershipQueues = opts.ownershipQueues;
+    this.keysetPageSize = opts.keysetPageSize;
   }
 
   /**
@@ -1460,6 +1472,7 @@ export class SharingRuleService implements ISharingRuleService {
       warn: (message, meta) => this.logger?.warn?.(message, meta),
       reportCriteriaRefused: (rule, err) => this.reportCriteriaRefusedOnce(rule, (err ?? {}) as { code?: unknown; message?: unknown }),
       shouldStop,
+      pageSize: this.keysetPageSize,
     }, projections, { half });
     if (!pass) return null;
     const { skipped, changedDuringPass, ...counts } = pass;
@@ -2231,7 +2244,7 @@ export class SharingRuleService implements ISharingRuleService {
     const filter = (rule.criteria ?? {}) as Record<string, unknown>;
     try {
       return await readEveryKeysetPage(
-        { find: (object, options) => this.engine.find(object, { ...options, context }) },
+        { find: (object, options) => this.engine.find(object, { ...options, context }), pageSize: this.keysetPageSize },
         rule.object_name,
         filter,
         fields,
@@ -2996,7 +3009,10 @@ export class SharingRuleService implements ISharingRuleService {
 
   /** Elevated reads with no tenant, for the keyset reads of `sys_record_share`. */
   private systemReadPort(): KeysetReadPort {
-    return { find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }) };
+    return {
+      find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
+      pageSize: this.keysetPageSize,
+    };
   }
 
   /**

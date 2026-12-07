@@ -1,7 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { MessagingService } from '@objectstack/service-messaging';
 import {
+  approvalEmailBody,
   APPROVAL_EMAIL_CHANNELS,
   APPROVAL_EMAIL_LINK_LINES,
   APPROVAL_EMAIL_TEMPLATES,
@@ -30,10 +32,26 @@ describe('approval e-mail templates', () => {
     expect(keys).toHaveLength(EMAILED_APPROVAL_TOPICS.size * Object.keys(APPROVAL_EMAIL_LINK_LINES).length);
     for (const t of APPROVAL_EMAIL_TEMPLATES) {
       expect(t.channel).toBe('email');
-      expect(t.format).toBe('text');
+      expect(t.format).toBe('html');
       expect(t.subject).toBe('{{title}}');
-      expect(t.body).toBe(`{{body}}\n\n${APPROVAL_EMAIL_LINK_LINES[t.locale as keyof typeof APPROVAL_EMAIL_LINK_LINES]}`);
-      expect([...t.body!.matchAll(/\{\{\s*([\w.$]+)\s*\}\}/g)].map((m) => m[1])).toEqual(['body', 'approvalUrl']);
+      expect(t.body).toBe(approvalEmailBody(APPROVAL_EMAIL_LINK_LINES[t.locale as keyof typeof APPROVAL_EMAIL_LINK_LINES]));
+      expect([...t.body!.matchAll(/\{\{\s*([\w.$]+)\s*\}\}/g)].map((m) => m[1])).toEqual(['sender_avatar', 'body', 'approvalUrl']);
     }
+  });
+
+  it('[ruling 7473784420, Q3] the html keeps the body\'s line breaks and the link as plain text in element text', () => {
+    const body = approvalEmailBody('Open: {{approvalUrl}}');
+    expect(body).toContain('<p style="white-space:pre-line">{{body}}</p>');
+    expect(body).toContain('<p>Open: {{approvalUrl}}</p>');
+    expect(body).not.toMatch(/href=/);
+  });
+
+  it('[ruling 7473784420, Q3] every built-in passes the save-time judge an organization\'s copy meets', () => {
+    const messaging = new MessagingService({ logger: { info: () => {}, warn: () => {}, error: () => {} } } as any);
+    expect(() => messaging.registerBuiltinTemplates(APPROVAL_EMAIL_TEMPLATES)).not.toThrow();
+    // Control: the same body with the link as an anchor built from the hole is refused.
+    expect(() => new MessagingService({ logger: { info: () => {}, warn: () => {}, error: () => {} } } as any)
+      .registerBuiltinTemplates([{ ...APPROVAL_EMAIL_TEMPLATES[0], body: '<a href="{{approvalUrl}}">open</a>' }]))
+      .toThrow(TypeError);
   });
 });

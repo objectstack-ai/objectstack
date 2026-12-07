@@ -484,6 +484,7 @@ const ja = {
       refusedRange: "保存されていません: {{detail}}",
       latitude: "緯度",
       longitude: "経度",
+      useMyLocation: "現在地を使用",
       refusedResidueOne:
         "保存されていません: {{name}}「{{text}}」は数値ではありません。通常の小数で入力してください（例: 30.2741, 120.1551）。",
       refusedResidue:
@@ -509,6 +510,11 @@ const ja = {
       minute: "分",
       invalid:
         "保存されていません：「{{value}}」は日付ではありません。{{format}} の形式で入力するか、カレンダーから選択してください。",
+    },
+    timePicker: {
+      openClock: "時刻の選択を開く",
+      invalid:
+        "保存されていません：「{{value}}」は時刻ではありません。{{format}} の形式で入力するか、時計から選択してください。",
     },
     number: {
       badInput:
@@ -1458,6 +1464,7 @@ const ja = {
     longContentDiscardPrompt: '変更を破棄しますか？',
     longContentKeepEditing: '編集を続ける',
     longContentDiscard: '破棄',
+    editInForm: 'フォームで編集',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
     unknownUser: "不明",
@@ -3671,6 +3678,9 @@ const ja = {
     conversationUnavailable: "この会話はもう利用できません",
     appUnavailable: "アプリは利用できません",
     starredWhen: "{{time}}にお気に入り登録",
+    allFavorites: "すべてのお気に入り",
+    favoritesUnowned: "その他",
+    favoriteEvicted: "お気に入りの上限（{{max}} 件）に達したため、「{{name}}」をお気に入りから外しました",
     allReports: "すべてのレポート",
     collapse: 'サイドバーを折りたたむ',
     expand: 'サイドバーを展開',
@@ -4208,7 +4218,7 @@ const ja = {
     },
     page: {
       title: "ごみ箱",
-      subtitle: "オブジェクトを選ぶと、削除されたレコードの表示、復元、ごみ箱を空にする操作ができます。削除されたレコードは表示された日付まで保持され、その後完全に削除されます。",
+      subtitle: "管理しているごみ箱の削除済みレコードをすべて、新しい順に表示します。オブジェクトを選ぶと、そのレコードだけを表示したり、ごみ箱を空にしたりできます。削除されたレコードは表示された日付まで保持され、その後完全に削除されます。",
       objectsList: "オブジェクト",
       objectsFilter: "オブジェクトを絞り込む",
       noObjectsTitle: "管理できるごみ箱はありません",
@@ -4233,6 +4243,13 @@ const ja = {
       emptied_one: "削除されたレコード {{count}} 件を完全に削除しました",
       emptied_other: "削除されたレコード {{count}} 件を完全に削除しました",
       emptyFailed: "{{object}}のごみ箱を空にできませんでした。",
+      allTitle: "削除済みのすべてのレコード",
+      colObject: "オブジェクト",
+      overviewEmpty: "管理しているごみ箱に削除済みのレコードはありません。",
+      overviewLoadFailed: "ごみ箱を読み込めませんでした。",
+      entryCount: "削除済みレコード {{count}} 件",
+      entryCount_one: "削除済みレコード {{count}} 件",
+      entryCount_other: "削除済みレコード {{count}} 件",
     },
   },
   objectActions: {
@@ -4285,6 +4302,16 @@ const ja = {
     preferences: "設定",
     theme: "テーマ",
     language: "言語",
+    languageSearch: '言語を検索',
+    languageDialogDescription: '画面の表示言語と、あなた宛てのメッセージに使用される言語です。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '言語、テーマ、通知',
+      accountTitle: 'このアカウント',
+      accountDescription: '画面の表示言語と、あなた宛ての通知やメッセージに使用される言語です。どこでサインインしても適用されます。',
+      browserTitle: 'このブラウザー',
+      browserDescription: 'このブラウザーにのみ保存されます。ほかのブラウザーや端末ではそれぞれの設定が使われます。',
+    },
   },
   report: {
     total: "合計",
@@ -5181,6 +5208,7 @@ const ja = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'この承認では決定内容の入力が必要です。開いてから決定してください。',
     recordUnresolvable: 'このレコードは開けません',
     loadMore: 'さらに読み込む',
     loadingMore: '読み込み中…',
@@ -6071,6 +6099,7 @@ const ja = {
     relatedList: {
       sourceUnresolved: "この関連リストのデータソースを解決できませんでした",
       parentUnreadable: "この関連リストの親レコードを読み込めませんでした",
+      parentAbsent: "この関連リストの親バインディングに一致する「{{object}}」レコードがないため、関連レコードを一覧表示する親レコードがありません。",
     },
     form: {
       sourceUnresolved: "このフォームのデータソースを解決できませんでした",

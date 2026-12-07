@@ -145,11 +145,13 @@ describe('RequiredFieldsDialog marks a failed required TEXT field (objectui#7126
     // `date` and `datetime` draw the platform date picker, loaded lazily
     // (objectui#12664): wait for both text boxes before reading them.
     await waitFor(() => expect(document.querySelectorAll('[data-slot="date-picker"] input')).toHaveLength(2));
+    // `time` draws the platform time picker from the same chunk (objectstack#40010).
+    await waitFor(() => expect(document.querySelector('[data-slot="time-picker"] input')).not.toBeNull());
 
     // `boolean` and `toggle` both resolve to `BooleanField`, whose control is a
     // Radix `<button role="checkbox">` for `boolean` and `<button
-    // role="switch">` for `toggle` (objectstack#27519); `time` renders one
-    // native input, and
+    // role="switch">` for `toggle` (objectstack#27519); `time` renders the
+    // platform time picker's text box (objectstack#40010), and
     // `date` / `datetime` each render the platform picker's text box
     // (objectui#12664). Selected by their OWN element so a mark that landed on
     // BooleanField's wrapper `div` instead cannot satisfy this.
@@ -158,7 +160,7 @@ describe('RequiredFieldsDialog marks a failed required TEXT field (objectui#7126
       ['boolean', 'button[role="checkbox"]'],
       ['toggle', 'button[role="switch"]'],
       ['date / datetime', '[data-slot="date-picker"] input'],
-      ['time', 'input[type="time"]'],
+      ['time', '[data-slot="time-picker"] input'],
     ];
 
     for (const [label, selector] of carriers) {
