@@ -317,6 +317,13 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   cloudManaged: z.boolean().optional().describe(
     'Managed (cloud-hosted, SSO-only) mode: people arrive through the identity provider, so the UI hides inviting, creating users and setting their passwords; absent means not managed',
   ),
+  // Served by plugin-auth from the host option
+  // `AuthManagerOptions.hostOrganizationMenu` (objectstack#40089).
+  hostOrganizationMenu: z.boolean().optional().describe(
+    'The host serves its own organization entries in the account menu: the built-in My Organizations and Create Organization rows of the Account app\'s grp_account_menu_organization and the menu\'s organization switcher yield, and the rows the host contributes into that group are the section. '
+    + 'Set by the host (AuthManagerOptions.hostOrganizationMenu), never by package metadata: a package that contributes a row into the group adds it beside the built-in rows. '
+    + 'An instruction to the console only: it changes no server behaviour. Absent or false means the built-in entries follow multiOrgEnabled and cloudManaged as before',
+  ),
   // Derived from `organizationEditions` below (plugin-auth serves it true
   // exactly when that list holds a `developer` choice); it gates no server
   // behaviour here, it only advertises the host's door.

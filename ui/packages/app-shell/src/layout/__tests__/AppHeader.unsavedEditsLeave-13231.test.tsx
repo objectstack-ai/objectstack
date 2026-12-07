@@ -144,7 +144,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('@object-ui/auth', async (importOriginal) => {
   // One stable function identity for the file: the header and the switcher
   // read it in an effect keyed on it (see `AppHeader.myOrganizations`).
-  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled: true, cloudManaged: false } });
+  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled: true, cloudManaged: false, hostOrganizationMenu: false } });
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     useAuth: () => ({

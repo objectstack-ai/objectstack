@@ -148,7 +148,7 @@ const ONE_ORG = { id: 'org_1', name: 'Acme', slug: 'acme' };
 /** Orgs the mocked `useAuth` reports for the current case. */
 let organizations: Array<Record<string, unknown>> = [ONE_ORG];
 /** The served `features` the mocked auth config resolves with. */
-let features: Record<string, unknown> = { multiOrgEnabled: true, cloudManaged: false };
+let features: Record<string, unknown> = { multiOrgEnabled: true, cloudManaged: false, hostOrganizationMenu: false };
 
 vi.mock('@object-ui/auth', async (importOriginal) => {
   /**
@@ -201,7 +201,7 @@ const CREATE_ORGANIZATION = menuRow('nav_account_menu_create_organization');
 beforeEach(() => {
   navigate.mockClear();
   organizations = [ONE_ORG];
-  features = { multiOrgEnabled: true, cloudManaged: false };
+  features = { multiOrgEnabled: true, cloudManaged: false, hostOrganizationMenu: false };
   served.apps = [servedAccountApp()];
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}', { status: 404 }))));
 });
@@ -283,7 +283,7 @@ function orgEntries() {
  */
 describe('AppHeader avatar menu — organization entries follow the deployment posture (#34591)', () => {
   it('single-tenant: no organization entry and no top-bar switcher', async () => {
-    features = { multiOrgEnabled: false, tenancyPosture: 'single', cloudManaged: false };
+    features = { multiOrgEnabled: false, tenancyPosture: 'single', cloudManaged: false, hostOrganizationMenu: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -301,7 +301,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('multi-organization, one membership: My Organizations and Create, no Switch organization', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: false };
     render(<AppHeader variant="home" />);
     await settle();
 
@@ -314,7 +314,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('multi-organization, two memberships: Switch organization joins the menu; the top bar draws none', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -329,7 +329,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('cloud-managed: every built-in organization entry yields, the switcher too (objectstack#39901)', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: true };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: true, hostOrganizationMenu: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -345,7 +345,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it("cloud-managed: the cloud's row contributed into the organization group renders, first, and leaves the console", async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: true };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: true, hostOrganizationMenu: false };
     served.apps = [
       servedAccountApp({
         organization: [
@@ -367,9 +367,9 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('a host row in the organization group on a deployment the cloud does not manage: only the host row; the built-in rows and the switcher yield (objectstack#40089)', async () => {
+  it('a host that serves its own organization entries (features.hostOrganizationMenu): only its row; the built-in rows and the switcher yield (objectstack#40089)', async () => {
     // The cloud control plane: multi-organization, never cloud-managed, two memberships.
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: true };
     organizations = TWO_ORGS;
     served.apps = [
       servedAccountApp({
@@ -389,19 +389,42 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     });
     const row = screen.getByTestId(menuRow('nav_cloud_organizations'));
     const rows = screen.getAllByTestId(/^account-menu-item-/).map((el) => el.getAttribute('data-testid'));
-    expect(rows.filter((id) => id === menuRow('nav_cloud_organizations') || id === MY_ORGANIZATIONS || id === CREATE_ORGANIZATION)).toEqual([
-      menuRow('nav_cloud_organizations'),
-    ]);
+    expect(rows[0]).toBe(menuRow('nav_cloud_organizations'));
     row.click();
     expect(navigate).toHaveBeenCalledWith('/apps/cloud_control/page/organization_switch');
   });
 
-  it('a host row this member is not shown still replaces the built-in rows: they neither show nor flicker (objectstack#40089)', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+  it("a package's row in the organization group without the host flag is added beside the built-in rows, which stay with the switcher (objectstack#40089, review S1/S2)", async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: false };
+    organizations = TWO_ORGS;
+    served.apps = [
+      servedAccountApp({ organization: [{ id: 'nav_hr_org_chart', type: 'url', label: 'Org chart', url: '/org-chart' }] }),
+    ];
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    expect(orgEntries()).toEqual({
+      myOrganizations: true,
+      switchOrganization: true,
+      createOrganization: true,
+      topBarSwitcher: false,
+    });
+    expect(screen.getByTestId(menuRow('nav_hr_org_chart'))).toBeInTheDocument();
+  });
+
+  it('the host flag with its row still pending its data read: the built-in rows are not drawn in that window either (objectstack#40089, review N2)', async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: true };
+    organizations = TWO_ORGS;
+    // The host row reads an API binding that never answers in this case.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
     served.apps = [
       servedAccountApp({
         organization: [
-          { id: 'nav_cloud_organizations', type: 'url', label: 'My Organizations', url: 'https://cloud.example.com/o', visible: 'features.cloudManaged == true' },
+          {
+            id: 'nav_cloud_organizations', type: 'url', label: 'My Organizations', url: 'https://cloud.example.com/o',
+            dataSource: { provider: 'api', read: { url: '/api/v1/hosted/organization-switch' }, path: 'data' },
+            visible: { dialect: 'cel', source: 'data.multiple == true || data.manager == true' },
+          },
         ],
       }),
     ];
@@ -419,26 +442,8 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(screen.getByTestId(menuRow('nav_account_menu_settings'))).toBeInTheDocument();
   });
 
-  it('a host row in another group leaves the built-in organization rows as they are (objectstack#40089 control)', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
-    organizations = TWO_ORGS;
-    served.apps = [
-      servedAccountApp({ menu: [{ id: 'nav_third_party', type: 'url', label: 'Third party', url: '/third' }] }),
-    ];
-    render(<AppHeader variant="home" />);
-    await settle();
-
-    expect(orgEntries()).toEqual({
-      myOrganizations: true,
-      switchOrganization: true,
-      createOrganization: true,
-      topBarSwitcher: false,
-    });
-    expect(screen.getByTestId(menuRow('nav_third_party'))).toBeInTheDocument();
-  });
-
   it('cloud-managed single-tenant: nothing', async () => {
-    features = { multiOrgEnabled: false, tenancyPosture: 'single', cloudManaged: true };
+    features = { multiOrgEnabled: false, tenancyPosture: 'single', cloudManaged: true, hostOrganizationMenu: false };
     render(<AppHeader variant="home" />);
     await settle();
 
@@ -467,7 +472,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('group posture: the switcher stays reachable as the write context (ADR-0105) and says so', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'group', cloudManaged: false };
+    features = { multiOrgEnabled: true, tenancyPosture: 'group', cloudManaged: false, hostOrganizationMenu: false };
     organizations = TWO_ORGS;
     render(<AppHeader variant="home" />);
     await settle();
@@ -477,14 +482,14 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
   });
 
   it('walled posture: the active organization is named in the organization section; not on a posture-less server', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: false };
     organizations = TWO_ORGS;
     const walled = render(<AppHeader variant="home" />);
     await settle();
     expect(screen.getByTestId('account-menu-current-organization')).toHaveTextContent('Acme');
     walled.unmount();
 
-    features = { multiOrgEnabled: true, cloudManaged: false };
+    features = { multiOrgEnabled: true, cloudManaged: false, hostOrganizationMenu: false };
     render(<AppHeader variant="home" />);
     await settle();
     expect(screen.getByTestId(MY_ORGANIZATIONS)).toBeInTheDocument();

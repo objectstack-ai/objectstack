@@ -6,12 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { NavigationItem } from '@object-ui/types';
-import {
-  accountMenuSections,
-  hostOwnsOrganizationSection,
-  withHostOrganizationRows,
-  withoutAccountMenuGroup,
-} from '../accountMenuNav.js';
+import { accountMenuSections, withoutAccountMenuGroup } from '../accountMenuNav.js';
 
 const leaf = (id: string): NavigationItem => ({ id, type: 'url', label: id, url: `/${id}` }) as NavigationItem;
 const group = (id: string, children: NavigationItem[]): NavigationItem =>
@@ -82,47 +77,5 @@ describe('withoutAccountMenuGroup (objectstack#39901)', () => {
     const list = [leaf('a'), leaf('b')];
     expect(withoutAccountMenuGroup(list)).toBe(list);
     expect(withoutAccountMenuGroup(undefined)).toBeUndefined();
-  });
-});
-
-describe('withHostOrganizationRows / hostOwnsOrganizationSection (objectstack#40089)', () => {
-  it('no host row in the organization group: the same list back, the built-in rows kept (control)', () => {
-    const list = declared({ menu: [leaf('nav_third_party')] });
-    expect(hostOwnsOrganizationSection(list)).toBe(false);
-    expect(withHostOrganizationRows(list)).toBe(list);
-    expect(ids(accountMenuSections(withHostOrganizationRows(list)).organization)).toEqual([
-      'nav_account_menu_organizations',
-      'nav_account_menu_create_organization',
-    ]);
-  });
-
-  it("a host row in the organization group: the section is the host's rows only", () => {
-    const list = declared({ organization: [leaf('nav_cloud_organizations')] });
-    expect(hostOwnsOrganizationSection(list)).toBe(true);
-    const sections = accountMenuSections(withHostOrganizationRows(list));
-    expect(ids(sections.organization)).toEqual(['nav_cloud_organizations']);
-    // Every other section is untouched.
-    expect(ids(sections.account)).toEqual(['nav_account_menu_settings']);
-    expect(ids(sections.admin)).toEqual(['nav_account_menu_setup']);
-    expect(ids(sections.assistant)).toEqual(['nav_connect_agent']);
-  });
-
-  it('a host row nested in a sub-group of the organization group counts too', () => {
-    const list = declared({ organization: [group('grp_host', [leaf('nav_host_org')])] });
-    expect(ids(accountMenuSections(withHostOrganizationRows(list)).organization)).toEqual(['nav_host_org']);
-  });
-
-  it('does not mutate the served list', () => {
-    const list = declared({ organization: [leaf('nav_cloud_organizations')] });
-    const before = JSON.stringify(list);
-    withHostOrganizationRows(list);
-    expect(JSON.stringify(list)).toBe(before);
-  });
-
-  it('a list with no menu group, or none at all, comes back as it is', () => {
-    const list = [leaf('nav_account_profile')];
-    expect(withHostOrganizationRows(list)).toBe(list);
-    expect(withHostOrganizationRows(undefined)).toBeUndefined();
-    expect(hostOwnsOrganizationSection(undefined)).toBe(false);
   });
 });

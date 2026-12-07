@@ -241,6 +241,7 @@ describe('AuthFeaturesConfig declares every classified served key', () => {
     emailDelivery: false,
     cloudManaged: false,
     developerEditionCreate: true,
+    hostOrganizationMenu: true,
     organizationEditions: [{ edition: 'developer', label: 'Host label', hint: 'Host hint', memberLimit: 5 }],
     termsUrl: 'https://objectstack.ai/terms',
     privacyUrl: 'https://objectstack.ai/privacy',

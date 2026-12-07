@@ -23,7 +23,7 @@ type NavItem = {
 const topLevel = (): NavItem[] => (ACCOUNT_APP.navigation ?? []) as NavItem[];
 const menu = (): NavItem | undefined => topLevel().find((item) => item.id === 'grp_account_menu');
 const child = (id: string): NavItem | undefined => menu()?.children?.find((item) => item.id === id);
-const YIELDS_UNDER_CLOUD = 'features.multiOrgEnabled != false && features.cloudManaged != true';
+const YIELDS_UNDER_CLOUD = 'features.multiOrgEnabled != false && features.cloudManaged != true && features.hostOrganizationMenu != true';
 
 describe("the Account app's account-menu group", () => {
   it('is a top-level group, last, so the app landing never elects it', () => {

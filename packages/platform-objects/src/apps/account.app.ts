@@ -261,7 +261,11 @@ export const ACCOUNT_APP: App = {
     // Three sections, by id, in the menu's order:
     //  - `grp_account_menu_organization`: the organization doors, first. On a
     //    cloud-managed environment the built-in rows yield and the cloud
-    //    contributes its own My Organizations into this sub-group.
+    //    contributes its own My Organizations into this sub-group. They also
+    //    yield where the HOST says it serves its own organization entries
+    //    (`features.hostOrganizationMenu`, a host option and never package
+    //    metadata, objectstack#40089: the cloud control plane, which is not
+    //    cloud-managed); a package's row contributed here is added beside them.
     //  - the group's own leaves: Account Settings, then any row a package
     //    contributes into `grp_account_menu`; the shell follows them with
     //    the Connect an AI Assistant row of `grp_account_ai_assistant`.
@@ -290,7 +294,7 @@ export const ACCOUNT_APP: App = {
               label: 'My Organizations',
               url: '/organizations?manage=1',
               icon: 'building-2',
-              visible: 'features.multiOrgEnabled != false && features.cloudManaged != true',
+              visible: 'features.multiOrgEnabled != false && features.cloudManaged != true && features.hostOrganizationMenu != true',
             },
             {
               id: 'nav_account_menu_create_organization',
@@ -298,7 +302,7 @@ export const ACCOUNT_APP: App = {
               label: 'Create Organization',
               url: '/organizations?create=1',
               icon: 'plus',
-              visible: 'features.multiOrgEnabled != false && features.cloudManaged != true',
+              visible: 'features.multiOrgEnabled != false && features.cloudManaged != true && features.hostOrganizationMenu != true',
             },
           ],
         },

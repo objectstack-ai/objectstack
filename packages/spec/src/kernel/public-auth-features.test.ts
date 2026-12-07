@@ -17,8 +17,8 @@ import {
 describe('PUBLIC_AUTH_FEATURES registry', () => {
   const entries = Object.entries(PUBLIC_AUTH_FEATURES);
 
-  it('classifies all 15 public flags', () => {
-    expect(PUBLIC_AUTH_FEATURE_NAMES).toHaveLength(15);
+  it('classifies all 16 public flags', () => {
+    expect(PUBLIC_AUTH_FEATURE_NAMES).toHaveLength(16);
     expect([...PUBLIC_AUTH_FEATURE_NAMES].sort()).toEqual(
       [
         'admin',
@@ -28,6 +28,7 @@ describe('PUBLIC_AUTH_FEATURES registry', () => {
         'deviceAuthorization',
         'directSignIn',
         'emailDelivery',
+        'hostOrganizationMenu',
         'multiOrgEnabled',
         'oidcProvider',
         'organization',

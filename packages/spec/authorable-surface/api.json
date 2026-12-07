@@ -267,6 +267,7 @@
     "api/AuthFeaturesConfig:deviceAuthorization",
     "api/AuthFeaturesConfig:directSignIn",
     "api/AuthFeaturesConfig:emailDelivery",
+    "api/AuthFeaturesConfig:hostOrganizationMenu",
     "api/AuthFeaturesConfig:localSignIn",
     "api/AuthFeaturesConfig:magicLink [RETIRED]",
     "api/AuthFeaturesConfig:multiOrgEnabled",

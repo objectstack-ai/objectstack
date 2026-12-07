@@ -60,12 +60,7 @@ import { navEntriesShownToMember, useNavMemberGates } from '../hooks/useNavMembe
 import { useNavActionDispatch } from '../hooks/useNavActionDispatch.js';
 import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
-import {
-  accountMenuSections,
-  hostOwnsOrganizationSection,
-  withHostOrganizationRows,
-  type AccountMenuSections,
-} from './accountMenuNav.js';
+import { accountMenuSections, type AccountMenuSections } from './accountMenuNav.js';
 import { postureHasOrgWall } from '../hooks/useTenancyPosture.js';
 import { getPlatformStage, getProductName } from '../runtime-config.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
@@ -152,23 +147,19 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
   const { user, signOut, isAuthEnabled, organizations, activeOrganization } = useAuth();
   const orgPosture = readOrgMenuPosture(features ?? undefined);
   // The built-in switcher: a multi-organization deployment the cloud does not
-  // manage, at two or more memberships, where no host owns the organization
-  // section with rows of its own (objectstack#40089).
-  const showsSwitcher =
-    offersOrganizationSwitcher({
-      posture: orgPosture,
-      membershipCount: (organizations ?? []).length,
-    }) && !hostOwnsOrganizationSection(accountApp?.navigation as NavigationItem[] | undefined);
+  // manage, at two or more memberships.
+  const showsSwitcher = offersOrganizationSwitcher({
+    posture: orgPosture,
+    membershipCount: (organizations ?? []).length,
+  });
 
   // The rows the Account app declares for this menu, as this member is shown
   // them. Drawn once the served `features` are in: before, a row whose
   // predicate names a flag would be withheld and then appear.
   const gates = useNavMemberGates(accountApp ?? NO_SCOPE_INPUT);
-  // A host's own organization rows replace the built-in ones, judged on the
-  // navigation as served, before the member gates (objectstack#40089).
   const sections: AccountMenuSections = accountMenuSections(
     features !== undefined && Array.isArray(accountApp?.navigation)
-      ? navEntriesShownToMember(withHostOrganizationRows(accountApp.navigation as NavigationItem[]), gates)
+      ? navEntriesShownToMember(accountApp.navigation as NavigationItem[], gates)
       : undefined,
   );
   const accountPackageId =

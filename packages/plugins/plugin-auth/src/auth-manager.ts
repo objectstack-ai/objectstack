@@ -889,6 +889,24 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
   organizationEditions?: (request: { acceptLanguage?: string }) => readonly OrganizationEditionChoice[];
 
   /**
+   * [objectstack#40089] This host serves its own organization entries in the
+   * account menu. Served as `features.hostOrganizationMenu` (always, as a
+   * boolean: `true` exactly when this is `true`). While it is on, the console
+   * draws neither the Account app's built-in My Organizations / Create
+   * Organization rows nor the menu's organization switcher; the rows the host
+   * contributes into `grp_account_menu_organization` through
+   * `manifest.navigationContributions` are the section.
+   *
+   * A host option on purpose, never package metadata: any package may
+   * contribute a row into that group, and doing so only adds it. Set it only
+   * on a host that contributes its own organization entry (the cloud control
+   * plane: multi-organization, not cloud-managed, so `features.cloudManaged`
+   * cannot say this for it). An instruction to the console only: no door
+   * here changes.
+   */
+  hostOrganizationMenu?: boolean;
+
+  /**
    * [ADR-0105 D8] Optional callback invoked AFTER an invitation is accepted
    * via better-auth (`organizationHooks.afterAcceptInvitation`) — the seam a
    * host uses to apply an invitation's PLACEMENT INTENT (business-unit
@@ -6225,6 +6243,11 @@ export class AuthManager {
       // stable), so `false` when the host declares no developer choice. It
       // only advertises the host's own create door; nothing here acts on it.
       developerEditionCreate: organizationEditions?.some((choice) => choice.edition === 'developer') ?? false,
+      // [objectstack#40089] The host's own option, served as a boolean on
+      // every deployment: the Account app's built-in organization rows name
+      // it in their `visible`, and a predicate naming an absent key withholds
+      // the row.
+      hostOrganizationMenu: this.config.hostOrganizationMenu === true,
       // The local sign-in path behind direct sign-in (`hidden` | `off`), a
       // value served only while direct sign-in is on (registered in
       // PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS).
