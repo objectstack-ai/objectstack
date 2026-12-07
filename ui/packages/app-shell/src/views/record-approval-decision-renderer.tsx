@@ -35,13 +35,14 @@
 
 import * as React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
+import type { ApprovalDecisionRenderer as ApprovalDecisionPanelFace } from './approval-decision/ApprovalDecisionPanel.js';
 
 const LazyApprovalDecision = React.lazy(() =>
   import('./approval-decision/ApprovalDecisionPanel.js').then((m) => ({ default: m.ApprovalDecisionRenderer })),
 );
 
 /** `record:approval_decision`: the lazily loaded decision panel, nothing until it lands. */
-export const ApprovalDecisionRenderer: React.FC<Record<string, any>> = (props) => (
+export const ApprovalDecisionRenderer = (props: React.ComponentProps<typeof ApprovalDecisionPanelFace>) => (
   <React.Suspense fallback={null}>
     <LazyApprovalDecision {...props} />
   </React.Suspense>
