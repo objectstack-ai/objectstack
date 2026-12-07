@@ -24,12 +24,14 @@
 //      person wrote; a second restart inserts none of them back;
 //   6. the door's record of the copy is tied to the base's row in the
 //      package store (`version` and `created_at`), and a restart keeps that
-//      row's `created_at`, so the purge in boot 2 still reaches the copy.
+//      row's `created_at`, so the purge in boot 2 still reaches the copy. The
+//      record is a `sys_unmanaged_copy` row in the environment's database
+//      (#40004), and no record file is left in the ledger directory.
 //
 // Boots fixture stacks of its own (a database file across restarts), so it
 // stays out of `SHARED_SHOWCASE`.
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -87,6 +89,8 @@ describe('dogfood: an unmanaged copy with its sample data (#30808)', () => {
 
   let install: Answer;
   let record: any;
+  let recordRows: number;
+  let recordFileLeft: boolean;
   let afterInstall: Record<string, number>;
   let owners = new Set<string>();
   let creators = new Set<string>();
@@ -115,7 +119,17 @@ describe('dogfood: an unmanaged copy with its sample data (#30808)', () => {
 
     install = await json(await stack.apiAs(token, 'POST', ROUTE, installBody()));
     afterInstall = await countRows(ql);
-    record = JSON.parse(readFileSync(join(storageDir, 'unmanaged-copies', `${BASE_ID}.json`), 'utf8'));
+    // [#40004] The door's record lives in `sys_unmanaged_copy`, read here
+    // under the system context, mapped from its columns.
+    const copyRows = rowsOf(await ql.find('sys_unmanaged_copy', { where: { base_id: BASE_ID }, context: SYS }));
+    recordRows = copyRows.length;
+    const row = copyRows[0] ?? {};
+    record = {
+      baseId: row.base_id,
+      seeded: row.seeded === true || row.seeded === 1,
+      instance: { version: row.instance_version, createdAt: row.instance_created_at },
+    };
+    recordFileLeft = existsSync(join(storageDir, 'unmanaged-copies', `${BASE_ID}.json`));
     for (const object of Object.keys(SEEDED)) {
       for (const row of rowsOf(await ql.find(object, { context: SYS }))) {
         owners.add(String(row.owner_id));
@@ -168,6 +182,8 @@ describe('dogfood: an unmanaged copy with its sample data (#30808)', () => {
 
   it('the door\'s record of the copy is tied to the base\'s package-store row, and the answer carries no `copyRecord`', () => {
     expect(install.body?.data).not.toHaveProperty('copyRecord');
+    expect(recordRows).toBe(1);
+    expect(recordFileLeft).toBe(false);
     expect(record).toMatchObject({ baseId: BASE_ID, seeded: true, instance: { version: expect.any(String), createdAt: expect.any(String) } });
     expect(record.instance.createdAt).not.toBe('');
   });
