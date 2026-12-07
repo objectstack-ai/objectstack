@@ -3624,7 +3624,12 @@ const fr = {
       save: "Enregistrer les modifications",
     },
     language: {
+      title: "Langue",
+      description: "La langue de l'interface et des notifications et messages qui vous sont envoyés. C'est le même réglage que le menu du globe : modifier l'un modifie l'autre.",
+      label: "Langue préférée",
       systemDefault: "Utiliser la valeur par défaut du déploiement",
+      save: "Enregistrer",
+      saved: "Préférence de langue mise à jour.",
       readOnly: "La langue de votre compte est gérée par votre administrateur.",
     },
     appLock: {

@@ -3685,7 +3685,12 @@ const zhHant = {
       save: '儲存更改',
     },
     language: {
+      title: '語言',
+      description: '介面以及傳送給您的通知和訊息所使用的語言。它與地球圖示選單是同一項設定，更改其中一處，另一處也會隨之更改。',
+      label: '首選語言',
       systemDefault: '使用部署預設值',
+      save: '儲存',
+      saved: '語言偏好已更新。',
       readOnly: '您賬戶的語言由管理員管理。',
     },
     appLock: {
