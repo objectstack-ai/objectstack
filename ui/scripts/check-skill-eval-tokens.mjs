@@ -229,6 +229,17 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SCAN_ROOTS = ['skills'];
 
 /**
+ * What this gate reads under `SCAN_ROOTS`, spelled so the PM dispatch
+ * derivation can see it (a bare `skills` builds no watch hint): the scored
+ * bundle whole (its `.md` oracle corpus and its evals), and every catalog
+ * bundle's top-level eval files, which the own-answer walk reads
+ * (`skill-eval-own-answer.mjs`). Not the whole root: the other bundles'
+ * guides are never opened. Recorded as DECLARED-NARROWER in
+ * `scripts/pm/bare-root-worklist.mjs` (objectstack#40122).
+ */
+export const ROOT_DIR_WATCH_HINTS = ['skills/objectui/**', 'skills/*/evals/*.json'];
+
+/**
  * A skill BUNDLE is any directory under a scan root that contains an `evals/`
  * directory. The oracle corpus is every `.md` under THAT bundle — which is what
  * "the answering agent loads the whole skill" means when there is more than one

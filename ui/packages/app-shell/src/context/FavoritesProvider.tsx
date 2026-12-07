@@ -30,6 +30,8 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '@object-ui/auth';
+import { useObjectTranslation } from '@object-ui/i18n';
+import { toast } from 'sonner';
 import {
   createDebouncedFlush,
   readScopedCopy,
@@ -148,8 +150,11 @@ const STORAGE_BASE_KEY = 'objectui-favorites';
 /** Legacy key used by the standalone `useNavPins` hook before it was merged
  * into Favorites. Migrated once at provider mount, then deleted. */
 const LEGACY_NAV_PINS_KEY = 'objectui-nav-pins';
-/** Cap for user-visible content favorites (every type but `nav`). */
-const MAX_FAVORITES = 20;
+/**
+ * Cap for user-visible content favorites (every type but `nav`). The full
+ * favorites list shows the count against it (objectstack#39947).
+ */
+export const MAX_FAVORITES = 20;
 /** Independent cap for nav-pin favorites — they live in a separate bucket. */
 const MAX_NAV_PINS = 20;
 
@@ -201,6 +206,52 @@ function withAddedFavorite(items: FavoriteItem[], entry: FavoriteItem): Favorite
     .slice(0, -1)
     .reduce((a, b) => (b.favoritedAt < a.favoritedAt ? b : a));
   return capByBucket(next.filter(f => f !== earliest));
+}
+
+/**
+ * A content favorite the cap pushed out when another one was starred
+ * (objectstack#39947): the star still lands, and the member is told which
+ * favorite left and may take the star back.
+ */
+export interface FavoriteEviction {
+  /** The favorite whose star took the place. */
+  added: FavoriteItem;
+  /** The favorite that left. */
+  evicted: FavoriteItem;
+  /** Where `evicted` stood in the list before the star. */
+  index: number;
+}
+
+/**
+ * `items` with `entry` starred, and the content favorite the cap pushed out to
+ * make room, if one was. Nav pins roll off within their own bucket, as before,
+ * and are not reported.
+ */
+export function withStarredFavorite(
+  items: FavoriteItem[],
+  entry: FavoriteItem,
+): { next: FavoriteItem[]; eviction?: FavoriteEviction } {
+  const next = withAddedFavorite(items, entry);
+  if (entry.type === 'nav') return { next };
+  const kept = new Set(next);
+  const index = items.findIndex((f) => f.type !== 'nav' && !kept.has(f));
+  return index < 0 ? { next } : { next, eviction: { added: entry, evicted: items[index], index } };
+}
+
+/**
+ * `items` with an eviction taken back: the favorite whose star caused it is
+ * removed and the one that left returns to the place it held. When the member
+ * has starred it again meanwhile it is not added twice, and when the content
+ * favorites are full again it is not added at all, since another favorite
+ * would then leave without notice. `items` itself when nothing changes.
+ */
+export function withEvictionUndone(items: FavoriteItem[], eviction: FavoriteEviction): FavoriteItem[] {
+  const without = items.filter((f) => f.id !== eviction.added.id);
+  const base = without.length === items.length ? items : without;
+  if (base.some((f) => f.id === eviction.evicted.id)) return base;
+  if (base.filter((f) => f.type !== 'nav').length >= MAX_FAVORITES) return base;
+  const at = Math.min(eviction.index, base.length);
+  return [...base.slice(0, at), eviction.evicted, ...base.slice(at)];
 }
 
 /**
@@ -487,16 +538,60 @@ export function FavoritesProvider({ children }: FavoritesProviderProps) {
     [userId, orgId, adapter, flusher],
   );
 
-  const addFavorite = useCallback(
-    (item: Omit<FavoriteItem, 'favoritedAt'>) => {
+  // objectstack#39947 — a star past the cap still lands, and the favorite it
+  // pushed out is announced once the new list has rendered, with an undo. The
+  // updater only records the eviction (keyed by the starred id, so running it
+  // twice records it once); the effect announces it.
+  const { t } = useObjectTranslation();
+  const pendingEvictions = useRef(new Map<string, FavoriteEviction>());
+  const star = useCallback(
+    (prev: FavoriteItem[], entry: FavoriteItem) => {
+      const { next, eviction } = withStarredFavorite(prev, entry);
+      if (eviction) pendingEvictions.current.set(entry.id, eviction);
+      commit(next);
+      return next;
+    },
+    [commit],
+  );
+  const undoEviction = useCallback(
+    (eviction: FavoriteEviction) => {
       setFavorites(prev => {
-        if (prev.some(f => f.id === item.id)) return prev;
-        const updated = withAddedFavorite(prev, { ...item, favoritedAt: new Date().toISOString() });
+        const updated = withEvictionUndone(prev, eviction);
+        if (updated === prev) return prev;
         commit(updated);
         return updated;
       });
     },
     [commit],
+  );
+  useEffect(() => {
+    if (pendingEvictions.current.size === 0) return;
+    const evictions = [...pendingEvictions.current.values()];
+    pendingEvictions.current.clear();
+    for (const eviction of evictions) {
+      toast(
+        t('sidebar.favoriteEvicted', {
+          defaultValue: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
+          max: MAX_FAVORITES,
+          name: eviction.evicted.label,
+        }),
+        {
+          duration: 8000,
+          action: {
+            label: t('actions.undo', { defaultValue: 'Undo' }),
+            onClick: () => undoEviction(eviction),
+          },
+        },
+      );
+    }
+  }, [favorites, t, undoEviction]);
+
+  const addFavorite = useCallback(
+    (item: Omit<FavoriteItem, 'favoritedAt'>) => {
+      const entry = { ...item, favoritedAt: new Date().toISOString() };
+      setFavorites(prev => (prev.some(f => f.id === item.id) ? prev : star(prev, entry)));
+    },
+    [star],
   );
 
   const removeFavorite = useCallback(
@@ -512,16 +607,15 @@ export function FavoritesProvider({ children }: FavoritesProviderProps) {
 
   const toggleFavorite = useCallback(
     (item: Omit<FavoriteItem, 'favoritedAt'>) => {
+      const entry = { ...item, favoritedAt: new Date().toISOString() };
       setFavorites(prev => {
-        const exists = prev.some(f => f.id === item.id);
-        const updated = exists
-          ? prev.filter(f => f.id !== item.id)
-          : withAddedFavorite(prev, { ...item, favoritedAt: new Date().toISOString() });
+        if (!prev.some(f => f.id === item.id)) return star(prev, entry);
+        const updated = prev.filter(f => f.id !== item.id);
         commit(updated);
         return updated;
       });
     },
-    [commit],
+    [commit, star],
   );
 
   const clearFavorites = useCallback(() => {

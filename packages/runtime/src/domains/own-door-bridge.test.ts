@@ -754,3 +754,61 @@ describe('a dispatcher door is served only by the request\'s own kernel', () => 
         expect([...reader.matchAll(READS)].map((m) => m[1])).toEqual(['readDoorSlot', 'deps.getRequestKernelService']);
     });
 });
+
+// [#38139] A localized `501` is a declared capability absence, logged once per
+// route per process, so a non-English FIRST request would set the operator's
+// line for the life of the process. Every localized `501` (the bridges' and
+// the catalog's, `localizedNotImplemented`) names its English as
+// `faultLogMessage`, which the dispatcher plugin's writer prints in place of
+// the body's message (`declared-capability-absence-warn-once.test.ts` pins the
+// writer); the wire never carries the field.
+describe('[#38139] every localized 501 hands the fault log its English', () => {
+    const SITES = [
+        {
+            name: 'a bridge (print), no service on the kernel',
+            method: 'POST',
+            path: '/print/records',
+            body: { app: 'sales', object: 'invoice', recordId: 'inv_1', page: 'invoice_document' },
+            services: {},
+            en: 'The print door is not available: no print service is registered on this kernel. @objectstack/service-print (PrintServicePlugin) registers it.',
+        },
+        {
+            name: 'a bridge (print), a service without its member',
+            method: 'POST',
+            path: '/print/records',
+            body: { app: 'sales', object: 'invoice', recordId: 'inv_1', page: 'invoice_document' },
+            services: { print: { somethingElse: vi.fn() } },
+            en: 'The print door is not available: the registered print service does not implement handlePrintDoor.',
+        },
+        {
+            name: 'a catalog 501 that is not capabilityUnavailable (comments, no service)',
+            method: 'DELETE',
+            path: '/comments/c_1',
+            body: undefined,
+            services: {},
+            en: BUILTIN_OPERATION_MESSAGES.en.comment_doors_service_unregistered,
+        },
+    ];
+    const request = (site: (typeof SITES)[number], headers: Record<string, string>) => ctx(new Request(`${ORIGIN}/api/v1${site.path}`, {
+        method: site.method,
+        headers: { ...JSON_HEADERS, ...headers },
+        ...(site.body === undefined ? {} : { body: JSON.stringify(site.body) }),
+    }));
+
+    it.each(SITES)('$name: a ja-JP request answers Japanese, and its fault-log sentence is the English', async (site) => {
+        const { dispatcher } = makeDispatcher(site.services);
+        const result = await dispatcher.dispatch(site.method, site.path, site.body ?? {}, {}, request(site, { 'accept-language': 'ja-JP,ja;q=0.9' }));
+        expect(envelope(result)).toEqual({ status: 501, code: 'NOT_IMPLEMENTED' });
+        expect(result.response?.body?.error?.message).not.toBe(site.en);
+        expect(result.response?.faultLogMessage).toBe(site.en);
+        // The log's, never the wire's.
+        expect(JSON.stringify(result.response?.body)).not.toContain('faultLogMessage');
+    });
+
+    it.each(SITES)('$name: the control — an English request answers the same English it logs', async (site) => {
+        const { dispatcher } = makeDispatcher(site.services);
+        const result = await dispatcher.dispatch(site.method, site.path, site.body ?? {}, {}, request(site, {}));
+        expect(result.response?.body?.error?.message).toBe(site.en);
+        expect(result.response?.faultLogMessage).toBe(site.en);
+    });
+});

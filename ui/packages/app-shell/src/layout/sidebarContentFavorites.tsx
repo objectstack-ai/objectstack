@@ -21,14 +21,31 @@
  * longer open is drawn dimmed, opens nothing, and its tooltip says the app is
  * unavailable.
  *
+ * The favorites a sidebar does not list are reached from its last row, 「全部收藏」
+ * (objectstack#39947): every content favorite, grouped by the app it belongs
+ * to, with the count against the cap.
+ *
  * @module
  */
 
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { SidebarMenuButton, cn } from '@object-ui/components';
+import { List, X } from 'lucide-react';
+import {
+  Button,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  cn,
+} from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
-import type { FavoriteItem } from '../context/FavoritesProvider.js';
+import { MAX_FAVORITES, type FavoriteItem } from '../context/FavoritesProvider.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { metadataTypeSettled } from '../hooks/useObjectPresence.js';
 import { useNavTargetIcon } from '../hooks/useNavTargetIcon.js';
@@ -46,6 +63,9 @@ import type { FavoriteRowDragProps } from './SortableFavoriteRows.js';
 
 /** How many favorites a sidebar lists; the rest are reached from the full list. */
 export const SIDEBAR_FAVORITE_ROWS = 8;
+
+/** From this many content favorites on, every sidebar offers the full list. */
+export const ALL_FAVORITES_ENTRY_FROM = 15;
 
 /**
  * The content favorites a sidebar lists, in the store's order, at most
@@ -66,6 +86,64 @@ export function sidebarContentFavorites<T extends FavoriteOwnerApp>(
     .filter((f) => f.type !== 'nav')
     .filter((f) => aggregate || favoriteBelongsToApp(f, apps, activeApp))
     .slice(0, SIDEBAR_FAVORITE_ROWS);
+}
+
+/**
+ * Whether a sidebar ends its Favorites with the 「全部收藏」 row
+ * (objectstack#39947): the workbench whenever there is a content favorite; a
+ * business app when the row cap hides some of the favorites it would list, or
+ * when the member holds {@link ALL_FAVORITES_ENTRY_FROM} or more.
+ */
+export function allFavoritesEntryShown<T extends FavoriteOwnerApp>(
+  favorites: readonly FavoriteItem[],
+  apps: readonly T[] | null | undefined,
+  activeApp: T | null | undefined,
+  aggregate: boolean,
+): boolean {
+  const content = favorites.filter((f) => f.type !== 'nav');
+  if (content.length === 0) return false;
+  if (aggregate || content.length >= ALL_FAVORITES_ENTRY_FROM) return true;
+  return content.filter((f) => favoriteBelongsToApp(f, apps, activeApp)).length > SIDEBAR_FAVORITE_ROWS;
+}
+
+/** One group of the full favorites list. */
+export interface FavoriteGroup<T> {
+  /** Stable among the groups of one list. */
+  key: string;
+  /** The app the group's favorites belong to; `undefined` for the last two groups. */
+  app: T | undefined;
+  /** The favorites naming an app the member can no longer open. */
+  unavailable: boolean;
+  items: FavoriteItem[];
+}
+
+/**
+ * The content favorites grouped by the app they belong to, in the order of
+ * `apps` (the enabled ones), each group in the store's order; then those
+ * naming an app the member can no longer open; then those owned by no app.
+ */
+export function groupFavoritesByApp<T extends FavoriteOwnerApp>(
+  favorites: readonly FavoriteItem[],
+  apps: readonly T[],
+  appsSettled: boolean,
+): FavoriteGroup<T>[] {
+  const byApp = new Map<T, FavoriteItem[]>();
+  const unavailable: FavoriteItem[] = [];
+  const unowned: FavoriteItem[] = [];
+  for (const favorite of favorites) {
+    if (favorite.type === 'nav') continue;
+    const reading = favoriteAppReading(favorite, apps, appsSettled);
+    if (reading.app) byApp.set(reading.app, [...(byApp.get(reading.app) ?? []), favorite]);
+    else (reading.unavailable ? unavailable : unowned).push(favorite);
+  }
+  const groups: FavoriteGroup<T>[] = [];
+  apps.forEach((app, index) => {
+    const items = byApp.get(app);
+    if (items) groups.push({ key: `app:${index}`, app, unavailable: false, items });
+  });
+  if (unavailable.length > 0) groups.push({ key: 'unavailable', app: undefined, unavailable: true, items: unavailable });
+  if (unowned.length > 0) groups.push({ key: 'unowned', app: undefined, unavailable: false, items: unowned });
+  return groups;
 }
 
 /**
@@ -116,6 +194,8 @@ export interface CompactFavoriteFace {
   unavailable: boolean;
   /** Why the row opens nothing (its app is unavailable), else `undefined`. */
   note?: string;
+  /** The favorite's kind (a record's object), for an available row. */
+  kind?: string;
   /** Full name · kind · app · starred; full name · note for an unavailable row. */
   tooltip: string;
 }
@@ -163,7 +243,7 @@ export function useCompactFavoriteFace(
     ]
       .filter(Boolean)
       .join(' · ');
-    return { app: app as AppTileApp | undefined, icon, unavailable, tooltip };
+    return { app: app as AppTileApp | undefined, icon, unavailable, kind, tooltip };
   };
 }
 
@@ -235,5 +315,192 @@ export function CompactFavoriteButton({ favorite, face, drag, onClick, goneNote,
         {note ? <span className="sr-only">{`(${note})`}</span> : null}
       </Link>
     </SidebarMenuButton>
+  );
+}
+
+export interface AllFavoritesEntryProps {
+  /** The store's favorites; nav pins are left out. */
+  favorites: readonly FavoriteItem[];
+  /** The enabled apps, in the order their groups take. */
+  apps: readonly FavoriteOwnerApp[];
+  /** A row's face, as the compact rows read it ({@link useCompactFavoriteFace}). */
+  face: (favorite: FavoriteItem) => CompactFavoriteFace;
+  onRemove: (id: string) => void;
+  /** A row's own click before the list closes (a conversation opens in the drawer). */
+  onOpen?: (favorite: FavoriteItem, event: React.MouseEvent) => void;
+  /** Why a row opens nothing though its app is there (its conversation is gone). */
+  goneNote?: (favorite: FavoriteItem) => string | undefined;
+  isMobile?: boolean;
+}
+
+/**
+ * The Favorites section's last row, 「全部收藏」, and the list it opens
+ * (objectstack#39947): a popover beside the sidebar on a desktop, a sheet from
+ * the bottom on a phone. The list holds every content favorite, grouped by
+ * {@link groupFavoritesByApp}, each row with its name, its kind and a remove
+ * control; its header reads the count against the cap, 「收藏 n/20」.
+ */
+export function AllFavoritesEntry({
+  favorites,
+  apps,
+  face,
+  onRemove,
+  onOpen,
+  goneNote,
+  isMobile = false,
+}: AllFavoritesEntryProps) {
+  const { t } = useObjectTranslation();
+  const { getTypeStatus } = useMetadata();
+  const appsSettled = metadataTypeSettled(getTypeStatus?.('app'));
+  const { appLabel } = useServedAppLabel();
+  const [open, setOpen] = React.useState(false);
+  const entryLabel = t('sidebar.allFavorites', { defaultValue: 'All favorites' });
+  const title = t('console.nav.favorites', { defaultValue: 'Favorites' });
+  const count = favorites.filter((f) => f.type !== 'nav').length;
+  const groups = open ? groupFavoritesByApp(favorites, apps, appsSettled) : [];
+  const groupLabel = (group: FavoriteGroup<FavoriteOwnerApp>) =>
+    group.app
+      ? appLabel(group.app as unknown as ServedAppSource)
+      : group.unavailable
+        ? t('sidebar.appUnavailable', { defaultValue: 'App unavailable' })
+        : t('sidebar.favoritesUnowned', { defaultValue: 'Other' });
+
+  const header = (titleNode: React.ReactNode) => (
+    <div className={cn('flex items-baseline gap-2 border-b px-3 py-2', isMobile && 'pr-12')}>
+      {titleNode}
+      <span
+        data-testid="all-favorites-count"
+        className={cn('text-xs tabular-nums text-muted-foreground', count >= MAX_FAVORITES && 'font-medium text-foreground')}
+      >
+        {`${count}/${MAX_FAVORITES}`}
+      </span>
+    </div>
+  );
+  const body = (
+    <div className={cn('overflow-y-auto p-1', isMobile ? 'max-h-[70vh]' : 'max-h-[min(70vh,32rem)]')}>
+      {groups.map((group) => {
+        const label = groupLabel(group);
+        return (
+          <section key={group.key} aria-label={label} data-testid="all-favorites-group">
+            <h3 className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">{label}</h3>
+            <ul>
+              {group.items.map((favorite) => (
+                <AllFavoritesRow
+                  key={favorite.id}
+                  favorite={favorite}
+                  face={face(favorite)}
+                  goneNote={goneNote?.(favorite)}
+                  onOpen={(event) => {
+                    onOpen?.(favorite, event);
+                    setOpen(false);
+                  }}
+                  onRemove={() => onRemove(favorite.id)}
+                  isMobile={isMobile}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+  const trigger = (
+    <SidebarMenuButton data-testid="all-favorites-entry" aria-haspopup="dialog" className="text-muted-foreground">
+      <List className="h-4 w-4" aria-hidden />
+      <span className="truncate">{entryLabel}</span>
+    </SidebarMenuButton>
+  );
+
+  return (
+    <SidebarMenuItem>
+      {isMobile ? (
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger asChild>{trigger}</SheetTrigger>
+          <SheetContent side="bottom" aria-describedby={undefined} data-testid="all-favorites-list" className="gap-0 p-0">
+            {header(<SheetTitle className="text-sm font-medium">{title}</SheetTitle>)}
+            {body}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+          <PopoverContent
+            side="right"
+            align="end"
+            sideOffset={8}
+            aria-label={title}
+            data-testid="all-favorites-list"
+            className="w-80 p-0"
+          >
+            {header(<h2 className="text-sm font-medium">{title}</h2>)}
+            {body}
+          </PopoverContent>
+        </Popover>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
+/** One row of the full favorites list: the tile, the name over its kind, and a remove control. */
+function AllFavoritesRow({
+  favorite,
+  face,
+  goneNote,
+  onOpen,
+  onRemove,
+  isMobile,
+}: {
+  favorite: FavoriteItem;
+  face: CompactFavoriteFace;
+  goneNote?: string;
+  onOpen: (event: React.MouseEvent) => void;
+  onRemove: () => void;
+  isMobile: boolean;
+}) {
+  const { t } = useObjectTranslation();
+  const note = face.note ?? goneNote;
+  const content = (
+    <>
+      <WorkbenchRecentTile app={face.app} icon={face.icon} size={isMobile ? 'md' : 'sm'} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{favorite.label}</span>
+        <span className="block truncate text-xs text-muted-foreground">{note ?? face.kind}</span>
+      </span>
+    </>
+  );
+  const rowClass = 'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm';
+  return (
+    <li
+      data-testid="all-favorites-row"
+      data-favorite-id={favorite.id}
+      data-unavailable={note ? true : undefined}
+      className="flex items-center gap-1 rounded-md hover:bg-accent"
+    >
+      {note ? (
+        // Opens nothing: its app is unavailable, or its conversation is gone.
+        <span title={`${favorite.label} · ${note}`} className={cn(rowClass, face.unavailable ? 'opacity-50' : 'text-muted-foreground')}>
+          {content}
+        </span>
+      ) : (
+        <Link
+          to={favorite.href}
+          title={face.tooltip}
+          onClick={onOpen}
+          className={cn(rowClass, 'outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+        >
+          {content}
+        </Link>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={onRemove}
+        aria-label={t('sidebar.removeFromFavorites', { defaultValue: 'Remove {{name}} from favorites', name: favorite.label })}
+        className={cn('shrink-0 text-muted-foreground hover:text-foreground', isMobile ? 'h-10 w-10' : 'h-7 w-7')}
+      >
+        <X className="h-3.5 w-3.5" aria-hidden />
+      </Button>
+    </li>
   );
 }
