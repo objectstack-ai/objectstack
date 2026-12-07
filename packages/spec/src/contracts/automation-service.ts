@@ -960,6 +960,12 @@ export interface ResumeSignal {
      * when no human decided (an SLA auto-decision), and then the run keeps the
      * identity it had.
      *
+     * [ADR-0090 D10] Also the person a submitter's continuation (a recall or a
+     * resubmit) was asked for by, when an OAuth-delegated agent asked for it:
+     * named beside {@link onBehalfOf}, so the continuation runs as that
+     * delegation. A continuation the person asks for herself names no one
+     * here, and the run keeps the identity it had.
+     *
      * Honoured ONLY on a signal that also carries
      * {@link RESUME_AUTHORITY_SERVICE}: the owning service names the decider it
      * already authenticated and recorded. A signal built from an HTTP body
