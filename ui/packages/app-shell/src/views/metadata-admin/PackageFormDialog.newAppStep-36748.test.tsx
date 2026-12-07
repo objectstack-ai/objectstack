@@ -72,7 +72,7 @@ import { fileURLToPath } from 'node:url';
 import { PackageFormDialog } from './PackageFormDialog';
 import { CreatePackageDialog } from './PackagesPage';
 import { useMetadataClient } from './useMetadata';
-import { t, translateMetadataType, useMetadataLocale } from './i18n';
+import { t, useMetadataLocale } from './i18n';
 import { newAppStep } from '../studio-design/newAppDoor';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress';
 import { StudioDesignSurface } from '../studio-design/StudioDesignSurface';
@@ -496,9 +496,9 @@ describe('every create-package door offers 「同时创建应用」 (objectstack
  * the translated taken-name sentence, with nothing published.
  */
 describe('newAppStep: the app write is a create (objectstack#40125)', () => {
-  function stubClient(save: (...args: unknown[]) => Promise<unknown>) {
+  function stubClient(save: (...args: unknown[]) => Promise<unknown>, held: Array<{ name: string; label?: string }> = []) {
     return {
-      list: vi.fn(async () => []),
+      list: vi.fn(async () => held),
       listDrafts: vi.fn(async () => []),
       save: vi.fn(save),
       publish: vi.fn(async () => ({ success: true })),
@@ -524,13 +524,28 @@ describe('newAppStep: the app write is a create (objectstack#40125)', () => {
       expect.anything(),
       expect.objectContaining({ mode: 'draft', packageId: 'com.acme.visits', ifNoneMatch: '*', createOnly: true }),
     );
+    // The holder (no list row here) has no label to show: the identifier is said once.
     expect(refused?.message).toBe(
-      t('engine.studio.create.taken', 'en-US')
-        .replace('{type}', translateMetadataType('app', 'en-US', 'App'))
-        .replace('{name}', 'visits')
-        .replace('{label}', 'visits'),
+      'This package already has an item of type App with the identifier “visits”. Open it, or choose another identifier.',
     );
     expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('the sentence names the label of the app that holds the name, read from that package', async () => {
+    const client = stubClient(
+      async () => {
+        throw Object.assign(new Error('held'), { status: 409, code: 'METADATA_CONFLICT' });
+      },
+      [{ name: 'visits', label: 'Field Visits' }],
+    );
+    const refused = await newAppStep(client as never, 'en-US').create('com.acme.visits', 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(client.list).toHaveBeenCalledWith('app', { packageId: 'com.acme.visits' });
+    expect(refused?.message).toBe(
+      'This package already has an item of type App with the identifier “visits”: Field Visits. Open it, or choose another identifier.',
+    );
   });
 
   it('CONTROL: any other refusal of the save is thrown as it came', async () => {

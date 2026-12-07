@@ -83,8 +83,11 @@ export function newAppStep(
       } catch (err) {
         const e = err as { status?: unknown } | null;
         if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
+          // The sentence names the holder's own label, as `reserve` reads it,
+          // or none when it has no label; never the identifier twice.
+          const held = await findTakenIdentifier(client, 'app', name, locale, { packageId }).catch(() => null);
           throw Object.assign(
-            new Error(createTakenSentence('app', translateMetadataType('app', locale, 'App'), { name, label: name }, locale)),
+            new Error(createTakenSentence('app', translateMetadataType('app', locale, 'App'), held ?? { name, label: '' }, locale)),
             { cause: err },
           );
         }

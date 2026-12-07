@@ -25,8 +25,12 @@ const server = {
   writes: [] as Write[],
   /** objectstack#40125 — each PUT's `?createOnly=` values, in order. */
   createOnly: [] as string[][],
-  /** objectstack#40125 — app names the package already holds: a create's PUT over one is refused. */
-  taken: new Set<string>(),
+  /**
+   * objectstack#40125 — the apps the package already holds, name to label
+   * (`undefined` = none of its own): a create's PUT over one is refused, and
+   * the package's published list serves them.
+   */
+  taken: new Map<string, string | undefined>(),
 };
 
 const json = (status: number, body: unknown) =>
@@ -58,6 +62,10 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     });
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: method === 'PUT' ? 'draft' : 'active' });
   }
+  if (method === 'GET' && url.pathname === '/api/v1/meta/app') {
+    return json(200, [...server.taken].map(([name, label]) => (label === undefined ? { name } : { name, label })));
+  }
+  if (method === 'GET' && url.pathname === '/api/v1/meta/_drafts') return json(200, []);
   return json(404, { error: { code: 'NOT_FOUND', message: 'absent' } });
 }
 
@@ -97,7 +105,6 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
 }));
 
 import { ConsoleCreateAppPage } from '../ConsoleCreateAppPage';
-import { t, translateMetadataType } from '../../views/metadata-admin/i18n';
 
 beforeEach(() => {
   server.writes = [];
@@ -146,14 +153,22 @@ describe('the console create-app route is a create: createOnly, and the door\'s 
     expect(server.createOnly).toEqual([['true']]);
   });
 
-  it('a name the package holds is refused 409 METADATA_CONFLICT: the wizard is told in the taken-name sentence, nothing is published', async () => {
-    server.taken.add('crm_lite');
+  it('a name the package holds is refused 409 METADATA_CONFLICT: the wizard is told in the taken-name sentence naming the holder\'s label, nothing is published', async () => {
+    server.taken.set('crm_lite', 'Field Operations');
     await finishInto('app.alpha');
-    const sentence = t('engine.studio.create.taken', 'en-US')
-      .replace('{type}', translateMetadataType('app', 'en-US', 'App'))
-      .replace('{name}', 'crm_lite')
-      .replace('{label}', 'crm_lite');
-    await waitFor(() => expect(screen.getByTestId('wizard-answer')).toHaveTextContent(`refused: ${sentence}`));
+    const sentence =
+      'This package already has an item of type App with the identifier “crm_lite”: Field Operations. Open it, or choose another identifier.';
+    await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(`refused: ${sentence}`));
+    expect(server.writes).toEqual([]);
+  });
+
+  it('a holder with no label of its own is named once, by its identifier, never twice', async () => {
+    server.taken.set('crm_lite', undefined);
+    await finishInto('app.alpha');
+    await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(
+      'refused: This package already has an item of type App with the identifier “crm_lite”. Open it, or choose another identifier.',
+    ));
+    expect(screen.getByTestId('wizard-answer').textContent!.split('crm_lite')).toHaveLength(2);
     expect(server.writes).toEqual([]);
   });
 });
