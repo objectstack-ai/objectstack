@@ -88,9 +88,14 @@ function grant(id: string, sourceId: string): Record<string, unknown> {
   return { id, organization_id: ORG, object_name: 'os39851_deal', record_id: id, recipient_type: 'user', recipient_id: 'usr_39851', access_level: 'read', source: 'rule', source_id: sourceId };
 }
 
-async function grantIds(): Promise<Set<string>> {
-  const rows = (await driver.find('sys_record_share', { fields: ['id'] } as never)) as Array<{ id: unknown }>;
-  return new Set(rows.map((r) => String(r.id)));
+/**
+ * How many grants the table holds: all of them, or those whose id starts
+ * with `prefix` (`g_a_`, `g_b_`, `g_z_`). One aggregate read on the driver,
+ * so asserting on the table costs no 100,000-row read inside a case.
+ */
+async function grantCount(prefix?: string): Promise<number> {
+  const where = prefix ? { id: { $gte: prefix, $lt: `${prefix}~` } } : undefined;
+  return driver.count('sys_record_share', (where ? { where } : {}) as never);
 }
 
 /**
@@ -148,41 +153,54 @@ afterAll(async () => {
   await driver?.disconnect?.();
 });
 
+/**
+ * Each case runs at least one sweep over about 100 pages of rules and 100
+ * pages of grants; the fixture cannot shrink below the old caps without
+ * losing what it pins. Measured on CI (Test Core, job 146245727002, before
+ * the table reads became aggregate counts): 2,353 ms, 1,546 ms and 3,927 ms
+ * against vitest's 5,000 ms default, on a runner reading 3x to 5x the local
+ * figures. Held to 15 s each so a loaded runner reds a hang, never a sweep.
+ */
+const SWEEP_CASE_TIMEOUT = 15_000;
+
 describe('a sweep read that fails part-way revokes nothing', () => {
   it('the grant read fails after the page holding the orphans: the sweep rejects and no grant is deleted', async () => {
-    const before = await grantIds();
+    const before = await grantCount();
     // Every page of grants is read, the orphans' page last; the closing read after it fails.
-    const closingRead = Math.ceil(before.size / DECLARED_RULE_RECONCILE_PAGE) + 1;
+    const closingRead = Math.ceil(before / DECLARED_RULE_RECONCILE_PAGE) + 1;
     const reads = traceReads('sys_record_share', closingRead);
     const deletes = vi.spyOn(ql, 'delete');
     await expect(rules.sweepOrphanedRuleGrants()).rejects.toThrow('SQLITE_IOERR');
     expect(reads.sys_record_share).toHaveLength(closingRead);
     expect(deletes).not.toHaveBeenCalled();
-    expect(await grantIds()).toEqual(before);
-  });
+    expect(await grantCount()).toBe(before);
+    expect(await grantCount('g_z_')).toBe(PAST_CAP);
+  }, SWEEP_CASE_TIMEOUT);
 
   it('a page of the rules past the old cap fails: the sweep rejects and no grant is deleted', async () => {
-    const before = await grantIds();
+    const before = await grantCount();
     traceReads('sys_sharing_rule', OLD_CAP / DECLARED_RULE_RECONCILE_PAGE + 1);
     const deletes = vi.spyOn(ql, 'delete');
     await expect(rules.sweepOrphanedRuleGrants()).rejects.toThrow('SQLITE_IOERR');
     expect(deletes).not.toHaveBeenCalled();
-    expect(await grantIds()).toEqual(before);
-  });
+    expect(await grantCount()).toBe(before);
+  }, SWEEP_CASE_TIMEOUT);
 });
 
 describe('more than 100,000 rules and more than 100,000 rule grants', () => {
   it('the sweep revokes exactly the orphans past the old cap, keeps every live grant, and a second pass revokes nothing', async () => {
-    const before = await grantIds();
-    expect(before.size).toBe(PAST_CAP + LIVE_GRANTS + PAST_CAP);
+    expect(await grantCount()).toBe(PAST_CAP + LIVE_GRANTS + PAST_CAP);
+    expect(await grantCount('g_z_')).toBe(PAST_CAP);
     const { sys_sharing_rule: ruleReads, sys_record_share: grantReads } = traceReads();
 
     expect(await rules.sweepOrphanedRuleGrants()).toBe(PAST_CAP);
 
-    const after = await grantIds();
-    for (const id of ORPHANS) expect(after.has(id)).toBe(false);
-    // The grants of the rules past the old rule cap, and every grant of a live rule, stay.
-    expect(after).toEqual(new Set([...before].filter((id) => !id.startsWith('g_z_'))));
+    // Every orphan is gone; the grants of the rules past the old rule cap, and
+    // every grant of a live rule, stay; nothing else is touched.
+    expect(await grantCount('g_z_')).toBe(0);
+    expect(await grantCount('g_a_')).toBe(PAST_CAP);
+    expect(await grantCount('g_b_')).toBe(LIVE_GRANTS);
+    expect(await grantCount()).toBe(PAST_CAP + LIVE_GRANTS);
     expect(warn).toHaveBeenCalledWith('[sharing-rule] revoked rule grants whose rule row no longer exists', { grants: PAST_CAP });
 
     // Paged: more pages than the old cap holds, each at the reconcile's page.
@@ -192,6 +210,6 @@ describe('more than 100,000 rules and more than 100,000 rule grants', () => {
     expect(new Set(grantReads)).toEqual(new Set([DECLARED_RULE_RECONCILE_PAGE]));
 
     expect(await rules.sweepOrphanedRuleGrants()).toBe(0);
-    expect(await grantIds()).toEqual(after);
-  });
+    expect(await grantCount()).toBe(PAST_CAP + LIVE_GRANTS);
+  }, SWEEP_CASE_TIMEOUT);
 });
