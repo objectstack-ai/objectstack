@@ -710,7 +710,7 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
         const { childId } = await parkedChild(flow);
         await automation.resume(childId, throughDansAgent(WRITE) as never);
         expect(woke).toMatchObject({ userId: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, permissions: [] });
-        expect(woke?.performedBy).toBeUndefined();
+        expect((woke as Record<string, unknown> | undefined)?.performedBy).toBeUndefined();
       });
 
       it(`CONTROL: a ${kind} parent Mia started: her own agent's act ending the child wakes it bounded as that agent, as before`, async () => {
