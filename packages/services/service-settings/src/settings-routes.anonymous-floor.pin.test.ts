@@ -219,7 +219,9 @@ describe('the settings family census — read off the registration', () => {
     // [#30120] Five and six are the deployment notice's read and hide.
     expect(routes).toHaveLength(6);
     expect(routes.map((r) => `${r.verb} ${r.path}`).sort()).toEqual(
-      SETTINGS_ROUTE_LEDGER.map((row) => row.route).sort(),
+      // The family's rows: the anonymous branding logo door is ledgered beside
+      // them and mounted outside the family's door.
+      SETTINGS_ROUTE_LEDGER.filter((row) => row.family === 'settings').map((row) => row.route).sort(),
     );
     expect(middleware).toHaveLength(0);
   });

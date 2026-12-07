@@ -77,7 +77,7 @@ function settingsService(stub: Stub) {
  * `runtime-config-stage.test.ts`, with a `settings` service when given one.
  * Returns a function serving one request per call, and the warnings.
  */
-async function mount(opts: { pluginConfig?: RuntimeConfigPluginConfig; settings?: unknown } = {}) {
+async function mount(opts: { pluginConfig?: RuntimeConfigPluginConfig; settings?: unknown; services?: Record<string, unknown> } = {}) {
     let handler: ((c: any) => Promise<any>) | undefined;
     const rawApp = {
         routes: [] as Array<{ method: string; path: string }>,
@@ -92,6 +92,7 @@ async function mount(opts: { pluginConfig?: RuntimeConfigPluginConfig; settings?
         getService: (n: string) => {
             if (n === 'http-server') return { getRawApp: () => rawApp };
             if (n === 'settings' && opts.settings) return opts.settings;
+            if (opts.services && n in opts.services) return opts.services[n];
             throw new Error(`no ${n}`);
         },
         hooks: [] as Array<() => Promise<void>>,
@@ -101,7 +102,10 @@ async function mount(opts: { pluginConfig?: RuntimeConfigPluginConfig; settings?
     await plugin.start(ctx);
     for (const cb of ctx.hooks) await cb();
     if (!handler) throw new Error('handler not mounted');
-    const serve = async () => (await handler!({ req: { header: () => undefined }, json: (b: any) => b })).branding;
+    const serve = async (req: { url?: string; headers?: Record<string, string> } = {}) => (await handler!({
+        req: { url: req.url, header: (n: string) => req.headers?.[n.toLowerCase()] },
+        json: (b: any) => b,
+    })).branding;
     return { serve, warnings };
 }
 
@@ -244,5 +248,42 @@ describe('RuntimeConfigPlugin — branding from the Branding settings (#24766)',
             productName: 'Env Product', logoUrl: 'https://env.test/logo.svg', brandColor: '#111111',
             productShortName: 'Env Product', pwaThemeColor: '#111111',
         });
+    });
+});
+
+describe('RuntimeConfigPlugin — an uploaded logo is handed out as the branding logo door', () => {
+    /** The settings plugin's address service, as `branding-logo-door.ts` registers it (no dependency here). */
+    const door = {
+        publicAddress: (logoUrl: string, origin: string) =>
+            /^\/api\/v1\/storage\/files\/[A-Za-z0-9_-]+$/.test(logoUrl) ? `${origin}/api/v1/branding/logo?v=k` : undefined,
+    };
+    const uploaded = () => settingsService(newStub({
+        saved: { logo_url: { value: '/api/v1/storage/files/f_logo', source: 'tenant' } },
+    }));
+
+    it('a saved storage path is served as the door, absolute at the request origin, never as the raw storage path', async () => {
+        const { serve } = await mount({ settings: uploaded(), services: { 'settings.branding-logo-door': door } });
+        const branding = await serve({ url: 'http://acme.test/api/v1/runtime/config', headers: { 'x-forwarded-proto': 'https' } });
+        expect(branding.logoUrl).toBe('https://acme.test/api/v1/branding/logo?v=k');
+        expect(branding.logoUrl).not.toContain('/storage/files/');
+    });
+
+    it('an external logo is served as saved', async () => {
+        const stub = newStub({ saved: { logo_url: { value: 'https://cdn.test/l.png', source: 'tenant' } } });
+        const { serve } = await mount({ settings: settingsService(stub), services: { 'settings.branding-logo-door': door } });
+        expect((await serve({ url: 'http://acme.test/api/v1/runtime/config' })).logoUrl).toBe('https://cdn.test/l.png');
+    });
+
+    it('a stored logo the door does not serve is not handed out, as its address or as the storage path', async () => {
+        const withheld = { publicAddress: async () => null };
+        const { serve } = await mount({ settings: uploaded(), services: { 'settings.branding-logo-door': withheld } });
+        const branding = await serve({ url: 'http://acme.test/api/v1/runtime/config' });
+        expect(branding.logoUrl ?? '').not.toContain('/storage/files/');
+        expect(branding.logoUrl ?? '').not.toContain('/branding/logo');
+    });
+
+    it('with no door on the kernel, the saved value is served as before', async () => {
+        const { serve } = await mount({ settings: uploaded() });
+        expect((await serve({ url: 'http://acme.test/api/v1/runtime/config' })).logoUrl).toBe('/api/v1/storage/files/f_logo');
     });
 });

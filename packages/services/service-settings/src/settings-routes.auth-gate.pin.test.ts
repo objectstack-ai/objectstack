@@ -43,6 +43,7 @@
  * never by a path typed here.
  */
 
+import { BRANDING_LOGO_DOOR_PATH } from './branding-logo-door.js';
 import { describe, expect, it, vi } from 'vitest';
 import { isAuthGateAllowlisted, normalizeAuthGate, ObjectKernel, type AuthGate } from '@objectstack/core';
 import type { IHttpRequest, IHttpResponse, IHttpServer, RouteHandler } from '@objectstack/spec/contracts';
@@ -277,7 +278,9 @@ describe('the settings census — read off the registration', () => {
     // ⭐ A count, on purpose: a seventh route has to come through this file.
     expect(routes).toHaveLength(6);
     expect(routes.map((r) => `${r.verb} ${r.path}`).sort()).toEqual(
-      SETTINGS_ROUTE_LEDGER.map((row) => row.route).sort(),
+      // The family's rows: the anonymous branding logo door is ledgered beside
+      // them and mounted outside the family's door.
+      SETTINGS_ROUTE_LEDGER.filter((row) => row.family === 'settings').map((row) => row.route).sort(),
     );
     expect(new Set(MEMBERS).size).toBe(6);
     expect([...MEMBERS].sort()).toEqual([
@@ -406,8 +409,10 @@ describe('ADR-0069 producer — SettingsServicePlugin carries the session postur
   for (const gate of POSTURES) {
     it(`a session held by ${gate.code} is refused 403 on every mounted route, one session read each`, async () => {
       const { http, reads } = await bootPlugin({ id: 'usr_held', authGate: gate });
-      expect(http.routes).toHaveLength(6);
-      for (const route of http.routes) {
+      // The branding logo door is anonymous by design, outside the family.
+      const family = http.routes.filter((r) => r.path !== BRANDING_LOGO_DOOR_PATH);
+      expect(family).toHaveLength(6);
+      for (const route of family) {
         const before = reads.length;
         expectGateRefusal(await drive(route, { cookie: SESSION_COOKIE }), gate);
         expect(reads.length - before, 'one session read serves the identity and the posture').toBe(1);
