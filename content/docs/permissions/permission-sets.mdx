@@ -439,7 +439,7 @@ posture, the platform operator. This has three author-visible consequences:
   an installed package declares (a `*.permission.ts` file, a stack's
   `permissionSets`) or a platform default such as `member_default`. Saving it
   through the metadata API answers `403 NOT_OVERRIDABLE` and stores
-  nothing. Copy it to a new name instead (**New similar** on the set in
+  nothing. Copy it to a new name instead (**Save as new** on the set in
   Studio, or the clone door below) and edit the copy: a copy of a set an
   installed package ships lands in that package's paired `<package>.custom`,
   and package upgrades keep reaching the original. A set is never overridden
@@ -502,7 +502,7 @@ the source never reach the copy.
   (a kernel package of scope `system` or `cloud`, such as `member_default`,
   which has no paired customization package in this version) or a set
   authored in this system in no package. The refusal names the writable
-  packages here; name one with `package`. In the Console, "New similar" shows
+  packages here; name one with `package`. In the Console, "Save as new" shows
   that refusal with one button per package you can write, and the copy is
   sent again into the one you choose. With `package`, the copy is saved there: it
   must be an installed, writable package (else `422`
