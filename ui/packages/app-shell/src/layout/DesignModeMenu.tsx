@@ -95,7 +95,7 @@
  */
 
 import * as React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   DndContext,
@@ -155,6 +155,7 @@ import {
   cn,
 } from '@object-ui/components';
 import {
+  NavTargetLink,
   resolveHref,
   resolveNavItemIcon,
   resolveNavItemLabel,
@@ -823,10 +824,10 @@ function MenuLeaf({
             <span>{label}</span>
           </a>
         ) : (
-          <Link to={href} {...link}>
+          <NavTargetLink to={href} {...link}>
             {icon}
             <span>{label}</span>
-          </Link>
+          </NavTargetLink>
         )}
       </SidebarMenuButton>
       {actions}

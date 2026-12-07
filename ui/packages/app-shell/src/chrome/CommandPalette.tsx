@@ -361,9 +361,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // as it is; an address with a scheme by a document load, which the router
   // cannot make; every other one through the router.
   const openNavEntry = (item: NavigationItem) => {
-    const { href, external } = resolveHref(item, baseUrl, templateContext);
+    const { href, external, server } = resolveHref(item, baseUrl, templateContext);
     if (external) runCommand(() => window.open(href, '_blank', 'noopener,noreferrer'));
-    else if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
+    // A server path is a document load too, by the url action's rule (objectstack#40204).
+    else if (server || /^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
     else leaveTo(href);
   };
 
