@@ -1006,10 +1006,10 @@ export function AuthProvider({
       const previousOrgId = activeOrgIdRef.current;
       bootMemberRef.current = null;
       sessionLoadInFlight.current = true;
-      // objectstack#40210: claim the generation before the switch round-trip,
-      // so a server-moved adoption (useServerOrganizationAdoption) answering
-      // inside this window drops its reading and leaves this switch's
-      // in-flight flag raised.
+      // objectstack#40210: claim the generation before the switch round-trip.
+      // An adoption of a server-moved organization (useServerOrganizationAdoption)
+      // that started before this point then drops its reading, and none,
+      // earlier or later, lowers this switch's in-flight flag.
       ++sessionLoadGeneration.current;
       try {
         const org = await client.setActiveOrganization(orgId);

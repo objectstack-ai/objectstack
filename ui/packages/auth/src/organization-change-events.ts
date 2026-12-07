@@ -44,13 +44,16 @@ const MOVING_PATH = new RegExp(
   'i',
 );
 
+/** The methods that can change server state; `GET`, `HEAD` and `OPTIONS` never move anything. */
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 /**
  * Whether a request to `url` with `method` is one of the calls whose success
  * may move the session's active organization. The query string and fragment
- * are ignored; a `GET` never moves anything.
+ * are ignored; only a mutating method (`MUTATING_METHODS`) reports.
  */
 export function movesActiveOrganization(url: string, method: string | undefined): boolean {
-  if ((method ?? 'GET').toUpperCase() === 'GET') return false;
+  if (!MUTATING_METHODS.has((method ?? 'GET').toUpperCase())) return false;
   const path = url.split(/[?#]/, 1)[0];
   return MOVING_PATH.test(path);
 }

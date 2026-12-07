@@ -206,6 +206,47 @@ describe('a server-moved reading during a manual switch (objectstack#40210 L1 S1
   });
 });
 
+describe('two overlapping server-moved readings (objectstack#40210 delta L1 M1)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    TokenStorage.clear();
+  });
+
+  it('lower the in-flight flag once both answer, so a later token rotation re-reads', async () => {
+    const server = createServer();
+    await boot(server.client);
+    TokenStorage.set('tok-before-40210-m1');
+
+    // Hold the first reading's `get-session` open while a second report lands.
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    const plainGetSession = server.client.getSession.getMockImplementation()!;
+    server.client.getSession.mockImplementationOnce(async () => {
+      await firstHeld;
+      return plainGetSession();
+    });
+
+    server.create(CREATED);
+    await dataLanePost('/api/v1/auth/organization/create');
+    await dataLanePost('/api/v1/auth/organization/set-active');
+    await waitFor(() => expect(screen.getByTestId('org').textContent).toBe(CREATED.name));
+    releaseFirst();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    const reads = server.client.getSession.mock.calls.length;
+    act(() => {
+      TokenStorage.set('tok-rotated-40210-m1');
+    });
+    await waitFor(() => expect(server.client.getSession.mock.calls.length).toBe(reads + 1));
+  });
+});
+
 describe('movesActiveOrganization — which calls report', () => {
   it.each([
     ['/api/v1/auth/organization/create', 'POST', true],
@@ -213,6 +254,8 @@ describe('movesActiveOrganization — which calls report', () => {
     ['/api/v1/auth/organization/accept-invitation', 'POST', true],
     ['https://app.example.com/api/v1/auth/organization/create?x=1', 'POST', true],
     ['/api/v1/auth/organization/create', 'GET', false],
+    ['/api/v1/auth/organization/create', 'HEAD', false],
+    ['/api/v1/auth/organization/create', 'OPTIONS', false],
     ['/api/v1/auth/organization/create-something', 'POST', false],
     ['/api/v1/auth/organization/update', 'POST', false],
     ['/api/v1/auth/organization/invite-member', 'POST', false],

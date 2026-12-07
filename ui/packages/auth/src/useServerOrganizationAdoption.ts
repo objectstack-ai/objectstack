@@ -70,15 +70,22 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
   // The options object is rebuilt every render; the subscription reads the
   // latest one through this holder so it is made once per session.
   const latest = useLatest(options);
+  // The generation of the adoption that holds `sessionLoadInFlight`, or null
+  // when no adoption holds it (a switch or a boot read may).
+  const flagOwner = useRef<number | null>(null);
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
     const unsubscribe = organizationChangeEvents.subscribe(() => {
       const o = latest.current;
+      const before = o.sessionLoadGeneration.current;
       const generation = ++o.sessionLoadGeneration.current;
-      // Lower the flag afterwards only if this reading raised it: a switch or
-      // a boot read already holding it lowers it itself.
-      const raised = !o.sessionLoadInFlight.current;
+      // This reading holds the flag when nobody did, or when it supersedes the
+      // adoption that held it (that one will not lower it: its generation
+      // moved). A switch or a boot read holding the flag lowers it itself.
+      if (!o.sessionLoadInFlight.current || flagOwner.current === before) {
+        flagOwner.current = generation;
+      }
       o.sessionLoadInFlight.current = true;
       void (async () => {
         try {
@@ -97,7 +104,10 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
         } catch {
           /* an unanswered read moves nothing */
         } finally {
-          if (raised && o.sessionLoadGeneration.current === generation) o.sessionLoadInFlight.current = false;
+          if (flagOwner.current === generation) {
+            flagOwner.current = null;
+            if (o.sessionLoadGeneration.current === generation) o.sessionLoadInFlight.current = false;
+          }
         }
       })();
     });
