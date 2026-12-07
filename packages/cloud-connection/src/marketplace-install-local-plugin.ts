@@ -356,6 +356,7 @@ import {
 } from './install-local-door-service.js';
 import {
     UnmanagedCopyRecord,
+    findHeldUnmanagedCopy,
     readUnmanagedCopyInstance,
     type UnmanagedCopyInstance,
     type UnmanagedCopyPackageStore,
@@ -2077,6 +2078,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const door: InstallLocalDoor = {
             install: async (request: Request, options?: { grant?: InstallLocalDoorGrant }): Promise<Response> =>
                 this.installForGrant(routeContextOf(request), ctx, options?.grant),
+            // [#39881] The copy the marketplace listing shows as installed.
+            heldUnmanagedCopyOf: (sourcePackageId: string) => findHeldUnmanagedCopy(this.unmanagedCopies, ctx, sourcePackageId),
         };
         ctx.registerService?.(INSTALL_LOCAL_DOOR_SERVICE, door);
 

@@ -23,10 +23,12 @@
  * The provider's `loadLanguage` hands the app's translation payload to
  * i18next (`transformSpecTranslations` forwards `flows` verbatim under the app
  * namespace), so there is no second loader. When the server declares a
- * fallback chain, the same loader also fetches each fallback locale's bundle
- * and lays its `flows` group beside the tree (objectstack#36809,
- * {@link withDeclaredFlowsFallback}), so a label the active language lacks
- * reads the fallback locale's text, as the server's does.
+ * fallback chain, the same loader records it beside the tree
+ * (objectstack#36809, {@link withDeclaredFlowsFallback}), so a label the
+ * active language lacks reads the fallback locale's text, as the server's
+ * does. The fallback locales' `flows` groups are fetched on the first
+ * {@link activeFlowsBundle} read in that language, not with the bundle
+ * (objectstack#39930): a page that names no flow never asks for them.
  */
 
 import type { ResolveOptions, TranslationBundle, TranslationData } from '@objectstack/spec/system';
@@ -41,6 +43,12 @@ export type FlowsTranslation = NonNullable<TranslationData['flows']>;
  */
 export interface TranslationResourceReader {
   getResourceBundle?: (lng: string, ns: string) => unknown;
+  /**
+   * Writes a deferred fallback locale's `flows` group into the tree once it is
+   * fetched ({@link DeclaredFlowsFallback.deferred}). Absent: a deferred
+   * locale is never fetched, and its rows stay out of the bundle.
+   */
+  addResourceBundle?: (lng: string, ns: string, resources: unknown, deep?: boolean, overwrite?: boolean) => unknown;
 }
 
 /**
@@ -70,12 +78,42 @@ export interface DeclaredFlowsFallback {
   defaultLocale?: string;
   /** Each fallback locale's `flows` group, keyed by the locale as the chain names it. */
   bundles: Record<string, { flows?: FlowsTranslation }>;
+  /**
+   * Fallback locales whose `flows` group was not fetched with the bundle
+   * (objectstack#39930). The first {@link activeFlowsBundle} read in this
+   * language asks the registered fetcher ({@link setDeclaredFlowsFetcher}) for
+   * each one not yet in {@link DeclaredFlowsFallback.bundles}, once, and
+   * writes the answers into `bundles` with one announced store write, which
+   * re-renders every reader subscribed to store writes.
+   */
+  deferred?: string[];
 }
+
+/**
+ * Fetches one fallback locale's `flows` group, or `undefined` when it has
+ * none. The console registers it beside the deferred entry its loader writes.
+ */
+export type DeclaredFlowsFetcher = (locale: string) => Promise<FlowsTranslation | undefined>;
+
+let declaredFlowsFetcher: DeclaredFlowsFetcher | undefined;
+
+/** Names the fetcher deferred fallback locales are read through; `undefined` clears it. */
+export function setDeclaredFlowsFetcher(fetcher: DeclaredFlowsFetcher | undefined): void {
+  declaredFlowsFetcher = fetcher;
+}
+
+/**
+ * The deferred locales already asked for, per store and language: each is
+ * fetched at most once, whatever its answer, as the eager load did.
+ */
+const askedDeferred = new WeakMap<object, Map<string, Set<string>>>();
 
 /**
  * `resources` (a language's app resource tree) with `fallback` laid beside
  * it under {@link DECLARED_FLOWS_FALLBACK_KEY}, or `resources` itself when
- * the server declares no chain. The one writer of that entry.
+ * the server declares no chain. The one writer of that entry at load; a
+ * deferred locale's group is added to its `bundles` later
+ * ({@link DeclaredFlowsFallback.deferred}).
  */
 export function withDeclaredFlowsFallback(
   resources: Record<string, unknown>,
@@ -101,7 +139,45 @@ function readDeclared(tree: Record<string, unknown> | undefined): DeclaredFlowsF
     fallbackChain,
     defaultLocale: typeof entry.defaultLocale === 'string' && entry.defaultLocale ? entry.defaultLocale : undefined,
     bundles: entry.bundles && typeof entry.bundles === 'object' ? entry.bundles : {},
+    deferred: Array.isArray(entry.deferred)
+      ? entry.deferred.filter((code): code is string => typeof code === 'string' && code.length > 0)
+      : undefined,
   };
+}
+
+/**
+ * Starts the fetch of every deferred fallback locale of `language` not yet in
+ * its `bundles` and not yet asked for ({@link DeclaredFlowsFallback.deferred}).
+ * Never writes synchronously: the answers land in one announced
+ * `addResourceBundle` after the last fetch settles, and only when one of them
+ * carries a `flows` group.
+ */
+function fetchDeferredFlows(i18n: TranslationResourceReader, language: string, declared: DeclaredFlowsFallback): void {
+  const fetcher = declaredFlowsFetcher;
+  if (!fetcher || typeof i18n.addResourceBundle !== 'function') return;
+  let byLanguage = askedDeferred.get(i18n);
+  if (!byLanguage) askedDeferred.set(i18n, (byLanguage = new Map()));
+  let asked = byLanguage.get(language);
+  if (!asked) byLanguage.set(language, (asked = new Set()));
+  const pending = (declared.deferred ?? []).filter((code) => !declared.bundles[code] && !asked.has(code));
+  if (pending.length === 0) return;
+  for (const code of pending) asked.add(code);
+  void Promise.all(
+    pending.map(async (code): Promise<[string, FlowsTranslation] | undefined> => {
+      try {
+        const flows = await fetcher(code);
+        return flows && typeof flows === 'object' ? [code, flows] : undefined;
+      } catch (err) {
+        console.warn(`[i18n] Failed to load fallback translations for '${code}':`, err);
+        return undefined;
+      }
+    }),
+  ).then((answers) => {
+    const bundles: DeclaredFlowsFallback['bundles'] = {};
+    for (const answer of answers) if (answer) bundles[answer[0]] = { flows: answer[1] };
+    if (Object.keys(bundles).length === 0) return;
+    i18n.addResourceBundle?.(language, 'translation', { [DECLARED_FLOWS_FALLBACK_KEY]: { bundles } }, true, true);
+  });
 }
 
 const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -161,7 +237,10 @@ export function flowsLocaleChain(options: ResolveOptions): string[] {
  * `fallbackChain`, objectstack#36809), each fallback locale whose `flows`
  * group addresses this flow adds its own row, keyed by the locale as the
  * chain names it, out of the entry the console's loader laid beside the tree
- * ({@link DECLARED_FLOWS_FALLBACK_KEY}).
+ * ({@link DECLARED_FLOWS_FALLBACK_KEY}). A fallback locale the loader
+ * deferred ({@link DeclaredFlowsFallback.deferred}) is fetched on the first
+ * read in `language` and adds its row once its group lands; until then the
+ * answer holds the rows the tree already carries.
  *
  * Ask the resolvers with {@link flowsResolveOptions}: a string the active
  * language does not carry then reads the declared fallback locale's text,
@@ -179,6 +258,9 @@ export function activeFlowsBundle(
   if (!tree) return undefined;
   const bundle: TranslationBundle = {};
   const declared = readDeclared(tree);
+  // The deferred fallback groups arrive by a later store write; this read
+  // answers from what the tree holds now (objectstack#39930).
+  if (declared?.deferred?.length && i18n) fetchDeferredFlows(i18n, language, declared);
   // The active row is keyed by the tag the resolvers are asked for
   // (`flowsResolveOptions`): the negotiated one when the server declared a chain.
   const active = declared?.locale ?? language;

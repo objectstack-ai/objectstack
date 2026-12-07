@@ -81,6 +81,10 @@ const pt = {
     collapse: 'Recolher',
     addToFavorites: "Adicionar aos favoritos",
     removeFromFavorites: "Remover dos favoritos",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favoritado em {{app}}",
+    openInApp: "Abrir em {{app}}",
+    unstar: "Remover dos favoritos",
     loading: "Carregando…",
     save: "Salvar",
     discard: "Descartar",
@@ -3331,6 +3335,15 @@ const pt = {
       socialButton: "Cadastre-se com {provider}",
       orText: "ou continue com e-mail",
       captchaRetry: "Tentar novamente",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Ao criar uma conta, você concorda com os {{terms}} e a {{privacy}}.",
+        termsOnly: "Ao criar uma conta, você concorda com os {{terms}}.",
+        privacyOnly: "Ao criar uma conta, você declara ter lido a {{privacy}}.",
+        terms: "Termos de Serviço",
+        privacy: "Política de Privacidade",
+      },
       errors: {
         userExists: "Já existe uma conta com esse e-mail. Tente fazer login.",
         selfRegistrationClosed: "O cadastro por conta própria não está aberto neste sistema. Peça um convite a um administrador.",
@@ -3620,7 +3633,8 @@ const pt = {
     default: "Minha organização",
     switch: "Trocar de organização",
     createTitle: "Criar uma organização",
-    createDescription: "Uma organização é um espaço compartilhado para colaboração da equipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Uma organização é o espaço compartilhado da sua equipe. Ao criá-la, o ambiente dela também é preparado, onde ficam os apps e os dados da equipe.",
     createButton: "Criar organização",
     nameLabel: "Nome da organização",
     namePlaceholder: "p.ex., Acme Inc",
@@ -4012,7 +4026,7 @@ const pt = {
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abertos recentemente",
+      title: "Recente",
       itemType: {
         object: "Objeto",
         dashboard: "Painel",
@@ -5081,6 +5095,8 @@ const pt = {
       stepCount_other: "{{count}} etapas",
       expand: "Mostrar etapas",
       collapse: "Ocultar etapas",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Escrevendo a resposta…",
     },
     build: {
       issuesSummary: "Algumas partes desta construção precisam ser corrigidas antes de ficarem prontas. Responda \"corrija os problemas\" e o assistente vai repará-las.",

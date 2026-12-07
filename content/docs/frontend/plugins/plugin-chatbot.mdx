@@ -667,7 +667,7 @@ export function TurnDrafts({ review, navigate, publish }: {
   read) and a Review link to the draft's own review in Studio. A verdict read
   by the save rather than at the turn's end says "checked when saved".
 - Rows are grouped by package, in save order; each package has one "Review and
-  publish" link to its Changes drawer. `omitted` shows as "+N more".
+  publish" link to its Pending changes drawer in App Studio. `omitted` shows as "+N more".
 - With `onPublishDraft`, each row has a Publish button that publishes that one
   draft as the signed-in person. The host sends the item's own publish with
   the row's `version` as the body's `draftVersion`, so a draft changed since

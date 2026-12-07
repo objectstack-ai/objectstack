@@ -114,6 +114,10 @@ const zh = {
     clearAll: '清除全部',
     addToFavorites: '添加到收藏',
     removeFromFavorites: '从收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏于 {{app}}',
+    openInApp: '在 {{app}} 中打开',
+    unstar: '取消收藏',
     noData: '暂无数据',
     noResults: '未找到结果',
     required: '必填',
@@ -3379,6 +3383,15 @@ const zh = {
       socialButton: '使用 {provider} 注册',
       orText: '或使用邮箱继续',
       captchaRetry: '重试',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '创建账户即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '创建账户即表示你同意{{terms}}。',
+        privacyOnly: '创建账户即表示你已阅读{{privacy}}。',
+        terms: '《服务条款》',
+        privacy: '《隐私政策》',
+      },
       errors: {
         userExists: '该邮箱已被注册，请直接登录或更换邮箱。',
         selfRegistrationClosed: '本系统未开放自助注册，请联系管理员获取邀请。',
@@ -3681,7 +3694,8 @@ const zh = {
     default: '我的组织',
     switch: '切换组织',
     createTitle: '创建组织',
-    createDescription: '组织是团队协作的共享空间。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '组织是团队共用的空间。创建后会同时为它建好环境，团队的应用和数据都在环境里。',
     createButton: '创建组织',
     nameLabel: '组织名称',
     namePlaceholder: '例如：极客科技',
@@ -4065,7 +4079,7 @@ const zh = {
       systemSettingsDesc: '配置您的系统',
     },
     recentApps: {
-      title: '最近访问',
+      title: '最近使用',
       itemType: {
         object: '对象',
         dashboard: '仪表盘',
@@ -5243,6 +5257,8 @@ const zh = {
       stepCount_other: '{{count}} 步',
       expand: '展开步骤',
       collapse: '收起步骤',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰写回答…',
     },
     build: {
       issuesSummary: '这次搭建有部分内容需要修复后才能使用。回复「修复这些问题」，助手会帮你处理。',
