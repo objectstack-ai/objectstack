@@ -97,3 +97,24 @@ describe('MetadataClient.getDraft — the read surfaces its version (objectui#11
     expect(new URL(read.url).searchParams.get('state')).toBe('draft');
   });
 });
+
+describe('MetadataClient.save — the create intent (objectstack#39998)', () => {
+  it('sends createOnly as `?createOnly=true`, beside the first-write pin', async () => {
+    const { client, sent } = clientOver(() => json(200, receipt));
+    await client.save('permission', 'walk_reader', { name: 'walk_reader' }, {
+      mode: 'draft', packageId: 'com.acme.app', ifNoneMatch: '*', createOnly: true,
+    });
+    const url = new URL(sent[0]!.url);
+    expect(url.searchParams.getAll('createOnly')).toEqual(['true']);
+    expect(url.searchParams.get('package')).toBe('com.acme.app');
+    expect(sent[0]!.headers.get('If-None-Match')).toBe('*');
+  });
+
+  it('control: createOnly false or omitted sends no createOnly parameter', async () => {
+    const { client, sent } = clientOver(() => json(200, receipt));
+    await client.save('permission', 'walk_reader', { name: 'walk_reader' }, { mode: 'draft', createOnly: false });
+    await client.save('permission', 'walk_reader', { name: 'walk_reader' }, { mode: 'draft' });
+    expect(new URL(sent[0]!.url).searchParams.has('createOnly')).toBe(false);
+    expect(new URL(sent[1]!.url).searchParams.has('createOnly')).toBe(false);
+  });
+});

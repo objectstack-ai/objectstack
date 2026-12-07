@@ -7,15 +7,10 @@
  */
 
 /**
- * NotificationPreferencesMenu — the two announcement switches, in the account
- * menu's Preferences section (objectui#7011).
- *
- * It sits beside Theme and Language for the reason those two are there: a
- * rarely-touched, browser-local preference that would not earn a top-bar
- * button. Rendered as plain rows rather than `DropdownMenuItem`s, matching
- * `ModeToggle` / `LocaleSwitcher` above it — a menu ITEM closes the menu when
- * activated, which would shut the panel the moment a switch is flipped and hide
- * the permission outcome the user needs to see.
+ * NotificationPreferencesMenu — the two inbox announcement switches, on the
+ * Account app's Preferences page under 「This browser」 (objectstack#39902;
+ * they sat in the account menu before, objectui#7011). Both are browser-local
+ * preferences a person sets once.
  *
  * ## The desktop switch is the whole reason this file is careful
  *

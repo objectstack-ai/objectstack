@@ -16,7 +16,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 
 import { resolveDecisionSegmentContext, seedRunGrants } from './run-resume.js';
-import { resolveRunDataContext, runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
+import { resolveRunDataContext, runOnBehalfOf, runPerformedBy, runPrincipalKind } from './runtime-identity.js';
 
 const host = (grants: Record<string, unknown>) => ({
     userGrantsResolver: vi.fn(async () => grants as any),
@@ -241,5 +241,77 @@ describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a s
         const h: any = { seedRunGrants: vi.fn(), tenantCurrencyResolver: undefined };
         const body = await resolveDecisionSegmentContext.call(h, { flowName: 'leave', context: MIA_RUN } as any, { resumedBy: 'u_dan', ...BY_AGENT } as any);
         expect(body).toBe(MIA_RUN);
+    });
+});
+
+/**
+ * [ADR-0090 D10 rule 4] A write a delegated run makes names the agent beside
+ * the person, as the agent's own write does: every data operation carries the
+ * agent's OAuth client as `performedBy`, the `ExecutionContext` shape the /mcp
+ * OAuth door stamps on the agent's own request, which ObjectQL copies onto the
+ * write's provenance for the audit writer. Only beside the delegation: a
+ * person's run and an AI service account's run name no performer.
+ */
+describe('[ADR-0090 D10 rule 4] a delegated run names the agent\'s client as the performer of every write', () => {
+    const DELEGATED = { principalKind: 'agent', onBehalfOf: { userId: 'u_mia', principalKind: 'human' }, performedBy: { clientId: 'client_mia' } };
+    const CEILING = ['mcp_agent_data_write'];
+
+    it('a runAs:user run carries the agent\'s client beside the delegator on every operation', async () => {
+        const run: any = { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', positions: [], permissions: CEILING, ...DELEGATED };
+        await seedRunGrants.call(host(PERSON_GRANTS), 'lead_triage', run, 'triggering');
+        expect(resolveRunDataContext(run)).toMatchObject({
+            isSystem: false, userId: 'u_mia', onBehalfOf: { userId: 'u_mia' }, performedBy: { clientId: 'client_mia' }, permissions: CEILING,
+        });
+    });
+
+    it('an elevated run carries it too, beside isSystem and the delegation', async () => {
+        const run: any = { userId: 'u_mia', tenantId: 'org_1', runAs: 'system', positions: [], permissions: CEILING, ...DELEGATED };
+        await seedRunGrants.call(host(PERSON_GRANTS), 'bank_verify', run, 'triggering');
+        expect(resolveRunDataContext(run)).toMatchObject({
+            isSystem: true, userId: 'u_mia', onBehalfOf: { userId: 'u_mia' }, performedBy: { clientId: 'client_mia' },
+        });
+    });
+
+    it('only a non-empty client is carried, and only the client', () => {
+        for (const performedBy of [undefined, null, {}, { clientId: '' }, { clientId: 7 }]) {
+            const run: any = { userId: 'u_mia', runAs: 'user', ...DELEGATED, performedBy };
+            expect('performedBy' in (resolveRunDataContext(run) as object), JSON.stringify(performedBy)).toBe(false);
+            expect(runPerformedBy(run)).toBeUndefined();
+        }
+        const run: any = { userId: 'u_mia', runAs: 'user', ...DELEGATED, performedBy: { clientId: 'client_mia', agentId: 'data_chat' } };
+        expect(resolveRunDataContext(run)?.performedBy).toEqual({ clientId: 'client_mia' });
+    });
+
+    it('the agent\'s decision names the deciding agent\'s client on the segment\'s writes', async () => {
+        const run: any = { flowName: 'leave', context: { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', positions: [], permissions: CEILING, ...DELEGATED } };
+        const h: any = { seedRunGrants: (flow: string, ctx: any, whose: any) => seedRunGrants.call(host(DECIDER_GRANTS), flow, ctx, whose), tenantCurrencyResolver: undefined };
+        const signal = { resumedBy: 'u_dan', onBehalfOf: { userId: 'u_dan' }, performedBy: { clientId: 'client_dan' }, permissions: CEILING, [RESUME_AUTHORITY_SERVICE]: true };
+        const segment: any = await resolveDecisionSegmentContext.call(h, run, signal as any);
+        expect(resolveRunDataContext(segment)).toMatchObject({ userId: 'u_dan', onBehalfOf: { userId: 'u_dan' }, performedBy: { clientId: 'client_dan' } });
+    });
+
+    it('a decision the person makes herself drops the agent\'s client with the delegation', async () => {
+        const run: any = { flowName: 'leave', context: { userId: 'u_mia', tenantId: 'org_1', runAs: 'user', positions: [], permissions: CEILING, ...DELEGATED } };
+        const h: any = { seedRunGrants: (flow: string, ctx: any, whose: any) => seedRunGrants.call(host(DECIDER_GRANTS), flow, ctx, whose), tenantCurrencyResolver: undefined };
+        const segment: any = await resolveDecisionSegmentContext.call(h, run, { resumedBy: 'u_dan', [RESUME_AUTHORITY_SERVICE]: true } as any);
+        expect('performedBy' in (resolveRunDataContext(segment) as object)).toBe(false);
+    });
+
+    it('CONTROL: a person\'s run names no performer, even where its context names a client without a delegation', async () => {
+        for (const runAs of ['user', 'system'] as const) {
+            const run: any = { userId: 'u_mia', tenantId: 'org_1', runAs, performedBy: { clientId: 'client_mia' } };
+            await seedRunGrants.call(host(PERSON_GRANTS), 'lead_triage', run, 'triggering');
+            expect('performedBy' in (resolveRunDataContext(run) as object), runAs).toBe(false);
+        }
+    });
+
+    it('CONTROL: an AI service account\'s run names no performer, on either arm', async () => {
+        for (const runAs of ['user', 'system'] as const) {
+            const run: any = { userId: 'u_bot', tenantId: 'org_1', runAs, ...(runAs === 'system' ? { principalKind: 'agent' } : {}) };
+            await seedRunGrants.call(host(ACCOUNT_GRANTS), 'lead_triage', run, 'triggering');
+            const ctx: any = resolveRunDataContext(run);
+            expect(ctx.principalKind, runAs).toBe('agent');
+            expect('performedBy' in ctx, runAs).toBe(false);
+        }
     });
 });

@@ -8,9 +8,10 @@ view / page / dashboard / report metadata.
 - `analytics-inline-vs-dataset.json` — dataset-envelope decisions for
   dashboard/report widgets: when a data need fits a `defineDataset`, when it
   must escalate to a stored field or app code, when an ad-hoc
-  in-page `<ObjectChart>` needs no dataset at all, and a dataset authored
+  in-page `<ObjectChart>` needs no dataset at all, a dataset authored
   for a Chinese brief, whose members carry Chinese `synonyms` and a
-  one-sentence `description`.
+  one-sentence `description`, and a word with two readings made to ask back
+  by a synonym in each of two datasets.
 - `record-page.json` — the record page as the object declares it: a tab
   put first, and the attachments tab removed, by the parent's `relatedLists`
   naming every tab it keeps (no page file); a field placed in its group's
@@ -30,7 +31,9 @@ view / page / dashboard / report metadata.
   beside the list (and the empty board over a field added with it), a write
   button whose body writes, the view kind the request names, an AI-exposed
   delete gated by `ai.requiresConfirmation`, not `confirmText`, a conditional
-  warning a param dialog draws before submit (`notices`).
+  warning a param dialog draws before submit (`notices`), a gated call given
+  the capability token its refusal names, and an identity-assignment write
+  kept out of an action body.
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.

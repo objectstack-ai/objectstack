@@ -965,8 +965,8 @@ as one of two options, never both:
   (`getDraft` hands back the envelope, `version` included), from a save
   receipt, or as `currentVersion` on a `409 METADATA_CONFLICT` refusal.
 - `ifNoneMatch: '*'`, sent as `If-None-Match: *`: save only where no row of that
-  lifecycle exists yet. A create sends it, and so does the first draft save of
-  an item with no pending draft, or one whose read served `version: null`.
+  lifecycle exists yet. The first draft save of an item with no pending draft
+  sends it, or of one whose read served `version: null`; so does a create.
 
 ```ts
 import { MetadataClient } from '@object-ui/data-objectstack';
@@ -998,6 +998,28 @@ package-bound draft with `version: null`, which says nothing about a save that
 names the package. A save that sets both options throws before any request;
 the door refuses the pair with a `400`. A save whose pin no longer holds is
 refused `409 METADATA_CONFLICT`, and nothing is written.
+
+A create also sends `createOnly: true` (`?createOnly=true`) beside
+`ifNoneMatch: '*'`. The pin alone asks only about the lifecycle the save writes,
+so a create's draft passes it over a published item of the same name with no
+pending draft, and the publish that follows replaces that item. `createOnly`
+asks about every lifecycle: the save is refused `409 METADATA_CONFLICT`, and
+nothing is written, when the name already has a published item or a pending
+draft in the package the save writes into. A same-named item in another
+package is not judged by this check. An edit never sends it.
+
+```ts
+import { MetadataClient } from '@object-ui/data-objectstack';
+
+const client = new MetadataClient({ baseUrl: '/api/v1' });
+
+await client.save('object', 'invoice', { name: 'invoice', label: 'Invoice' }, {
+  mode: 'draft',
+  packageId: 'com.acme.crm',
+  ifNoneMatch: '*',
+  createOnly: true,
+});
+```
 
 ## Reading a Draft and Who Changed It
 

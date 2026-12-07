@@ -201,7 +201,7 @@
  
     /* The brand accent. Drives buttons, links, progress bars, focus rings,
        active navigation, switches and the selection wash. */
-    --primary: 211 100% 50%;
+    --primary: 243 75% 59%;
     --primary-foreground: 0 0% 100%;
  
     --secondary: 240 18% 94%;
@@ -222,7 +222,7 @@
     --border: 240 16% 90%;
     /* An input's border is the same neutral grey as every other border. */
     --input: var(--border);
-    --ring: 211 100% 50%;
+    --ring: 243 75% 59%;
  
     /* Large surfaces (cards, `rounded-lg`) take the larger corner; controls
        share one 8px corner (`rounded-md`), and what sits inside one is
@@ -236,12 +236,12 @@
        hsl(240 12% 97.2%)). */
     --sidebar: 240 12% 97.2%;
     --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 211 100% 50%;
+    --sidebar-primary: 243 75% 59%;
     --sidebar-primary-foreground: 0 0% 98%;
     --sidebar-accent: 240 4.8% 95.9%;
     --sidebar-accent-foreground: 240 5.9% 10%;
     --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 211 100% 50%;
+    --sidebar-ring: 243 75% 59%;
 
     /* Chart palette — modern, distinguishable hues for B2B dashboards */
     --chart-1: 221 83% 53%;   /* blue   */
@@ -305,7 +305,7 @@
     --popover-foreground: 210 40% 98%;
  
     /* The brand accent, a touch brighter on dark surfaces. */
-    --primary: 211 100% 60%;
+    --primary: 239 84% 67%;
     --primary-foreground: 0 0% 100%;
  
     --secondary: 240 5% 16%;
@@ -325,17 +325,17 @@
  
     --border: 240 5% 18%;
     --input: var(--border);
-    --ring: 211 100% 60%;
+    --ring: 239 84% 67%;
 
     /* Sidebar colors for dark mode. One step lighter than the content area. */
     --sidebar: 240 6% 11%;
     --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 211 100% 60%;
+    --sidebar-primary: 239 84% 67%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 240 3.7% 15.9%;
     --sidebar-accent-foreground: 240 4.8% 95.9%;
     --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 211 100% 60%;
+    --sidebar-ring: 239 84% 67%;
 
     /* Chart palette — slightly desaturated for dark backgrounds */
     --chart-1: 217 91% 60%;

@@ -435,3 +435,48 @@ for (const [doorName, boot] of DOORS) {
         }, 60_000);
     });
 }
+
+// ── [#39998] ?createOnly= — the save's create intent, on each door ────────────
+
+for (const [doorName, boot] of DOORS) {
+    describe(`[#39998] ${doorName}: ?createOnly=true refuses a create over a row of its name in the package, in any lifecycle`, () => {
+        it('a create over the PUBLISHED item (If-None-Match: *, ?mode=draft) is refused 409 METADATA_CONFLICT and writes no draft; the same save without it is the edit flow\'s first draft and saves', async () => {
+            const door = await boot();
+            ok(await door.save('walk_grid', 'live'));
+
+            const create = await door.save('walk_grid', 'clobber', {
+                headers: { 'If-None-Match': '*' }, query: { mode: 'draft', createOnly: 'true' },
+            });
+            expect({ status: create.status, code: create.code }).toEqual({ status: 409, code: 'METADATA_CONFLICT' });
+            expect(await door.stored('walk_grid', 'active')).toEqual(['live']);
+            expect(await door.stored('walk_grid', 'draft')).toEqual([]);
+
+            // Preservation: the pin's meaning is unchanged without the intent.
+            ok(await door.save('walk_grid', 'edited', { headers: { 'If-None-Match': '*' }, query: { mode: 'draft' } }));
+            expect(await door.stored('walk_grid', 'draft')).toEqual(['edited']);
+        }, 60_000);
+
+        it('a create over a pending draft is refused the same way; a new name saves with it', async () => {
+            const door = await boot();
+            ok(await door.save('walk_grid', 'pending', { query: { mode: 'draft' } }));
+
+            const create = await door.save('walk_grid', 'clobber', { query: { mode: 'draft', createOnly: 'true' } });
+            expect({ status: create.status, code: create.code }).toEqual({ status: 409, code: 'METADATA_CONFLICT' });
+            expect(await door.stored('walk_grid', 'draft')).toEqual(['pending']);
+
+            ok(await door.save('new_grid', 'fresh', { query: { mode: 'draft', createOnly: 'true' } }));
+            expect(await door.stored('new_grid', 'draft')).toEqual(['fresh']);
+        }, 60_000);
+
+        it('?createOnly= takes true or false exactly: another value is refused 400 VALIDATION_ERROR and writes nothing; false is the plain save', async () => {
+            const door = await boot();
+            const refused = await door.save('walk_grid', 'never', { query: { mode: 'draft', createOnly: 'yes' } });
+            expect({ status: refused.status, code: refused.code }).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
+            expect(await door.stored('walk_grid', 'draft')).toEqual([]);
+
+            ok(await door.save('walk_grid', 'live'));
+            ok(await door.save('walk_grid', 'edited', { query: { mode: 'draft', createOnly: 'false' } }));
+            expect(await door.stored('walk_grid', 'draft')).toEqual(['edited']);
+        }, 60_000);
+    });
+}

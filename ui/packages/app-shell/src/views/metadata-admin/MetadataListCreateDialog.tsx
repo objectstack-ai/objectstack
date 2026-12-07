@@ -142,6 +142,9 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
         mode: 'draft',
         packageId: target.packageId,
         ifNoneMatch: '*',
+        // objectstack#39998 — a create: refused where the package holds the
+        // name in either lifecycle, published included, not only as a draft.
+        createOnly: true,
         surface: 'studio',
       });
       // objectstack#36726 — pinned `If-None-Match: *`, as the flow create is:
@@ -293,6 +296,9 @@ function FlowCreate({ open, onOpenChange, packageId, inPair, locale, onCreated, 
         mode: 'draft',
         packageId: target.packageId,
         ifNoneMatch: '*',
+        // objectstack#39998 — a create: refused where the package holds the
+        // name in either lifecycle, published included, not only as a draft.
+        createOnly: true,
         surface: 'studio',
       });
       // objectstack#36726 — pinned `If-None-Match: *`, as the Automations

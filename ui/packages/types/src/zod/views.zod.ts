@@ -106,6 +106,9 @@ export const DetailViewSectionSchema = z.looseObject({
   collapsible: z.boolean().optional().describe('Collapsible section'),
   defaultCollapsed: z.boolean().optional().describe('Default collapsed state'),
   columns: z.number().optional().describe('Grid columns for field layout'),
+  // Mirrors `DetailViewSection.fieldGroupColumns` (#39711): the object field
+  // group's own declared column count, carried beside `columns`.
+  fieldGroupColumns: z.union([z.literal(1), z.literal(2)]).optional().describe("The object field group's own declared column count (1 or 2); absent when the group declares none"),
   visible: z.union([z.boolean(), z.string()]).optional().describe('Section visibility condition'),
   showBorder: z.boolean().optional().describe('Show border around section'),
   // Mirrors `DetailViewSection.hideEmpty`, restored under objectui#8603

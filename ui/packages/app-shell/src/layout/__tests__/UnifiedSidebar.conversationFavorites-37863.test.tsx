@@ -98,11 +98,14 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's source reaches `@objectstack/lint` lazily; its load is paid at collection.
+import '@objectstack/lint';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { ChatDockControlProvider, type ChatDockControl } from '../chatDockControl';
 import { conversationFavoriteItem } from '../conversationFavorites';
 import { FavoritesProvider, useFavorites, type FavoriteItem } from '../../context/FavoritesProvider';
+import { installSidebarPointerRules } from './sidebarButtonPointerRules';
 
 const NAVIGATION: NavigationItem[] = [
   { id: 'nav_leads', type: 'object', objectName: 'crm_lead', label: 'Leads' } as NavigationItem,
@@ -302,6 +305,25 @@ describe('a favourite conversation follows the conversation (objectstack#37863)'
     expect(where()).toBe('/apps/crm');
     // The stored entry is untouched: the mark is this mount's reading.
     expect(stored().map((f) => f.id)).toEqual(['conversation:c-acme']);
+  });
+
+  it('an unavailable conversation still takes the mouse, so its tooltip can open; a middle click opens nothing', async () => {
+    seed([ACME]);
+    conversations['c-acme'] = { status: 404 };
+    renderSidebar(makeDock());
+    await waitFor(() => expect(row(/Analyse Acme/)).toHaveAttribute('data-unavailable', 'true'));
+    const link = row(/Analyse Acme/);
+    // The sidebar button's own aria-disabled rule would set pointer-events
+    // none: the row is its tooltip's trigger, and the hover would never reach it.
+    const removeRules = installSidebarPointerRules();
+    try {
+      expect(link).toHaveAttribute('aria-disabled', 'true');
+      expect(getComputedStyle(link).pointerEvents).toBe('auto');
+    } finally {
+      removeRules();
+    }
+    // A middle click is refused too (no new tab): its default is prevented.
+    expect(fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
   });
 
   it('an unavailable conversation is removed from its ⋯ menu', async () => {

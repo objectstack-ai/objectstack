@@ -347,6 +347,16 @@ export interface AuthPublicConfig {
      */
     cloudManaged?: boolean;
     /**
+     * The host serves its own organization entries in the account menu
+     * (`AuthFeaturesConfigSchema.hostOrganizationMenu` in `@objectstack/spec`,
+     * objectstack#40089): the Account app's built-in My Organizations / Create
+     * Organization rows and the menu's organization switcher yield, and the
+     * rows the host contributes into `grp_account_menu_organization` are the
+     * section. A host option, never package metadata. Absent or `false` ⇒ the
+     * built-in entries follow `multiOrgEnabled` and `cloudManaged`.
+     */
+    hostOrganizationMenu?: boolean;
+    /**
      * Developer Edition organizations can be created here
      * (`AuthFeaturesConfigSchema.developerEditionCreate` in `@objectstack/spec`):
      * `true` only where the host's organization-create door accepts

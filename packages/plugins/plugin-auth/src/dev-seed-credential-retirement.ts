@@ -43,9 +43,9 @@
  *   operator's reset records (`admin_password_reset`), so a retired key is
  *   restored only by a platform administrator;
  * - every app authorized to the account (consents, refresh and stored access
- *   tokens) and every device sign-in approved for it, where those plugins are
- *   mounted, read through better-auth's own adapter as the administrator's
- *   forced reset reads them;
+ *   tokens) and every device sign-in approved for it, whatever plugins are
+ *   mounted now, read through the data engine as the project database holds
+ *   them, as every forced reset reads them;
  * - every sign-in account linked to it other than its password, every OAuth
  *   application it registered (disabled) and every SCIM credential it minted
  *   (revoked);
@@ -99,7 +99,6 @@ import {
   type ForcedResetRevocationOutcome,
 } from './forced-reset-revocation.js';
 import { endOutstandingResetTokens } from './credential-change-ends-reset-tokens.js';
-import type { MountedOAuthGrants } from './password-reset-ends-added-access.js';
 import type { InternalFieldResolvingEngine } from './internal-field-readback.js';
 
 /** The slice of the data engine the retirement reads and writes through. */
@@ -114,8 +113,6 @@ export interface DevSeedRetirementEngine {
 
 /** The slice of better-auth's context the retirement uses. */
 export interface DevSeedRetirementAuthContext {
-  adapter?: unknown;
-  getPlugin?(pluginId: string): unknown;
   secondaryStorage?: { delete(key: string): unknown } | null;
   options?: { session?: { storeSessionInDatabase?: boolean } };
   internalAdapter?: {
@@ -288,10 +285,6 @@ export async function retireDevSeedCredentials(host: {
   if (stamped.length === 0) return { mode: 'production', stampedAccounts: 0, retired: [] };
 
   const authContext = await host.authContext();
-  const oauth: MountedOAuthGrants = {
-    store: authContext?.adapter as MountedOAuthGrants['store'],
-    mounted: (pluginId) => typeof authContext?.getPlugin === 'function' && Boolean(authContext.getPlugin(pluginId)),
-  };
   const resetTokenEngine = {
     find: async (object: string, query: Record<string, unknown>) =>
       rowsOf(await engine.find(object, { ...query, context: SYSTEM_CTX })),
@@ -315,7 +308,7 @@ export async function retireDevSeedCredentials(host: {
       continue;
     }
     const reasons: string[] = [];
-    const revocation = await revokeSessionsAndApiKeys(engine, userId, { oauth });
+    const revocation = await revokeSessionsAndApiKeys(engine, userId);
     if (!revocation.complete) reasons.push(incompleteRevocation(revocation));
     let openedAs = 0;
     try {

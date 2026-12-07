@@ -413,7 +413,8 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
   { route: 'GET /api/v1/data/:object/export', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.export',
     note: 'file-stream response; the SDK returns the raw Response rather than a JSON envelope' },
 
-  // ── recycle bin (#30237, ADR-0148) ────────────────────────────────────────
+  // ── recycle bin (#30237, ADR-0148; the overview #39474) ───────────────────
+  { route: 'GET /api/v1/data/recycle-bin', family: 'recycle-bin', source: 'route-manager', disposition: 'sdk', client: 'recycleBin.overview' },
   { route: 'GET /api/v1/data/:object/recycle-bin', family: 'recycle-bin', source: 'route-manager', disposition: 'sdk', client: 'recycleBin.list' },
   { route: 'DELETE /api/v1/data/:object/recycle-bin', family: 'recycle-bin', source: 'route-manager', disposition: 'sdk', client: 'recycleBin.empty' },
   { route: 'POST /api/v1/data/:object/recycle-bin/:entryId/restore', family: 'recycle-bin', source: 'route-manager', disposition: 'sdk', client: 'recycleBin.restore' },
