@@ -24,6 +24,11 @@ import type { HomeInboxStatus, HomeNotification, PendingApprovalRequest } from '
 import type { RecentItem } from '../../hooks/useRecentItems.js';
 import type { RecentItemLabelResolver } from '../../hooks/useRecentItemLabel.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
+import type { ActivityItem } from '../../layout/activityItemType.js';
+import { useFieldChangeWording } from '@object-ui/plugin-detail/core';
+import { useMetadata } from '../../providers/MetadataProvider.js';
+import { readObjectsByName } from '../../hooks/useObjectPresence.js';
+import { findByName } from '../../hooks/useNavTargetLabel.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { getIcon } from '../../utils/getIcon.js';
 
@@ -666,6 +671,64 @@ export function HomeContinue({
  * between rows); each row the actor (13 px / 500), the verb and target muted,
  * and a 12 px line of time and object; "View all activity →" the last, 40 px row.
  */
+/** How much of one side of a change a Home row shows: its first lines, then a cut mark. */
+const GLANCE_SIDE_LINES = 2;
+const GLANCE_SIDE_CHARS = 120;
+
+/**
+ * One side of a change as a Home row shows it: its line breaks kept, at most
+ * its first {@link GLANCE_SIDE_LINES} lines and {@link GLANCE_SIDE_CHARS}
+ * characters, `…` where more follows, so a long old side cannot push the new
+ * side out of the row. The record page's 动态 tab draws the side whole.
+ */
+function glanceSide(text: string): string {
+  const lines = text.split('\n');
+  let shown = lines.slice(0, GLANCE_SIDE_LINES).join('\n');
+  let cut = lines.length > GLANCE_SIDE_LINES;
+  if (shown.length > GLANCE_SIDE_CHARS) {
+    shown = shown.slice(0, GLANCE_SIDE_CHARS - 1).trimEnd();
+    cut = true;
+  }
+  return cut && !shown.endsWith('\u2026') ? `${shown}\u2026` : shown;
+}
+
+/**
+ * One row's line of Home's activity card: the actor, then what happened, at
+ * most three lines tall with the whole text as the line's title.
+ *
+ * A row that carries a field-change code (`ActivityItem.fieldChanges`) reads as
+ * the record page's 动态 tab reads the same change (objectstack#40112): each
+ * change through `useFieldChangeWording`, the one wording both surfaces share,
+ * so an empty side is the pack's word for empty (never the audit writer's
+ * empty marker) and a `markdown` / `html` / `richtext` side is plain text with
+ * its line breaks kept (never its tags or markdown syntax), cut to a glance
+ * ({@link glanceSide}). The words come from
+ * the row object's definition, read as `ActivityObjectLabel` reads it; until
+ * that definition holds the object's fields, and for every other row, the line
+ * is the server's sentence as served. That holds also for an object whose
+ * definition never arrives: the change code names neither the field's label
+ * nor its type, so a line composed without the definition would trade the
+ * sentence's label for the machine name and still could not tell a rich-content
+ * side from text. Drawn as text either way: nothing stored is ever rendered as
+ * markup here.
+ */
+function HomeActivityLine({ item }: { item: ActivityItem }) {
+  const metadata = useMetadata();
+  const def = item.fieldChanges ? findByName(readObjectsByName(metadata, [item.objectName]), item.objectName) : undefined;
+  const fields = (def as { fields?: unknown } | undefined)?.fields;
+  const { changeLineText } = useFieldChangeWording(item.objectName, def);
+  const what =
+    item.fieldChanges && fields && typeof fields === 'object'
+      ? item.fieldChanges.map((change) => changeLineText(change, glanceSide)).join('; ')
+      : item.description;
+  return (
+    <p className="line-clamp-3 whitespace-pre-line break-words" title={`${item.user} ${what}`} data-testid="home-activity-line">
+      <span className="font-medium">{item.user}</span>{' '}
+      <span className="text-muted-foreground" data-testid="home-activity-what">{what}</span>
+    </p>
+  );
+}
+
 export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFeedReading; onViewAll: () => void; t: TFn }) {
   // The display locale, as `HomeActionCenter` above (objectui#10668).
   const displayLocale = useDisplayLocale();
@@ -707,8 +770,7 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
           <ul>
             {items.slice(0, 5).map((a) => (
               <li key={a.id} className="border-t border-border px-3 py-2 text-sm leading-snug first:border-t-0" data-testid="home-activity-row">
-                <span className="font-medium">{a.user}</span>{' '}
-                <span className="text-muted-foreground">{a.description}</span>
+                <HomeActivityLine item={a} />
                 <div className="mt-0.5 text-xs text-muted-foreground">
                   {timeAgo(a.timestamp, displayLocale)} · <ActivityObjectLabel objectName={a.objectName} />
                 </div>
