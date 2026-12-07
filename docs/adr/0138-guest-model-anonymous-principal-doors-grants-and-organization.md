@@ -397,38 +397,34 @@ profile. The unscoped route is unchanged.
 **Amended 2026-12-07 — the branding logo, beside the runtime-config bootstrap reads.** Ruling D on card #39547
 (recorded on the card in [`7427918387`](https://github.com/objectstack-ai/objectstack/issues/39547#issuecomment-7427918387))
 admits one anonymous read door, `GET /api/v1/branding/logo`, and the setting it reads, `branding.logo_url`, to which
-an uploaded logo is written. The door joins the runtime-config bootstrap reads, which
-[criterion 2](#acceptance-criteria) lists as outside the guest model by construction; it is not a door class. The
-anonymous-door sweep's classification file names that same surface by its row id, `console-bootstrap`. What it
-serves: the logo the console shows before anyone signs in, on the sign-in page, the loading screen and a link
-preview. It reads the setting in force, and nothing in the request names what it serves: its one query parameter,
-`v`, is a cache key it never reads, and any other query parameter answers 400. The rule it keeps: the logo door
-serves a stored file only when the person who saved the setting uploaded it (and the file's organization does not
-conflict with the setting's); otherwise it answers 404. A stored-file value that comes from the environment, with no
-writer the door can verify, is refused the same way. An external address is a redirect, never fetched. The rule is
-enforced where the door reads the value, not only when the setting is saved; that enforcement is PR
-[#40114](https://github.com/objectstack-ai/objectstack/pull/40114)'s. Every answer the door gives:
-
-- the value is this deployment's storage file, `/api/v1/storage/files/ID` exactly, the rule above holds, and the
-  storage reader accepts the file (committed, attached to no record, a PNG, JPEG, WebP or SVG of at most 1 MB whose
-  content is the type its name says): 200 with the file's bytes;
-- the value is such a file but the rule above fails, the reader refuses the file, or the deployment has no storage
-  service: 404;
-- the value is an absolute `http` or `https` address: 302 to it, with `Cache-Control: public, max-age=60`;
-- no logo is set, or the `branding` settings are not offered (a walled posture): 404, with `Cache-Control: no-store`;
-- any other value: 404, with `Cache-Control: no-store`;
-- a query parameter other than `v`: 400.
-
-The 200 answer carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`,
+an uploaded logo is written. The door joins the runtime-config bootstrap reads, which criterion 2 lists as outside
+the guest model by construction ([criterion 2](#acceptance-criteria)); it is not a door class. The anonymous-door
+sweep's classification file names that same surface by its row id, `console-bootstrap`. What it serves: the logo
+the console shows before anyone signs in, on the sign-in page, the loading screen and a link preview. It reads the
+setting in force, and nothing in the request names what it serves: its one query parameter, `v`, is a cache key
+it never reads. The rule it keeps: the logo door serves a stored file only when the person who saved the setting
+uploaded it (and the file's organization does not conflict with the setting's); otherwise it answers 404. A
+stored-file value that comes from the environment, with no writer the door can verify, is refused the same way.
+An external address is a redirect, never fetched. The rule is enforced where the door reads the value, not only
+when the setting is saved; that enforcement is the door's own,
+in PR [#40114](https://github.com/objectstack-ai/objectstack/pull/40114). Every answer the door gives, in full. When the
+value is this deployment's storage file, `/api/v1/storage/files/ID` exactly, the rule above holds, and the storage
+reader accepts the file (committed, attached to no record, a PNG, JPEG, WebP or SVG of at most 1 MB whose content
+is the type its name says), it answers 200 with the file's bytes. When the value is such a file but the rule above
+fails, the reader refuses the file, or the deployment has no storage service, it answers 404. When the value is an
+absolute `http` or `https` address, it answers 302 to it, with `Cache-Control: public, max-age=60`. When no logo
+is set, or the `branding` settings are not offered (a walled posture), it answers 404 with
+`Cache-Control: no-store`, and so it does for any other value. A query parameter other than `v` answers 400. The
+200 answer carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`,
 `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=60`, `Content-Disposition: inline`, and the
-content type read from the file's bytes, so an SVG opened at the address runs no script. A replaced logo stops being
-served by the door on the next request; a browser or shared cache may still hold the old answer for up to 60
-seconds, and the address handed to anonymous readers carries a `v` key that changes with the logo. The stored file
-keeps its own access rule: the storage download doors still refuse it to an anonymous caller, and no upload is made
-publicly readable. Why: the console's pre-sign-in branding is already the runtime-config bootstrap reads' reason,
-and the logo is part of it; nothing the door does needs a class of its own. The door lands in PR
-[#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the sweep's classification gains it in its
-`console-bootstrap` row after this note, as criterion 2 orders.
+content type read from the file's bytes, so an SVG opened at the address runs no script. A replaced logo stops
+being served by the door on the next request; a browser or shared cache may still hold the old answer for up to
+60 seconds, and the address handed to anonymous readers carries a `v` key that changes with the logo. The stored
+file keeps its own access rule: the storage download doors still refuse it to an anonymous caller, and no upload
+is made publicly readable. Why: the console's pre-sign-in branding is already the runtime-config bootstrap reads'
+reason, and the logo is part of it; nothing the door does needs a class of its own. The door lands
+in PR [#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the sweep's classification gains it in
+its `console-bootstrap` row after this note, as criterion 2 orders.
 
 **Outside the guest model by construction**, and not on the list:
 
