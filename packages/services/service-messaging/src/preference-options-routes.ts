@@ -20,9 +20,9 @@ import { readPreferenceOptions, type PreferenceOptionsSources } from './preferen
  * The preference options door: `GET /api/v1/messaging/preference-options`,
  * the one HTTP route of `@objectstack/service-messaging`. It answers the
  * topics and channels an administrator can pick for a notification
- * preference's `topic` / `channel`, and a notification template's `topic`
- * (`preference-options.ts` says what is listed and from where). It reads and
- * never writes.
+ * preference's `topic` / `channel`, and a notification template's `topic` and
+ * `channel` (`preference-options.ts` says what is listed and from where). It
+ * reads and never writes.
  *
  * ## Who may ask — the posture of the sibling `/api/v1/notifications` routes
  *
@@ -47,7 +47,9 @@ import { readPreferenceOptions, type PreferenceOptionsSources } from './preferen
  *
  * ## What the door answers
  *
- *  - **Success:** `200` with `{ topics, channels }` (`PreferenceOptions`),
+ *  - **Success:** `200` with `{ topics, channels, templateChannels }`
+ *    (`PreferenceOptions`; `templateChannels` is exactly the channels a
+ *    notification template is read for),
  *    the caller's organization's stored topics among the topics, and each
  *    topic a sending feature registered carrying its `label`, `description`
  *    and, where the sender declared them, `variables` in the caller's

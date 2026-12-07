@@ -6,9 +6,15 @@
  * queue-recipient recompute.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { QUEUE_FIELD_DEF } from '@objectstack/spec/data';
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { QUEUE_FIELD_DEF, ObjectSchema, Field } from '@objectstack/spec/data';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SysOrganization } from '@objectstack/platform-objects/identity';
+import { validationFailureDetails } from '@objectstack/types';
+import { SysAssignmentRule } from './objects/index.js';
+import { SharingTranslations } from './translations/index.js';
+import { METADATA_ACTIVATION_TABLE, createMemoryI18n } from '@objectstack/core';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { OwnershipQueueService, specsReadBusinessUnits } from './ownership-queue-service.js';
 import { SharingService } from './sharing-service.js';
@@ -832,7 +838,11 @@ describe('[ADR-0142 D5] the sys_assignment_rule save guard', () => {
     const taken = await refusal(save(valid({ name: 'ticket_intake' })));
     expect(taken).toBeInstanceOf(AssignmentRuleValidationError);
     expect(taken).toMatchObject({ code: 'VALIDATION_FAILED', name: 'ValidationError', fields: [{ field: 'name', code: 'invalid_value' }] });
-    expect((await refusal(save(valid({ name: 'VIP Tickets' })))).fields).toEqual([expect.objectContaining({ field: 'name', code: 'invalid_format' })]);
+    // A text name of the wrong shape is the declared `assignment_rule_name_shape`
+    // rule's, worded in the caller's language after this hook (the real-engine
+    // pins below); the hook refuses only a name that is not text.
+    await expect(save(valid({ name: 'VIP Tickets' }))).resolves.toBeUndefined();
+    expect((await refusal(save(valid({ name: 42 })))).fields).toEqual([expect.objectContaining({ field: 'name', code: 'invalid_format' })]);
   });
 
   it('refuses an object that does not exist, and one whose records have no owner to set', async () => {
@@ -908,6 +918,87 @@ describe('[ADR-0142 D5] the sys_assignment_rule save guard', () => {
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error.mock.calls[0][0]).toMatch(/assignment rule 'ticket_intake' is shadowed/);
     expect(logger.error.mock.calls[0][1]).toEqual({ rule: 'ticket_intake', organization: 'org_a' });
+  });
+});
+
+// ─── The assignment-rule name refused in the caller's language (real engine) ─
+
+/**
+ * The SHAPE of a `sys_assignment_rule` name is the declared
+ * `assignment_rule_name_shape` rule, which the engine words in the caller's
+ * locale from the bundle's `_validations` entry, as `sys_queue`'s
+ * `queue_name_shape` is (`queue-name-shape.test.ts`). These pins run on a REAL
+ * engine (ObjectQL + SqlDriver over in-memory SQLite) with the shipped object,
+ * the shipped bundle and the real guard: a hook-only double cannot show which
+ * of the two answers, and the hook answering first in English is the defect.
+ */
+describe('sys_assignment_rule: the name is refused in the caller\'s language (real engine)', () => {
+  const ORG = 'org_qa';
+  const SYS = { isSystem: true, userId: 'usr_admin' } as const;
+  const Ticket = ObjectSchema.create({ name: 'ticket', label: 'Ticket', fields: { subject: Field.text({ label: 'Subject' }) } });
+  const open: ObjectQL[] = [];
+  afterEach(async () => {
+    while (open.length) {
+      try { await open.pop()?.destroy(); } catch { /* noop */ }
+    }
+  });
+
+  async function boot(): Promise<ObjectQL> {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.connect();
+    const engine = new ObjectQL();
+    open.push(engine);
+    engine.registerDriver(driver as never, true);
+    await engine.init();
+    for (const def of [SysOrganization, SysAssignmentRule, Ticket]) {
+      engine.registry.registerObject(def as never, 'plugin-sharing', 'sys');
+    }
+    await engine.syncSchemas();
+    const i18n = createMemoryI18n();
+    for (const [locale, data] of Object.entries(SharingTranslations)) {
+      i18n.loadTranslations(locale, data as Record<string, unknown>);
+    }
+    engine.setI18nService(i18n as never);
+    bindAssignmentRuleGuards(engine as never);
+    await engine.insert('sys_organization', { id: ORG, name: 'QA Org', slug: 'qa-org' }, { context: SYS } as never);
+    return engine;
+  }
+
+  const create = (engine: ObjectQL, name: string, locale: string) =>
+    engine.insert(
+      'sys_assignment_rule',
+      { organization_id: ORG, name, label: 'Web leads', object_name: 'ticket', recipient_type: 'queue', recipient_id: 'vip' },
+      { context: { ...SYS, locale } } as never,
+    );
+
+  /** The `name` entry of a `VALIDATION_FAILED` refusal, which a door answers `400` (`validationFailureDetails`). */
+  function nameFinding(err: any): { field: string; code: string; message: string } {
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('VALIDATION_FAILED');
+    expect(validationFailureDetails(err)?.code).toBe('VALIDATION_FAILED');
+    const finding = (err.fields ?? []).find((f: any) => f.field === 'name');
+    expect(finding).toBeDefined();
+    return finding;
+  }
+
+  it('zh-CN: a name that is not a machine name answers in Chinese, and writes nothing', async () => {
+    const engine = await boot();
+    const finding = nameFinding(await create(engine, '网站线索', 'zh-CN').catch((e) => e));
+    expect(finding.code).toBe('invalid_format');
+    expect(finding.message.startsWith('名称须以小写字母开头')).toBe(true);
+    expect(await engine.find('sys_assignment_rule', { where: {}, context: SYS } as never)).toEqual([]);
+  });
+
+  it('en: the same create answers in English', async () => {
+    const engine = await boot();
+    const finding = nameFinding(await create(engine, 'Web Leads', 'en').catch((e) => e));
+    expect(finding.code).toBe('invalid_format');
+    expect(finding.message.startsWith('The name must start with a lowercase letter')).toBe(true);
+  });
+
+  it('a machine name saves', async () => {
+    const engine = await boot();
+    await expect(create(engine, 'route_web_leads', 'zh-CN')).resolves.toMatchObject({ name: 'route_web_leads' });
   });
 });
 

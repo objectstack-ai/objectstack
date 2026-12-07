@@ -85,3 +85,16 @@ export {
 // The localStorage prefix of the question card's skip marks, for a host's
 // sign-out cleanup.
 export { QUESTION_SKIP_STORAGE_PREFIX } from './chat/questionSkip';
+
+// The composer's accept list, size limit and refusal notice, for a host's own
+// question box that attaches files outside the chat chunk (the workbench ask
+// box). `chat/composerAttachments` reaches `chat/composerNotices` and
+// `tool-display`, neither of which imports a chat UI module.
+export {
+  CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+  CHAT_COMPOSER_MAX_FILE_SIZE,
+  sortComposerFiles,
+  useAttachmentRefusalNotice,
+  AttachmentRefusedNotice,
+} from './chat/composerAttachments';
+export type { ComposerAttachmentRefusal } from './chat/composerAttachments';

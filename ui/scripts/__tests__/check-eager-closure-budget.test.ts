@@ -1374,6 +1374,7 @@ describe('chunk membership (objectui#9345)', () => {
         fields: [
           { subtree: 'src/widgets/date-picker', chunk: 'fields-date-picker' },
           { subtree: 'src/widgets/grid-field', chunk: 'fields-grid' },
+          { subtree: 'src/widgets/rich-text-editor', chunk: 'fields-rich-editor' },
         ],
       });
     });

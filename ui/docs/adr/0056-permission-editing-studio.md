@@ -182,6 +182,53 @@ consequences (Access pillar owns the matrix; provenance/default badges; explain
 by construction) and extends the matrix from objects+fields to the full
 permission-set surface.
 
+> **Note (2026-12-06, objectstack-ai/objectstack#36910) — where the two entry
+> points are today, and what that overtakes in Decision 3.** Two framework
+> records moved the places this record names. Framework ADR-0084
+> (*Application-builder information architecture*), amended in place on
+> 2026-11-24 and 2026-11-26, turned the four pillars into groups of one left
+> menu and took the cross-package directory out of that menu, into Setup.
+> Framework ADR-0146 (*Package-level override … Studio designs, Setup
+> administers*), in its D1, gave every metadata item one editor, in Studio,
+> and left Setup no metadata editor. So, of Decision 1's "same component, two
+> entry points":
+>
+> - the package entry point is no longer the Access pillar. It is the set's own
+>   page in Studio, `/studio/<package>/metadata/permission/<name>`, opened from
+>   the Permission Set list under the menu's **Access** group and mounted by
+>   `StudioPermissionSetPage`, which renders the same `PermissionMatrixEditPage`.
+>   The bare `/studio/<package>/access` redirects to that list;
+> - the environment entry point of Decisions 1 and 3,
+>   `/apps/com.objectstack.setup/metadata/permission/:name`, is no longer a page
+>   of Setup. Setup lists the environment's sets on its Positions and
+>   Permissions page, and a set listed there opens in Studio's editor, on the
+>   cross-package address
+>   `/studio/~all/metadata/permission/<name>?scope=environment`. The old Setup
+>   address redirects to the same path, without that query.
+>
+> **The capability gate moved with the environment entry point.** Every
+> address under `/studio`, the cross-package one included, admits only a
+> principal who holds `studio.access`, and Setup keeps no route of its own
+> into the editor. So that entry point is behind `studio.access` today, not
+> `setup.access`, and an operator who holds `setup.access` alone can no longer
+> open the structured editor. Decision 3 resolved the bootstrap concern by
+> that entry point living inside Setup. That resolution, and the sentences
+> that rest on it, no longer hold as written; framework ADR-0146 D1 overtook
+> them. The sentences are the TL;DR's "the bootstrap knot A2 worried about
+> doesn't arise", Consequences' "an operator who lacks `studio.access` can
+> still design a set at environment scope, including granting `studio.access`
+> itself", and A2's "Resolved by reaching the structured editor from Setup's
+> **own** env-scope metadata route". This note records that. It does not
+> decide what answers the bootstrap concern now; that question is open as
+> objectstack-ai/objectstack#40056.
+>
+> Under a package, Context's "writes a **draft** that Publish promotes" reads
+> today as one stroke: the page's **Save** writes that draft and publishes it
+> (framework ADR-0146 D1, *One save model*). What stands of this record:
+> every facet, capabilities included, is designed in the structured editor
+> (Decisions 1 and 3), no facet is editable as JSON in Setup (Decision 4),
+> and Setup assigns and summarizes (Decision 2).
+
 ### Phased rollout
 
 All phases shipped in **objectstack-ai/objectui#2403** (browser-verified against

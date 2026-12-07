@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { Suspense, useId } from 'react';
 import type { HtmlFieldMetadata, MarkdownFieldMetadata } from '@object-ui/types';
 import { cn, Textarea, EmptyValue, CharacterCount, type FullscreenEditorAria } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/react';
@@ -7,6 +7,63 @@ import { FieldWidgetComponentProps } from './types.js';
 import type { LongTextCarrierHandoff } from './longTextCarrierHandoff.js';
 import { toDomProps, type FieldDomProps } from './toDomProps.js';
 import { richTextCellRenderer } from './richTextDisplay.js';
+import { recoverableLazy } from '../recoverableLazy.js';
+
+/**
+ * The formatted editor for `richtext` (objectstack#40012), LAZY: TipTap and
+ * the toolbar load on the first open of a `richtext` field, in the console's
+ * `fields-rich-editor` chunk, never on the first page load.
+ */
+const FormattedRichTextEditor = recoverableLazy(() =>
+  import('./rich-text-editor/RichTextEditor.js').then((m) => ({ default: m.RichTextEditor })),
+);
+
+/** Holds the editor's place while its chunk loads: the same box, no tags. */
+function FormattedEditorLoading({ fullHeight }: { fullHeight?: boolean }) {
+  return (
+    <div
+      aria-busy="true"
+      className={cn('rounded-md border border-input bg-background', fullHeight ? 'h-full' : 'min-h-40')}
+      data-testid="richtext-editor-loading"
+    />
+  );
+}
+
+/**
+ * The host's wiring for the formatted editor's editable element, which is the
+ * control: the same `id`, `aria-*` and validation state the textarea carries,
+ * read from the same sources in the same order (see the textarea below).
+ */
+function editableAttributesFor({
+  domProps,
+  error,
+  describedBy,
+  editorAria,
+  label,
+}: {
+  domProps?: FieldDomProps<FieldWidgetComponentProps<string>>;
+  error?: string;
+  describedBy?: string;
+  editorAria?: FullscreenEditorAria;
+  label?: string;
+}): Record<string, string | undefined> {
+  const attributes: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(domProps ?? {})) {
+    if ((name === 'id' || name.startsWith('aria-') || name.startsWith('data-')) && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) {
+      attributes[name] = String(value);
+    }
+  }
+  attributes['aria-invalid'] = error ? 'true' : 'false';
+  attributes['aria-describedby'] = describedBy;
+  for (const [name, value] of Object.entries(editorAria ?? {})) {
+    if (value !== undefined && value !== null) attributes[name] = String(value);
+  }
+  // A contenteditable is not labelable: the visible label's `for` cannot
+  // name it, so the field's label is its accessible name unless the host
+  // already gave it one.
+  if (label && !attributes['aria-label'] && !attributes['aria-labelledby']) attributes['aria-label'] = label;
+  return attributes;
+}
 
 /**
  * The rich-text editing surface, rendered by `RichTextField` in BOTH positions:
@@ -50,6 +107,8 @@ function RichTextEditorSurface({
   describedBy,
   domProps,
   editorAria,
+  formatted,
+  label,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -126,10 +185,16 @@ function RichTextEditorSurface({
    * half of objectui#4824.
    */
   editorAria?: FullscreenEditorAria;
+  /**
+   * Draw the formatted editor (`richtext`) instead of the source textarea.
+   * The textarea is still built: it is what the editor falls back to for a
+   * value it cannot keep, so both modes carry the same wiring.
+   */
+  formatted?: boolean;
+  /** The field's label: the formatted editor's accessible name. */
+  label?: string;
 }) {
-  return (
-    <div className={cn(fullHeight && 'flex flex-col h-full')}>
-      <div className={cn('relative', fullHeight && 'flex-1 min-h-0')}>
+  const source = (
         <Textarea
           // BEFORE the spread, both of them, so a host that supplies either key
           // wins and one that supplies neither still gets this surface's own
@@ -182,6 +247,32 @@ function RichTextEditorSurface({
           // construction). On the inline surface this spreads nothing.
           {...editorAria}
         />
+  );
+  return (
+    <div className={cn(fullHeight && 'flex flex-col h-full')}>
+      <div className={cn('relative', fullHeight && 'flex-1 min-h-0')}>
+        {formatted ? (
+          <Suspense fallback={<FormattedEditorLoading fullHeight={fullHeight} />}>
+            <FormattedRichTextEditor
+              value={value || ''}
+              onChange={onChange}
+              placeholder={placeholder}
+              disabled={disabled}
+              autoFocus={autoFocus}
+              fullHeight={fullHeight}
+              rows={rows}
+              maxLength={maxLength}
+              testId={textareaTestId}
+              className={className}
+              onFocus={domProps?.onFocus as React.FocusEventHandler<HTMLElement> | undefined}
+              onBlur={domProps?.onBlur as React.FocusEventHandler<HTMLElement> | undefined}
+              editableAttributes={editableAttributesFor({ domProps, error, describedBy, editorAria, label })}
+              sourceEditor={source}
+            />
+          </Suspense>
+        ) : (
+          source
+        )}
         {counter}
         {overlay}
       </div>
@@ -228,11 +319,15 @@ function resolveRichTextFieldType(field: unknown): string {
 }
 
 /**
- * Rich text field with markdown/HTML support
- * For now, this is a simple textarea. A full implementation would use
- * a rich text editor like TipTap, Lexical, or Slate.
+ * Rich text field: `markdown`, `html` and `richtext`.
  *
- * Reached by forms as `field:markdown` and `field:html`; both resolve here.
+ * `markdown` and `html` are edited as their source in a textarea. `richtext`
+ * is edited as formatted text in the lazily loaded TipTap editor
+ * (`./rich-text-editor/`, objectstack#40012), which falls back to the same
+ * textarea for a stored value it cannot keep. {@link RichTextSourceField} is
+ * the source editor for all three, for the list grid's cell panel.
+ *
+ * Reached by forms as `field:markdown`, `field:html` and `field:richtext`.
  *
  * ## Fullscreen editing (objectui#3301)
  *
@@ -286,7 +381,28 @@ function resolveRichTextFieldType(field: unknown): string {
  * label inert). Only the inline surface receives it; see `domProps` there for
  * why the dialog's copy must not.
  */
-export function RichTextField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<string>) {
+export function RichTextField(props: FieldWidgetComponentProps<string>) {
+  return <RichTextFieldBody {...props} formattedEditor />;
+}
+
+/**
+ * The same widget with the SOURCE editor for every type, `richtext`
+ * included: the list grid's cell panel edits rich content as its source
+ * (objectstack#40012 leaves that surface as it was).
+ */
+export function RichTextSourceField(props: FieldWidgetComponentProps<string>) {
+  return <RichTextFieldBody {...props} formattedEditor={false} />;
+}
+
+function RichTextFieldBody({
+  value,
+  onChange,
+  field,
+  readonly,
+  error,
+  formattedEditor,
+  ...props
+}: FieldWidgetComponentProps<string> & { formattedEditor: boolean }) {
   const { t } = useObjectTranslation();
 
   /**
@@ -390,6 +506,9 @@ export function RichTextField({ value, onChange, field, readonly, error, ...prop
   // Same single read as `TextAreaField`: the field metadata is the only
   // carrier, and this widget is the second consumer the flag always had.
   const showFullscreenButton = Boolean(richField?.mobile_fullscreen);
+  // `richtext` is edited as formatted text (objectstack#40012); `markdown`
+  // and `html` keep the source editor, whose syntax is the point of them.
+  const formatted = formattedEditor && resolveRichTextFieldType(field) === 'richtext';
 
   // The host plumbing, filtered by the declared whitelist (objectui#3291) so
   // renderer-only props and authored field-config keys cannot become DOM
@@ -433,6 +552,8 @@ export function RichTextField({ value, onChange, field, readonly, error, ...prop
       maxLength={maxLength}
       describedBy={describedBy}
       domProps={domProps}
+      formatted={formatted}
+      label={richField?.label}
       counter={
         maxLength ? (
           /*
@@ -511,6 +632,8 @@ export function RichTextField({ value, onChange, field, readonly, error, ...prop
                 describedBy={maxLength ? fullscreenDescriptionId : undefined}
                 textareaTestId="richtext-fullscreen-input"
                 editorAria={editorAria}
+                formatted={formatted}
+                label={richField?.label}
               />
             )}
           </FullscreenFieldEditor>

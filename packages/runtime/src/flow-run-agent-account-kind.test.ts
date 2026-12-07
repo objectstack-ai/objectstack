@@ -9,11 +9,13 @@
  * (`dispatchFlowAction`) — forward the account's kind beside them: the run
  * carries those grants, so its setup does not re-resolve them, and without
  * the kind the run would be evaluated as a person's (the member baseline, no
- * agent ceiling). CONTROLS: a person's request forwards no kind, and an
- * OAuth-delegated agent (`onBehalfOf`) is forwarded exactly as before.
+ * agent ceiling). CONTROL: a person's request forwards no kind. An
+ * OAuth-delegated agent (`onBehalfOf`) is forwarded as the delegation it is.
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The source's dynamic import of the metadata package, paid at collection.
+import '@objectstack/metadata';
 
 import { dispatchFlowAction, loadActionSubjectRecord } from './action-execution.js';
 import { buildAutomationContext } from './domains/automation.js';
@@ -61,11 +63,41 @@ describe('[ADR-0151 D3] a run an AI service account starts carries its kind', ()
     });
 });
 
-describe('CONTROLS — a person and an OAuth-delegated agent forward no kind, as before', () => {
-    for (const [label, ec] of [['a person', PERSON], ['an OAuth-delegated agent', DELEGATED]] as const) {
-        it(`${label}: neither door adds the key`, async () => {
-            expect('principalKind' in viaTrigger(ec)).toBe(false);
-            expect('principalKind' in (await viaAction(ec))).toBe(false);
-        });
-    }
+describe('CONTROL — a person forwards no kind and no delegation', () => {
+    it('neither door adds either key, and the person\'s grants are forwarded as they are', async () => {
+        for (const ctx of [viaTrigger(PERSON), await viaAction(PERSON)]) {
+            expect('principalKind' in ctx).toBe(false);
+            expect('onBehalfOf' in ctx).toBe(false);
+            expect(ctx).toMatchObject({ userId: 'u_mia', positions: ['org_member', 'everyone'], permissions: ['lead_reader'] });
+        }
+    });
+});
+
+/**
+ * [ADR-0090 D10] A flow an OAuth-delegated agent starts runs as that
+ * delegation: both doors forward the agent's kind, the person it acts for and
+ * its scope ceiling as the run's grants, with no positions, so the security
+ * plugin bounds the run by the ceiling and the delegator's grants together.
+ */
+describe('[ADR-0090 D10] a run an OAuth-delegated agent starts at a launch door carries the delegation', () => {
+    const DELEGATION = { principalKind: 'agent', onBehalfOf: { userId: 'u_mia', principalKind: 'human' }, positions: [], permissions: ['mcp_agent_data_read'] };
+
+    it('the trigger door forwards the kind, the delegator and the ceiling', () => {
+        expect(viaTrigger(DELEGATED)).toMatchObject({ userId: 'u_mia', ...DELEGATION });
+    });
+
+    it('the action door forwards the kind, the delegator and the ceiling', async () => {
+        expect(await viaAction(DELEGATED)).toMatchObject({ userId: 'u_mia', ...DELEGATION });
+    });
+
+    it('an empty ceiling is forwarded as empty at both doors, never left for run setup to fill', async () => {
+        const empty = { ...DELEGATED, permissions: [] };
+        expect(viaTrigger(empty)).toMatchObject({ permissions: [], positions: [], principalKind: 'agent' });
+        expect(await viaAction(empty)).toMatchObject({ permissions: [], positions: [], principalKind: 'agent' });
+    });
+
+    it('the body cannot name a delegation: an `onBehalfOf` param stays a flow param', () => {
+        const ctx = buildAutomationContext({ onBehalfOf: { userId: 'u_other' }, params: {} }, { request: {}, executionContext: PERSON } as any) as any;
+        expect('onBehalfOf' in ctx).toBe(false);
+    });
 });

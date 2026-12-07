@@ -583,6 +583,7 @@ class EarlySenderPlugin implements Plugin {
           data: {
             user: { name: 'Dev Admin', email: 'admin@example.test', id: 'usr_seed' },
             verificationUrl: 'https://example.test/verify?token=t1',
+            verificationCode: '305417',
             token: 't1',
             expiresInMinutes: 60,
             appName: 'Acme',

@@ -30,7 +30,8 @@ export const entry: SemanticMigration = {
     + 'names the value, and the metadata save and publish of such an object are refused. A stored object '
     + 'whose body carries the repeat still registers at boot and is served badged invalid, and is refused at '
     + 'its next save or publish until the repeat is removed. A stored object extension row carrying the '
-    + 'repeat is not registered at boot (the loader logs and skips it), so the fields it adds are absent '
-    + 'until the row is fixed.',
+    + 'repeat also registers at boot with the field as stored, so every field it adds stays served; the boot '
+    + 'logs one error-level `[metadata_spec_invalid]` line naming the row, the path and this entry, and the '
+    + 'row is refused at its next save or publish until the repeat is removed.',
   relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

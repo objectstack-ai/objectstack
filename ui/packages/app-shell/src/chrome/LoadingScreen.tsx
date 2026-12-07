@@ -1,6 +1,8 @@
 
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Spinner, Button } from '@object-ui/components';
-import { Database, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { useAuth } from '@object-ui/auth';
 import { getProductName, getLogoUrl } from '../runtime-config.js';
 // One line on purpose: `scripts/check-i18n-dead-keys.mjs` derives its pack-object importers line by line.
 import { DEFAULT_BUILT_IN_LANGUAGE, getLoadedBuiltInLocales, resolveBuiltInLanguage, useObjectTranslation, type TranslationKeys } from '@object-ui/i18n';
@@ -17,14 +19,26 @@ interface LoadingScreenProps {
 }
 
 // Bootstrap-critical UI: drawn on every full page load before the app's data
-// arrives, and on the server-down boot where nothing else loads. The product
-// name is read from the runtime-config singleton (sync) so it reflects
-// server-pushed branding when available, falling back to 'ObjectOS'.
+// arrives, and on the server-down boot where nothing else loads.
+//
+// THE COLD-START FRAME (objectstack#39928). The product's mark, centred, 40 px:
+// the deployment's `branding.logoUrl` when one is configured, else the
+// ObjectOS mark. Nothing is written under it. 18 px below it a short progress
+// bar (100 x 3 px, round ends, a faint track) that shows only once the frame
+// has been on screen 300 ms (the pre-React frame's clock carries over), so a
+// fast boot never draws it, and that moves only when a real
+// boot step lands (`BOOT_STEP`): the session read, the organization wave, and
+// the gate that decides where the boot goes, which fills it in the commit
+// before the destination draws. No step is invented on a timer. The
+// pre-React frame in `apps/console/index.html` draws the same pixels from the
+// same progress slot, so React taking over changes nothing on screen. Only the
+// error and `message` states draw text.
 //
 // ONE LINE, NO STEPS (objectui#12187). This screen used to walk three steps on
 // a 1200 ms timer that tracked no real work, under a line about "setting up a
-// new environment" that was never one. Both are gone: product name, one line,
-// a spinner.
+// new environment" that was never one. Both are gone. The product name and the
+// one line are still in the tree for a screen reader, out of sight
+// (objectstack#39928 draws no text under the mark).
 //
 // WHICH LANGUAGE. The I18nProvider's, read through `useObjectTranslation()`.
 // This used to read `document.documentElement.lang`, which the provider writes
@@ -126,34 +140,172 @@ function getStartupStrings(language: string): StartupStrings {
   };
 }
 
+/**
+ * objectstack#39928 — the boot's progress, shared with the pre-React frame in
+ * `apps/console/index.html` through one global slot, so the bar React draws
+ * continues from where the static one stood. The slot's shape is spelled again
+ * in that file (a classic inline script cannot import); whichever runs first
+ * creates it.
+ */
+export const BOOT_PROGRESS_SLOT = Symbol.for('objectui.bootProgress');
+
+/** The boot steps the bar moves on, in order. */
+export const BOOT_STEP = {
+  /** The page load's session read answered. */
+  session: 1,
+  /** The organization list and the member row are known. */
+  organizations: 2,
+  /** A boot gate decided where the boot goes; the destination draws next. */
+  done: 3,
+} as const;
+
+interface BootProgressSlot {
+  step: number;
+  /** When the pre-React frame first painted (`performance.now()`), set by `index.html`. */
+  shownAt?: number;
+  mark: (step: number) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+/** The page's progress slot, created with the shape `index.html` gives it when that script has not run. */
+export function bootProgressSlot(): BootProgressSlot {
+  const scope = globalThis as unknown as Record<symbol, BootProgressSlot | undefined>;
+  const existing = scope[BOOT_PROGRESS_SLOT];
+  if (existing) return existing;
+  const listeners = new Set<() => void>();
+  const slot: BootProgressSlot = {
+    step: 0,
+    mark(step) {
+      if (!(step > slot.step)) return;
+      slot.step = step;
+      listeners.forEach((listener) => listener());
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  scope[BOOT_PROGRESS_SLOT] = slot;
+  return slot;
+}
+
+/** Record that a boot step landed. A step never moves the bar back. */
+export function markBootProgress(step: number): void {
+  bootProgressSlot().mark(step);
+}
+
+/** The bar's fill at each step: literal classes, so Tailwind finds them. */
+const PROGRESS_FILL = ['w-[12%]', 'w-[40%]', 'w-[72%]', 'w-full'] as const;
+
+/** How long the frame is on screen, in ms, before the bar is drawn. */
+export const BOOT_PROGRESS_REVEAL_MS = 300;
+
+function now(): number {
+  return typeof performance === 'undefined' ? 0 : performance.now();
+}
+
+/** How many boot bars are mounted now: the boot frame's clock lives while one is. */
+let barsMounted = 0;
+
+/**
+ * When this frame went up. The boot's frame is one frame however many times
+ * it is drawn: the pre-React frame's first paint (`index.html` records it)
+ * while that frame is still on screen, which React's first commit replaces,
+ * and a bar's clock while another bar is still mounted, which a re-mount under
+ * a new parent replaces in the same commit. A frame drawn when neither is up
+ * (later in the session) starts its own clock.
+ */
+function frameShownAt(slot: BootProgressSlot): number {
+  const staticFrameUp = typeof document !== 'undefined' && document.getElementById('boot-splash') !== null;
+  if ((staticFrameUp || barsMounted > 0) && slot.shownAt !== undefined) return slot.shownAt;
+  slot.shownAt = now();
+  return slot.shownAt;
+}
+
+/** The bar: absent until the frame has been up {@link BOOT_PROGRESS_REVEAL_MS}, then the step reached. */
+function BootProgressBar() {
+  const slot = bootProgressSlot();
+  const step = useSyncExternalStore(slot.subscribe, () => slot.step, () => slot.step);
+  const [revealAt] = useState(() => frameShownAt(slot) + BOOT_PROGRESS_REVEAL_MS);
+  const [shown, setShown] = useState(() => now() >= revealAt);
+  useEffect(() => {
+    barsMounted += 1;
+    return () => {
+      barsMounted -= 1;
+    };
+  }, []);
+  useEffect(() => {
+    if (shown) return undefined;
+    const timer = setTimeout(() => setShown(true), Math.max(0, revealAt - now()));
+    return () => clearTimeout(timer);
+  }, [shown, revealAt]);
+  const fill = PROGRESS_FILL[Math.min(Math.max(step, 0), PROGRESS_FILL.length - 1)];
+  return (
+    <div
+      data-boot-progress={step}
+      className={`mt-[18px] h-[3px] w-[100px] overflow-hidden rounded-full bg-muted ${shown ? 'opacity-100' : 'opacity-0'}`}
+    >
+      <div className={`h-full rounded-full bg-primary transition-[width] duration-300 ease-out ${fill}`} />
+    </div>
+  );
+}
+
+/**
+ * The ObjectOS mark: the indigo tile and the layered glyph of
+ * `apps/console/public/favicon.svg` and the sign-in page's mark, at 40 px.
+ * A brand asset, so its colours are its own in both themes.
+ */
+function ObjectOsMark() {
+  return (
+    <svg data-boot-mark="objectos" viewBox="0 0 44 44" fill="none" aria-hidden="true" className="size-10">
+      <rect width="44" height="44" rx="12" fill="#4F46E5" />
+      <g
+        transform="translate(10 10)"
+        stroke="#FFFFFF"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 2 2 7l10 5 10-5-10-5Z" />
+        <path d="m2 17 10 5 10-5" />
+        <path d="m2 12 10 5 10-5" />
+      </g>
+    </svg>
+  );
+}
+
+/** Marks the boot steps this screen can see land: the session read and the organization wave. */
+function useBootStepsFromAuth() {
+  const { user, isLoading, isMembershipResolved } = useAuth();
+  const signedIn = !!user && !isLoading;
+  useEffect(() => {
+    if (signedIn) markBootProgress(BOOT_STEP.session);
+    if (signedIn && isMembershipResolved) markBootProgress(BOOT_STEP.organizations);
+  }, [signedIn, isMembershipResolved]);
+}
+
 export function LoadingScreen({ message, error, onRetry, retrying }: LoadingScreenProps) {
   const { language } = useObjectTranslation();
   const strings = getStartupStrings(language);
+  useBootStepsFromAuth();
+  const logoUrl = getLogoUrl();
+  const productName = getProductName();
 
   return (
     <div data-boot-splash="" className="flex flex-col items-center justify-center h-screen bg-background">
-      <div className="flex flex-col items-center gap-6">
-        {/* Logo/Icon */}
-        <div className="relative">
-          <div className="absolute inset-0 bg-primary/20 rounded-2xl blur-xl animate-pulse" />
-          <div className="relative bg-linear-to-br from-primary to-primary/80 p-4 rounded-2xl shadow-lg">
-            {getLogoUrl() ? (
-              <img src={getLogoUrl()} alt={getProductName()} className="h-10 w-10 object-contain" />
-            ) : (
-              <Database className="h-10 w-10 text-primary-foreground" />
-            )}
-          </div>
-        </div>
-
-        {/* Title. The line's height is reserved, so its arrival does not move the screen. */}
-        <div className="text-center space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight">{getProductName()}</h1>
-          <p className="min-h-5 text-sm text-muted-foreground">{strings.line}</p>
-        </div>
+      {/* For a screen reader only: the frame draws no text under the mark. */}
+      <h1 className="sr-only">{productName}</h1>
+      <p role="status" className="sr-only">{strings.line}</p>
+      <div className="flex flex-col items-center">
+        {logoUrl ? (
+          <img src={logoUrl} alt="" data-boot-mark="branding" className="size-10 object-contain" />
+        ) : (
+          <ObjectOsMark />
+        )}
 
         {/* Error block */}
         {error ? (
-          <div className="flex flex-col items-center gap-4 max-w-md w-full px-6">
+          <div className="mt-6 flex flex-col items-center gap-4 max-w-md w-full px-6">
             <div className="flex flex-col items-center gap-3 p-5 rounded-lg border border-destructive/30 bg-destructive/5 w-full">
               <div className="flex items-center gap-2 text-destructive">
                 <AlertCircle className="h-5 w-5 shrink-0" />
@@ -191,12 +343,12 @@ export function LoadingScreen({ message, error, onRetry, retrying }: LoadingScre
             )}
           </div>
         ) : message ? (
-          <div className="flex items-center gap-3 px-4 py-2 bg-muted/50 rounded-full">
+          <div className="mt-6 flex items-center gap-3 px-4 py-2 bg-muted/50 rounded-full">
             <Spinner className="h-4 w-4 text-primary" />
             <span className="text-sm text-muted-foreground">{message}</span>
           </div>
         ) : (
-          <Spinner className="h-5 w-5 text-primary" />
+          <BootProgressBar />
         )}
       </div>
     </div>

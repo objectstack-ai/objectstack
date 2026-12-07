@@ -176,6 +176,11 @@ describe('the /docs portal is genuinely lazy (objectui#5467)', () => {
 
     window.history.pushState({}, '', '/docs');
     render(<App />);
+    // objectstack#39928 — the portal's frame is drawn around the lazy layout,
+    // so while its chunk loads the slot draws the route skeleton, never the
+    // full-screen splash over that frame.
+    expect(screen.getByTestId('docs-route-skeleton')).toHaveAttribute('data-skeleton-kind', 'page');
+    expect(screen.queryByTestId('loading-screen')).toBeNull();
 
     // Counter-probe 2 — the flags can be set, and the Suspense boundary the
     // lazy elements sit behind actually resolves them. Without it React would
@@ -188,5 +193,18 @@ describe('the /docs portal is genuinely lazy (objectui#5467)', () => {
     // these deeper routes, so neither may have been pulled in.
     expect(loaded.DocsSlug).toBeUndefined();
     expect(loaded.DocPage).toBeUndefined();
+  });
+});
+
+describe("the docs portal's lazy pages wait in the route skeleton, inside the portal's frame (objectstack#39928)", () => {
+  it('a book page draws the page skeleton under the drawn layout while its chunk loads', async () => {
+    // `DocsSlug` is still out of the graph (the case above leaves it so).
+    window.history.pushState({}, '', '/docs/manual');
+    render(<App />);
+    // The layout's chunk is in from the case above, so the first commit draws
+    // it, and in its outlet the page's skeleton while the page's chunk loads.
+    expect(screen.getByTestId('docs-layout')).toContainElement(screen.getByTestId('docs-route-skeleton'));
+    expect(screen.queryByTestId('loading-screen')).toBeNull();
+    expect(await screen.findByTestId('docs-slug')).toBeInTheDocument();
   });
 });

@@ -280,7 +280,7 @@ describe('ADR-0150 D3 exceptions', () => {
       permission: ['guest_portal'],
       // [#31699] The auth mails the platform sends with no package.
       email_template: [
-        'auth.password_reset', 'auth.verify_email', 'auth.magic_link', 'auth.invitation',
+        'auth.password_reset', 'auth.verify_email', 'auth.confirm_email_change', 'auth.magic_link', 'auth.invitation',
         'auth.account_invitation', 'auth.two_factor_otp', 'auth.email_change_notice', 'auth.existing_account_sign_up',
         'auth.password_changed_notice', 'auth.password_reset_notice',
       ],

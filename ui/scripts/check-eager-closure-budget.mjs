@@ -2951,6 +2951,10 @@ export const PER_CHUNK_MEMBERSHIP_CARVE_OUTS = Object.freeze({
     // lazy face (`widgets/GridField.ts`). Same rule as the row above: its chunk
     // carries no ceiling, so it must stay ABSENT from the eager closure.
     Object.freeze({ subtree: 'src/widgets/grid-field', chunk: 'fields-grid' }),
+    // objectstack#40012: the richtext field's formatted editor (TipTap), which
+    // only `RichTextField`'s `import()` reaches. Same rule: no ceiling, so it
+    // must stay ABSENT from the eager closure.
+    Object.freeze({ subtree: 'src/widgets/rich-text-editor', chunk: 'fields-rich-editor' }),
   ]),
 });
 

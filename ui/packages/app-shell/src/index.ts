@@ -369,6 +369,10 @@ export { HomeLayout as DefaultHomeLayout, HomeLayout } from './console/home/Home
 // objectstack#37197 — the docs portal's frame: the app-less shell from 768 px up.
 export { DocsPortalShell } from './console/docs/DocsPortalShell.js';
 export type { DocsPortalShellProps } from './console/docs/DocsPortalShell.js';
+// The route slot's skeleton, for a console route drawn inside chrome the
+// console builds outside this package (the docs portal): a fallback there
+// draws the slot's shape, never the full-screen splash (objectstack#39928).
+export { RouteMetadataSkeleton } from './console/ConsoleBootShell.js';
 export { HomePage as DefaultHomePage, HomePage } from './console/home/HomePage.js';
 // Whether the signed-in person has connected an AI assistant (or holds a
 // working API key), and where Connect an AI Assistant opens: the one read and

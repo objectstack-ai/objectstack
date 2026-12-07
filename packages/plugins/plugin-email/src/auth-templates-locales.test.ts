@@ -112,6 +112,7 @@ const DATA: Record<TemplateName, Record<string, unknown>> = {
   'auth.verify_email': {
     user: { name: 'Ada', email: 'ada@acme.test', id: 'u1' },
     verificationUrl: 'https://acme.test/verify?t=TOKEN123',
+    verificationCode: '305417',
     expiresInMinutes: 60,
     appName: 'Acme',
   },
@@ -275,6 +276,20 @@ describe('#8195 — per-locale rendered text', () => {
         expect(prose).toContain(REQUIRED_HOLE[name]);
       });
     }
+  }
+});
+
+describe('the verification mail carries the 6-digit code beside the link', () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    it(`auth.verify_email @ ${locale} renders the code in both bodies`, async () => {
+      const transport = new CaptureTransport();
+      const svc = new EmailService({ transport, defaultFrom: { address: 'no-reply@acme.test' }, templateLoader: seededLoader });
+      await svc.sendTemplate({ template: 'auth.verify_email', to: 'recipient@acme.test', locale, data: DATA['auth.verify_email'] });
+      const sent = transport.sent[0]!;
+      expect(sent.html).toContain('305417');
+      expect(sent.text).toContain('305417');
+      expect(sent.text).toContain('https://acme.test/verify?t=TOKEN123');
+    });
   }
 });
 
