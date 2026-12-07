@@ -36,7 +36,9 @@ import type {
   TextareaFieldMetadata,
 } from '@object-ui/types';
 
-import { RichTextField } from '../RichTextField';
+import { RichTextField, RichTextSourceField } from '../RichTextField';
+// Module scope: `richtext`'s formatted editor sits behind `import()` (objectstack#40012).
+import { minHeightClassForRows } from '../rich-text-editor/RichTextEditor.js';
 import { TextAreaField } from '../TextAreaField';
 
 describe('RichTextField — declared `rows` sizes the inline editor (#6140)', () => {
@@ -52,9 +54,18 @@ describe('RichTextField — declared `rows` sizes the inline editor (#6140)', ()
     expect(screen.getByRole('textbox')).toHaveAttribute('rows', '6');
   });
 
-  it('richtext: the third registry key of the same widget honours rows too', () => {
+  it('richtext: the third registry key of the same widget honours rows too, as the formatted editor\'s minimum height (objectstack#40012)', async () => {
     const field: RichtextFieldMetadata = { type: 'richtext', name: 'doc', rows: 10 };
     render(<RichTextField value="<p>hi</p>" onChange={() => {}} field={field} />);
+    const editor = await screen.findByRole('textbox');
+    expect(editor).toHaveAttribute('contenteditable', 'true');
+    expect(editor).toHaveClass(minHeightClassForRows(10));
+    expect(minHeightClassForRows(10)).not.toBe(minHeightClassForRows(8));
+  });
+
+  it('richtext: the grid cell panel\'s source editor lands rows on the textarea', () => {
+    const field: RichtextFieldMetadata = { type: 'richtext', name: 'doc', rows: 10 };
+    render(<RichTextSourceField value="<p>hi</p>" onChange={() => {}} field={field} />);
     expect(screen.getByRole('textbox')).toHaveAttribute('rows', '10');
   });
 

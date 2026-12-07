@@ -836,3 +836,99 @@ describe('#31048 the own withdraw credits the administrator at the keyboard of a
     ).toEqual({ userId: 'usr_person_31048' });
   });
 });
+
+describe('#39905 withdrawing with MCP switched off (OS_MCP_SERVER_ENABLED=false, the OAuth provider not mounted)', () => {
+  /**
+   * The provider is not in better-auth's plugin list here, so its models
+   * (`oauthConsent`) are unknown to better-auth's adapter: the grants are
+   * staged as the provider stores them, straight into its tables, as a
+   * deployment that had MCP on and then switched it off holds them.
+   */
+  const arrangeOff = async () => {
+    process.env.OS_MCP_SERVER_ENABLED = 'false';
+    const rig = await arrange();
+    await rig.registerClient('client_desk', 'Desk Assistant');
+    await rig.registerClient('client_ide', 'IDE Agent');
+    const stage = async (id: string, userId: string, clientId: string, referenceId?: string) => {
+      await rig.engine.insert('sys_oauth_consent', {
+        id,
+        client_id: clientId,
+        user_id: userId,
+        ...(referenceId ? { reference_id: referenceId } : {}),
+        scopes: JSON.stringify(['openid', 'data:read']),
+        created_at: new Date('2026-11-01T09:00:00.000Z'),
+        updated_at: new Date('2026-11-01T09:00:00.000Z'),
+      });
+      await rig.engine.insert('sys_oauth_refresh_token', {
+        token: `${REFRESH_TOKEN}-${id}`,
+        client_id: clientId,
+        user_id: userId,
+        ...(referenceId ? { reference_id: referenceId } : {}),
+        scopes: JSON.stringify(['openid', 'data:read']),
+      });
+    };
+    await stage('consent_bob_desk_39905', rig.ids.bob, 'client_desk', ORG_ACME);
+    await stage('consent_bob_ide_39905', rig.ids.bob, 'client_ide');
+    await stage('consent_alice_desk_39905', rig.ids.alice, 'client_desk', ORG_ACME);
+    return rig;
+  };
+
+  it('precondition: the provider is not mounted, so better-auth\'s adapter does not know its models', async () => {
+    const rig = await arrangeOff();
+    const authCtx: any = await rig.manager.getAuthContext();
+    await expect(
+      authCtx.adapter.findOne({ model: 'oauthConsent', where: [{ field: 'id', value: 'consent_bob_desk_39905' }] }),
+    ).rejects.toThrow();
+  });
+
+  it('a member reads their grants and withdraws one: the consent and its refresh family are gone server-side', async () => {
+    const rig = await arrangeOff();
+    const bob = await rig.signIn(BOB_EMAIL);
+    const before = await readJson(await rig.get(AUTHORIZED_CLIENTS_PATH, bob));
+    expect(before.status, before.text).toBe(200);
+    expect(before.body.data.clients.map((row: any) => row.id).sort()).toEqual([
+      'consent_bob_desk_39905',
+      'consent_bob_ide_39905',
+    ]);
+
+    const answer = await readJson(await rig.post(AUTHORIZED_CLIENT_WITHDRAW_PATH, { id: 'consent_bob_desk_39905' }, bob));
+    expect(answer.status, answer.text).toBe(200);
+    expect(answer.cacheControl).toBe('no-store');
+    expect(answer.body).toEqual({ success: true, data: { id: 'consent_bob_desk_39905' } });
+
+    expect(rig.consentIds()).not.toContain('consent_bob_desk_39905');
+    expect(rig.refreshTokensOf(rig.ids.bob, 'client_desk')).toEqual([]);
+    // Nothing else moved: Bob's other grant, and Alice's grant to the same assistant.
+    expect(rig.consentIds()).toEqual(expect.arrayContaining(['consent_bob_ide_39905', 'consent_alice_desk_39905']));
+    expect(rig.refreshTokensOf(rig.ids.bob, 'client_ide')).toHaveLength(1);
+    expect(rig.refreshTokensOf(rig.ids.alice, 'client_desk')).toHaveLength(1);
+    const after = await readJson(await rig.get(AUTHORIZED_CLIENTS_PATH, bob));
+    expect(after.body.data.clients.map((row: any) => row.id)).toEqual(['consent_bob_ide_39905']);
+  });
+
+  it('one member cannot withdraw another member\'s grant: the same 404 as an id naming no grant, and the grant stays', async () => {
+    const rig = await arrangeOff();
+    const bob = await rig.signIn(BOB_EMAIL);
+    const others = await readJson(await rig.post(AUTHORIZED_CLIENT_WITHDRAW_PATH, { id: 'consent_alice_desk_39905' }, bob));
+    const unknown = await readJson(await rig.post(AUTHORIZED_CLIENT_WITHDRAW_PATH, { id: 'consent_nobody_39905' }, bob));
+    expect(others.status, others.text).toBe(404);
+    expect(others.body).toEqual({
+      success: false,
+      error: { code: 'RESOURCE_NOT_FOUND', message: AUTHORIZED_CLIENT_WITHDRAW_NOT_FOUND_MESSAGE },
+    });
+    expect(others.text).toBe(unknown.text);
+    expect(rig.consentIds()).toContain('consent_alice_desk_39905');
+    expect(rig.refreshTokensOf(rig.ids.alice, 'client_desk')).toHaveLength(1);
+  });
+
+  it('a platform administrator withdraws a managed person\'s grant through the admin door too', async () => {
+    const rig = await arrangeOff();
+    const admin = await rig.signIn(ADMIN_EMAIL);
+    const answer = await readJson(
+      await rig.post(ADMIN_AUTHORIZED_CLIENT_WITHDRAW_PATH, { userId: rig.ids.bob, id: 'consent_bob_ide_39905' }, admin),
+    );
+    expect(answer.status, answer.text).toBe(200);
+    expect(rig.consentIds()).not.toContain('consent_bob_ide_39905');
+    expect(rig.refreshTokensOf(rig.ids.bob, 'client_ide')).toEqual([]);
+  });
+});

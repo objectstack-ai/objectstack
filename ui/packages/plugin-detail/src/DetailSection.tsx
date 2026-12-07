@@ -1100,6 +1100,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
                 record={data}
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}
+                label={fieldLabelText}
                 onClose={() => closeInPlace(field.name)}
               />
             )}

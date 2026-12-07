@@ -1612,7 +1612,13 @@ export class ProtocolRegistryHydrationFacet {
                         (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
                         request.item, request.packageId,
                     );
-                } else host.registerStoredObjectExtension(request.item, request.packageId);
+                } else {
+                    // [#39401] A write-through follows a write: strict, so a
+                    // restore (rollback, revert) of a body the current schema
+                    // refuses is not served silently. Only the stored-row
+                    // syncs read a refused row leniently.
+                    host.registerStoredObjectExtension(request.item, request.packageId, 'write');
+                }
             } catch (err: any) {
                 console.warn(
                     `[Protocol] registry write-through failed for ${request.type}/${request.name}: ${err?.message ?? err}`,

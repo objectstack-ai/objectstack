@@ -205,8 +205,10 @@ registerAppComponent({
 
 /**
  * The account app's Mobile App page: the QR code and link that connect the
- * ObjectOS mobile app to this server. The account app's navigation names
- * `account:mobile_app`, and `ComponentNavView` resolves it.
+ * ObjectOS mobile app to this server. The account app's nav entry for it is
+ * withdrawn until the mobile app is published (#39903); the page stays
+ * registered so the entry comes back as one item, and `ComponentNavView`
+ * still resolves `account:mobile_app` on a direct link.
  */
 registerAppComponent({
   ref: 'account:mobile_app',

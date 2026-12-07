@@ -41,6 +41,20 @@
 //     wired -- the workflow holds no credential that can enqueue -- so an
 //     enqueue call is unmodelled here on purpose (M28).
 //
+//   limb (4) (ruling record 7465337021) writes ONE class marker per comment --
+//     `infra:no-runner` (limb (3)'s own marker, unchanged), `unrelated` or
+//     `failure` -- naming the pull HEAD, and decides `unrelated` from the job
+//     record: turbo's own `command (DIR) ... exited (N)` check-run annotation
+//     places each failing job's package, and the pull's file list must leave
+//     every such directory untouched. U1 is the real 2026-12-05 ejection of
+//     #39796 (run 47523955190) with the pull's real 39 files; U2-U16 are the
+//     ways it must NOT read unrelated (touched, mixed, unplaceable, the root,
+//     an unexplained cancel, not knowing the files or the head, a rename, an
+//     aggregate of another family, a record at GitHub's annotation caps, a
+//     DIR spanning a line break). U14 is the cap's control: one below it
+//     still reads unrelated. `CLASS_MARK` is the reader regex the
+//     workflow header documents, and battery 6 holds the header to it.
+//
 // So the subject here is the shipped bytes, driven twice where it matters, with
 // real logs on the input side and a full call ledger on the output side.
 //
@@ -161,8 +175,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'The dual. A scenario named here must survive the mutation untouched': 106,
   '3. A script that does not compile is caught before any scenario runs.': 1,
   '4. Missing input is a failure, never a pass (#4690).': 1,
-  '5. The corpus is the evidence. A fixture that quietly vanished would leave': 6,
-  '6. Wiring. A check nobody runs is the #4449 shape this repo keeps paying for.': 3,
+  '5. The corpus is the evidence. A fixture that quietly vanished would leave': 12,
+  '6. Wiring. A check nobody runs is the #4449 shape this repo keeps paying for.': 4,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -286,10 +300,10 @@ const MODELLED_ISSUE_METHODS = new Set([
   'addLabels',
 ]);
 const MODELLED_ACTION_METHODS = new Set(['listJobsForWorkflowRun', 'listWorkflowRunsForRepo']);
-// Limb (3) reads -- and ONLY reads -- these two. ⛔ An enqueue / auto-merge
+// Limbs (3) and (4) read -- and ONLY read -- these. ⛔ An enqueue / auto-merge
 // mutation is deliberately NOT modelled: the workflow holds no credential that
 // can perform one, so a call to it fails the battery as an unmodelled access.
-const MODELLED_PULL_METHODS = new Set(['get']);
+const MODELLED_PULL_METHODS = new Set(['get', 'listFiles']);
 const MODELLED_CHECK_METHODS = new Set(['listAnnotations']);
 
 /**
@@ -337,6 +351,12 @@ function makeDoubles(world) {
     // and the check-run annotations, keyed by check-run id.
     prHeadSha: 'c'.repeat(40),
     prGetError: null,
+    // Limb (4): the pull's file list as `pulls.listFiles` returns it, and the
+    // `changed_files` count `pulls.get` reports beside it (defaults to the
+    // list's length; a larger number is how a truncated listing is modelled).
+    prFiles: [],
+    prChangedFiles: null,
+    prFilesError: null,
     annotations: {},
     annotationErrors: {},
     ...world,
@@ -345,7 +365,7 @@ function makeDoubles(world) {
   const calls = {
     listComments: [], listCommentsForRepo: [], listForRepo: [],
     createComment: [], issueCreate: [], issueUpdate: [], addLabels: [], logs: [],
-    pullsGet: [], listAnnotations: [],
+    pullsGet: [], listAnnotations: [], pullsListFiles: [],
   };
   const log = { info: [], warning: [], failed: [], summary: [] };
   const unstubbedCalls = [];
@@ -414,16 +434,24 @@ function makeDoubles(world) {
     async get({ pull_number: n }) {
       calls.pullsGet.push(n);
       if (w.prGetError) throw w.prGetError;
-      return { data: { number: n, head: { sha: w.prHeadSha } } };
+      return { data: { number: n, head: { sha: w.prHeadSha }, changed_files: w.prChangedFiles ?? w.prFiles.length } };
+    },
+    async listFiles({ pull_number: n }) {
+      calls.pullsListFiles.push(n);
+      if (w.prFilesError) throw w.prFilesError;
+      return { data: w.prFiles };
     },
   };
 
   const checksApi = {
-    async listAnnotations({ check_run_id: id }) {
+    // ONE page, as the endpoint serves it: `per_page` defaults to 30 there,
+    // so a call that stops asking for a full page sees fewer annotations
+    // than the record holds (M42).
+    async listAnnotations({ check_run_id: id, per_page: perPage = 30 }) {
       calls.listAnnotations.push(id);
       const err = w.annotationErrors[id];
       if (err) throw err;
-      return { data: w.annotations[id] ?? [] };
+      return { data: (w.annotations[id] ?? []).slice(0, perPage) };
     },
   };
 
@@ -688,6 +716,20 @@ const VERDICT_ONCE = '重排判定：可以重排一次。';
 const VERDICT_PERSON = '重排判定：交给人，不要再重排。';
 const VERDICT_UNKNOWN = '重排判定：无法确认';
 
+// Limb (4)'s readings. `CLASS_MARK` is the ONE regex the workflow header
+// documents for readers; the wiring battery holds the header to it, so the
+// spelling a scenario reads and the spelling a reader is told cannot drift.
+const UNRELATED_CLASS = '**分类：`unrelated`**';
+export const CLASS_MARK = /^<!-- merge-queue-(infra:no-runner|unrelated|failure)\|pr=(\d+)\|head=([0-9a-f]{40})\|run=(\d+) -->$/gm;
+const classMarks = (body) => [...String(body).matchAll(CLASS_MARK)]
+  .map((m) => ({ cls: m[1], pr: Number(m[2]), head: m[3], run: m[4] }));
+const PR39796_HEAD = 'f17ce11712981c0148b33a42617c70a3c2cca658';
+/** turbo's own failed-task annotation, as the real capture spells it, for a package DIR ('' = the root). */
+const turboAnnotation = (dir) => ({
+  path: '.github', annotation_level: 'failure', title: '',
+  message: `command (/home/runner/work/objectstack/objectstack${dir ? `/${dir}` : ''}) /opt/hostedtoolcache/node/22.23.5/x64/bin/pnpm run test exited (1)`,
+});
+
 function scenarios(root) {
   const TIMEOUT_LOG = asJobLog(fixture(root, 'plugin-dev-timeout.job-log.txt'));
   const ASSERTION_LOG = asJobLog(fixture(root, 'plugin-dev-assertion.job-log.txt'));
@@ -722,6 +764,32 @@ function scenarios(root) {
   // with nothing failing -- its run id, its queue ref and its job records.
   // Only the PR head is synthetic (PR_HEAD, declared below): the budget is
   // keyed on it, and any fixed 40-hex value exercises the same comparison.
+  // Limb (4)'s world: the REAL queue build that ejected #39796 on 2026-12-05
+  // (a plugin-dev timeout), its real job records and check-run annotations,
+  // and the pull's real 39-file list and head. Nothing here is synthetic.
+  const RED_ANN = JSON.parse(fixture(root, 'run-47523955190.annotations.json'));
+  // The runner's own step-exit line, verbatim from that record.
+  const EXIT_1 = RED_ANN[145687017663].find((a) => a.message === 'Process completed with exit code 1.');
+  // Nine real package directories, none of them under the pull's 39 files.
+  const CAP_DIRS = [
+    'packages/plugins/plugin-dev', 'packages/plugins/plugin-security', 'packages/plugins/plugin-auth',
+    'packages/services/service-cache', 'packages/services/service-job', 'packages/qa/dogfood',
+    'packages/formula', 'packages/runtime', 'packages/cli',
+  ];
+  const PR39796 = JSON.parse(fixture(root, 'pr-39796.files.json'));
+  const redWorld = (over = {}) => ({
+    runId: 47523955190,
+    prNumber: 39796,
+    headBranch: 'gh-readonly-queue/main/pr-39796-124f1e08239109e040006d7deec81125b32c33ed',
+    headSha: '1a57461ead95ed5d0cb8135a9108d6732fb434e2',
+    prHeadSha: PR39796.head_sha,
+    jobs: jobsFixture(root, 47523955190),
+    annotations: RED_ANN,
+    prFiles: PR39796.files,
+    logs: {},
+    ...over,
+  });
+
   const noRunnerWorld = (over = {}) => ({
     runId: 37374282440,
     prNumber: 21872,
@@ -1315,6 +1383,9 @@ function scenarios(root) {
             'the durable per-head marker is written, keyed on the PR HEAD (not the queue sha)'),
           t(r.calls.pullsGet.length === 1, `the PR head is read once, got ${r.calls.pullsGet.length}`),
           t(r.calls.listAnnotations.length === 0, 'the record decided every cancelled job, so no annotation is fetched'),
+          t(classMarks(body).length === 1 && classMarks(body)[0].cls === 'infra:no-runner',
+            `the no-runner marker IS the class marker: one, never doubled, got ${JSON.stringify(classMarks(body))}`),
+          t(r.calls.pullsListFiles.length === 0, 'limb (4) does not run on a runner outage'),
           t(r.log.failed.length === 0 && r.calls.createComment.length === 1, 'and the comment is delivered'),
         ];
       },
@@ -1375,7 +1446,14 @@ function scenarios(root) {
           t(body.includes(FAILURE_CLASS), `the class is named as failure, got: ${JSON.stringify(body.slice(0, 600))}`),
           t(!body.includes(INFRA_CLASS) && !body.includes('重排判定'), 'no infra class and no re-queue verdict'),
           t(!body.includes('merge-queue-infra:no-runner|'), 'no per-head marker is written -- a real failure spends no budget'),
-          t(r.calls.pullsGet.length === 0, 'the PR head is not even read'),
+          // Contract change (limb 4, ruling record 7465337021): EVERY comment now
+          // names the head in its class marker, so the head IS read for a
+          // failure too -- once. What a failure still never gets is the
+          // no-runner marker above, the one that spends the re-queue budget.
+          t(r.calls.pullsGet.length === 1, `the PR head is read once, for the class marker, got ${r.calls.pullsGet.length}`),
+          t(classMarks(body).length === 1 && classMarks(body)[0].cls === 'failure' && classMarks(body)[0].head === 'c'.repeat(40),
+            `one failure class marker names the head, got ${JSON.stringify(classMarks(body))}`),
+          t(r.calls.pullsListFiles.length === 0, 'a job no turbo annotation places is never compared against the files'),
         ];
       },
     },
@@ -1476,6 +1554,265 @@ function scenarios(root) {
           t(postedBody(r).includes(FAILURE_CLASS), 'the build reads as failure'),
           t(postedBody(r).includes('注解读不到'), 'the comment says the annotation could not be read'),
           t(r.log.warning.some((x) => /classification incomplete/i.test(x.props?.title ?? '')), 'and the run is annotated'),
+        ];
+      },
+    },
+    // ── limb (4): the class marker, and `unrelated` read from the record ──
+    {
+      id: 'U1',
+      name: 'REAL record (run 47523955190, PR #39796): a plugin-dev shard the pull never touched -> `unrelated`, marker names the head',
+      world: () => redWorld(),
+      check(r, t) {
+        const body = postedBody(r);
+        const marks = classMarks(body);
+        return [
+          t(body.includes(UNRELATED_CLASS), `the class is named unrelated, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(!body.includes(FAILURE_CLASS) && !body.includes(INFRA_CLASS), 'and no other class'),
+          t(marks.length === 1 && marks[0].cls === 'unrelated' && marks[0].pr === 39796
+            && marks[0].head === PR39796_HEAD && marks[0].run === '47523955190',
+          `exactly one class marker, keyed on the PR HEAD (not the queue sha), got ${JSON.stringify(marks)}`),
+          t(body.includes('`packages/plugins/plugin-dev`（Test Core (7/12)）'), 'the failing package and its job are named'),
+          t(/fail-fast 被取消.*`Test Core \(2\/12\)`/.test(body), 'the fail-fast siblings are named as such'),
+          t(body.includes('这不是依赖分析'), 'the comment states the limit: directories, not a dependency analysis'),
+          t(r.calls.pullsGet.length === 1 && r.calls.pullsListFiles.length === 1, 'the head and the file list are each read once'),
+          t(r.calls.listAnnotations.includes(145687017663), 'the failing shard\'s annotations are read'),
+          t(!body.includes('merge-queue-infra:no-runner|'), 'no no-runner marker -- this is not a runner outage'),
+          t(r.log.failed.length === 0 && r.calls.createComment.length === 1, 'and the comment is delivered'),
+        ];
+      },
+    },
+    {
+      id: 'U2',
+      name: 'RELATED: the same record, but the pull changes a file under the failing package -> `failure`, and says why',
+      world: () => redWorld({ prFiles: [...PR39796.files, { filename: 'packages/plugins/plugin-dev/src/dev-plugin.ts', status: 'modified' }] }),
+      check(r, t) {
+        const body = postedBody(r);
+        const marks = classMarks(body);
+        return [
+          t(body.includes(FAILURE_CLASS) && !body.includes(UNRELATED_CLASS), `the class stays failure, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes('本 PR 改动触及失败的包：`packages/plugins/plugin-dev`'), 'the touched package is named'),
+          t(marks.length === 1 && marks[0].cls === 'failure' && marks[0].head === PR39796_HEAD, `a failure marker names the head, got ${JSON.stringify(marks)}`),
+        ];
+      },
+    },
+    {
+      id: 'U3',
+      name: 'MIXED: one failing shard outside the pull, a second one inside it -> `failure`',
+      world: () => redWorld({
+        jobs: [...jobsFixture(root, 47523955190), { ...shardJob(333, 'Test Core (9/12)'), runner_name: 'GitHub Actions 1' }],
+        annotations: { ...RED_ANN, 333: [turboAnnotation('packages/services/service-knowledge')] },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && !body.includes(UNRELATED_CLASS), `one touched package is enough, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes('`packages/services/service-knowledge`') && !body.includes('触及失败的包：`packages/plugins/plugin-dev`'),
+            'only the touched package is named as touched'),
+          t(classMarks(body)[0]?.cls === 'failure', 'the marker says failure'),
+        ];
+      },
+    },
+    {
+      id: 'U4',
+      name: 'UNKNOWN package: a shard killed before turbo reported (exit 143, real shape) is never `unrelated`, and the file list is not even read',
+      world: () => redWorld({
+        annotations: { ...RED_ANN, 145687017663: [{ annotation_level: 'failure', message: 'Process completed with exit code 143.' }] },
+      }),
+      rerun: () => redWorld({
+        jobs: [...jobsFixture(root, 47523955190), { ...shardJob(444, 'Build Core'), steps: [{ name: 'Build', conclusion: 'failure' }] }],
+      }),
+      check(r, t, first) {
+        return [
+          t(postedBody(first).includes(FAILURE_CLASS) && postedBody(first).includes('无可读的 turbo 包注解'),
+            `no turbo annotation -> failure, and it says so, got: ${JSON.stringify(postedBody(first).slice(0, 900))}`),
+          t(first.calls.pullsListFiles.length === 0, 'nothing to compare, so the file list is not read'),
+          t(postedBody(r).includes(FAILURE_CLASS) && postedBody(r).includes('Build Core（无可读的 turbo 包注解）'),
+            'a second failing job the record cannot place keeps the whole build failure'),
+        ];
+      },
+    },
+    {
+      id: 'U5',
+      name: 'a ROOT task (turbo dir = the workspace root, e.g. test:repo) contains every file -> never `unrelated`',
+      world: () => redWorld({
+        annotations: { ...RED_ANN, 145687017663: [turboAnnotation('')] },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && body.includes('`(workspace root)`'), `the root is touched by every pull, got: ${JSON.stringify(body.slice(0, 900))}`),
+        ];
+      },
+    },
+    {
+      id: 'U6',
+      name: 'a cancelled sibling WITHOUT the platform\'s fail-fast annotation is unexplained -> `failure`',
+      world: () => redWorld({
+        annotations: { ...RED_ANN, 145687017717: [{ annotation_level: 'failure', message: 'The operation was canceled.' }] },
+      }),
+      check(r, t) {
+        return [
+          t(postedBody(r).includes(FAILURE_CLASS) && postedBody(r).includes('Test Core (5/12) · cancelled'),
+            `the unexplained cancel is named, got: ${JSON.stringify(postedBody(r).slice(0, 900))}`),
+        ];
+      },
+    },
+    {
+      id: 'U7',
+      name: 'NOT KNOWING the pull\'s files is never `unrelated`: a truncated listing, a refused one',
+      world: () => redWorld({ prChangedFiles: 3001 }),
+      rerun: () => redWorld({ prFilesError: REFUSED }),
+      check(r, t, first) {
+        return [
+          t(postedBody(first).includes(FAILURE_CLASS) && postedBody(first).includes('文件列表不完整'),
+            `truncated -> failure, got: ${JSON.stringify(postedBody(first).slice(0, 900))}`),
+          t(postedBody(r).includes(FAILURE_CLASS) && postedBody(r).includes('读不到本 PR 的文件列表'), 'refused -> failure'),
+          t(classMarks(postedBody(r))[0]?.cls === 'failure', 'the marker still names the head, with class failure'),
+        ];
+      },
+    },
+    {
+      id: 'U8',
+      name: 'an unreadable PR head writes NO class marker -- a marker never names a head nobody read',
+      world: () => redWorld({ prGetError: REFUSED }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS), 'the class falls back to failure'),
+          t(!/<!-- merge-queue-(?:unrelated|failure)\|/.test(body), `no class marker at all, got: ${JSON.stringify(body.slice(-600))}`),
+          t(r.calls.pullsListFiles.length === 0, 'and the file list is not read'),
+        ];
+      },
+    },
+    {
+      id: 'U9',
+      name: 'a RENAME out of the failing package touches it (previous_filename counts)',
+      world: () => redWorld({
+        prFiles: [...PR39796.files, { filename: 'packages/plugins/knowledge-turso/src/moved.ts', previous_filename: 'packages/plugins/plugin-dev/src/moved.ts', status: 'renamed' }],
+      }),
+      check(r, t) {
+        return [t(postedBody(r).includes('本 PR 改动触及失败的包：`packages/plugins/plugin-dev`'), `the rename's old path counts, got: ${JSON.stringify(postedBody(r).slice(0, 900))}`)];
+      },
+    },
+    {
+      id: 'U10',
+      name: 'a SIBLING directory sharing the prefix (`plugin-dev-extra`) is not the failing package',
+      world: () => redWorld({ prFiles: [...PR39796.files, { filename: 'packages/plugins/plugin-dev-extra/src/x.ts', status: 'added' }] }),
+      check(r, t) {
+        return [t(postedBody(r).includes(UNRELATED_CLASS), `a path-prefix match is not a directory match, got: ${JSON.stringify(postedBody(r).slice(0, 900))}`)];
+      },
+    },
+    {
+      id: 'U11',
+      name: 'an aggregate red is accounted for only by a placed shard of its OWN family',
+      world: () => redWorld({
+        jobs: [
+          ...jobsFixture(root, 47523955190),
+          {
+            id: 555, name: 'Dogfood Regression Gate', conclusion: 'failure', runner_name: 'GitHub Actions 1',
+            html_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/1/job/555',
+            steps: [{ name: 'Verify dogfood shard results', conclusion: 'failure' }],
+          },
+        ],
+      }),
+      check(r, t) {
+        return [
+          t(postedBody(r).includes(FAILURE_CLASS) && postedBody(r).includes('Dogfood Regression Gate · failure'),
+            `a Test Core shard does not account for a Dogfood aggregate, got: ${JSON.stringify(postedBody(r).slice(0, 900))}`),
+        ];
+      },
+    },
+    {
+      id: 'U12',
+      name: 'an unreadable annotation on the failing job is never `unrelated`',
+      world: () => redWorld({ annotationErrors: { 145687017663: REFUSED } }),
+      check(r, t) {
+        return [t(postedBody(r).includes(FAILURE_CLASS) && postedBody(r).includes('注解读不到'), `refused -> failure, got: ${JSON.stringify(postedBody(r).slice(0, 900))}`)];
+      },
+    },
+    // GitHub keeps 10 error annotations per step and 50 per job and drops the
+    // rest silently (actions/toolkit docs/problem-matchers.md). Synthetic
+    // shapes on the real record: no captured shard has reached a cap (a scan
+    // of 53 failing shards on 2026-12-07 found at most 2 turbo annotations).
+    {
+      id: 'U13',
+      name: 'a shard at the per-step ERROR cap (10 failure-level annotations) may have dropped the pull\'s own package -> `failure`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [EXIT_1, ...CAP_DIRS.slice(0, 9).map(turboAnnotation)],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && !body.includes(UNRELATED_CLASS),
+            `a record at the cap is not complete, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes('Test Core (7/12)（注解可能被截断：10 条，failure 级 10 条'), 'the comment names the job and the cap'),
+          t(r.calls.pullsListFiles.length === 0, 'nothing placed, so the file list is not read'),
+          t(classMarks(body)[0]?.cls === 'failure', 'the marker says failure'),
+        ];
+      },
+    },
+    {
+      id: 'U14',
+      name: 'the cap\'s CONTROL: one failure-level annotation below it (9), none touched -> still `unrelated`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [EXIT_1, ...CAP_DIRS.slice(0, 8).map(turboAnnotation)],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(UNRELATED_CLASS), `nine is below the cap, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes(`\`${CAP_DIRS[7]}\``), 'every placed package is named'),
+        ];
+      },
+    },
+    {
+      id: 'U15',
+      name: 'a shard at the per-JOB cap (50 annotations, only 2 of them failure-level) -> `failure`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [
+            EXIT_1,
+            turboAnnotation('packages/plugins/plugin-dev'),
+            ...Array.from({ length: 48 }, (_, i) => ({
+              path: '.github', annotation_level: 'warning', title: 'Suite-duration ceiling', message: `warning ${i + 1}`,
+            })),
+          ],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && !body.includes(UNRELATED_CLASS),
+            `a record at the job cap is not complete, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes('Test Core (7/12)（注解可能被截断：50 条，failure 级 2 条'), 'the comment names the job and the count'),
+        ];
+      },
+    },
+    {
+      id: 'U16',
+      name: 'a DIR that spans a line break is no turbo annotation (a multi-line message names no one package) -> `failure`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [EXIT_1, {
+            path: '.github', annotation_level: 'failure', title: '',
+            message: 'command (/home/runner/work/objectstack/objectstack/packages/zzz\n'
+              + '/home/runner/work/objectstack/objectstack/packages/plugins/plugin-dev) pnpm run test exited (1)',
+          }],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && body.includes('Test Core (7/12)（无可读的 turbo 包注解）'),
+            `a newline inside DIR does not match, got: ${JSON.stringify(body.slice(0, 900))}`),
         ];
       },
     },
@@ -1906,6 +2243,135 @@ const MUTATIONS = [
     expect: ['N1'],
     keepGreen: ['N5'],
   },
+  // ── limb (4) ──────────────────────────────────────────────────────────
+  {
+    id: 'M29',
+    what: 'the pull\'s files are never compared, so a failing package the pull DID change reads unrelated',
+    from: "const touched = dirs.filter((d) => d === '' || paths.some((p) => p === d || p.startsWith(`${d}/`)));",
+    to: "const touched = dirs.filter((d) => d === '');",
+    expect: ['U2', 'U3', 'U9'],
+    keepGreen: ['U1', 'U5'],
+  },
+  {
+    id: 'M30',
+    what: 'a path PREFIX is taken for a directory, so a sibling package sharing the prefix counts as touched',
+    from: 'p.startsWith(`${d}/`)',
+    to: 'p.startsWith(d)',
+    expect: ['U10'],
+    keepGreen: ['U1', 'U2'],
+  },
+  {
+    id: 'M31',
+    what: 'the workspace root stops counting as touched, so a root task\'s red reads unrelated',
+    from: "dirs.filter((d) => d === '' || paths",
+    to: 'dirs.filter((d) => paths',
+    expect: ['U5'],
+    keepGreen: ['U1', 'U2'],
+  },
+  {
+    id: 'M32',
+    what: 'a failing job no turbo annotation places is waved through instead of keeping the build failure',
+    from: 'if (unplaceable || dirs.length === 0) unplaced.push(',
+    to: 'if (false) unplaced.push(',
+    expect: ['U4', 'N5'],
+    keepGreen: ['U1', 'U2'],
+  },
+  {
+    id: 'M33',
+    what: 'ANY cancelled job is excused, not only one the platform recorded as a fail-fast sibling',
+    from: "(j.conclusion === 'cancelled' && failFast.includes(j))",
+    to: "j.conclusion === 'cancelled'",
+    expect: ['U6'],
+    keepGreen: ['U1'],
+  },
+  {
+    id: 'M34',
+    what: 'a truncated file listing is taken as the whole one',
+    from: 'prChangedFiles !== null && listed.length === prChangedFiles',
+    to: 'true',
+    expect: ['U7'],
+    keepGreen: ['U1'],
+  },
+  {
+    id: 'M35',
+    what: 'a rename\'s OLD path is dropped, so moving a file out of the failing package reads as untouched',
+    from: '[f.filename, f.previous_filename]',
+    to: '[f.filename]',
+    expect: ['U9'],
+    keepGreen: ['U1', 'U2'],
+  },
+  {
+    id: 'M36',
+    what: 'the class marker is no longer written, so a reader finds no head and no class on a non-runner red',
+    from: '  ...(classMarker ? [classMarker] : []),',
+    to: '',
+    expect: ['U1', 'U2', 'N5'],
+    keepGreen: ['N1'],
+  },
+  {
+    id: 'M37',
+    what: 'an aggregate red is accounted for by ANY placed shard, not one of its own family',
+    from: 'placedNames.some((n) => n.startsWith(`${j.name} (`))',
+    to: 'placedNames.length > 0',
+    expect: ['U11'],
+    keepGreen: ['U1'],
+  },
+  {
+    id: 'M38',
+    what: 'the class marker is written when the head was never read',
+    from: 'const classMarker = !infraOnly && prHead',
+    to: 'const classMarker = !infraOnly',
+    expect: ['U8'],
+    keepGreen: ['U1', 'N1'],
+  },
+  {
+    id: 'M39',
+    what: 'an infra:no-runner comment also gets a class marker, so it carries two of the family',
+    from: 'const classMarker = !infraOnly && prHead',
+    to: 'const classMarker = prHead',
+    expect: ['N1'],
+    keepGreen: ['U1', 'N5'],
+  },
+  {
+    id: 'M40',
+    what: 'the per-step error cap is ignored, so a record GitHub may have truncated is read as complete',
+    from: 'errorCount >= STEP_ERROR_CAP || ',
+    to: '',
+    expect: ['U13'],
+    keepGreen: ['U1', 'U14', 'U15'],
+  },
+  {
+    id: 'M41',
+    what: 'the per-job annotation cap (and the full page) is ignored',
+    from: ' || anns.length >= Math.min(JOB_ANNOTATION_CAP, ANNOTATION_PAGE)',
+    to: '',
+    expect: ['U15'],
+    keepGreen: ['U1', 'U13', 'U14'],
+  },
+  {
+    id: 'M42',
+    what: 'the read stops asking for a full page, so the endpoint\'s default 30 hides the job cap',
+    from: 'check_run_id: checkRunId, per_page: ANNOTATION_PAGE,',
+    to: 'check_run_id: checkRunId,',
+    expect: ['U15'],
+    keepGreen: ['U1', 'U13'],
+  },
+  {
+    id: 'M43',
+    what: 'the step cap is off by one: a record AT the cap reads complete',
+    from: 'errorCount >= STEP_ERROR_CAP',
+    to: 'errorCount > STEP_ERROR_CAP',
+    expect: ['U13'],
+    keepGreen: ['U1', 'U14'],
+  },
+  {
+    id: 'M44',
+    what: 'DIR may span a line break again, so a multi-line message places a package nobody ran',
+    from: '[^)\\r\\n]*',
+    to: '[^)]*',
+    expect: ['U16'],
+    keepGreen: ['U1'],
+  },
 ];
 
 // Returned by `selfTest()` only after its verdict is printed. The dispatch
@@ -1989,6 +2455,7 @@ async function selfTest() {
   for (const name of [
     'plugin-dev-timeout.job-log.txt', 'plugin-dev-assertion.job-log.txt', 'incident-32333709633-published-excerpt.job-log.txt',
     'run-37374282440.jobs.json', 'run-37371558473.jobs.json', 'check-run-111979038621.annotations.json',
+    'run-47523955190.jobs.json', 'run-47523955190.annotations.json', 'pr-39796.files.json',
   ]) {
     assert(existsSync(join(root, FIXTURES, name)), `corpus: ${FIXTURES}/${name} exists`);
   }
@@ -2010,6 +2477,17 @@ async function selfTest() {
   assert(JSON.parse(fixture(root, 'check-run-111979038621.annotations.json'))
     .some((a) => /not acquired by Runner/.test(a.message)),
   'corpus: the captured annotation still carries the platform\'s "not acquired by Runner" message');
+  // Limb (4)'s corpus must keep carrying what U1 is evidence of: the failing
+  // shard's turbo annotation naming plugin-dev, its fail-fast siblings, and a
+  // pull whose files leave plugin-dev untouched.
+  const redAnn = JSON.parse(fixture(root, 'run-47523955190.annotations.json'));
+  assert((redAnn['145687017663'] ?? []).some((a) => /^command \(\/home\/runner\/work\/objectstack\/objectstack\/packages\/plugins\/plugin-dev\) .* exited \(1\)$/.test(a.message)),
+    'corpus: run 47523955190\'s failing shard still carries turbo\'s own `command (…plugin-dev) … exited (1)` annotation');
+  assert(['145687017637', '145687017717', '145687017749'].every((id) => (redAnn[id] ?? []).some((a) => /^The strategy configuration was canceled because /.test(a.message))),
+    'corpus: its three cancelled siblings still carry the platform\'s fail-fast annotation');
+  const pr39796 = JSON.parse(fixture(root, 'pr-39796.files.json'));
+  assert(pr39796.files.length === pr39796.changed_files && !pr39796.files.some((f) => f.filename.startsWith('packages/plugins/plugin-dev/')),
+    'corpus: PR #39796\'s file list is whole and leaves packages/plugins/plugin-dev untouched');
 
   // 6. Wiring. A check nobody runs is the #4449 shape this repo keeps paying for.
   battery('6. Wiring. A check nobody runs is the #4449 shape this repo keeps paying for.');
@@ -2020,6 +2498,11 @@ async function selfTest() {
     assert(body.includes(SELF), `wiring: lint.yml still invokes ${SELF}`);
     assert(body.includes(`${SELF} --self-test`), 'wiring: lint.yml runs the --self-test half too');
   }
+  // The class marker's ONE reader regex lives in the workflow header, which is
+  // where readers are told to take it from; the scenarios read with the same
+  // regex, so a header that drifted from the shipped marker reds here.
+  assert(readFileSync(join(root, WORKFLOW), 'utf8').includes(`#     ${CLASS_MARK.source}`),
+    'wiring: the workflow header documents the class-marker regex verbatim');
 
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ───
   //

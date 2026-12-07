@@ -417,6 +417,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "Por objeto"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "O nome deve começar com uma letra minúscula e usar apenas letras minúsculas, dígitos e sublinhados, como route_web_leads. Ele identifica a regra e não pode ser o nome de uma regra fornecida por um aplicativo instalado."
+      }
     }
   }
 };

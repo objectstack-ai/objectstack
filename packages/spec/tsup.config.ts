@@ -380,6 +380,12 @@ const entries = [
   // a few hundred bytes by construction (`check:browser-reachable-entries`
   // holds it zod-free across every chunk it reaches).
   'src/meta-spelling/index.ts',
+  // [#40029] The zod-free helpers and constants a browser consumer's first load
+  // needs (`resolveI18nLabel`, the filter-operator vocabulary, the locale tags,
+  // …): re-exports only, so its graph is the few plain modules they live in.
+  // `check:browser-reachable-entries` holds it zod-free across every chunk it
+  // reaches, like `./meta-spelling` above.
+  'src/browser-safe/index.ts',
   // The ADR-0087 migration chain + change manifest, off the root entry: its
   // registry is mostly `os migrate meta` guidance text, and its import-time work
   // kept all of it in every bundle of whichever entry carried it (#20646).

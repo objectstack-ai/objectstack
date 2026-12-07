@@ -59,6 +59,9 @@ import { ComponentRegistry } from '@object-ui/core';
 import '@object-ui/components';
 
 import { RichTextField } from '../widgets/RichTextField';
+// Module scope: `richtext`'s formatted editor sits behind `import()`; loading
+// it here resolves that boundary at once (objectstack#40012).
+import '../widgets/rich-text-editor/RichTextEditor.js';
 
 /** The three `fieldWidgetMap` keys that resolve to this one widget. */
 const RICH_TEXT_TYPES = ['markdown', 'html', 'richtext'] as const;
@@ -80,9 +83,9 @@ afterEach(() => {
 });
 
 /** The real form renderer hosting one rich-text field — the #4810 probe. */
-function renderForm(type: string, extra: Record<string, unknown> = {}) {
+async function renderForm(type: string, extra: Record<string, unknown> = {}) {
   const Form = ComponentRegistry.get('form')!;
-  return render(
+  const rendered = render(
     <Form
       schema={{
         type: 'form',
@@ -104,13 +107,20 @@ function renderForm(type: string, extra: Record<string, unknown> = {}) {
       }}
     />,
   );
+  // `richtext` draws the formatted editor, which loads behind `import()`.
+  await waitFor(() => editorSurface());
+  return rendered;
 }
 
-/** The editing surface the widget renders — what focus and ARIA must land on. */
-function editorSurface(): HTMLTextAreaElement {
-  const el = document.querySelector('[data-field="body"] textarea');
-  if (!el) throw new Error('the rich-text widget rendered no textarea');
-  return el as HTMLTextAreaElement;
+/**
+ * The editing surface the widget renders — what focus and ARIA must land on:
+ * the source textarea for `markdown` / `html`, the formatted editor's
+ * editable element for `richtext` (objectstack#40012).
+ */
+function editorSurface(): HTMLElement {
+  const el = document.querySelector('[data-field="body"] textarea, [data-field="body"] [contenteditable="true"]');
+  if (!el) throw new Error('the rich-text widget rendered no editor');
+  return el as HTMLElement;
 }
 
 /**
@@ -138,8 +148,8 @@ function probe() {
 }
 
 describe('editable rich-text carries the host id (objectui#4810)', () => {
-  it.each(RICH_TEXT_TYPES)('%s: the visible label resolves to the editor', (type) => {
-    renderForm(type);
+  it.each(RICH_TEXT_TYPES)('%s: the visible label resolves to the editor', async (type) => {
+    await renderForm(type);
 
     const reading = probe();
     // The measured defect: `for=DANGLING`, `hostIdEl=NONE`.
@@ -148,8 +158,8 @@ describe('editable rich-text carries the host id (objectui#4810)', () => {
     expect(reading.hostIdEl).toBe(editorSurface());
   });
 
-  it.each(RICH_TEXT_TYPES)('%s: getByLabelText reaches the editor', (type) => {
-    renderForm(type);
+  it.each(RICH_TEXT_TYPES)('%s: getByLabelText reaches the editor', async (type) => {
+    await renderForm(type);
 
     // Resolves label→control through `for`/id, so it fails outright — "found a
     // label … however no form control was found associated to that label" —
@@ -157,8 +167,8 @@ describe('editable rich-text carries the host id (objectui#4810)', () => {
     expect(screen.getByLabelText('Body')).toBe(editorSurface());
   });
 
-  it.each(RICH_TEXT_TYPES)('%s: clicking the label reaches the editor', (type) => {
-    renderForm(type);
+  it.each(RICH_TEXT_TYPES)('%s: clicking the label reaches the editor', async (type) => {
+    await renderForm(type);
 
     // The user-facing symptom: clicking a field's label is the normal way to
     // start typing, and it reaches the control only through `for`/id — the
@@ -173,13 +183,19 @@ describe('editable rich-text carries the host id (objectui#4810)', () => {
 
     fireEvent.click(screen.getByText('Body'));
 
-    expect(clicked).toHaveBeenCalledTimes(1);
+    if (type === 'richtext') {
+      // An editable element is not labelable, so the label forwards no click
+      // to it; the formatted editor takes the label's click itself and focuses.
+      await waitFor(() => expect(document.activeElement).toBe(editor));
+    } else {
+      expect(clicked).toHaveBeenCalledTimes(1);
+    }
   });
 });
 
 describe('editable rich-text consumes the form description (objectui#4810)', () => {
-  it.each(RICH_TEXT_TYPES)('%s: the description has exactly one consumer', (type) => {
-    renderForm(type);
+  it.each(RICH_TEXT_TYPES)('%s: the description has exactly one consumer', async (type) => {
+    await renderForm(type);
 
     const reading = probe();
     // `descEl=SET` was never the problem — the form rendered the help text all
@@ -190,8 +206,8 @@ describe('editable rich-text consumes the form description (objectui#4810)', () 
     expect(reading.consumers[0]).toBe(editorSurface());
   });
 
-  it.each(RICH_TEXT_TYPES)('%s: the editor names the description id', (type) => {
-    renderForm(type);
+  it.each(RICH_TEXT_TYPES)('%s: the editor names the description id', async (type) => {
+    await renderForm(type);
 
     const { descId } = probe();
     expect(descId).not.toBe('');
@@ -206,14 +222,14 @@ describe('rich-text keeps announcing invalidity (objectui#3318 stays PASS)', () 
   // own `aria-invalid` arrives through `toDomProps`' `aria-*` family, so the
   // widget's read has to stay AFTER the spread to remain the authority.
 
-  it.each(RICH_TEXT_TYPES)('%s: a valid field is not marked invalid', (type) => {
-    renderForm(type);
+  it.each(RICH_TEXT_TYPES)('%s: a valid field is not marked invalid', async (type) => {
+    await renderForm(type);
 
     expect(editorSurface()).toHaveAttribute('aria-invalid', 'false');
   });
 
   it.each(RICH_TEXT_TYPES)('%s: a failed required check marks the editor invalid', async (type) => {
-    renderForm(type, { required: true });
+    await renderForm(type, { required: true });
 
     fireEvent.click(screen.getByRole('button', { name: /create/i }));
     await waitFor(() => {

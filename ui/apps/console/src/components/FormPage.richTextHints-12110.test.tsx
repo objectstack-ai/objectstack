@@ -161,17 +161,21 @@ function renderSurface(surface: Surface) {
  * content assertion in this file on purpose, so a harness death is never read
  * as a hint line found or missed.
  */
-async function liveEditors(): Promise<HTMLTextAreaElement[]> {
+async function liveEditors(): Promise<HTMLElement[]> {
+  // `markdown` / `html` edit as a source textarea; `richtext` in the
+  // formatted editor, whose control is an editable element (objectstack#40012).
+  const editor = (label: string) =>
+    screen.getAllByLabelText(label).find((el) => el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true');
   await waitFor(() => {
     for (const label of EDITOR_LABELS) {
-      expect(screen.getByLabelText(label).tagName).toBe('TEXTAREA');
+      expect(editor(label)).toBeDefined();
     }
   });
-  const count = document.body.querySelectorAll('textarea').length;
+  const count = document.body.querySelectorAll('textarea, [contenteditable="true"]').length;
   if (count !== EDITOR_LABELS.length) {
     throw new Error(`HARNESS DEAD 12110: expected ${EDITOR_LABELS.length} editors, found ${count}`);
   }
-  return EDITOR_LABELS.map((label) => screen.getByLabelText(label) as HTMLTextAreaElement);
+  return EDITOR_LABELS.map((label) => editor(label)!);
 }
 
 beforeEach(() => {

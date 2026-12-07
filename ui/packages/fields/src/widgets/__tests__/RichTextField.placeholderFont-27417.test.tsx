@@ -25,8 +25,11 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { HtmlFieldMetadata, MarkdownFieldMetadata, RichtextFieldMetadata } from '@object-ui/types';
 
-import { RichTextField } from '../RichTextField';
+import { RichTextField, RichTextSourceField } from '../RichTextField';
 
+// `richtext` is read through its SOURCE editor (the grid cell panel's, and the
+// formatted editor's fallback): the formatted editor itself draws prose, not
+// source, so it has no mono stack to keep (objectstack#40012).
 const FIELDS: Array<MarkdownFieldMetadata | HtmlFieldMetadata | RichtextFieldMetadata> = [
   { type: 'markdown', name: 'notes', placeholder: 'Describe your request' },
   { type: 'html', name: 'body', placeholder: 'Describe your request' },
@@ -34,8 +37,9 @@ const FIELDS: Array<MarkdownFieldMetadata | HtmlFieldMetadata | RichtextFieldMet
 ];
 
 describe('RichTextField — the placeholder takes the sans stack, the source stays mono (#27417)', () => {
-  it.each(FIELDS.map((f) => [f.type, f] as const))('%s', (_type, field) => {
-    render(<RichTextField value="" onChange={() => {}} field={field} />);
+  it.each(FIELDS.map((f) => [f.type, f] as const))('%s', (type, field) => {
+    const Widget = type === 'richtext' ? RichTextSourceField : RichTextField;
+    render(<Widget value="" onChange={() => {}} field={field} />);
     const box = screen.getByPlaceholderText('Describe your request');
     expect(box).toHaveClass('placeholder:font-sans');
     expect(box).toHaveClass('font-mono');

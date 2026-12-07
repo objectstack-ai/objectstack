@@ -417,6 +417,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "Nach Objekt"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "Der Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, z. B. route_web_leads. Er kennzeichnet die Regel und darf nicht der Name einer Regel sein, die eine installierte App bereitstellt."
+      }
     }
   }
 };

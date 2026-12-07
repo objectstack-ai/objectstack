@@ -21,9 +21,13 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * column sat over whichever data column reached that edge (the card measured
  * the amount column cut to 「¥94,0」), and the scrollbar was transparent until
  * the pointer was over the box, so nothing said more columns lay to the right.
- * Now, while the table overflows its box, the "⋮" column joins the frozen zone
- * beside the name column (`useInlineRowActionFold` in plugin-grid) and the
- * scroll box draws its scrollbar at rest (`data-table`).
+ * Now, while the table overflows its box, the "⋮" column becomes the row-edge
+ * overlay (`useInlineRowActionFold` in plugin-grid, objectstack#40009, which
+ * replaced the frozen-zone placement #35446 first chose): a right-pinned column
+ * of no width whose cells show the row's actions at its right edge only on
+ * hover, on focus and while the row's menu is open, so nothing covers a data
+ * cell at rest and no column is drawn after the name column. The scroll box
+ * draws its scrollbar at rest (`data-table`).
  *
  * ## Why a Playwright spec and not a vitest test
  *
@@ -33,7 +37,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *
  * ## What is real here and what is a fixture
  *
- * REAL: plugin-grid's `ObjectGrid`, the `data-table` and `RowActionMenu`,
+ * REAL: plugin-grid's `ObjectGrid`, the `data-table`, `RowActionMenu` and the
+ * row-actions overlay,
  * bundled by Vite from their source files and mounted in Chromium with React's
  * client renderer; the stylesheet is real Tailwind
  * (`packages/components/src/index.css`, its `@theme` included), compiled for
@@ -262,8 +267,9 @@ async function mount(page: Page, c: Case): Promise<void> {
   for (let i = 0; i < 20; i++) {
     const now = await page.evaluate(() => {
       const box = document.querySelector<HTMLElement>('[data-table-scroll-box]');
-      const host = document.querySelector('[data-row-actions-inline]');
-      const state = `${host?.getAttribute('data-row-actions-inline') ?? ''}:${host?.getAttribute('data-row-actions-column') ?? ''}`;
+      // Each attribute is set only while its state holds, so each is read on its own.
+      const read = (attr: string) => document.querySelector(`[${attr}]`)?.getAttribute(attr) ?? '';
+      const state = `${read('data-row-actions-inline')}:${read('data-row-actions-column')}`;
       return box ? `${box.clientWidth}:${box.scrollWidth}:${state}` : `none:${state}`;
     });
     if (now === last) break;
@@ -277,6 +283,10 @@ interface Reading {
   box: { clientWidth: number; scrollWidth: number; scrollbarHeight: number; scrollbarColor: string };
   /** The edge the "⋮" column sticks to, and its box inside the scroll box. */
   actions: { stick: 'left' | 'right' | 'none'; left: number; width: number };
+  /** The grid's `data-row-actions-column` reading: `overlay`, or empty for the column. */
+  placement: string;
+  /** The first row's overlay cluster, when drawn: its opacity and right edge inside the box. */
+  cluster: { opacity: string; right: number } | null;
   inlineButtons: number;
   /** The header keys in drawn order. */
   order: string[];
@@ -331,6 +341,7 @@ async function readAtRest(page: Page): Promise<Reading> {
     const cs = getComputedStyle(actionsHead);
     const stick = cs.position !== 'sticky' ? 'none' : cs.right === '0px' && cs.left === 'auto' ? 'right' : 'left';
     const heads = [...headRow.children] as HTMLElement[];
+    const clusterEl = bodyRow.querySelector<HTMLElement>('[data-testid="row-actions-overlay"]');
     return {
       box: {
         clientWidth: box.clientWidth,
@@ -339,6 +350,10 @@ async function readAtRest(page: Page): Promise<Reading> {
         scrollbarColor: getComputedStyle(box).scrollbarColor,
       },
       actions: { stick, left: Math.round(ar.left - boxRect.left), width: Math.round(ar.width) },
+      placement: document.querySelector('[data-row-actions-column]')?.getAttribute('data-row-actions-column') ?? '',
+      cluster: clusterEl
+        ? { opacity: getComputedStyle(clusterEl).opacity, right: Math.round(clusterEl.getBoundingClientRect().right - boxRect.left) }
+        : null,
       inlineButtons: box.querySelectorAll('[data-testid^="row-action-inline-"]').length,
       order: heads.map((h) => h.getAttribute('data-column-key')).filter((k): k is string => !!k),
       frozen: heads
@@ -350,18 +365,35 @@ async function readAtRest(page: Page): Promise<Reading> {
   });
 }
 
-/** Scrolled to the far right: does the last column's header answer at its centre? */
-async function lastColumnReachable(page: Page, key: string): Promise<boolean> {
+/**
+ * Scrolled to the far right: does the last column's header answer at its
+ * centre? `null` when it does; otherwise what answered there.
+ *
+ * The scroll is repeated until the table's width holds: the first scroll draws
+ * the frozen edge's shadow on the name column, a class the drawn-size read
+ * (objectui#11682) re-reads the column widths on, and in this harness, whose
+ * stylesheet is compiled after the table first drew, that read is the first
+ * one taken with the real padding and weight, so the columns can widen once.
+ */
+async function lastColumnCoveredBy(page: Page, key: string): Promise<string | null> {
   return page.evaluate(async (k) => {
     const box = document.querySelector<HTMLElement>('[data-table-scroll-box]')!;
-    box.scrollLeft = box.scrollWidth;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    let width = -1;
+    for (let i = 0; i < 10 && width !== box.scrollWidth; i++) {
+      width = box.scrollWidth;
+      box.scrollLeft = box.scrollWidth;
+      await frames();
+    }
     const head = box.querySelector<HTMLElement>(`th[data-column-key="${k}"]`)!;
     const r = head.getBoundingClientRect();
     const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     const hit = !!at && (at === head || head.contains(at));
     box.scrollLeft = 0;
-    return hit;
+    if (hit) return null;
+    if (!at) return 'nothing';
+    const testId = at.getAttribute('data-testid');
+    return `${at.tagName.toLowerCase()}${testId ? `[data-testid=${testId}]` : ''}`;
   }, key);
 }
 
@@ -370,8 +402,13 @@ function report(testInfo: import('@playwright/test').TestInfo, c: Case, r: Readi
   process.stdout.write(`[list-narrow-pinned-columns ${c.name}] ${JSON.stringify(r)}\n`);
 }
 
-/** Open the first row's "⋮" menu with the pointer and run Archive from it. */
+/**
+ * Open the first row's "⋮" menu with the pointer and run Archive from it. The
+ * pointer goes to the row first, as a person's does: the overlay's "⋮" shows,
+ * and takes the pointer, only while its row is hovered.
+ */
 async function archiveFromMenu(page: Page): Promise<void> {
+  await page.locator('tbody tr').first().hover();
   await page.getByTestId('row-action-trigger').first().click();
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect
@@ -386,7 +423,7 @@ test.describe('app list in a narrowed main area — no fixed column covers a dat
   });
 
   for (const inlinePrimary of [false, true]) {
-    test(`AI panel docked (${AI_PANEL_MAIN} px main area${inlinePrimary ? ', inline primary action' : ''}): the "⋮" joins the frozen zone and the rest scrolls`, async ({ page }, testInfo) => {
+    test(`AI panel docked (${AI_PANEL_MAIN} px main area${inlinePrimary ? ', inline primary action' : ''}): the "⋮" is the row-edge overlay and the rest scrolls (objectstack#40009)`, async ({ page }, testInfo) => {
       test.setTimeout(120_000);
       const c: Case = { name: `aiPanel${inlinePrimary ? 'Inline' : ''}`, viewport: 1167, frame: AI_PANEL_MAIN, columns: COLUMNS, inlinePrimary };
       await mount(page, c);
@@ -395,13 +432,19 @@ test.describe('app list in a narrowed main area — no fixed column covers a dat
       expect(r.box.scrollWidth, 'the fixture no longer overflows the narrow frame').toBeGreaterThan(r.box.clientWidth + 1);
       expect(r.overlap.px, `the fixed column ${r.overlap.fixed} covers ${r.overlap.data} by ${r.overlap.px} px at rest`).toBeLessThanOrEqual(0.5);
       expect(r.covered, 'data cells in view answer another element at their centre').toEqual([]);
-      expect(r.actions.stick, 'the "⋮" column is not in the frozen zone').toBe('left');
-      expect(r.frozen).toEqual(['name', '_actions']);
+      // objectstack#40009: no column after the name column; the "⋮" column is
+      // the right-pinned overlay of no width, its cluster transparent at rest.
+      expect(r.placement, 'the "⋮" column is not drawn as the overlay').toBe('overlay');
+      expect(r.actions.stick).toBe('right');
+      expect(r.actions.width, 'the overlay column takes width from the table').toBe(0);
+      expect(r.order[r.order.length - 1]).toBe('_actions');
+      expect(r.frozen).toEqual(['name']);
+      expect(r.cluster?.opacity, 'the row\'s actions show at rest').toBe('0');
       expect(r.inlineButtons, 'inline buttons are drawn although the table overflows').toBe(0);
       // Headless Chromium draws no scrollbar at all (its room reads 0 either
       // way), so the bar is read from its colour at rest.
       expect(r.box.scrollbarColor, 'the scrollbar is transparent at rest').not.toMatch(/^(transparent|rgba\(0, 0, 0, 0\))/);
-      expect(await lastColumnReachable(page, 'close_date'), 'the last column cannot be reached by scrolling').toBe(true);
+      expect(await lastColumnCoveredBy(page, 'close_date'), 'the last column cannot be reached by scrolling').toBeNull();
       await archiveFromMenu(page);
     });
   }
@@ -414,12 +457,42 @@ test.describe('app list in a narrowed main area — no fixed column covers a dat
     report(testInfo, c, r);
     expect(r.box.scrollWidth - r.box.clientWidth, 'the fixture overflows the full page').toBeLessThanOrEqual(1);
     expect(r.actions.stick).toBe('right');
+    expect(r.placement, 'a table that fits draws the column, not the overlay').toBe('');
+    expect(r.actions.width).toBeGreaterThan(0);
     expect(r.order[r.order.length - 1]).toBe('_actions');
     expect(r.frozen).toEqual(['name']);
     expect(r.overlap.px).toBeLessThanOrEqual(0.5);
     expect(r.covered).toEqual([]);
     expect(r.box.scrollbarColor, 'a table that fits draws its scrollbar at rest').toMatch(/^(transparent|rgba\(0, 0, 0, 0\))/);
     await archiveFromMenu(page);
+  });
+
+  test('widened past the table, the overflowing list draws the column at the right edge again, and stays there (objectstack#40009)', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const c: Case = { name: 'aiPanelWidened', viewport: 1440, frame: AI_PANEL_MAIN, columns: COLUMNS };
+    await mount(page, c);
+    expect((await readAtRest(page)).placement).toBe('overlay');
+    // Widen the frame and record every placement the grid draws, frame by
+    // frame, for a second: one move back, no flip-flop.
+    const seen = await page.evaluate(async (width) => {
+      const host = () => document.querySelector('[data-row-actions-column]')?.getAttribute('data-row-actions-column') ?? '';
+      const trail: string[] = [host()];
+      document.getElementById('frame')!.style.width = width + 'px';
+      const until = performance.now() + 1000;
+      while (performance.now() < until) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const now = host();
+        if (now !== trail[trail.length - 1]) trail.push(now);
+      }
+      return trail;
+    }, FULL_PAGE);
+    testInfo.annotations.push({ type: 'list-narrow-pinned-columns@aiPanelWidened', description: JSON.stringify(seen) });
+    expect(seen).toEqual(['overlay', '']);
+    const r = await readAtRest(page);
+    report(testInfo, c, r);
+    expect(r.actions.stick).toBe('right');
+    expect(r.actions.width).toBeGreaterThan(0);
+    expect(r.covered).toEqual([]);
   });
 
   test('CONTROL: a narrow list whose columns fit keeps the "⋮" at the right edge', async ({ page }, testInfo) => {

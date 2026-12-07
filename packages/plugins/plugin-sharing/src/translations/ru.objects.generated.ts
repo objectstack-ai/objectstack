@@ -417,6 +417,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "По объекту"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "Имя должно начинаться со строчной латинской буквы и содержать только строчные латинские буквы, цифры и подчёркивания, например route_web_leads. Оно идентифицирует правило и не может совпадать с именем правила, которое предоставляет установленное приложение."
+      }
     }
   }
 };

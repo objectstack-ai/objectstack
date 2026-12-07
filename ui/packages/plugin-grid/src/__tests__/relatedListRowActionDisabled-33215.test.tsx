@@ -13,8 +13,10 @@
  * the action's `disabledReason` is attached to it.
  *
  * Driven through the real chain the enlarged related list draws:
- * `RelatedList` → `object-grid` → `RowActionMenu`. A `variant: 'primary'`
- * action is the row's inline button; a secondary one is a "⋮" item.
+ * `RelatedList` → `object-grid` → its row actions. The enlarged list draws
+ * them as the row-edge overlay (objectstack#40009): a `variant: 'primary'`
+ * action with an icon is the row's icon button there; a secondary one is a "⋮"
+ * item.
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
@@ -84,20 +86,21 @@ function renderEnlarged(rowActions: unknown[], onRowAction = vi.fn()) {
   return { onRowAction };
 }
 
-/** The inline buttons of the given action, one per row, in row order. */
-async function inlineButtons(name: string): Promise<HTMLElement[]> {
+/** The overlay's icon buttons of the given action, one per row, in row order. */
+async function overlayButtons(name: string): Promise<HTMLElement[]> {
   return waitFor(() => {
-    const buttons = screen.getAllByTestId(`row-action-inline-${name}`);
+    const buttons = screen.getAllByTestId(`row-action-overlay-${name}`);
     expect(buttons).toHaveLength(ROWS.length);
     return buttons;
   });
 }
 
-describe('enlarged related list — inline primary row action honours `disabled` (objectstack#33215)', () => {
+describe('enlarged related list — the primary row action\'s icon button honours `disabled` (objectstack#33215)', () => {
   const ALLOCATE = {
     name: 'allocate',
     label: 'Allocate',
     variant: 'primary',
+    icon: 'check',
     locations: ['record_page', 'record_related'],
     disabled: "record.status == 'locked'",
     disabledReason: REASON,
@@ -105,7 +108,7 @@ describe('enlarged related list — inline primary row action honours `disabled`
 
   it('renders the button disabled, with its reason attached, on a row whose record makes `disabled` true', async () => {
     const { onRowAction } = renderEnlarged([ALLOCATE]);
-    const [locked] = await inlineButtons('allocate');
+    const [locked] = await overlayButtons('allocate');
     expect(locked).toBeDisabled();
     const describedBy = locked.getAttribute('aria-describedby');
     expect(describedBy).toBeTruthy();
@@ -116,7 +119,7 @@ describe('enlarged related list — inline primary row action honours `disabled`
 
   it('CONTROL: leaves the button enabled, with no reason, on a row where `disabled` is false', async () => {
     const { onRowAction } = renderEnlarged([ALLOCATE]);
-    const [, open] = await inlineButtons('allocate');
+    const [, open] = await overlayButtons('allocate');
     expect(open).toBeEnabled();
     expect(open).not.toHaveAttribute('aria-describedby');
     await userEvent.click(open);
@@ -128,7 +131,7 @@ describe('enlarged related list — inline primary row action honours `disabled`
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       renderEnlarged([{ ...ALLOCATE, disabled: 'record.nonexistent.deep == 1' }]);
-      const buttons = await inlineButtons('allocate');
+      const buttons = await overlayButtons('allocate');
       for (const button of buttons) expect(button).toBeDisabled();
     } finally {
       warn.mockRestore();

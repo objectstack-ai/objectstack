@@ -1,0 +1,117 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `@objectstack/spec/browser-safe` — the zod-free helpers and constants a
+ * browser consumer's FIRST LOAD needs (#40029).
+ *
+ * ## Why this entry exists
+ *
+ * A bundler places a module in a chunk by STATIC REACHABILITY, not by which of
+ * its exports are used. A browser app that imports one plain helper from a
+ * protocol subpath (`@objectstack/spec/ui`, `/data`, `/system`, …) reaches that
+ * subpath's barrel, and through it nearly the whole schema graph; every
+ * declaration a LAZY page later uses from that graph is then rendered into the
+ * first-load chunk. Measured on the console (#39937, reading 7463744795): about
+ * 390 KB gzipped of its first-load `vendor-objectstack` chunk is spec code only
+ * lazy pages use. Removing schema imports at the use sites moved 3 KB; the seam
+ * that can move the rest is a producer-side entry whose graph carries only the
+ * vocabulary — this one.
+ *
+ * ## The contract
+ *
+ * - **Zod-free, by gate.** This entry is declared in
+ *   `browser-reachable-entries.json` with `externals: []`, so
+ *   `check:browser-reachable-entries` fails the day a `zod` import (or any
+ *   bare external) lands anywhere in its built module graph — the standing
+ *   principle 「浏览器可达的 spec 导出面必须 schema-free」 (ruling on #10096),
+ *   with `./meta-spelling` as its precedent.
+ * - **Re-exports only, never a second declaration.** Every name here is the
+ *   SAME object its home subpath serves (`browser-safe-entry.test.ts` pins the
+ *   identity for each one). A helper declared inside a `*.zod.ts` file joins
+ *   this list by MOVING its declaration to a zod-free module that the
+ *   `*.zod.ts` file then re-exports — never by copying it.
+ * - **Additive.** Nothing leaves its home subpath; existing imports keep
+ *   working.
+ * - **Nameable.** A type that appears in one of these functions' signatures is
+ *   re-exported beside it (`check:entry-nameability`), so a consumer can name
+ *   what it gets back.
+ *
+ * ⛔ Do not add a zod schema, a `z.enum`, or a helper whose module imports one:
+ * the gate refuses it, and it would put the schema graph back on every page
+ * load that imports from here.
+ */
+
+// ── automation ──────────────────────────────────────────────────────────────
+export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
+export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
+
+// ── data ────────────────────────────────────────────────────────────────────
+export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
+export { utcInstantMs } from '../data/calendar-day';
+export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
+export {
+  DATE_RANGE_PRESETS,
+  DATE_RANGE_PRESET_MACRO_WINDOWS,
+  isDateRangePresetName,
+} from '../data/date-range-presets';
+export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
+export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
+export { resolveFieldScale } from '../data/field-scale';
+export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
+export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
+export {
+  DEFAULT_MAX_INLINE_GRID_COLUMNS,
+  deriveInlineGridColumns,
+  deriveInlineGridSortField,
+  deriveInlineRowFormFields,
+  type DerivedInlineGridColumn,
+} from '../data/inline-grid-columns';
+export { percentScaleOf, type PercentScale } from '../data/percent-scale';
+export { countAuthorableFields } from '../data/record-surface';
+export {
+  fieldGroupsPlaceRelationship,
+  isBodyTableRelationship,
+  isGroupPlaceableRelationship,
+} from '../data/related-list-body-table';
+export {
+  isRecordPageBuiltinTab,
+  readRelatedListsArrangement,
+  relatedListEntryName,
+  type RelatedListsArrangement,
+} from '../data/related-list-entry';
+export { SEARCH_VIRTUAL_TYPES, resolveSearchFieldResolution } from '../data/search-fields';
+export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
+
+// ── kernel ──────────────────────────────────────────────────────────────────
+export { stripReadDecorations } from '../kernel/metadata-read-decorations';
+
+// ── meta-spelling ───────────────────────────────────────────────────────────
+export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
+
+// ── shared ──────────────────────────────────────────────────────────────────
+export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
+export { currencyForLocale } from '../shared/region-currency';
+
+// ── system ──────────────────────────────────────────────────────────────────
+export { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '../system/constants/platform-object-names';
+export { SystemFieldName } from '../system/constants/system-names';
+export {
+  PLATFORM_LOCALES,
+  PLATFORM_LOCALE_READ_ALIASES,
+  PLATFORM_LOCALE_TAGS,
+  platformLocaleTagOf,
+} from '../system/platform-locales';
+
+// ── ui ──────────────────────────────────────────────────────────────────────
+export { anonymousFormIntakeSlug, publicFormSlug } from '../ui/anonymous-form-intake';
+export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
+export { defaultRecordPageObject } from '../ui/default-record-page';
+export { resolveI18nLabel } from '../ui/i18n-label-resolver';
+export {
+  VIEW_FILTER_OPERATORS,
+  VIEW_FILTER_LIST_VALUE_OPERATORS,
+  VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_OPERATOR_ALIASES,
+  normalizeFilterOperator,
+  type ViewFilterOperator,
+} from '../ui/view-filter-operators';

@@ -34,6 +34,10 @@ const server = {
   drafts: new Map<string, { body: Record<string, unknown>; version: string }>(),
   /** What a publish made live (objectstack#36902: a create's Save publishes it). */
   active: new Map<string, Record<string, unknown>>(),
+  /** The package each draft or live row is bound to (`?package=` on its write). */
+  packages: new Map<string, string>(),
+  /** Rows the list reads do not serve yet: a draft another writer saves between the create's check and its write. */
+  unlisted: new Set<string>(),
   puts: [] as Array<{ name: string; ifMatch: string | null; ifNoneMatch: string | null; status: number }>,
   seq: 0,
 };
@@ -48,10 +52,23 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (!meta) return json(200, []);
   const seg = meta[1].split('/').map(decodeURIComponent);
   const key = `${seg[0]}/${seg[1]}`;
+  const pkg = url.searchParams.get('package');
+  const inScope = (k: string) => !server.unlisted.has(k) && (pkg === null || server.packages.get(k) === pkg);
   if (seg[0] === '_drafts') {
-    return json(200, { drafts: [...server.drafts.keys()].map((k) => ({ type: k.split('/')[0], name: k.split('/')[1] })) });
+    const type = url.searchParams.get('type');
+    return json(200, {
+      drafts: [...server.drafts.keys()]
+        .filter((k) => inScope(k) && (type === null || k.split('/')[0] === type))
+        .map((k) => ({ type: k.split('/')[0], name: k.split('/')[1], packageId: server.packages.get(k) })),
+    });
   }
-  if (seg.length === 1) return json(200, { items: [] });
+  if (seg.length === 1) {
+    return json(200, {
+      items: [...server.active.entries()]
+        .filter(([k]) => k.split('/')[0] === seg[0] && inScope(k))
+        .map(([k, body]) => ({ ...body, _packageId: server.packages.get(k) })),
+    });
+  }
   if (seg.length === 3 && seg[2] === 'publish' && method === 'POST') {
     const row = server.drafts.get(key);
     if (!row) return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
@@ -80,6 +97,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     server.seq += 1;
     const version = `hmac-sha256:v${server.seq}`;
     server.drafts.set(key, { body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>, version });
+    if (pkg !== null) server.packages.set(key, pkg);
     return json(200, { success: true, version, seq: server.seq, state: 'draft', message: `Saved ${key}` });
   }
   const row = url.searchParams.get('state') === 'draft' ? server.drafts.get(key) : undefined;
@@ -106,6 +124,7 @@ vi.mock('./useMetadata', async (importOriginal) => {
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { registerBuiltinPreviews } from './previews';
+import { tFormat, translateMetadataType } from './i18n';
 
 const DOC_JSON_SCHEMA = z.toJSONSchema(DocSchema as unknown as z.ZodType) as Record<string, unknown>;
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
@@ -130,6 +149,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/?package=app.test');
   server.drafts.clear();
   server.active.clear();
+  server.packages.clear();
+  server.unlisted.clear();
   server.puts = [];
   server.seq = 0;
 });
@@ -183,13 +204,62 @@ describe('MetadataResourceEditPage — a create sends If-None-Match: * (objectui
     expect(server.drafts.has('doc/new_guide')).toBe(false);
   });
 
-  it('a create over a name that already holds a draft is refused, and that draft is not written over', async () => {
+  it('a create over a name that already holds a draft in its package is refused before any write, and that draft is not written over', async () => {
     server.drafts.set('doc/new_guide', { body: { name: 'new_guide', content: '# Someone else\'s' }, version: 'hmac-sha256:theirs' });
+    server.packages.set('doc/new_guide', 'app.test');
     await createNewGuide();
-    await waitFor(() => expect(server.puts).toHaveLength(1), { timeout: 8000 });
-    expect(server.puts[0]).toEqual({ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', status: 409 });
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('new_guide'));
+    expect(server.puts).toEqual([]);
     expect(server.drafts.get('doc/new_guide')?.body).toEqual({ name: 'new_guide', content: '# Someone else\'s' });
     // The page stays on the create form: nothing was created.
     expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
+  });
+});
+
+/**
+ * The page's refusal of a taken identifier, in the translated catalog's words:
+ * its lead sentence, which the error box shows unfolded (`RefusalMessage`).
+ */
+function takenSentence(label: string): string {
+  const sentence = tFormat('engine.studio.create.taken', 'en', {
+    type: translateMetadataType('doc', 'en', 'Documentation'),
+    name: 'new_guide',
+    label,
+  });
+  return sentence.slice(0, sentence.indexOf(label) + label.length);
+}
+
+describe('MetadataResourceEditPage — a create never saves over a same-package item (objectstack#39998)', () => {
+  it('a name a PUBLISHED item holds in the same package is refused before any write, and the live item is untouched', async () => {
+    server.active.set('doc/new_guide', { name: 'new_guide', label: 'Live Guide', content: '# Live' });
+    server.packages.set('doc/new_guide', 'app.test');
+    await createNewGuide();
+    // Settled either way: the page wrote, or it said why it did not.
+    await waitFor(() => expect(server.puts.length > 0 || screen.queryByTestId('resource-edit-error') !== null).toBe(true), { timeout: 8000 });
+    expect(server.puts).toEqual([]);
+    expect(server.active.get('doc/new_guide')).toEqual({ name: 'new_guide', label: 'Live Guide', content: '# Live' });
+    expect(screen.getByTestId('resource-edit-error')).toHaveTextContent(takenSentence('Live Guide'));
+    expect(server.drafts.has('doc/new_guide')).toBe(false);
+    expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
+  });
+
+  it('the same name held in ANOTHER package does not refuse the create (ADR-0150 D2/D9)', async () => {
+    server.active.set('doc/new_guide', { name: 'new_guide', label: 'Their Guide', content: '# Theirs' });
+    server.packages.set('doc/new_guide', 'other.pkg');
+    await createNewGuide();
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new_guide'), { timeout: 8000 });
+    expect(server.puts).toEqual([{ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', status: 200 }]);
+  });
+
+  it('a create the door refuses 409 METADATA_CONFLICT says the translated sentence, never the wire text', async () => {
+    // A draft saved after the check read the lists: only the first-write pin can refuse it.
+    server.drafts.set('doc/new_guide', { body: { name: 'new_guide', content: '# Raced' }, version: 'hmac-sha256:raced' });
+    server.packages.set('doc/new_guide', 'app.test');
+    server.unlisted.add('doc/new_guide');
+    await createNewGuide();
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('new_guide'));
+    expect(server.puts).toEqual([{ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', status: 409 }]);
+    expect(screen.queryByText(/has been modified since you loaded it/)).toBeNull();
+    expect(server.drafts.get('doc/new_guide')?.body).toEqual({ name: 'new_guide', content: '# Raced' });
   });
 });

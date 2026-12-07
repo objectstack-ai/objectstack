@@ -205,11 +205,23 @@ describe('each lazy field-widget site recovers after one failed chunk load', () 
   });
 
   it("FieldEditWidget: the rich text editor in the cell's panel", async () => {
-    const restore = failTheNextLoadOf('../widgets/RichTextField', { RichTextField: Loaded });
+    const restore = failTheNextLoadOf('../widgets/RichTextField', { RichTextField: Loaded, RichTextSourceField: Loaded });
     try {
       const { FieldEditWidget } = await import('../FieldEditWidget');
       await expectFailedThenRecovered(() => (
         <FieldEditWidget field={{ name: 'notes', type: 'markdown' } as never} value="**x**" onChange={() => {}} inCell />
+      ));
+    } finally {
+      restore();
+    }
+  });
+
+  it('RichTextField: the formatted editor a richtext field opens (objectstack#40012)', async () => {
+    const restore = failTheNextLoadOf('../widgets/rich-text-editor/RichTextEditor', { RichTextEditor: Loaded });
+    try {
+      const { RichTextField } = await import('../widgets/RichTextField');
+      await expectFailedThenRecovered(() => (
+        <RichTextField field={{ name: 'notes', type: 'richtext' } as never} value="<p>x</p>" onChange={() => {}} />
       ));
     } finally {
       restore();

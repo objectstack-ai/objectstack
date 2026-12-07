@@ -171,7 +171,7 @@ describe('in-cell multi-select and tags (objectstack#35688)', () => {
     fireEvent.change(box, { target: { value: 'vip' } });
     const rows = optionRows();
     expect(rows[0].getAttribute('data-testid')).toBe('in-cell-option-add');
-    expect(rows[0].textContent).toBe('Add "vip"');
+    expect(rows[0].textContent).toBe('Add vip');
     expect(rows[1].textContent).toBe('vip-customer');
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onChange).toHaveBeenLastCalledWith(['urgent', 'vip-customer', 'vip']);

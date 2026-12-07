@@ -4004,6 +4004,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const cardHost = {
       ...(previewFace ? { cardFace: true } : {}),
       ...(cardFields ? { cardFields } : {}),
+      // objectstack#40009 — no Actions column in a related list: a row's
+      // actions show at its right edge on hover, on focus and while its menu
+      // is open.
+      rowActionsPlacement: 'overlay' as const,
     };
     if (tabList) {
       return {

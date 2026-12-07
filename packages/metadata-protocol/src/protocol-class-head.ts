@@ -43,7 +43,7 @@ import { isPairOf } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import { isOwnPermissionSetWrite, overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, registrableStoredObjectExtension, type StoredExtensionReading } from './protocol-object-extension-item.js';
 import type { ObjectExtensionRegistry } from './protocol-object-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { boundPackageOf } from './protocol-package-bindings.js';
@@ -258,7 +258,7 @@ export class ProtocolClassHeadFacet {
     /**
      * [#28574, ADR-0146 D10] Register a stored `object_extension` row as its
      * package's `'extend'` contributor of the object it names — the WHOLE
-     * parsed body ({@link registrableObjectExtension}), through the registry's
+     * parsed body ({@link registrableStoredObjectExtension}), through the registry's
      * own verb (`SchemaRegistry.registerObjectExtension`). The one call every
      * sync makes: the write-through ({@link applyRegistryWriteThrough}), the
      * boot hydration ({@link loadMetaFromDb}) and the read-side and heal
@@ -266,16 +266,27 @@ export class ProtocolClassHeadFacet {
      * package is never registered: the doors refuse to write one, and an
      * extension needs a contributor id.
      *
-     * Throws what the parse or the registry refuses, so each caller's own
-     * per-row handling names the row.
+     * [#39401] `reading` says which kind of sync this is. A `'stored'` one
+     * (the boot, read-side and heal hydrations, the delete resync) reads a
+     * row at rest: a body the current schema refuses (a `FieldSchema`
+     * narrowing that landed after it was stored) registers anyway, its
+     * refused field as stored (ADR-0087: reads diagnose, never drop), and the
+     * boot names the upgrade entry. A `'write'` one (the write-through after
+     * a save, a publish, a rollback or a revert) follows a write, and writes
+     * stay gated: the strict parse throws for that body, as before. Throws
+     * what the parse or the registry refuses, so each caller's own per-row
+     * handling names the row.
      *
      * @returns whether the row was registered.
      */
-    static registerStoredObjectExtension(host: Pick<ProtocolHost, 'engine'>, body: unknown, packageId: string | null | undefined): boolean {
+    static registerStoredObjectExtension(host: Pick<ProtocolHost, 'engine'>, body: unknown, packageId: string | null | undefined, reading: StoredExtensionReading = 'stored'): boolean {
         if (typeof packageId !== 'string' || packageId === '') return false;
         const registry = host.engine?.registry as ObjectExtensionRegistry | undefined;
         if (typeof registry?.registerObjectExtension !== 'function') return false;
-        registry.registerObjectExtension(registrableObjectExtension(body), packageId);
+        registry.registerObjectExtension(
+            reading === 'write' ? registrableObjectExtension(body) : registrableStoredObjectExtension(body),
+            packageId,
+        );
         return true;
     }
 
@@ -284,7 +295,7 @@ export class ProtocolClassHeadFacet {
      * every stored-row extension of the object whose row is no longer stored
      * (`SchemaRegistry.withdrawObjectExtension`), and re-register the ones that
      * are. A stored row's contribution is the tenant-authored one
-     * (`_provenance: 'org'`, {@link registrableObjectExtension}); a code
+     * (`_provenance: 'org'`, {@link registrableStoredObjectExtension}); a code
      * package's manifest extension of the same object is never touched.
      *
      * An outage is not an absence: a failed read withdraws nothing.

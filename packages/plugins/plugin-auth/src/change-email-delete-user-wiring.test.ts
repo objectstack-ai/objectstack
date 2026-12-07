@@ -255,12 +255,14 @@ describe('#7735 — POST /change-email is wired, and confirmed by email', () => 
     // Selected by TEMPLATE, not by being the only mail sent: #8019 added a
     // second, independent mail on this same request (the notice to the OLD
     // address). The claim this test makes has always been "the confirmation is
-    // an auth.verify_email addressed to the new address" — a count of 1 was
+    // an auth.confirm_email_change addressed to the new address" — a count of 1 was
     // only ever a proxy for it, and the proxy is what expired. Still pinned to
     // exactly one CONFIRMATION, so a second verification mail would fail here.
-    const confirmations = email.sent.filter((s) => s.template === 'auth.verify_email');
+    const confirmations = email.sent.filter((s) => s.template === 'auth.confirm_email_change');
     expect(confirmations).toHaveLength(1);
     const [confirmation] = confirmations;
+    // The change keeps its one door: no 6-digit code rides on its mail (`email-verification-code.ts`).
+    expect(confirmation.data).not.toHaveProperty('verificationCode');
     expect(confirmation.to).toMatchObject({ address: 'after@example.com' });
 
     // …and NOTHING has changed yet. A request nobody confirms must not move the
@@ -288,7 +290,7 @@ describe('#7735 — POST /change-email is wired, and confirmed by email', () => 
     // request is the old-address notice, which carries no verification link by
     // design (⛔ no undo/rollback affordance), so "the last one sent" now names
     // the wrong mail.
-    const verification = email.sent.find((s) => s.template === 'auth.verify_email');
+    const verification = email.sent.find((s) => s.template === 'auth.confirm_email_change');
     const verificationUrl = (verification?.data as { verificationUrl?: string } | undefined)?.verificationUrl;
     expect(typeof verificationUrl, 'the change-email mail must carry a verification link').toBe('string');
 
@@ -432,7 +434,7 @@ describe('#8019 — change-email notifies the previous address without gating on
     // ── Half two: nothing about the notice altered the flow. ───────────────
     // The verification still goes to the NEW address, through the unchanged
     // single-step path #7735 established.
-    const verifications = email.sent.filter((s) => s.template === 'auth.verify_email');
+    const verifications = email.sent.filter((s) => s.template === 'auth.confirm_email_change');
     expect(verifications).toHaveLength(1);
     expect(verifications[0].to).toMatchObject({ address: 'new@example.com' });
 
@@ -465,7 +467,7 @@ describe('#8019 — change-email notifies the previous address without gating on
     // It was attempted (so this test cannot pass by the notice being skipped)…
     expect(notices(email.sent)).toHaveLength(1);
     // …and the flow ran to completion regardless.
-    const verification = email.sent.find((s) => s.template === 'auth.verify_email');
+    const verification = email.sent.find((s) => s.template === 'auth.confirm_email_change');
     const url = (verification?.data as { verificationUrl?: string } | undefined)?.verificationUrl;
     expect(typeof url).toBe('string');
     const applied = await manager.handleRequest(new Request(url!, { headers: { cookie } }));
@@ -565,7 +567,7 @@ describe('#8019 — a change-email request notifies the current address whatever
     );
 
   const confirmationsTo = (sent: SendTemplateInput[]): unknown[] =>
-    sent.filter((s) => s.template === 'auth.verify_email').map((s) => s.to);
+    sent.filter((s) => s.template === 'auth.confirm_email_change').map((s) => s.to);
 
   const TRANSPORTS: ReadonlyArray<readonly [string, (signedUp: Response) => { cookie?: string; bearer?: string }]> = [
     ['the session cookie', (signedUp) => ({ cookie: cookieFrom(signedUp) })],

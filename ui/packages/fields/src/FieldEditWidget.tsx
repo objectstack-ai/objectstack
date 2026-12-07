@@ -101,13 +101,15 @@ const DateTimePickerEditWidget = recoverableLazy(() =>
 );
 
 /**
- * The rich-content editor (`RichTextField`, a text box over the stored
- * markdown or HTML source), LAZY through the same `import()` `fieldWidgetMap`
- * uses for these three types, for the list grid's cell panel
- * ({@link IN_CELL_PANEL_EDIT_WIDGETS}).
+ * The rich-content SOURCE editor (`RichTextSourceField`, a text box over the
+ * stored markdown or HTML source), LAZY through the module `fieldWidgetMap`
+ * imports for these three types, for the list grid's cell panel
+ * ({@link IN_CELL_PANEL_EDIT_WIDGETS}). The panel edits `richtext` as source
+ * too: the formatted editor the form draws for it (objectstack#40012) is not
+ * this surface's.
  */
 const RichTextPanelEditWidget = recoverableLazy(() =>
-  import('./widgets/RichTextField.js').then((m) => ({ default: m.RichTextField })),
+  import('./widgets/RichTextField.js').then((m) => ({ default: m.RichTextSourceField })),
 );
 
 /** The edit widgets that load lazily and need a `Suspense` boundary. */

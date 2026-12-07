@@ -38,7 +38,6 @@ export const fr: TranslationData = {
         nav_account_menu_settings: { label: 'Paramètres du compte' },
         nav_account_menu_setup: { label: 'Configuration' },
         nav_account_profile: { label: 'Profil' },
-        nav_account_mobile_app: { label: 'Application mobile' },
         nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Paramètres de notification' },
         nav_account_approvals: { label: 'Mes approbations en attente' },
@@ -51,6 +50,7 @@ export const fr: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Connecter un assistant IA' },
+        nav_authorized_assistants: { label: 'Assistants IA autorisés' },
       },
     },
     setup: {
@@ -278,9 +278,11 @@ export const fr: TranslationData = {
     },
     connect_agent: {
       label: 'Connecter un assistant IA',
-      subtitle:
-        'Travaillez dans ce système depuis Claude, Doubao et d’autres assistants IA. '
-        + 'Chacun agit en votre nom : il ne voit et ne modifie que ce que vos propres autorisations permettent.',
+      subtitle: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
+    },
+    authorized_assistants: {
+      label: 'Assistants IA autorisés',
+      subtitle: 'Les assistants IA que vous avez autorisés à agir en votre nom. Révoquez-en un et il ne pourra plus accéder à ce système.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

@@ -38,7 +38,6 @@ export const ko: TranslationData = {
         nav_account_menu_settings: { label: '계정 설정' },
         nav_account_menu_setup: { label: '설정' },
         nav_account_profile: { label: '프로필' },
-        nav_account_mobile_app: { label: '모바일 앱' },
         nav_account_notifications: { label: '알림' },
         nav_account_notification_settings: { label: '알림 설정' },
         nav_account_approvals: { label: '내 승인 대기' },
@@ -51,6 +50,7 @@ export const ko: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI 어시스턴트 연결' },
+        nav_authorized_assistants: { label: '승인된 AI 어시스턴트' },
       },
     },
     setup: {
@@ -277,9 +277,11 @@ export const ko: TranslationData = {
     },
     connect_agent: {
       label: 'AI 어시스턴트 연결',
-      subtitle:
-        'Claude, Doubao 및 기타 AI 어시스턴트에서 이 시스템으로 작업하세요. '
-        + '각 어시스턴트는 사용자를 대신해 동작하며, 사용자 본인의 권한이 허용하는 것만 보고 변경합니다.',
+      subtitle: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
+    },
+    authorized_assistants: {
+      label: '승인된 AI 어시스턴트',
+      subtitle: '나로서 작업하도록 허용한 AI 어시스턴트입니다. 철회하면 더 이상 이 시스템에 접근할 수 없습니다.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.
