@@ -2099,7 +2099,21 @@ export const CEILINGS = new Map([
   // gate) was RELOCATED into step 3, not restated, leaving a pointer, so the whole delta is the
   // new text. 19864 -> 20651 bytes, ceiling +197, the measured delta, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(20651 / 4)
-  ['skills/objectstack-data/rules/security.md', 5163],
+  // 5163 -> 5285 (objectstack#40215, the Skills-docs follow-up owed by the change that put record
+  // access beside an authored update policy; rulings of record 7403226966, 7403479935, 7403225870):
+  // the Row-Level Security paragraph said "a row none admits is denied" and stopped, so an author
+  // read an `update` policy as a way to stop owners or sharers from editing. It now says an
+  // `update`/`delete` policy only adds rows to those the caller could write without it (on update
+  // the owner, `writeScope` depth, an `edit` share, the record's queue, every internal member on
+  // `public_read_write`, with no `using` stand-in), that `modifyAllRecords` adds no row beside the
+  // policy, that a `controlled_by_parent` detail policy bounds every row, and the two settings that
+  // do restrict edit. Standing ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」
+  // (record 6513306068). PAID DOWN FIRST, 19 bytes: "the policies" and "target" in the same
+  // sentence (same meaning, fewer words); nothing else in the file restates this teaching.
+  // 20651 -> 21140 bytes -> 5285 tokens, zero headroom before, ceiling +122, the measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21140 / 4)
+  ['skills/objectstack-data/rules/security.md', 5285],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
