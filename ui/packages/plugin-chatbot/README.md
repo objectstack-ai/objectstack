@@ -662,7 +662,7 @@ export function useAskChat(api: string, conversationId: string) {
   not streaming. A refused or failed stop, `already_ended`, or no
   `turnStopApiBase` draws nothing, because the turn may still be running.
 - After a reload the label comes from the stored turn end, which a stopped
-  turn keeps on its last stored message whatever its role: the answer, or the
+  turn keeps on its last stored message of any kind: the answer, or the
   person's own message when the stop came before any round was stored.
 - A stopped turn is never run again: a Regenerate or a resume that names it is
   answered with its stopped turn end and runs nothing.
