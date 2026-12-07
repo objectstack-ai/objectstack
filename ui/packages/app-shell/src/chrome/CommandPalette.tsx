@@ -362,6 +362,9 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // cannot make; every other one through the router.
   const openNavEntry = (item: NavigationItem) => {
     const { href, external, server } = resolveHref(item, baseUrl, templateContext);
+    // No address (`#`, which is also every url outside the navigation rule):
+    // nothing to open. The list below already leaves such an entry out.
+    if (href === '#') return;
     if (external) runCommand(() => window.open(href, '_blank', 'noopener,noreferrer'));
     // A server path is a document load too, by the url action's rule (objectstack#40204).
     else if (server || /^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
