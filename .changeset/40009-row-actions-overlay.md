@@ -3,7 +3,7 @@
 '@object-ui/plugin-detail': patch
 ---
 
-feat(plugin-grid): a related list has no Actions column, and an overflowing list shows its row actions at the row's right edge instead of beside the name column
+feat(plugin-grid): a related list's enlarged table has no Actions column, and an overflowing list shows its row actions at the row's right edge instead of beside the name column
 
 Clause-②: yes
 Metadata-protocol: none
