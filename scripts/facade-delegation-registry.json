@@ -188,7 +188,7 @@
       "class": "AutomationEngine",
       "member": "constructor",
       "card": "#38667",
-      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger, the run store wrapped slot-keyed, the execution-log bound, the run-summary log level, the scheduled-work policy and the credential resolver); the facade keeps the fields and the constructor"
+      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger, the run store wrapped slot-keyed, the execution-log bound, the run-summary log level and the scheduled-work policy) and builds the connector-doors module from its options (#38905 item 1); the facade keeps the fields and the constructor"
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
