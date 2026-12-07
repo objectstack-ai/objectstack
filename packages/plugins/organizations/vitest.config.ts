@@ -31,7 +31,7 @@ import path from 'path';
 //
 // One file alone (`organization-create-seed-founder.wall.test.ts`): tree peak
 // 3.33 GB → 1.88 GB. No single file dominated before: every file that boots a
-// stack cost 1.2–1.4 GB per fork, so the lever had to be per-module.
+// stack cost 1.2–1.3 GB per fork, so the lever had to be per-module.
 // Keeping the maps' positions and dropping only the injected content was also
 // measured, and saves about half as much (2.53 GB for that file): the cost is
 // the map combine itself, not just its content.
