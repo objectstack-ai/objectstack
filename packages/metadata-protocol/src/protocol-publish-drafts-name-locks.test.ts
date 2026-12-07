@@ -13,6 +13,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// The protocol's diagnostics load the lint root lazily: pay that load during collection, never inside a clocked case.
+import '@objectstack/lint';
 
 afterEach(() => vi.restoreAllMocks());
 
