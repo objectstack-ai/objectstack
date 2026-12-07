@@ -97,7 +97,7 @@ describe('[#39905] the Authorized AI Assistants entry is contributed whatever th
 
   it('the page parses, and its body is the declared zero-prop widget', () => {
     expect(PageSchema.safeParse(AUTHORIZED_ASSISTANTS_PAGE).success).toBe(true);
-    const main = AUTHORIZED_ASSISTANTS_PAGE.regions.find((region) => region.name === 'main');
+    const main = (AUTHORIZED_ASSISTANTS_PAGE.regions ?? []).find((region) => region.name === 'main');
     expect(main?.components).toEqual([{ type: 'auth:authorized-assistants', properties: {} }]);
     expect(ComponentPropsMap['auth:authorized-assistants'].safeParse({}).success).toBe(true);
   });
