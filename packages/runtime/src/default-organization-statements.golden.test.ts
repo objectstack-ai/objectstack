@@ -26,9 +26,11 @@
  *    `default` onto another organization is refused (ADR-0131 D5).
  */
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ObjectKernel } from '@objectstack/core';
+import { ObjectKernel, resetPlatformAdminEmailMemo } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
@@ -108,6 +110,35 @@ async function standing() {
   return { standing: r.body?.user?.isPlatformAdmin === true, organizationReads: r.sql.filter((s) => /sys_organization/.test(s)).length };
 }
 
+/**
+ * [#40107] A write that ends the seeded administrator's grant-anchored
+ * standing (the grant made organization-less, or moved out of the Default
+ * Organization) is refused when no other platform administrator remains: the
+ * organization owner can sign in but could not grant `admin_full_access` back.
+ * Those writes are this file's fixture, not its subject, so they run beside a
+ * configured, verified platform owner (`OS_PLATFORM_OWNER_EMAIL`), another
+ * account, so the administrator's own standing still comes from the grant
+ * alone. The variable is unset again before any count or standing is read.
+ */
+const PLATFORM_OWNER = 'platform-owner-40107@pin.test';
+async function besideAConfiguredOwner<T>(write: () => Promise<T>): Promise<T> {
+  if ((await find('sys_user', { email: PLATFORM_OWNER })).length === 0) {
+    await engine.insert('sys_user', {
+      name: 'Platform owner', email: PLATFORM_OWNER, email_verified: true, banned: false,
+    }, { context: SYS });
+  }
+  const previous = process.env.OS_PLATFORM_OWNER_EMAIL;
+  process.env.OS_PLATFORM_OWNER_EMAIL = PLATFORM_OWNER;
+  resetPlatformAdminEmailMemo();
+  try {
+    return await write();
+  } finally {
+    if (previous === undefined) delete process.env.OS_PLATFORM_OWNER_EMAIL;
+    else process.env.OS_PLATFORM_OWNER_EMAIL = previous;
+    resetPlatformAdminEmailMemo();
+  }
+}
+
 async function adminGrant() {
   const [user] = await find('sys_user', { email: DEV_ADMIN.email });
   const [grant] = await find('sys_user_permission_set', { user_id: user.id, permission_set: 'admin_full_access' });
@@ -181,7 +212,8 @@ describe('[#24523] statements per warm request: an organization-owned admin gran
     await relaxTenantColumns((engine as any).getDriver('sys_user_permission_set'), ['sys_user_permission_set']);
     const grant = await adminGrant();
     const [organization] = await find('sys_organization');
-    await engine.update('sys_user_permission_set', { id: grant.id, organization_id: null }, { context: SYS });
+    await besideAConfiguredOwner(() =>
+      engine.update('sys_user_permission_set', { id: grant.id, organization_id: null }, { context: SYS }));
     const sole = { reads: await warm(), standing: await standing() };
     await engine.update('sys_organization', { id: organization.id, slug: 'default' }, { context: SYS });
     const slugged = { reads: await warm(), standing: await standing() };
@@ -217,26 +249,31 @@ describe('[#24523 / #21868] a sys_organization write retires the memoised Defaul
     // deleted and recreated.
     const owned: Array<{ object: string }> = await engine.organizationOwnedRowCounts(old.id);
     expect(owned.length, 'PREMISE: rows name the Default Organization').toBeGreaterThan(0);
-    const holding = await engine.insert('sys_organization', { name: 'Holding', slug: 'holding' }, { context: SYS });
-    const moved: Array<{ object: string; id: string }> = [];
-    // Grants first: moving a membership makes plugin-security grant its
-    // organization-admin set in the target, which a later grant move would duplicate.
-    const grantsFirst = [...owned].sort((a, b) =>
-      Number(b.object === 'sys_user_permission_set') - Number(a.object === 'sys_user_permission_set'));
-    for (const { object } of grantsFirst) {
-      for (const row of await find(object, { organization_id: old.id })) {
-        await engine.update(object, { id: row.id, organization_id: holding.id }, { context: SYS });
-        moved.push({ object, id: row.id });
+    // The admin's grant waiting in the holding organization anchors nothing, so
+    // the moves run beside a configured platform owner.
+    const created = await besideAConfiguredOwner(async () => {
+      const holding = await engine.insert('sys_organization', { name: 'Holding', slug: 'holding' }, { context: SYS });
+      const moved: Array<{ object: string; id: string }> = [];
+      // Grants first: moving a membership makes plugin-security grant its
+      // organization-admin set in the target, which a later grant move would duplicate.
+      const grantsFirst = [...owned].sort((a, b) =>
+        Number(b.object === 'sys_user_permission_set') - Number(a.object === 'sys_user_permission_set'));
+      for (const { object } of grantsFirst) {
+        for (const row of await find(object, { organization_id: old.id })) {
+          await engine.update(object, { id: row.id, organization_id: holding.id }, { context: SYS });
+          moved.push({ object, id: row.id });
+        }
       }
-    }
-    await engine.delete('sys_organization', { where: { id: old.id }, context: SYS });
-    const created = await engine.insert('sys_organization', { name: 'Default Organization', slug: 'default' }, { context: SYS });
+      await engine.delete('sys_organization', { where: { id: old.id }, context: SYS });
+      const recreated = await engine.insert('sys_organization', { name: 'Default Organization', slug: 'default' }, { context: SYS });
+      // Everything the old one owned, the promotion's grant included, now belongs to the recreated one.
+      for (const { object, id } of moved) {
+        await engine.update(object, { id, organization_id: recreated.id }, { context: SYS });
+      }
+      await engine.delete('sys_organization', { where: { id: holding.id }, context: SYS });
+      return recreated;
+    });
     expect(created.id).not.toBe(old.id);
-    // Everything the old one owned, the promotion's grant included, now belongs to the recreated one.
-    for (const { object, id } of moved) {
-      await engine.update(object, { id, organization_id: created.id }, { context: SYS });
-    }
-    await engine.delete('sys_organization', { where: { id: holding.id }, context: SYS });
 
     // A memo still answering the deleted id would withhold standing here.
     expect(await standing()).toEqual({ standing: true, organizationReads: 1 });
