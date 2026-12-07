@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "레코드 공유",
-    pluralLabel: "레코드 공유",
+    label: "공유 내역",
+    pluralLabel: "공유 내역",
     description: "소유자 외의 사람에게 공유된 레코드로, 부여마다 한 행입니다.",
     fields: {
       id: {

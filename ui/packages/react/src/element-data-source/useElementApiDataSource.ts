@@ -309,6 +309,21 @@ function keepRead(open: ElementApiOpen, url: string, read: Promise<unknown>): vo
   });
 }
 
+/**
+ * Cancel the body of an answer the reader will not read. A response whose body
+ * is never read or cancelled keeps its connection open, so a page that asked
+ * for a refused URL never reaches network idle. A host fetch may hand back a
+ * Response-like without a `body`, and a body already locked or used refuses
+ * the cancel: neither is the reader's failure, so both are left as they are.
+ */
+async function releaseBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // Nothing left to release.
+  }
+}
+
 function requestElementApi(url: string, doFetch: ApiFetch): Promise<unknown> {
   const request: Promise<unknown> = doFetch(url, {
     method: 'GET',
@@ -316,7 +331,10 @@ function requestElementApi(url: string, doFetch: ApiFetch): Promise<unknown> {
     credentials: 'include',
   })
     .then(async (res): Promise<unknown> => {
-      if (!res.ok) throw new Error(`GET ${url} answered ${res.status}.`);
+      if (!res.ok) {
+        await releaseBody(res);
+        throw new Error(`GET ${url} answered ${res.status}.`);
+      }
       try {
         return await res.json();
       } catch {

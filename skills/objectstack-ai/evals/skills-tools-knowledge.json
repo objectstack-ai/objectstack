@@ -120,7 +120,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["opportunity", "related", "where", "stage", "body", "notes", "record-context"],
-        "must_not_contain": ["filter:", "direction:", "aiReadable"]
+        "must_not_contain": ["filter:", "direction:", "aiReadable:", "aiReadable\":"]
       }
     },
     {

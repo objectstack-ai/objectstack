@@ -70,7 +70,9 @@ describe("the account menu draws a host's entries (objectstack#39042)", () => {
     const names = items.map((item) => item.textContent?.trim());
     expect(names.indexOf('Account Settings')).toBeGreaterThanOrEqual(0);
     expect(names.indexOf('Connect an AI Assistant')).toBeGreaterThan(names.indexOf('Account Settings'));
-    expect(names.indexOf('Initial setup')).toBe(names.indexOf('Connect an AI Assistant') + 1);
+    // The Language row (objectstack#39902) sits between them.
+    expect(names.indexOf('Language')).toBe(names.indexOf('Connect an AI Assistant') + 1);
+    expect(names.indexOf('Initial setup')).toBe(names.indexOf('Language') + 1);
     fireEvent.click(within(menu).getByTestId('host-entry'));
     expect(chosen).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());

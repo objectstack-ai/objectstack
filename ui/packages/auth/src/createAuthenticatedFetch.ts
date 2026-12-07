@@ -10,6 +10,7 @@ import { TokenStorage } from './createAuthClient.js';
 import { authGateEvents, detectAuthGate } from './auth-gate-events.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
+import { takeEarlyBootRead } from './earlyBootReads.js';
 
 /**
  * Options for creating an authenticated adapter.
@@ -179,7 +180,11 @@ export function createAuthenticatedFetch(
         headers.set('Accept-Language', lang);
       }
     }
-    const response = await fetch(input, { ...init, headers });
+    // A boot read `index.html` already asked, the same question to the
+    // header, is adopted instead of asked again; `earlyBootReads.ts` holds the
+    // rules. Everything below treats it as the response it is.
+    const early = isApiCall && !(typeof Request !== 'undefined' && input instanceof Request) ? takeEarlyBootRead(url, init, headers) : null;
+    const response = (early && (await early)) || (await fetch(input, { ...init, headers }));
     // Adopt a session rotation the server declares on the response, exactly as
     // the auth lane already does (`createBearerFetch` in createAuthClient.ts).
     //

@@ -211,7 +211,6 @@ export const DEFEATED_LAZY_FIELD_WIDGETS: readonly string[] = Object.freeze([
   'packages/fields/src/widgets/TagsField.tsx',
   'packages/fields/src/widgets/TextAreaField.tsx',
   'packages/fields/src/widgets/TextField.tsx',
-  'packages/fields/src/widgets/TimeField.tsx',
   'packages/fields/src/widgets/UrlField.tsx',
   'packages/fields/src/widgets/UserField.tsx',
   'packages/fields/src/widgets/VectorField.tsx',

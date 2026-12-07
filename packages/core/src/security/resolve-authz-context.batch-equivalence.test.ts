@@ -122,6 +122,15 @@
  * says `crm: default_on`): `grants.tabPermissions.crm` reads `default_on`
  * where the capture read `visible`. No read moved, and every other fixture's
  * golden is byte-identical.
+ *
+ * ⚠️ An eighth recorded move ([#39981], a warm get-session's serial store
+ * rounds): the activation ledger is read in wave 1, beside the grant reads,
+ * keyed by type alone (`position`, `permission`) with a first bound of 500
+ * rows, and judged in process for exactly the names the keyed read asked
+ * about. In every fixture the one `sys_metadata_activation` read lost its
+ * `name` `$in` and its two-rows-a-name limit; no other read moved, no read was
+ * added or dropped, and every `grants` envelope is byte-identical. Every
+ * fixture resolves one leg sooner: the ledger no longer waits on wave 1.
  */
 
 import { readFileSync } from 'node:fs';
@@ -163,25 +172,28 @@ const GOLDEN: Record<string, Golden> = JSON.parse(
  * control, written out per fixture rather than derived, so a regression that
  * re-serialises one read shows up as a number rather than as a slower suite.
  *
- * Two is the floor: wave 1 (every independent read) → wave 2 (the activation
- * ledger, which needs the position NAMES wave 1 produced, and the set names the
- * grants and the positions' catalog definitions name — [ADR-0131] D3/D4). The
- * definitions are read in-process, so no wave waits on a set row.
+ * One is the floor: wave 1 holds every independent read, the activation ledger
+ * included ([#39981]: read keyed by type alone, judged in process for the
+ * position NAMES wave 1 produced and the set names the grants and the
+ * positions' catalog definitions name — [ADR-0131] D3/D4). The definitions are
+ * read in-process, so no wave waits on a set row.
  */
 const BATCHED_LEGS: Record<string, number> = {
-  'empty-principal': 2,
-  'multi-org-membership': 2,
-  'lapsed-own-membership-among-active-peers': 2,
-  'position-derived-grants': 2,
+  'empty-principal': 1,
+  'multi-org-membership': 1,
+  'lapsed-own-membership-among-active-peers': 1,
+  'position-derived-grants': 1,
+  // Two: an organization-owned `admin_full_access` grant asks the Default
+  // Organization read, which waits on wave 1's grant rows (#10757 leg 4).
   'permission-set-derived-grants': 2,
-  'tenant-admin-via-position': 2,
-  'ai-seat-and-email-from-sys-user': 2,
-  'ai-seat-denied': 2,
-  'seeded-permissions-and-email': 2,
-  // [#29281] Three: the fellow-org read came back at its bound, so the
+  'tenant-admin-via-position': 1,
+  'ai-seat-and-email-from-sys-user': 1,
+  'ai-seat-denied': 1,
+  'seeded-permissions-and-email': 1,
+  // [#29281] Two: the fellow-org read came back at its bound, so the
   // membership is read to completion after wave 1, in a leg of its own.
-  'read-limits-truncate': 3,
-  'no-active-org': 2,
+  'read-limits-truncate': 2,
+  'no-active-org': 1,
 };
 
 /** Order-insensitive comparison key: a batch reorders ISSUE order by design. */
@@ -273,14 +285,13 @@ describe('[#10825] batched resolveUserAuthzGrants — equivalence with the seque
       expect(grants.positions[0]).toBe(BUILTIN_IDENTITY_PLATFORM_ADMIN);
       // The defect was recording that name into the QUERY, which was issued
       // before the unshift ran and therefore never carried it.
-      // [ADR-0131 D3] The held positions are read by name from the activation
-      // ledger now, beside the sets the resolution may grant.
+      // [ADR-0131 D3] Whether a held position is switched off is the activation
+      // ledger's answer. [#39981] The ledger is read in wave 1, keyed by type
+      // alone, so no read carries the live `grants.positions` array any more;
+      // the pin above holds the recorder's property on its own.
       const positionReads = ql.calls.filter((c) => c.object === 'sys_metadata_activation');
       expect(positionReads).toHaveLength(1);
-      expect(positionReads[0]!.where).toEqual({
-        metadata_type: { $in: ['position', 'permission'] },
-        name: { $in: ['org_member', 'everyone', 'admin_full_access', 'org_tools', 'dead_set'] },
-      });
+      expect(positionReads[0]!.where).toEqual({ metadata_type: { $in: ['position', 'permission'] } });
       expect(JSON.stringify(positionReads[0]!.where)).not.toContain(BUILTIN_IDENTITY_PLATFORM_ADMIN);
     });
   });
@@ -326,9 +337,9 @@ describe('[#10825] batched resolveUserAuthzGrants — equivalence with the seque
       expect(wave1).toEqual(
         asMultiset(GOLDEN[name].queries)
           .map((s) => JSON.parse(s) as RecordedCall)
-          // Wave 2: the activation ledger and the Default Organization read,
-          // which are issued together after wave 1 (#10757 leg 4).
-          .filter((c) => c.object !== 'sys_metadata_activation' && c.object !== 'sys_organization')
+          // Wave 2: the Default Organization read, issued after wave 1 (#10757
+          // leg 4). [#39981] The activation ledger is a wave-1 read.
+          .filter((c) => c.object !== 'sys_organization')
           // [#29281] …and the membership completion read (limit 10,000), which
           // exists only because wave 1's fellow-org read came back at its bound.
           .filter((c) => !(c.object === 'sys_member' && c.limit === 10000))

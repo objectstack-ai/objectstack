@@ -121,6 +121,7 @@ const OUTLETS: Readonly<Record<string, OutletEntry>> = {
 
 const NOT_OUTLETS: Readonly<Record<string, NotOutletEntry>> = {
   'index.ts': { why: 're-exports the engine\'s functions; renders nothing' },
+  'derived-text-part.ts': { why: 'derives the plain-text part from an already-rendered html body with htmlToText; renders no value into markup' },
   'template-loader.ts': { why: 'maps a declared template\'s bodyHtml onto the body_html column the service renders; renders nothing' },
   'transports/postmark.ts': { why: 'hands the already-rendered html part to the provider unchanged' },
   'transports/resend.ts': { why: 'hands the already-rendered html part to the provider unchanged' },

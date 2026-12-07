@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 import * as BrowserSafe from './index';
 import * as Automation from '../automation/index';
 import * as Data from '../data/index';
+import * as Identity from '../identity/index';
 import * as Kernel from '../kernel/index';
 import * as MetaSpelling from '../meta-spelling/index';
 import * as Shared from '../shared/index';
@@ -29,6 +30,7 @@ import * as Ui from '../ui/index';
 const HOMES: Readonly<Record<string, Record<string, unknown>>> = {
   '@objectstack/spec/automation': Automation,
   '@objectstack/spec/data': Data,
+  '@objectstack/spec/identity': Identity,
   '@objectstack/spec/kernel': Kernel,
   '@objectstack/spec/meta-spelling': MetaSpelling,
   '@objectstack/spec/shared': Shared,
@@ -42,10 +44,10 @@ describe('@objectstack/spec/browser-safe', () => {
   it('serves the names the console first load reads (positive control: the list is not empty)', () => {
     // A barrel that silently exported nothing would pass the identity loop
     // below vacuously; these are names the card names.
-    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS']) {
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup']) {
       expect(names).toContain(name);
     }
-    expect(names.length).toBeGreaterThanOrEqual(50);
+    expect(names.length).toBeGreaterThanOrEqual(65);
   });
 
   it.each(names)('%s is the same object its home subpath serves', (name) => {
@@ -65,5 +67,20 @@ describe('@objectstack/spec/browser-safe', () => {
     expect(Ui.VIEW_FILTER_PAIR_VALUE_OPERATORS).toEqual(['between']);
     // The schema still folds through the moved function: an alias parses to canonical.
     expect(Ui.ViewFilterRuleSchema.parse({ field: 'status', operator: 'eq', value: 'open' }).operator).toBe('equals');
+  });
+
+  it('the moved view helpers still answer through ./ui, and the schemas that use them still parse', () => {
+    // `expandServedViewContainer`: a stored old-shape container's form members are expanded, then dropped.
+    const served = Ui.expandServedViewContainer('task', { list: { type: 'grid', columns: ['name'] }, form: { type: 'simple' } });
+    expect(served.map((item) => [item.name, item.viewKind, item.isDefault])).toEqual([['task.default', 'list', true]]);
+    expect(Ui.expandViewContainer('task', { list: { type: 'grid', columns: ['name'] }, form: { type: 'simple' } }).map((item) => item.viewKind)).toEqual(['list', 'form']);
+    // `isViewFilterOrGroup`, and the schema that routes on the same key.
+    expect(Ui.isViewFilterOrGroup({ or: [] })).toBe(true);
+    expect(Ui.isViewFilterOrGroup({ field: 'status', operator: 'equals', value: 'open' })).toBe(false);
+    // `thankYouRecordFieldNames`: each field once, title then message.
+    expect(Ui.thankYouRecordFieldNames({ kind: 'thank-you', title: 'Case {{record.case_number}}', message: '{{record.case_number}} / {{record.owner}}' }))
+      .toEqual(['case_number', 'owner']);
+    expect(Ui.thankYouRecordFieldNames({ kind: 'redirect', url: '/x' })).toEqual([]);
+    expect(Object.keys(Ui.VIEW_CONSOLE_ROUND_TRIP_KEYS)).toContain('isDefault');
   });
 });

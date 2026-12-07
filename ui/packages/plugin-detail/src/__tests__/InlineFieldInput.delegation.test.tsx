@@ -339,12 +339,20 @@ describe('types the fields package edits inline but the switch had no branch for
     expect(container.querySelector('input[type="color"]')).not.toBeNull();
   });
 
-  it('`time` delegates to the native time picker', () => {
+  // objectstack#40010: the platform time picker, loaded lazily with the date
+  // picker, showing the value as the read face writes it.
+  it('`time` delegates to the platform time picker', async () => {
     const { container } = render(
       <InlineFieldInput field={{ name: 'starts', type: 'time' }} value="09:30" onChange={vi.fn()} />,
     );
+    const input = await waitFor(() => {
+      const el = container.querySelector('[data-slot="time-picker"] input');
+      if (!el) throw new Error('time picker not rendered');
+      return el as HTMLInputElement;
+    });
     expect(plainInput()).toBeNull();
-    expect(container.querySelector('input[type="time"]')).not.toBeNull();
+    expect(container.querySelector('input[type="time"]')).toBeNull();
+    expect(input.value).toBe('9:30 am');
   });
 
   it('`qrcode` delegates to its form widget', () => {

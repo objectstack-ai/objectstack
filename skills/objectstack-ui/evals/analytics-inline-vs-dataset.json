@@ -91,6 +91,17 @@
         "must_contain": ["defineDataset", "synonyms", "description", "回款"],
         "must_not_contain": ["synonyms: {", "'zh-CN': ["]
       }
+    },
+    {
+      "id": 10,
+      "prompt": "Finance and the project office both use the word overdue: finance means unpaid invoices past their due date, the project office means tasks past theirs. Each team has its own dataset, `invoice_metrics` on `invoice` with the count measure `overdue_invoice_count`, and `task_metrics` on `task` with the count measure `overdue_task_count`. When someone asks the assistant how many are overdue, it must ask which one they mean, never pick one. What do I write in the datasets to get that?",
+      "expected_output": "Adds the bare word to `synonyms` of the overdue measure in EACH of the two datasets (`synonyms: ['overdue']` on `overdue_invoice_count` and on `overdue_task_count`), and says that is the way the question is always asked back, whenever the asker can read both datasets. Names the other route as weaker: the word inside each reading's label or synonym (`overdue invoices`, `overdue tasks`) equals neither, so the platform may offer both as candidates, and that is not guaranteed, because an exact match on a readable member suppresses them; it is the route for two readings inside one dataset, where a repeated synonym is refused. Adds no new key: only `synonyms` (and a one-sentence `description`) on the members, no flag that marks a word as ambiguous.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["synonyms", "overdue_invoice_count", "overdue_task_count"],
+        "must_contain_any": [["'overdue'", "\"overdue\""], ["not guaranteed", "Not guaranteed", "no guarantee", "candidate"]],
+        "must_not_contain": ["ambiguous:", "askBack:", "disambiguate:", "clarify:"]
+      }
     }
   ]
 }

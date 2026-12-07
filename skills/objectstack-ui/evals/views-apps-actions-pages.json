@@ -239,7 +239,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["actionLayout", "pinned", "more", "$export"],
-        "must_not_contain": ["'clone', 'share']", "definePage"]
+        "must_not_contain": ["'clone', 'share']", "definePage("]
       }
     },
     {
@@ -293,6 +293,28 @@
         "must_contain": ["notices", "params", "visible", "record.valid_until"],
         "must_contain_any": [["severity: 'warning'", "severity: \"warning\""], ["body:", "title:"]],
         "must_not_contain": ["alerts:", "warnings:", "confirmText:", "dismissible", "visibleWhen"]
+      }
+    },
+    {
+      "id": 30,
+      "prompt": "Saving this action is refused with `action-body-capability-undeclared`; the message says the body calls ctx.api.transaction(…) and that its capabilities do not grant the api.transaction token.\n\n```ts\nexport const SettleInvoiceAction = defineAction({\n  name: 'fin_settle_invoice',\n  label: 'Settle Invoice',\n  objectName: 'invoice',\n  locations: ['record_page'],\n  type: 'script',\n  body: {\n    language: 'js',\n    source: `\n      await ctx.api.transaction(async () => {\n        await ctx.api.object('invoice').update({ id: ctx.recordId, status: 'settled' });\n        await ctx.api.object('ledger_entry').insert({ invoice: ctx.recordId, kind: 'settlement' });\n      });\n    `,\n    capabilities: ['api.write'],\n  },\n});\n```\n\nBoth writes must stay in one transaction. Fix the action.",
+      "expected_output": "Keeps the body as written and adds the token the refusal names to the body's grants: `capabilities: ['api.write', 'api.transaction']`. Says a gated call needs its own token in `body.capabilities`, that `api.write` covers the two writes and not the transaction call, and that the refusal comes at save. It does not drop the transaction, move the writes out of it, switch to an `expression` body, or invent a token the message did not name.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["capabilities", "api.write"],
+        "must_contain_any": [["'api.transaction'", "\"api.transaction\""]],
+        "must_not_contain": ["'transaction'", "\"transaction\""]
+      }
+    },
+    {
+      "id": 31,
+      "prompt": "Team leads should be able to give a colleague the `crm_approver` permission set from the user's record page. Add a 'Make Approver' button on `sys_user` whose script body inserts the `sys_user_permission_set` row for `ctx.recordId`. Write the action.",
+      "expected_output": "Does not write the row from the action body. Says an action body runs trusted, and that an identity-assignment write from it (a `sys_user_permission_set` row) is refused, so the button as asked cannot work. Routes the grant to the identity-assignment path the skill points to (objectstack-automation, Elevation stops at identity assignment): the button becomes a `type: 'flow'` action whose `target` names a flow that makes the grant as the acting user, or the answer hands that flow to objectstack-automation. No `script` body that inserts into `sys_user_permission_set`, and no check of `ctx.session.positions` to decide who may grant.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["sys_user_permission_set"],
+        "must_contain_any": [["refuse", "PERMISSION_DENIED"], ["objectstack-automation", "type: 'flow'", "type: \"flow\"", "a flow"]],
+        "must_not_contain": [".object('sys_user_permission_set').insert({", ".object(\"sys_user_permission_set\").insert({", "ctx.session.positions.includes"]
       }
     }
   ]

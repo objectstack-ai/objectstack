@@ -395,6 +395,19 @@ export interface RecycleBinPage {
   hasMore: boolean;
 }
 
+/**
+ * [#39474] One page of `recycleBin.overview`: the entries of every object
+ * whose recycle bin the caller manages, newest first, with each object's
+ * entry count (an object of that set with no entry is absent from `counts`).
+ * Each snapshot row carries only the fields the caller may see on its own
+ * object.
+ */
+export interface RecycleBinOverviewPage {
+  counts: Array<{ object: string; count: number }>;
+  entries: RecycleBinPage['entries'];
+  hasMore: boolean;
+}
+
 /** [#30237] `recycleBin.restore`'s answer: the entry restored and every record written back. */
 export interface RecycleBinRestoreReport {
   entryId: string;
@@ -1084,6 +1097,15 @@ export interface SaveMetaItemOptions {
      * INVALID_REQUEST` by the grammar — loud, at the door, before any write.
      */
     mode?: 'draft' | 'publish';
+    /**
+     * [#39998] `?createOnly=true` — make this save a CREATE: the door refuses
+     * it `409 METADATA_CONFLICT`, writing nothing, when an item of this name
+     * already exists in the target package, published or as a pending draft
+     * (`SaveMetaItemRequestSchema.createOnly`). The same name in another
+     * package is not judged. Only `true` reaches the wire, as for `force`;
+     * `false` and `undefined` send nothing and the save is the plain one.
+     */
+    createOnly?: boolean;
 }
 
 /**
@@ -1109,6 +1131,8 @@ function metaSaveQuery(options?: SaveMetaItemOptions): string {
     // Only `'draft'` is actionable server-side; `'publish'` is the default
     // said out loud and sends nothing.
     if (options.mode === 'draft') params.set('mode', 'draft');
+    // [#39998] Only the opt-IN is spelled, as for `force`.
+    if (options.createOnly) params.set('createOnly', 'true');
     const qs = params.toString();
     return qs ? `?${qs}` : '';
 }
@@ -7404,9 +7428,26 @@ export class ObjectStackClient {
    * ends: `restore` writes an entry back, `purge` and `empty` remove entries
    * for good. Listing, purging and emptying need `manageRecycleBin` on the
    * object; restoring needs `allowRestoreOwnDeleted`, and `manageRecycleBin`
-   * for an entry someone else deleted.
+   * for an entry someone else deleted. `overview` (#39474) reads across every
+   * object whose bin the caller manages; its acts stay per object.
    */
   recycleBin = {
+    /**
+     * One page across every object whose bin the caller manages, newest
+     * first, with each object's entry count (`limit` 1 to 200, default 50).
+     * `object` narrows the entries, never the counts.
+     */
+    overview: async (opts?: { limit?: number; offset?: number; object?: string }): Promise<RecycleBinOverviewPage> => {
+        const route = this.getRoute('data');
+        const params = new URLSearchParams();
+        if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+        if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+        if (opts?.object !== undefined) params.set('object', opts.object);
+        const qs = params.toString();
+        const res = await this.fetch(`${this.baseUrl}${route}/recycle-bin${qs ? `?${qs}` : ''}`);
+        return this.unwrapResponse<RecycleBinOverviewPage>(res);
+    },
+
     /** One page of the object's entries, newest first (`limit` 1 to 200, default 50). */
     list: async (object: string, opts?: { limit?: number; offset?: number }): Promise<RecycleBinPage> => {
         const route = this.getRoute('data');

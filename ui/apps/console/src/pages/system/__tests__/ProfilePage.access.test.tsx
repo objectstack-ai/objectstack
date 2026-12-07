@@ -27,7 +27,7 @@
  *
  * The translator echoes each call site's `defaultValue` — the console
  * convention for standing in for a locale pack (see
- * `ProfilePage.language.test.tsx`) — and is a spy, so the case that names the
+ * `PreferencesPage.language.test.tsx`) — and is a spy, so the case that names the
  * label can also say which pack key it came through.
  */
 
@@ -189,11 +189,12 @@ describe('ProfilePage — the access the console resolves (objectui#11866)', () 
     expect(roleField()?.value).toBe('Member');
   });
 
-  it('leaves the rest of the page as it was: name, email and language', async () => {
+  it('leaves the rest of the page as it was: name and email, and no language card (objectstack#39902)', async () => {
     await mountProfile(client(SEEDED_PLATFORM_ADMIN), 'Admin');
 
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Admin');
     expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('admin@objectos.ai');
-    expect(await screen.findByTestId('profile-language-select')).toBeTruthy();
+    // The language moved to the Account app's Preferences page.
+    expect(screen.queryByTestId('profile-language-select')).toBeNull();
   });
 });

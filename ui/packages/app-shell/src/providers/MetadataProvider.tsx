@@ -939,10 +939,62 @@ function bundledWithListed(
 function composeObjects(objs: unknown[], views: unknown[]): unknown[] {
   const cached = COMPOSED_OBJECTS.get(objs);
   if (cached && cached.views === views) return cached.composed;
-  const merged = views.length ? mergeViewsIntoObjects(objs, views) : objs;
-  const composed = attachInlineSubforms(merged);
+  const merged = views.length ? keepComposed(objs, mergeViewsIntoObjects(objs, views), mergedFor(views)) : objs;
+  const composed = keepSubformed(merged, attachInlineSubforms(merged));
   COMPOSED_OBJECTS.set(objs, { views, composed });
   return composed;
+}
+
+/**
+ * objectstack#39929 — one composed object per unchanged definition, across
+ * stored lists. {@link COMPOSED_OBJECTS} keeps the LIST's identity while its
+ * stored arrays do not move; when one does (a package list landing beside the
+ * definitions a route already drew from the app bundle, a lookup target
+ * joining the scope), every object the composers touch would come back as a
+ * new wrapper, so a drawn route's object changed identity for an unchanged
+ * definition (AGENTS.md #10) and its readers re-derived from it. These keep
+ * the wrapper an earlier composition made for the same inputs:
+ *
+ * - `mergeViewsIntoObjects`' wrapper depends on the object and the views
+ *   array alone, so it is kept per (views array, object), both by identity;
+ * - `attachInlineSubforms`' depends on the merged object and the subforms it
+ *   derives from the other objects, so it is kept per merged object while
+ *   those subforms serialise the same.
+ */
+const MERGED_BY_VIEWS = new WeakMap<unknown[], WeakMap<object, unknown>>();
+function mergedFor(views: unknown[]): WeakMap<object, unknown> {
+  let byObject = MERGED_BY_VIEWS.get(views);
+  if (!byObject) {
+    byObject = new WeakMap();
+    MERGED_BY_VIEWS.set(views, byObject);
+  }
+  return byObject;
+}
+
+function keepComposed(objs: unknown[], merged: unknown[], kept: WeakMap<object, unknown>): unknown[] {
+  if (merged === objs) return merged;
+  return merged.map((out, i) => {
+    const base = objs[i];
+    if (out === base || !base || typeof base !== 'object') return out;
+    const earlier = kept.get(base);
+    if (earlier) return earlier;
+    kept.set(base, out);
+    return out;
+  });
+}
+
+const SUBFORMED = new WeakMap<object, { subforms: string; composed: unknown }>();
+function keepSubformed(merged: unknown[], composed: unknown[]): unknown[] {
+  if (composed === merged) return composed;
+  return composed.map((out, i) => {
+    const base = merged[i];
+    if (out === base || !base || typeof base !== 'object') return out;
+    const subforms = JSON.stringify((out as { groupSubforms?: unknown }).groupSubforms ?? null);
+    const earlier = SUBFORMED.get(base);
+    if (earlier && earlier.subforms === subforms) return earlier.composed;
+    SUBFORMED.set(base, { subforms, composed: out });
+    return out;
+  });
 }
 
 function emptyEntry(): TypeCacheEntry {
@@ -1172,6 +1224,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
    * place does. A world switch forgets them (`dropAdapterWorld`).
    */
   const answeredBundleRef = useRef<AppBundleItems | null>(null);
+  // objectstack#39929 — the bundle items a whole-type `object` invalidation found in hand.
+  const staleBundleItemsRef = useRef<unknown>(null);
 
   const [version, setVersion] = useState(0);
   // objectstack#37903 — the store selector readers subscribe to. It records
@@ -1575,8 +1629,16 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       return fetchItems
         .then((res: unknown) => {
           if (scopesRef.current.get(packageId) !== entry) return;
-          const items = extractItems(res);
-          ingestObjectList(items, res);
+          const listedItems = extractItems(res);
+          ingestObjectList(listedItems, res);
+          // objectstack#39929 — on the list's first answer, an object already
+          // answered from the app bundle (`readObjectScope`) keeps the
+          // definition it was answered with: a route may have drawn it, and a
+          // new copy of an unchanged definition would hand its readers a new
+          // object (AGENTS.md #10) and its grid a second first-page read. A
+          // refetch (`answered` already) replaces them, as before.
+          const inHand = entry.answered ? undefined : new Map(entry.items.map((it: any) => [it?.name, it]));
+          const items = inHand ? listedItems.map((it: any) => inHand.get(it?.name) ?? it) : listedItems;
           const listed = new Set(items.map((it: any) => it?.name));
           // The by-name extras stay until their own answer replaces them.
           const extras = entry.items.filter((it: any) => !listed.has(it?.name) && entry.names.has(it?.name));
@@ -1771,6 +1833,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         if (type === 'object') {
           scopesRef.current.clear();
           dropAdapterObjectReads();
+          // objectstack#39929 — the bundle in hand predates this: no scope
+          // answers an object from it until a bundle answers again.
+          const peek = peekBundle();
+          staleBundleItemsRef.current = peek?.status === 'ready' ? peek.items : answeredBundleRef.current;
         }
         entry.status = 'idle';
         entry.answered = false;
@@ -1782,7 +1848,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       }
       bump(type === 'object' ? [type, SCOPE_STORE_KEY] : [type]);
     },
-    [bump, dropAdapterObjectReads, getEntry],
+    [bump, dropAdapterObjectReads, getEntry, peekBundle],
   );
 
   // ADR-0037 P2.5 — same-document live refresh: while this tree renders the
@@ -2110,9 +2176,45 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       let namesSettled = true;
       const failedNames: string[] = [];
       const toBatch: string[] = [];
+      // objectstack#39929 — whether every asked name is in hand while the
+      // package list is still on the wire: answered from the app bundle below.
+      let answeredBeforeList = false;
       if (scope.names && scope.names.length > 0) {
         if (!entry.answered) {
+          // objectstack#39929 — bundle-first, as a page or a dashboard is read
+          // (objectstack#28645, objectstack#28784): a name the entered app's
+          // bundle holds as THIS package's object is answered with the
+          // bundle's definition, which is the by-name answer itself (the
+          // bundle's members are the item read's answers, `meta-app-bundle-
+          // routes.ts`), so an object route need not wait for the whole
+          // package list to draw its object. Any other name waits for the
+          // list and is not asked by name before it, as before. The list,
+          // when it lands, keeps the definition answered here
+          // (`fetchScopeList`). Never under the draft preview, whose reads
+          // must see the drafts, and never for the names-only scopes, which
+          // have no list to wait for.
+          // A whole-type `object` invalidation (`invalidate`) left the bundle
+          // in hand stale: it answers again only once a bundle has answered
+          // after it.
+          const peek = peekBundle();
+          const bundleFirst =
+            typeof packageId === 'string' &&
+            !namesOnly &&
+            !previewClientRef.current &&
+            !(peek?.status === 'ready' && peek.items === staleBundleItemsRef.current);
+          let allInHand = bundleFirst;
+          for (const name of scope.names) {
+            if (!name || entry.items.some((it: any) => it?.name === name)) continue;
+            const bundled = bundleFirst ? readBundledItem('object', name, packageId) : undefined;
+            if (bundled?.state === 'hit') {
+              entry.names.set(name, 'answered');
+              entry.items = [...entry.items, bundled.value];
+              continue;
+            }
+            allInHand = false;
+          }
           namesSettled = false;
+          answeredBeforeList = allInHand;
         } else {
           for (const name of scope.names) {
             if (!name || entry.items.some((it: any) => it?.name === name)) continue;
@@ -2203,6 +2305,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
           failed: atRest && failedNames.length > 0 ? (failedNames as readonly string[]) : NO_NAMES,
           refused: entry.refused,
           answers: entry.answers,
+          answeredBeforeList,
           views: NO_VIEWS,
         };
       }
@@ -2221,10 +2324,15 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         failed: atRest && failedNames.length > 0 ? (failedNames as readonly string[]) : NO_NAMES,
         refused: entry.refused,
         answers: entry.answers,
+        // objectstack#39929 — every asked name answered from the bundle while
+        // the package list is unanswered, with the views they carry; a package
+        // hand-off to `appObjectScope.ts`, beside `settled`, which still means
+        // the list has answered too.
+        answeredBeforeList: answeredBeforeList && scopeViews.settled,
         views: scopeViews.views,
       };
     },
-    [bump, fetchScopeList, fetchScopeName, fetchScopeNames, getEntry, readBundledItem, readType, viewsForObjects],
+    [bump, fetchScopeList, fetchScopeName, fetchScopeNames, getEntry, peekBundle, readBundledItem, readType, viewsForObjects],
   );
 
   const value = useMemo<MetadataContextValue>(() => {

@@ -19,6 +19,7 @@ import {
   listBundles,
   rowKey,
 } from '../check-skill-eval-tokens.mjs';
+import { ownAnswerHits, scanCatalogOwnAnswer } from '../skill-eval-own-answer.mjs';
 
 /**
  * objectui#7461 — the test for `scripts/check-skill-eval-tokens.mjs`.
@@ -424,6 +425,12 @@ describe('the real corpus', () => {
     expect(r.shapeFindings).toEqual([]);
     expect(r.fresh).toEqual([]);
     expect(r.stale).toEqual([]);
+    // The catalog read for forbids-own-answer, held non-empty on the same
+    // ground: a walk that stopped finding the other bundles reads zero and
+    // would leave `shapeFindings` empty for the wrong reason.
+    expect(r.catalog.length).toBeGreaterThan(0);
+    expect(r.catalog.flatMap((b: { evalFiles: string[] }) => b.evalFiles).length).toBeGreaterThan(0);
+    expect(r.catalog.reduce((n: number, b: { evalCount: number }) => n + b.evalCount, 0)).toBeGreaterThan(0);
   });
 
   it('keeps the rejected oracle re-derivable rather than deleted', () => {
@@ -438,6 +445,75 @@ describe('the real corpus', () => {
       'the per-guide oracle is not total over this corpus — that is the header\'s argument, and if ' +
         'it ever becomes total the decision deserves re-reading rather than silently holding',
     ).toBeGreaterThan(0);
+  });
+});
+
+describe('forbids-own-answer over the rest of the published catalog', () => {
+  // Monorepo-shaped trees: the scored bundle is `skills/objectui`, a second
+  // bundle sits beside it, and the reader's root is the `ui` directory.
+  const sibling = (mustNotContain: string[]) =>
+    JSON.stringify({
+      skill_name: 'other',
+      evals: [
+        {
+          id: 7,
+          prompt: 'p',
+          expected_output: 'adds no fuzzy key',
+          files: [],
+          assertions: { must_contain: ['wordNoGuideSays'], must_not_contain: mustNotContain },
+        },
+        { id: 8, prompt: 'p', should_trigger: true },
+      ],
+    });
+  const run = (files: Record<string, string>) =>
+    withTree(
+      (write) => {
+        write('skills/objectui/guides/a.md', 'taughtToken\n');
+        write('skills/objectui/evals/a.json', evalDoc({ must_contain: ['taughtToken'], must_not_contain: [] }));
+        for (const [rel, contents] of Object.entries(files)) write(rel, contents);
+      },
+      (dir) => analyze({ root: path.join(dir, 'ui'), baseline: new Set<string>() }),
+    );
+
+  it('refuses a case of a bundle the oracle does not score, and scores none of its tokens', () => {
+    const result = run({ 'skills/other/evals/b.json': sibling(['fuzzy']) });
+    expect(result.shapeFindings).toEqual([
+      expect.objectContaining({ site: 'skills/other/evals/b.json eval 7', reason: 'forbids-own-answer' }),
+    ]);
+    expect(result.red).toEqual([]);
+    expect(result.rows.map((row) => row.evalPath)).toEqual(['skills/objectui/evals/a.json']);
+    expect(result.catalog).toEqual([{ rel: 'skills/other', evalFiles: ['skills/other/evals/b.json'], evalCount: 2 }]);
+  });
+
+  it('passes the entry narrowed to what a wrong answer writes', () => {
+    expect(run({ 'skills/other/evals/b.json': sibling(['fuzzy:']) }).shapeFindings).toEqual([]);
+  });
+
+  it('reads the top level of evals/ only, as the runner does', () => {
+    const result = run({ 'skills/other/evals/b.json': sibling([]), 'skills/other/evals/files/c.json': sibling(['fuzzy']) });
+    expect(result.shapeFindings).toEqual([]);
+    expect(result.catalog[0].evalFiles).toEqual(['skills/other/evals/b.json']);
+  });
+
+  it('answers a precondition, never a pass, for an eval file that does not parse', () => {
+    const result = run({ 'skills/other/evals/b.json': '{ "evals": [ }' });
+    expect(result.preconditions).toEqual([expect.objectContaining({ site: 'skills/other/evals/b.json', reason: 'unparseable' })]);
+  });
+
+  it('skips a bundle named in `covered`, so no case is reported twice', () =>
+    withTree(
+      (write) => write('skills/other/evals/b.json', sibling(['fuzzy'])),
+      (dir) => {
+        expect(scanCatalogOwnAnswer({ root: dir }).findings).toHaveLength(1);
+        expect(scanCatalogOwnAnswer({ root: dir, covered: new Set(['skills/other']) })).toEqual({ bundles: [], findings: [], preconditions: [] });
+      },
+    ));
+
+  it('judges one case: the entries its expected_output contains, none on a malformed case', () => {
+    expect(ownAnswerHits({ expected_output: 'no fuzzy key', assertions: { must_not_contain: ['fuzzy', 'fuzzy:', 7, ''] } })).toEqual(['fuzzy']);
+    expect(ownAnswerHits({ assertions: { must_not_contain: ['x'] } })).toEqual([]);
+    expect(ownAnswerHits({ expected_output: 'x', assertions: { must_not_contain: 'x' } })).toEqual([]);
+    expect(ownAnswerHits(null)).toEqual([]);
   });
 });
 

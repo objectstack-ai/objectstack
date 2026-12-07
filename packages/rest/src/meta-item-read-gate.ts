@@ -2500,17 +2500,18 @@ export const META_ITEM_CALLER_PACKAGE_TYPES: readonly string[] = Object.freeze([
  * **Measured** from the handler and the helper it calls: `force` (the
  * destructive-change acknowledgement), `package` (the saved row's binding,
  * `metaItemPackageBinding`), and `mode` and [#24395] `surface` (the save's
- * authoring surface) — both read a frame down, by `metaSaveRequestOptions`
+ * authoring surface) and [#39998] `createOnly` (the save's create intent) —
+ * read a frame down, by `metaSaveRequestOptions`
  * (`./meta-save-request.ts`), beside the `If-Match` / `If-None-Match` headers
  * it reads. The capability, walled-catalog and actor gates read the session,
- * not the query. The same four names the door's multiplicity guard declares.
+ * not the query. The same names the door's multiplicity guard declares.
  *
  * ⛔ No member selector: the save is BODY-addressed (ruling 6116165299) — the
  * member it writes is named by the body's own discriminator field
  * (`email_template`'s `locale`), and `SaveMetaItemRequest` declares no
  * selector. A `?member=zh-CN` beside an `en-US` body is refused, not read.
  */
-export const META_ITEM_SAVE_PARAMS: readonly string[] = ['force', 'package', 'mode', 'surface'];
+export const META_ITEM_SAVE_PARAMS: readonly string[] = ['force', 'package', 'mode', 'surface', 'createOnly'];
 
 /**
  * [#23072] The closed set of `GET {metaPath}/:type/:name/layers`.
@@ -3993,12 +3994,15 @@ export async function translateMetaDocument(
     const { translateMetadataDocument } = await import('@objectstack/spec/system');
     const p = PACKAGED_BASE_ACCESSORS.has(metaType) ? await sources.resolveProtocol() : undefined;
     const packagedBase = packagedObjectBaseOf(p, metaType, (document as any)?.name);
+    // [#38195 N3] One read's cache, by base, as the list read keeps one: the
+    // tab titles and a renamed object's plural ask the same pair once.
+    const pairBundles = new Map<string, Promise<unknown>>();
     // [#30062] A declared override's pair translations: the ruled order's first rank.
     // [#37622] An object has no declared override; its pair's tab-title translations instead.
     const pairBundle = p === undefined
         ? undefined
-        : (await pairTranslationBundleOf(p, metaType, document))
-            ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase));
+        : (await pairTranslationBundleOf(p, metaType, document, pairBundles))
+            ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase, pairBundles));
     // [#33952] Each patching package's own translations: a patched field slot's second rank.
     const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, (document as any)?.name);
     const translated = translateMetadataDocument(metaType, document as any, bundle, {
@@ -4012,7 +4016,7 @@ export async function translateMetaDocument(
         // [#30391] A renamed object's plural.
         return withoutStaleObjectPlural(
             p, document as Record<string, unknown>, translated as Record<string, unknown>, packagedBase,
-            metaTranslateOptions(i18n, locale),
+            metaTranslateOptions(i18n, locale), pairBundles,
         );
     }
     return translated;

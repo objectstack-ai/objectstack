@@ -4440,7 +4440,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "匯率",
-        help: "1 單位組織本位幣（在地化 → 預設幣別）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。"
+        help: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設幣別）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。"
       },
       effective_date: {
         label: "生效日期",
@@ -4459,7 +4459,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "全部",
-        description: "1 單位組織本位幣（在地化 → 預設幣別）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。",
+        description: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設幣別）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。",
         emptyState: {
           title: "還沒有匯率",
           message: "每個幣別在匯率變動的每個日期各錄一列，例如每月初為每個幣別錄一列。"

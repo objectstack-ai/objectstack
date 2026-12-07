@@ -267,6 +267,10 @@ export { DefaultRecordPageContext } from './defaultRecordPage';
 // objectstack#35484 — a page drawn as written draws one approval band.
 export { ApprovalBandOnceScope } from './defaultRecordPage';
 export { RecordBodyTablesContext } from './relatedListCompact';
+// objectstack#40011 — the record page host's way into the record form at one
+// field, behind a row's "Edit in form".
+export { RecordFormOpenerContext } from './recordFormOpener';
+export type { RecordFormOpener } from './recordFormOpener';
 // objectstack#35599 — the record page's edit state draws its body tables as
 // the host's editor through this slot.
 export { RecordBodyTableEditorSlotContext } from './relatedListCompact';

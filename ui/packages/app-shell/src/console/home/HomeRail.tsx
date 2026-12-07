@@ -24,6 +24,8 @@ import type { HomeInboxStatus, HomeNotification, PendingApprovalRequest } from '
 import type { RecentItem } from '../../hooks/useRecentItems.js';
 import type { RecentItemLabelResolver } from '../../hooks/useRecentItemLabel.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
+import type { ActivityItem } from '../../layout/activityItemType.js';
+import { useActivityLineText } from '../../layout/activityLineText.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { getIcon } from '../../utils/getIcon.js';
 
@@ -666,6 +668,28 @@ export function HomeContinue({
  * between rows); each row the actor (13 px / 500), the verb and target muted,
  * and a 12 px line of time and object; "View all activity →" the last, 40 px row.
  */
+/**
+ * One row's line of Home's activity card: the actor, then what happened, at
+ * most three lines tall with the whole text as the line's title.
+ *
+ * What happened is `useActivityLineText` (`layout/activityLineText.ts`), the
+ * one reading Home, the bell's Activity tab and the `ActivityFeed` panel share
+ * (objectstack#40112, objectstack#40137): a field change worded as the record
+ * page's 动态 tab words it, an empty side as the pack's word for empty and a
+ * rich-content side as plain text cut to a glance; otherwise the server's
+ * sentence. Drawn as text either way: nothing stored is ever rendered as
+ * markup here.
+ */
+function HomeActivityLine({ item }: { item: ActivityItem }) {
+  const what = useActivityLineText(item);
+  return (
+    <p className="line-clamp-3 whitespace-pre-line break-words" title={`${item.user} ${what}`} data-testid="home-activity-line">
+      <span className="font-medium">{item.user}</span>{' '}
+      <span className="text-muted-foreground" data-testid="home-activity-what">{what}</span>
+    </p>
+  );
+}
+
 export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFeedReading; onViewAll: () => void; t: TFn }) {
   // The display locale, as `HomeActionCenter` above (objectui#10668).
   const displayLocale = useDisplayLocale();
@@ -707,8 +731,7 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
           <ul>
             {items.slice(0, 5).map((a) => (
               <li key={a.id} className="border-t border-border px-3 py-2 text-sm leading-snug first:border-t-0" data-testid="home-activity-row">
-                <span className="font-medium">{a.user}</span>{' '}
-                <span className="text-muted-foreground">{a.description}</span>
+                <HomeActivityLine item={a} />
                 <div className="mt-0.5 text-xs text-muted-foreground">
                   {timeAgo(a.timestamp, displayLocale)} · <ActivityObjectLabel objectName={a.objectName} />
                 </div>

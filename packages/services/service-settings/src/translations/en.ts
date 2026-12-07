@@ -30,6 +30,7 @@ export const en: PlatformTranslationData = {
         api_key: { title: 'API key' },
         from_address: { title: 'From address' },
         delivery: { title: 'Delivery', description: 'How outbound mail is handed to the provider.' },
+        notifications: { title: 'Notification mail', description: 'What notification mail shows its recipients.' },
       },
       keys: {
         provider: {
@@ -59,6 +60,10 @@ export const en: PlatformTranslationData = {
           help: 'Hand each message to the job queue instead of sending it inline, so a failed delivery is '
             + 'retried with backoff by a worker and survives a restart. Requires the queue capability with a '
             + 'durable adapter. "Send test email" always sends inline.',
+        },
+        sender_avatar_outside_recipients: {
+          label: 'Show the sender\'s picture to outside recipients',
+          help: 'A notification mail shows the picture of the person who acted, attached inside the message. Members of the organization always see it; recipients outside the organization see it only when this is on.',
         },
       },
       actions: {
