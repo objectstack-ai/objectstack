@@ -206,7 +206,7 @@ describe('the verification mail carries a 6-digit code beside the link', () => {
     expect(mail.data.verificationUrl).toContain('/verify-email?token=');
     expect(mail.data.verificationCode).toMatch(/^\d{6}$/);
     const row = await rig.codeRow('ada@example.com');
-    expect(row, 'the code row is stored').toBeDefined();
+    if (!row) throw new Error('the code row is stored');
     expect(String(row.value)).not.toContain(mail.data.verificationCode);
     expect(String(row.value)).not.toContain(mail.data.token);
     // The link's expiry (the default hour), within the time the test took.
