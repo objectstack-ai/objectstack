@@ -1272,6 +1272,32 @@ function structuredCodeAnswer(
             },
         };
     }
+    // A write `strictReadonlyWrites` refused (`ERR_READONLY_FIELD_REJECTED`,
+    // objectql's `ReadonlyFieldRejectedError`): the payload named read-only
+    // fields, so nothing was written. Classified by its CODE, as the two doors
+    // that pass the flag already answer it (the record-file door and the
+    // change-owner verb translate it to `403 FIELD_NOT_ACCESSIBLE` before it
+    // reaches here). Without this arm the engine's sentence, which quotes the
+    // object and says `not`, fell to the unknown-object text limb below and
+    // answered `404 OBJECT_NOT_FOUND`. The engine's sentence speaks to a
+    // developer about write options, so it is not shipped; the sentence names
+    // the fields instead. No `fields` member: on this wire that member is the
+    // validation shape (`{ field, code, message }` rows), not a name list.
+    if (error?.code === 'ERR_READONLY_FIELD_REJECTED') {
+        const name = typeof error?.object === 'string' && error.object.length > 0 ? error.object : object;
+        const fields = Array.isArray(error?.fields) ? error.fields.map(String) : [];
+        const named = fields.map((f: string) => (name ? `${name}.${f}` : f)).join(', ');
+        return {
+            status: 403,
+            body: {
+                error: named
+                    ? `${named} ${fields.length === 1 ? 'is' : 'are'} read-only, so nothing was written`
+                    : 'A field in this write is read-only, so nothing was written',
+                code: 'FIELD_NOT_ACCESSIBLE',
+                ...(name ? { object: name } : {}),
+            },
+        };
+    }
     // [#3770] Object does not exist — thrown by the protocol's registry gate
     // (`assertObjectRegistered`, which covers every data entry point) and by
     // `cloneData`. Mapped to the SAME envelope the engine-text branch below
