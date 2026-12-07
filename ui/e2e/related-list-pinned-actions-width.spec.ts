@@ -21,9 +21,17 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * menu-only width, and in the drawer that extra width alone made a table whose
  * data columns fit overflow its box: the pinned column then sat over Status at
  * rest (`elementFromPoint` at the Status cell's centre answered the inline
- * button), and only a sideways scroll showed it. The grid now draws inline
- * buttons only while the table fits its box with them, and folds them into
+ * button), and only a sideways scroll showed it. The grid then drew inline
+ * buttons only while the table fit its box with them, and folded them into
  * the row menu otherwise (`useInlineRowActionFold` in plugin-grid).
+ *
+ * Since objectstack#40009 a related list has no Actions column at all: its
+ * enlarged face asks the grid for the row-edge overlay
+ * (`rowActionsPlacement: 'overlay'`), a right-pinned column of no width whose
+ * cells show the row's actions at its right edge only on hover, on focus and
+ * while the row's menu is open. A primary action with an icon is the
+ * overlay's icon button; one without an icon is in the "⋮" menu. The cases
+ * below pin that, and the overlay's visibility, in Chromium.
  *
  * ## Why a Playwright spec and not a vitest test
  *
@@ -35,7 +43,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *
  * REAL: `RelatedList` from plugin-detail, drawn as its enlarged face
  * (`RelatedListEnlargedContext`), which renders plugin-grid's `object-grid`,
- * the `data-table` and `RowActionMenu`, all bundled by Vite from their source
+ * the `data-table` and the row-actions overlay, all bundled by Vite from their source
  * files and mounted in Chromium with React's client renderer. The stylesheet
  * is real Tailwind: `packages/components/src/index.css` (its `@theme`
  * included), compiled for exactly the classes the mounted page carries. The
@@ -91,6 +99,8 @@ interface Case {
   /** The list's width. */
   frame: number;
   columns: string[];
+  /** An icon for the Allocate primary action, which the overlay then draws as its icon button. */
+  allocateIcon?: string;
 }
 
 const ENTRY = '\0related-list-pinned-actions:entry';
@@ -163,7 +173,7 @@ createRoot(document.getElementById('root')).render(
             data: ROWS,
             columns: c.columns.map((field) => ({ field, label: FIELDS[field].label })),
             rowActions: [
-              { name: 'allocate', label: 'Allocate', variant: 'primary', locations: ['record_related'] },
+              { name: 'allocate', label: 'Allocate', variant: 'primary', locations: ['record_related'], ...(c.allocateIcon ? { icon: c.allocateIcon } : {}) },
               { name: 'archive', label: 'Archive', locations: ['record_related'] },
             ],
             onRowAction: (action, row) => { window.__dispatched.push([action.name, row.id]); },
@@ -285,6 +295,8 @@ async function mount(page: Page, c: Case, ready: string): Promise<void> {
 interface Reading {
   box: { clientWidth: number; scrollWidth: number };
   folded: boolean;
+  /** The grid's `data-row-actions-column` reading: `overlay`, or empty for the column. */
+  placement: string;
   inlineButtons: number;
   /** The Actions column's left edge and width, inside the box. */
   actions: { left: number; width: number };
@@ -320,6 +332,7 @@ async function readAtRest(page: Page): Promise<Reading> {
     return {
       box: { clientWidth: box.clientWidth, scrollWidth: box.scrollWidth },
       folded: !!document.querySelector('[data-row-actions-inline="folded"]'),
+      placement: document.querySelector('[data-row-actions-column]')?.getAttribute('data-row-actions-column') ?? '',
       inlineButtons: box.querySelectorAll('[data-testid^="row-action-inline-"]').length,
       actions: { left: Math.round(ar.left - boxLeft), width: Math.round(ar.width) },
       statusHeaderHit: head.ok,
@@ -335,8 +348,13 @@ function report(testInfo: import('@playwright/test').TestInfo, c: Case, r: Readi
   process.stdout.write(`[related-list-pinned-actions ${c.name}] ${JSON.stringify(r)}\n`);
 }
 
-/** Open the first row's "⋮" menu with the pointer and dispatch Allocate from it. */
+/**
+ * Open the first row's "⋮" menu with the pointer and dispatch Allocate from
+ * it. The pointer goes to the row first, as a person's does: the overlay's
+ * "⋮" shows, and takes the pointer, only while its row is hovered.
+ */
 async function allocateFromMenu(page: Page): Promise<void> {
+  if (await page.locator('[data-table-scroll-box]').count()) await page.locator('tbody tr').first().hover();
   await page.getByTestId('row-action-trigger').first().click();
   await page.getByRole('menuitem', { name: 'Allocate' }).click();
   await expect
@@ -344,7 +362,16 @@ async function allocateFromMenu(page: Page): Promise<void> {
     .toEqual([['allocate', 'p1']]);
 }
 
-test.describe('enlarged related list in a record drawer — the pinned Actions column leaves Status in view (objectstack#33230)', () => {
+/** The first row's overlay cluster: its computed opacity, once its transition has settled. */
+async function clusterOpacity(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const cluster = document.querySelector<HTMLElement>('tbody tr [data-testid="row-actions-overlay"]')!;
+    await Promise.all(cluster.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    return getComputedStyle(cluster).opacity;
+  });
+}
+
+test.describe('enlarged related list in a record drawer — no Actions column covers Status (objectstack#33230, objectstack#40009)', () => {
   test.beforeAll(async () => {
     test.setTimeout(240_000);
     bundle = await bundlePage();
@@ -357,30 +384,123 @@ test.describe('enlarged related list in a record drawer — the pinned Actions c
       await mount(page, c, 'th[data-column-key="status"]');
       const r = await readAtRest(page);
       report(testInfo, c, r);
-      expect(r.statusRight, 'the pinned Actions column covers part of Status at rest').toBeLessThanOrEqual(r.actions.left);
+      // objectstack#40009: the related list draws the overlay, a column of no
+      // width at the right edge, so nothing is drawn over Status at rest.
+      expect(r.placement).toBe('overlay');
+      expect(r.actions.width, 'the related list draws an Actions column with a width').toBe(0);
+      expect(r.statusRight, 'the Actions column covers part of Status at rest').toBeLessThanOrEqual(r.actions.left);
       expect(r.statusCellHit, `the Status cell is covered at rest by ${r.statusHitBy}`).toBe(true);
       expect(r.statusHeaderHit, 'the Status header is covered at rest').toBe(true);
       expect(r.box.scrollWidth - r.box.clientWidth, 'the table still overflows the drawer').toBeLessThanOrEqual(1);
-      expect(r.folded, 'the inline button was not folded although the table overflows with it').toBe(true);
+      // Allocate has no icon, so it is in the menu, not an inline button.
       expect(r.inlineButtons).toBe(0);
       await allocateFromMenu(page);
     });
   }
 
-  test('CONTROL: on the full list page the inline button stays and covers nothing', async ({ page }, testInfo) => {
+  test('on the full list page width too, the related list draws the overlay, not a column, and covers nothing', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const c: Case = { name: 'fullPage1440', viewport: 1440, frame: FULL_PAGE, columns: PLAN_COLUMNS };
     await mount(page, c, 'th[data-column-key="status"]');
     const r = await readAtRest(page);
     report(testInfo, c, r);
-    expect(r.folded).toBe(false);
-    expect(r.inlineButtons).toBe(3);
+    expect(r.placement).toBe('overlay');
+    expect(r.actions.width).toBe(0);
+    expect(r.inlineButtons).toBe(0);
     expect(r.box.scrollWidth - r.box.clientWidth).toBeLessThanOrEqual(1);
     expect(r.statusCellHit, `the Status cell is covered at rest by ${r.statusHitBy}`).toBe(true);
-    await page.getByTestId('row-action-inline-allocate').first().click();
+    await allocateFromMenu(page);
+  });
+
+  test('the overlay: hidden at rest, shown at the row\'s right edge on hover, hidden again when the pointer leaves; an icon primary is its icon button', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const c: Case = { name: 'drawerHover', viewport: 1280, frame: DRAWER_PAGE, columns: PLAN_COLUMNS, allocateIcon: 'check' };
+    await mount(page, c, 'th[data-column-key="status"]');
+    const r = await readAtRest(page);
+    report(testInfo, c, r);
+    expect(r.statusCellHit, `the Status cell is covered at rest by ${r.statusHitBy}`).toBe(true);
+    expect(await clusterOpacity(page), 'the row\'s actions show at rest').toBe('0');
+    // No header text: the Actions header's label is for assistive technology only.
+    const header = page.locator('th[data-column-key="_actions"]');
+    expect(await header.evaluate((th) => Math.round(th.getBoundingClientRect().width))).toBe(0);
+    await expect(page.getByRole('columnheader', { name: 'Actions' })).toHaveCount(1);
+    const row = page.locator('tbody tr').first();
+    await row.hover();
+    await expect.poll(() => clusterOpacity(page)).toBe('1');
+    // At the row's right edge, inside the box.
+    const edge = await page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('[data-table-scroll-box]')!.getBoundingClientRect();
+      const cluster = document.querySelector<HTMLElement>('tbody tr [data-testid="row-actions-overlay"]')!.getBoundingClientRect();
+      return { gap: Math.round(box.right - cluster.right), inside: cluster.left > box.left && cluster.right <= box.right };
+    });
+    testInfo.annotations.push({ type: 'related-list-pinned-actions@drawerHover.edge', description: JSON.stringify(edge) });
+    expect(edge.inside).toBe(true);
+    expect(edge.gap).toBeLessThanOrEqual(8);
+    // Leaving the row hides it again.
+    await page.mouse.move(2, 880);
+    await expect.poll(() => clusterOpacity(page)).toBe('0');
+    // The icon primary is drawn alone, named by its label, and runs from the pointer.
+    await row.hover();
+    const allocate = row.getByTestId('row-action-overlay-allocate');
+    await expect(allocate).toHaveAccessibleName('Allocate');
+    await allocate.click();
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __dispatched: unknown[] }).__dispatched))
       .toEqual([['allocate', 'p1']]);
+  });
+
+  test('the overlay on the keyboard: focus in the row shows it, Tab reaches its "⋮", Enter opens the menu with the same items', async ({ page }) => {
+    test.setTimeout(120_000);
+    const c: Case = { name: 'drawerKeyboard', viewport: 1280, frame: DRAWER_PAGE, columns: PLAN_COLUMNS };
+    await mount(page, c, 'th[data-column-key="status"]');
+    await page.mouse.move(2, 880);
+    const row = page.locator('tbody tr').first();
+    await row.locator('td[data-cell-column="status"]').focus();
+    await expect.poll(() => clusterOpacity(page)).toBe('1');
+    const trigger = row.getByTestId('row-action-trigger');
+    let reached = false;
+    for (let i = 0; i < 12 && !reached; i++) {
+      await page.keyboard.press('Tab');
+      reached = await trigger.evaluate((el) => el === document.activeElement);
+    }
+    expect(reached, 'Tab never reaches the row\'s "⋮"').toBe(true);
+    await page.keyboard.press('Enter');
+    const items = page.getByRole('menuitem');
+    await expect(items).toHaveText(['Allocate', 'Archive']);
+  });
+
+  test('the overlay with its menu open stays shown when the pointer leaves the row', async ({ page }) => {
+    test.setTimeout(120_000);
+    const c: Case = { name: 'drawerMenuOpen', viewport: 1280, frame: DRAWER_PAGE, columns: PLAN_COLUMNS };
+    await mount(page, c, 'th[data-column-key="status"]');
+    await page.locator('tbody tr').first().hover();
+    await page.getByTestId('row-action-trigger').first().click();
+    await expect(page.getByRole('menuitem', { name: 'Allocate' })).toBeVisible();
+    await page.mouse.move(2, 880);
+    await expect(page.getByTestId('row-action-trigger').first()).toHaveAttribute('data-state', 'open');
+    expect(await clusterOpacity(page), 'the row\'s actions hide while their menu is open').toBe('1');
+  });
+
+  test('the overlay on a device with no hover: the "⋮" is always shown', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    // Touch emulation: Chromium then answers `(hover: none)`, as a tablet does.
+    const context = await browser.newContext({ hasTouch: true });
+    const page = await context.newPage();
+    try {
+      const c: Case = { name: 'drawerTouch', viewport: 1280, frame: DRAWER_PAGE, columns: PLAN_COLUMNS };
+      await mount(page, c, 'th[data-column-key="status"]');
+      const hoverNone = await page.evaluate(() => matchMedia('(hover: none)').matches);
+      testInfo.annotations.push({ type: 'related-list-pinned-actions@drawerTouch.hoverNone', description: String(hoverNone) });
+      expect(hoverNone, 'touch emulation does not answer (hover: none)').toBe(true);
+      expect(await clusterOpacity(page), 'the "⋮" is hidden on a device with no hover').toBe('1');
+      const r = await readAtRest(page);
+      report(testInfo, c, r);
+      // Shown, the cluster sits over the last column's right edge; the column
+      // itself still takes no width from the table.
+      expect(r.actions.width).toBe(0);
+    } finally {
+      await context.close();
+    }
   });
 
   test('CONTROL: under 390 px the list draws cards, with Allocate in the card menu', async ({ page }) => {
@@ -392,23 +512,31 @@ test.describe('enlarged related list in a record drawer — the pinned Actions c
     await allocateFromMenu(page);
   });
 
-  test('a table that overflows the drawer even menu-only folds too, and Status is reached by scrolling', async ({ page }, testInfo) => {
+  test('a table that overflows the drawer keeps the overlay at the right edge, and Status is reached by scrolling', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const c: Case = { name: 'drawerWide1440', viewport: 1440, frame: DRAWER_PAGE, columns: WIDE_COLUMNS };
     await mount(page, c, 'th[data-column-key="status"]');
     const r = await readAtRest(page);
     report(testInfo, c, r);
-    expect(r.folded).toBe(true);
+    expect(r.placement).toBe('overlay');
     expect(r.inlineButtons).toBe(0);
-    // Still wider than the drawer: the Actions column leaves the right edge
-    // for the frozen zone beside the name column (objectstack#35446), and a
-    // scroll to the end shows Status whole.
+    // objectstack#40009: no column after the name column; the overlay column
+    // stays at the right edge with no width, and a scroll to the end shows
+    // Status whole.
     expect(r.box.scrollWidth).toBeGreaterThan(r.box.clientWidth);
-    expect(r.actions.left, 'the Actions column still sits at the right edge').toBeLessThan(r.box.clientWidth / 2);
+    expect(r.actions.width).toBe(0);
+    expect(r.actions.left, 'the overlay column left the right edge').toBeGreaterThan(r.box.clientWidth / 2);
     const end = await page.evaluate(async () => {
       const box = document.querySelector<HTMLElement>('[data-table-scroll-box]')!;
-      box.scrollLeft = box.scrollWidth;
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // Repeated until the table's width holds (see the narrow-list spec's
+      // `lastColumnCoveredBy`: the first scroll can re-read the column widths).
+      let width = -1;
+      for (let i = 0; i < 10 && width !== box.scrollWidth; i++) {
+        width = box.scrollWidth;
+        box.scrollLeft = box.scrollWidth;
+        await frames();
+      }
       const head = box.querySelector<HTMLElement>('th[data-column-key="status"]')!;
       const hr = head.getBoundingClientRect();
       const at = document.elementFromPoint(hr.left + hr.width / 2, hr.top + hr.height / 2);
