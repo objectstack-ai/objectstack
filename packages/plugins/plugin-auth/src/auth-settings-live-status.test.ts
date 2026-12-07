@@ -41,6 +41,7 @@ import {
   registerSettingsRoutes,
 } from '@objectstack/service-settings';
 import { AuthPlugin } from './auth-plugin.js';
+import { VERIFY_EMAIL_CODE_COUNT_PATH } from './email-verification-code.js';
 import type { AuthManager } from './auth-manager.js';
 import {
   AUTH_LIVE_STATUS_COPY,
@@ -597,6 +598,58 @@ describe('Setup → Authentication: an audience key saved under a declared audie
     expect((await readPage(settings)).page.values.audience_posture).toMatchObject({ value: 'invite_only', source: 'default' });
   });
 
+  it('a domain list saved alone under a declared open is ignored with an error line naming it; open keeps ruling', async () => {
+    const { settings, manager, errors } = await boot({
+      declare: { audience: { posture: 'open', selfRegistrationPermissionSet: 'member_default' } },
+    });
+    await settings.setMany('auth', { audience_allowed_email_domains: 'acme.com' });
+    await vi.waitFor(() => expect(errors().some((line) => line.includes('audience settings IGNORED'))).toBe(true));
+    const lines = errors().filter((line) => line.includes('audience settings IGNORED'));
+    expect(lines.every((line) => line.includes('auth.audience_allowed_email_domains') && line.includes("'open'"))).toBe(true);
+    expect(lines.some((line) => line.includes('audience_self_registration_permission_set'))).toBe(false);
+    expect(manager.getAudience()).toMatchObject({ posture: 'open', allowedEmailDomains: [], selfRegistrationPermissionSet: 'member_default' });
+  });
+
+  it('a permission set saved alone under a declared invite_only is ignored with an error line naming it', async () => {
+    const { settings, manager, errors } = await boot({ declare: { audience: { posture: 'invite_only' } } });
+    await settings.setMany('auth', { audience_self_registration_permission_set: 'member_extended' });
+    await vi.waitFor(() => expect(errors().some((line) => line.includes('audience settings IGNORED'))).toBe(true));
+    const lines = errors().filter((line) => line.includes('audience settings IGNORED'));
+    expect(lines.every((line) => line.includes('auth.audience_self_registration_permission_set') && line.includes("'invite_only'"))).toBe(true);
+    expect(manager.getAudience().posture).toBe('invite_only');
+    expect(manager.getAudience().selfRegistrationPermissionSet).toBeUndefined();
+  });
+
+  it('CONTROL: a posture saved beside a domain list it does not read logs no IGNORED line (closing the wall leaves the field behind)', async () => {
+    const { settings, manager, errors } = await boot({
+      declare: { audience: { posture: 'open', selfRegistrationPermissionSet: 'member_default' } },
+    });
+    await settings.setMany('auth', { audience_posture: 'invite_only', audience_allowed_email_domains: 'acme.com' });
+    await vi.waitFor(() => expect(manager.getAudience().posture).toBe('invite_only'));
+    await settle();
+    expect(errors().filter((line) => line.includes('audience settings IGNORED'))).toEqual([]);
+  });
+
+  it('the posture cleared while a sibling stays stored: the declared posture returns and reads the stored sibling', async () => {
+    const { settings, manager } = await boot({
+      declare: {
+        audience: { posture: 'email_domain', allowedEmailDomains: ['acme.com', 'b.io'], selfRegistrationPermissionSet: 'member_default' },
+      },
+    });
+    await settings.setMany('auth', { audience_posture: 'open', audience_self_registration_permission_set: 'member_extended' });
+    await vi.waitFor(() => expect(manager.getAudience()).toMatchObject({ posture: 'open', selfRegistrationPermissionSet: 'member_extended' }));
+    await settings.setMany('auth', { audience_posture: null });
+    await vi.waitFor(() => expect(manager.getAudience().posture).toBe('email_domain'));
+    await settle();
+    expect(manager.getAudience()).toMatchObject({
+      posture: 'email_domain',
+      allowedEmailDomains: ['acme.com', 'b.io'],
+      selfRegistrationPermissionSet: 'member_extended',
+    });
+    const read = await audienceRead(settings, manager);
+    expect(read.runs).toEqual(read.page);
+  });
+
   it('CONTROL: a posture saved under a declared open, with no domain list stored or declared, is refused and open keeps ruling', async () => {
     const { settings, manager, errors } = await boot({
       declare: { audience: { posture: 'open', selfRegistrationPermissionSet: 'member_default' } },
@@ -678,7 +731,16 @@ describe('Setup → Authentication states the auth rate limit that runs while no
   const instanceRateLimit = async (manager: AuthManager) => {
     const auth: any = await manager.getAuthInstance();
     const context = await auth.$context;
-    return { received: auth.options.rateLimit ?? {}, resolved: context.rateLimit };
+    // Every instance carries the verification-code door's own rule, at the
+    // path code requests are counted under (`email-verification-code.ts`); a
+    // saved pair names no rule there, so what is read below is everything
+    // beside it.
+    const { [VERIFY_EMAIL_CODE_COUNT_PATH]: codeDoorRule, ...rules } = context.rateLimit.customRules ?? {};
+    expect(typeof codeDoorRule).toBe('function');
+    return {
+      received: auth.options.rateLimit ?? {},
+      resolved: { ...context.rateLimit, customRules: Object.keys(rules).length ? rules : undefined },
+    };
   };
   /** The per-endpoint cap a saved pair writes, as the auth instance holds it. */
   const SIGN_IN = '/sign-in/email';

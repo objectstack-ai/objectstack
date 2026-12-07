@@ -60,6 +60,7 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'article',
   'aside',
   'aspect-ratio',
+  'auth:authorized-assistants',
   'avatar',
   'avatar-stack',
   'b',

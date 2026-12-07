@@ -1,14 +1,28 @@
 import React from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Check, Plus, Search } from 'lucide-react';
 import { cn } from '@object-ui/components';
+import { OptionBadge } from '../OptionBadge.js';
 import { isImeKey } from './imeKey.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 
-/** One row of {@link InCellOptionList}: the value it writes and the text it shows. */
+/** One row of {@link InCellOptionList}: the value it writes, the text it shows and its colour. */
 export interface InCellOption {
   value: string;
   label: string;
+  /**
+   * The option's declared colour (a palette family name or a hex), so the row
+   * draws the badge the read face draws for it (objectstack#40007). Absent is
+   * the neutral badge.
+   */
+  color?: string;
 }
+
+/**
+ * Where the text being added sits in the translated "Add" row: the row draws
+ * that text as a badge, so the sentence is split around this mark. A
+ * private-use code point, which no translation and no typed tag carries.
+ */
+const ADD_TEXT_SLOT = '\uE000';
 
 /**
  * The option list a select, multi-select or tags field draws in the list
@@ -24,6 +38,12 @@ export interface InCellOption {
  *
  * - `initialQuery` — the search text it opens with: the line-item grid opens
  *   the list on a typed letter, which becomes the first letter of the search.
+ *
+ * Each row draws its option as the read face's badge ({@link OptionBadge}),
+ * with the check on the right of a selected row (objectstack#40007). With
+ * `multiple: true` the options chosen when the list opens come first, then a
+ * separator, then the rest; that order is taken once, on open, so a toggle
+ * moves no row. A single choice keeps the declared order.
  *
  * Enter that picks is kept from the grid (`stopPropagation`): the grid's own
  * Enter would commit the value it held before the pick. With no active row,
@@ -56,9 +76,26 @@ export function InCellOptionList({
   const { t } = useFieldTranslation();
   const listId = React.useId();
   const [query, setQuery] = React.useState(initialQuery ?? '');
+  // The options chosen when the list opened, taken once: they lead a
+  // multiple list, and a toggle while it is open moves no row
+  // (objectstack#40007). The list mounts on every open, so this is per open.
+  const [pinned] = React.useState<ReadonlySet<string>>(() => new Set(multiple ? selected : []));
+  const ordered = React.useMemo(
+    () =>
+      pinned.size === 0
+        ? options
+        : [...options.filter((o) => pinned.has(o.value)), ...options.filter((o) => !pinned.has(o.value))],
+    [options, pinned],
+  );
   const needle = query.trim().toLocaleLowerCase();
-  const shown = needle ? options.filter((o) => o.label.toLocaleLowerCase().includes(needle)) : options;
-  const addText = onAdd && query.trim() !== '' && !options.some((o) => o.label === query.trim()) ? query.trim() : null;
+  const shown = needle ? ordered.filter((o) => o.label.toLocaleLowerCase().includes(needle)) : ordered;
+  // The separator sits above the first row not pinned, when rows of both kinds are shown.
+  const firstUnpinned = shown.findIndex((o) => !pinned.has(o.value));
+  const separatorAt = pinned.size > 0 && firstUnpinned > 0 ? firstUnpinned : -1;
+  const addText =
+    onAdd && query.trim() !== '' && !options.some((o) => o.label === query.trim() || o.value === query.trim())
+      ? query.trim()
+      : null;
   // The "Add" row leads, so Enter after typing a new tag adds it rather than
   // toggling a longer tag that contains the text. A named exception to the
   // rule that a real match ranks above the free-text row (ruling record
@@ -71,7 +108,7 @@ export function InCellOptionList({
   // first row once the user types; -1 is "none". It is an index into the FULL
   // list, which is the list shown again when the search box is cleared (an
   // index into the filtered list would land on another option then).
-  const initialActive = multiple ? -1 : options.findIndex((o) => selected.includes(o.value));
+  const initialActive = multiple ? -1 : ordered.findIndex((o) => selected.includes(o.value));
   const [active, setActive] = React.useState(() => (query.trim() ? 0 : initialActive));
   const listRef = React.useRef<HTMLUListElement | null>(null);
 
@@ -106,30 +143,45 @@ export function InCellOptionList({
   };
 
   const activeId = active >= 0 && active < rowCount ? `${listId}-${active}` : undefined;
+  const [addBefore = '', addAfter = ''] =
+    addText !== null ? t('fields.tags.add', { value: ADD_TEXT_SLOT }).split(ADD_TEXT_SLOT).map((part) => part.trim()) : [];
+
+  // The row: the badge at the left edge of every row (no leading column), the
+  // check last, on the right, visible only on a selected row.
+  const rowClass = (isActive: boolean) =>
+    cn(
+      'flex h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm',
+      isActive && 'bg-accent text-accent-foreground',
+    );
 
   return (
     <div className="flex w-full flex-col gap-1" data-slot="in-cell-options" data-testid={testId}>
-      <input
-        {...inputProps}
-        type="text"
-        role="combobox"
-        aria-expanded="true"
-        aria-controls={listId}
-        aria-activedescendant={activeId}
-        aria-autocomplete="list"
-        autoComplete="off"
-        value={query}
-        placeholder={placeholder ?? t('fields.options.search')}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setActive(e.target.value.trim() ? 0 : initialActive);
-        }}
-        onKeyDown={onKeyDown}
-        className={cn(
-          'h-8 w-full rounded-sm border border-input bg-background px-2 text-sm outline-none',
-          'focus-visible:ring-1 focus-visible:ring-ring',
-        )}
-      />
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <input
+          {...inputProps}
+          type="text"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-activedescendant={activeId}
+          aria-autocomplete="list"
+          autoComplete="off"
+          value={query}
+          placeholder={placeholder ?? t('fields.options.search')}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(e.target.value.trim() ? 0 : initialActive);
+          }}
+          onKeyDown={onKeyDown}
+          // A borderless row over the list (objectstack#40007): the line under
+          // it is the only edge, the search icon leads.
+          className="h-8 w-full rounded-none border-0 border-b border-input bg-transparent pl-7 pr-2 text-sm outline-none"
+        />
+      </div>
       <ul
         ref={listRef}
         id={listId}
@@ -147,19 +199,21 @@ export function InCellOptionList({
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => pickRow(0)}
             onPointerMove={() => setActive(0)}
-            className={cn(
-              'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm',
-              active === 0 && 'bg-accent text-accent-foreground',
-            )}
+            className={rowClass(active === 0)}
           >
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t('fields.tags.add', { value: addText })}</span>
+            <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+            {/* The typed text is the badge it becomes (objectstack#40007). The
+                spaces keep the words apart in the row's text (its accessible
+                name); a flex row draws no whitespace-only text. */}
+            {addBefore ? <><span className="shrink-0">{addBefore}</span>{' '}</> : null}
+            <OptionBadge label={addText} />
+            {addAfter ? <>{' '}<span className="shrink-0">{addAfter}</span></> : null}
           </li>
         ) : null}
         {shown.map((o, at) => {
           const i = at + lead;
           const isSelected = selected.includes(o.value);
-          return (
+          const row = (
             <li
               key={o.value}
               id={`${listId}-${i}`}
@@ -175,14 +229,24 @@ export function InCellOptionList({
                 pickRow(i);
               }}
               onPointerMove={() => setActive(i)}
-              className={cn(
-                'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm',
-                i === active && 'bg-accent text-accent-foreground',
-              )}
+              className={rowClass(i === active)}
             >
-              <Check className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
-              <span className="truncate">{o.label}</span>
+              <OptionBadge label={o.label} color={o.color} />
+              {/* Kept in the row's width when unselected (invisible), so the
+                  popover, sized to its widest row, never clips a check. */}
+              <Check
+                data-slot="in-cell-option-check"
+                className={cn('ml-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
+                aria-hidden="true"
+              />
             </li>
+          );
+          if (at !== separatorAt) return row;
+          return (
+            <React.Fragment key={o.value}>
+              <li role="presentation" aria-hidden="true" data-slot="in-cell-options-separator" className="my-1 border-t" />
+              {row}
+            </React.Fragment>
           );
         })}
         {rowCount === 0 ? (

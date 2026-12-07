@@ -12,6 +12,7 @@ import { SchemaRegistry } from '@objectstack/objectql';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
+import '@objectstack/cloud-connection';
 import '@objectstack/runtime';
 import {
   findHostConfig,
@@ -966,6 +967,30 @@ describe('servedPlatform (#22506)', () => {
     const out = await buildSchemaMigrationPlugins({ basePlugins: [], cwd: dir, servedPlatform: {} });
     expect(out.plugins.filter((p: any) => p?.name === 'com.objectstack.service.queue')).toHaveLength(1);
     expect(out.plugins.some((p: any) => p?.constructor?.name === 'QueueServicePlugin')).toBe(false);
+  }, 60_000);
+
+  it('[#40004] composes the install-local door `serve` mounts on its air-gapped arm, for its declarations (`sys_unmanaged_copy`); a host\'s own door wins', async () => {
+    const savedCloud = process.env.OS_CLOUD_URL;
+    process.env.OS_CLOUD_URL = 'off';
+    try {
+      const out = await buildSchemaMigrationPlugins({ basePlugins: [], cwd: project(APP), servedPlatform: {} });
+      const doors = out.plugins.filter((p: any) => p?.name === 'com.objectstack.runtime.marketplace-install-local');
+      expect(doors.map((p: any) => p?.constructor?.name)).toEqual(['MarketplaceInstallLocalPlugin']);
+      expect(out.notes.join(' ')).toContain('MarketplaceInstallLocalPlugin');
+
+      const dir = project([
+        "class OwnDoor { name = 'com.objectstack.runtime.marketplace-install-local'; async init() {} }",
+        'export default { plugins: [new OwnDoor()] };',
+        '',
+      ].join('\n'));
+      const host = await buildSchemaMigrationPlugins({ basePlugins: [], cwd: dir, servedPlatform: {} });
+      const hostDoors = host.plugins.filter((p: any) => p?.name === 'com.objectstack.runtime.marketplace-install-local');
+      expect(hostDoors).toHaveLength(1);
+      expect(host.plugins.some((p: any) => p?.constructor?.name === 'MarketplaceInstallLocalPlugin')).toBe(false);
+    } finally {
+      if (savedCloud === undefined) delete process.env.OS_CLOUD_URL;
+      else process.env.OS_CLOUD_URL = savedCloud;
+    }
   }, 60_000);
 
   it('no secret and not a development boot: no auth family, and the note names the command that composes it', async () => {

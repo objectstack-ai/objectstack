@@ -441,3 +441,18 @@ describe('RelatedList.enlargedGridExportOff-39475', () => {
     expect(h.schema.exportOptions).toEqual({ formats: [] });
   });
 });
+
+/**
+ * objectstack#40009 — a related list has no Actions column: its enlarged face
+ * asks the grid, on the host channel, for the row-edge overlay, so a row's
+ * actions show at its right edge on hover, on focus and while its menu is
+ * open. Never a node key: the grid's authorable face does not carry it.
+ */
+describe('the enlarged related tab asks the grid for the row-actions overlay (objectstack#40009)', () => {
+  it('passes rowActionsPlacement: overlay on the host channel, not on the node', async () => {
+    renderList();
+    await waitFor(() => expect(h.props?.rowCount).toBe(TOTAL));
+    expect(h.props.rowActionsPlacement).toBe('overlay');
+    expect(h.schema).not.toHaveProperty('rowActionsPlacement');
+  });
+});

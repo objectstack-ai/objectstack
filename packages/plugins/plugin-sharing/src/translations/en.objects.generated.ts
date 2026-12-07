@@ -417,6 +417,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "By Object"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "The name must start with a lowercase letter and use only lowercase letters, digits and underscores, such as route_web_leads. It identifies the rule and cannot be the name of a rule an installed app provides."
+      }
     }
   }
 };

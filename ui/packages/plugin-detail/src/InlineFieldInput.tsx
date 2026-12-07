@@ -79,9 +79,9 @@ export const INLINE_PLAIN_TEXT_INPUT_TESTID = 'inline-plain-text-input';
  * single-line `<input type="text">`, and the browser strips line breaks from
  * the value it is seeded with — one keystroke and the flattened text is what
  * gets written. The members left here are single-line types, which is what
- * makes "nothing is lost" true of them. `html` / `richtext` are absent because
- * the hosts never open an editor for them at all (they are in the fields
- * package's shared exclusion, consulted since #4228).
+ * makes "nothing is lost" true of them. `html` / `richtext` are absent for
+ * the same reason as `markdown`: their value is multi-line source, routed to
+ * `TextAreaField` (objectstack#40011).
  */
 export const INLINE_PLAIN_TEXT_FIELD_TYPES = new Set<string>([
   'text',
@@ -139,7 +139,10 @@ export const INLINE_ROUTED_FIELD_TYPES = new Set<string>([
   'image', 'avatar', 'signature', 'file', 'video', 'audio',
   // Long-form markup source — the same exemption (objectui#11541): a row can
   // host a multi-line editor, and the terminal input is one line.
-  'markdown',
+  // `html` / `richtext` share it since objectstack#40011: their value is HTML
+  // source, a plain string, and the row reads it back through the sanitizing
+  // read renderer.
+  'markdown', 'html', 'richtext',
   // Multi-line plain text (objectui#11562). Not in the shared exclusion, so
   // the hosts always opened an editor for it; it was class D until the
   // terminal input's one line was measured to drop its line breaks.
@@ -412,9 +415,10 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // breaks from the value it is seeded with — "a one-line text box is lossy",
   // the reason #4228 recorded for keeping markdown out of this row, and the
   // reason a stored multi-line note lost its line breaks on the first keystroke
-  // while `textarea` still edited there. `html` / `richtext` never reach this
-  // component: the hosts' gate still excludes them.
-  if (editType === 'markdown' || editType === 'textarea') {
+  // while `textarea` still edited there. `html` / `richtext` take the same
+  // branch since objectstack#40011: their value is HTML source, edited as text
+  // and read back through the sanitizing read renderer.
+  if (editType === 'markdown' || editType === 'html' || editType === 'richtext' || editType === 'textarea') {
     return <TextAreaField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} />;
   }
   // Reference fields (lookup / master_detail / tree / user / owner) store an id

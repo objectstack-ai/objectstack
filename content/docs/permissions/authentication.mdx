@@ -602,6 +602,40 @@ const response = await fetch('http://localhost:3000/api/v1/auth/send-verificatio
 const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?token=${token}`);
 ```
 
+#### Verify Email with the 6-Digit Code
+
+The verification mail also carries a 6-digit code, with the link's expiry, so a
+person can verify on a device other than the one that holds the mail. The code
+is a short alias of the link: send it with the address to the same door, and a
+correct one is answered exactly as the link is (the same checks, the same
+sign-in when `emailVerification.autoSignInAfterVerification` is on).
+
+```typescript
+const params = new URLSearchParams({ email: 'ada@example.com', code: '305417' });
+const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?${params}`, {
+  credentials: 'include',
+});
+```
+
+- A correct code works once, also when two checks carrying it arrive together.
+- `400 VERIFICATION_CODE_INVALID`: a wrong code, a malformed one, or an address
+  that holds no code (all three answer the same).
+- `400 VERIFICATION_CODE_EXPIRED`: the code outlived the link's expiry.
+- `429 VERIFICATION_CODE_ATTEMPTS_EXHAUSTED`: the address used its checks. An
+  address may check at most five codes in any hour, and a spent allowance stays
+  spent for up to two hours. The count belongs to the address, not to the code:
+  a resend gives no new tries, and a link that expires sooner does not end the
+  count. The link in the mail keeps working.
+- An expired code, a malformed one, or an address that holds no code uses no
+  check.
+- Where better-auth's rate limiter is on (production by default), code requests
+  are limited to 10 a minute per client address, counted apart from link
+  clicks, which keep the limit they had. `rateLimit.customRules['/verify-email']`
+  overrides both, each still counted on its own.
+
+The mail confirming an email **change** carries no code; it is rendered from its
+own template, `auth.confirm_email_change`.
+
 ### Phone-Number Authentication (SMS OTP)
 
 Phone numbers are a first-class sign-in identifier (better-auth `phoneNumber`
@@ -1920,7 +1954,7 @@ All endpoints are available under `/api/v1/auth/*`:
 #### Email Verification
 
 - `POST /api/v1/auth/send-verification-email` - Send verification email
-- `GET /api/v1/auth/verify-email` - Verify email with token
+- `GET /api/v1/auth/verify-email` - Verify email with token, or with `email` and the 6-digit `code` from the same mail ([details](#verify-email-with-the-6-digit-code))
 
 #### OAuth
 

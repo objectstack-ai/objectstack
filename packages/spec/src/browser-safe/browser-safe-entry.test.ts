@@ -1,0 +1,69 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `@objectstack/spec/browser-safe` re-exports, it never declares (#40029).
+ *
+ * Every value the entry serves must be the SAME object its home subpath serves,
+ * so a consumer that switches an import from `@objectstack/spec/ui` (or
+ * `/data`, `/system`, …) to `@objectstack/spec/browser-safe` gets an identical
+ * binding: same function, same frozen list, same map. A second declaration
+ * would be a second source of truth that drifts — and `check:dual-source-exports`
+ * would read it as two declarations sharing a name.
+ *
+ * The zod-free half of the contract is not asserted here: it is a property of
+ * the BUILT graph, which `check:browser-reachable-entries` reads
+ * (`browser-reachable-entries.json`, `externals: []`).
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import * as BrowserSafe from './index';
+import * as Automation from '../automation/index';
+import * as Data from '../data/index';
+import * as Kernel from '../kernel/index';
+import * as MetaSpelling from '../meta-spelling/index';
+import * as Shared from '../shared/index';
+import * as System from '../system/index';
+import * as Ui from '../ui/index';
+
+const HOMES: Readonly<Record<string, Record<string, unknown>>> = {
+  '@objectstack/spec/automation': Automation,
+  '@objectstack/spec/data': Data,
+  '@objectstack/spec/kernel': Kernel,
+  '@objectstack/spec/meta-spelling': MetaSpelling,
+  '@objectstack/spec/shared': Shared,
+  '@objectstack/spec/system': System,
+  '@objectstack/spec/ui': Ui,
+};
+
+const names = Object.keys(BrowserSafe).sort();
+
+describe('@objectstack/spec/browser-safe', () => {
+  it('serves the names the console first load reads (positive control: the list is not empty)', () => {
+    // A barrel that silently exported nothing would pass the identity loop
+    // below vacuously; these are names the card names.
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS']) {
+      expect(names).toContain(name);
+    }
+    expect(names.length).toBeGreaterThanOrEqual(50);
+  });
+
+  it.each(names)('%s is the same object its home subpath serves', (name) => {
+    const value = (BrowserSafe as Record<string, unknown>)[name];
+    expect(value).toBeDefined();
+    const homes = Object.entries(HOMES).filter(([, mod]) => Object.prototype.hasOwnProperty.call(mod, name));
+    expect(homes.map(([sub]) => sub), `${name} is served by no home subpath`).not.toEqual([]);
+    for (const [sub, mod] of homes) {
+      expect(mod[name], `${name} via ${sub}`).toBe(value);
+    }
+  });
+
+  it('the moved view filter-operator vocabulary still answers through ./ui unchanged', () => {
+    expect(Ui.normalizeFilterOperator('notIn')).toBe('not_in');
+    expect(Ui.normalizeFilterOperator('constructor')).toBe('constructor');
+    expect(Ui.VIEW_FILTER_LIST_VALUE_OPERATORS).toEqual(['in', 'not_in']);
+    expect(Ui.VIEW_FILTER_PAIR_VALUE_OPERATORS).toEqual(['between']);
+    // The schema still folds through the moved function: an alias parses to canonical.
+    expect(Ui.ViewFilterRuleSchema.parse({ field: 'status', operator: 'eq', value: 'open' }).operator).toBe('equals');
+  });
+});

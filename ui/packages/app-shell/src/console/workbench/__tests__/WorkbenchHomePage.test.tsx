@@ -65,8 +65,10 @@ vi.mock('@object-ui/plugin-chatbot/core', async (importOriginal) => ({
 }));
 
 let appsFixture: any[] = [];
+// Whether the metadata provider's first read is still out (the page's hold).
+let metadataLoading = false;
 vi.mock('../../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: appsFixture, loading: false }),
+  useMetadata: () => ({ apps: appsFixture, loading: metadataLoading }),
 }));
 let recentFixture: any[] = [];
 vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: recentFixture }) }));
@@ -153,6 +155,7 @@ beforeEach(() => {
   viewer.approvalsReadable = true;
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
+  metadataLoading = false;
   agentsFixture = [{ name: 'ask' }];
   buildCapable = false;
   approvalsWaiting = 2;
@@ -315,6 +318,25 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(screen.getByTestId('workbench-add-apps-authoring-gate')).toHaveTextContent('«home.build.noCapability»');
     expect(screen.queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkbenchHomePage: its own hold draws the home skeleton (objectstack#39927)', () => {
+  it('while the first metadata read is out it draws the route slot\'s home skeleton, no "Loading" line', () => {
+    metadataLoading = true;
+    render(<WorkbenchHomePage />);
+    const hold = screen.getByTestId('workbench-home-loading');
+    // The same component and kind the route slot and the module loader draw.
+    expect(hold).toHaveAttribute('data-skeleton-kind', 'workbench-home');
+    expect(hold.querySelector('[data-skeleton-shape="home"]')).not.toBeNull();
+    expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-home')).not.toBeInTheDocument();
+  });
+
+  it('once the read lands the page replaces it', () => {
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('workbench-home-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-home')).toBeInTheDocument();
   });
 });
 

@@ -24,10 +24,8 @@
  * quick-create, the Gantt's drag, resize, progress handle, dependency link and in-place edit
  * (`@object-ui/plugin-gantt` `ganttHandLock.ts`), the timesheet cell, and the
  * command palette's create-as prefill. The in-app assistant acting for a
- * person is a hand surface too; its writes run in the AI service, which links
- * this package but does not read this verdict yet: today it applies only the
- * always-on `uiReadonly` lock, with its own check (objectstack-ai/cloud#5396),
- * and the full verdict waits for the cloud pin to read it
+ * person is a hand surface too: its writes run in the AI service, which reads
+ * this same verdict, `uiReadonly` and `uiReadonlyWhen` alike
  * (objectstack-ai/cloud#5395; see "Why it lives in this package" below).
  * NOT hand surfaces, and so still on the raw `readonly` read: the import
  * wizard's target mapping (an import keeps the write) and the Studio/designer

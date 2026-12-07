@@ -242,6 +242,56 @@ const REGISTRY_FIXTURES: Record<string, RegistryFixture> = {
     // comment (objectui#2762), so byte-equality is not available.
     roundTrip: 'ships the undeclared `whitespace-nowrap` edit and its comment (objectui#2762)',
   },
+  checkbox: {
+    url: 'https://ui.shadcn.com/r/styles/default/checkbox.json',
+    repoPath: 'apps/v4/public/r/styles/default/checkbox.json',
+    // Captured for objectstack#40006 at the same commit as the families above,
+    // from `raw.githubusercontent.com`; the same capture reproduces `dialog`'s
+    // recorded sha256 byte for byte.
+    headSha: '8a7701ec27eb9cb8e0377db769fbe6d744113c52',
+    sha256: '5871e0fcea1a35aa9be9a11fc469184cbb8346b1d4bd7703bb720d436c91b744',
+    roundTrip: true,
+  },
+  drawer: {
+    url: 'https://ui.shadcn.com/r/styles/default/drawer.json',
+    repoPath: 'apps/v4/public/r/styles/default/drawer.json',
+    // Captured for objectstack#40006, as `checkbox` above.
+    headSha: '8a7701ec27eb9cb8e0377db769fbe6d744113c52',
+    sha256: '774316527ddc577fc54012a0c898ebcf7cf8f11152126e550828b53004a5b70c',
+    roundTrip: true,
+  },
+  popover: {
+    url: 'https://ui.shadcn.com/r/styles/default/popover.json',
+    repoPath: 'apps/v4/public/r/styles/default/popover.json',
+    // Captured for objectstack#40006, as `checkbox` above.
+    headSha: '8a7701ec27eb9cb8e0377db769fbe6d744113c52',
+    sha256: '2c2df5b95da92b31cb5fd9f9963617a6f5acb1d14217ba91297860dd0e7e673e',
+    roundTrip: 'ships the undeclared Tailwind v4 `origin-(--radix-…)` spelling (shadcn-components.json)',
+  },
+  'hover-card': {
+    url: 'https://ui.shadcn.com/r/styles/default/hover-card.json',
+    repoPath: 'apps/v4/public/r/styles/default/hover-card.json',
+    // Captured for objectstack#40006, as `checkbox` above.
+    headSha: '8a7701ec27eb9cb8e0377db769fbe6d744113c52',
+    sha256: 'dcb793b8b1202b1634d791a993acadca0cfc3043a93b98c91a627fbff794f384',
+    roundTrip: 'ships the undeclared Tailwind v4 `origin-(--radix-…)` spelling (shadcn-components.json)',
+  },
+  select: {
+    url: 'https://ui.shadcn.com/r/styles/default/select.json',
+    repoPath: 'apps/v4/public/r/styles/default/select.json',
+    // Captured for objectstack#40006, as `checkbox` above.
+    headSha: '8a7701ec27eb9cb8e0377db769fbe6d744113c52',
+    sha256: '79888d8afa95a5eb89cf0395e3e5a64d9c30264ea802d2bf3f6e52d8850d6304',
+    roundTrip: 'ships undeclared local edits (the Tailwind v4 `(--radix-…)` spelling, the guarded Root wrapper; shadcn-components.json)',
+  },
+  'context-menu': {
+    url: 'https://ui.shadcn.com/r/styles/default/context-menu.json',
+    repoPath: 'apps/v4/public/r/styles/default/context-menu.json',
+    // Captured for objectstack#40006, as `checkbox` above.
+    headSha: '8a7701ec27eb9cb8e0377db769fbe6d744113c52',
+    sha256: '6d27eda2a6e3e6ca4c87854532d35601a2bc843099ba174bda00ed7134d31eda',
+    roundTrip: 'ships the undeclared Tailwind v4 `origin-(--radix-…)` spelling (shadcn-components.json)',
+  },
 };
 
 /** The captured registry bytes for `name`, exactly as served (pre-rewrite). */
@@ -773,12 +823,14 @@ describe('phone touch targets on menu rows and tabs (objectstack#29215)', () => 
   const UPSTREAM_DROPDOWN_MENU = upstreamFor('dropdown-menu');
   const UPSTREAM_TABS = upstreamFor('tabs');
 
-  it('dropdown-menu declares the three row patches and the label weight patch', () => {
+  it('dropdown-menu declares the three row patches, the label weight patch and the overlay shadow', () => {
     expect(LOCAL_PATCHES['dropdown-menu'].map((p: { id: string }) => p.id)).toEqual([
       'dropdown-menu-sub-trigger-phone-touch-target',
       'dropdown-menu-item-phone-touch-target',
       'dropdown-menu-choice-item-phone-touch-target',
       'dropdown-menu-label-medium-weight',
+      'dropdown-menu-sub-content-overlay-shadow',
+      'dropdown-menu-content-overlay-shadow',
     ]);
   });
 
@@ -798,10 +850,14 @@ describe('phone touch targets on menu rows and tabs (objectstack#29215)', () => 
       const result = applyLocalPatches(name, upstream());
       expect(result.failed).toEqual([]);
 
-      // The menu label's weight is the one desktop class a dropdown-menu patch
-      // changes (`dropdown-menu-label-medium-weight`, pinned on its own below).
+      // The desktop classes a dropdown-menu patch changes are the menu label's
+      // weight (`dropdown-menu-label-medium-weight`, pinned on its own below)
+      // and the two content surfaces' elevation (objectstack#40006, pinned in
+      // its own suite).
       const before = classStrings(
-        upstream().replace('"px-2 py-1.5 text-sm font-semibold",', '"px-2 py-1.5 text-sm font-medium",'),
+        upstream()
+          .replace('"px-2 py-1.5 text-sm font-semibold",', '"px-2 py-1.5 text-sm font-medium",')
+          .replace(/p-1 text-popover-foreground shadow-(md|lg) /g, 'p-1 text-popover-foreground shadow-overlay '),
       );
       const after = classStrings(result.content);
       expect(after).toHaveLength(before.length);
@@ -878,7 +934,8 @@ describe('phone touch targets on menu rows and tabs (objectstack#29215)', () => 
     expect(result.failed.map((p: { id: string; found: number }) => `${p.id} (found ${p.found}x)`)).toEqual([
       'dropdown-menu-item-phone-touch-target (found 0x)',
     ]);
-    expect(result.applied).toHaveLength(3);
+    // The other two row patches, the label weight and the two overlay shadows.
+    expect(result.applied).toHaveLength(5);
   });
 
   it('refuses when the checkbox and radio items stop sharing their class string', () => {
@@ -1203,5 +1260,47 @@ describe('shipped sidebar.tsx keeps the Tailwind v4 custom-property spelling (ob
       varCallsInsideArbitraryValues: 6,
       v3BareVar: 0,
     });
+  });
+});
+
+/**
+ * objectstack#40006 — the console's look is the library's own. What the
+ * console used to draw with global `!important` rules keyed on roles and class
+ * lists is now each primitive's class: the checkbox corner, the drawer and
+ * sheet dim, the bottom drawer's top corner, and the floating surfaces'
+ * elevation. Read from the files that ship, so a forced sync that drops one is
+ * red here as well as in the marker check above.
+ */
+describe('shadcn local patches — the library carries the console look (objectstack#40006)', () => {
+  const shipped = (name: string) => fs.readFileSync(path.join(uiDir, `${name}.tsx`), 'utf-8');
+
+  it('the checkbox draws a fixed 4px corner, not the theme-driven rounded-sm', () => {
+    const src = shipped('checkbox');
+    expect(src).toContain('rounded-[4px]');
+    expect(src).not.toMatch(/\brounded-sm\b/);
+  });
+
+  it.each(['drawer', 'sheet'])('the %s overlay takes DRAWER_OVERLAY_SURFACE, not 80%% black', (name) => {
+    const src = shipped(name);
+    expect(src).toContain('import { DRAWER_OVERLAY_SURFACE } from "../lib/dialog-surface"');
+    expect(src).toContain('DRAWER_OVERLAY_SURFACE,');
+    expect(src).not.toContain('bg-black/80');
+  });
+
+  it('the bottom drawer draws a 1.25rem top corner', () => {
+    expect(shipped('drawer')).toContain('rounded-t-[1.25rem]');
+    expect(shipped('drawer')).not.toContain('rounded-t-[10px]');
+  });
+
+  it.each([
+    ['popover', 1],
+    ['hover-card', 1],
+    ['select', 1],
+    ['context-menu', 2],
+    ['dropdown-menu', 2],
+  ] as const)('every %s content surface takes shadow-overlay (%i)', (name, count) => {
+    const src = shipped(name);
+    expect(src.split('text-popover-foreground shadow-overlay').length - 1).toBe(count);
+    expect(src).not.toMatch(/text-popover-foreground shadow-(md|lg)\b/);
   });
 });

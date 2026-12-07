@@ -38,7 +38,6 @@ export const de: TranslationData = {
         nav_account_menu_settings: { label: 'Kontoeinstellungen' },
         nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profil' },
-        nav_account_mobile_app: { label: 'Mobile-App' },
         nav_account_notifications: { label: 'Benachrichtigungen' },
         nav_account_notification_settings: { label: 'Benachrichtigungseinstellungen' },
         nav_account_approvals: { label: 'Meine ausstehenden Genehmigungen' },
@@ -51,6 +50,7 @@ export const de: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'KI-Assistenten verbinden' },
+        nav_authorized_assistants: { label: 'Autorisierte KI-Assistenten' },
       },
     },
     setup: {
@@ -278,9 +278,11 @@ export const de: TranslationData = {
     },
     connect_agent: {
       label: 'KI-Assistenten verbinden',
-      subtitle:
-        'Arbeiten Sie in diesem System über Claude, Doubao und andere KI-Assistenten. '
-        + 'Jeder handelt als Sie: Er sieht und ändert nur, was Ihre eigenen Berechtigungen erlauben.',
+      subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
+    },
+    authorized_assistants: {
+      label: 'Autorisierte KI-Assistenten',
+      subtitle: 'Die KI-Assistenten, denen Sie erlaubt haben, als Sie zu handeln. Widerrufen Sie einen, kann er dieses System nicht mehr erreichen.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

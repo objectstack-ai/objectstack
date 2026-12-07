@@ -32,6 +32,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
 import { ConsoleBootFallback, ConsoleBootShell } from '../ConsoleBootShell';
 import { LoadingFallback } from '../ConsoleShell';
 import { RedirectWithRouteSkeleton, RedirectWithSplash } from '../../chrome/RedirectWithSplash';
+import { LAST_LANDING_KIND_KEY } from '../lastLandingKind';
 
 const RECORD = '/apps/crm/account/record/acc_1';
 
@@ -235,5 +236,72 @@ describe('the route slot\'s skeleton comes from the URL alone (objectstack#39926
     );
     expect(document.querySelector('[data-testid="dashboard"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="route-redirect-skeleton"]')).toBeNull();
+  });
+});
+
+describe('the kept landing kind on the app root, `/` and `/home` (objectstack#39928)', () => {
+  const slotKind = () =>
+    document.querySelector('[data-testid="route-metadata-skeleton"]')?.getAttribute('data-skeleton-kind');
+  const setWidth = (w: number) =>
+    Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true });
+  const width = window.innerWidth;
+  afterEach(() => {
+    setWidth(width);
+    localStorage.clear();
+  });
+
+  it('the app root draws the kind its last landing drew from 768 px up, and `home` on a phone, whose root is its menu', () => {
+    setWidth(1440);
+    at('/apps/crm', <ConsoleBootShell />);
+    expect(slotKind(), 'nothing kept').toBe('home');
+    cleanup();
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'workbench-home');
+    at('/apps/crm', <ConsoleBootShell />);
+    expect(slotKind()).toBe('workbench-home');
+    cleanup();
+    // A route the URL names keeps its own kind.
+    at('/apps/crm/account', <ConsoleBootShell />);
+    expect(slotKind()).toBe('grid');
+    cleanup();
+    setWidth(375);
+    at('/apps/crm', <ConsoleBootShell />);
+    expect(slotKind(), 'phone').toBe('home');
+  });
+
+  it('`/` and `/home` draw the frame in the kept kind from 768 px up, once the session has a user', () => {
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'dashboard');
+    for (const w of [1440, 1024, 768]) {
+      setWidth(w);
+      for (const path of ['/', '/home']) {
+        at(path, <ConsoleBootFallback />);
+        expect(shell(), `${path} @${w}`).not.toBeNull();
+        expect(slotKind(), `${path} @${w}`).toBe('dashboard');
+        // The desktop chrome an app draws: the sidebar, no top bar.
+        expect(shell()!.querySelector('[data-boot-sidebar-head]'), `${path} @${w}`).not.toBeNull();
+        expect(shell()!.querySelector('header'), `${path} @${w}`).toBeNull();
+        cleanup();
+      }
+    }
+  });
+
+  it('`/` and `/home` keep the splash with nothing kept, on a phone, before the session answers, and with no user', () => {
+    setWidth(1440);
+    const splashOnly = (path: string, why: string) => {
+      at(path, <ConsoleBootFallback />);
+      expect(shell(), `${path}: ${why}`).toBeNull();
+      expect(splashMarker(), `${path}: ${why}`).not.toBeNull();
+      cleanup();
+    };
+    splashOnly('/home', 'nothing kept');
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'grid');
+    for (const path of ['/login', '/docs', '/organizations', '/homes']) splashOnly(path, 'not a landing resolver');
+    authState.isLoading = true;
+    splashOnly('/home', 'session read out');
+    authState.isLoading = false;
+    authState.user = null;
+    splashOnly('/', 'no user');
+    authState.user = { id: 'u_35981', name: 'Ada Admin' };
+    setWidth(375);
+    splashOnly('/home', 'phone');
   });
 });

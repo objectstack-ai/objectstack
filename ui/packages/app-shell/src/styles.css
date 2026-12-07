@@ -37,33 +37,6 @@
   animation: shimmer 1.6s linear infinite;
 }
 
-/* Press feedback for shadcn-style Button components.
- *
- * The cva base in `packages/components/src/ui/button.tsx` always emits
- * this 6-class combination on the outermost element:
- *   inline-flex + whitespace-nowrap + rounded-md + text-sm +
- *   font-medium + ring-offset-background
- *
- * That intersection is specific enough to scope the rule to Button
- * (and `asChild` <a> Buttons) while leaving cmdk rows, SidebarNav
- * links, native input[type=submit], and bare <button> in third-party
- * libraries untouched.
- *
- * Gated on `prefers-reduced-motion: no-preference` so reduced-motion
- * users see a hard click with no transform.
- *
- * Failure mode: if shadcn upstream changes the cva base class
- * combination, the selector silently no-longer matches and we lose
- * the animation — no UI breakage. Search the cva base string in
- * `ui/button.tsx` to locate and update this rule when that happens.
- */
-@media (prefers-reduced-motion: no-preference) {
-  :is(button, a).inline-flex.whitespace-nowrap.rounded-md.text-sm.font-medium.ring-offset-background:not(:disabled):active {
-    transform: scale(0.97);
-    transition: transform 100ms cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-
 /* ===========================================================================
  * Print layout (objectui#4462).
  *

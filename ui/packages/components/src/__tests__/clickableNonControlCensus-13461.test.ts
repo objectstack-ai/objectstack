@@ -244,6 +244,9 @@ const NOT_CONTROLS: Array<[file: string, key: string, reason: string]> = [
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
   ['packages/plugin-grid/src/components/RowActionMenu.tsx', 'div · stopPropagation', GUARD],
+  // The row-hover overlay cluster (objectstack#40009), the same wrapper as RowActionMenu's: it keeps a click on its
+  // menu trigger or its padding from opening the row's record.
+  ['packages/plugin-grid/src/objectGridRowActionsOverlay.tsx', 'div · stopPropagation', GUARD],
   // A card's field cell: it stops a click on a link or button inside from also opening the card.
   ['packages/plugin-list/src/ObjectGallery.tsx', 'div · closest,stopPropagation', GUARD],
 ];

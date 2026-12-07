@@ -140,8 +140,8 @@ describe('InboxPopover — a right-side full-height panel (objectstack#34589)', 
     // the popover's 320 px list cap is gone: the rows scroll in the height left
     expect(panel.innerHTML).not.toContain('max-h-80');
     expect(within(panel).getByTestId('inbox-notifications-scroll').className).toContain('flex-1');
-    // no dimming layer is mounted over the page
-    expect(document.querySelector('.bg-black\\/80')).toBeNull();
+    // no dimming layer is mounted over the page (the sheet dims with bg-black/35 since objectstack#40006)
+    expect(document.querySelector('.bg-black\\/35, .bg-black\\/80')).toBeNull();
   });
 
   it('stays open when the page beside it is clicked, and the click reaches the page', async () => {

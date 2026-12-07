@@ -50,6 +50,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AuthManager, normalizeAuthEmailLocale, authEmailLocaleFromRequest } from './auth-manager';
+import { memoryVerificationStore } from './__tests__/verification-store.testkit';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 vi.mock('better-auth', () => ({
   betterAuth: vi.fn(() => ({ handler: vi.fn(), api: {} })),
@@ -90,7 +94,7 @@ async function boot(locale: string | undefined, extra: Record<string, unknown> =
   let capturedConfig: any;
   (betterAuth as any).mockImplementation((config: any) => {
     capturedConfig = config;
-    return { handler: vi.fn(), api: {} };
+    return { handler: vi.fn(), api: {}, $context: Promise.resolve({ internalAdapter: memoryVerificationStore() }) };
   });
   const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const manager = new AuthManager({
@@ -1106,7 +1110,7 @@ describe("#15106 — the magic link reads the recipient's own sys_user.locale", 
     let capturedConfig: any;
     (betterAuth as any).mockImplementation((config: any) => {
       capturedConfig = config;
-      return { handler: vi.fn(), api: {} };
+      return { handler: vi.fn(), api: {}, $context: Promise.resolve({ internalAdapter: memoryVerificationStore() }) };
     });
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const manager = new AuthManager({

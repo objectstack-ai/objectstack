@@ -17,7 +17,7 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 import { valueSchemaFor, resolveFieldScale } from '@objectstack/spec/data';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
-import { Badge, Avatar, AvatarImage, AvatarFallback, Button, Checkbox, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
+import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
 import { Check, Copy, Phone as PhoneIcon, MapPin, CircleQuestionMark, Lock, Star } from 'lucide-react';
 import { useObjectTranslation, classifyLoadError } from '@object-ui/react';
 import { SchemaRendererContext as _SchemaRendererContext } from '@object-ui/react';
@@ -31,6 +31,7 @@ import { formatAddress, type AddressValue } from './widgets/address-format.js';
 import { referenceRecordCache, referenceRecordKey, heldReferenceRecord } from './widgets/referenceRecordCache.js';
 import { getPersonInitials } from './widgets/personDisplay.js';
 import { deriveHexBadgePalette } from './hexBadgePalette.js';
+import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance } from './OptionBadge.js';
 // The same arrangement for numbers: one formatting call shared with
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
@@ -1568,23 +1569,10 @@ export function DateTimeCellRenderer({ value, field, deadlineSettled, alwaysShow
   );
 }
 
-// Color to Tailwind class mapping for custom Badge styling
-// Color → Tailwind class mapping for status-style badges.
-// Uses the modern "soft pill" pattern (Tailwind UI style): -50 background,
-// -700 text, hairline -200 border. Dark mode mirrors with -950/40 surface
-// and -300 text. This keeps status fields readable without the heavy,
-// candy-colored look of the older -100/-300/-800 combination.
-const BADGE_COLOR_MAP: Record<string, string> = {
-  gray: 'bg-gray-50 text-gray-700 border-gray-200 dark:bg-gray-800/50 dark:text-gray-200 dark:border-gray-700/60',
-  red: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60',
-  orange: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900/60',
-  yellow: 'bg-yellow-50 text-yellow-800 border-yellow-200 dark:bg-yellow-950/40 dark:text-yellow-300 dark:border-yellow-900/60',
-  green: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900/60',
-  blue: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900/60',
-  indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/60',
-  purple: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-900/60',
-  pink: 'bg-pink-50 text-pink-700 border-pink-200 dark:bg-pink-950/40 dark:text-pink-300 dark:border-pink-900/60',
-};
+// The badge half of the option colours (palette families, hex snap, explicit
+// hex, neutral badge) and the `OptionBadge` that draws one option live in
+// `./OptionBadge.tsx` (objectstack#40007); the entry re-exports them unchanged.
+export { OptionBadge, getBadgeColorClasses, getBadgeHexAppearance, type HexColorAppearance } from './OptionBadge.js';
 
 // Solid color → Tailwind background class for the small dot used by the
 // `appearance: 'dot'` rendering of select/status fields. Uses the -500 shade
@@ -1602,123 +1590,7 @@ const DOT_COLOR_MAP: Record<string, string> = {
   pink: 'bg-pink-500',
 };
 
-/**
- * Map a hex color (e.g. '#8B5CF6') to the nearest named palette color the
- * badge/dot maps understand. Object field options almost always declare colors
- * as HEX, so without this the explicit author color would be ignored.
- * Low-saturation hexes resolve to 'gray'; otherwise bucket by hue.
- */
-function hexToPaletteName(hex: string): string | undefined {
-  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex.trim());
-  if (!m) return undefined;
-  let h = m[1];
-  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
-  const r = parseInt(h.slice(0, 2), 16) / 255;
-  const g = parseInt(h.slice(2, 4), 16) / 255;
-  const b = parseInt(h.slice(4, 6), 16) / 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  const l = (max + min) / 2;
-  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  if (sat < 0.22) return 'gray';
-  let hue: number;
-  if (max === r) hue = (((g - b) / d) % 6 + 6) % 6;
-  else if (max === g) hue = (b - r) / d + 2;
-  else hue = (r - g) / d + 4;
-  hue *= 60;
-  if (hue >= 345 || hue < 15) return 'red';
-  if (hue < 30) return 'orange';
-  if (hue < 60) return 'yellow';
-  if (hue < 170) return 'green';
-  if (hue < 238) return 'blue';
-  if (hue < 250) return 'indigo';
-  if (hue < 295) return 'purple';
-  return 'pink';
-}
-
-/** Normalize an option color to a named palette key: pass known names through,
- *  resolve hex to the nearest palette color, else undefined. */
-function resolveColorName(color?: string): string | undefined {
-  if (!color) return undefined;
-  if (BADGE_COLOR_MAP[color]) return color;
-  if (color.charAt(0) === '#') return hexToPaletteName(color);
-  return undefined;
-}
-
-/* ---------------------------------------------------------------------------
- * Explicit-hex badge rendering (objectui#5141).
- *
- * `hexToPaletteName` above answers "which of the nine palette families is this
- * hex nearest?" — a deliberately lossy question. Two same-hue tiers an author
- * declared as distinct (`#2ecc71` "in progress" vs `#1e8449` "completed") land
- * in the same bucket and render byte-identical, so the declaration is silently
- * discarded. `plugin-gantt` already settled this class of conflict the other
- * way ("explicit colorField value (hex or semantic name) — metadata wins"), and
- * Studio's own option editor paints the author's swatch straight from the raw
- * hex. Badges were the odd one out.
- *
- * So when the author declared a hex we render THAT hex, deriving the soft-pill
- * surface / label / border from it instead of snapping to a family. The
- * derivation deliberately keeps the two properties the family maps gave us for
- * free:
- *
- *   1. Theme control. The derived colors are published as CSS custom
- *      properties and consumed by *static* Tailwind utilities, so light and
- *      dark remain ordinary `dark:` variants rather than a hard-coded inline
- *      background that ignores the theme. Tailwind can never generate a class
- *      for a runtime value (`bg-[#1e8449]` built from metadata is not in the
- *      source at build time), so the custom property — not the colour — has to
- *      be the dynamic part.
- *   2. Contrast. The label is not "the hex" but the lightness along the
- *      declared hue nearest the declared one that still clears WCAG AA against
- *      the derived surface. Authors can and do declare colours that are
- *      unreadable under a label; honoring the declaration must not turn that
- *      into a legibility bug across every list view.
- *
- * Family-name declarations are untouched and keep resolving exactly as
- * before; an option with no declared colour renders neutral.
- * -------------------------------------------------------------------------*/
-
-// The colour math (contrast floors, HSL/RGB conversion, `deriveHexBadgePalette`)
-// lives in `./hexBadgePalette.ts`; this file keeps the rendering half below.
-
-/**
- * Static utility strings. Tailwind has to SEE these at build time — they are
- * scanned out of this file by `packages/fields/src/index.css` — which is
- * exactly why the custom properties carry the colours.
- */
-const HEX_BADGE_CLASSES =
-  'bg-[color:var(--os-badge-bg)] text-[color:var(--os-badge-fg)] border-[color:var(--os-badge-border)] ' +
-  'dark:bg-[color:var(--os-badge-bg-dark)] dark:text-[color:var(--os-badge-fg-dark)] dark:border-[color:var(--os-badge-border-dark)]';
-
 const HEX_DOT_CLASSES = 'bg-[color:var(--os-dot-bg)] dark:bg-[color:var(--os-dot-bg-dark)]';
-
-/** A className plus the custom properties it reads. */
-export interface HexColorAppearance {
-  className: string;
-  style: React.CSSProperties;
-}
-
-/**
- * Soft-pill appearance for an explicitly declared hex, or `undefined` for
- * every other kind of declaration (family name, no colour at all) so the
- * caller falls back to `getBadgeColorClasses`.
- */
-export function getBadgeHexAppearance(color?: string): HexColorAppearance | undefined {
-  if (!color || color.charAt(0) !== '#') return undefined;
-  const palette = deriveHexBadgePalette(color);
-  if (!palette) return undefined;
-  return {
-    className: HEX_BADGE_CLASSES,
-    style: {
-      '--os-badge-bg': palette.bg,
-      '--os-badge-fg': palette.fg,
-      '--os-badge-border': palette.border,
-      '--os-badge-bg-dark': palette.bgDark,
-      '--os-badge-fg-dark': palette.fgDark,
-      '--os-badge-border-dark': palette.borderDark,
-    } as React.CSSProperties,
-  };
-}
 
 /** Dot appearance for an explicitly declared hex (see `getBadgeHexAppearance`). */
 export function getDotHexAppearance(color?: string): HexColorAppearance | undefined {
@@ -1732,35 +1604,6 @@ export function getDotHexAppearance(color?: string): HexColorAppearance | undefi
       '--os-dot-bg-dark': palette.dotDark,
     } as React.CSSProperties,
   };
-}
-
-/**
- * The badge an option with no declared colour renders: the theme's muted
- * surface, the same classes an empty value has always received. Its tokens
- * are theme variables, so light and dark need no `dark:` variant.
- */
-const NEUTRAL_BADGE_CLASSES = 'bg-muted text-muted-foreground border-border';
-
-/**
- * Badge classes for a select option: the colour its author declared (a
- * palette family name, or a hex snapped to the nearest family; callers that
- * honour a hex exactly ask `getBadgeHexAppearance` first), else the neutral
- * badge.
- *
- * A colour on a badge means exactly one thing: the author declared it. No
- * colour is derived from the option's value, by a lookup table or by a hash.
- * Ruled on objectstack#36882 (option A, comment 7178358629): undeclared
- * options render neutral on every surface, and declaring `color` on the
- * option is the only way to colour one.
- *
- * @param color the option's declared `color`
- * @param _value the option's value. Not consulted: kept so existing call
- *   sites keep compiling, because no colour is derived from it.
- */
-export function getBadgeColorClasses(color?: string, _value?: unknown): string {
-  const named = resolveColorName(color);
-  if (named && BADGE_COLOR_MAP[named]) return BADGE_COLOR_MAP[named];
-  return NEUTRAL_BADGE_CLASSES;
 }
 
 /**
@@ -1884,27 +1727,9 @@ export function SelectCellRenderer({ value, field }: CellRendererProps): React.R
 
     // An explicitly declared hex renders as declared (objectui#5141); a family
     // name resolves to its palette badge, no declaration to the neutral one.
-    const hexBadge = getBadgeHexAppearance(option?.color);
-    const colorClasses = hexBadge ? hexBadge.className : getBadgeColorClasses(option?.color, val);
-    // max-w-full + inner truncate: in bounded containers (detail highlight
-    // strip columns, grid cells) an overlong label used to clip mid-glyph at
-    // the container edge; now the badge shrinks and ellipsizes, with the full
-    // label on hover.
-    return (
-      <Badge
-        key={key}
-        variant="outline"
-        className={cn('max-w-full min-w-0', colorClasses)}
-        style={hexBadge?.style}
-        title={label}
-        // A print page's stylesheet prints this badge as plain text
-        // (`PRINT_PLAIN_BADGE_ATTRIBUTE` in `@object-ui/components`'s
-        // `page-print.ts`, objectstack#34228). Nothing reads it on screen.
-        data-select-badge=""
-      >
-        <span className="truncate">{label}</span>
-      </Badge>
-    );
+    // Drawn through `OptionBadge`, the one badge the in-place option list
+    // draws too, so both faces of an option look the same (objectstack#40007).
+    return <OptionBadge key={key} label={label} color={option?.color} />;
   };
 
   // Handle multiple values

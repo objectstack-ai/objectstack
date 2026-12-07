@@ -61,8 +61,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { FieldSchema } from '@objectstack/spec/data';
 import type { FieldMetadata, RichtextFieldMetadata } from '@object-ui/types';
+import type { Editor } from '@tiptap/react';
 
 import { RichTextField } from '../RichTextField';
+// Module scope: `richtext` opens the formatted editor (objectstack#40012),
+// which sits behind `import()`.
+import { minHeightClassForRows } from '../rich-text-editor/RichTextEditor.js';
 import type { LongTextCarrierHandoff } from '../longTextCarrierHandoff';
 
 /**
@@ -98,19 +102,28 @@ describe('RichtextFieldMetadata — the declarable face of the `richtext` key', 
     expect(asUnion.maxLength).toBe(5000);
   });
 
-  it('renders the declared `rows` on the inline editor', () => {
+  // `richtext` is edited in the formatted editor (objectstack#40012): its
+  // control is the editable element, so each key is read off that.
+  it('renders the declared `rows` on the inline editor', async () => {
     render(<RichTextField value="<p>hi</p>" onChange={() => {}} field={richtextField} />);
-    expect(screen.getByRole('textbox')).toHaveAttribute('rows', '10');
+    expect(await screen.findByRole('textbox')).toHaveClass(minHeightClassForRows(10));
   });
 
-  it('renders the declared `maxLength` as the native stop', () => {
-    render(<RichTextField value="" onChange={() => {}} field={richtextField} />);
-    expect(screen.getByRole('textbox')).toHaveAttribute('maxlength', '5000');
+  it('renders the declared `maxLength` as the stop on typing', async () => {
+    // The stored value's length is what the cap counts: `<p>hello</p>` is 12.
+    render(<RichTextField value="<p>hello</p>" onChange={() => {}} field={{ ...richtextField, maxLength: 12 }} />);
+    const editable = await screen.findByRole('textbox');
+    const { view } = (editable as HTMLElement & { editor: Editor }).editor;
+    const end = view.state.doc.content.size - 1;
+    expect(view.someProp('handleTextInput', (handle) => handle(view, end, end, 'x', () => view.state.tr))).toBe(true);
+    // Replacing one character with one stays within the cap.
+    expect(view.someProp('handleTextInput', (handle) => handle(view, end - 1, end, 'x', () => view.state.tr))).toBeFalsy();
   });
 
-  it('renders the declared `placeholder`', () => {
+  it('renders the declared `placeholder`', async () => {
     render(<RichTextField value="" onChange={() => {}} field={richtextField} />);
-    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Write the release notes…');
+    expect(await screen.findByRole('textbox')).toHaveAttribute('aria-placeholder', 'Write the release notes…');
+    expect(screen.getByText('Write the release notes…')).toBeInTheDocument();
   });
 
   it('renders the expand affordance for `mobile_fullscreen`, titled with `label`', () => {
@@ -127,16 +140,18 @@ describe('RichtextFieldMetadata — the declarable face of the `richtext` key', 
     expect(screen.getByText('Release notes')).toBeInTheDocument();
   });
 
-  it('control: the same widget, same type, with the optional keys omitted', () => {
+  it('control: the same widget, same type, with the optional keys omitted', async () => {
     // One key different per assertion above; here they are all absent at once,
     // and the widget answers with its own defaults. Without this, a green above
     // would be compatible with the widget ignoring the metadata entirely.
     const bare: RichtextFieldMetadata = { type: 'richtext', name: 'doc' };
     render(<RichTextField value="" onChange={() => {}} field={bare} />);
 
-    expect(screen.getByRole('textbox')).toHaveAttribute('rows', '8');
-    expect(screen.getByRole('textbox')).not.toHaveAttribute('maxlength');
-    expect(screen.getByRole('textbox')).not.toHaveAttribute('placeholder', 'Write the release notes…');
+    const editable = await screen.findByRole('textbox');
+    expect(editable).toHaveClass(minHeightClassForRows(8));
+    const { view } = (editable as HTMLElement & { editor: Editor }).editor;
+    expect(view.someProp('handleTextInput', (handle) => handle(view, 1, 1, 'x', () => view.state.tr))).toBeFalsy();
+    expect(editable).not.toHaveAttribute('aria-placeholder', 'Write the release notes…');
     expect(screen.queryByTestId('richtext-fullscreen-toggle')).not.toBeInTheDocument();
   });
 });

@@ -99,7 +99,8 @@
       "dependencies": [
         "radix-ui"
       ],
-      "registryDependencies": []
+      "registryDependencies": [],
+      "localEdits": "objectstack#40006 patch `checkbox-four-pixel-corner`: the 16px box draws a fixed `rounded-[4px]` instead of the theme-driven `rounded-sm`, so it stays a square in every theme (it read as a radio button at the theme's larger corners). DECLARED in `scripts/shadcn-local-patches.mjs` and re-applied on every `--update`."
     },
     "collapsible": {
       "source": "https://ui.shadcn.com/r/styles/default/collapsible.json",
@@ -124,7 +125,7 @@
         "radix-ui"
       ],
       "registryDependencies": [],
-      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-context-menu-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Same for `max-h-(--radix-context-menu-content-available-height)`. Applied repo-wide in 925051db6; do not revert piecemeal."
+      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-context-menu-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Same for `max-h-(--radix-context-menu-content-available-height)`. Applied repo-wide in 925051db6; do not revert piecemeal. It also carries the objectstack#40006 overlay-shadow patch: the content surface draws the theme's `shadow-overlay` in place of upstream's `shadow-md` / `shadow-lg`, DECLARED in `scripts/shadcn-local-patches.mjs`."
     },
     "dialog": {
       "source": "https://ui.shadcn.com/r/styles/default/dialog.json",
@@ -139,7 +140,8 @@
       "dependencies": [
         "vaul"
       ],
-      "registryDependencies": []
+      "registryDependencies": [],
+      "localEdits": "objectstack#40006 patches: the overlay takes `DRAWER_OVERLAY_SURFACE` (`src/lib/dialog-surface.ts`, a 35% black dim, no blur) in place of `bg-black/80`, and the content's top corners are `rounded-t-[1.25rem]` (upstream 10px). DECLARED in `scripts/shadcn-local-patches.mjs` and re-applied on every `--update`."
     },
     "dropdown-menu": {
       "source": "https://ui.shadcn.com/r/styles/default/dropdown-menu.json",
@@ -147,7 +149,7 @@
         "radix-ui"
       ],
       "registryDependencies": [],
-      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-dropdown-menu-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Applied repo-wide in 925051db6; do not revert piecemeal. It also carries the objectstack#29215 phone touch-target patch: below `sm` every menu row (item, checkbox item, radio item, sub-menu trigger) is at least 44 px tall (`max-sm:min-h-11`), and from `sm` up its classes are upstream's. Declared patch `dropdown-menu-label-medium-weight` (objectstack#36047) sets `DropdownMenuLabel` to `font-medium` (500). Those edits are DECLARED as data in `scripts/shadcn-local-patches.mjs` and re-applied on every `--update`, and `pnpm shadcn:check` exits non-zero if it is ever missing from the file or can no longer be re-applied to upstream."
+      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-dropdown-menu-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Applied repo-wide in 925051db6; do not revert piecemeal. It also carries the objectstack#29215 phone touch-target patch: below `sm` every menu row (item, checkbox item, radio item, sub-menu trigger) is at least 44 px tall (`max-sm:min-h-11`), and from `sm` up its classes are upstream's. Declared patch `dropdown-menu-label-medium-weight` (objectstack#36047) sets `DropdownMenuLabel` to `font-medium` (500). Those edits are DECLARED as data in `scripts/shadcn-local-patches.mjs` and re-applied on every `--update`, and `pnpm shadcn:check` exits non-zero if it is ever missing from the file or can no longer be re-applied to upstream. It also carries the objectstack#40006 overlay-shadow patch: the content surface draws the theme's `shadow-overlay` in place of upstream's `shadow-md` / `shadow-lg`, DECLARED in `scripts/shadcn-local-patches.mjs`."
     },
     "form": {
       "source": "https://ui.shadcn.com/r/styles/default/form.json",
@@ -168,7 +170,7 @@
         "radix-ui"
       ],
       "registryDependencies": [],
-      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-hover-card-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Applied repo-wide in 925051db6; do not revert piecemeal."
+      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-hover-card-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Applied repo-wide in 925051db6; do not revert piecemeal. It also carries the objectstack#40006 overlay-shadow patch: the content surface draws the theme's `shadow-overlay` in place of upstream's `shadow-md` / `shadow-lg`, DECLARED in `scripts/shadcn-local-patches.mjs`."
     },
     "input": {
       "source": "https://ui.shadcn.com/r/styles/default/input.json",
@@ -217,7 +219,7 @@
         "radix-ui"
       ],
       "registryDependencies": [],
-      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-popover-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Applied repo-wide in 925051db6; do not revert piecemeal."
+      "localEdits": "Tailwind v4 syntax. Local uses `origin-(--radix-popover-content-transform-origin)`; upstream still ships v3's `origin-[--radix-…]`, which on Tailwind 4.x compiles to the bare `transform-origin: --radix-…` rather than `var(--radix-…)` — invalid CSS that browsers drop, so the open/close animation would scale from the default origin instead of the one Radix computes. Verified against tailwindcss 4.3.3: the paren form emits `var()`, the bracket form does not. Applied repo-wide in 925051db6; do not revert piecemeal. It also carries the objectstack#40006 overlay-shadow patch: the content surface draws the theme's `shadow-overlay` in place of upstream's `shadow-md` / `shadow-lg`, DECLARED in `scripts/shadcn-local-patches.mjs`."
     },
     "progress": {
       "source": "https://ui.shadcn.com/r/styles/default/progress.json",
@@ -246,7 +248,7 @@
         "radix-ui"
       ],
       "registryDependencies": [],
-      "localEdits": "Wraps SelectPrimitive.Root to swallow `onValueChange(\"\")`. Radix mirrors the value into a hidden native `<select>`; SelectContent registers its options a commit AFTER the trigger mounts, so a value arriving mid-hydration (an edit form whose record lands after first paint) finds no matching `<option>`, and Radix echoes back an empty string that silently wipes the field — latching the form when a `visibleWhen` predicate reads it (#2968). SelectItem rejects `value=\"\"`, so `\"\"` is never a real user choice. Also tailwind v4 syntax: upstream still ships v3’s `[--var]` arbitrary values, which on Tailwind 4.x compile to a bare custom-property name instead of `var(--var)` — invalid CSS that browsers drop. Applied repo-wide in 925051db6."
+      "localEdits": "Wraps SelectPrimitive.Root to swallow `onValueChange(\"\")`. Radix mirrors the value into a hidden native `<select>`; SelectContent registers its options a commit AFTER the trigger mounts, so a value arriving mid-hydration (an edit form whose record lands after first paint) finds no matching `<option>`, and Radix echoes back an empty string that silently wipes the field — latching the form when a `visibleWhen` predicate reads it (#2968). SelectItem rejects `value=\"\"`, so `\"\"` is never a real user choice. Also tailwind v4 syntax: upstream still ships v3’s `[--var]` arbitrary values, which on Tailwind 4.x compile to a bare custom-property name instead of `var(--var)` — invalid CSS that browsers drop. Applied repo-wide in 925051db6. It also carries the objectstack#40006 overlay-shadow patch: the content surface draws the theme's `shadow-overlay` in place of upstream's `shadow-md` / `shadow-lg`, DECLARED in `scripts/shadcn-local-patches.mjs`."
     },
     "separator": {
       "source": "https://ui.shadcn.com/r/styles/default/separator.json",
@@ -261,7 +263,7 @@
         "radix-ui"
       ],
       "registryDependencies": [],
-      "localEdits": "Adds a `hideOverlay` prop that suppresses `<SheetOverlay />`, for sheets that must not dim the page behind them. Upstream renders the overlay unconditionally. Also carries the objectstack#5505 i18n close patch (see `dialog` for the full rationale): `SheetContent`'s auto-rendered close button renders `<CloseSrLabel />` instead of a hardcoded English `sr-only` span. BOTH edits are declared in `scripts/shadcn-local-patches.mjs` and RE-APPLIED automatically by every sync; neither depends on anyone remembering it. `hideOverlay` was the exception until objectui#6090 — it was documented here and declared nowhere, and because it is an OPTIONAL prop with no in-repo call site, a `--force` sync that dropped it would have type-checked clean. Declaring it also made `sheet` the second family to regenerate byte-for-byte from registry bytes (`roundTrip: true` in `scripts/__tests__/shadcn-local-patches.test.ts`), which is what now proves nothing else in this file diverges undeclared."
+      "localEdits": "Adds a `hideOverlay` prop that suppresses `<SheetOverlay />`, for sheets that must not dim the page behind them. Upstream renders the overlay unconditionally. Also carries the objectstack#5505 i18n close patch (see `dialog` for the full rationale): `SheetContent`'s auto-rendered close button renders `<CloseSrLabel />` instead of a hardcoded English `sr-only` span. BOTH edits are declared in `scripts/shadcn-local-patches.mjs` and RE-APPLIED automatically by every sync; neither depends on anyone remembering it. `hideOverlay` was the exception until objectui#6090 — it was documented here and declared nowhere, and because it is an OPTIONAL prop with no in-repo call site, a `--force` sync that dropped it would have type-checked clean. Declaring it also made `sheet` the second family to regenerate byte-for-byte from registry bytes (`roundTrip: true` in `scripts/__tests__/shadcn-local-patches.test.ts`), which is what now proves nothing else in this file diverges undeclared. Since objectstack#40006 the overlay takes `DRAWER_OVERLAY_SURFACE` (a 35% black dim, no blur) in place of `bg-black/80`, DECLARED in `scripts/shadcn-local-patches.mjs`."
     },
     "sidebar": {
       "source": "https://ui.shadcn.com/r/styles/default/sidebar.json",

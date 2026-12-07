@@ -384,3 +384,32 @@ describe('objectstack#39926 — the app root keeps a skeleton in the slot throug
     expect(pathname()).toBe('/apps/crm');
   });
 });
+
+/**
+ * objectstack#39928 — the app root's landing keeps the kind it drew (one
+ * word), which the next load's app root slot draws instead of `home`.
+ *
+ * The READ side is not pinned here: in this harness the app root's route reads
+ * settle before the slot's first commit, so the slot never draws its
+ * `route-metadata-skeleton` and a "never `home`" assertion would pass on an
+ * empty list (measured). The browser frame ledger in the pull request reads
+ * it: the app root's first slot frame is `page`, not `home`, on a second load.
+ */
+describe('objectstack#39928 — the app root draws the last landing kind', () => {
+  const KEY = 'os:console:last-landing-kind';
+
+  beforeEach(() => {
+    metadataApps = [];
+    slotFrames.list = [];
+    localStorage.removeItem(KEY);
+  });
+
+  it('a landing on an object list keeps `grid`', async () => {
+    metadataApps = [{ name: 'crm', label: 'CRM', navigation: [plainEntry('nav_cases', 'crm_case')] }];
+    const { apiFetch } = heldApiFetch();
+    renderConsoleAt('/apps/crm', apiFetch);
+
+    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
+    expect(localStorage.getItem(KEY)).toBe('grid');
+  });
+});

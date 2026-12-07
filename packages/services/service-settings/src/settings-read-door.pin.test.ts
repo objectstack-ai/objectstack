@@ -244,6 +244,17 @@ for (const managed of [true, false]) {
         await engine.insert('sys_platform_setting', {
           namespace, key, value: 'v', value_enc: null, encrypted: false, locked: false, locked_reason: null,
         }, SYS);
+        // The two audit trails: a history row names the key it changed.
+        await engine.insert('sys_setting_audit', {
+          namespace, key, scope: 'tenant', action: 'set', source: 'api', actor_id: null,
+          old_hash: null, new_hash: 'h', encrypted: false, request_id: null, reason: null,
+          created_at: new Date().toISOString(),
+        }, SYS);
+        await engine.insert('sys_platform_setting_audit', {
+          namespace, key, scope: 'global', action: 'set', source: 'api', actor_id: null,
+          old_hash: null, new_hash: 'h', encrypted: false, request_id: null, reason: null,
+          created_at: new Date().toISOString(),
+        }, SYS);
       }
     });
     afterEach(() => {
@@ -255,7 +266,7 @@ for (const managed of [true, false]) {
       ((await engine.find(object, { where: { namespace: { $in: ['storage', 'ai'] } } }, as)) as any[])
         .map((r) => `${r.namespace}.${r.key}`).sort();
 
-    for (const object of ['sys_setting', 'sys_platform_setting']) {
+    for (const object of ['sys_setting', 'sys_platform_setting', 'sys_setting_audit', 'sys_platform_setting_audit']) {
       it(`${object}: a reader holding every capability ${managed ? 'reads no storage row and no hidden ai key' : 'reads every row'}`, async () => {
         const rows = await hostedRows(object, BOTH);
         if (managed) expect(rows).toEqual(['ai.trace_enabled']);

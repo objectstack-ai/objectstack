@@ -45,6 +45,7 @@ import { isProductApp } from '../../utils/homePath.js';
 import { approvalQueueState } from '../../views/approval-decision/approvalQueueAdvance.js';
 import { inboxPagePath } from '../../views/inbox/inboxPageModel.js';
 import { openInboxNotification } from '../../layout/openInboxNotification.js';
+import { RouteMetadataSkeleton } from '../ConsoleBootShell.js';
 import { DeploymentNotice } from '../deployment-notice/DeploymentNotice.js';
 import { RecoveryPasswordReminder } from '../home/RecoveryPasswordReminder.js';
 import { ConnectAssistantCard } from '../home/ConnectAssistantCard.js';
@@ -98,13 +99,11 @@ export function WorkbenchHomePage() {
 
   // Held until the admin verdict and the first `/me/apps` read land, as the
   // retired home was, so no admin-gated door or hidden app is drawn and then
-  // taken away.
+  // taken away. While held it draws the home skeleton the route slot and the
+  // module loader drew before it (objectstack#39927), so the home lands from
+  // one shape, not through a line of text.
   if (loading || !isAdminResolved || launcher.pending) {
-    return (
-      <div className="flex flex-1 items-center justify-center py-20" data-testid="workbench-home-loading">
-        <div className="text-muted-foreground">{t('home.loading', { defaultValue: 'Loading…' })}</div>
-      </div>
-    );
+    return <RouteMetadataSkeleton kind="workbench-home" testId="workbench-home-loading" />;
   }
 
   const noProductApp = !launcher.apps.some(isProductApp);

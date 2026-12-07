@@ -79,6 +79,11 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 
+  /* Elevation of a floating surface: the library's own token
+     (`packages/components/src/index.css`), which its menus and popovers name
+     as `shadow-overlay`. */
+  --shadow-overlay: 0 12px 32px -8px hsl(240 40% 20% / 0.18), 0 4px 12px -4px hsl(240 40% 20% / 0.12);
+
   /* Color tokens mapped to CSS variables */
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
