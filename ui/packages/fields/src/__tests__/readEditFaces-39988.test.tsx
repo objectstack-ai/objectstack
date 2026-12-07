@@ -21,6 +21,7 @@ import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '../index';
 import { BooleanField } from '../widgets/BooleanField';
 import { TagsField } from '../widgets/TagsField';
+import { FieldEditWidget } from '../FieldEditWidget';
 
 afterEach(() => cleanup());
 
@@ -186,5 +187,51 @@ describe('objectstack#39988 — a time reads its clock as the date/time beside i
   it('CONTROL — an empty time draws "No value"; a value that is no time of day keeps its text', () => {
     expect(renderFace('en-US', 'time', '')).toBe(renderFace('en-US', 'text', ''));
     expect(renderFace('en-US', 'time', 'soon')).toBe('soon');
+  });
+});
+
+describe('objectstack#39988 — a figure\'s in-place editor keeps the side its read face draws it on', () => {
+  const FIGURES = [
+    { name: 'f_number', type: 'number', value: 420 },
+    { name: 'f_currency', type: 'currency', currency: 'USD', value: 1299.95 },
+    { name: 'f_percent', type: 'percent', value: 0.75 },
+  ] as const;
+
+  const editorInput = (container: HTMLElement) =>
+    container.querySelector('input[data-in-cell-input]') as HTMLInputElement;
+
+  it('the record page\'s read face draws the figure on the left', () => {
+    for (const { value, ...field } of FIGURES) {
+      const { container } = renderCell(field.type, value, field);
+      expect(container.querySelector('.text-right, .justify-end'), `${field.type}: read face`).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('a host that hands no side (the record page) gets an editor typing on the left', () => {
+    for (const { value, ...field } of FIGURES) {
+      const { container } = render(<FieldEditWidget field={field as never} value={value} onChange={() => {}} inCell />);
+      const input = editorInput(container);
+      expect(input?.type, field.type).toBe('number');
+      expect(input.className, `${field.type}: editor`).not.toContain('text-right');
+      cleanup();
+    }
+  });
+
+  it('a host that hands `end` (a right-aligned list column) gets an editor typing on the right', () => {
+    for (const { value, ...field } of FIGURES) {
+      const { container } = render(
+        <FieldEditWidget field={field as never} value={value} onChange={() => {}} inCell inCellAlign="end" />,
+      );
+      expect(editorInput(container).className, `${field.type}: editor`).toContain('text-right');
+      cleanup();
+    }
+  });
+
+  it('CONTROL — the side reaches the input only; no `inCellAlign` attribute lands on the DOM', () => {
+    const { container } = render(
+      <FieldEditWidget field={FIGURES[0] as never} value={420} onChange={() => {}} inCell inCellAlign="end" />,
+    );
+    expect(container.querySelector('[inCellAlign], [incellalign]')).toBeNull();
   });
 });
