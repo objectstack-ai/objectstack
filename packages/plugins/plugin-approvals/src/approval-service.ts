@@ -66,6 +66,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   continuationDelegationOf,
   decisionDelegationOf,
+  delegatedContinuationRefusal,
   refuseDelegatedSendBack,
   requestDelegationOf,
   type ApprovalDecisionDelegation,
@@ -7721,10 +7722,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown> }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
-    // [ADR-0090 D10] A decision whose delegation link names no person cannot
-    // be bounded as that delegation, and is never read as in person: refused
-    // before anything is read or written.
-    requestDelegationOf(context, 'decide an approval request');
+    // [ADR-0090 D10] A decision whose delegation link names no person, or
+    // that names no acting user beside its delegation, cannot be bounded as
+    // that delegation, and is never read as in person: refused before anything
+    // is read or written.
+    const decisionWhat = 'decide an approval request';
+    if (requestDelegationOf(context, decisionWhat) && !actingUserId(context)) {
+      throw delegatedContinuationRefusal(decisionWhat);
+    }
     const actorId = await this.resolveActor(input?.actorId, context);
     if (input.decision !== 'approve' && input.decision !== 'reject') {
       throw new Error('VALIDATION_FAILED: decision must be approve|reject');

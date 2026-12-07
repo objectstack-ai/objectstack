@@ -1455,8 +1455,8 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     expect(seen.after_reject).toBeUndefined();
   });
 
-  // A delegation link that names no person is still a delegated request: read
-  // as in person it would move the run on the requester's whole reach.
+  // A delegation link that names no person is still a delegated request,
+  // never read as made in person.
   const UNREADABLE: Array<[string, (ctx: any) => any]> = [
     ['onBehalfOf naming no user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { principalKind: 'human' } })],
     ['onBehalfOf with an empty user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { userId: '' } })],
@@ -1489,6 +1489,23 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     refusedAs403(await service.resubmit(req.id, { actorId: 'submitter' }, malform(SUBMITTER_CTX)).then(() => null, (e: unknown) => e));
     expect((await rowOf(req.id)).status).toBe('returned');
     expect(seen.after_resubmit).toBeUndefined();
+  });
+
+  it('a decision whose delegation names no acting user beside it is refused PERMISSION_DENIED / 403, and nothing is recorded or resumed', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const { userId: _dropped, ...nameless } = delegated(APPROVER_CTX);
+    refusedAs403(await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, { ...nameless, isSystem: true } as any)
+      .then(() => null, (e: unknown) => e));
+    expect((await rowOf(req.id)).status).toBe('pending');
+    expect(await actionsOf(req.id)).not.toContain('approve');
+    expect(await automation.hasSuspendedRun(req.flow_run_id), 'the run stays parked at the approval').toBe(true);
+    expect(seen.after_approve).toBeUndefined();
+
+    // CONTROL: the same system context with no delegation link decides, and the run keeps the identity it paused with.
+    const out = await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, { isSystem: true, positions: [], permissions: [] } as any);
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_approve).toEqual(IN_PERSON);
   });
 
   it('CONTROL: an agent principal with no delegation link at all (a service account) decides as itself, unchanged', async () => {
