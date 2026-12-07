@@ -34,59 +34,65 @@ function divsWithClass(container: HTMLElement, cls: string): HTMLElement[] {
   );
 }
 
-describe('ObjectFormDesigner — responsive field grid (parity with the runtime form)', () => {
-  it('spreads to 4 columns on wide screens for a field-heavy object', () => {
-    // 16 editable fields → inferColumns() caps at 4, exactly like the real
-    // ObjectForm. The section grid must carry the same container-query class,
-    // so a wide container renders 4 fields per row.
+/**
+ * #39711 — the canvas draws each group the way the record page will: in its
+ * declared column count (`fieldGroups[].columns`, 1 or 2), else in one column
+ * (the page's field list). Each section's container queries narrow it.
+ */
+function twoColumnGroup(fields: Array<Record<string, unknown>>, columns?: 1 | 2) {
+  return {
+    fields: fields.map((f) => ({ ...f, group: 'main' })),
+    fieldGroups: [{ key: 'main', label: 'Main', ...(columns ? { columns } : {}) }],
+  };
+}
+
+describe('ObjectFormDesigner — the canvas draws the record page\'s columns (#39711)', () => {
+  it('a group declaring two columns spreads to two where the container is wide enough', () => {
     const { container } = render(
       <ObjectFormDesigner
-        draft={{ fields: textFields(16) }}
+        draft={twoColumnGroup(textFields(16), 2)}
         systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}
       />,
     );
-    expect(divsWithClass(container, '@4xl:grid-cols-4').length).toBeGreaterThan(0);
     expect(divsWithClass(container, '@md:grid-cols-2').length).toBeGreaterThan(0);
-    // Never a hard-coded 2-column grid anymore (the old fixed `grid-cols-2`).
+    // The form's density no longer decides: never three or four.
+    expect(divsWithClass(container, '@2xl:grid-cols-3')).toHaveLength(0);
+    expect(divsWithClass(container, '@4xl:grid-cols-4')).toHaveLength(0);
+    // Never a hard-coded 2-column grid (the old fixed `grid-cols-2`).
     expect(divsWithClass(container, 'grid-cols-2')).toHaveLength(0);
   });
 
-  it('stays single-column for a light object (no thin multi-column spread)', () => {
-    // inferColumns(3) === 1 → containerGridColsFor(1) falls back to a plain
-    // single-column grid, matching the runtime form's behaviour for tiny forms.
+  it('a group that declares none, however many fields it holds, draws one column', () => {
     const { container } = render(
       <ObjectFormDesigner
-        draft={{ fields: textFields(3) }}
+        draft={twoColumnGroup(textFields(16))}
         systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}
       />,
     );
+    expect(divsWithClass(container, '@md:grid-cols-2')).toHaveLength(0);
     expect(divsWithClass(container, '@4xl:grid-cols-4')).toHaveLength(0);
-    expect(divsWithClass(container, '@2xl:grid-cols-3')).toHaveLength(0);
   });
 
-  it('excludes system fields from the density count (parity with the form)', () => {
-    // 16 declared fields but 14 are system/audit → only 2 editable, so the
-    // designer must infer 1 column (inferColumns(2) === 1), not 4.
-    const systemNames = Array.from({ length: 14 }, (_, i) => `field_${i + 1}`);
+  it('a group declaring one column draws one', () => {
     const { container } = render(
       <ObjectFormDesigner
-        draft={{ fields: textFields(16) }}
-        systemFieldNames={new Set(systemNames)}
+        draft={twoColumnGroup(textFields(16), 1)}
+        systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}
       />,
     );
-    expect(divsWithClass(container, '@4xl:grid-cols-4')).toHaveLength(0);
+    expect(divsWithClass(container, '@md:grid-cols-2')).toHaveLength(0);
   });
 
-  it('lays wide widgets (textarea/markdown/…) across the full row like the runtime form', () => {
+  it('lays wide widgets (textarea/markdown/…) across the full row of a two-column group', () => {
     render(
       <ObjectFormDesigner
-        draft={{ fields: [...textFields(15), { name: 'notes', type: 'textarea', label: 'Notes' }] }}
+        draft={twoColumnGroup([...textFields(15), { name: 'notes', type: 'textarea', label: 'Notes' }], 2)}
         systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}
@@ -99,6 +105,67 @@ describe('ObjectFormDesigner — responsive field grid (parity with the runtime 
     // A normal field occupies a single cell (no full-row span).
     const plainCard = screen.getByText('Field 1').closest('.cursor-grab') as HTMLElement;
     expect(plainCard.className).not.toContain('col-span-full');
+  });
+
+  it('the header control writes the count, and Auto takes the key off', () => {
+    const onChange = vi.fn();
+    render(
+      <ObjectFormDesigner
+        draft={twoColumnGroup(textFields(3))}
+        systemFieldNames={new Set()}
+        onChange={onChange}
+        onSelectField={noop}
+      />,
+    );
+    const control = screen.getByTestId('form-designer-group-columns-main');
+    expect(control).toHaveAttribute('role', 'group');
+    expect(control).toHaveAccessibleName(t('engine.studio.designer.group.columnsLabel', 'en-US'));
+    const auto = within(control).getByRole('button', { name: t('engine.studio.designer.group.columnsAuto', 'en-US') });
+    expect(auto).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(control).getByRole('button', { name: t('engine.studio.designer.group.columnsTwo', 'en-US') }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].fieldGroups).toEqual([
+      expect.objectContaining({ key: 'main', columns: 2 }),
+    ]);
+  });
+
+  it('Auto on a declaring group removes `columns` from the group', () => {
+    const onChange = vi.fn();
+    render(
+      <ObjectFormDesigner
+        draft={twoColumnGroup(textFields(3), 2)}
+        systemFieldNames={new Set()}
+        onChange={onChange}
+        onSelectField={noop}
+      />,
+    );
+    const control = screen.getByTestId('form-designer-group-columns-main');
+    fireEvent.click(within(control).getByRole('button', { name: t('engine.studio.designer.group.columnsAuto', 'en-US') }));
+    const written = onChange.mock.calls[0][0].fieldGroups as Array<Record<string, unknown>>;
+    expect(written[0]!.key).toBe('main');
+    expect('columns' in written[0]!).toBe(false);
+  });
+
+  it('a group placing a related table, and a read-only canvas, offer no control', () => {
+    const { rerender } = render(
+      <ObjectFormDesigner
+        draft={{ fields: [], fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line' }] }}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={noop}
+      />,
+    );
+    expect(screen.queryByTestId('form-designer-group-columns-lines')).toBeNull();
+    rerender(
+      <ObjectFormDesigner
+        draft={twoColumnGroup(textFields(3), 2)}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={noop}
+        readOnly
+      />,
+    );
+    expect(screen.queryByTestId('form-designer-group-columns-main')).toBeNull();
   });
 });
 
@@ -293,7 +360,7 @@ describe('ObjectFormDesigner — emits the one legal `FormField.type` spelling (
     expect(toFormFieldType('repeater')).toBe('field:object');
     render(
       <ObjectFormDesigner
-        draft={{ fields: [...textFields(15), { name: 'line_items', type: 'repeater', label: 'Line Items' }] }}
+        draft={twoColumnGroup([...textFields(15), { name: 'line_items', type: 'repeater', label: 'Line Items' }], 2)}
         systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}
@@ -308,7 +375,7 @@ describe('ObjectFormDesigner — emits the one legal `FormField.type` spelling (
     expect(toFormFieldType('json')).toBe('field:object');
     render(
       <ObjectFormDesigner
-        draft={{ fields: [...textFields(15), { name: 'payload', type: 'json', label: 'Payload' }] }}
+        draft={twoColumnGroup([...textFields(15), { name: 'payload', type: 'json', label: 'Payload' }], 2)}
         systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}
@@ -322,7 +389,7 @@ describe('ObjectFormDesigner — emits the one legal `FormField.type` spelling (
   it('keeps a bare rich-text field wide, and never shows the admin the widget id', () => {
     render(
       <ObjectFormDesigner
-        draft={{ fields: [...textFields(15), { name: 'body', type: 'markdown', label: 'Body' }] }}
+        draft={twoColumnGroup([...textFields(15), { name: 'body', type: 'markdown', label: 'Body' }], 2)}
         systemFieldNames={new Set()}
         onChange={noop}
         onSelectField={noop}

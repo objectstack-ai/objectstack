@@ -1942,6 +1942,23 @@ the chain resolves from either end:
   the parent run id stable. The resume gate delegates with it: if the child is
   parked on an `approval`, resuming the parent is refused too.
 
+**Who the parent continues as.** A parent woken by its child keeps the identity it
+paused with, except after a step an OAuth-delegated agent took for a user (an
+approval decided, or a recall or a resubmit asked for, through the agent;
+ADR-0090 D10). When the segment that step started ends the child (or a `map`
+item), the parent's next steps run as that same delegation: the agent's
+consented scope intersected with that user's own permissions, and so up the
+chain to every waiting ancestor. The parent is bounded whenever the child's
+ending segment runs as a delegation, whoever resumed that segment and whether
+the resume named the child's id or an ancestor's; a child whose ending segment
+runs for its own user wakes its parent as before, however it was ended. A
+record delete an agent makes for a user, voiding a pending `map` item, wakes
+the batch as that delegation too. A parent already running as a delegation for
+the same user keeps its own delegation, on the narrower of its own consented
+scope and the ending step's, never the wider, whichever agent ended the child.
+A parent woken bounded whose next steps fail stays bounded when it is restored
+and its continuation re-sent.
+
 A child that fails terminally after the pause fails every waiting ancestor, so
 none of them is left stranded as resumable-forever. **When the child's failure
 is a strand** — its resume consumed the pause and a downstream node threw —

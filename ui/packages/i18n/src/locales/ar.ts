@@ -3990,6 +3990,8 @@ const ar = {
     starred: "المميزة",
     removeFromFavorites: "إزالة {{name}} من المفضلة",
     conversationUnavailable: "لم تعد هذه المحادثة متاحة",
+    appUnavailable: "التطبيق غير متاح",
+    starredWhen: "أُضيف إلى المفضلة {{time}}",
     allReports: "كل التقارير",
     collapse: 'طي الشريط الجانبي',
     expand: 'توسيع الشريط الجانبي',
@@ -4355,6 +4357,7 @@ const ar = {
         view: "عرض القائمة",
         record: "سجل",
         metadata: "البيانات الوصفية",
+        conversation: "محادثة",
       },
     },
     starredApps: {

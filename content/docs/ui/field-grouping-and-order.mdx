@@ -78,6 +78,15 @@ The two spellings must agree. The object is refused when a field one group lists
 
 A group can also hide itself: `visibleWhen` on a `fieldGroups` entry is a CEL predicate over `record` (plus `previous`, and `parent` on a master-detail line item), and it gates the **whole** section, header included. The gate is **fail-closed**: when the predicate is false, or cannot evaluate at all, the section disappears. `os validate`, `os build` and the metadata save door check it with the same rules as a field's own `visibleWhen`, so a predicate that names a field the object does not have (`record.stauts == 'won'`) is refused as **`expression-invalid`** at the group's key instead of silently hiding the section on every form.
 
+A group can say how many columns its fields take on the record page: `columns: 1` (one field a row) or `columns: 2`. It is a ceiling, not a fixed grid. A drawer or a phone still shows one column, and a wide field (long text, rich text, a repeater, a multi-file field) takes the whole row of a two-column group. Leave it out and the record page keeps its own layout, which is one field a row wherever the details share the page with other tabs. A `record:details` section that references the group (`{ group, columns }`) wins on that page. The create and edit forms keep their own width. A group that places a related list (`relatedList`) draws a table, so `columns` is refused on it. In Studio and in design mode, the field-layout designer sets it from each group's header (Auto, 1 column, 2 columns), and its canvas draws each group in the columns the record page will.
+
+```ts
+fieldGroups: [
+  { key: 'device', label: 'Device', columns: 2, fields: ['model', 'urgency', 'status', 'estimate'] },
+  { key: 'fault',  label: 'Fault',  columns: 1, fields: ['symptom'] },
+]
+```
+
 **2. Layout grouping — form `sections` (on a view).** A specific form's explicit arrangement: which fields, which section, how many columns, collapsible. It can **inherit** the object's declared groups as its default or **override** them per form.
 
 ```ts
