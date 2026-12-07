@@ -44,6 +44,18 @@ import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { SysApprovalToken } from './sys-approval-token.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
+/**
+ * The built-in mail as a reader sees it: the body paragraph, a blank line, the
+ * link line. The built-in is html since ruling 7473784420 (the text part is
+ * derived by the mail service, not by the channel this rig records).
+ */
+function readText(mail: any): string {
+  const html = String(mail?.html ?? '');
+  const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  return [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => decode(m[1])).join('\n\n');
+}
+
+
 const OBJECT = 'mailrest_invoice';
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
@@ -186,7 +198,7 @@ describe('approval notices also go by e-mail, linking to the request page (#3050
 
     const mails = mailTo(rig, APPROVER, 'Approval requested');
     expect(mails).toHaveLength(1);
-    const text = String(mails[0].text);
+    const text = readText(mails[0]);
     // The inbox keeps the relative deep link the Console routes on, and the
     // e-mail says what the inbox says, then links to the same request.
     const inbox = (await rig.driver.getKnex()('sys_inbox_message').where({ user_id: APPROVER }).select('*')) as any[];
@@ -209,7 +221,7 @@ describe('approval notices also go by e-mail, linking to the request page (#3050
     ]);
     const reminderMail = mailTo(rig, APPROVER, 'Approval reminder');
     expect(reminderMail).toHaveLength(1);
-    expect(String(reminderMail[0].text).endsWith(`Open the approval: ${link}`)).toBe(true);
+    expect(readText(reminderMail[0]).endsWith(`Open the approval: ${link}`)).toBe(true);
 
     await rig.svc.decide(rig.requestId, { decision: 'approve', actorId: APPROVER }, asUser(APPROVER));
     const outcomes = await settled(rig, 'approval.approved');
@@ -219,7 +231,7 @@ describe('approval notices also go by e-mail, linking to the request page (#3050
     ]);
     const outcomeMail = mailTo(rig, SUBMITTER, 'Request approved');
     expect(outcomeMail).toHaveLength(1);
-    expect(String(outcomeMail[0].text).endsWith(`Open the approval: ${link}`)).toBe(true);
+    expect(readText(outcomeMail[0]).endsWith(`Open the approval: ${link}`)).toBe(true);
   });
 
   it('a rejection e-mails the submitter, with the decider\'s comment in the body', async () => {
@@ -233,7 +245,7 @@ describe('approval notices also go by e-mail, linking to the request page (#3050
     ]);
     const mail = mailTo(rig, SUBMITTER, 'Request rejected');
     expect(mail).toHaveLength(1);
-    expect(String(mail[0].text)).toContain('Wrong cost centre');
+    expect(readText(mail[0])).toContain('Wrong cost centre');
   });
 
   it('an approval topic outside the four stays inbox-only', async () => {

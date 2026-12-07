@@ -20,6 +20,7 @@ export const de: PlatformTranslationData = {
         api_key: { title: 'API-Schlüssel' },
         from_address: { title: 'Absenderadresse' },
         delivery: { title: 'Zustellung', description: 'Wie ausgehende E-Mails an den Anbieter übergeben werden.' },
+        notifications: { title: 'Benachrichtigungs-E-Mail', description: 'Was Benachrichtigungs-E-Mails ihren Empfängern zeigen.' },
       },
       keys: {
         provider: {
@@ -46,6 +47,10 @@ export const de: PlatformTranslationData = {
         queue_delivery: {
           label: 'Zustellung über dauerhafte Warteschlange',
           help: 'Übergibt jede Nachricht an die Job-Warteschlange, statt sie direkt zu senden, sodass ein Worker eine fehlgeschlagene Zustellung mit Backoff wiederholt und sie einen Neustart übersteht. Erfordert die Warteschlangen-Funktion mit einem dauerhaften Adapter. „Test-E-Mail senden“ sendet immer direkt.',
+        },
+        sender_avatar_outside_recipients: {
+          label: 'Bild des Absenders für externe Empfänger anzeigen',
+          help: 'Eine Benachrichtigungs-E-Mail zeigt das Bild der handelnden Person, eingebettet in die Nachricht. Mitglieder der Organisation sehen es immer; externe Empfänger nur, wenn diese Option aktiviert ist.',
         },
       },
       actions: {

@@ -33,6 +33,22 @@
  *
  * Only `bodyHtml` is judged: `subject` and `bodyText` are plain-text faces the
  * renderer writes verbatim, where a hole has no markup context at all.
+ *
+ * ## The platform-built inline-image holes (ruling 7473784420, Q2 = A)
+ *
+ * The notification template's renderer fills a closed list of holes with
+ * markup the platform builds (today `sender_avatar`, the sender's picture as
+ * an inline part); that is the one named exception to ruling 3C (`6308462370`)
+ * and to ruling `6335348115`, and such a hole is accepted in element text only.
+ * The same exception holds here, by the same closed list
+ * ({@link PLATFORM_INLINE_IMAGE_HOLES}, a mirror of
+ * `@objectstack/service-messaging`'s `platform-inline-image-holes.ts`, which
+ * this package cannot import): a hole reading one of those names is refused,
+ * loudly and by name, in every placement but element text — a quoted
+ * attribute value included, where any other encoded hole is supported. In
+ * element text the double-braced form keeps its ordinary verdict; the
+ * triple-braced form stays refused there, because on this path the value
+ * would come from the send's data, not from the platform.
  */
 
 import {
@@ -44,6 +60,14 @@ import {
 import { collectionEntries } from './collection-entries.js';
 
 type AnyRec = Record<string, unknown>;
+
+/**
+ * The platform-built inline-image holes — a mirror of
+ * `@objectstack/service-messaging`'s `PLATFORM_INLINE_IMAGE_HOLES`
+ * (`platform-inline-image-holes.ts`). A closed list: a member is added by
+ * ruling, in both files.
+ */
+const PLATFORM_INLINE_IMAGE_HOLES: readonly string[] = Object.freeze(['sender_avatar']);
 
 export const EMAIL_TEMPLATE_HOLE_PLACEMENT = 'email-template-hole-placement';
 
@@ -75,6 +99,19 @@ export function validateEmailTemplateHolePlacements(stack: AnyRec): EmailTemplat
     const name = typeof template.name === 'string' ? template.name : '(unnamed)';
     const locale = typeof template.locale === 'string' ? ` [${template.locale}]` : '';
     for (const hole of judgeMailHtmlHoles(body, { urlVariables: urlVariablesOf(template) })) {
+      if (PLATFORM_INLINE_IMAGE_HOLES.includes(hole.path) && hole.placement !== 'element-text') {
+        findings.push({
+          severity: 'error',
+          rule: EMAIL_TEMPLATE_HOLE_PLACEMENT,
+          where: `email template "${name}"${locale}`,
+          path: `${path}.bodyHtml`,
+          message:
+            `bodyHtml places ${hole.text} (offset ${hole.start}) in ${MAIL_HTML_PLACEMENT_LABELS[hole.placement]}; `
+            + `'${hole.path}' is a platform-built picture, which may sit only in element text.`,
+          hint: `Move ${hole.text} into the text of an element, e.g. <div>${hole.text}</div>.`,
+        });
+        continue;
+      }
       if (hole.supported) continue;
       const form = hole.raw ? 'triple-braced (unencoded) hole' : 'hole';
       const why = hole.raw

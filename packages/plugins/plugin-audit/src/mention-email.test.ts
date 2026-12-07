@@ -6,7 +6,9 @@ import { describe, it, expect, vi } from 'vitest';
 // here moves that cold-start cost to collection.
 import { AuditTranslations } from './translations/index.js';
 import { AuditPlugin } from './audit-plugin.js';
+import { MessagingService } from '@objectstack/service-messaging';
 import {
+  commentEmailBody,
   MENTION_EMAIL_LINK_LINES,
   MENTION_EMAIL_TEMPLATES,
   MENTION_EMAIL_WINDOW_MS,
@@ -37,14 +39,25 @@ vi.mock('./audit-writers.js', async (importOriginal) => {
 });
 
 describe('the mention e-mail templates', () => {
-  it('declare one plain-text e-mail per locale the plugin-audit message catalog carries', () => {
+  it('declare one html e-mail per locale the plugin-audit message catalog carries', () => {
     expect(MENTION_EMAIL_TEMPLATES.map((t) => t.locale).sort()).toEqual(Object.keys(AuditTranslations).sort());
     for (const t of MENTION_EMAIL_TEMPLATES) {
-      expect(t).toMatchObject({ topic: 'collab.mention', channel: 'email', subject: '{{title}}', format: 'text' });
-      // The comment preview, then the one line that opens the record.
-      expect([...t.body!.matchAll(/\{\{\s*([\w.$]+)\s*\}\}/g)].map((m) => m[1])).toEqual(['body', 'mentionUrl']);
-      expect(t.body).toBe(`{{body}}\n\n${MENTION_EMAIL_LINK_LINES[t.locale as keyof typeof MENTION_EMAIL_LINK_LINES]}`);
+      expect(t).toMatchObject({ topic: 'collab.mention', channel: 'email', subject: '{{title}}', format: 'html' });
+      // The commenter's picture, the comment preview, then the one line that opens the record.
+      expect([...t.body!.matchAll(/\{\{\s*([\w.$]+)\s*\}\}/g)].map((m) => m[1])).toEqual(['sender_avatar', 'body', 'mentionUrl']);
+      expect(t.body).toBe(commentEmailBody(MENTION_EMAIL_LINK_LINES[t.locale as keyof typeof MENTION_EMAIL_LINK_LINES]));
     }
+  });
+
+  it('[ruling 7473784420, Q3] keep line breaks and the link as plain element text, and pass the save-time judge', () => {
+    const body = commentEmailBody('Open: {{mentionUrl}}');
+    expect(body).toContain('<p style="white-space:pre-line">{{body}}</p>');
+    expect(body).toContain('<p>Open: {{mentionUrl}}</p>');
+    expect(body).not.toMatch(/href=/);
+    const messaging = () => new MessagingService({ logger: { info: () => {}, warn: () => {}, error: () => {} } } as any);
+    expect(() => messaging().registerBuiltinTemplates([...MENTION_EMAIL_TEMPLATES, ...REPLY_EMAIL_TEMPLATES])).not.toThrow();
+    expect(() => messaging().registerBuiltinTemplates([{ ...MENTION_EMAIL_TEMPLATES[0], body: '<a href="{{mentionUrl}}">open</a>' }]))
+      .toThrow(TypeError);
   });
 });
 

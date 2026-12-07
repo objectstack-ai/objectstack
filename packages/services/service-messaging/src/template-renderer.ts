@@ -3,6 +3,7 @@
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import { normalizeRecipientLocale } from './recipient-locale.js';
+import { isPlatformInlineImageHole, type PlatformInlineImages } from './platform-inline-image-holes.js';
 
 /** The object notification templates live in. */
 export const TEMPLATE_OBJECT = 'sys_notification_template';
@@ -115,9 +116,18 @@ export function interpolate(template: string, context: Record<string, unknown>):
     return substitute(template, context, verbatim);
 }
 
-function substitute(template: string, context: Record<string, unknown>, encode: HoleEncoder): string {
+function substitute(
+    template: string,
+    context: Record<string, unknown>,
+    encode: HoleEncoder,
+    platform?: { images: PlatformInlineImages | undefined },
+): string {
     if (!template) return '';
     return template.replace(TOKEN, (_m, path: string) => {
+        // A platform-built inline-image hole (`platform-inline-image-holes.ts`)
+        // never reads the payload: its value is the platform's markup on the
+        // html face, and nothing anywhere else.
+        if (platform && isPlatformInlineImageHole(path)) return platform.images?.[path] ?? '';
         const v = lookup(context, path);
         return v == null ? '' : encode(String(v));
     });
@@ -158,10 +168,24 @@ function lookup(ctx: Record<string, unknown>, path: string): unknown {
  *    before that rule keeps rendering here unchanged.
  *  - the subject and a `markdown` / `text` body are plain text: values render
  *    verbatim, because an entity in plain text is a corrupted character.
+ *
+ * ## The one named exception: platform-built inline images
+ *
+ * A hole on the closed list `PLATFORM_INLINE_IMAGE_HOLES`
+ * (`platform-inline-image-holes.ts`, today `sender_avatar`) renders the
+ * markup in `images` unescaped on the `html` face — the exception to "no
+ * unescaped hole form" above, recorded under ruling 3C (`6308462370`) and
+ * ruling `6335348115`, decided by ruling 7473784420 (Q2 = A). Its value is
+ * built by the platform (the email channel's inline picture), never read from
+ * the payload, so no text field reaches the face unescaped. With no entry in
+ * `images` — the preview door, a channel with no picture to attach — and on
+ * every plain-text face, it renders empty. The save-time judge accepts such a
+ * hole in element text only.
  */
 export function renderNotification(
     template: NotificationTemplateRow | null | undefined,
     input: RenderInput,
+    images?: PlatformInlineImages,
 ): RenderedNotification {
     const ctx: Record<string, unknown> = {
         ...input.payload,
@@ -172,9 +196,15 @@ export function renderNotification(
     };
 
     if (template && (template.subject || template.body)) {
-        const subject = interpolate(String(template.subject ?? ''), ctx) || String(ctx.title ?? input.topic);
+        const subject = substitute(String(template.subject ?? ''), ctx, verbatim, { images: undefined })
+            || String(ctx.title ?? input.topic);
         const isHtml = isHtmlFormat(template.format);
-        const renderedBody = substitute(String(template.body ?? ''), ctx, isHtml ? escapeHtml : verbatim);
+        const renderedBody = substitute(
+            String(template.body ?? ''),
+            ctx,
+            isHtml ? escapeHtml : verbatim,
+            { images: isHtml ? images : undefined },
+        );
         return isHtml ? { subject, html: renderedBody } : { subject, text: renderedBody };
     }
 

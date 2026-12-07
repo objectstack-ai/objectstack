@@ -5418,6 +5418,7 @@ const ru = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Это согласование требует данных решения — откройте его, чтобы принять решение.',
     recordUnresolvable: 'Эту запись невозможно открыть',
     loadMore: 'Загрузить ещё',
     loadingMore: 'Загрузка…',

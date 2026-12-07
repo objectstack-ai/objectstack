@@ -1,8 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 import type { ResultDialogSpec, ResultDialogFieldSpec } from '@object-ui/core';
+import { useDisplayLocale } from '@object-ui/i18n';
 import { ActionResultDialog, ResultField } from '../ActionResultDialog';
 
 /**
@@ -398,5 +400,130 @@ describe('ActionResultDialog — a `code-list` field fits an array of strings on
     open({ title: 'Codes', fields: [{ path: 'codes', label: 'Codes', format: 'code-list' }] }, { codes: ['a', 'b'] });
 
     expect(screen.getByRole('button', { name: 'actions.resultDialog.copyAll' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#39428 (item 3b's ui half; the contract's `datetime` bullet on
+ * `resultDialog`, objectstack#39579): an ISO 8601 instant draws through the
+ * console's one date/datetime display path — `formatDateTime`'s `compact`
+ * face, the one a `datetime` field cell draws — in the display zone and the
+ * display locale; the copy control copies the value as answered. Anything
+ * else draws as `json`, as answered: a string of the right shape that names
+ * no real instant, the zone-less form, and the space-separated form the
+ * display path's own sniffing pattern admits.
+ */
+describe('ActionResultDialog — a `datetime` field draws an ISO instant in the display zone', () => {
+  const spec: ResultDialogSpec = {
+    title: 'API Key Created',
+    fields: [{ path: 'expires_at', label: 'Expires At', format: 'datetime' }],
+  };
+  const instant = '2027-03-03T23:11:20.598Z';
+
+  /** The face the console's datetime cell draws for `value`, with the locale this tree resolves. */
+  function expectedFace(value: string): string {
+    let locale = '';
+    function Probe() {
+      locale = useDisplayLocale();
+      return null;
+    }
+    const { unmount } = render(<Probe />);
+    unmount();
+    return formatDateTime(value, { locale, style: 'compact' });
+  }
+
+  afterEach(() => {
+    setDisplayTimeZone(undefined);
+  });
+
+  it('draws the instant through the datetime cell face, in the display zone the host declared', () => {
+    i18nState.language = 'en';
+    setDisplayTimeZone('Asia/Shanghai');
+    const face = expectedFace(instant);
+    open(spec, { expires_at: instant });
+
+    const time = document.querySelector('time');
+    expect(time).not.toBeNull();
+    expect(time).toHaveAttribute('dateTime', instant);
+    expect(time).toHaveTextContent(face);
+    // Not drawn as the raw ISO string, nor as JSON.
+    expect(screen.queryByText(instant)).not.toBeInTheDocument();
+    expect(screen.queryByText(`"${instant}"`)).not.toBeInTheDocument();
+  });
+
+  it('follows the display zone: the same instant names another day in another zone', () => {
+    i18nState.language = 'en';
+    setDisplayTimeZone('America/Los_Angeles');
+    const west = expectedFace(instant);
+    setDisplayTimeZone('Asia/Shanghai');
+    const east = expectedFace(instant);
+    expect(west).not.toBe(east);
+
+    setDisplayTimeZone('America/Los_Angeles');
+    open(spec, { expires_at: instant });
+    expect(document.querySelector('time')).toHaveTextContent(west);
+  });
+
+  it('takes the offset form, and seconds and fraction are optional', () => {
+    i18nState.language = 'en';
+    for (const value of ['2027-03-03T23:11+08:00', '2027-03-03T23:11:20-05:30', '2027-03-03T00:00:00Z']) {
+      const face = expectedFace(value);
+      const { unmount } = render(<ResultField field={spec.fields![0]!} value={value} />);
+      expect(document.querySelector('time')).toHaveTextContent(face);
+      unmount();
+    }
+  });
+
+  it('copies the value as answered, the ISO string, unchanged', async () => {
+    i18nState.language = 'en';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    open(spec, { expires_at: instant });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'actions.resultDialog.copyField(label=Expires At)' }));
+    });
+
+    expect(writeText).toHaveBeenCalledWith(instant);
+  });
+
+  it.each([
+    ['a day its month does not have', '2026-02-30T10:00:00Z'],
+    ['hour 25', '2026-03-03T25:00:00Z'],
+    ['minute 60', '2026-03-03T10:60:00Z'],
+    ['the zone-less form', '2027-03-03T23:11:20'],
+    ['the space-separated form', '2027-03-03 23:11:20Z'],
+    ['a date-only value', '2027-03-03'],
+  ])('draws %s as json, as answered', (_name, value) => {
+    i18nState.language = 'en';
+    open(spec, { expires_at: value });
+
+    expect(document.querySelector('time')).toBeNull();
+    expect(screen.getByText(`"${value}"`)).toBeInTheDocument();
+  });
+
+  it('draws a number as json, never reformatted by a guess', () => {
+    i18nState.language = 'en';
+    open(spec, { expires_at: 1804115480598 });
+
+    expect(document.querySelector('time')).toBeNull();
+    expect(screen.getByText('1804115480598')).toBeInTheDocument();
+  });
+
+  it('draws the instant alone in a table cell, and a value that does not fit as compact JSON text', () => {
+    i18nState.language = 'en';
+    const face = expectedFace(instant);
+    open(
+      {
+        title: 'Keys',
+        fields: [{ path: 'rows', label: 'Keys', format: 'table', columns: [{ path: 'at', label: 'At', format: 'datetime' }] }],
+      },
+      { rows: [{ at: instant }, { at: '2027-03-03 23:11:20Z' }] },
+    );
+
+    const rows = within(screen.getByTestId('result-table')).getAllByRole('row').slice(1);
+    expect(within(rows[0]!).getByRole('cell')).toHaveTextContent(face);
+    expect(within(rows[0]!).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(rows[1]!).getByRole('cell').textContent).toBe('"2027-03-03 23:11:20Z"');
   });
 });

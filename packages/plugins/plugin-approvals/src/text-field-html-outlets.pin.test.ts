@@ -72,6 +72,9 @@ const OUTLETS: Readonly<Record<string, OutletEntry>> = {
 };
 
 const NOT_OUTLETS: Readonly<Record<string, NotOutletEntry>> = {
+  'approval-email-templates.ts': {
+    why: "declares the built-in html notification templates; service-messaging's renderer escapes every value it renders into them",
+  },
   'approval-service.ts': {
     why: 'wraps a page action-link-pages.ts rendered in a text/html Response; renders no value itself',
   },

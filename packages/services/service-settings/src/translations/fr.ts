@@ -26,6 +26,7 @@ export const fr: PlatformTranslationData = {
         api_key: { title: 'Clé API' },
         from_address: { title: 'Adresse d’expédition' },
         delivery: { title: 'Envoi', description: 'Comment les e-mails sortants sont remis au fournisseur.' },
+        notifications: { title: 'E-mail de notification', description: 'Ce que l’e-mail de notification montre à ses destinataires.' },
       },
       keys: {
         provider: {
@@ -52,6 +53,10 @@ export const fr: PlatformTranslationData = {
         queue_delivery: {
           label: 'Envoi via une file durable',
           help: 'Chaque message est confié à la file de tâches au lieu d’être envoyé directement : un envoi en échec est relancé par un worker avec un délai croissant et survit à un redémarrage. Nécessite la capacité de file avec un adaptateur durable. « Envoyer un e-mail de test » envoie toujours directement.',
+        },
+        sender_avatar_outside_recipients: {
+          label: 'Afficher la photo de l’expéditeur aux destinataires externes',
+          help: 'Un e-mail de notification affiche la photo de la personne qui a agi, intégrée au message. Les membres de l’organisation la voient toujours ; les destinataires externes ne la voient que si cette option est activée.',
         },
       },
       actions: {
