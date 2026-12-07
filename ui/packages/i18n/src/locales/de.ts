@@ -511,6 +511,11 @@ const de = {
       invalid:
         "Nicht gespeichert: „{{value}}“ ist kein Datum. Geben Sie es als {{format}} ein oder wählen Sie es im Kalender aus.",
     },
+    timePicker: {
+      openClock: "Uhrzeitauswahl öffnen",
+      invalid:
+        "Nicht gespeichert: „{{value}}“ ist keine Uhrzeit. Geben Sie sie als {{format}} ein oder wählen Sie sie in der Uhr aus.",
+    },
     number: {
       badInput:
         "Nicht gespeichert: Der Text in diesem Feld ist keine Zahl. Geben Sie eine einfache Dezimalzahl ein (Beispiel: {{example}}).",

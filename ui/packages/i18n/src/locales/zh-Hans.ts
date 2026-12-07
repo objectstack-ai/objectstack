@@ -521,6 +521,11 @@ const zh = {
       invalid:
         '未保存：“{{value}}”不是有效日期。请按 {{format}} 格式输入，或从日历中选择。',
     },
+    timePicker: {
+      openClock: '打开时间选择',
+      invalid:
+        '未保存：“{{value}}”不是有效时间。请按 {{format}} 格式输入，或从时钟中选择。',
+    },
     number: {
       badInput:
         '未保存：此输入框中的文本不是数字。请输入普通小数（例如 {{example}}）。',

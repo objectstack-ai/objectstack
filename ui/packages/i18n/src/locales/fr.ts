@@ -515,6 +515,11 @@ const fr = {
       invalid:
         "Non enregistré : « {{value}} » n’est pas une date. Saisissez-la au format {{format}} ou choisissez-la dans le calendrier.",
     },
+    timePicker: {
+      openClock: "Ouvrir le sélecteur d’heure",
+      invalid:
+        "Non enregistré : « {{value}} » n’est pas une heure. Saisissez-la au format {{format}} ou choisissez-la dans l’horloge.",
+    },
     number: {
       badInput:
         "Non enregistré : le texte de ce champ n'est pas un nombre. Saisissez une décimale simple (exemple : {{example}}).",

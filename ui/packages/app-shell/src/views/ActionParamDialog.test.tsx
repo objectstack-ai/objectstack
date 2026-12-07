@@ -645,8 +645,10 @@ describe('emitted value-shape parity (contract-tied render proofs, #2714)', () =
     const param = def({ name: 'at', type: 'time' });
     const resolve = openDialog([param]);
     const input = await screen.findByLabelText('Param One');
-    expect(input.getAttribute('type')).toBe('time');
-    fireEvent.change(input, { target: { value: '09:15' } });
+    // objectstack#40010: the platform time picker, typed and read on blur.
+    expect(input.closest('[data-slot="time-picker"]'), 'time picker not rendered').not.toBeNull();
+    fireEvent.change(input, { target: { value: '9:15' } });
+    fireEvent.blur(input);
     confirm();
     await waitFor(() => expect(resolve).toHaveBeenCalled());
     const emitted = resolve.mock.calls[0][0].at;

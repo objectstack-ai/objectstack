@@ -515,6 +515,11 @@ const pt = {
       invalid:
         "Não salvo: “{{value}}” não é uma data. Digite no formato {{format}} ou escolha no calendário.",
     },
+    timePicker: {
+      openClock: "Abrir seletor de horário",
+      invalid:
+        "Não salvo: “{{value}}” não é um horário. Digite no formato {{format}} ou escolha no relógio.",
+    },
     number: {
       badInput:
         "Não salvo: o texto deste campo não é um número. Informe um decimal simples (exemplo: {{example}}).",

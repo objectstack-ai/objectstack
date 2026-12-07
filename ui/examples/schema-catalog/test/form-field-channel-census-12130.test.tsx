@@ -317,8 +317,9 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       'props@fields/src/widgets/PercentField.tsx',
       'props@fields/src/widgets/PhoneField.tsx', 'props@fields/src/widgets/RadioField.tsx',
       'props@fields/src/widgets/RatingField.tsx', 'props@fields/src/widgets/TagsField.tsx',
-      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/TimeField.tsx',
-      'props@fields/src/widgets/UrlField.tsx',
+      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/UrlField.tsx',
+      // The `time` picker (objectstack#40010) in place of the native `TimeField`.
+      'props@fields/src/widgets/date-picker/TimePickerField.tsx',
     ],
     why: 'RUNTIME SLOT (objectstack#35688) — host plumbing: the grid cell editor asks for the in-cell face; where a '
       + 'widget is drawn is the host\'s fact, not something a form document authors.',
@@ -331,8 +332,9 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       'props@fields/src/widgets/NumberField.tsx', 'props@fields/src/widgets/PercentField.tsx',
       'props@fields/src/widgets/PhoneField.tsx', 'props@fields/src/widgets/RadioField.tsx',
       'props@fields/src/widgets/RatingField.tsx', 'props@fields/src/widgets/TagsField.tsx',
-      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/TimeField.tsx',
-      'props@fields/src/widgets/UrlField.tsx',
+      'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/UrlField.tsx',
+      // The `time` picker (objectstack#40010) in place of the native `TimeField`.
+      'props@fields/src/widgets/date-picker/TimePickerField.tsx',
     ],
     why: 'RUNTIME SLOT (objectstack#35688) — a host-supplied function (the grid cell editor\'s commit); JSON has no '
       + 'function value (the objectui#6124 shape).',

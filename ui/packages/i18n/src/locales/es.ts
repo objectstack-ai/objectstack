@@ -520,6 +520,11 @@ const es = {
       invalid:
         "No guardado: «{{value}}» no es una fecha. Escríbela como {{format}} o elígela en el calendario.",
     },
+    timePicker: {
+      openClock: "Abrir selector de hora",
+      invalid:
+        "No guardado: «{{value}}» no es una hora. Escríbela como {{format}} o elígela en el reloj.",
+    },
     number: {
       badInput:
         "No guardado: el texto de este campo no es un número. Introduce un decimal simple (ejemplo: {{example}}).",

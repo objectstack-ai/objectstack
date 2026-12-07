@@ -5,12 +5,14 @@
 '@object-ui/plugin-detail': patch
 ---
 
-feat(fields): code and JSON fields edit in a highlighted box sized to their content, and a location field edits as a latitude box and a longitude box
+feat(fields): time, code, JSON and location fields edit with the platform's own controls
 
 Clause-②: no
 Metadata-protocol: none
 
-Who sees it: everyone who edits or reads a `code`, `json` or `location` field, in a record form, a grid cell or a record page's in-place editor.
+Who sees it: everyone who edits a `time` field, or edits or reads a `code`, `json` or `location` field, in a record form, an action dialog, a grid cell or a record page's in-place editor.
+
+- **Time.** A text box showing the time as the record page writes it (`2:30 pm`, `下午2:30`) replaces the browser's time input, whose clock followed the computer's language rather than the console's. Type a time and press Enter or leave the box: `9:5` is 09:05, `930` is 09:30, `2:30 pm` is 14:30. Text that is not a time is not saved; the box is marked and says how to type it. A clock button opens hour and minute lists, the same ones the date-and-time picker shows under its calendar; in a grid cell those lists show under the box already. The saved value is unchanged: `HH:mm`, or `HH:mm:ss` when the stored time had seconds, which an edit keeps. The picker loads with the date picker, not on the console's first load.
 
 - **Code and JSON.** Both fields use one code box: the text is coloured for its language (`json`, `javascript`, `typescript`, `sql`, `python`, `html`, `css`, `yaml`, `bash`; any other language shows plain text), in 13px monospace. The box opens 3 lines tall when empty and grows with the content up to 16 lines; past that it scrolls. Tab indents by two spaces (each selected line when the selection spans lines) and Shift+Tab outdents. Enter is a new line; in a record page's in-place editor, Ctrl/Cmd+Enter saves. The read-only face is the same box, coloured, without the text area; a record page now reads `code` and `json` values through it too, instead of as wrapped prose and a one-line compact JSON. Copying a value is unchanged. In the in-place editor the box is at least 28rem wide.
 - **JSON formats on leaving the box.** Valid JSON is rewritten with a two-space indent when the box loses focus (`{"a":1}` becomes a block). Invalid text stays as typed, with the existing "Invalid JSON" message, and nothing is written.

@@ -32,7 +32,6 @@ import { MultiSelectField } from './widgets/MultiSelectField.js';
 import { RadioField } from './widgets/RadioField.js';
 import { CheckboxesField } from './widgets/CheckboxesField.js';
 import { TagsField } from './widgets/TagsField.js';
-import { TimeField } from './widgets/TimeField.js';
 import { EmailField } from './widgets/EmailField.js';
 import { PhoneField } from './widgets/PhoneField.js';
 import { UrlField } from './widgets/UrlField.js';
@@ -99,6 +98,15 @@ const DatePickerEditWidget = recoverableLazy(() =>
 const DateTimePickerEditWidget = recoverableLazy(() =>
   import('./widgets/date-picker/DatePickerField.js').then((m) => ({ default: m.DateTimePickerField })),
 );
+/**
+ * The `time` picker (objectstack#40010), lazy in the same chunk for the same
+ * reason: a text box in the console locale's clock, its hour and minute
+ * controls drawn open under it in a grid cell. It reads its typed text on blur
+ * and on Enter, as the date picker does.
+ */
+const TimePickerEditWidget = recoverableLazy(() =>
+  import('./widgets/date-picker/TimePickerField.js').then((m) => ({ default: m.TimePickerField })),
+);
 
 /**
  * The rich-content SOURCE editor (`RichTextSourceField`, a text box over the
@@ -116,6 +124,7 @@ const RichTextPanelEditWidget = recoverableLazy(() =>
 const LAZY_EDIT_WIDGETS: ReadonlySet<unknown> = new Set([
   DatePickerEditWidget,
   DateTimePickerEditWidget,
+  TimePickerEditWidget,
   RichTextPanelEditWidget,
 ]);
 
@@ -144,7 +153,7 @@ const EDIT_WIDGETS: Record<string, React.ComponentType<FieldWidgetComponentProps
   tags: TagsField,
   date: DatePickerEditWidget,
   datetime: DateTimePickerEditWidget,
-  time: TimeField,
+  time: TimePickerEditWidget,
   email: EmailField,
   phone: PhoneField,
   url: UrlField,

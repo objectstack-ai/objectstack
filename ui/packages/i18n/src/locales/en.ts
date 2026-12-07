@@ -753,6 +753,11 @@ const en = {
       invalid:
         'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
     },
+    timePicker: {
+      openClock: 'Open time picker',
+      invalid:
+        'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
+    },
     number: {
       badInput:
         'Not saved: the text in this box is not a number. Enter a plain decimal (example: {{example}}).',

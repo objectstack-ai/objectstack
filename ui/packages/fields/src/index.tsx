@@ -4605,7 +4605,11 @@ const fieldWidgetMap = {
   // `DateTimeField`'s own.
   'date': () => import('./widgets/date-picker/DatePickerField.js').then(m => ({ default: m.DatePickerField })),
   'datetime': () => import('./widgets/date-picker/DatePickerField.js').then(m => ({ default: m.DateTimePickerField })),
-  'time': () => import('./widgets/TimeField.js').then(m => ({ default: m.TimeField })),
+  // The platform time picker (objectstack#40010): a text box in the display
+  // locale's clock with the hour and minute controls in a popover, in the
+  // date picker's chunk. It writes what the native input wrote (`HH:mm`, with
+  // the stored seconds kept). Its read-only face is `TimeField`'s own.
+  'time': () => import('./widgets/date-picker/TimePickerField.js').then(m => ({ default: m.TimePickerField })),
   
   // Contact fields
   'email': () => import('./widgets/EmailField.js').then(m => ({ default: m.EmailField })),
