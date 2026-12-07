@@ -447,7 +447,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonlyWhen: {
         label: "Ui Readonly When",
-        helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person does not honour it yet."
+        helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person honours it too."
       },
       closedStates: {
         label: "Closed States",
@@ -1101,7 +1101,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonly: {
         label: "Ui Readonly",
-        helpText: "People cannot edit this field anywhere in the console (dialogs, the record page, grids, kanban, calendar and Gantt drag, the timesheet), while actions, imports, the API and flows still write it, each write judged by the object's validations. Leave it off when Read-only is on: that one already keeps every client write out. The in-app assistant acting for a person does not honour it yet."
+        helpText: "People cannot edit this field anywhere in the console (dialogs, the record page, grids, kanban, calendar and Gantt drag, the timesheet), while actions, imports, the API and flows still write it, each write judged by the object's validations. Leave it off when Read-only is on: that one already keeps every client write out. The in-app assistant acting for a person honours it too."
       },
       hidden: {
         label: "Hidden",
@@ -1129,7 +1129,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonlyWhen: {
         label: "Ui Readonly When",
-        helpText: "CEL predicate over the record (e.g. record.status != 'draft') — while it is TRUE, people cannot edit the field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. Actions, imports, the API and flows still write it, judged by the object's validations. Reads the record's own columns, as Read-only when does. The in-app assistant acting for a person does not honour it yet."
+        helpText: "CEL predicate over the record (e.g. record.status != 'draft') — while it is TRUE, people cannot edit the field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. Actions, imports, the API and flows still write it, judged by the object's validations. Reads the record's own columns, as Read-only when does. The in-app assistant acting for a person honours it too."
       },
       requiredWhen: {
         label: "Required When",
@@ -2553,8 +2553,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "One sentence on what this report shows, displayed under its name."
       },
       type: {
-        label: "Type",
-        helpText: "Report type: tabular, summary, matrix or joined."
+        label: "Report format",
+        helpText: "Report format: tabular, summary, matrix or joined."
       },
       dataset: {
         label: "Data Source",

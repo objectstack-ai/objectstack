@@ -16,6 +16,8 @@ vi.mock('../useChatConversation', () => ({
 }));
 vi.mock('../../console/ai/reconcileTurn', () => ({
   isReconcilableCompletedTurn: vi.fn(),
+  // The after-Stop half (objectstack#40046) is tested unmocked in its own file.
+  isStoredAnswerOfTurn: vi.fn(() => false),
 }));
 
 import { useReconcileOnError } from '../useReconcileOnError';

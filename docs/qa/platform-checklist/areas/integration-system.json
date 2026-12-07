@@ -518,7 +518,7 @@
       "title": "The flow designer's connector picker mirrors GET /automation/connectors: same instances, declarative ones annotated, actions and their input schemas offered per pick",
       "since": "v15.1",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -536,7 +536,7 @@
       },
       "steps": [
         "before the browser: GET /api/v1/automation/connectors and record { connectors, total } — this is the ground truth the picker must mirror",
-        "in Studio, open a flow (e.g. showcase_declarative_connector_ping, or a scratch flow authored env-wide through POST /api/v1/automation, which opens editable — knownGaps) and add/select a connector_action node. An env-wide scratch flow opens at /_console/studio/~org/automations?surface=flow:NAME (the Organization flows scope); /_console/apps/setup/metadata/flow/NAME redirects to /studio/~all/metadata/flow/NAME, the JSON form view, which draws no node inspector and no picker — if the editor opens behind the 'provided by an installed package' banner, check how the flow was authored before filing anything (see the knownGap)",
+        "in Studio, open a flow's page and add/select a connector_action node: /_console/studio/com.example.showcase/metadata/flow/showcase_declarative_connector_ping (read-only there: press Customize first), or a scratch flow created in a writable package (PUT /api/v1/meta/flow/NAME?package=PKG, or Studio's New Flow on that package's Flow list), which opens on /_console/studio/PKG/metadata/flow/NAME. A flow is created in a package now: POST /api/v1/automation is not served (404 ENDPOINT_NOT_FOUND) and a create that names no package is refused (#38174), and the package-less Studio scope that listed an env-wide flow retired with #38150 (every /studio/~org/… address lands on the Loose list, /_console/studio/~all/metadata/flow?source=loose). /_console/apps/setup/metadata/flow/NAME redirects to /studio/~all/metadata/flow/NAME, the JSON form view, which draws no node inspector and no picker — if the editor opens behind the 'provided by an installed package' banner, check how the flow was authored before filing anything (see the knownGap)",
         "focus the connector field and screenshot it, which confirms the field rendered; the picker is a NATIVE input with a datalist, whose open list a headless screenshot cannot show, so read the datalist's options from the DOM only AFTER that screenshot",
         "pick showcase_mcp_tools; record which actions are offered and screenshot the action + input form for echo_upper",
         "pick a plugin-registered connector and compare its presentation with the declarative one's annotation"
@@ -616,6 +616,12 @@
           "date": "2026-11-15",
           "change": "verify- and step-text correction, no clause change. acceptance[1].verify and evidence: the declarative mark is read from the datalist option labels in the DOM after the field screenshot, as acceptance[0] rev 5 did, since a headless screenshot cannot show a native datalist open. steps[1]: an env-wide scratch flow opens at /_console/studio/~org/automations?surface=flow:NAME; the Setup metadata route redirects to the JSON form view, which has no picker. Source records: QA record #33853 (comment 6894307378) and QA record #33914 (comment 6895723718) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-06",
+          "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the env-wide scratch flow and the ~org address this step named are gone (FOLLOW-UPS §20, §21). Measured on the showcase at 54f3450e: POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND; /studio/~org and /studio/~org/automations land on /studio/~all/metadata/flow?source=loose; a flow's page is /studio/PKG/metadata/flow/NAME, and Customize on a read-only base's flow makes its inspector editable; /apps/setup/metadata/flow/NAME lands on /studio/~all/metadata/flow/NAME, the generic item page. The picker itself was not re-driven, and fixtures.knownGaps[0] still tells the env-wide door's history: its re-measure is FOLLOW-UPS §21's. No clause changed.",
+          "ref": "#40018"
         }
       ]
     },

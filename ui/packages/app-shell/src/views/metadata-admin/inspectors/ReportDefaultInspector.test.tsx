@@ -202,7 +202,7 @@ describe('ReportDefaultInspector — dataset binding (9.0 single form)', () => {
         readOnly={false}
       />,
     );
-    expect(screen.getByText('报表类型')).toBeInTheDocument();
+    expect(screen.getByText('报表格式')).toBeInTheDocument();
     expect(screen.getByText('数据来源')).toBeInTheDocument();
   });
 

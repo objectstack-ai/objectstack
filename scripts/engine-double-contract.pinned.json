@@ -6327,6 +6327,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-messaging/src/messaging-http-doors-service.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-messaging/src/messaging-service-plugin.test.ts",
       "verb": "findOne",
       "pinned": 2

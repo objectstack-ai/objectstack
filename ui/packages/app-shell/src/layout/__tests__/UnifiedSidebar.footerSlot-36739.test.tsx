@@ -18,6 +18,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The sidebar reaches the capability lint (via PhoneAppHome → HomePage), which
+// loads @objectstack/lint lazily: pay that load at collection, not in a case.
+import '@objectstack/lint';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -82,6 +85,8 @@ vi.mock('../../providers/MetadataProvider', () => ({
 }));
 
 vi.mock('../../providers/ExpressionProvider', () => ({
+  // The account menu mounts its own scope over the served features (objectstack#39901).
+  ExpressionProvider: ({ children }: { children: React.ReactNode }) => children,
   useExpressionContext: () => ({ evaluator: null }),
   evaluateVisibility: (expr: unknown) => expr !== false && expr !== 'false',
   evaluateNavigationVisibility: (expr: unknown) => expr !== false && expr !== 'false',

@@ -1539,7 +1539,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
   }
 
-  it('one row left: title, progress, the row with its Set and the close button; no description, no done rows, no control', async () => {
+  it('one row left: title, progress, the row with its Set, 「Show completed」 and the close button; no description, no done rows', async () => {
     onlyBasicsLeft();
     renderChecklist(ADMIN);
     await waitFor(() => expect(progressText()).toBe('2 of 3 done'));
@@ -1550,8 +1550,24 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
     expect(screen.getByTestId('first-run-checklist-set-organization_basics').textContent).toBe('Set');
     expect(screen.getByTestId('first-run-checklist-dismiss')).toBeTruthy();
     expect(screen.queryByText(DESCRIPTION)).toBeNull();
-    expect(screen.queryByTestId('first-run-checklist-toggle-done')).toBeNull();
+    expect(screen.getByTestId('first-run-checklist-toggle-done').textContent).toBe('Show completed (2)');
   });
+
+  it('the progress counts rows the line does not draw, so the line opens them (objectstack#39869 item 4): the whole card, done rows drawn; hiding them folds it back', async () => {
+    onlyBasicsLeft();
+    renderChecklist(ADMIN);
+    await waitFor(() => expect(card().getAttribute('data-one-line')).toBe('true'));
+    fireEvent.click(screen.getByTestId('first-run-checklist-toggle-done'));
+    expect(card().getAttribute('data-one-line')).toBeNull();
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(screen.getByTestId('first-run-checklist-toggle-done').textContent).toBe('Hide completed');
+    expect(puts()).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('first-run-checklist-toggle-done'));
+    expect(card().getAttribute('data-one-line')).toBe('true');
+    expect(drawnRowIds()).toEqual(['organization_basics']);
+  });
+
 
   it("the row's Set opens the full card with the form; Cancel folds it back to the line", async () => {
     onlyBasicsLeft();

@@ -817,6 +817,9 @@ jobs:
               # forms pack through `new URL(literal, import.meta.url)` and holds
               # the Console's option maps equal to it.
               - 'packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts'
+              # toolLabels-locale-parity-7481.test.ts reads the light
+              # authoring door's tool names, which every pack must title.
+              - 'packages/runtime/src/domains/mcp-authoring.ts'
               # ui-read trade-off: packages/mcp/src/skill-md.ts -- the
               # Console's objectstack-skill.test.ts imports it to pin the
               # "Download skill" mirror; the server half of that drift pin

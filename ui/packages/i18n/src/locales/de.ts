@@ -80,6 +80,10 @@ const de = {
     collapse: 'Einklappen',
     addToFavorites: "Zu Favoriten hinzufügen",
     removeFromFavorites: "Aus Favoriten entfernen",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favorit in {{app}}",
+    openInApp: "In {{app}} öffnen",
+    unstar: "Aus Favoriten entfernen",
     loading: "Wird geladen…",
     save: "Speichern",
     discard: "Verwerfen",
@@ -390,6 +394,16 @@ const de = {
       notConfigured: "{{value}} (nicht konfiguriert)",
       notInList: "{{value}} (nicht in der Liste)",
       useTyped: "„{{value}}“ verwenden",
+    },
+    notificationTopicVariables: {
+      declared: "Werte, die dieses Thema sendet",
+      none: "Dieses Thema sendet keine eigenen Werte.",
+      alwaysToo: "Jede Vorlage kann außerdem verwenden",
+      generic: "Werte, die jede Vorlage verwenden kann",
+      genericTitle: "Der eigene Titel der Benachrichtigung",
+      genericBody: "Der eigene Text der Benachrichtigung",
+      genericTopic: "Das Thema, unter dem sie gesendet wurde",
+      genericPayload: "Jeder andere Wert, den das Thema sendet, über seinen Schlüssel",
     },
     quietHours: {
       timeZone: "Zeitzone",
@@ -2219,6 +2233,11 @@ const de = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Wird noch geladen',
+      retrying: 'Das Laden dauert länger, neuer Versuch…',
+      failed: 'Der Server hat nicht geantwortet, daher konnte diese Seite nicht geladen werden.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn unter Einrichtung → Berechtigungssatz-Zuweisung mit einem Berechtigungssatz erteilen.",
@@ -2466,6 +2485,7 @@ const de = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Vorgeschlagene Fragen',
       discussing: "Angezeigt: {{target}}",
+      scopeAllApps: "Bereich: alle Apps",
       focus: {
         pinned: "Fragen zu: {{target}}",
         remove: "Nicht mehr zu diesem Datensatz fragen",
@@ -3245,6 +3265,15 @@ const de = {
       socialButton: "Mit {provider} registrieren",
       orText: "oder mit E-Mail fortfahren",
       captchaRetry: "Erneut versuchen",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} und der {{privacy}} zu.",
+        termsOnly: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} zu.",
+        privacyOnly: "Mit dem Erstellen eines Kontos nehmen Sie die {{privacy}} zur Kenntnis.",
+        terms: "Nutzungsbedingungen",
+        privacy: "Datenschutzerklärung",
+      },
       errors: {
         userExists: "Ein Konto mit dieser E-Mail existiert bereits. Versuchen Sie sich anzumelden.",
         selfRegistrationClosed: "Die Selbstregistrierung ist in diesem System nicht möglich. Bitten Sie einen Administrator um eine Einladung.",
@@ -3534,7 +3563,8 @@ const de = {
     default: "Meine Organisation",
     switch: "Organisation wechseln",
     createTitle: "Organisation erstellen",
-    createDescription: "Eine Organisation ist ein gemeinsamer Raum für Ihr Team zur Zusammenarbeit.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Eine Organisation ist der gemeinsame Bereich Ihres Teams. Beim Erstellen wird auch ihre Umgebung eingerichtet, in der die Apps und Daten Ihres Teams liegen.",
     createButton: "Organisation erstellen",
     nameLabel: "Name der Organisation",
     namePlaceholder: "z.B. Acme Inc",
@@ -3799,16 +3829,32 @@ const de = {
       empty: 'Dir sind noch keine Aufgaben zugewiesen',
       overdue: 'Überfällig · {{when}}',
       untitled: 'Aufgabe ohne Titel',
+      emptyInvite: 'Noch nichts auf deiner Liste. Füge unten deine erste Aufgabe hinzu.',
+      quickAdd: {
+        open: 'Aufgabe hinzufügen',
+        titleLabel: 'Aufgabentitel',
+        titlePlaceholder: 'Was ist zu tun?',
+        due: 'Fällig',
+        assignee: 'Zuständig',
+        submit: 'Aufgabe hinzufügen',
+        added: 'Aufgabe hinzugefügt.',
+        addedElsewhere: 'Aufgabe hinzugefügt. Sie ist jemand anderem zugewiesen und wird daher hier nicht angezeigt.',
+        failed: 'Die Aufgabe konnte nicht hinzugefügt werden.',
+      },
     },
-    apps: {
-      title: 'Meine Apps',
-    },
-    noApps: {
-      member: 'Ihr Administrator hat noch keine Apps installiert.',
+    dock: {
+      label: 'Apps',
+      allApps: 'Alle Apps',
+      empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
     ask: {
       placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',
       send: 'Fragen',
+      suggestions: {
+        overdueTasks: 'Welche meiner Aufgaben sind überfällig?',
+        pendingApprovals: 'Was wartet auf meine Genehmigung?',
+        addField: 'Hilf mir, einer App ein Feld hinzuzufügen',
+      },
     },
   },
   home: {
@@ -3906,7 +3952,7 @@ const de = {
     appOpened: "{{time}}",
     open: "Öffnen",
     recentApps: {
-      title: "Zuletzt geöffnet",
+      title: "Zuletzt",
       itemType: {
         object: "Objekt",
         dashboard: "Dashboard",
@@ -4941,6 +4987,13 @@ const de = {
       update_record: "Den Datensatz ändern",
       validate_expression: "Den Ausdruck prüfen",
       verify_build: "Das Ergebnis des Aufbaus prüfen",
+      start_app_building: "Mit dem Aufbau der App beginnen",
+      read_skill: "Eine Aufbauanleitung nachlesen",
+      list_metadata_items: "Metadateneinträge auflisten",
+      get_metadata_item: "Einen Metadateneintrag lesen",
+      list_drafts: "Offene Entwürfe auflisten",
+      save_metadata_draft: "Als Entwurf speichern",
+      delete_metadata_draft: "Einen Entwurf verwerfen",
     },
     toolState: {
       agentActivity: "Agentenaktivität",
@@ -4959,6 +5012,8 @@ const de = {
       stepCount_other: "{{count}} Schritte",
       expand: "Schritte anzeigen",
       collapse: "Schritte ausblenden",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Antwort wird geschrieben…",
     },
     build: {
       issuesSummary: "Einige Teile dieses Builds müssen noch korrigiert werden. Bitte den Assistenten, die Probleme zu beheben, dann repariert er sie.",
