@@ -960,6 +960,12 @@ export interface ResumeSignal {
      * when no human decided (an SLA auto-decision), and then the run keeps the
      * identity it had.
      *
+     * [ADR-0090 D10] Also the person a submitter's continuation (a recall or a
+     * resubmit) was asked for by, when an OAuth-delegated agent asked for it:
+     * named beside {@link onBehalfOf}, so the continuation runs as that
+     * delegation. A continuation the person asks for herself names no one
+     * here, and the run keeps the identity it had.
+     *
      * Honoured ONLY on a signal that also carries
      * {@link RESUME_AUTHORITY_SERVICE}: the owning service names the decider it
      * already authenticated and recorded. A signal built from an HTTP body
@@ -983,6 +989,39 @@ export interface ResumeSignal {
      * from an HTTP body naming an administrator here changes nothing.
      */
     impersonatedBy?: string;
+    /**
+     * [ADR-0090 D10] The person the decider named by {@link resumedBy} acted
+     * for, when the decision came from an OAuth-delegated agent: the decision
+     * request's `ExecutionContext.onBehalfOf`, as the owning service read it
+     * off that request. A decision a delegated agent makes moves the run to a
+     * segment bounded as that delegation: the nodes after it run as the agent
+     * principal (`principalKind: 'agent'`) on the scope ceiling
+     * {@link permissions} carries, intersected with the delegator's own
+     * grants, exactly as the same agent's own request is. Absent when the
+     * decider acted for themselves, and then the segment runs on the
+     * decider's own grants.
+     *
+     * It only narrows: a signal naming a delegation and no ceiling runs the
+     * segment on an empty one. Honoured ONLY together with {@link resumedBy}
+     * on a signal that also carries {@link RESUME_AUTHORITY_SERVICE}; a signal
+     * built from an HTTP body naming a delegation here changes nothing.
+     */
+    onBehalfOf?: { userId: string };
+    /**
+     * [ADR-0090 D10] The OAuth client of the delegated agent that made the
+     * decision, beside {@link onBehalfOf}: the decision request's
+     * `ExecutionContext.performedBy.clientId`. The segment carries it as the
+     * run's own delegation does, so a later resume door admits only that
+     * agent acting for that person. Read only beside {@link onBehalfOf}.
+     */
+    performedBy?: { clientId: string };
+    /**
+     * [ADR-0090 D10] The delegated decider's scope ceiling: the decision
+     * request's `ExecutionContext.permissions`, the permission sets its
+     * consented scopes derive. The segment's grants, never widened by a
+     * resolution of the person's own. Read only beside {@link onBehalfOf}.
+     */
+    permissions?: string[];
     /**
      * Set by the service that OWNS the suspension to clear the resume gate on
      * a `resumeAuthority: 'service'` node — or on one that declares no

@@ -394,9 +394,14 @@ function FormattedEditor({
         !event.clipboardData?.getData('text/html') &&
         !event.clipboardData?.getData('text/plain'),
       handleDrop: (_view, event) => hasFiles((event as DragEvent).dataTransfer),
-      // Ctrl/Cmd+Enter belongs to the host (the editor panel saves on it):
-      // the editor does not turn it into a line break.
-      handleKeyDown: (_view, event) => event.key === 'Enter' && (event.metaKey || event.ctrlKey),
+      // Ctrl/Cmd+Enter belongs to the host (the record page's editor panel
+      // saves on it): the editor does not turn it into a line break. A DOM
+      // handler that returns true makes ProseMirror skip the event WITHOUT
+      // `preventDefault`; a `handleKeyDown` returning true would prevent it,
+      // and a host that ignores prevented keys would never see the save.
+      handleDOMEvents: {
+        keydown: (_view, event) => event.key === 'Enter' && (event.metaKey || event.ctrlKey),
+      },
       handleTextInput: (_view, from, to, text) => {
         const cap = maxLengthRef.current;
         const current = editorRef.current;

@@ -16,7 +16,18 @@ import { strictObject } from '../shared/strict-object';
  *   {@link TurnEndSchema} object. It stores the same object with the turn's
  *   last message, and the conversation routes return it there as
  *   `AiConversationMessageSchema.turnEnd`, so a reloaded conversation knows
- *   it too. A turn replayed by its `turnId` (nothing ran) sends none.
+ *   it too. A turn replayed by its `turnId` (nothing ran) sends none, except
+ *   a stopped turn (below).
+ * - **A stopped turn.** The person's stop (the stop route,
+ *   `StopAiTurnResponseSchema`) closes the stream the turn was running on,
+ *   so the request that ran the turn never carries its end: the host stores
+ *   the turn end with `stopped: true` and `resumable: false` all the same, on
+ *   the turn's last stored message whatever its role (the person's own
+ *   message, when no round was stored before the stop), so the stored field
+ *   says it. A stopped turn never runs again: a later request naming it, by
+ *   its `turnId` or by `resume.turnId`, runs nothing, and its stream sends
+ *   this part with the stored stopped end, then `finish` (the rules are the
+ *   stop route's, `ai-turn-stop.zod.ts`).
  * - **Reader:** the console's chat (`extractTurnEnd` in
  *   `@object-ui/plugin-chatbot`). It reads the part, or the stored field,
  *   through this schema; one the schema refuses is no turn end at all, and the
@@ -34,7 +45,9 @@ import { strictObject } from '../shared/strict-object';
  * answer's id: the resume stream's `start` chunk carries that id or none, or
  * the chat draws the rest as a second answer. Whether a turn may be resumed
  * is the server's decision alone: the chat never infers it from `reason`, and
- * the server refuses a resume it did not offer.
+ * the server refuses a resume it did not offer, except one that names a
+ * stopped turn: that resume is held, not refused, and answers the stopped
+ * turn's end as above.
  */
 
 /**
@@ -74,6 +87,14 @@ export const TurnEndSchema = lazySchema(() => strictObject(
     ),
     turnId: z.string().min(1).describe(
       'The turn this end belongs to: the `turnId` a resume names in `AiChatRequestSchema.resume.turnId`',
+    ),
+    stopped: z.boolean().optional().describe(
+      '`true` when the person stopped the turn (`POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, '
+      + '`StopAiTurnResponseSchema`): the server ended it before its next round and stored no answer that arrived '
+      + 'after the stop. A stopped turn is never run again, so its end carries `resumable: false`. Stored on the '
+      + 'turn\'s last stored message whatever its role, which is the person\'s own message when the stop came before '
+      + 'any round was stored. The chat labels the turn Stopped, and says that writes already made are not undone. '
+      + 'Absent reads as `false`',
     ),
   },
 ));

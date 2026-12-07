@@ -117,11 +117,17 @@ export const PERMISSION_SET_GRANT_COLUMNS = Object.freeze({
 export const FORM_OBJECT_KEY = 'formObject';
 
 /**
- * The widgets that read {@link FORM_OBJECT_KEY}: `permission-ref`, and
+ * The widgets that read {@link FORM_OBJECT_KEY}: `permission-ref`;
  * `notification-topic`, which lists the chosen topic's template variables on a
- * notification template's form only (objectstack#39651).
+ * notification template's form only (objectstack#39651); and
+ * `notification-channel`, which on that form lists the channels a template is
+ * read for instead of the preference's (objectstack#39660).
  */
-const FORM_OBJECT_READING_WIDGETS: ReadonlySet<string> = new Set(['permission-ref', 'notification-topic']);
+const FORM_OBJECT_READING_WIDGETS: ReadonlySet<string> = new Set([
+  'permission-ref',
+  'notification-topic',
+  'notification-channel',
+]);
 
 /**
  * `def` with `objectName` stamped under {@link FORM_OBJECT_KEY} when `def`

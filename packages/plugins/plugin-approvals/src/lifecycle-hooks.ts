@@ -147,6 +147,7 @@
 import { collectInternalWriteResponseFields, withoutOperationPrivateKeys } from '@objectstack/core';
 import { isCredentialFieldType, resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { redactSnapshot, resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
 import { negotiatedReaderLocale, readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js';
 
@@ -190,6 +191,8 @@ export interface RecordDeleteCancelSurface {
   cancelForDeletedRecord(
     objectName: string,
     recordId: string,
+    /** [ADR-0090 D10] The delete's own execution context (the writer's envelope). */
+    context?: ExecutionContext,
   ): Promise<{ cancelled: string[]; suspendedRuns: string[] }>;
 }
 
@@ -1484,7 +1487,9 @@ export function bindRecordDeleteCancelHook(
     }
 
     try {
-      await service.cancelForDeletedRecord(String(object), recordId);
+      // [ADR-0090 D10] The deleter's own envelope, so a batch a voided item
+      // wakes is bounded as the delegation that made the delete.
+      await service.cancelForDeletedRecord(String(object), recordId, writerEnvelope(ctx) as ExecutionContext | undefined);
     } catch (err: any) {
       // Belt: the service already swallows its own per-request failures, so
       // reaching here means something outside them threw. The delete stands.

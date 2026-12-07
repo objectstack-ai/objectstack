@@ -2,7 +2,6 @@
 '@object-ui/components': patch
 '@object-ui/console': patch
 '@object-ui/app-shell': patch
-'@object-ui/runner': patch
 '@object-ui/cli': patch
 ---
 

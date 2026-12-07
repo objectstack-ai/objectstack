@@ -3250,12 +3250,31 @@ describe('AuthManager', () => {
         // choice is served (no `organizationEditions` key at all) and the
         // derived Developer Edition flag is false.
         developerEditionCreate: false,
+        // [objectstack#40089] No `hostOrganizationMenu` host option here, so
+        // the built-in organization entries keep their own gates.
+        hostOrganizationMenu: false,
         privacyUrl: 'https://objectstack.ai/privacy',
         termsUrl: 'https://objectstack.ai/terms',
         // The configured base URL as an address, for the console's mobile-app
         // connect code (which refuses this loopback one).
         publicBaseUrl: 'http://localhost:3000',
       });
+    });
+
+    // [objectstack#40089] `features.hostOrganizationMenu` is the host's own
+    // option, served as a boolean on every deployment.
+    it('serves features.hostOrganizationMenu from the host option, false unless set to true', () => {
+      const served = (hostOrganizationMenu?: unknown) =>
+        (new AuthManager({
+          secret: 'test-secret-at-least-32-chars-long',
+          baseUrl: 'http://localhost:3000',
+          ...(hostOrganizationMenu === undefined ? {} : { hostOrganizationMenu }),
+        } as never).getPublicConfig() as any).features.hostOrganizationMenu;
+      expect(served(true)).toBe(true);
+      expect(served(false)).toBe(false);
+      expect(served()).toBe(false);
+      // Only an exact true turns it on.
+      expect(served('true')).toBe(false);
     });
 
     // [#25292] `features.cloudManaged` is served from `isCloudManaged()`, the

@@ -97,9 +97,12 @@ describe('queue pages: the Setup menu entry and the page heading use one name', 
  * from this package's bundle. The menu took 「共享明细」 / 「共用明細」 when
  * Setup's navigation was regrouped while the page kept 「记录共享」 /
  * 「記錄共用」, so an admin clicked one name and landed on another; the page
- * now takes the menu's name, as the queue pages above do. Pinned for the two
- * Chinese locales: the other translated locales still read two names, and
- * English moves with the English menu rename.
+ * now takes the menu's name, as the queue pages above do. The other eight
+ * translated locales had the same split (ja-JP 共有の明細 over a page headed
+ * レコード共有, and so on, #39832) and take the menu's name the same way, so
+ * every locale both bundles serve is pinned, English included: a rename of the
+ * English menu entry moves `sys_record_share`'s source plural label in the same
+ * change.
  */
 describe('record shares page: the Setup menu entry and the page heading use one name', () => {
   type NavCopy = { apps?: { setup?: { navigation?: Record<string, { label?: string }> } } };
@@ -108,9 +111,17 @@ describe('record shares page: the Setup menu entry and the page heading use one 
   const share = (locale: string): ObjectCopy | undefined =>
     (SharingTranslations[locale] as { objects?: Record<string, ObjectCopy> } | undefined)?.objects?.sys_record_share;
 
-  it.each(['zh-CN', 'zh-Hant'])('%s: the menu entry reads as the page heading, singular included', (locale) => {
+  it.each(Object.keys(SharingTranslations))('%s: the menu entry reads as the page heading', (locale) => {
     expect(menu(locale), `${locale} menu label`).toBeTruthy();
-    expect({ locale, heading: share(locale)?.pluralLabel, label: share(locale)?.label })
-      .toEqual({ locale, heading: menu(locale), label: menu(locale) });
+    expect({ locale, heading: share(locale)?.pluralLabel }).toEqual({ locale, heading: menu(locale) });
   });
+
+  // English keeps its grammatical singular (Record Share); the translated
+  // menu names are not plural forms, so one record reads the menu's name too.
+  it.each(Object.keys(SharingTranslations).filter((l) => l !== 'en'))(
+    '%s: one record share is named as the menu entry',
+    (locale) => {
+      expect({ locale, label: share(locale)?.label }).toEqual({ locale, label: menu(locale) });
+    },
+  );
 });

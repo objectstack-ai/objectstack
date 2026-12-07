@@ -334,6 +334,16 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'RUNTIME SLOT (objectstack#35688) — a host-supplied function (the grid cell editor\'s commit); JSON has no '
       + 'function value (the objectui#6124 shape).',
   },
+  // objectstack#39988 — the side the in-cell figure sits on: the list grid
+  // hands its column's; the record page hands none.
+  inCellAlign: {
+    readers: [
+      'props@fields/src/widgets/CurrencyField.tsx', 'props@fields/src/widgets/NumberField.tsx',
+      'props@fields/src/widgets/PercentField.tsx',
+    ],
+    why: 'RUNTIME SLOT (objectstack#39988) — host plumbing: the side of the cell the host draws the value on is the '
+      + 'host\'s fact, not something a form document authors.',
+  },
   // ── runtime-only, by an existing ruling ─────────────────────────────────
   field: {
     readers: [
@@ -368,6 +378,15 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       + 'loose `FormFieldSchema` or anywhere else, is no stamp; and a record form stamps every field it draws, '
       + 'generated or inline, in the one step every layout draws through (`gateFormFields`), dropping an authored '
       + 'key first. Not declared here, deliberately: no document authors it.',
+  },
+  formObject: {
+    readers: ['entry@fields/src/widgets/permissionSetHolders.ts'],
+    why: 'RUNTIME-ONLY (objectstack#32795, objectstack#39660) — the object a record form edits, stamped '
+      + '(`withFormObject`, `FORM_OBJECT_KEY`) by the record form\'s field builders on the widgets that read it: '
+      + '`permission-ref`, `notification-topic`, `notification-channel`. A widget receives one field, not the '
+      + 'object; which object a form edits is the host\'s fact, not something a form document authors. The '
+      + '`permission-ref` and topic reads wait for a loaded list, so a render with no list never reaches them; '
+      + 'the channel face reads it on render to pick which list to load.',
   },
   homeAmountSource: {
     readers: [CURRENCY],

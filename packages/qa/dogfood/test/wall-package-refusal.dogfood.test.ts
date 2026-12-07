@@ -80,6 +80,20 @@ function packageBody(id: string, version: string, catalog: { permissions?: unkno
 
 const set = (name: string, systemPermissions: string[]) => ({ name, label: name, objects: {}, systemPermissions });
 
+// The cases below that drive real install-local and /packages round trips
+// (install, upgrade, uninstall, delete; each a package registration on the
+// booted stack) carry this explicit per-case budget instead of vitest's 5 s
+// default; every other case here completes no install round trip (refused
+// calls and grant reads only) and keeps the default. Measured (3 local runs at origin/main 2ac80ad65, verbose reporter):
+// the walled CONTROL 2074–2610 ms, the `single` CONTROL 2172–2307 ms, the
+// ADR-0131 D12 case 881–1008 ms, every other case 9–31 ms. The merge queue's
+// Dogfood Regression Gate ran the walled CONTROL at 5413 ms on an 835 s shard
+// and ejected the group with `Test timed out in 5000ms`, no assertion failing:
+// a load cliff on a long shard, not product behaviour. 60 s is the per-case
+// value the sibling `wall-environment-metadata-refusal` gives its install and
+// /packages cases; it is ~11x that CI reading and still stops a hung install.
+const PACKAGE_ROUND_TRIP_CASE_TIMEOUT = 60_000;
+
 const META_AUTHOR = 'w2_meta_author';
 const OP_PKG = 'com.w2.operator';
 const OP_SET = 'w2_operator_set';
@@ -257,7 +271,7 @@ for (const posture of ['isolated', 'group'] as const) {
       const deleted = await h.stack.apiAs(h.tokA, 'DELETE', '/packages/com.w2.freert');
       expect(await envelopeOf(deleted)).toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });
       expect((await h.stack.apiAs(h.operator, 'GET', '/packages/com.w2.freert')).status).toBe(200);
-    });
+    }, PACKAGE_ROUND_TRIP_CASE_TIMEOUT);
 
     it('CONTROL: the platform operator installs, upgrades and uninstalls a catalog-carrying package, and deletes one at /packages', async () => {
       // Its own packages, so this control reads the same whatever the refusal
@@ -283,7 +297,7 @@ for (const posture of ['isolated', 'group'] as const) {
       expect(authored.status, await authored.clone().text()).toBe(200);
       const deleted = await h.stack.apiAs(h.operator, 'DELETE', `/packages/${rt}`);
       expect(deleted.status, await deleted.clone().text()).toBe(200);
-    });
+    }, PACKAGE_ROUND_TRIP_CASE_TIMEOUT);
   });
 }
 
@@ -313,5 +327,5 @@ describe('[ADR-0131 D3 · #15204 W2] single (CONTROL): the refusal is inert', ()
     expect(removed.status, await removed.clone().text()).toBe(200);
     const deleted = await h.stack.apiAs(h.tokA, 'DELETE', `/packages/${RT_PKG}`);
     expect(deleted.status, await deleted.clone().text()).toBe(200);
-  });
+  }, PACKAGE_ROUND_TRIP_CASE_TIMEOUT);
 });

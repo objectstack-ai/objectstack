@@ -324,6 +324,7 @@
     "FeedItemType": "src/data/feed.zod.ts#FeedItemType (type)",
     "Field": "src/data/field.zod.ts#Field (type)",
     "FieldGroupCollapse": "src/data/field-group-layout.ts#FieldGroupCollapse (type)",
+    "FieldGroupColumns": "src/data/field-group-layout.ts#FieldGroupColumns (type)",
     "FieldGroupMembership": "src/data/field-group-layout.ts#FieldGroupMembership (interface)",
     "FieldGroupSection": "src/data/field-group-layout.ts#FieldGroupSection (interface)",
     "FieldGroupVisibleWhen": "src/data/field-group-layout.ts#FieldGroupVisibleWhen (type)",

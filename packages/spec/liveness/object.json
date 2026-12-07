@@ -243,6 +243,13 @@
           "evidence": "packages/spec/src/data/field-group-layout.ts#readGroup; ui/packages/plugin-form/src/fieldGroups.ts#deriveFieldGroupSections; ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#deriveFieldGroupDetailEntries",
           "note": "The blurb under the group heading, on forms and detail pages."
         },
+        "columns": {
+          "status": "live",
+          "verifiedAt": "2026-12-06",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/spec/src/data/field-group-layout.ts#readGroup (carries 1 or 2, nothing otherwise); ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#deriveFieldGroupDetailEntries (onto the detail section's `columns` and `fieldGroupColumns`); ui/packages/plugin-detail/src/defaultRecordPage.ts#framelessSectionColumns (the default record page lays the group out in that many columns); ui/packages/app-shell/src/views/studio-design/groupColumnsControl.tsx#canvasGroupColumns (the designer canvas draws it)",
+          "note": "#39711. The group's column count on the record page's details (1 or 2, no default; absent keeps the page's own choice). A ceiling: the grid's container query still draws one column in a drawer or on a phone, and a wide field spans the row. Refused on a group with `relatedList`. The create and edit forms do not read it."
+        },
         "relatedList": {
           "status": "live",
           "verifiedAt": "2026-10-29",

@@ -92,3 +92,30 @@ describe('NavigationRenderer: a collapsible Favorites section (objectstack#39948
     expect(within(favoritesGroup()).getByRole('link', { name: 'Starred record' })).toBeInTheDocument();
   });
 });
+
+describe('NavigationRenderer: the Favorites section above the menu or after it (objectstack#39946)', () => {
+  /** Whether `a` comes before `b` in document order. */
+  const precedes = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const menuEntry = () => screen.getAllByRole('link', { name: /Accounts/ })[0];
+
+  it('`end`: the section follows the menu, its rows and header unchanged', () => {
+    renderNav({ favoritesPlacement: 'end', favoritesCollapsed: false, onFavoritesCollapsedChange: vi.fn() });
+    expect(precedes(menuEntry(), favoritesGroup())).toBe(true);
+    expect(within(favoritesGroup()).getByRole('button', { name: 'Favorites' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(favoritesGroup()).getByRole('link', { name: 'Starred record' })).toBeInTheDocument();
+    expect(within(favoritesGroup()).getByRole('link', { name: /Leads/ })).toBeInTheDocument();
+  });
+
+  it('`end` with groups in the menu: the section follows the last group', () => {
+    const grouped = [
+      { id: 'grp_sales', type: 'group', label: 'Sales', children: ITEMS },
+    ] as NavigationItem[];
+    renderNav({ items: grouped, favoritesPlacement: 'end' });
+    expect(precedes(menuEntry(), favoritesGroup())).toBe(true);
+  });
+
+  it('CONTROL: by default the section sits above the menu, as before', () => {
+    renderNav();
+    expect(precedes(favoritesGroup(), menuEntry())).toBe(true);
+  });
+});

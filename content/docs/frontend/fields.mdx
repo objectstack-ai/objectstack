@@ -93,7 +93,8 @@ when a form first draws such a field, never in the first page load. It writes on
 saved value renders the same way it was edited. A stored value with markup the editor cannot keep (a table, an
 image, a styled span) opens as HTML source with a one-line notice instead, so opening and saving it removes
 nothing. Pasted text keeps basic formatting; pasted images are dropped. `markdown` and `html` fields keep their
-source editor, and the list grid's cell panel edits all three as source.
+source editor, and the list grid's cell panel edits all three as source. On the record page a `richtext` value is
+written in the same editor, with a **Source** toggle for its raw HTML.
 
 ## Quantities with a unit
 

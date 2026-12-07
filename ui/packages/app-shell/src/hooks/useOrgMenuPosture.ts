@@ -14,6 +14,11 @@
  *   `manifest.navigationContributions` path into the Account app's
  *   `grp_account_menu_organization`, never through a menu slot. Absent reads
  *   as not managed.
+ * - `features.hostOrganizationMenu` — the host serves its own organization
+ *   entries (objectstack#40089): a host option, never package metadata, for a
+ *   host the cloud does not manage that still contributes its own row (the
+ *   cloud control plane). The built-in rows and the switcher yield, as under
+ *   `cloudManaged`. Absent reads as off.
  * - `features.tenancyPosture` — how to render organization context (ADR-0105
  *   D1): under `group` the switcher picks the WRITE target, so it says so.
  *
@@ -37,6 +42,8 @@ export interface OrgMenuPosture {
   multiOrgEnabled: boolean;
   /** `features.cloudManaged === true`. */
   cloudManaged: boolean;
+  /** `features.hostOrganizationMenu === true` (objectstack#40089). */
+  hostOrganizationMenu: boolean;
   /** `features.tenancyPosture` when it is a recognised posture, else `undefined`. */
   tenancyPosture: TenancyPosture | undefined;
 }
@@ -44,6 +51,7 @@ export interface OrgMenuPosture {
 const UNRESOLVED: OrgMenuPosture = {
   multiOrgEnabled: true,
   cloudManaged: false,
+  hostOrganizationMenu: false,
   tenancyPosture: undefined,
 };
 
@@ -53,6 +61,7 @@ export function readOrgMenuPosture(features: AuthPublicConfig['features'] | null
   return {
     multiOrgEnabled: features?.multiOrgEnabled !== false,
     cloudManaged: features?.cloudManaged === true,
+    hostOrganizationMenu: features?.hostOrganizationMenu === true,
     tenancyPosture:
       typeof posture === 'string' && (POSTURES as readonly string[]).includes(posture)
         ? (posture as TenancyPosture)
@@ -66,13 +75,20 @@ export function readOrgMenuPosture(features: AuthPublicConfig['features'] | null
  * memberships (one has nothing to switch to). The menu's organization ROWS are
  * the Account app's declared `grp_account_menu_organization` (objectstack#39901),
  * gated by the same served flags in metadata; on a cloud-managed environment
- * the cloud contributes its own there, so the switcher yields as well.
+ * the cloud contributes its own there, so the switcher yields as well, and so
+ * it does where the host serves its own organization entries
+ * (`hostOrganizationMenu`, objectstack#40089).
  */
 export function offersOrganizationSwitcher(input: {
-  posture: Pick<OrgMenuPosture, 'multiOrgEnabled' | 'cloudManaged'>;
+  posture: Pick<OrgMenuPosture, 'multiOrgEnabled' | 'cloudManaged'> & Partial<Pick<OrgMenuPosture, 'hostOrganizationMenu'>>;
   membershipCount: number;
 }): boolean {
-  return input.posture.multiOrgEnabled && !input.posture.cloudManaged && input.membershipCount > 1;
+  return (
+    input.posture.multiOrgEnabled &&
+    !input.posture.cloudManaged &&
+    input.posture.hostOrganizationMenu !== true &&
+    input.membershipCount > 1
+  );
 }
 
 /**

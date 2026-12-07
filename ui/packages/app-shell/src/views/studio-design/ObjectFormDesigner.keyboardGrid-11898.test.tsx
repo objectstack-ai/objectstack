@@ -41,10 +41,12 @@ import { readFieldGroupMembership } from '@objectstack/spec/data';
 import { ObjectFormDesigner } from './ObjectFormDesigner';
 
 type Field = { name: string; type: string; label: string; group?: string };
-type Draft = { name: string; fields: Field[]; fieldGroups: Array<{ key: string; label: string }> };
+type Draft = { name: string; fields: Field[]; fieldGroups: Array<{ key: string; label: string; columns?: 1 | 2 }> };
 
+// Contact declares two columns (#39711): the canvas draws a group as the
+// record page does, so an undeclared group, and the Ungrouped bucket, draw one.
 const GROUPS = [
-  { key: 'contact', label: 'Contact' },
+  { key: 'contact', label: 'Contact', columns: 2 as const },
   { key: 'new_group', label: 'New group' },
 ];
 
@@ -60,7 +62,7 @@ const FOUR: Draft = {
   fieldGroups: GROUPS,
 };
 
-/** Eleven fields, three columns wide at 1280px, with the full-row Notes textarea inside Contact. */
+/** Eleven fields: Contact two columns wide at 1280px with the full-row Notes textarea, the rest one column. */
 const ELEVEN: Draft = {
   name: 'account',
   fields: [

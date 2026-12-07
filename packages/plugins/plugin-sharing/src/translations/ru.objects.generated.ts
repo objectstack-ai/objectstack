@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Общий доступ к записи",
-    pluralLabel: "Общий доступ к записям",
+    label: "Сведения о доступе",
+    pluralLabel: "Сведения о доступе",
     description: "Записи, к которым открыт доступ не только владельцу, по одной строке на предоставление.",
     fields: {
       id: {

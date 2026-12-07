@@ -1771,6 +1771,7 @@ const en = {
     longContentMode: 'Editor mode',
     longContentWrite: 'Write',
     longContentPreview: 'Preview',
+    longContentSource: 'Source',
     longContentExpand: 'Expand',
     longContentHint: '{{modifier}}↵ to save · Esc to cancel',
     longContentDiscardPrompt: 'Discard changes?',
@@ -4390,6 +4391,8 @@ const en = {
     starred: 'Starred',
     removeFromFavorites: 'Remove {{name}} from favorites',
     conversationUnavailable: 'This conversation is no longer available',
+    appUnavailable: 'App unavailable',
+    starredWhen: 'Starred {{time}}',
     allReports: 'All reports',
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
@@ -4646,12 +4649,26 @@ const en = {
     // objectui#12601 — the field in Home's top bar that opens the command palette.
     search: 'Search apps, records, pages…',
     // objectui#12601 — the line under the greeting that sums up what is
-    // waiting: the approvals count, or `none` at zero.
+    // waiting: the approvals count, or `none` at zero. objectstack#39873 —
+    // the open tasks assigned to the person join it: `tasks*` alone, or the
+    // `andTasks*` tail (joiner included) after the approvals sentence.
     summary: {
       approvals: 'You have {{count}} approval(s) waiting today',
       approvals_one: 'You have {{count}} approval waiting today',
       approvals_other: 'You have {{count}} approvals waiting today',
       none: 'Nothing is waiting for you today',
+      tasks: 'You have {{count}} open task(s)',
+      tasks_one: 'You have {{count}} open task',
+      tasks_other: 'You have {{count}} open tasks',
+      tasksOverdue: 'You have {{count}} open task(s), {{overdue}} overdue',
+      tasksOverdue_one: 'You have {{count}} open task, {{overdue}} overdue',
+      tasksOverdue_other: 'You have {{count}} open tasks, {{overdue}} overdue',
+      andTasks: ', and {{count}} open task(s)',
+      andTasks_one: ', and {{count}} open task',
+      andTasks_other: ', and {{count}} open tasks',
+      andTasksOverdue: ', and {{count}} open task(s) ({{overdue}} overdue)',
+      andTasksOverdue_one: ', and {{count}} open task ({{overdue}} overdue)',
+      andTasksOverdue_other: ', and {{count}} open tasks ({{overdue}} overdue)',
     },
     // objectui#12601 — an admin's trailing tile in the apps strip; opens the marketplace.
     addApp: 'Add app',
@@ -4732,6 +4749,7 @@ const en = {
         view: 'List view',
         record: 'Record',
         metadata: 'Metadata',
+        conversation: 'Conversation',
       },
     },
     starredApps: {
@@ -5179,7 +5197,7 @@ const en = {
     },
     page: {
       title: "Recycle bin",
-      subtitle: "Pick an object to see its deleted records, restore them, or empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
+      subtitle: "Every deleted record whose recycle bin you manage, newest first. Pick an object to see only its records or to empty its recycle bin. A deleted record is kept until the date shown, then removed for good.",
       objectsList: "Objects",
       objectsFilter: "Filter objects",
       noObjectsTitle: "No recycle bin to manage",
@@ -5204,6 +5222,13 @@ const en = {
       emptied_one: "{{count}} deleted record removed for good",
       emptied_other: "{{count}} deleted records removed for good",
       emptyFailed: "Could not empty the recycle bin of {{object}}.",
+      allTitle: "All deleted records",
+      colObject: "Object",
+      overviewEmpty: "No deleted records are in the recycle bins you manage.",
+      overviewLoadFailed: "Could not read the recycle bin.",
+      entryCount: "{{count}} deleted records",
+      entryCount_one: "{{count}} deleted record",
+      entryCount_other: "{{count}} deleted records",
     },
   },
   objectActions: {
@@ -5904,6 +5929,10 @@ const en = {
       left: '{{count}} more times',
       left_one: '{{count}} more time',
       left_other: '{{count}} more times',
+    },
+    turnStopped: {
+      label: 'Stopped',
+      note: 'Changes already made are not undone.',
     },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
