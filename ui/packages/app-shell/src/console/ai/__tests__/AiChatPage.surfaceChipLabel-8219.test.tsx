@@ -21,6 +21,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The chat pane reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`;
+// load it here so collection pays that transform, not a clocked case.
+import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -129,10 +132,11 @@ describe('AI chat "discussing" chip — label read, internal id on the tooltip (
     expect(props.surfaceContextTitle).toBe('dashboard · customer_dashboard');
   });
 
-  it('with no display label: the chip falls back to the type · name pair, still reachable as its title', () => {
+  it('with no display label: no chip, never the type · name pair as its text (objectstack#39751)', () => {
+    // A label still loading, or none in hand: the chip waits for one instead
+    // of printing the internal pair.
     const { props } = renderPane({ surfaceContext: SURFACE });
-    expect(props.surfaceContextLabel).toBe('Viewing: dashboard · customer_dashboard');
-    expect(props.surfaceContextTitle).toBe('dashboard · customer_dashboard');
+    expect(props.surfaceContextLabel).toBeUndefined();
   });
 
   it('no artifact in the surface context: no chip and no title, label or not', () => {

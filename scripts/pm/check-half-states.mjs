@@ -11019,9 +11019,11 @@ export function h43RuleChangePending(slice) {
  * The split's `record` off the PR's own thread — the record H43's hand-off reads (`latestContractReviewOnHead` over
  * the comments `authors` admits, the queue guard's binding) with its `Rule-change-verified:` line read by the
  * register's reader (`readVerified`), and its record leg as this row can read it: `stands` on a PASS, `not-pass`
- * otherwise. Two bounds, stated, both in the direction of standing down where the queue would not (under-report,
- * never ask early): only the PR thread is read (a record on the card alone reads `absent`, so Tier H), and the
- * record's `Served-tier:` line and signature are not read here. An unread thread or an unloaded binding is NOT
+ * otherwise. Three bounds, stated, all in the direction of standing down where the queue would not (under-report,
+ * never ask early): only the PR thread is read (a record on the card alone reads `absent`, so Tier H), the
+ * record's `Served-tier:` line and signature are not read here, and neither is its `Tier-evidence: declared` line
+ * (`tierDeclared: false`; the queue lands nothing on a record carrying it — review 7463721907, S3 — and its reader
+ * lives in `record-recognisers.mjs`, which this file's top-level await cannot load). An unread thread or an unloaded binding is NOT
  * MEASURED: Tier H. Pure.
  */
 export function h43RuleChangeRecord(commentRows, headSha, authors = undefined, register = GOVERNED_REGISTER) {
@@ -11042,6 +11044,7 @@ export function h43RuleChangeRecord(commentRows, headSha, authors = undefined, r
     carried: null,
     ruleChangeCarried: null,
     ruleChangeVerified: row === null ? null : register.readVerified(row.body),
+    tierDeclared: false,
     recordLeg: { state: passed ? 'stands' : 'not-pass', reason: passed ? null : `its one \`VERDICT:\` line reads ${review.verdict ?? 'nothing (none or two)'}` },
   };
 }

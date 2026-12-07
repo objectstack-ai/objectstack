@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@object-ui/plugin-chatbot': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
@@ -8,7 +8,7 @@
 feat(spec,console): the chat protocol carries an explicit stop for a turn, and the console's Stop sends it
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Stop in the AI chat used to close the stream only. The server was never told, so the turn kept running its remaining rounds, stored them and drew on the AI allowance. Ruled on objectstack-ai/objectstack#39750 (ruling A, 「A 真停(推荐)」): Stop really stops.
 

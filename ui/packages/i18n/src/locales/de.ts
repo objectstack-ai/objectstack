@@ -2233,6 +2233,11 @@ const de = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Wird noch geladen',
+      retrying: 'Das Laden dauert länger, neuer Versuch…',
+      failed: 'Der Server hat nicht geantwortet, daher konnte diese Seite nicht geladen werden.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn unter Einrichtung → Berechtigungssatz-Zuweisung mit einem Berechtigungssatz erteilen.",
@@ -3260,6 +3265,15 @@ const de = {
       socialButton: "Mit {provider} registrieren",
       orText: "oder mit E-Mail fortfahren",
       captchaRetry: "Erneut versuchen",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} und der {{privacy}} zu.",
+        termsOnly: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} zu.",
+        privacyOnly: "Mit dem Erstellen eines Kontos nehmen Sie die {{privacy}} zur Kenntnis.",
+        terms: "Nutzungsbedingungen",
+        privacy: "Datenschutzerklärung",
+      },
       errors: {
         userExists: "Ein Konto mit dieser E-Mail existiert bereits. Versuchen Sie sich anzumelden.",
         selfRegistrationClosed: "Die Selbstregistrierung ist in diesem System nicht möglich. Bitten Sie einen Administrator um eine Einladung.",
@@ -3549,7 +3563,8 @@ const de = {
     default: "Meine Organisation",
     switch: "Organisation wechseln",
     createTitle: "Organisation erstellen",
-    createDescription: "Eine Organisation ist ein gemeinsamer Raum für Ihr Team zur Zusammenarbeit.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Eine Organisation ist der gemeinsame Bereich Ihres Teams. Beim Erstellen wird auch ihre Umgebung eingerichtet, in der die Apps und Daten Ihres Teams liegen.",
     createButton: "Organisation erstellen",
     nameLabel: "Name der Organisation",
     namePlaceholder: "z.B. Acme Inc",
@@ -4976,6 +4991,13 @@ const de = {
       update_record: "Den Datensatz ändern",
       validate_expression: "Den Ausdruck prüfen",
       verify_build: "Das Ergebnis des Aufbaus prüfen",
+      start_app_building: "Mit dem Aufbau der App beginnen",
+      read_skill: "Eine Aufbauanleitung nachlesen",
+      list_metadata_items: "Metadateneinträge auflisten",
+      get_metadata_item: "Einen Metadateneintrag lesen",
+      list_drafts: "Offene Entwürfe auflisten",
+      save_metadata_draft: "Als Entwurf speichern",
+      delete_metadata_draft: "Einen Entwurf verwerfen",
     },
     toolState: {
       agentActivity: "Agentenaktivität",

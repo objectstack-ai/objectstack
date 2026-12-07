@@ -2291,6 +2291,11 @@ const fr = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Toujours en cours de chargement',
+      retrying: 'Le chargement est lent, nouvelle tentative…',
+      failed: 'Le serveur n’a pas répondu : cette page n’a pas pu être chargée.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Attribution des ensembles d’autorisations.",
@@ -3336,6 +3341,15 @@ const fr = {
       socialButton: "S'inscrire avec {provider}",
       orText: "ou continuer avec l'e-mail",
       captchaRetry: "Réessayer",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "En créant un compte, vous acceptez les {{terms}} et la {{privacy}}.",
+        termsOnly: "En créant un compte, vous acceptez les {{terms}}.",
+        privacyOnly: "En créant un compte, vous reconnaissez avoir lu la {{privacy}}.",
+        terms: "Conditions d'utilisation",
+        privacy: "Politique de confidentialité",
+      },
       errors: {
         userExists: "Un compte avec cet e-mail existe déjà. Essayez de vous connecter.",
         selfRegistrationClosed: "L'inscription libre n'est pas ouverte sur ce système. Demandez une invitation à un administrateur.",
@@ -3625,7 +3639,8 @@ const fr = {
     default: "Mon organisation",
     switch: "Changer d'organisation",
     createTitle: "Créer une organisation",
-    createDescription: "Une organisation est un lieu partagé pour la collaboration de votre équipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Une organisation est l'espace partagé de votre équipe. Sa création prépare aussi son environnement, où se trouvent les apps et les données de votre équipe.",
     createButton: "Créer une organisation",
     nameLabel: "Nom de l'organisation",
     namePlaceholder: "p.ex., Acme Inc",
@@ -5071,6 +5086,13 @@ const fr = {
       update_record: "Modifier la fiche",
       validate_expression: "Vérifier l’expression",
       verify_build: "Vérifier le résultat de la construction",
+      start_app_building: "Commencer à construire l’application",
+      read_skill: "Consulter un guide de construction",
+      list_metadata_items: "Lister les éléments de métadonnées",
+      get_metadata_item: "Lire un élément de métadonnées",
+      list_drafts: "Lister les brouillons en attente",
+      save_metadata_draft: "Enregistrer un brouillon",
+      delete_metadata_draft: "Supprimer un brouillon",
     },
     toolState: {
       agentActivity: "Activité de l’agent",

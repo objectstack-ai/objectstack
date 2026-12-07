@@ -6,7 +6,9 @@
  * reopens the first-run checklist once its sidebar entry has stood aside.
  * Who sees that item and what it opens are the console's own rules, pinned in
  * its FirstRunChecklist tests; here the menu gives a host's entry its place,
- * after Profile, and draws nothing where no host provides one.
+ * after Account Settings and Connect an AI Assistant (the Account app's
+ * declared rows, objectstack#39901), and draws nothing where no host provides
+ * one.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -31,9 +33,11 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   getUserInitials: () => 'LY',
 }));
 
-vi.mock('../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: [] }),
-}));
+vi.mock('../../providers/MetadataProvider', async () => {
+  const { servedAccountApp } = await import('./accountMenu.harness');
+  const apps = [servedAccountApp()];
+  return { useMetadata: () => ({ apps }) };
+});
 
 import { AccountMenu, AccountMenuSlotProvider, type AccountMenuSlot } from '../AccountMenu';
 
@@ -54,7 +58,7 @@ function openAccountMenu(): HTMLElement {
 }
 
 describe("the account menu draws a host's entries (objectstack#39042)", () => {
-  it.each(['avatar', 'sidebar'] as const)('%s: the entry sits after Profile, and choosing it runs the host and closes the menu', async (trigger) => {
+  it.each(['avatar', 'sidebar'] as const)('%s: the entry sits after the declared rows, and choosing it runs the host and closes the menu', async (trigger) => {
     const chosen = vi.fn();
     mount(trigger, () => (
       <DropdownMenuItem onSelect={chosen} data-testid="host-entry">
@@ -64,7 +68,9 @@ describe("the account menu draws a host's entries (objectstack#39042)", () => {
     const menu = openAccountMenu();
     const items = within(menu).getAllByRole('menuitem');
     const names = items.map((item) => item.textContent?.trim());
-    expect(names.indexOf('Initial setup')).toBe(names.indexOf('Profile') + 1);
+    expect(names.indexOf('Account Settings')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('Connect an AI Assistant')).toBeGreaterThan(names.indexOf('Account Settings'));
+    expect(names.indexOf('Initial setup')).toBe(names.indexOf('Connect an AI Assistant') + 1);
     fireEvent.click(within(menu).getByTestId('host-entry'));
     expect(chosen).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
@@ -80,6 +86,6 @@ describe("the account menu draws a host's entries (objectstack#39042)", () => {
     mount('avatar', null);
     const menu = openAccountMenu();
     expect(within(menu).queryByTestId('host-entry')).toBeNull();
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toContain('Profile');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toContain('Account Settings');
   });
 });

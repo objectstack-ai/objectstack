@@ -2368,6 +2368,11 @@ const zhHant = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在載入',
+      retrying: '載入較慢，正在重試…',
+      failed: '伺服器沒有響應，頁面未能載入。',
+    },
     studio: {
       title: '應用搭建',
       accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“設定 → 權限集分配”中通過權限集授予。',
@@ -3383,6 +3388,15 @@ const zhHant = {
       socialButton: '使用 {provider} 註冊',
       orText: '或使用郵箱繼續',
       captchaRetry: '重試',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '建立賬戶即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '建立賬戶即表示你同意{{terms}}。',
+        privacyOnly: '建立賬戶即表示你已閱讀{{privacy}}。',
+        terms: '《服務條款》',
+        privacy: '《隱私政策》',
+      },
       errors: {
         userExists: '該郵箱已被註冊，請直接登入或更換郵箱。',
         selfRegistrationClosed: '本系統未開放自助註冊，請聯絡管理員獲取邀請。',
@@ -3685,7 +3699,8 @@ const zhHant = {
     default: '我的組織',
     switch: '切換組織',
     createTitle: '建立組織',
-    createDescription: '組織是團隊協作的共享空間。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '組織是團隊共用的空間。建立後會同時為它建好環境，團隊的應用和資料都在環境裡。',
     createButton: '建立組織',
     nameLabel: '組織名稱',
     namePlaceholder: '例如：極客科技',
@@ -5170,7 +5185,7 @@ const zhHant = {
     },
     turnStopped: {
       label: '已停止',
-      note: '已完成的變更不會復原。',
+      note: '已完成的更改不會撤銷。',
     },
     questionCard: {
       aiAsks: 'AI 問：',
@@ -5233,6 +5248,13 @@ const zhHant = {
       update_record: '修改記錄',
       validate_expression: '檢查表達式是否有效',
       verify_build: '核對搭建結果',
+      start_app_building: '開始搭建應用',
+      read_skill: '查閱搭建指南',
+      list_metadata_items: '列出中繼資料項',
+      get_metadata_item: '讀取一項中繼資料',
+      list_drafts: '檢視待發布的草稿',
+      save_metadata_draft: '儲存為草稿',
+      delete_metadata_draft: '丟棄一份草稿',
     },
     toolState: {
       agentActivity: '智慧體活動',

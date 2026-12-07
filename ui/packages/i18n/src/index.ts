@@ -207,8 +207,10 @@ export {
   flowsResolveOptions,
   flowsLocaleChain,
   withDeclaredFlowsFallback,
+  setDeclaredFlowsFetcher,
   DECLARED_FLOWS_FALLBACK_KEY,
   type DeclaredFlowsFallback,
+  type DeclaredFlowsFetcher,
   type FlowsTranslation,
   type TranslationResourceReader,
 } from './flowsBundle.js';

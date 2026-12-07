@@ -2290,6 +2290,11 @@ const pt = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Ainda carregando',
+      retrying: 'O carregamento está lento, tentando novamente…',
+      failed: 'O servidor não respondeu, então esta página não pôde ser carregada.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Você precisa de acesso ao App Studio para abrir o App Studio. Um administrador pode concedê-lo com um conjunto de permissões em Configuração → Atribuição de conjuntos de permissões.",
@@ -3335,6 +3340,15 @@ const pt = {
       socialButton: "Cadastre-se com {provider}",
       orText: "ou continue com e-mail",
       captchaRetry: "Tentar novamente",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Ao criar uma conta, você concorda com os {{terms}} e a {{privacy}}.",
+        termsOnly: "Ao criar uma conta, você concorda com os {{terms}}.",
+        privacyOnly: "Ao criar uma conta, você declara ter lido a {{privacy}}.",
+        terms: "Termos de Serviço",
+        privacy: "Política de Privacidade",
+      },
       errors: {
         userExists: "Já existe uma conta com esse e-mail. Tente fazer login.",
         selfRegistrationClosed: "O cadastro por conta própria não está aberto neste sistema. Peça um convite a um administrador.",
@@ -3624,7 +3638,8 @@ const pt = {
     default: "Minha organização",
     switch: "Trocar de organização",
     createTitle: "Criar uma organização",
-    createDescription: "Uma organização é um espaço compartilhado para colaboração da equipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Uma organização é o espaço compartilhado da sua equipe. Ao criá-la, o ambiente dela também é preparado, onde ficam os apps e os dados da equipe.",
     createButton: "Criar organização",
     nameLabel: "Nome da organização",
     namePlaceholder: "p.ex., Acme Inc",
@@ -5070,6 +5085,13 @@ const pt = {
       update_record: "Alterar o registro",
       validate_expression: "Verificar a expressão",
       verify_build: "Verificar o resultado da construção",
+      start_app_building: "Começar a construir o aplicativo",
+      read_skill: "Consultar um guia de construção",
+      list_metadata_items: "Listar os itens de metadados",
+      get_metadata_item: "Ler um item de metadados",
+      list_drafts: "Listar os rascunhos pendentes",
+      save_metadata_draft: "Salvar um rascunho",
+      delete_metadata_draft: "Descartar um rascunho",
     },
     toolState: {
       agentActivity: "Atividade do agente",
