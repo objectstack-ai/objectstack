@@ -732,6 +732,7 @@
     "ui/InlineAction:label",
     "ui/InlineAction:method",
     "ui/InlineAction:name",
+    "ui/InlineAction:onSuccess",
     "ui/InlineAction:openIn",
     "ui/InlineAction:opensInNewTab",
     "ui/InlineAction:params",

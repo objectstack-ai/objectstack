@@ -123,6 +123,7 @@ describe('element:button action — member shape (objectui#8071)', () => {
         successMessage: 'Closed',
         errorMessage: 'Failed',
         refreshAfter: true,
+        onSuccess: { navigate: '/apps/crm/order/record/${result.id}', openIn: 'self' },
         params: { note: 'from the author' },
         // …and three keys the forward list does not carry. `bodyShape` is the
         // measured one (objectstack#6938): spec's InlineActionSchema pick list
@@ -145,6 +146,7 @@ describe('element:button action — member shape (objectui#8071)', () => {
       'label',
       'method',
       'name',
+      'onSuccess',
       'params',
       'refreshAfter',
       'successMessage',
@@ -243,5 +245,45 @@ describe('element:button action — member shape (objectui#8071)', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(api).not.toHaveBeenCalled();
+  });
+  it('`onSuccess.navigate` lands the click on what the call created (objectstack#40210)', async () => {
+    // The member reaches the runner AND the runner performs the hop with the
+    // call's answer: a create button lands on the created record.
+    const onNavigate = vi.fn();
+    const create = vi.fn(async () => ({ success: true, data: { id: 'org_9', name: 'Acme' } }));
+    render(
+      <ActionProvider handlers={{ api: create }} onNavigate={onNavigate}>
+        <ElementButton
+          schema={button({
+            type: 'api',
+            target: '/api/v1/auth/organization/create',
+            onSuccess: { navigate: '/apps/cloud_control/page/get_started?org=${result.id}', openIn: 'self' },
+          })}
+        />
+      </ActionProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Go/i }));
+
+    await waitFor(() =>
+      expect(onNavigate).toHaveBeenCalledWith('/apps/cloud_control/page/get_started?org=org_9', expect.anything()),
+    );
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('a refused call performs no hop', async () => {
+    const onNavigate = vi.fn();
+    const refused = vi.fn(async () => ({ success: false, error: 'No.' }));
+    render(
+      <ActionProvider handlers={{ api: refused }} onNavigate={onNavigate}>
+        <ElementButton
+          schema={button({ type: 'api', target: '/api/v1/auth/organization/create', onSuccess: { navigate: '/x/${result.id}' } })}
+        />
+      </ActionProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Go/i }));
+
+    await waitFor(() => expect(refused).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 });
