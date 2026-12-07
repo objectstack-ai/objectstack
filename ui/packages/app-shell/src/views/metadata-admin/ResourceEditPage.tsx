@@ -2220,7 +2220,11 @@ function MetadataResourceEditPageImpl({
         // objectstack#38149 — a create names a package now (the ask above), so
         // such a type takes the draft-and-publish path like every other.
         const live = !!config.createLive && !activePackage;
-        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*' });
+        // objectstack#39998 — and states it IS a create (`createOnly`): the
+        // pin alone covers only this lifecycle's row, so a published item with
+        // no pending draft would pass it. The door refuses a name held in the
+        // package in either lifecycle, the race the check above cannot close.
+        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*', createOnly: true });
         wroteDraft = !live;
         draftVersion = draftReceiptVersion(receipt);
       } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
