@@ -135,7 +135,7 @@ export const SysApiKey = ObjectSchema.create({
         acknowledge: 'I have saved the key',
         fields: [
           { path: 'key', label: 'API Key', format: 'secret' },
-          { path: 'expires_at', label: 'Expires At', format: 'text' },
+          { path: 'expires_at', label: 'Expires At', format: 'datetime' },
         ],
       },
     },
