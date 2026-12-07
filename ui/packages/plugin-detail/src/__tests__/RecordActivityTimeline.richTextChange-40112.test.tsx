@@ -21,10 +21,11 @@
  */
 
 import * as React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { RecordContextProvider } from '@object-ui/react';
 import { RecordActivityTimeline } from '../RecordActivityTimeline';
+import { FieldHistoryCard } from '../FieldHistory';
 import { activityRowToFeedItem } from '../renderers/recordActivityFeed';
 
 const OBJECT = 'sys_task';
@@ -116,5 +117,25 @@ describe('the record 动态 tab draws a rich-content change as plain text (objec
   it('CONTROL: a text field keeps its served text, markup-shaped or not', () => {
     const { container } = drawStream([row('subject', '∅', '<b>literal</b> **stars**')]);
     expect(sidesOf(container, 'subject').new).toBe('<b>literal</b> **stars**');
+  });
+});
+
+describe("a field's change history card draws a rich-content change as plain text (objectstack#40112)", () => {
+  it('richtext: each entry reads as the 动态 tab reads it, the empty side as the word for empty', async () => {
+    const rows = [row('description', RICHTEXT, '<p>Done</p>'), row('description', '∅', RICHTEXT)].map((r, index) => ({ ...r, id: `h${index}` }));
+    const source = { find: vi.fn(async () => ({ data: rows })) };
+    const { container } = render(
+      <FieldHistoryCard dataSource={source as never} objectName={OBJECT} recordId="t1" field="description" objectSchema={objectSchema} />,
+    );
+    await waitFor(() => expect(container.querySelectorAll('[data-field-history-entry]')).toHaveLength(2));
+    const sides = Array.from(container.querySelectorAll('[data-field-history-entry]')).map((entry) => [
+      entry.querySelector('[data-field-change-side="old"]')?.textContent,
+      entry.querySelector('[data-field-change-side="new"]')?.textContent,
+    ]);
+    expect(sides).toEqual([
+      ['Call notes: quote\n• confirm delivery', 'Done'],
+      ['Empty', 'Call notes: quote\n• confirm delivery'],
+    ]);
+    expect(container.querySelector('[data-field-history-entry] strong, [data-field-history-entry] li')).toBeNull();
   });
 });

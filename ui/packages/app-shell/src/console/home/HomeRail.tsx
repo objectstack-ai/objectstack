@@ -705,8 +705,12 @@ function glanceSide(text: string): string {
  * ({@link glanceSide}). The words come from
  * the row object's definition, read as `ActivityObjectLabel` reads it; until
  * that definition holds the object's fields, and for every other row, the line
- * is the server's sentence as served. Drawn as text either way: nothing stored
- * is ever rendered as markup here.
+ * is the server's sentence as served. That holds also for an object whose
+ * definition never arrives: the change code names neither the field's label
+ * nor its type, so a line composed without the definition would trade the
+ * sentence's label for the machine name and still could not tell a rich-content
+ * side from text. Drawn as text either way: nothing stored is ever rendered as
+ * markup here.
  */
 function HomeActivityLine({ item }: { item: ActivityItem }) {
   const metadata = useMetadata();
