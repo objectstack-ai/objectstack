@@ -10,6 +10,13 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../layout/designModeMenuSave.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../layout/designModeMenuSave')>()),
+  consoleAppMenuDoors: vi.fn(() => {
+    throw new Error('doors unavailable');
+  }),
+}));
 import { addNewReportToAppMenu, appMenuEntry } from './newObjectJoinsAppMenu';
 import type { AppMenuSaveDoors, AppMenuSaveTexts } from '../../layout/designModeMenuSave';
 
@@ -61,5 +68,14 @@ describe('a new report’s menu entry (objectstack#39530)', () => {
       expect.objectContaining({ id: 'nav_payments', type: 'object', objectName: 'payments' }),
       expect.objectContaining({ id: 'nav_payments_2', type: 'report', reportName: 'payments' }),
     ]);
+  });
+
+  it('doors that cannot be made are a failed join, never a throw over the saved report', async () => {
+    const { client } = fixture([]);
+    // No doors passed: the console's are made, and here they throw.
+    const join = await addNewReportToAppMenu(client, { packageId: PKG, reportName: 'payments' }, TEXTS);
+    expect(join).toMatchObject({ kind: 'failed', app: { name: 'crm' } });
+    expect((join as { error: Error }).error.message).toBe('doors unavailable');
+    expect(client.save).not.toHaveBeenCalled();
   });
 });

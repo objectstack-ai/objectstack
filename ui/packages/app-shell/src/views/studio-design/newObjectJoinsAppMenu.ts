@@ -90,7 +90,7 @@ export async function addNewItemToAppMenu(
   client: AppMenuJoinClient,
   input: { packageId: string; item: AppMenuItem },
   texts: AppMenuSaveTexts,
-  doors: AppMenuSaveDoors = consoleAppMenuDoors(client),
+  doors?: AppMenuSaveDoors,
 ): Promise<AppMenuJoin> {
   const { packageId, item } = input;
   let listed: Array<Record<string, unknown>> | null;
@@ -116,7 +116,9 @@ export async function addNewItemToAppMenu(
     // id, is the menu the edit started from.
     const served = withEntryIds(stored);
     const navigation = [...served, appMenuEntry(item, served)];
-    await saveAppMenu({ appName: app.name, packageId, served, navigation }, texts, doors);
+    // The doors are made here, inside the try: one that throws is a failed
+    // join, never a throw over the saved item and the navigation after it.
+    await saveAppMenu({ appName: app.name, packageId, served, navigation }, texts, doors ?? consoleAppMenuDoors(client));
     return { kind: 'added', app };
   } catch (error) {
     return { kind: 'failed', app, error };
