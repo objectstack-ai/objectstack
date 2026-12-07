@@ -9044,7 +9044,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * act's own continuation members ({@link continuationDelegationOf},
    * {@link deletionDelegationOf}), `{}` for one made in person or by the
    * system. A delete whose delegation cannot be bound (`unbindable`) leaves
-   * the batch parked, told at `warn`, never woken on its stored reach.
+   * the batch parked, told at `warn`: a batch a delegated act wakes is woken
+   * only bounded as that delegation.
    */
   private async resumeBatchOfRecalledItem(
     itemRunId: string,

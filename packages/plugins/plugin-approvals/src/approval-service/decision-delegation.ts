@@ -111,7 +111,8 @@ export function continuationDelegationOf(
  *
  * Never throws (the delete has already landed): a delegation that cannot be
  * bound to anyone answers `{ unbindable: true }`, and the batch is left
- * parked rather than woken on its trigger person's whole reach.
+ * parked: a batch a delegated delete wakes is woken only bounded as that
+ * delegation.
  */
 export type DeletionWake = ReturnType<typeof continuationDelegationOf> | { unbindable: true };
 
