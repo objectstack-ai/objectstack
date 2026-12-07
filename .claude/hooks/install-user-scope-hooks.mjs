@@ -61,12 +61,29 @@
  *   its task lands, and every projected hook would then fail), a checkout path that cannot sit
  *   inside a double-quoted shell word, a registered command or script that does not resolve.
  * - The write is atomic (temporary file + rename), and the file is re-read afterwards: the
- *   exit code judges what is on disk, never the write's success.
+ *   exit code judges what is on disk, never the write's success. It judges event by event:
+ *   under each event the owned commands must be the projected ones in the projected order;
+ *   the order of the events themselves is not judged, because a foreign event the target
+ *   already holds keeps its place ahead of a projected event the roster lists first.
+ *
+ * ## What installing it reaches: every primary checkout, not only this one
+ *
+ * At the user scope the projected hooks run in EVERY session on the host, whatever repository
+ * it works in. The two worktree-first guards (`guard-main-checkout.sh` for Edit/Write,
+ * `guard-main-checkout-bash.sh` for Bash) judge the repository of the file being written, not
+ * this checkout: so once installed they refuse (exit 2) a write into ANY primary checkout on
+ * the host -- a sibling repository beside this one included, even one whose own instructions
+ * state no worktree-first rule -- while a path in no git checkout (a mounted project-files
+ * folder, a scratch directory) stays allowed. A session that must write in such a checkout
+ * works in a worktree of it, or sets `OS_ALLOW_MAIN_EDITS=1` for that one deliberate edit.
+ * Whether to run this in an environment that holds other repositories is the environment
+ * owner's decision; this file only makes the reach visible.
  *
  * ## Exit contract
  *
- *   0  the target holds exactly the projected roster (written now, or already).
- *   1  FINDING -- after the write the target does not hold exactly the projection.
+ *   0  the target holds exactly the projected roster, event by event (written now, or already).
+ *   1  FINDING -- after the write the target does not hold exactly the projection; the line
+ *      names the events whose owned commands differ.
  *   2  REFUSED -- the checkout or its roster cannot be projected. Nothing was written.
  *   3  PREREQUISITE NOT MET -- the target exists but cannot be read, parsed, or carries a
  *      `hooks` of a shape this script will not rewrite. Nothing was written.
@@ -233,6 +250,26 @@ export function ownedCommands(doc, checkout) {
   return out;
 }
 
+/**
+ * The post-write check: the events whose owned commands in `doc` differ from those of
+ * `projectedHooks`. Judged event by event, each event in its own group order; the order of
+ * the events in the document is NOT judged, because a merge keeps a foreign event where it
+ * already stood, ahead of a projected event the roster lists first. Pure; `[]` is a match.
+ */
+export function ownedRosterDiff(doc, projectedHooks, checkout) {
+  const byEvent = (hooks) => {
+    const out = new Map();
+    for (const [event, groups] of Object.entries(isPlainObject(hooks) ? hooks : {})) {
+      const commands = ownedCommands({ hooks: { [event]: groups } }, checkout);
+      if (commands.length > 0) out.set(event, JSON.stringify(commands));
+    }
+    return out;
+  };
+  const actual = byEvent(doc?.hooks);
+  const expected = byEvent(projectedHooks);
+  return [...new Set([...expected.keys(), ...actual.keys()])].filter((event) => actual.get(event) !== expected.get(event)).sort();
+}
+
 /** The bytes written for a document: two-space JSON and a final newline. */
 export function serialise(doc) {
   return `${JSON.stringify(doc, null, 2)}\n`;
@@ -313,13 +350,17 @@ export function install({ settingsPath, checkout = OWN_CHECKOUT, dryRun = false 
   // Judge what is ON DISK, not what was meant to be written.
   let onDisk;
   try {
-    onDisk = ownedCommands(JSON.parse(readFileSync(settingsPath, 'utf8')), checkout);
+    onDisk = JSON.parse(readFileSync(settingsPath, 'utf8'));
   } catch (error) {
     lines.push(`✗ ${NAME}: ${settingsPath} could not be re-read after the write: ${error.message}.`);
     return { code: EXIT_FINDINGS, lines };
   }
-  if (JSON.stringify(onDisk) !== JSON.stringify(projection.commands)) {
-    lines.push(`✗ ${NAME}: ${settingsPath} holds ${onDisk.length} owned hook command(s), not the ${count} projected.`);
+  const differing = ownedRosterDiff(onDisk, projection.hooks, checkout);
+  if (differing.length > 0) {
+    lines.push(
+      `✗ ${NAME}: ${settingsPath} holds ${ownedCommands(onDisk, checkout).length} owned hook command(s) that are not the ${count} projected; ` +
+        `the owned commands differ under ${differing.join(', ')}.`,
+    );
     return { code: EXIT_FINDINGS, lines };
   }
   lines.push(`✓ ${NAME}: ${settingsPath} holds exactly the ${count}-command hook roster of ${checkout}.`);
@@ -337,13 +378,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'projectHooks — refusals': 5,
   'mergeHooks — foreign keys and hooks survive, owned ones are replaced': 8,
   'mergeHooks — refusals leave the shape alone': 3,
-  'install — on a real filesystem': 11,
+  'ownedRosterDiff — the post-write check judges events, not their order': 4,
+  'install — on a real filesystem': 13,
   'install — refusals write nothing': 7,
   'the shipped roster — resolves, and refuses through the projection': 7,
   'parseArgv': 4,
 });
 
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 9;
 
 const UNATTRIBUTED_BATTERY = '(no battery open)';
 
@@ -435,6 +477,16 @@ function selfTest() {
   assert('a non-object hooks is refused', mergeHooks({ hooks: 'all' }, p, CO).ok, false);
   assert('an event that is not an array is refused', mergeHooks({ hooks: { Stop: {} } }, p, CO).ok, false);
 
+  battery('ownedRosterDiff — the post-write check judges events, not their order');
+  const reordered = { hooks: { SessionStart: p.hooks.SessionStart, PreToolUse: p.hooks.PreToolUse } };
+  assert('the projection under events in another order is a match', ownedRosterDiff(reordered, p.hooks, CO), []);
+  const swapped = { hooks: { ...p.hooks, PreToolUse: [...p.hooks.PreToolUse].reverse() } };
+  assert('the owned commands of one event in another order are a finding', ownedRosterDiff(swapped, p.hooks, CO), ['PreToolUse']);
+  const short = { hooks: { PreToolUse: p.hooks.PreToolUse } };
+  assert('a projected event missing from the document is a finding', ownedRosterDiff(short, p.hooks, CO), ['SessionStart']);
+  const extra = { hooks: { ...p.hooks, Stop: [{ hooks: [{ type: 'command', command: `"${CO}/.claude/hooks/old.sh"` }] }] } };
+  assert('an owned command under an event the projection lacks is a finding', ownedRosterDiff(extra, p.hooks, CO), ['Stop']);
+
   const scratch = mkdtempSync(join(tmpdir(), `${NAME}-`));
   try {
     battery('install — on a real filesystem');
@@ -472,6 +524,22 @@ function selfTest() {
     assert('an existing file is updated, exit 0', updated.code, EXIT_OK);
     assert('the update keeps every other key and the foreign hook', [updatedDoc.permissions, updatedDoc.env, updatedDoc.hooks.Stop], [theirs.permissions, theirs.env, theirs.hooks.Stop]);
     assert('an updated file keeps its mode', statSync(existing).mode & 0o777, 0o644);
+
+    // A foreign SessionStart group and no PreToolUse: the kept event comes first in the
+    // document, so the document's event order is not the roster's. The install is right and
+    // must say so, on the first run and on every rerun.
+    const sessionFirst = join(scratch, 'session-first.json');
+    const greet = { hooks: [{ type: 'command', command: '/opt/greet.sh' }] };
+    writeFileSync(sessionFirst, serialise({ hooks: { SessionStart: [greet] } }));
+    const firstRun = install({ settingsPath: sessionFirst, checkout: co });
+    const rerun = install({ settingsPath: sessionFirst, checkout: co });
+    assert('a target whose foreign event precedes the roster order installs exit 0, and so does the rerun', [firstRun.code, rerun.code], [EXIT_OK, EXIT_OK]);
+    const sessionFirstDoc = JSON.parse(readFileSync(sessionFirst, 'utf8'));
+    assert(
+      'the foreign SessionStart group keeps its place, the projected one follows it',
+      [Object.keys(sessionFirstDoc.hooks), sessionFirstDoc.hooks.SessionStart.map((g) => g.hooks[0].command)],
+      [['SessionStart', 'PreToolUse'], ['/opt/greet.sh', `"${co}/.claude/hooks/s.sh"`]],
+    );
 
     battery('install — refusals write nothing');
     const dry = join(scratch, 'dry.json');
