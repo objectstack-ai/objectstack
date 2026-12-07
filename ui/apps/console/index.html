@@ -272,11 +272,13 @@
     </script>
     <!--
       The boot's data reads, started during parse beside `get-session`
-      (objectstack#39929): `GET /api/v1/auth/me/permissions`, the app list
-      `GET /api/v1/meta/app`, and on an `/apps/APP/...` route that app's
-      metadata bundle `GET /api/v1/meta/app/APP/bundle`. The shell waits on all
-      three, and asked from the bundle they left only once the session had
-      answered and the console had rendered far enough to ask.
+      (objectstack#39929): `GET /api/v1/auth/me/permissions`, the launcher's
+      apps `GET /api/v1/me/apps`, the app list `GET /api/v1/meta/app`, and on
+      an `/apps/APP/...` route that app's metadata bundle
+      `GET /api/v1/meta/app/APP/bundle`. The shell waits on each of them, and
+      asked from the bundle they left only once the session had answered and
+      the console had rendered far enough to ask (`/me/apps` only once the
+      permissions answer had rendered its provider).
 
       Each is the request the console's authenticated fetch would send, header
       for header: the stored Bearer, the language this browser's last load
@@ -360,6 +362,7 @@
         // own fallback is this one; asked now, without waiting for discovery.
         const META = '/api/v1/meta';
         ask('/api/v1/auth/me/permissions');
+        ask('/api/v1/me/apps');
         const metaReads = [ask(META + '/app')];
         if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(app) + '/bundle'));
 

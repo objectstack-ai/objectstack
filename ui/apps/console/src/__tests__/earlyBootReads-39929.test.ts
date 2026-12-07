@@ -1,13 +1,14 @@
 /**
- * objectstack#39929 — the boot's permissions, app list and app bundle reads
+ * objectstack#39929 — the boot's permissions, app lists and app bundle reads
  * start at parse time, and the console adopts them instead of asking again.
  *
  * These grade THE SHIPPED ARTIFACT, as `sessionCheckBootDedup.test.tsx` does:
  * the parse-time scripts are extracted from `index.html` and executed, then the
- * REAL readers ask over the REAL `createAuthenticatedFetch()` — the SDK client's
- * `meta.getItems('app')` and `meta.getAppBundle()`, and the permissions
- * provider's `startMePermissionsRequest()` — on one stubbed `fetch`, so every
- * count is of requests that would reach the wire.
+ * readers ask over the REAL `createAuthenticatedFetch()` — the SDK client's
+ * `meta.getItems('app')` and `meta.getAppBundle()`, the permissions provider's
+ * `startMePermissionsRequest()`, and the launcher's `/me/apps` read as it is
+ * spelled — on one stubbed `fetch`, so every count is of requests that would
+ * reach the wire.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,6 +36,7 @@ const SESSION_BODY = {
 
 const PERMISSIONS = '/api/v1/auth/me/permissions';
 const APP_LIST = '/api/v1/meta/app';
+const LAUNCHER = '/api/v1/me/apps';
 const BUNDLE = '/api/v1/meta/app/crm/bundle';
 
 /** Every inline classic script body in document order, comments removed. */
@@ -79,7 +81,7 @@ const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 });
 
 const calls = (path: string) => fetchStub.mock.calls.filter(([input]) => pathOf(input) === path);
-const dataReads = () => [PERMISSIONS, APP_LIST, BUNDLE].flatMap(calls);
+const dataReads = () => [PERMISSIONS, LAUNCHER, APP_LIST, BUNDLE].flatMap(calls);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** What the console holds on a returning visit: the Bearer, the scope, the org and the booted language. */
@@ -96,6 +98,8 @@ async function consoleReads(app: string | null = 'crm'): Promise<void> {
   const fetcher = createAuthenticatedFetch();
   startMePermissionsRequest({ endpoint: PERMISSIONS, fetcher, key: `${USER}:${ORG}` });
   releaseMePermissionsRequest(PERMISSIONS, `${USER}:${ORG}`);
+  // `LauncherAppsProvider`'s read (`useLauncherApps.tsx`), spelled as it asks it.
+  await fetcher(LAUNCHER, { method: 'GET', headers: { Accept: 'application/json' }, credentials: 'include' });
   const client = new ObjectStackClient({ baseUrl: '', fetch: fetcher });
   await client.meta.getItems('app');
   if (app) await client.meta.getAppBundle(app);
@@ -143,10 +147,11 @@ describe('a returning, signed-in boot asks each read once', () => {
     returningVisit();
     parse();
     // On the wire in the same parse pass, before any answer or bundle code.
-    expect(dataReads()).toHaveLength(3);
+    expect(dataReads()).toHaveLength(4);
 
     await consoleReads();
     expect(calls(PERMISSIONS)).toHaveLength(1);
+    expect(calls(LAUNCHER)).toHaveLength(1);
     expect(calls(APP_LIST)).toHaveLength(1);
     expect(calls(BUNDLE)).toHaveLength(1);
   });
@@ -176,16 +181,17 @@ describe('a returning, signed-in boot asks each read once', () => {
     expect(calls(APP_LIST)).toHaveLength(1);
   });
 
-  it('on /home asks permissions and the app list, and no bundle', async () => {
+  it('on /home asks permissions and the app lists, and no bundle', async () => {
     returningVisit();
     window.history.replaceState({}, '', '/home');
     parse();
     await settle();
     expect(calls(PERMISSIONS)).toHaveLength(1);
+    expect(calls(LAUNCHER)).toHaveLength(1);
     expect(calls(APP_LIST)).toHaveLength(1);
     expect(calls(BUNDLE)).toHaveLength(0);
     await consoleReads(null);
-    expect(dataReads()).toHaveLength(2);
+    expect(dataReads()).toHaveLength(3);
   });
 
   it('asks nothing on a route that does not read them', async () => {
