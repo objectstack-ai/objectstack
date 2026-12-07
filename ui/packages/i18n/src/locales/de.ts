@@ -484,6 +484,7 @@ const de = {
       refusedRange: "Nicht gespeichert: {{detail}}",
       latitude: "Breitengrad",
       longitude: "Längengrad",
+      useMyLocation: "Meinen Standort verwenden",
       refusedResidueOne:
         "Nicht gespeichert: {{name}} „{{text}}“ ist keine Zahl. Geben Sie einfache Dezimalzahlen ein (Beispiel: 30.2741, 120.1551).",
       refusedResidue:
@@ -509,6 +510,11 @@ const de = {
       minute: "Minute",
       invalid:
         "Nicht gespeichert: „{{value}}“ ist kein Datum. Geben Sie es als {{format}} ein oder wählen Sie es im Kalender aus.",
+    },
+    timePicker: {
+      openClock: "Uhrzeitauswahl öffnen",
+      invalid:
+        "Nicht gespeichert: „{{value}}“ ist keine Uhrzeit. Geben Sie sie als {{format}} ein oder wählen Sie sie in der Uhr aus.",
     },
     number: {
       badInput:
@@ -1458,6 +1464,7 @@ const de = {
     longContentDiscardPrompt: 'Änderungen verwerfen?',
     longContentKeepEditing: 'Weiter bearbeiten',
     longContentDiscard: 'Verwerfen',
+    editInForm: 'Im Formular bearbeiten',
     systemActor: "System",
     impersonatedActor: "{{admin}} im Auftrag von {{user}}",
     unknownUser: "Unbekannt",
@@ -2269,7 +2276,7 @@ const de = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn unter Einrichtung → Berechtigungssatz-Zuweisung mit einem Berechtigungssatz erteilen.",
+      accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn mit einem Berechtigungssatz erteilen, unter Setup → Zugriff & Freigabe → Vergabe von Berechtigungssätzen.",
     },
     saveAdvisoryTitle: "Gespeichert — die Autorenprüfung ergab {{count}} Hinweis(e)",
     saveAdvisoryTitle_one: "Gespeichert — die Autorenprüfung ergab {{count}} Hinweis",
@@ -2693,7 +2700,7 @@ const de = {
       },
       connectAssistant: {
         title: 'Externen KI-Assistenten verbinden',
-        todo: 'Arbeiten Sie in diesem System als Sie selbst aus Claude, Doubao und ähnlichen Assistenten, über MCP. Die eingebaute KI wird separat eingerichtet, unter Setup → KI und Embedder.',
+        todo: 'Arbeiten Sie in diesem System als Sie selbst aus Claude, Doubao und ähnlichen Assistenten, über MCP. Die eingebaute KI wird separat eingerichtet, unter Setup → Apps & KI → KI-Modelldienst.',
         done: 'Ein KI-Assistent oder API-Schlüssel von Ihnen ist verbunden.',
         action: 'Verbinden',
       },
@@ -3347,7 +3354,7 @@ const de = {
       phoneSuccessTitle: "Passwort zurückgesetzt",
       phoneSuccessDescription: "Ihr Passwort wurde zurückgesetzt. Sie können sich jetzt mit dem neuen Passwort anmelden.",
       noDeliveryTitle: "Hier kann kein Link zum Zurücksetzen per E-Mail gesendet werden",
-      noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Link zum Zurücksetzen des Passworts erreichen. Wenden Sie sich an einen Administrator: Er kann unter Einrichtung → Benutzer ein neues Passwort für Sie festlegen.",
+      noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Link zum Zurücksetzen des Passworts erreichen. Wenden Sie sich an einen Administrator: Er kann ein neues Passwort für Sie festlegen, unter Setup → Benutzer & Organisation → Benutzer.",
     },
     resetPassword: {
       title: "Neues Passwort festlegen",
@@ -4727,7 +4734,7 @@ const de = {
     remedy: 'Dieser Benutzer kann keinen Datensatz von {{object}} öffnen: Keiner seiner Berechtigungssätze gewährt Lesezugriff auf {{object}}, daher bewirkt eine Freigabe von Datensätzen nichts. Weisen Sie ihm einen Berechtigungssatz zu, der Lesezugriff auf {{object}} gewährt.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "Die Zeitzone der Umgebung wurde beim Erstellen anhand Ihres Browsers auf {{zone}} festgelegt. Sie können sie unter Einstellungen → Lokalisierung ändern.",
+    seeded: "Die Zeitzone der Umgebung wurde beim Erstellen anhand Ihres Browsers auf {{zone}} festgelegt. Sie können sie ändern, unter Setup → Unternehmenseinstellungen → Sprache und Region.",
   },
   deploymentNotice: {
     title: "Dieser Server speichert Ihre Daten und Geheimnisse auf seiner eigenen Festplatte",
@@ -6091,6 +6098,7 @@ const de = {
     relatedList: {
       sourceUnresolved: "Die Datenquelle dieser Bezugsliste konnte nicht aufgelöst werden",
       parentUnreadable: "Der übergeordnete Datensatz dieser Bezugsliste konnte nicht gelesen werden",
+      parentAbsent: "Kein „{{object}}“-Datensatz entspricht der übergeordneten Bindung dieser Bezugsliste, daher gibt es keinen übergeordneten Datensatz, zu dem Bezugsdatensätze aufgelistet werden können.",
     },
     form: {
       sourceUnresolved: "Die Datenquelle dieses Formulars konnte nicht aufgelöst werden",

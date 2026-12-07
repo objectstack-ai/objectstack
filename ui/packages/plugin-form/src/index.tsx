@@ -205,6 +205,12 @@ export { sectionEntryName } from './sectionFields';
 export { useInitialFieldFocus } from './initialFieldFocus';
 
 /**
+ * The full-page record form's counterpart, for a form opened at one field
+ * (objectstack#40011): focus that field once its control is drawn.
+ */
+export { watchNamedFieldFocus } from './initialFieldFocus';
+
+/**
  * The parameter types those published signatures require, so a consumer can
  * NAME what it must pass (objectui#7324).
  *

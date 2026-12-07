@@ -24,8 +24,13 @@
  *    whatever the topic (service-messaging `template-renderer.ts`, and the
  *    `subject` / `body` help of `sys_notification_template`).
  *
- * `{{ title }}`, `{{ body }}` and `{{ topic }}` are in every render's context,
- * so a topic that declares its variables names them in one line under its own.
+ * Under a topic's own list, one line names `{{ topic }}`: it is the one hole
+ * every sender fills, whatever renders the text (`renderNotification` for a
+ * notification, plugin-auth `interpolatePhoneSms` for the auth SMS topics).
+ * `{{ title }}` and `{{ body }}` are a notification's own title and text, which
+ * a topic sent outside a notification does not carry (the auth SMS topics), so
+ * the line does not promise them: a topic that sends them lists them in its
+ * own variables, as the notification senders do.
  *
  * ## Which form
  *
@@ -50,8 +55,12 @@ const GENERIC_VARIABLES: ReadonlyArray<{ hole: string; key: string }> = [
   { hole: 'payload.<key>', key: 'fields.notificationTopicVariables.genericPayload' },
 ];
 
-/** The generic holes the render fills from the notification itself, whatever the topic declares. */
-const ALWAYS_FILLED: readonly string[] = ['title', 'body', 'topic'];
+/**
+ * The holes every sender fills whatever the topic declares. Not `title` /
+ * `body`: a topic rendered outside a notification has neither, and one that
+ * sends them declares them.
+ */
+const ALWAYS_FILLED: readonly string[] = ['topic'];
 
 /** How a hole is written in a template. */
 function holeText(name: string): string {

@@ -104,6 +104,7 @@ import type { MetadataAuthoringClient, MetadataAuthoringSurface } from '@objects
 import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftChangeStamp } from './draft-changes.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
+import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
 
 /**
  * Canonicalise a driver-materialised timestamp into the ISO-8601 string the
@@ -1294,6 +1295,29 @@ export class SysMetadataRepository implements MetadataRepository {
     };
   }
 
+  /**
+   * [#39998 follow-up] Take the name's store lock inside the caller's open
+   * (ambient) transaction, so the reads that follow it there see every
+   * committed write of the name. A create's check takes it before it reads
+   * (`createOnlyTaken`); {@link put} takes it itself. Outside a transaction,
+   * or on a store that needs none, nothing runs: this never opens one.
+   */
+  async lockName(ref: Pick<MetaRef, 'type' | 'name'>): Promise<void> {
+    this.assertOpen();
+    await lockMetadataName(this.engine, ref);
+  }
+
+  /**
+   * [#40196] {@link lockName} for every name a multi-name write will put, all
+   * taken before the first put, in the one order every such writer shares
+   * (`lockMetadataNames`), so two overlapping writers queue instead of
+   * deadlocking. Same transaction rules as {@link lockName}.
+   */
+  async lockNames(refs: Iterable<{ type: string; name: string }>): Promise<void> {
+    this.assertOpen();
+    await lockMetadataNames(this.engine, refs);
+  }
+
   async put(
     ref: MetaRef,
     spec: unknown,
@@ -1342,6 +1366,9 @@ export class SysMetadataRepository implements MetadataRepository {
     // Run all reads + writes inside one transaction so the optimistic
     // lock, the parent-row mutation, and the history append are atomic.
     const result = await this.withTxn(async (ctx) => {
+      // [#39998 follow-up] The writers of one name take turns, across both
+      // lifecycles, before anything below reads (`sys-metadata-name-lock.ts`).
+      await lockMetadataName(this.engine, ref, ctx);
       // [#22128] The row this write upserts and the binding it stamps on a
       // create, from THE write-address resolution ({@link resolveWriteHead}):
       // the one {@link headAt} answers too, so the head a caller was served

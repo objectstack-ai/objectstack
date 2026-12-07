@@ -93,7 +93,7 @@ const PACKAGES: Record<string, { manifest: Record<string, unknown> }> = {
     [KERNEL]: { manifest: { id: KERNEL, namespace: 'sys', version: '18.3.0', scope: 'system' } },
 };
 
-interface Saved { type: string; name: string; item: Record<string, unknown>; parentVersion?: string | null; packageId?: string; inheritedGrantObjects?: readonly string[] }
+interface Saved { type: string; name: string; item: Record<string, unknown>; parentVersion?: string | null; createOnly?: boolean; packageId?: string; inheritedGrantObjects?: readonly string[] }
 
 interface BootOptions {
     unbound?: boolean;
@@ -222,9 +222,11 @@ describe('the permission-set clone door — success', () => {
         expect(save.name).toBe('my_sales_rep');
         // Create-only: a row written under the name in between is refused.
         expect(save.parentVersion).toBeNull();
+        // [#40125] and states it is a create, so a pending draft of the name refuses it too.
+        expect(save.createOnly).toBe(true);
         // [ADR-0146 D3/D6] No organization; the package is the SAVE's — the
         // read-only source's pair, ensured through the ensure door.
-        expect(Object.keys(save).sort()).toEqual(['inheritedGrantObjects', 'item', 'name', 'packageId', 'parentVersion', 'type']);
+        expect(Object.keys(save).sort()).toEqual(['createOnly', 'inheritedGrantObjects', 'item', 'name', 'packageId', 'parentVersion', 'type']);
         expect(save.packageId).toBe('crm.custom');
         // [#30255] The copy's grant keys are the source's, and the save is told
         // so: its unknown-grant refusal does not judge them as this write's.
@@ -279,7 +281,7 @@ describe('the permission-set clone door — success', () => {
 
         expect(statusOf(res)).toBe(200);
         expect(h.saves[0].item).toEqual({ ...ENV_SET, name: 'env_reader_copy', label: 'Env Reader Copy' });
-        expect(Object.keys(h.saves[0]).sort()).toEqual(['inheritedGrantObjects', 'item', 'name', 'parentVersion', 'type']);
+        expect(Object.keys(h.saves[0]).sort()).toEqual(['createOnly', 'inheritedGrantObjects', 'item', 'name', 'parentVersion', 'type']);
         expect(h.saves[0].inheritedGrantObjects).toEqual(Object.keys(ENV_SET.objects));
         expect(h.ensures).toEqual([]);
     });

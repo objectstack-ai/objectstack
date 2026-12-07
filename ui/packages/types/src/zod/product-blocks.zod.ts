@@ -53,8 +53,10 @@ import { z } from 'zod';
 import {
   ElementApiDataSourceSchema as SpecElementApiDataSourceSchema,
   I18nLabelSchema as SpecI18nLabelSchema,
+  navigationTargetRefusal,
 } from '@objectstack/spec/ui';
 import { BaseSchema, SchemaNodeSchema } from './base.zod.js';
+import { ExpressionWireSchema } from './expression.zod.js';
 import { stripImportedDefaults } from './imported-defaults.js';
 import { retirementTombstone } from './tombstone.zod.js';
 
@@ -309,6 +311,113 @@ export const RowTableColumnSchema = z
     }
   });
 
+/** A row action's `name`: a snake_case id. */
+const ROW_ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * A row action's `api` target: an API path on this origin (`/…`), an
+ * `http(s)://` address; `${ctx.record.FIELD}` tokens may follow. Anything
+ * else would reach the console's api handler as a relative name and be sent
+ * down its data-source lane, not as a request.
+ */
+const ROW_ACTION_API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
+
+/**
+ * The `values` keys the action runner keeps for itself: a key opening with `_`
+ * (`_rowRecord`, the row stash the block writes last, `_selectedIds`) and
+ * `recordId`. A body key spelled so would be overwritten, or read as the
+ * runner's own.
+ */
+const isReservedValuesKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
+
+/** A copy string that is not blank: a translation map, or a string with a non-space character. */
+const isBlankCopy = (value: unknown): boolean => typeof value === 'string' && value.trim() === '';
+
+/**
+ * One `row-table` row action (objectstack#40180): an entry of the row's
+ * trailing "⋮" menu. `type` / `target` / `confirmText` are the page button's
+ * (`action:button`) `url` and `api` vocabulary, run through the same action
+ * runner; a `url` target is judged by `@objectstack/spec`'s
+ * `navigationTargetRefusal`, the grammar a page button's url target is judged
+ * by, by reference. `visible` is the action family's row predicate. The
+ * block's reader (`readRowTableActions`, `@object-ui/app-shell`) refuses the
+ * same keys at render, naming the key.
+ */
+export const RowTableRowActionSchema = z
+  .strictObject({
+    name: z
+      .string()
+      .regex(ROW_ACTION_NAME_RE, { error: () => 'A row action `name` is a snake_case id, such as `uninstall`.' })
+      .describe('A snake_case id, unique in the block.'),
+    label: label('The menu entry\'s text.'),
+    visible: ExpressionWireSchema.optional().describe(
+      'A CEL predicate over the row as `record`, e.g. `record.source == \'marketplace\'`: a row it rejects does not '
+      + 'offer the action. Every row offers it when omitted.',
+    ),
+    type: z.enum(['url', 'api']).describe('`url` opens `target`; `api` sends a `POST` to `target`.'),
+    target: z
+      .string()
+      .describe(
+        'For `type: \'url\'`: what a page button\'s url action opens (an `http(s)://` URL, a `mailto:` address, or an '
+        + 'in-app path starting with `/` or `./`). For `type: \'api\'`: an API path starting with `/`, or an '
+        + '`http(s)://` URL. Either may carry `${ctx.record.FIELD}` tokens filled from the row.',
+      ),
+    values: z
+      .record(
+        z.string(),
+        z.string().regex(ROW_PATH_RE, {
+          error: () => 'A row action `values` entry is a dotted path into the row, such as `id` or `owner.id`.',
+        }),
+      )
+      .optional()
+      .describe(
+        'For `type: \'api\'`: the request body, `{ key: dotted row path }`, each value read from the row. It is not '
+        + 'an action\'s `params` (the input list a dialog collects). A key opening with `_` and `recordId` are the '
+        + 'runner\'s own and are refused.',
+      ),
+    confirmText: label('Asked before the action runs.').optional(),
+  })
+  .superRefine((action, ctx) => {
+    const blank = (path: string, what: string) =>
+      ctx.addIssue({ code: 'custom', path: [path], message: `A row action's \`${path}\` is blank: write ${what}.` });
+    if (isBlankCopy(action.label)) blank('label', 'the menu entry\'s text');
+    if (isBlankCopy(action.confirmText)) blank('confirmText', 'the question, or drop `confirmText`');
+    const visible = action.visible;
+    if (visible !== undefined && (typeof visible === 'string' ? visible : visible.source).trim() === '') {
+      blank('visible', 'a CEL predicate over the row, or drop `visible`');
+    }
+    if (action.target.trim() === '') {
+      blank('target', action.type === 'url' ? 'the address or in-app path it opens' : 'the API path it calls');
+    } else if (action.type === 'url') {
+      const refusal = navigationTargetRefusal(action.target, "A `row-table` row action's url `target`");
+      if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: ['target'], message: refusal });
+    } else if (!ROW_ACTION_API_TARGET_RE.test(action.target)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['target'],
+        message: "A `row-table` row action's api `target` is an API path that starts with `/` (such as "
+          + '`/api/v1/cloud/installations/${ctx.record.id}/uninstall`) or an `http(s)://` URL.',
+      });
+    }
+    if (action.values !== undefined && action.type !== 'api') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['values'],
+        message: '`values` is read only by a row action of `type: \'api\'`.',
+      });
+    }
+    for (const key of Object.keys(action.values ?? {})) {
+      if (isReservedValuesKey(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['values', key],
+          message: `\`values.${key}\` is a key the action runner keeps for itself (a key opening with \`_\`, or `
+            + '`recordId`): name the request key otherwise.',
+        });
+      }
+    }
+  });
+
 /** `row-table` — the rows a bound list holds, as a table. */
 export const RowTableBlockSchema = BaseSchema.extend({
   type: z.literal('row-table'),
@@ -319,6 +428,39 @@ export const RowTableBlockSchema = BaseSchema.extend({
         .describe('The rows, or a hole naming a list of them in the bound `data`. Every row is drawn.'),
       columns: z.array(RowTableColumnSchema).min(1).describe('The columns, in order.'),
       emptyLabel: label('What the table says when there are no rows.').optional(),
+      rowActions: z
+        .array(RowTableRowActionSchema)
+        .min(1)
+        .optional()
+        .describe('Actions on each row, drawn in a trailing "⋮" menu (objectstack#40180).'),
+      rowActionsFallback: label('Drawn in place of the menu on a row that offers no action.').optional(),
+    })
+    .superRefine((bag, ctx) => {
+      if (isBlankCopy(bag.rowActionsFallback)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['rowActionsFallback'],
+          message: '`rowActionsFallback` is blank: write the text, or drop it.',
+        });
+      }
+      if (bag.rowActionsFallback !== undefined && bag.rowActions === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['rowActionsFallback'],
+          message: '`rowActionsFallback` is read only beside `rowActions`.',
+        });
+      }
+      const names = new Set<string>();
+      for (const [index, action] of (bag.rowActions ?? []).entries()) {
+        if (names.has(action.name)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['rowActions', index, 'name'],
+            message: `Row action name "${action.name}" names an earlier action too.`,
+          });
+        }
+        names.add(action.name);
+      }
     })
     .describe('The `row-table` props bag.'),
   dataSource: apiBinding(),

@@ -8,7 +8,13 @@
  * packages add (`picklistExtensions`, `PicklistExtensionSchema`: `extend` +
  * `options`) are served on the package read instead, each in the manifest of
  * the package that declares it. {@link extensionsOf} reads them from there.
+ * A customer's own values are stored items instead (`picklist_extension`, in
+ * the owner's paired `.custom` package, ruling 7406020670): the package read
+ * does not carry them, so the page reads the pair's item by the list's name,
+ * from the pair {@link listedPairOf} finds.
  */
+
+import { customizationPackageId } from '@objectstack/spec/kernel';
 
 /** One option as this page shows it: what the field offers, by label and value. */
 export interface ShownOption {
@@ -67,3 +73,22 @@ export function extensionsOf(picklist: string, packages: readonly unknown[]): Pi
   return rows;
 }
 
+
+/**
+ * The paired customization package of the list's owner `owner`, when the
+ * package read `packages` (`GET /meta/package`) lists it, else `null`. Asked
+ * of the spec's pairing rule and then looked up: a base with no pair has
+ * nothing stored to show, and this read never creates one. ⛔ A write takes
+ * the pair's id from the ensure door's answer, never from here.
+ */
+export function listedPairOf(owner: string, packages: readonly unknown[]): string | null {
+  const pair = customizationPackageId(owner);
+  if (!pair.ok) return null;
+  for (const raw of packages) {
+    const row = raw && typeof raw === 'object' && 'item' in raw ? (raw as { item?: unknown }).item : raw;
+    if (!row || typeof row !== 'object') continue;
+    const manifest = ((row as { manifest?: unknown }).manifest ?? row) as Record<string, unknown>;
+    if (manifest.id === pair.value) return pair.value;
+  }
+  return null;
+}

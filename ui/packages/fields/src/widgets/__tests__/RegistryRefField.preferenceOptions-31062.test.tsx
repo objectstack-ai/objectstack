@@ -351,14 +351,31 @@ describe("notification-topic — the template form lists the chosen topic's vari
     expect(readFormObject(topicOn(TEMPLATE))).toBe(TEMPLATE);
   });
 
-  it("lists a declared topic's variables, each with what it is, and the holes every render fills", async () => {
+  it("lists a declared topic's variables, each with what it is, and the one hole every sender fills", async () => {
     mountTopic(topicOn(TEMPLATE), 'approval.approved');
     const pane = await screen.findByTestId('notification-topic-variables');
     expect(pane).toHaveAttribute('data-variables', 'declared');
     const list = within(pane).getByTestId('notification-topic-variables-list');
     expect(within(list).getAllByRole('term').map((n) => n.textContent)).toEqual(['{{ record_name }}', '{{ request.id }}']);
     expect(list).toHaveTextContent('The name of the approved record.');
-    expect(within(pane).getByTestId('notification-topic-variables-always')).toHaveTextContent('{{ title }} {{ body }} {{ topic }}');
+    expect(within(pane).getByTestId('notification-topic-variables-always')).toHaveTextContent('{{ topic }}');
+  });
+
+  // A declared topic may be sent outside a notification (plugin-auth's SMS
+  // topics), where no notification title or text exists: the line under its
+  // own list never promises `{{ title }}` / `{{ body }}`, on either face that
+  // draws it. A topic that sends them lists them among its own variables.
+  it.each([
+    ['a topic that declares its variables', 'approval.approved', 'declared'],
+    ['a topic that declares it sends none', 'digest.ready', 'none'],
+  ])('promises no notification title or body under %s', async (_case, value, kind) => {
+    mountTopic(topicOn(TEMPLATE), value);
+    const pane = await screen.findByTestId('notification-topic-variables');
+    expect(pane).toHaveAttribute('data-variables', kind);
+    const always = within(pane).getByTestId('notification-topic-variables-always');
+    expect(Array.from(always.querySelectorAll('code')).map((n) => n.textContent)).toEqual(['{{ topic }}']);
+    expect(pane).not.toHaveTextContent('{{ title }}');
+    expect(pane).not.toHaveTextContent('{{ body }}');
   });
 
   it('says so for a topic that declares it sends none', async () => {

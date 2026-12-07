@@ -2,7 +2,8 @@
 
 /**
  * [ruling of record 7403225870, route A] The owner term a Modify All holder
- * keeps beside an app-authored DELETE row policy.
+ * keeps beside an app-authored DELETE row policy, and [ruling of record
+ * 7403226966, route B] its twin beside an app-authored UPDATE row policy.
  *
  * Beside an authored delete policy the OR term the platform floor keeps is the
  * creator/owner term (ruling of record 7063130499, A), and its owner half is
@@ -25,6 +26,19 @@
  * another owner. It joins the OR beside the floor's creator term and the
  * authored terms, so it only ever adds the caller's own rows.
  *
+ * Update is the same question (ruling of record 7403226966, B: Modify All
+ * takes nothing away from what record access gives beside an authored update
+ * policy), and the owner term is its answer for the holder's own rows. What
+ * the update `allow` also carries beside ownership, an `edit` share and the
+ * record's queue, is NOT handed back for a Modify All holder: the authority's
+ * answer for that caller is the bypass, so which basis would have admitted the
+ * row without the bit is not readable from it, and that needs a sharing
+ * verdict asked without the bypass. A holder's share or queue row stays
+ * bounded by the authored policy. On update the term is also the holder's
+ * share of the defaulted post-image check (ADR-0058 D4: the `using`
+ * composition the row was admitted by), so a holder's row stays the holder's
+ * on its new image unless the floor or an authored term admits it.
+ *
  * What it does NOT carry: someone above the owner by write depth. A Modify All
  * set declares no depth of its own (the spec refuses a `writeScope` beside
  * `modifyAllRecords`), so a holder's depth apart from the bit is `own` unless a
@@ -32,10 +46,10 @@
  * hierarchy resolution that lives behind the sharing service.
  *
  * Asked only where the composition is about to keep the floor beside an
- * authored term for a Modify All holder whose by-id delete the declared write
+ * authored term for a Modify All holder whose by-id write the declared write
  * authority answered `allow` (`dropPlatformOwnershipFloor`), which it does only
- * on an object whose delete ownership decides (an owner column, a model that
- * does not open delete, a principal, no on-behalf-of identity). The owner
+ * on an object whose write ownership decides (an owner column, a model that
+ * does not open the write, a principal, no on-behalf-of identity). The owner
  * column must also be provable from the object's declaration: a federated
  * object whose `owner_id` is only the platform's injected anchor has no owner a
  * row can be matched on (`isOwnerAnchorUnprovable`), so no term is handed back
@@ -49,23 +63,25 @@ import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 const OWNER_FIELD = 'owner_id';
 
 /** The owner half of the creator/owner term, as a row predicate. */
-export const MODIFY_ALL_OWNER_DELETE_PREDICATE = `${OWNER_FIELD} == current_user.id`;
+export const MODIFY_ALL_OWNER_PREDICATE = `${OWNER_FIELD} == current_user.id`;
 
 /**
- * The name the term compiles under. Not a shipped policy: the floor's
- * provenance test (`isPlatformOwnershipFloorPolicy`) never recognises it, so no
- * floor replacement can take it out of the OR it was added to.
+ * The name the term compiles under, per write class. Not a shipped policy: the
+ * floor's provenance test (`isPlatformOwnershipFloorPolicy`) never recognises
+ * it, so no floor replacement can take it out of the OR it was added to.
  */
 export const MODIFY_ALL_OWNER_DELETE_TERM_NAME = 'platform_modify_all_owner_delete';
+export const MODIFY_ALL_OWNER_UPDATE_TERM_NAME = 'platform_modify_all_owner_update';
 
 /**
- * The owner term for `object`, or `null` where none applies. The caller has
- * already decided the composition keeps the floor beside an authored term for
- * a Modify All holder under an `allow`; this answers only whether the row can
- * name its owner.
+ * The owner term for `object` and the write class `operation`, or `null` where
+ * none applies. The caller has already decided the composition keeps the floor
+ * beside an authored term for a Modify All holder under an `allow`; this
+ * answers only whether the row can name its owner.
  */
-export function modifyAllOwnerDeleteTerm(
+export function modifyAllOwnerWriteTerm(
   object: string,
+  operation: 'update' | 'delete',
   schema: unknown,
   objectFields: ReadonlySet<string> | null | undefined,
 ): RowLevelSecurityPolicy | null {
@@ -74,9 +90,9 @@ export function modifyAllOwnerDeleteTerm(
   if (!schema || !objectFields || !objectFields.has(OWNER_FIELD)) return null;
   if (isOwnerAnchorUnprovable(schema)) return null;
   return {
-    name: MODIFY_ALL_OWNER_DELETE_TERM_NAME,
+    name: operation === 'update' ? MODIFY_ALL_OWNER_UPDATE_TERM_NAME : MODIFY_ALL_OWNER_DELETE_TERM_NAME,
     object,
-    operation: 'delete',
-    using: MODIFY_ALL_OWNER_DELETE_PREDICATE,
+    operation,
+    using: MODIFY_ALL_OWNER_PREDICATE,
   } as RowLevelSecurityPolicy;
 }

@@ -237,10 +237,10 @@ afterEach(() => {
 });
 
 describe('objectstack#28573 — New similar on a read-only base permission set', () => {
-  it('reads "New similar" (en) and draws no override gesture on the base set', async () => {
+  it('reads "Save as new" (en) and draws no override gesture on the base set', async () => {
     renderAccess();
     expect(await newSimilar()).not.toHaveAttribute('aria-disabled', 'true');
-    expect(en('perm.clone.action')).toBe('New similar');
+    expect(en('perm.clone.action')).toBe('Save as new');
     expect(screen.queryByRole('button', { name: /customi[sz]e|override/i })).toBeNull();
   });
 

@@ -691,6 +691,7 @@ const en = {
       refusedRange: 'Not saved: {{detail}}',
       latitude: 'latitude',
       longitude: 'longitude',
+      useMyLocation: 'Use my location',
       refusedResidueOne:
         'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
       refusedResidue:
@@ -751,6 +752,11 @@ const en = {
       minute: 'Minute',
       invalid:
         'Not saved: "{{value}}" is not a date. Type it as {{format}}, or pick one from the calendar.',
+    },
+    timePicker: {
+      openClock: 'Open time picker',
+      invalid:
+        'Not saved: "{{value}}" is not a time. Type it as {{format}}, or pick one from the clock.',
     },
     number: {
       badInput:
@@ -1777,6 +1783,7 @@ const en = {
     longContentDiscardPrompt: 'Discard changes?',
     longContentKeepEditing: 'Keep editing',
     longContentDiscard: 'Discard',
+    editInForm: 'Edit in form',
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
@@ -2784,7 +2791,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -3053,7 +3060,7 @@ const en = {
       },
       connectAssistant: {
         title: 'Connect an external AI assistant',
-        todo: 'Work in this system as yourself from Claude, Doubao and similar assistants, over MCP. The built-in AI is set up separately, in Setup → AI & Embedder.',
+        todo: 'Work in this system as yourself from Claude, Doubao and similar assistants, over MCP. The built-in AI is set up separately, in Setup → Apps & AI → AI Model Service.',
         done: 'An AI assistant or API key of yours is connected.',
         action: 'Connect',
       },
@@ -4020,7 +4027,7 @@ const en = {
       phoneSuccessTitle: 'Password reset',
       phoneSuccessDescription: 'Your password has been reset. You can now sign in with your new password.',
       noDeliveryTitle: "A reset link can't be emailed here",
-      noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users.",
+      noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
     },
     resetPassword: {
       title: 'Set a new password',
@@ -5651,7 +5658,7 @@ const en = {
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
   cloudWorkspaceTimezoneNotice: {
-    seeded: 'The environment timezone was set to {{zone}} from your browser when the environment was created. You can change it in Settings → Localization.',
+    seeded: 'The environment timezone was set to {{zone}} from your browser when the environment was created. You can change it in Setup → Company Settings → Language & Region.',
   },
   // objectstack#30120 — the deployment notice: what a production deployment
   // keeps on its own disk because nobody set OS_DATABASE_URL, OS_AUTH_SECRET or
@@ -6996,6 +7003,8 @@ const en = {
       sourceUnresolved: 'This related list’s data source could not be resolved',
       // The panel drawn when the list's `parentDataSource` read fails.
       parentUnreadable: 'This related list’s parent record could not be read',
+      // The loud absence drawn when the list's `parentDataSource` answers no row (objectstack#40179).
+      parentAbsent: 'No “{{object}}” record matches this related list’s parent binding, so there is no parent record to list related records for.',
     },
     form: {
       sourceUnresolved: 'This form’s data source could not be resolved',

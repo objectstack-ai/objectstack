@@ -74,6 +74,7 @@ import { builtInLocales } from '@object-ui/i18n/locales';
 import { LocationField } from '../widgets/LocationField';
 import { AddressField } from '../widgets/AddressField';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
+import { latitudeBox, pairText } from './locationPairBoxes';
 
 const locationField = { name: 'site', label: 'Site', type: 'location' } as any;
 const addressField = { name: 'billing_address', type: 'address' } as any;
@@ -118,7 +119,7 @@ function diagnostic(container: HTMLElement): string | null {
 }
 
 function typeInto(container: HTMLElement, text: string) {
-  fireEvent.change(container.querySelector('input') as HTMLElement, { target: { value: text } });
+  fireEvent.change(latitudeBox(container), { target: { value: text } });
 }
 
 /** Render `text` into a fresh widget under `language` and read the diagnostic. */
@@ -300,7 +301,7 @@ describe('the refusal itself is unchanged by keying it (objectui#6888)', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(container.querySelector('input')).toHaveAttribute('aria-invalid', 'true');
     // The refused text stays in the box so the message has something to point at.
-    expect(container.querySelector('input')).toHaveValue(BOTH_HALVES);
+    expect(pairText(container)).toBe(BOTH_HALVES);
   });
 
   it('shares ONE diagnostic element with the other two arms', () => {

@@ -753,7 +753,7 @@ export function formatHomeAmountRecomputeReport(report: HomeAmountRecomputeRepor
     }
     if (report.skippedTruncated) lines.push(`  … and ${report.skippedTotal - report.skipped.length} more`);
     const remedies: string[] = [];
-    if (report.skippedByReason.rate_missing > 0) remedies.push('rate_missing: add the exchange rate (Setup → Exchange Rates) and re-run');
+    if (report.skippedByReason.rate_missing > 0) remedies.push('rate_missing: add the exchange rate (Setup → Currency & Units → Exchange Rates) and re-run');
     if (report.skippedByReason.code_blank > 0) {
       const followed = report.fields.filter((f) => recordCurrencyPathOf(f.codeField) !== undefined);
       if (followed.length < report.fields.length) {
@@ -772,7 +772,7 @@ export function formatHomeAmountRecomputeReport(report: HomeAmountRecomputeRepor
       }
     }
     if (report.skippedByReason.document_date_blank > 0) remedies.push('document_date_blank: fill the document date, then re-run');
-    if (report.skippedByReason.home_currency_unset > 0) remedies.push('home_currency_unset: set Localization → Default currency for the organization, then re-run');
+    if (report.skippedByReason.home_currency_unset > 0) remedies.push('home_currency_unset: set Setup → Company Settings → Language & Region → Default currency for the organization, then re-run');
     if (report.skippedByReason.unconvertible > 0) remedies.push('unconvertible: correct the code, amount or document date the write refuses, then re-run');
     for (const r of remedies) lines.push(`  → ${r}`);
   }

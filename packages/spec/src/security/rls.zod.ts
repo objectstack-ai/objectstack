@@ -121,10 +121,20 @@ import { strictObject } from '../shared/strict-object';
  * 1. **Defense in Depth**: RLS is one layer; use with object permissions
  * 2. **Default Deny, among the policies that apply**: once a policy applies to
  *    the caller and the operation, a row that none of them admits is denied,
- *    and a policy that cannot be evaluated fails closed. When no policy applies,
- *    the policies restrict nothing (the tenant wall, a separate layer, still
- *    applies): object permissions, not RLS policies, stop an un-permissioned
- *    user
+ *    and a policy that cannot be evaluated fails closed. Beside an `update`
+ *    policy, what record access gives the caller without it stays one more
+ *    term: on a `private` or `public_read` object the owner, write depth, an
+ *    `edit` share and the record's queue, except that for a `modifyAllRecords`
+ *    holder only the owner stays a term (that holder's `edit` share or queue
+ *    row is bounded by the policy); on a `public_read_write` object the
+ *    model's own edit grant to every internal member. On a
+ *    `controlled_by_parent` detail the master gate judges the write instead,
+ *    so a detail policy bounds every detail row written. An authored `update`
+ *    policy therefore only adds rows; to restrict edit, choose a tighter
+ *    sharing model, or declare a `check`. When no
+ *    policy applies, the policies restrict nothing (the tenant wall, a
+ *    separate layer, still applies): object permissions, not RLS policies,
+ *    stop an un-permissioned user
  * 3. **Context Variables**: Ensure current_user context is always set
  * 
  * @see https://www.postgresql.org/docs/current/ddl-rowsecurity.html

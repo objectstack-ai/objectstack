@@ -387,6 +387,15 @@ widens. It scopes what a component shows; it is not access control, which
 stays with the server's row-level security. `FilterScopeProvider` carries the
 session values only.
 
+While those values are not known yet, a host passes `resolving` to
+`FilterScopeProvider`, and the scope carries `sessionResolving: true`
+(objectstack#40179). The console sets it until its organization list has
+answered. Resolution is unchanged: an unknown value is still left as written.
+A one-row bound read (`record:related_list`'s `parentDataSource` and the
+bound record blocks) whose filter still names a session token sends nothing
+and shows its pending face until the flag clears. Omitted or `false`, the
+scope reads as settled, as before.
+
 ```tsx
 import { useEffect } from 'react'
 import { useFilterScope, useResolvedFilter } from '@object-ui/react'

@@ -58,8 +58,8 @@
 // policy decides it, on any object. explain used to compose a transfer's
 // row-level security for the raw verb, which the RLS compiler reads as a read,
 // so it reported "No business RLS policy applies" and `visible: true` beside a
-// 403. The block pins one `public_read_write` board row the policy excludes
-// and one it admits, each beside the transfer door's answer.
+// 403. The block pins one `public_read` account row the policy excludes and
+// one it admits, each beside the transfer door's answer.
 //
 // ## Why the boot is org-bound
 //
@@ -98,19 +98,22 @@ const contractStewardSet: PermissionSet = PermissionSetSchema.parse({
 });
 
 /**
- * The board steward's grant: edit and transfer on the `public_read_write`
- * board, and one app-authored UPDATE row-level policy that admits only the
- * board named `open`. Nothing narrows a read, so the closed board is readable
- * and only a write-class composition can tell the two rows apart.
+ * The board steward's grant: edit and transfer on the `public_read` account,
+ * and one app-authored UPDATE row-level policy that admits only the account
+ * named `open`. Nothing narrows a read, so the closed account is readable and
+ * only a write-class composition can tell the two rows apart. [ruling of
+ * record 7403479935 (B)] Not the `public_read_write` board: there the model's
+ * edit grant stands beside an authored update policy, which then refuses no
+ * member, so it has no row to exclude.
  */
 const boardStewardSet: PermissionSet = PermissionSetSchema.parse({
   name: 'cpe_board_steward',
   label: 'explain parity fixture — edits and transfers only the open board',
   objects: {
-    cpg_board: { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true },
+    cpg_account: { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true },
   },
   rowLevelSecurity: [
-    { name: 'cpe_board_updates_open_only', object: 'cpg_board', operation: 'update', using: "name == 'open'" },
+    { name: 'cpe_board_updates_open_only', object: 'cpg_account', operation: 'update', using: "name == 'open'" },
   ],
 });
 
@@ -485,7 +488,7 @@ describe('security/explain answers a controlled_by_parent update as its PATCH do
     }
   });
 
-  describe('transfer is judged by the update policy its door is judged by (public_read_write board)', () => {
+  describe('transfer is judged by the update policy its door is judged by (public_read account)', () => {
     let boardStewardTok: string;
     /** A board the update policy excludes (`closed`), and one it admits (`open`). */
     let closedBoardId: string;
@@ -493,9 +496,9 @@ describe('security/explain answers a controlled_by_parent update as its PATCH do
 
     /** explain as the REST route answers it, with the `rls` layer beside the record verdict. */
     const explainRls = async (token: string, operation: ExplainOperation, recordId: string) => {
-      const res = await stack.apiAs(token, 'POST', '/security/explain', { object: 'cpg_board', operation, recordId });
+      const res = await stack.apiAs(token, 'POST', '/security/explain', { object: 'cpg_account', operation, recordId });
       const text = await res.text();
-      expect(res.status, `explain ${operation} cpg_board/${recordId}: ${text}`).toBe(200);
+      expect(res.status, `explain ${operation} cpg_account/${recordId}: ${text}`).toBe(200);
       const decision = JSON.parse(text) as any;
       const rls = (decision.layers ?? []).find((l: any) => l.layer === 'rls');
       return { record: decision.record, rls: rls?.record as { outcome?: string; detail?: string } | undefined };
@@ -503,10 +506,10 @@ describe('security/explain answers a controlled_by_parent update as its PATCH do
 
     /** The transfer door: the PATCH that writes `owner_id`. */
     const transferDoor = async (token: string, id: string) =>
-      answer(await stack.apiAs(token, 'PATCH', `/data/cpg_board/${id}`, { owner_id: adminId }));
+      answer(await stack.apiAs(token, 'PATCH', `/data/cpg_account/${id}`, { owner_id: adminId }));
 
     const createBoard = async (name: string): Promise<string> => {
-      const res = await stack.apiAs(adminTok, 'POST', '/data/cpg_board', { name });
+      const res = await stack.apiAs(adminTok, 'POST', '/data/cpg_account', { name });
       expect(res.status, `board '${name}' create`).toBeLessThan(300);
       const board = (await res.json()) as any;
       return String(board.id ?? board.record?.id ?? board.data?.id);

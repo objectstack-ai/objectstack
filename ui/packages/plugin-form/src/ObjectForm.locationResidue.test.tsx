@@ -102,9 +102,18 @@ function formError(container: HTMLElement, name: string): string | null {
 
 /** The whole rendered row for `place`, so any text the field draws is seen. */
 function placeRowText(container: HTMLElement): string {
-  let node: HTMLElement | null = container.querySelector('input[name="place"]');
-  for (let i = 0; i < 4 && node?.parentElement; i++) node = node.parentElement;
-  return (node?.textContent || '').trim();
+  return (container.querySelector('[data-field="place"]')?.textContent || '').trim();
+}
+
+/**
+ * The text the person sees in the location row: since objectstack#40010 the
+ * widget draws a latitude box (it carries the field's `name`) and a longitude
+ * box, so the pair reads back from both, joined the way it was typed.
+ */
+function placeText(container: HTMLElement): string {
+  const half = (slot: string) =>
+    (container.querySelector(`[data-field="place"] [data-testid="location-${slot}"]`) as HTMLInputElement | null)?.value ?? '';
+  return [half('latitude'), half('longitude')].filter(Boolean).join(', ');
 }
 
 function mountForm() {
@@ -127,7 +136,7 @@ async function typeAndSubmit(typed: string) {
   const el = container.querySelector('input[name="place"]') as HTMLInputElement;
   const observed = {
     ariaInvalid: el.getAttribute('aria-invalid'),
-    domValue: el.value,
+    domValue: placeText(container),
     rowText: placeRowText(container),
   };
 

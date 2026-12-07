@@ -137,6 +137,7 @@ import { DataEmptyState, EmptyStateLink, Skeleton, resolveIcon } from '@object-u
 import { useDisplayLocale } from '@object-ui/i18n';
 import { resolveI18nLabel as resolveInlineI18nLabel, type EmptyState } from '@objectstack/spec/ui';
 import {
+  CONTEXT_TOKENS,
   buildExpandFields,
   elementDataSourceBlock,
   isElementDataSourceConfig,
@@ -322,6 +323,12 @@ export interface ParentRecordBindingProps {
   errorTitle?: string;
   /** What the block draws in its own place when no row answers: the loud absence. */
   absent: React.ReactNode;
+  /**
+   * objectstack#40179 — what the block draws while its parent row is not known
+   * yet: the read in flight, or a session value its filter names still
+   * unknown. Absent, the one-bar placeholder every bound record block draws.
+   */
+  pending?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -349,6 +356,7 @@ export function ParentRecordBinding({
   testId,
   errorTitle,
   absent,
+  pending,
   children,
 }: ParentRecordBindingProps): React.ReactElement {
   // Memoised for cost only (AGENTS.md #10): the gate composes off this node,
@@ -374,6 +382,7 @@ export function ParentRecordBinding({
             sort={sort}
             testId={testId}
             absent={absent}
+            pending={pending}
             errorTitle={errorTitle}
           >
             {children}
@@ -453,7 +462,29 @@ interface BoundRecordProviderProps {
   absent?: React.ReactNode;
   /** Heading of the failed-read panel; the family's default when absent. */
   errorTitle?: string;
+  /** Drawn while the row is not known yet; the one-bar placeholder when absent. */
+  pending?: React.ReactNode;
   children: React.ReactNode;
+}
+
+/** Whole-string session placeholder (`{current_org_id}`, `${current_user_id}`), as the resolver reads one. */
+const WHOLE_TOKEN_RE = /^\$?\{([a-zA-Z0-9_]+)\}$/;
+const SESSION_TOKENS: ReadonlySet<string> = new Set<string>(CONTEXT_TOKENS);
+
+/**
+ * objectstack#40179 — does this (resolved) filter still carry a session
+ * placeholder? The resolver leaves one it cannot fill as written, so a token
+ * still here means its value was not in scope when the filter resolved.
+ */
+function carriesSessionToken(value: unknown, depth = 0): boolean {
+  if (depth > 32 || value == null) return false;
+  if (typeof value === 'string') {
+    const m = value.match(WHOLE_TOKEN_RE);
+    return m !== null && SESSION_TOKENS.has(m[1]);
+  }
+  if (Array.isArray(value)) return value.some((item) => carriesSessionToken(item, depth + 1));
+  if (typeof value === 'object') return Object.values(value as object).some((item) => carriesSessionToken(item, depth + 1));
+  return false;
 }
 
 function BoundRecordProvider({
@@ -463,6 +494,7 @@ function BoundRecordProvider({
   testId,
   absent,
   errorTitle,
+  pending,
   children,
 }: BoundRecordProviderProps): React.ReactElement {
   const dataSource = useResolvedDataSource<DataSource>();
@@ -470,8 +502,17 @@ function BoundRecordProvider({
   // Placeholder tokens (`{current_user_id}`, the date macros) resolve the way
   // every bound block resolves them. The scope is read OUTSIDE the bound
   // record, so `{record_id}` is the record page's own record when there is one.
-  const queryFilter = useResolvedFilter(filter, useFilterScope());
+  const filterScope = useFilterScope();
+  const queryFilter = useResolvedFilter(filter, filterScope);
   const filterKey = queryFilter === undefined ? '' : JSON.stringify(queryFilter);
+  // objectstack#40179 — the host says its session values are not known YET
+  // (the console's organization list has not answered) and this filter names
+  // one of them: the row is pending, not absent. Reading now would ask with
+  // the placeholder as written, answer "no row", and draw the loud absence
+  // (or the block's no-record state) until the session lands. So no read is
+  // sent and the pending face stays up; once the scope settles the filter
+  // resolves again (or stays unresolved, and is read and answered as before).
+  const awaitingSession = filterScope.sessionResolving === true && carriesSessionToken(queryFilter);
   const sortKey = sort === undefined ? '' : JSON.stringify(sort);
 
   // ── The object definition: field types and labels for the blocks, and the
@@ -507,7 +548,7 @@ function BoundRecordProvider({
   const [read, setRead] = React.useState<BoundRead | null>(null);
 
   React.useEffect(() => {
-    if (!dataSource || !schemaReady) return;
+    if (!dataSource || !schemaReady || awaitingSession) return;
     let cancelled = false;
     const expand: string[] = JSON.parse(expandKey);
     const params: QueryParams = { $top: 1 };
@@ -540,13 +581,13 @@ function BoundRecordProvider({
     // Keyed on the query's DATA — the strings above — never on the filter or
     // sort objects they were read from (AGENTS.md #10). `invalidationNonce` is
     // the bus: it moves when the bound object is written.
-  }, [dataSource, object, schemaReady, readKey, filterKey, sortKey, expandKey, invalidationNonce]);
+  }, [dataSource, object, schemaReady, awaitingSession, readKey, filterKey, sortKey, expandKey, invalidationNonce]);
 
-  const current = read?.key === readKey ? read : null;
+  const current = read?.key === readKey && !awaitingSession ? read : null;
   if (dataSource && !current) {
     return (
       <div data-testid={`${testId}-loading-record`} aria-busy="true" className="space-y-2">
-        <Skeleton className="h-8 w-full" />
+        {pending ?? <Skeleton className="h-8 w-full" />}
       </div>
     );
   }

@@ -13,8 +13,9 @@ import { cn,
   DrawerTrigger,
   DrawerContent,
   DrawerTitle,
+  ObjectIconTile,
   useIsMobile, EmptyValue } from '@object-ui/components';
-import { Search, X, Loader2, AlertCircle, Plus, TableProperties } from 'lucide-react';
+import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
@@ -32,7 +33,8 @@ import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 import { PeoplePicker } from './PeoplePicker.js';
 import { useRecordQuery } from './useRecordQuery.js';
 import { objectResolvesSearch } from './searchOffer.js';
-import { deriveLookupColumns } from './deriveLookupColumns.js';
+import { deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
+import { readFileValue } from './file-value.js';
 import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
 import { getPersonInitials } from './personDisplay.js';
@@ -303,87 +305,56 @@ function mapFieldTypeToFilterType(
 }
 
 /**
- * The rows an option's preview may wrap onto. A column that does not fit
- * beside the one before it starts the next row whole, so two text columns are
- * not both cut to fit one row (objectstack#34362); past this many rows a column
- * leaves, and an option's height stays bounded for the list's keyboard scroll.
- */
-const LOOKUP_PREVIEW_MAX_ROWS = 2;
-
-/** The rows the shown segments occupy, read off their rendered offsets. */
-function previewRowsOf(segments: HTMLElement[]): number {
-  return new Set(segments.filter((s) => !s.hidden).map((s) => s.offsetTop)).size;
-}
-
-/**
- * Fit one option's preview to its rows (objectui#13123, objectstack#34362):
- * show every segment, then hide the last one still shown for as long as the
- * line overflows its width or wraps past {@link LOOKUP_PREVIEW_MAX_ROWS}, so a
- * column the line cannot hold leaves WHOLE, together with every column after
- * it. A segment that draws a badge never shrinks and a text segment never
- * shrinks below its label (`previewOf`), so this is the only way a column
- * gives way once the text values are cut as far as they go.
- *
- * Then each shown segment that opens a row drops its leading separator, and a
- * text value cut short carries its whole text as its `title`, so a value the
- * row cannot hold stays readable.
+ * Fit one candidate row (objectstack#40008): show every read value after the
+ * name, then hide the last one still shown for as long as the NAME is cut
+ * short or the line overflows, so a value the row cannot hold leaves whole,
+ * with every value after it, and the name is what the row keeps. A name cut
+ * short anyway carries its whole text as its `title`.
  *
  * Read off the rendered box, never computed from field types: a cell renderer
  * draws what it draws, and only the browser knows how wide that is. jsdom has
- * no layout, where every width and offset reads 0 and nothing is hidden.
+ * no layout, where every width reads 0 and nothing is hidden.
  */
-function fitPreviewLine(line: HTMLElement): void {
-  const segments = Array.from(line.children) as HTMLElement[];
-  for (const segment of segments) {
-    segment.hidden = false;
-    const separator = segment.querySelector<HTMLElement>('[data-lookup-preview-separator]');
-    if (separator) separator.hidden = false;
-  }
+function fitOptionRow(line: HTMLElement): void {
+  const name = line.querySelector<HTMLElement>('[data-lookup-option-name]');
+  const segments = Array.from(line.querySelectorAll<HTMLElement>('[data-lookup-preview-segment]'));
+  for (const segment of segments) segment.hidden = false;
   const overflows = () =>
-    line.scrollWidth > line.clientWidth || previewRowsOf(segments) > LOOKUP_PREVIEW_MAX_ROWS;
+    line.scrollWidth > line.clientWidth || (!!name && name.scrollWidth > name.clientWidth);
   for (let i = segments.length - 1; i >= 0 && overflows(); i -= 1) {
     segments[i].hidden = true;
   }
-  let rowTop: number | null = null;
-  for (const segment of segments) {
-    if (segment.hidden) continue;
-    const opensRow = rowTop !== null && segment.offsetTop !== rowTop;
-    const separator = segment.querySelector<HTMLElement>('[data-lookup-preview-separator]');
-    if (separator && opensRow) separator.hidden = true;
-    rowTop = segment.offsetTop;
-    const text = segment.querySelector<HTMLElement>('[data-lookup-preview-text]');
-    if (!text) continue;
-    if (text.scrollWidth > text.clientWidth) text.title = (text.textContent ?? '').trim();
-    else text.removeAttribute('title');
-  }
+  if (!name) return;
+  if (name.scrollWidth > name.clientWidth) name.title = (name.textContent ?? '').trim();
+  else name.removeAttribute('title');
 }
 
 /**
- * The preview under an option's label: the segments `previewOf` builds,
- * wrapping onto at most {@link LOOKUP_PREVIEW_MAX_ROWS} rows, fitted by
- * {@link fitPreviewLine} after every commit (the segments may have changed)
- * and whenever the line's own box is resized (the popover follows its
- * trigger's width).
+ * One candidate's line: its name, then the read values `previewOf` builds,
+ * fitted by {@link fitOptionRow} after every commit (the values may have
+ * changed) and whenever the line's own box is resized (the popover follows
+ * its trigger's width).
  */
-function OptionPreviewLine({ children }: { children: React.ReactNode }) {
+function OptionRowLine({ name, children }: { name: React.ReactNode; children: React.ReactNode }) {
   const lineRef = useRef<HTMLSpanElement>(null);
   React.useLayoutEffect(() => {
-    if (lineRef.current) fitPreviewLine(lineRef.current);
+    if (lineRef.current) fitOptionRow(lineRef.current);
   });
   React.useLayoutEffect(() => {
     const line = lineRef.current;
     if (!line || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => fitPreviewLine(line));
+    const observer = new ResizeObserver(() => fitOptionRow(line));
     observer.observe(line);
     return () => observer.disconnect();
   }, []);
   return (
-    <span
-      ref={lineRef}
-      className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 overflow-hidden text-xs text-muted-foreground"
-      data-testid="lookup-option-preview"
-    >
-      {children}
+    <span ref={lineRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap">
+      <span className="min-w-0 truncate" data-lookup-option-name="">{name}</span>
+      {children ? (
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground" data-testid="lookup-option-preview">
+          {children}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -409,7 +380,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // Same two i18n channels RecordPickerDialog reads, so the inline dropdown
   // resolves option labels and formats dates exactly as the picker does
   // (objectui#5492). Both are provider-safe.
-  const { translateOptions } = useSafeFieldLabel();
+  const { translateOptions, fieldLabel } = useSafeFieldLabel();
   const displayLocale = useDisplayLocale();
   const listboxId = React.useId();
 
@@ -725,22 +696,18 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   }, [descriptionField, pickerColumns, displayField]);
 
   /**
-   * Columns previewed under each quick-select option (objectui#5492).
+   * The fields a candidate row may show after the record's name
+   * (objectstack#40008, ruling A), in the order they are tried. One list feeds
+   * one renderer (objectui#5492): every value goes through the picker's own
+   * column renderer, so the row and the browse-all table agree.
    *
-   * This is the inline dropdown's half of the one-declaration/two-surfaces
-   * contract. It used to be two separate ad-hoc reads of the raw record — the
-   * subtitle printed `record[descriptionField]` verbatim and the row's `title`
-   * attribute concatenated `label: String(rawValue)` for every other column —
-   * so the same `lookupColumns` that the picker rendered as resolved names,
-   * formatted dates and option labels came out here as bare foreign-key ids,
-   * ISO timestamps and enum codes.
+   * Overrides first (`lookupRowFieldCandidates`): the field's own
+   * `descriptionField`, alone; else its authored `lookupColumns`; else the
+   * referenced object's own `highlightFields` (what `pickerColumns` derives).
+   * A row then shows the first one or two of these the record holds a value
+   * for (`pickLookupRowFields`) and that fit beside the name.
    *
-   * Now one list feeds one renderer: an explicitly authored `descriptionField`
-   * still leads (the author picked that column to be the subtitle), followed by
-   * every non-display picker column. Both halves render through
-   * `renderLookupColumnValue`, the picker's own renderer.
-   *
-   * "Non-display" means not the field the option's TITLE reads. A declared
+   * The fields the row's NAME already shows are skipped. A declared
    * `displayField` is that field. Without one, `displayField` is only the
    * `'name'` guess, and the title comes from `getRecordDisplayName`'s object
    * ladder (`recordToOption`): the declared name field, else a `titleFormat`
@@ -748,27 +715,20 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * resolved name field is skipped too, unless a template rather than a field
    * titles the record. Without this an object whose name field is not
    * literally `name` (`title`, `customer_name`, every AI-built object) spent
-   * the subtitle's first slot repeating the title.
+   * the row's first slot repeating the title.
    */
   const previewColumns = useMemo<LookupColumnDef[]>(() => {
-    const cols: LookupColumnDef[] = [];
-    const seen = new Set<string>([displayField]);
+    const titleFields = new Set<string>([displayField]);
     if (!declaredDisplayField && refObjectSchema) {
       const titledByTemplate = !!refObjectSchema.titleFormat && !declaredNameField(refObjectSchema);
       const nameField = titledByTemplate ? undefined : resolveNameField(refObjectSchema);
-      if (nameField) seen.add(nameField);
+      if (nameField) titleFields.add(nameField);
     }
-    if (descriptionField) {
-      cols.push({ field: descriptionField });
-      seen.add(descriptionField);
-    }
-    for (const c of pickerColumns ?? []) {
-      const col = normalizeColumn(c);
-      if (seen.has(col.field)) continue;
-      seen.add(col.field);
-      cols.push(col);
-    }
-    return cols;
+    const names = lookupRowFieldCandidates({ descriptionField, columns: pickerColumns, titleFields });
+    return names.map((name) => {
+      const authored = pickerColumns?.find((c) => (typeof c === 'string' ? c : c.field) === name);
+      return authored ? normalizeColumn(authored) : { field: name };
+    });
   }, [descriptionField, pickerColumns, displayField, declaredDisplayField, refObjectSchema]);
 
   /**
@@ -1638,12 +1598,48 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
 
   // Recently-used first (only before the user types), then live results — one
   // de-duped list that drives BOTH rendering and arrow-key navigation.
-  const recentCount = (!searchQuery && hasDataSource) ? recentOptions.length : 0;
+  //
+  // objectstack#40008 — before the user types, the value the field holds is
+  // pinned first (and checked): the values held when the list opened, frozen
+  // for that open, so toggling a multi-select row moves no row until reopened.
+  const [pinnedAtOpen, setPinnedAtOpen] = useState<string>('[]');
+  const heldValuesKey = JSON.stringify(
+    (multiple ? (Array.isArray(value) ? value : []) : value != null && value !== '' ? [value] : []).map((v: any) =>
+      String(normalizeId(v)),
+    ),
+  );
+  useEffect(() => {
+    if (isOpen) setPinnedAtOpen(heldValuesKey);
+    // Read when the list opens only: a pick made while it is open moves no row.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+  const pinnedOptions = useMemo<LookupOption[]>(() => {
+    if (searchQuery) return [];
+    const ids: string[] = JSON.parse(pinnedAtOpen);
+    if (ids.length === 0) return [];
+    const pool = [...selectedOptions, ...recentOptions, ...filteredOptions] as LookupOption[];
+    const out: LookupOption[] = [];
+    for (const id of ids) {
+      const hit = pool.find((o) => String(o.value) === id);
+      if (hit && !out.some((o) => String(o.value) === id)) out.push(hit);
+    }
+    return out;
+    // `selectedOptions` is rebuilt every render; its payload is keyed by the value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, pinnedAtOpen, heldValuesKey, recentOptions, filteredOptions]);
+  const pinnedIds = useMemo(() => new Set(pinnedOptions.map((o) => String(o.value))), [pinnedOptions]);
+  const pinnedCount = pinnedOptions.length;
+  const unpinnedRecent = useMemo(
+    () => recentOptions.filter((o) => !pinnedIds.has(String(o.value))),
+    [recentOptions, pinnedIds],
+  );
+  const recentCount = (!searchQuery && hasDataSource) ? unpinnedRecent.length : 0;
   const visibleOptions = useMemo(() => {
-    if (searchQuery || !hasDataSource || recentOptions.length === 0) return filteredOptions;
-    const recentIds = new Set(recentOptions.map((o) => o.value));
-    return [...recentOptions, ...filteredOptions.filter((o) => !recentIds.has(o.value))];
-  }, [searchQuery, hasDataSource, recentOptions, filteredOptions]);
+    const rest = filteredOptions.filter((o) => !pinnedIds.has(String(o.value)));
+    if (searchQuery || !hasDataSource || unpinnedRecent.length === 0) return [...pinnedOptions, ...rest];
+    const recentIds = new Set(unpinnedRecent.map((o) => o.value));
+    return [...pinnedOptions, ...unpinnedRecent, ...rest.filter((o) => !recentIds.has(o.value))];
+  }, [searchQuery, hasDataSource, unpinnedRecent, filteredOptions, pinnedOptions, pinnedIds]);
 
   /**
    * The row Enter takes after a search (objectui#13162).
@@ -1799,32 +1795,25 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   );
 
   /**
-   * Compact one-line preview of an option's extra (non-display) columns.
+   * The read text after a candidate's name (objectstack#40008, ruling A): the
+   * first one or two of the row's fields (`previewColumns`) the record holds a
+   * value for, as plain read text joined by "·" — never a badge, a checkbox
+   * or a link inside a row the user clicks to pick.
    *
-   * Every value goes through `renderLookupColumnValue` — the picker's renderer
-   * — so this line and the picker's table agree on one `lookupColumns`
-   * declaration (objectui#5492). It replaces a `label: String(rawValue)`
-   * concatenation that produced bare ids, raw ISO timestamps and enum codes.
+   *  - a `boolean` shows its field label, and only when true
+   *    (`lookupRowFieldHeld`): `sys_user`'s `email_verified` reads
+   *    "Email verified" on a verified person and nothing otherwise;
+   *  - a value whose cell draws an option badge (`select`, `status`, `radio`,
+   *    `multiselect`, … asked of the renderer map itself, so no second list of
+   *    those types can drift from it) shows its option labels as text;
+   *  - every other value is the picker's own column renderer under its text
+   *    face (`renderLookupColumnValue`): money and dates formatted, a
+   *    referenced record by its name, an address as text.
    *
-   * A column is previewed when the record HOLDS a value for it, decided on the
-   * raw value, never on what the renderer makes of it. An unresolved foreign
-   * key is a held value, so it keeps its column and shows whatever the lookup
-   * cell renderer shows for it — never a silently empty slot, which the field
-   * report behind this issue calls out as worse than showing the bare id.
-   *
-   * Each column is one SEGMENT — its separator, its label and its value — and
-   * the line shows a column whole or not at all (objectui#13123). Every
-   * column used to be a `min-w-0 truncate` span, so the line shrank them all
-   * together and a badge was cut to its first glyph ("A.", "P..."):
-   *  - a column whose cell is drawn by the renderer that draws a `select`
-   *    badge keeps its full width: no shrink, no clamp on its value;
-   *  - any other column truncates its VALUE, never below its label (the
-   *    `minmax(0, max-content)` track gives the value nothing of the
-   *    segment's minimum width, so that minimum is the label);
-   *  - a column that does not fit beside the one before it wraps whole onto
-   *    the next row, and a column the rows still cannot hold leaves whole,
-   *    with every column after it (`fitPreviewLine`);
-   *  - a value cut short carries its whole text as its `title`.
+   * A value shows whole or not at all: `fitOptionRow` hides the last one shown
+   * for as long as the name is cut short, so the name is what the row keeps.
+   * Read only from fields the user may read (`readablePreviewColumns`,
+   * objectui#10373).
    */
   const previewOf = useCallback(
     (option: LookupOption): React.ReactNode => {
@@ -1832,48 +1821,86 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       // key reads exactly as it did before `$expand` (objectui#10223).
       const served = previewRows.get(String(option.value));
       const row = served ? { ...option, ...served } : option;
-      const cols = readablePreviewColumns.filter((c) => {
-        const v = (row as any)[c.field];
-        return v !== null && v !== undefined && v !== '';
-      });
-      if (cols.length === 0) return null;
+      const byField = new Map(readablePreviewColumns.map((c) => [c.field, c]));
+      const shown = pickLookupRowFields(
+        row as Record<string, unknown>,
+        readablePreviewColumns.map((c) => c.field),
+        (f) => previewDescriptors[f]?.type ?? byField.get(f)?.type,
+      );
+      if (shown.length === 0) return null;
       const cellRenderer = getCellRendererResolver();
-      // Asked of the renderer map itself, so every type it draws as a badge
-      // (`status`, `multiselect`, `radio`, …) is one with `select`, and no
-      // second list of those types can drift from it.
       const badgeRenderer = cellRenderer?.('select');
-      return cols.map((col, i) => {
-        const type = previewDescriptors[col.field]?.type;
-        const drawsBadge = !!badgeRenderer && !!type && cellRenderer?.(type) === badgeRenderer;
-        // `whitespace-nowrap`: in the grid's `auto` track a label that may wrap
-        // ("Annual Revenue:") would break onto a second line before its value
-        // gave way, and the row would grow.
-        const lead = (
-          <span className="flex items-center gap-1 whitespace-nowrap">
-            {i > 0 && <span aria-hidden="true" className="opacity-60" data-lookup-preview-separator="">·</span>}
-            <span className="opacity-70">{`${col.label || fieldToLabel(col.field)}:`}</span>
-          </span>
-        );
-        const value = renderLookupColumnValue(row, col, {
-          descriptors: previewDescriptors,
-          cellRenderer,
-          displayLocale,
-        });
-        return drawsBadge ? (
-          <span key={col.field} className="flex shrink-0 items-center gap-1">
-            {lead}
-            <span data-lookup-preview={col.field}>{value}</span>
-          </span>
-        ) : (
-          <span key={col.field} className="grid grid-cols-[auto_minmax(0,max-content)] items-center gap-1">
-            {lead}
-            <span className="min-w-0 truncate" data-lookup-preview={col.field} data-lookup-preview-text="">{value}</span>
+      return shown.map((field) => {
+        const col = byField.get(field) ?? { field };
+        const descriptor = previewDescriptors[field];
+        const type: string | undefined = descriptor?.type ?? col.type;
+        const raw = (row as any)[field];
+        let value: React.ReactNode;
+        if (type === 'boolean' || typeof raw === 'boolean') {
+          value = referenceTo
+            ? fieldLabel(referenceTo, field, col.label || descriptor?.label || fieldToLabel(field))
+            : col.label || descriptor?.label || fieldToLabel(field);
+        } else if (badgeRenderer && type && cellRenderer?.(type) === badgeRenderer) {
+          const options: Array<{ value: unknown; label?: string }> = Array.isArray(descriptor?.options) ? descriptor.options : [];
+          value = (Array.isArray(raw) ? raw : [raw])
+            .map((v) => {
+              const hit = options.find((o) => String(o?.value) === String(v));
+              return hit?.label ?? String(v);
+            })
+            .join(', ');
+        } else {
+          value = renderLookupColumnValue(row, col, {
+            descriptors: previewDescriptors,
+            cellRenderer,
+            displayLocale,
+          });
+        }
+        return (
+          <span key={field} className="flex shrink-0 items-center gap-1 whitespace-nowrap" data-lookup-preview-segment={field}>
+            <span aria-hidden="true" className="opacity-60">·</span>
+            <span data-lookup-preview={field}>{value}</span>
           </span>
         );
       });
     },
-    [previewRows, readablePreviewColumns, previewDescriptors, displayLocale],
+    [previewRows, readablePreviewColumns, previewDescriptors, displayLocale, fieldLabel, referenceTo],
   );
+
+  /**
+   * A candidate's picture (objectstack#40008, ruling A): the referenced
+   * object's declared `imageField`, else the lookup's own avatar field when it
+   * declares one (a `user` field does, by default), read only when the user
+   * may read it; with neither, the object's icon tile. Decorative: the name
+   * follows.
+   */
+  const declaredAvatarField: string | undefined =
+    typeof refObjectSchema?.imageField === 'string' && refObjectSchema.imageField
+      ? refObjectSchema.imageField
+      : fieldMeta?.avatar_field ?? fieldMeta?.avatarField;
+  const pictureOf = (option: LookupOption): React.ReactNode => {
+    if (declaredAvatarField) {
+      const readable = !perms.isLoaded || !referenceTo || perms.checkField(referenceTo, declaredAvatarField, 'read');
+      const served = previewRows.get(String(option.value));
+      const raw = readable ? (served ?? option)[declaredAvatarField] : undefined;
+      const url = raw != null && raw !== '' ? readFileValue(raw, '').url : undefined;
+      return (
+        <Avatar className="size-5 shrink-0" data-lookup-option-picture="avatar">
+          {url && <AvatarImage src={url} alt="" />}
+          <AvatarFallback className="text-[9px]">{getPersonInitials(String(option.label ?? ''))}</AvatarFallback>
+        </Avatar>
+      );
+    }
+    if (!refObjectSchema) return null;
+    return (
+      <span className="shrink-0" data-lookup-option-picture="icon">
+        <ObjectIconTile
+          icon={typeof refObjectSchema.icon === 'string' ? refObjectSchema.icon : undefined}
+          color={typeof refObjectSchema.color === 'string' ? refObjectSchema.color : undefined}
+          size="sm"
+        />
+      </span>
+    );
+  };
 
   // Keyboard handler for the search input — arrow keys + Enter
   const handleSearchKeyDown = useCallback(
@@ -2154,9 +2181,43 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     </button>
   ) : null;
   const listShowsOptions = !error && !(loading && filteredOptions.length === 0) && visibleOptions.length > 0;
+  // objectstack#40008 — the popover's and the drawer's pinned footer: Create,
+  // Browse all and Clear, whatever the list's length. Browse all opens the
+  // full record picker, as the button beside the trigger does (classic
+  // lookups only); with more records than the list shows it names their count.
+  // Clear empties the field, as the trigger's own clear control does.
+  const footerBrowse = showAllButton ?? (hasDataSource && pickerVariant !== 'search' && !dependenciesMissing ? (
+    <button
+      type="button"
+      className={cn('w-full shrink-0 whitespace-nowrap text-center px-3 py-2 rounded-md text-sm font-medium text-primary hover:bg-accent flex items-center justify-center gap-1.5', PHONE_TOUCH_HEIGHT)}
+      onClick={() => {
+        setIsOpen(false);
+        setIsPickerOpen(true);
+      }}
+      data-testid="lookup-footer-browse-all"
+    >
+      <TableProperties className="size-3.5" />
+      {t('lookup.browseAll')}
+    </button>
+  ) : null);
+  const holdsAnyValue = multiple ? Array.isArray(value) && value.length > 0 : value != null && value !== '';
+  const footerClear = holdsAnyValue && !props.disabled && !readonly ? (
+    <button
+      type="button"
+      className={cn('w-full shrink-0 whitespace-nowrap px-3 py-2 rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-destructive flex items-center justify-center gap-1.5', PHONE_TOUCH_HEIGHT)}
+      onClick={() => {
+        onChange(multiple ? [] : null);
+        setIsOpen(false);
+      }}
+      data-testid="lookup-footer-clear"
+    >
+      <X className="size-3.5" />
+      {t('lookup.clear')}
+    </button>
+  ) : null;
   // One row under the list: quick-create on the left (its typed name cut
-  // short when long), "show all" on the right.
-  const pinnedFooter = panelFace !== 'cell' && listShowsOptions && (showAllButton || createButton) ? (
+  // short when long), then Browse all and Clear on the right.
+  const pinnedFooter = panelFace !== 'cell' && listShowsOptions && (footerBrowse || createButton || footerClear) ? (
     <div
       className={cn(
         'flex shrink-0 items-center gap-1 border-t p-1 [&>button]:w-auto',
@@ -2165,7 +2226,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       data-testid="lookup-panel-footer"
     >
       {createButton ?? <span className="flex-1" aria-hidden="true" />}
-      {showAllButton}
+      {footerBrowse}
+      {footerClear}
     </div>
   ) : null;
   const fadeFrom = panelFace === 'drawer' ? 'from-background' : 'from-popover';
@@ -2275,13 +2337,19 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                       ? (Array.isArray(value) ? value : []).map(normalizeId).includes(option.value)
                       : normalizeId(value) === option.value;
                     const isActive = idx === activeIndex;
-                    const showRecentHeader = recentCount > 0 && idx === 0;
-                    const showResultsHeader = recentCount > 0 && idx === recentCount;
+                    const showRecentHeader = recentCount > 0 && idx === pinnedCount;
+                    const showResultsHeader = recentCount > 0 && idx === pinnedCount + recentCount;
+                    // The pinned current value stands apart from the rows after it.
+                    const afterPinned = pinnedCount > 0 && idx === pinnedCount;
+                    const preview = previewOf(option);
 
                     return (
                       <React.Fragment key={option.value}>
+                        {afterPinned && !showRecentHeader && !showResultsHeader && (
+                          <div role="presentation" aria-hidden="true" className="my-1 border-t" data-testid="lookup-pinned-separator" />
+                        )}
                         {showRecentHeader && (
-                          <div className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          <div className={cn('px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground', afterPinned && 'mt-1 border-t')}>
                             {t('lookup.recentlyUsed')}
                           </div>
                         )}
@@ -2293,6 +2361,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                         <button
                           id={`${listboxId}-opt-${idx}`}
                           data-lookup-index={idx}
+                          data-lookup-pinned={idx < pinnedCount ? '' : undefined}
                           role="option"
                           aria-selected={isSelected}
                           // The full label stays reachable on hover now that the
@@ -2301,26 +2370,25 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                           // (objectui#5492).
                           title={String(option.label ?? '')}
                           onClick={() => handleSelectCandidate(option)}
-                          className={`w-full text-left px-3 py-2 rounded-md text-sm hover:bg-accent flex items-center justify-between ${
-                            isActive
-                              ? 'bg-accent text-accent-foreground'
-                              : isSelected
-                                ? 'bg-accent/50 text-accent-foreground'
-                                : ''
-                          }`}
+                          // One line per candidate, at the in-place option
+                          // list's row measures (objectstack#40007): picture,
+                          // name · one or two read values, the check on the right.
+                          className={cn(
+                            'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent',
+                            PHONE_TOUCH_HEIGHT,
+                            isActive && 'bg-accent text-accent-foreground',
+                          )}
                           type="button"
                         >
-                          <div className="min-w-0 flex-1">
-                            <span className="block truncate">{option.label}</span>
-                            {(() => {
-                              const preview = previewOf(option);
-                              if (!preview) return null;
-                              return <OptionPreviewLine>{preview}</OptionPreviewLine>;
-                            })()}
-                          </div>
-                          {isSelected && (
-                            <Badge variant="default" className="ml-2 shrink-0">{t('lookup.selectedBadge')}</Badge>
-                          )}
+                          {pictureOf(option)}
+                          <OptionRowLine name={option.label}>{preview}</OptionRowLine>
+                          {/* Kept in the row's width when unselected (invisible),
+                              so every row's text ends at the same edge. */}
+                          <Check
+                            data-testid="lookup-option-check"
+                            className={cn('ml-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
+                            aria-hidden="true"
+                          />
                         </button>
                       </React.Fragment>
                     );

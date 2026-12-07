@@ -40,7 +40,7 @@ import {
   Layers,
   Search,
 } from 'lucide-react';
-import { NavigationGroupSection, NavigationRenderer, hasVisibleNavigationItems, type NavItemActionContext } from '@object-ui/layout';
+import { NavTargetLink, NavigationGroupSection, NavigationRenderer, hasVisibleNavigationItems, type NavItemActionContext } from '@object-ui/layout';
 import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
@@ -759,7 +759,7 @@ export function UnifiedSidebar({
           tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}
           className={unavailable ? INERT_FAVORITE_ROW_BUTTON_CLASS : undefined}
         >
-          <Link
+          <NavTargetLink
             to={item.href}
             {...(drag ?? {})}
             onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
@@ -773,7 +773,7 @@ export function UnifiedSidebar({
             {contentTile(item.type, favoriteItemObject(item), item.type === 'view' ? item.icon : undefined)}
             <span className="truncate">{item.label}</span>
             {unavailable ? <span className="sr-only">{`(${unavailableText})`}</span> : null}
-          </Link>
+          </NavTargetLink>
         </SidebarMenuButton>
         )}
         <SidebarItemMenu

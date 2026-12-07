@@ -44,9 +44,26 @@ describe('interpolatePhoneSms', () => {
         appName: '对象栈',
         code: '123456',
         minutes: 5,
-      }),
+      }, PHONE_SMS_TOPICS.otp),
     ).toBe('您的 对象栈 验证码为 123456，5 分钟内有效。');
-    expect(interpolatePhoneSms('x {{missing}} y', {})).toBe('x  y');
+    expect(interpolatePhoneSms('x {{missing}} y', {}, PHONE_SMS_TOPICS.otp)).toBe('x  y');
+  });
+
+  // The template form names `{{ topic }}` under every topic's own list
+  // (ui `NotificationTopicVariables`), so an auth row renders it as the
+  // messaging renderer does; `{{ title }}` / `{{ body }}` are a notification's
+  // own text, which an auth SMS has not, and these topics do not declare them.
+  it.each(Object.values(PHONE_SMS_TOPICS))('fills {{ topic }} with %s, and leaves title and body empty', (topic) => {
+    const data = { code: '123456', appName: 'Acme', minutes: 5 };
+    expect(
+      interpolatePhoneSms('[{{ topic }}][{{ title }}][{{ body }}][{{ payload.code }}][{{ code }}]', data, topic),
+    ).toBe(`[${topic}][][][123456][123456]`);
+  });
+
+  it('keeps a data member named topic under payload, as the messaging renderer does', () => {
+    expect(interpolatePhoneSms('{{ topic }}|{{ payload.topic }}', { topic: 'x' }, PHONE_SMS_TOPICS.invite)).toBe(
+      `${PHONE_SMS_TOPICS.invite}|x`,
+    );
   });
 });
 

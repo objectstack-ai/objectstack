@@ -21,6 +21,7 @@ import { Activity, Plus, Pencil, Trash2, MessageSquare, Filter, Info } from 'luc
 import { useObjectTranslation } from '@object-ui/i18n';
 import { UNMAPPED_ACTIVITY_ITEM_TYPE } from './activityItemType.js';
 import type { ActivityItem, ActivityItemType } from './activityItemType.js';
+import { useActivityLineText } from './activityLineText.js';
 
 /**
  * The item shape and its kind union live in `activityItemType.ts` with the
@@ -101,6 +102,23 @@ function formatRelativeTime(iso: string, t: (key: string, vars?: Record<string, 
   if (hours < 24) return t('layout.activityFeed.relativeHoursAgo', { count: hours });
   const days = Math.floor(hours / 24);
   return t('layout.activityFeed.relativeDaysAgo', { count: days });
+}
+
+/**
+ * What one row says happened: `useActivityLineText`, the reading Home's
+ * activity card and the bell's Activity tab draw for the same row
+ * (objectstack#40137): a field change worded as the record page's 动态 tab
+ * words it, an empty side as the pack's word for empty (never `∅`) and a
+ * rich-content side as plain text with its line breaks kept (never its tags or
+ * markdown syntax), each side cut to a glance; otherwise the server's sentence.
+ */
+function ActivityFeedLine({ item }: { item: ActivityItem }) {
+  const what = useActivityLineText(item);
+  return (
+    <p className="text-sm leading-snug whitespace-pre-line break-words" data-testid="activity-feed-what">
+      {what}
+    </p>
+  );
 }
 
 export function ActivityFeed({ activities = [], className }: ActivityFeedProps) {
@@ -216,7 +234,7 @@ export function ActivityFeed({ activities = [], className }: ActivityFeedProps) 
                     <Icon className="h-4 w-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm leading-snug">{item.description}</p>
+                    <ActivityFeedLine item={item} />
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {item.user} · {formatRelativeTime(item.timestamp, t)}
                     </p>

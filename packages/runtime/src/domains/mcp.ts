@@ -1038,8 +1038,10 @@ function actionCallDoorWiring(
 export {
     CALLER_UNIT_CHAIN_MAX_DEPTH,
     resolveCallerIdentity,
+    CALLER_LOCATION_MAX_LENGTH,
     type CallerBusinessUnit,
     type CallerIdentity,
+    type CallerLocation,
     type CallerRecordReader,
 } from '@objectstack/core';
 
@@ -1503,6 +1505,51 @@ export function buildMcpBridge(
             const rows: unknown = Array.isArray(res) ? res : res?.records;
             const row = Array.isArray(rows) ? rows[0] : undefined;
             return row && typeof row === 'object' ? (row as Record<string, unknown>) : undefined;
+        }, {
+            // [#40165] The location's last stand-in: Company Settings' `state`
+            // and `city`, read by the trusted in-process `settings.get` (no
+            // `enforced`) scoped to this caller's organization — the way the
+            // request's timezone is read (`resolveLocalizationContext`). The
+            // namespace's `setup.access` read permission would hide both keys
+            // from an ordinary member, so a read as the caller would silently
+            // never apply. Only these two keys are read; nothing else of the
+            // namespace reaches the answer.
+            // One grouped read where the service offers `getMany` (as the
+            // timezone read does), else the two keys in parallel.
+            companyAddress: async () => {
+                type Resolved = { value?: unknown } | undefined;
+                const settings = await deps.resolveService(context, 'settings', envId) as {
+                    get?: (ns: string, key: string, ctx: Record<string, unknown>) => Promise<Resolved>;
+                    getMany?: (ns: string, keys: string[], ctx: Record<string, unknown>) => Promise<Record<string, Resolved>>;
+                } | undefined;
+                const tenantId = typeof ec?.tenantId === 'string' && ec.tenantId !== '' ? ec.tenantId : undefined;
+                const sctx = { tenantId, userId: ec?.userId };
+                if (typeof settings?.getMany === 'function') {
+                    try {
+                        const many = await settings.getMany('company', ['state', 'city'], sctx);
+                        return { state: many?.state?.value, city: many?.city?.value };
+                    } catch {
+                        // `getMany` refuses the whole call for one bad key: fall to the per-key reads.
+                    }
+                }
+                if (typeof settings?.get !== 'function') return undefined;
+                const [state, city] = await Promise.all([
+                    settings.get('company', 'state', sctx).catch(() => undefined),
+                    settings.get('company', 'city', sctx).catch(() => undefined),
+                ]);
+                return { state: state?.value, city: city?.value };
+            },
+            // [#40165] A unit row with no `location` key is a field-level mask
+            // only when the security service says the caller may not read the
+            // field (schema + permissions, never a row); otherwise the key is
+            // absent because the value is null, and the walk goes on.
+            locationReadable: async () => {
+                const security = await deps.resolveService(context, 'security', envId) as
+                    Partial<ISecurityService> | undefined;
+                if (typeof security?.getReadableFields !== 'function') return undefined;
+                const readable = await security.getReadableFields('sys_business_unit', ec);
+                return Array.isArray(readable) ? readable.includes('location') : undefined;
+            },
         }),
 
         // ── Skill metadata → MCP prompts (#3905) ──────────────────

@@ -272,20 +272,15 @@ export function oldShapeFormRowRemovals(
 }
 
 /**
- * [ADR-0159 D5, card ② item 5] Apply {@link oldShapeFormRowRemovals} at
- * `(packageId, name)`: read the active stored `view` rows bound to exactly
- * that package (`null`: the package-less ones), and delete or re-save the one
- * that carries the form, through the repository the `form` write wrote with.
- * Called INSIDE the `form` write's transaction, so a `form` write that fails
- * leaves both rows as they were (the repository's own `withTxn` joins the
- * ambient one, ADR-0067 D2). Returns the rows it changed, each with the
- * version it replaced, for the registry heal the caller runs once the
- * transaction has committed, and for the undo of that write.
+ * The active stored `view` rows bound to exactly `args.packageId`, and the
+ * removals {@link oldShapeFormRowRemovals} answers over them for the form
+ * `args.name`: the read {@link applyOldShapeFormRowRemovals} writes from, and
+ * {@link oldShapeFormRowNames} names.
  */
-export async function applyOldShapeFormRowRemovals(
-    host: Pick<ProtocolHost, 'expandStoredViewContainers' | 'getOverlayRepo' | 'isArtifactBacked' | 'readActiveOverlayRows' | 'storedOverlayEntries'>,
-    args: { name: string; packageId: string | null; actor: string | null; source: string },
-): Promise<AppliedOldShapeFormRowRemoval[]> {
+async function oldShapeFormRowRemovalsAt(
+    host: Pick<ProtocolHost, 'expandStoredViewContainers' | 'readActiveOverlayRows' | 'storedOverlayEntries'>,
+    args: { name: string; packageId: string | null },
+) {
     const rows = await host.readActiveOverlayRows({ type: 'view' });
     const at: Array<{ name: string; data: unknown; packageId: string | undefined; hash: string | null; version: number | null }> = [];
     for (const row of rows) {
@@ -300,6 +295,41 @@ export async function applyOldShapeFormRowRemovals(
     }
     const removals: AppliedOldShapeFormRowRemoval[] = oldShapeFormRowRemovals(at, args.name, args.packageId, (entry) => storedViewRowHoldings(host, entry))
         .map((removal) => ({ ...removal, replacedVersion: at.find((row) => row.name === removal.row.name)?.version ?? null }));
+    return { at, removals };
+}
+
+/**
+ * [#40196] The names of the `view` rows a promotion of the form `args.name`
+ * into `args.packageId` would delete or re-save
+ * ({@link applyOldShapeFormRowRemovals}), WITHOUT writing: a package publish
+ * locks them up front with the rest of its batch, so the form promotion's
+ * `view` put takes no lock out of the batch's one order
+ * (`sys-metadata-name-lock.ts`). Read before the locks, so a row that starts
+ * carrying the form after it is still locked by its own put, as before.
+ */
+export async function oldShapeFormRowNames(
+    host: Pick<ProtocolHost, 'expandStoredViewContainers' | 'readActiveOverlayRows' | 'storedOverlayEntries'>,
+    args: { name: string; packageId: string | null },
+): Promise<string[]> {
+    return (await oldShapeFormRowRemovalsAt(host, args)).removals.map((removal) => removal.row.name);
+}
+
+/**
+ * [ADR-0159 D5, card ② item 5] Apply {@link oldShapeFormRowRemovals} at
+ * `(packageId, name)`: read the active stored `view` rows bound to exactly
+ * that package (`null`: the package-less ones), and delete or re-save the one
+ * that carries the form, through the repository the `form` write wrote with.
+ * Called INSIDE the `form` write's transaction, so a `form` write that fails
+ * leaves both rows as they were (the repository's own `withTxn` joins the
+ * ambient one, ADR-0067 D2). Returns the rows it changed, each with the
+ * version it replaced, for the registry heal the caller runs once the
+ * transaction has committed, and for the undo of that write.
+ */
+export async function applyOldShapeFormRowRemovals(
+    host: Pick<ProtocolHost, 'expandStoredViewContainers' | 'getOverlayRepo' | 'isArtifactBacked' | 'readActiveOverlayRows' | 'storedOverlayEntries'>,
+    args: { name: string; packageId: string | null; actor: string | null; source: string },
+): Promise<AppliedOldShapeFormRowRemoval[]> {
+    const { at, removals } = await oldShapeFormRowRemovalsAt(host, args);
     if (removals.length === 0) return removals;
     const repo = host.getOverlayRepo();
     for (const removal of removals) {

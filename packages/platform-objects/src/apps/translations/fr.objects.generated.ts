@@ -1182,6 +1182,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "Centre de coûts"
         }
       },
+      location: {
+        label: "Emplacement",
+        help: "Province et ville où se trouve cette unité, par exemple 浙江省绍兴市. L'assistant IA s'en sert pour répondre aux règles qui varient selon le lieu, comme des indemnités de déplacement différentes dans et hors de la province. Laissez vide pour utiliser celui de l'unité parente. La valeur est lue une fois par conversation : une modification s'applique à partir de la conversation suivante."
+      },
       parent_business_unit_id: {
         label: "Unité commerciale parente",
         help: "L’unité sous laquelle celle-ci se trouve. Laissez vide pour une unité de premier niveau. Une unité qui a encore des unités en dessous d’elle ne peut pas être supprimée tant qu’elles n’ont pas été déplacées sous une autre unité ou supprimées."

@@ -29,7 +29,7 @@
  */
 
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { NavTargetLink } from '@object-ui/layout';
 import { List, X } from 'lucide-react';
 import {
   Button,
@@ -296,7 +296,7 @@ export function CompactFavoriteButton({ favorite, face, drag, onClick, goneNote,
       tooltip={{ children: note ? `${favorite.label} · ${note}` : face.tooltip, hidden: isMobile }}
       className={note ? INERT_FAVORITE_ROW_BUTTON_CLASS : undefined}
     >
-      <Link
+      <NavTargetLink
         to={favorite.href}
         {...(drag ?? {})}
         onClick={unavailable ? (event) => event.preventDefault() : onClick}
@@ -313,7 +313,7 @@ export function CompactFavoriteButton({ favorite, face, drag, onClick, goneNote,
         <WorkbenchRecentTile app={face.app} icon={face.icon} size={isMobile ? 'md' : 'sm'} />
         <span className="truncate">{favorite.label}</span>
         {note ? <span className="sr-only">{`(${note})`}</span> : null}
-      </Link>
+      </NavTargetLink>
     </SidebarMenuButton>
   );
 }
@@ -482,14 +482,14 @@ function AllFavoritesRow({
           {content}
         </span>
       ) : (
-        <Link
+        <NavTargetLink
           to={favorite.href}
           title={face.tooltip}
           onClick={onOpen}
           className={cn(rowClass, 'outline-none focus-visible:ring-2 focus-visible:ring-ring')}
         >
           {content}
-        </Link>
+        </NavTargetLink>
       )}
       <Button
         type="button"

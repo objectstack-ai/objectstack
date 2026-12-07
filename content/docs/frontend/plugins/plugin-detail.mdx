@@ -237,6 +237,23 @@ header's right, which shows the raw HTML; the same save keys work inside the
 editor. In the header's Edit these three types are edited as a multi-line
 source text box.
 
+A `password` or `secret` value, and a container (`object`, `grid`, and their
+`composite`, `record` and `repeater` spellings), is never edited on the page:
+a credential is masked on read, and a container's value is a structured editor
+of its own. Where the reader may change it, its row shows **Edit in form** on
+hover and on keyboard focus (the icon in the pencil's place). The button opens
+the same record form the header's Edit opens, scrolled to that field with focus
+on it; a section the object declares collapsed is drawn open for it. Clicking
+the value itself does nothing. The form stays the one place these values are
+written, also on a page drawing body tables, whose header Edit enters the
+page's edit state: that state draws no input for these rows. The button
+follows the header's Edit: no Edit (an object whose records are not editable
+from the page), an Edit turned off (an approval lock, a closed record,
+`edit.disabledWhen`), the edit state, or an inline draft in progress, and the
+row shows none. `vector`, `formula`, `summary` and `auto_number` rows show none
+either. The record page host provides the way into its form through
+`RecordFormOpenerContext`; a section showing another record draws none.
+
 The write carries that one field, guarded by the record's version. A refused
 save keeps the editor open with the typed value and the server's reason under
 the field; a conflicting change opens the reload / overwrite dialog; a value
