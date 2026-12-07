@@ -101,6 +101,15 @@ describe('#33891 — the hosted projection table', () => {
     expect(HIDDEN_AI).toEqual(expect.arrayContaining(['provider', 'openai_model', 'openai_api_key', 'temperature', 'max_tokens', 'request_timeout_ms']));
     expect([...served].sort()).toEqual(['log_prompts', 'title_generation_enabled', 'title_max_length', 'trace_enabled']);
   });
+
+  it('classifies every ai action: each button on the page is refused, and each refused id is a button or an action the page runs', () => {
+    // Every ai button exercises a hidden credential or clears hidden rows, so
+    // all are refused; a button added later must be classified here first.
+    const buttons = idsOf(withAiEmbedderSection(aiSettingsManifest), 'action_button');
+    const refused = CLOUD_MANAGED_HIDDEN_SETTINGS.ai.actions as readonly string[];
+    expect([...buttons].sort()).toEqual([...refused].sort());
+    expect(refused).toEqual(expect.arrayContaining(['test', 'test_embedder', 'reset', 'test_openai', 'test_openrouter']));
+  });
 });
 
 for (const managed of [true, false]) {
@@ -176,13 +185,32 @@ for (const managed of [true, false]) {
       }
     });
 
+    it('a write in the read envelope ({ values: { KEY: { value } } }) naming a hidden ai key is refused WHOLE when hosted, before anything is applied', async () => {
+      const answer = await call(http, WRITE, { namespace: 'ai' }, {
+        values: { temperature: { value: 0.3 }, title_max_length: { value: 22 } },
+      });
+      const stored = (await service.get('ai', 'title_max_length')).value;
+      if (managed) {
+        expectManaged(answer, 'ai');
+        expect(answer.body?.error?.details?.keys).toEqual(['temperature']);
+        expect(stored).not.toBe(22);
+      } else {
+        expect(answer.status).toBe(200);
+        expect(stored).toBe(22);
+      }
+    });
+
     it('a write of served ai keys only is written either way', async () => {
       const answer = await call(http, WRITE, { namespace: 'ai' }, { title_max_length: 24, trace_enabled: false });
       expect(answer.status).toBe(200);
       expect((await service.get('ai', 'title_max_length')).value).toBe(24);
     });
 
-    for (const [namespace, actionId] of [['storage', 'test'], ['ai', 'test'], ['ai', 'test_embedder'], ['ai', 'reset']] as const) {
+    const refusedActions: ReadonlyArray<readonly [string, string]> = [
+      ['storage', 'test'],
+      ...(CLOUD_MANAGED_HIDDEN_SETTINGS.ai.actions as readonly string[]).map((id) => ['ai', id] as const),
+    ];
+    for (const [namespace, actionId] of refusedActions) {
       it(`POST /api/settings/${namespace}/${actionId} is refused as platform-managed when hosted only`, async () => {
         const answer = await call(http, ACTION, { namespace, actionId }, { values: {} });
         if (managed) expectManaged(answer, namespace);

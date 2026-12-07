@@ -4667,7 +4667,9 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
   ).optional().describe(
     'Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored '
     + 'and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only '
-    + 'for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume '
+    + 'for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise, except for '
+    + 'a turn the person stopped (`StopAiTurnResponseSchema`): a resume naming one is held, not refused. It runs '
+    + 'nothing and answers `200` with the stopped turn\'s end, as a request held by a stop does. A resume '
     + 'names its turn itself: the request\'s top-level `turnId` is not read on a resume (the console sends none), so '
     + 'the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on '
     + 'as the request\'s `messageId` (the UI-message-stream transport\'s key, not declared here); the resume stream\'s '
@@ -4687,9 +4689,20 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
   ),
 }));
 
-/** JSON body of a non-streaming chat/completion turn — the `AIResult` shape. */
+/**
+ * JSON body of a non-streaming chat/completion turn — the `AIResult` shape.
+ *
+ * A `stream: false` chat request that names a turn the person stopped (by
+ * `turnId` or `resume.turnId`, `StopAiTurnResponseSchema`) is held: it runs
+ * nothing and answers `200` with this body, `content` the empty string and no
+ * `toolCalls` or `usage`. This body has no turn end, so such a caller reads
+ * the stopped turn's end from the conversation
+ * (`AiConversationMessageSchema.turnEnd`).
+ */
 export const AiChatResponseSchema = lazySchema(() => z.object({
-  content: z.string().describe('Generated text'),
+  content: z.string().describe(
+    'Generated text. The empty string for a request held by a stop of its turn, which ran nothing',
+  ),
   model: z.string().optional().describe('Model that produced it'),
   toolCalls: z.array(z.unknown()).optional().describe('Tool calls the model requested (Vercel `ToolCallPart`)'),
   usage: z.object({
@@ -4742,7 +4755,7 @@ export const AiModelsResponseSchema = lazySchema(() => z.object({
 /**
  * One message of a persisted conversation, as the `/ai/conversations` routes
  * return it: {@link AiMessageSchema} plus the turn it belongs to, and on the
- * turn's last message the turn's end.
+ * turn's last message, whatever its role, the turn's end.
  */
 export const AiConversationMessageSchema = lazySchema(() => AiMessageSchema.extend({
   turnId: z.string().nullable().optional().describe(
@@ -4750,9 +4763,11 @@ export const AiConversationMessageSchema = lazySchema(() => AiMessageSchema.exte
     + 'Absent or null on a message stored with no turn',
   ),
   turnEnd: TurnEndSchema.nullable().optional().describe(
-    'Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn\'s last message only: the same '
-    + 'object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. '
-    + 'Absent or null on every other message, and on a turn stored with none',
+    'Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn\'s last message only, whatever '
+    + 'its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer '
+    + 'Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit '
+    + 'on the person\'s own message or on a `tool` row. Absent or null on every other message, and on a turn stored '
+    + 'with none',
   ),
 }));
 

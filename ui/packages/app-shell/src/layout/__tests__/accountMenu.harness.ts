@@ -19,7 +19,7 @@ export interface NavFixture {
 export function servedAccountApp(
   extra: { organization?: NavFixture[]; menu?: NavFixture[]; assistant?: boolean } = {},
 ): { name: string; label: string; hidden: boolean; active: boolean; navigation: NavFixture[] } {
-  const multiOrgOnly = 'features.multiOrgEnabled != false && features.cloudManaged != true';
+  const multiOrgOnly = 'features.multiOrgEnabled != false && features.cloudManaged != true && features.hostOrganizationMenu != true';
   return {
     name: 'account',
     label: 'Account',

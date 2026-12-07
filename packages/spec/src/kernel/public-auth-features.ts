@@ -383,6 +383,27 @@ export const PUBLIC_AUTH_FEATURES = {
       '(login surface), and by the invite actions\' notices in authored ' +
       'metadata, judged in the action dialogs\' predicate scope.',
   },
+  // objectstack#40089 — a host that serves its own organization entries.
+  hostOrganizationMenu: {
+    surface: 'shell',
+    semantics: 'hide-when-on',
+    exempt: {
+      reason:
+        'No spec input gates it: plugin-auth serves the host option ' +
+        'AuthManagerOptions.hostOrganizationMenu. Its readers are the Account ' +
+        'app\'s own built-in organization rows (platform-objects ' +
+        'account.app.ts, `features.hostOrganizationMenu != true` in their ' +
+        'nav `visible`) and the account menu\'s built-in organization ' +
+        'switcher (objectui app-shell), which yield while it is on.',
+    },
+    notes:
+      'A host-only switch, never package metadata: the cloud control plane ' +
+      'is multi-organization but not cloud-managed, contributes its own My ' +
+      'Organizations into grp_account_menu_organization, and sets this so ' +
+      'the menu draws no second one. Always served as a boolean, because the ' +
+      'built-in rows\' predicate names it and a predicate naming an absent ' +
+      'key withholds the row.',
+  },
   developerEditionCreate: {
     surface: 'shell',
     semantics: 'opt-in',

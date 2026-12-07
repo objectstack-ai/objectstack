@@ -131,7 +131,8 @@ describe('the long-content panel opens on one click (objectstack#40011)', () => 
   it.each([
     ['f_markdown', 'markdown', 'bold'],
     ['f_html', 'html', 'Hello html'],
-    ['f_richtext', 'richtext', 'Hello rich'],
+    // `richtext` opens its formatted editor instead (objectstack#40012,
+    // LongContentEditorPanel.richtext-40012.test.tsx).
   ])('%s opens the panel at its own size, with the source editor', async (name, type, text) => {
     setup();
     const area = await open(name, text);
@@ -152,9 +153,10 @@ describe('the long-content panel opens on one click (objectstack#40011)', () => 
 });
 
 describe('Preview draws the read face', () => {
-  it('the faces table offers Preview for every long-content type, drawn by the read renderer', () => {
+  it('the faces table offers Preview for the source-edited types, drawn by the read renderer', () => {
     for (const type of LONG_CONTENT_TYPES) {
-      expect(LONG_CONTENT_FACES[type]?.preview, type).toBe(true);
+      // `richtext` is written formatted, so its toggle is "Source" (objectstack#40012).
+      expect(LONG_CONTENT_FACES[type]?.preview, type).toBe(type !== 'richtext');
     }
     // The read face of all three is the rich-text table's renderer, the one the
     // grid and the record page's read row resolve too.
@@ -205,13 +207,13 @@ describe('save rules', () => {
 
   it('Enter is a new line and Ctrl+Enter saves', async () => {
     const { dataSource } = setup();
-    const area = await open('f_richtext', 'Hello rich');
+    const area = await open('f_html', 'Hello html');
     fireEvent.change(area, { target: { value: '<p>one</p>\n<p>two</p>' } });
     fireEvent.keyDown(area, { key: 'Enter' });
     expect(dataSource.update).not.toHaveBeenCalled();
     fireEvent.keyDown(area, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
-    expect(dataSource.update.mock.calls[0][2]).toEqual({ f_richtext: '<p>one</p>\n<p>two</p>' });
+    expect(dataSource.update.mock.calls[0][2]).toEqual({ f_html: '<p>one</p>\n<p>two</p>' });
   });
 
   it('a click outside saves', async () => {
