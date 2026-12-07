@@ -409,14 +409,15 @@ describe('[ruling 7403226966, B] an authored update policy on an owned object: t
           expect(await write(object, id, { stage: 'open', name: 'reopened' }, member(MODIFY_ALL, ADMIN.name))).toEqual({ kind: 'landed' });
           expect(await nameOf(object, id), 'the row changed').toBe('reopened');
         });
-
-        it(`${object}: ${how}, a member with no write basis is refused moving a closed row to open`, async () => {
-          const id = await seed(object, OWNER, CREATOR, { stage: 'closed' });
-          expect(await write(object, id, { stage: 'open', name: 'reopened' }, member(STRANGER, REP.name)))
-            .toMatchObject({ kind: 'refused', status: 403 });
-          expect(await nameOf(object, id), 'the row stays').toBe(id);
-        });
       }
+
+      // `public_read`, so the row is readable and the refusal is the check's.
+      it(`${NOTICE}: ${how}, a member with no write basis is refused moving a closed row to open`, async () => {
+        const id = await seed(NOTICE, OWNER, CREATOR, { stage: 'closed' });
+        expect(await write(NOTICE, id, { stage: 'open', name: 'reopened' }, member(STRANGER, REP.name)))
+          .toMatchObject({ kind: 'refused', status: 403 });
+        expect(await nameOf(NOTICE, id), 'the row stays').toBe(id);
+      });
     }
   });
 
