@@ -390,6 +390,36 @@ describe('[ruling 7403226966, B] an authored update policy on an owned object: t
     }
   });
 
+  // A row the authored policy admits (`closed`) moved out of it (`open`): the
+  // post-image is held to the composition the row was admitted by, and a
+  // predicate update holds each row to the check its by-id write gets.
+  describe('a move out of the authored predicate: by filter as by id', () => {
+    const updateByFilter = (object: string, id: string, data: Record<string, unknown>, context: unknown) =>
+      outcomeOf(ql.update(object, data, { where: { id: { $in: [id] } }, multi: true, context } as never));
+    for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+      for (const object of OWNED) {
+        it(`${object}: ${how}, the owner (not the creator) moves a closed row it owns to open: no stand-in check`, async () => {
+          const id = await seed(object, OWNER, CREATOR, { stage: 'closed' });
+          expect(await write(object, id, { stage: 'open', name: 'reopened' }, member(OWNER, REP.name))).toEqual({ kind: 'landed' });
+          expect(await nameOf(object, id), 'the row changed').toBe('reopened');
+        });
+
+        it(`${object}: ${how}, a Modify All holder moves a closed row it owns and did not create to open: the owner term holds`, async () => {
+          const id = await seed(object, MODIFY_ALL, CREATOR, { stage: 'closed' });
+          expect(await write(object, id, { stage: 'open', name: 'reopened' }, member(MODIFY_ALL, ADMIN.name))).toEqual({ kind: 'landed' });
+          expect(await nameOf(object, id), 'the row changed').toBe('reopened');
+        });
+
+        it(`${object}: ${how}, a member with no write basis is refused moving a closed row to open`, async () => {
+          const id = await seed(object, OWNER, CREATOR, { stage: 'closed' });
+          expect(await write(object, id, { stage: 'open', name: 'reopened' }, member(STRANGER, REP.name)))
+            .toMatchObject({ kind: 'refused', status: 403 });
+          expect(await nameOf(object, id), 'the row stays').toBe(id);
+        });
+      }
+    }
+  });
+
   it('delete is untouched: the owner is still governed by the delete rules alone', async () => {
     const id = await seed(SECRET, OWNER, CREATOR);
     expect(await outcomeOf(ql.delete(SECRET, { where: { id }, context: member(EDITOR, REP.name) } as never)))
