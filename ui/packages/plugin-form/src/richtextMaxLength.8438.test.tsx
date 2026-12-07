@@ -85,13 +85,34 @@ const makeEmbeddableDataSource = () => ({
   getObjectSchema: vi.fn(async (name: string) => ({ name, fields: {} })),
 });
 
-/** The control the person types into, by field name. */
-async function editorFor(container: HTMLElement, name: string): Promise<HTMLTextAreaElement> {
+/**
+ * The control the person types into, by field name: the source textarea, or
+ * for `richtext` the formatted editor's editable element (objectstack#40012).
+ */
+async function editorFor(container: HTMLElement, name: string): Promise<HTMLElement> {
   return waitFor(() => {
-    const el = container.querySelector(`textarea[name="${name}"]`) as HTMLTextAreaElement | null;
-    if (!el) throw new Error(`textarea[name="${name}"] not rendered`);
+    const el =
+      container.querySelector<HTMLElement>(`textarea[name="${name}"]`) ??
+      container.querySelector<HTMLElement>(`[data-field="${name}"] [contenteditable="true"]`);
+    if (!el) throw new Error(`no editor rendered for "${name}"`);
     return el;
   });
+}
+
+/**
+ * The stop on typing: a textarea's native `maxlength`; for the formatted
+ * editor, the cap its text-input handler holds (typing `cap + 1` characters
+ * into the empty editor is refused, one is not). `null` when there is none.
+ */
+function stopOf(el: HTMLElement, cap: number): string | null {
+  if (el instanceof HTMLTextAreaElement) return el.getAttribute('maxlength');
+  // TipTap keeps its editor on the editable element; only the view is read.
+  type TextInput = (view: unknown, from: number, to: number, text: string, deflt: () => unknown) => boolean | void;
+  type View = { state: { tr: unknown }; someProp(prop: 'handleTextInput', f: (handle: TextInput) => unknown): unknown };
+  const { view } = (el as HTMLElement & { editor: { view: View } }).editor;
+  const typing = (text: string) => view.someProp('handleTextInput', (handle) => handle(view, 1, 1, text, () => view.state.tr));
+  if (typing('x')) return '0';
+  return typing('x'.repeat(cap + 1)) ? String(cap) : null;
 }
 
 /**
@@ -107,7 +128,7 @@ async function editorFor(container: HTMLElement, name: string): Promise<HTMLText
  * render no description, so a dangling entry is present on this repo's happy
  * path and is not this card's subject.
  */
-function describedText(el: HTMLTextAreaElement): string {
+function describedText(el: HTMLElement): string {
   const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
   return ids
     .map((id) => el.ownerDocument.getElementById(id))
@@ -131,7 +152,7 @@ describe('objectui#8438 — ObjectForm: an authored maxLength is visible on a ri
 
     const editor = await editorFor(container, name);
     // 1. the native stop
-    expect(editor.getAttribute('maxlength')).toBe(String(cap));
+    expect(stopOf(editor, cap)).toBe(String(cap));
     // 2. the visible counter, showing this field's own ceiling
     const counter = await waitFor(() => {
       const found = Array.from(container.querySelectorAll('[data-testid="richtext-character-count"]'))
@@ -175,7 +196,7 @@ describe('objectui#8438 — ObjectForm: an authored maxLength is visible on a ri
       />,
     );
     const uncapped = await editorFor(container, 'uncapped');
-    expect(uncapped.getAttribute('maxlength')).toBeNull();
+    expect(stopOf(uncapped, 5000)).toBeNull();
     expect(container.querySelectorAll('[data-testid="richtext-character-count"]')).toHaveLength(0);
     expect(uncapped.getAttribute('aria-describedby') || '').not.toContain('charcount');
   });
@@ -197,7 +218,7 @@ describe('objectui#8438 — EmbeddableForm: the hardened default cap covers ever
       />,
     );
     const editor = await editorFor(container, name);
-    expect(editor.getAttribute('maxlength')).toBe('5000');
+    expect(stopOf(editor, 5000)).toBe('5000');
     expect(describedText(editor)).toContain('5000');
   });
 

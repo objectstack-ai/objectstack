@@ -1,24 +1,23 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Connect an AI Assistant says which assistant is connected, and when it last
- * made a call, under the example requests; with nothing connected it keeps the
- * try-first line.
+ * Connect an AI Assistant says how many assistants and API keys are connected:
+ * the Connected rail's count, and at phone width the jump bar on top
+ * (objectstack#39906; the line under the example requests it replaces came
+ * from objectstack#30898). Both read the records, never a click.
  *
  *  - §1 nothing connected (no authorized assistant, and only revoked or
- *    expired keys) keeps the try-first line and draws no Connected line;
- *  - §2 an authorized assistant is named, with its last call "in the hour
- *    from" the recorded hour; an assistant with none recorded says no call yet;
- *  - §3 the most recent call wins: a key that called after every assistant is
- *    the one named, as an API key, with its last call as a moment; more than
- *    one connection points to the list at the bottom;
+ *    expired keys) counts zero;
+ *  - §2 an authorized assistant counts one;
+ *  - §3 a revoked or expired key is not a connection;
  *  - §4 a failed read is never read as "nothing connected": with the other
- *    read empty it falls back to the try-first line, and with the other read
- *    holding a connection it still names that one;
- *  - §5 the line follows the page's own writes through the real controls:
- *    Revoke on the only assistant (and confirm) turns it back to the try-first
- *    line; Revoke on the only key does the same;
- *  - §6 the combining rule on its own (`combineConnectedReads`).
+ *    read empty the jump bar stays away, and with the other read holding a
+ *    connection it still counts that one;
+ *  - §5 the count follows the page's own writes through the real controls:
+ *    Revoke on the only assistant (and confirm, in the row) and Revoke on the
+ *    only key both take it back to zero;
+ *  - §6 the combining rule on its own (`combineConnectedReads`);
+ *  - §7 one pair of reads per page, however many readers.
  *
  * `t` echoes the key with any interpolation values appended, as the sibling
  * suites do, so assertions read which string was asked for and with what.
@@ -157,21 +156,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Renders the page and waits until both reads behind the line have answered. */
+/** Renders the page and waits until both reads behind the count have answered. */
 async function renderPage() {
   render(<ConnectAgent />);
-  await screen.findByText('«connectAgent.capabilities.title»');
+  await screen.findByRole('radiogroup', { name: '«connectAgent.client.title»' });
   await waitFor(() => {
     expect(listMock).toHaveBeenCalled();
     expect(findMock).toHaveBeenCalled();
   });
 }
 
+const jump = () => screen.queryByTestId('connected-jump');
+
 describe('§1 nothing connected', () => {
-  it('keeps the try-first line and draws no Connected line', async () => {
+  it('counts zero in the jump bar and the rail', async () => {
     await renderPage();
-    expect(await screen.findByText('«connectAgent.capabilities.tryFirst»')).toBeInTheDocument();
-    expect(screen.queryByTestId('connected-status')).toBeNull();
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»0·«connectAgent.jump»'));
+    expect(await screen.findByTestId('connected-count')).toHaveTextContent('0');
   });
 
   it('reads only the signed-in person\'s keys', async () => {
@@ -184,85 +185,65 @@ describe('§1 nothing connected', () => {
 });
 
 describe('§2 an authorized assistant', () => {
-  it('is named, with its last call in the hour from the recorded hour', async () => {
+  it('counts one, and the rail lists it', async () => {
     granted = [DESKTOP];
     await renderPage();
-    const line = await screen.findByTestId('connected-status');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.connected|Claude Desktop»');
-    expect(line).toHaveTextContent(`«connectAgent.capabilities.lastCallHour|at:${DESKTOP.lastUsedAt}»`);
-    expect(screen.queryByText('«connectAgent.capabilities.tryFirst»')).toBeNull();
-    expect(line).not.toHaveTextContent('«connectAgent.capabilities.moreConnected»');
-  });
-
-  it('says no call yet when none is recorded, and names a nameless one by the fallback', async () => {
-    granted = [{ ...CURSOR, name: null }];
-    await renderPage();
-    const line = await screen.findByTestId('connected-status');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.connected|«connectAgent.access.unnamed»»');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.noCallYet»');
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»1·«connectAgent.jump»'));
+    expect(await screen.findByTestId('connected-count')).toHaveTextContent('1');
+    expect(screen.getAllByTestId('authorized-assistant')).toHaveLength(1);
   });
 });
 
-describe('§3 the most recent call wins', () => {
-  it('names a key that called after every assistant, as an API key, at its moment', async () => {
+describe('§3 revoked and expired keys', () => {
+  it('are not connections: two assistants and one live key count three', async () => {
     granted = [DESKTOP, CURSOR];
     keyRows = [...DEAD_KEYS, LIVE_KEY].map((r) => ({ ...r }));
     await renderPage();
-    const line = await screen.findByTestId('connected-status');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.connectedKey|doubao key»');
-    expect(line).toHaveTextContent(`«connectAgent.capabilities.lastCallAt|at:${LIVE_KEY.last_used_at}»`);
-    // The revoked key called later still, but it is not a connection.
-    expect(line).not.toHaveTextContent('old key');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.moreConnected»');
-  });
-
-  it('names the assistant when its call is the more recent one', async () => {
-    granted = [CURSOR, DESKTOP];
-    keyRows = [{ ...LIVE_KEY, last_used_at: '2026-11-06T08:00:00.000Z' }];
-    await renderPage();
-    const line = await screen.findByTestId('connected-status');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.connected|Claude Desktop»');
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»3·«connectAgent.jump»'));
+    expect(await screen.findByTestId('connected-count')).toHaveTextContent('3');
+    expect(screen.queryByText('old key')).toBeNull();
   });
 });
 
 describe('§4 a failed read', () => {
-  it('with nothing found elsewhere falls back to the try-first line', async () => {
+  it('with nothing found elsewhere keeps the jump bar away', async () => {
     listMock.mockRejectedValue(new Error('authorization store could not be read'));
     await renderPage();
-    expect(await screen.findByText('«connectAgent.capabilities.tryFirst»')).toBeInTheDocument();
-    expect(screen.queryByTestId('connected-status')).toBeNull();
+    await screen.findByText(/connectAgent\.access\.loadFailed/);
+    expect(jump()).toBeNull();
   });
 
-  it('with a connection found by the other read still names it', async () => {
+  it('with a connection found by the other read still counts it', async () => {
     keyRows = [{ ...LIVE_KEY }];
     findMock.mockResolvedValue({ data: keyRows });
     listMock.mockRejectedValue(new Error('authorization store could not be read'));
     await renderPage();
-    const line = await screen.findByTestId('connected-status');
-    expect(line).toHaveTextContent('«connectAgent.capabilities.connectedKey|doubao key»');
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»1·«connectAgent.jump»'));
   });
 });
 
-describe('§5 the line follows the page\'s own Revoke', () => {
-  it('revoking the only assistant turns it back to the try-first line', async () => {
+describe('§5 the count follows the page\'s own Revoke', () => {
+  it('revoking the only assistant takes it back to zero', async () => {
     granted = [DESKTOP];
     await renderPage();
-    await screen.findByTestId('connected-status');
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»1·«connectAgent.jump»'));
     const row = (await screen.findAllByTestId('authorized-assistant'))[0];
     fireEvent.click(within(row).getByText('«connectAgent.access.revoke»'));
-    fireEvent.click(await screen.findByRole('button', { name: '«connectAgent.access.revoke»' }));
-    await waitFor(() => expect(screen.queryByTestId('connected-status')).toBeNull());
-    expect(screen.getByText('«connectAgent.capabilities.tryFirst»')).toBeInTheDocument();
+    const asking = screen.getAllByTestId('authorized-assistant')[0];
+    fireEvent.click(within(asking).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»0·«connectAgent.jump»'));
+    await waitFor(() => expect(screen.getByTestId('connected-count')).toHaveTextContent('0'));
   });
 
-  it('revoking the only key turns it back to the try-first line', async () => {
+  it('revoking the only key takes it back to zero', async () => {
     keyRows = [{ ...LIVE_KEY }];
     await renderPage();
-    await screen.findByTestId('connected-status');
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»1·«connectAgent.jump»'));
     const row = (await screen.findAllByTestId('api-key-row'))[0];
     fireEvent.click(within(row).getByText('«connectAgent.access.revoke»'));
-    fireEvent.click(await screen.findByRole('button', { name: '«connectAgent.access.revoke»' }));
-    await waitFor(() => expect(screen.queryByTestId('connected-status')).toBeNull());
+    const asking = screen.getAllByTestId('api-key-row')[0];
+    fireEvent.click(within(asking).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+    await waitFor(() => expect(jump()).toHaveTextContent('«connectAgent.access.title»0·«connectAgent.jump»'));
   });
 });
 

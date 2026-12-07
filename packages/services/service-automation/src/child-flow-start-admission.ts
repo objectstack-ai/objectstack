@@ -110,7 +110,7 @@ import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import type { RunHost } from './engine-run-facet.js';
 import { isSlotKeySpelling } from './flow-slots.js';
-import { runPrincipalKind } from './runtime-identity.js';
+import { runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
 
 /** The `AutomationEngine` members {@link childFlowStartRefusal} reads: the run facet's host (`engine-run-facet.ts`). */
 export type ChildFlowStartAdmissionHost = Pick<RunHost, 'resolveFlowKey' | 'flowCallerPackage' | 'flows' | 'userGrantsResolver'>;
@@ -199,8 +199,11 @@ export async function childFlowStartRefusal(
         // [ADR-0151 D3 and Non-goals] The door's rule 2, asked with no AI
         // opt-in in hand: a step starts its child by name, with no action.
         // A `runAs: 'system'` run's setup seeds no kind, so the resolver's
-        // reading of the user counts too.
-        const account = runPrincipalKind(context) === 'agent' || readKind === 'agent';
+        // reading of the user counts too. The rule is the AI service
+        // account's, as at the doors: an OAuth-delegated agent's run is not
+        // an account, and is judged by the delegation it carries.
+        const account =
+            (runPrincipalKind(context) === 'agent' && runOnBehalfOf(context) === undefined) || readKind === 'agent';
         const accountRefusal = aiAccountElevatedStartRefusal(child, account ? { principalKind: 'agent' } : null, false);
         if (accountRefusal) return accountRefusal;
         if (unread) return UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL;

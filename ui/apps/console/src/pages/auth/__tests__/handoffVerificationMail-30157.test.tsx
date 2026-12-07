@@ -23,7 +23,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@object-ui/auth';
@@ -41,7 +41,7 @@ vi.mock('sonner', async (importOriginal) => {
 
 const { LoginPage } = await import('../LoginPage');
 const { RegisterPage } = await import('../RegisterPage');
-const { VerifyEmailPromptPage } = await import('../VerifyEmailPromptPage');
+const { VerifyEmailPromptPage, RESEND_COOLDOWN_SECONDS } = await import('../VerifyEmailPromptPage');
 const { VerifyEmailPage } = await import('../VerifyEmailPage');
 
 const HANDOFF =
@@ -68,6 +68,7 @@ afterEach(() => {
   cleanup();
   baseEl?.remove();
   baseEl = null;
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -147,6 +148,20 @@ async function signUpUnverified(client: ReturnType<typeof createMockClient>, red
   await waitFor(() => expect(routerLocation()).toMatch(/^\/verify-email-prompt/));
 }
 
+/**
+ * The prompt a sign-up lands on (`sent=1`), with "Resend" pressed once the
+ * cooldown the sign-up's own send started has run out (objectstack#39868).
+ */
+async function resendFromSignUpPrompt(client: AuthClient, redirect: string) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+  renderPage('verify-email-prompt', client, `?email=${encodeURIComponent(EMAIL)}&redirect=${encodeURIComponent(redirect)}&sent=1`);
+  await screen.findByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` });
+  act(() => {
+    vi.advanceTimersByTime(RESEND_COOLDOWN_SECONDS * 1000);
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /Resend verification email/ }));
+}
+
 describe('the verification mail returns a hand-off sign-up to "go back to the app"', () => {
   it('/register: the sign-up mail', async () => {
     const client = createMockClient();
@@ -156,8 +171,7 @@ describe('the verification mail returns a hand-off sign-up to "go back to the ap
 
   it('/verify-email-prompt: the resent mail', async () => {
     const client = createMockClient();
-    renderPage('verify-email-prompt', client, `?email=${encodeURIComponent(EMAIL)}&redirect=${encodeURIComponent(HANDOFF)}&sent=1`);
-    await userEvent.click(await screen.findByRole('button', { name: /Resend verification email/ }));
+    await resendFromSignUpPrompt(client, HANDOFF);
     await waitFor(() => expect(client.sendVerificationEmail).toHaveBeenCalledTimes(1));
     expect(client.sendVerificationEmail.mock.calls[0]).toEqual([EMAIL, '/_console/verify-email?handoff=verified']);
   });
@@ -167,8 +181,7 @@ describe('the verification mail returns a hand-off sign-up to "go back to the ap
     await signUpUnverified(client, INVITE, MARK);
     expect(client.signUp.mock.calls[0][0].callbackURL).toBe('/_console/accept-invitation/inv_1');
     cleanup();
-    renderPage('verify-email-prompt', client, `?email=${encodeURIComponent(EMAIL)}&redirect=${encodeURIComponent(INVITE)}&sent=1`);
-    await userEvent.click(await screen.findByRole('button', { name: /Resend verification email/ }));
+    await resendFromSignUpPrompt(client, INVITE);
     await waitFor(() => expect(client.sendVerificationEmail).toHaveBeenCalledTimes(1));
     expect(client.sendVerificationEmail.mock.calls[0]).toEqual([EMAIL, '/_console/accept-invitation/inv_1']);
   });

@@ -123,8 +123,8 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
-import { WorkbenchAskSlot, WORKBENCH_ASK_ACCEPTED_FILE_TYPES } from '../WorkbenchAskSlot';
-import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES } from '@object-ui/plugin-chatbot';
+import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
@@ -619,7 +619,6 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
 
   it("offers the drawer composer's files: its accept list, several at a time, behind a named attach button", () => {
     renderInDrawerHost();
-    expect(WORKBENCH_ASK_ACCEPTED_FILE_TYPES).toBe(CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
     const picker = screen.getByTestId('workbench-ask-file-input');
     expect(picker).toHaveAttribute('accept', CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
     expect(picker).toHaveAttribute('multiple');
@@ -645,6 +644,33 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
     // They left with the question: the box is empty again.
     expect(attached()).toEqual([]);
     expect(input().value).toBe('');
+  });
+
+  it("refuses a picked file the composer refuses, in the composer's band, and attaches the rest", () => {
+    renderInDrawerHost();
+    const pdf = new File(['%PDF'], 'contract.pdf', { type: 'application/pdf' });
+    const huge = new File(['x'], 'scan.png', { type: 'image/png' });
+    Object.defineProperty(huge, 'size', { value: CHAT_COMPOSER_MAX_FILE_SIZE + 1 });
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+    attach(pdf, huge, sheet);
+    expect(attached()).toEqual(['deals.csv']);
+    const notice = screen.getByTestId('chat-attachment-refused');
+    expect(notice).toHaveTextContent('«fields.file.typeNotAccepted»');
+    expect(notice).toHaveTextContent('«chatbot.composer.fileTooLarge»');
+    // Closed by its own button; the attached file stays.
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+    expect(attached()).toEqual(['deals.csv']);
+  });
+
+  it('a send clears the refusal band', () => {
+    renderInDrawerHost();
+    attach(new File(['%PDF'], 'contract.pdf', { type: 'application/pdf' }));
+    expect(screen.getByTestId('chat-attachment-refused')).toBeInTheDocument();
+    expect(attached()).toEqual([]);
+    fireEvent.change(input(), { target: { value: 'What changed this week?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
   });
 
   it('files alone send nothing: the box asks a question', () => {

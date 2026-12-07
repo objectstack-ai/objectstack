@@ -1,8 +1,9 @@
 /**
  * Explicit-hex badge colour math (objectui#5141): one author-declared hex in,
- * the soft-pill and dot palette out. The rendering half (the static Tailwind
- * utility strings, `getBadgeHexAppearance`, `getDotHexAppearance`) and the
- * block's rationale live in `index.tsx`, the only reader.
+ * the soft-pill and dot palette out. The rendering half lives with its
+ * readers: the badge (the static Tailwind utility strings,
+ * `getBadgeHexAppearance` and the block's rationale) in `OptionBadge.tsx`, the
+ * dot (`getDotHexAppearance`) in `index.tsx`.
  *
  * Not re-exported from the package entry: `getBadgeHexAppearance` and
  * `getDotHexAppearance` are the public faces of this palette.

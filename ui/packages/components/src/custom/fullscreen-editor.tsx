@@ -295,6 +295,22 @@ export interface FullscreenEditorProps {
   ) => React.ReactNode;
   /** Optional footer status for the draft (e.g. a character counter). */
   footer?: (draft: string) => React.ReactNode;
+  /**
+   * Controlled open state (objectstack#40011). Given, the host owns the entry
+   * point: no expand button is drawn, the dialog is open exactly while this is
+   * `true`, and the draft is seeded from `value` each time it opens. Save and
+   * Cancel (and Esc, the overlay, the close button) report through
+   * {@link onOpenChange}; Save calls `onCommit` first. Left out, the component
+   * draws its own expand button and keeps the state itself, as before.
+   */
+  open?: boolean;
+  /** The dialog asks to open or close (controlled use, see {@link open}). */
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * The commit button's label. Defaults to the form's "Done"; a host whose
+   * commit WRITES the value (the record page's long-content panel) says "Save".
+   */
+  commitLabel?: string;
 }
 
 export function FullscreenEditor({
@@ -307,10 +323,26 @@ export function FullscreenEditor({
   error,
   children,
   footer,
+  open: openProp,
+  onOpenChange,
+  commitLabel,
 }: FullscreenEditorProps) {
   const { t } = useSafeFullscreenTranslation();
-  const [open, setOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const [openState, setOpenState] = useState(false);
+  const open = controlled ? openProp : openState;
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOpenState(next);
+    onOpenChange?.(next);
+  };
   const [draft, setDraft] = useState(value ?? '');
+  // Controlled: the host opens the dialog, so the draft is seeded on the
+  // render that sees it open (the uncontrolled path seeds in `openFullscreen`).
+  const [seededOpen, setSeededOpen] = useState(open);
+  if (seededOpen !== open) {
+    setSeededOpen(open);
+    if (open && controlled) setDraft(value ?? '');
+  }
 
   // Two ids off one `useId()`, both naming nodes this component renders INSIDE
   // the dialog. The host never sees them — it receives the finished attributes —
@@ -350,7 +382,7 @@ export function FullscreenEditor({
 
   return (
     <>
-      <button
+      {!controlled && <button
         type="button"
         onClick={openFullscreen}
         disabled={disabled}
@@ -364,7 +396,7 @@ export function FullscreenEditor({
         data-testid={`${testIdPrefix}-fullscreen-toggle`}
       >
         <Maximize2 className="size-3.5" />
-      </button>
+      </button>}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -430,7 +462,7 @@ export function FullscreenEditor({
                 disabled={disabled}
                 data-testid={`${testIdPrefix}-fullscreen-save`}
               >
-                <Check className="size-4 mr-1" /> {t('form.fullscreen.done')}
+                <Check className="size-4 mr-1" /> {commitLabel ?? t('form.fullscreen.done')}
               </Button>
             </div>
           </DialogFooter>

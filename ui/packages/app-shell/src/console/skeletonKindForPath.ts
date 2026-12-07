@@ -33,8 +33,12 @@ import { RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
  * - `home`: the app's root, which opens the app's landing entry (on a phone,
  *   the app's menu). Its own URL does not say which entry that is; the
  *   landing hold and redirect draw the landing target's kind instead.
+ * - `workbench-home`: the workbench's home page (`workbench:home`, the page a
+ *   new person's `/home` lands on): greeting, app tiles and list cards
+ *   (objectstack#39927). A page like the `page` kind, so a record-form query
+ *   keeps it too.
  */
-export type SkeletonKind = 'grid' | 'detail' | 'page' | 'dashboard' | 'home';
+export type SkeletonKind = 'grid' | 'detail' | 'page' | 'dashboard' | 'home' | 'workbench-home';
 
 /** One row per route path below `/apps/:appName`; `*` is every other path. */
 export const ROUTE_SKELETON_KINDS: ReadonlyArray<{ path: string; kind: SkeletonKind }> = [
@@ -63,6 +67,9 @@ export const ROUTE_SKELETON_KINDS: ReadonlyArray<{ path: string; kind: SkeletonK
   { path: 'reports', kind: 'grid' },
   { path: 'reports/new', kind: 'page' },
   { path: 'component/:ns/:name/*', kind: 'page' },
+  // The workbench home's component route (`workbench:home`); the one row
+  // `AppContent` does not declare by itself (`component/:ns/:name/*` serves it).
+  { path: 'component/workbench/home', kind: 'workbench-home' },
   { path: 'component/automation/packaged', kind: 'grid' },
   { path: 'component/automation/packaged-actions', kind: 'grid' },
   { path: 'component/metadata/directory', kind: 'grid' },
@@ -90,12 +97,12 @@ function searchOpensRecordForm(search: string): boolean {
  * The skeleton kind of the route at `appSubPath` (the path below
  * `/apps/:appName`, with or without a leading slash) with the query `search`.
  * A record-form query (`?form=`) draws the detail skeleton over any route but
- * a page or a dashboard, which keep their own.
+ * a page (the workbench home included) or a dashboard, which keep their own.
  */
 export function skeletonKindForPath(appSubPath: string, search = ''): SkeletonKind {
   const matches = matchRoutes([...ROUTE_SKELETON_KINDS], `/${appSubPath.replace(/^\/+/, '')}`);
   const kind = matches ? matches[matches.length - 1].route.kind : 'grid';
-  if (kind === 'page' || kind === 'dashboard') return kind;
+  if (kind === 'page' || kind === 'workbench-home' || kind === 'dashboard') return kind;
   return searchOpensRecordForm(search) ? 'detail' : kind;
 }
 
