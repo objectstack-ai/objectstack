@@ -104,7 +104,7 @@ import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
-import { createOnlyConflict, createOnlyGuardedPut, createOnlyRefusal } from './protocol-save-conflict.js';
+import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
 
@@ -2281,14 +2281,13 @@ export class ProtocolSaveFacet {
         // draft, before anything is written. Absent, nothing here runs and the
         // first-write pin keeps its "no row of this lifecycle" meaning.
         const createOnly = request.createOnly === true;
-        const createOnlyCheck = () => createOnlyRefusal(
-            host, repo, ref, request,
+        const createOnlyCheck = () => createOnlyTaken(
+            repo, ref, request,
             { mode: mode === 'draft' ? 'draft' : 'publish', member: itemDiscriminator(singularTypeForRepo, request.item) },
-            writeSource,
         );
         if (createOnly) {
-            const refused = await createOnlyCheck();
-            if (refused) throw refused;
+            const taken = await createOnlyCheck();
+            if (taken) throw await createOnlyConflict(host, taken.conflict, request, taken.holder, writeSource);
         }
         let parentVersion: string | null;
         // [#23495] The package a draft save naming no package writes into, as
@@ -2474,7 +2473,10 @@ export class ProtocolSaveFacet {
         try {
             // [#39998] A create re-asks its question inside the put's
             // transaction, so a row of the other lifecycle stored since the
-            // check above is refused there too (`createOnlyGuardedPut`).
+            // check above is refused there too (`createOnlyGuardedPut`). A
+            // finding leaves the transaction as the plain `CreateOnlyTaken`
+            // marker; the refusal and its audit row are built in the catch
+            // below, after the rollback.
             const result = await putFormAware(() => createOnlyGuardedPut(host.engine, createOnly ? createOnlyCheck : undefined, () => repo.put(ref, request.item, {
                 parentVersion,
                 // #4556 — `actor` lands in `sys_metadata_history.recorded_by`,
@@ -2692,6 +2694,12 @@ export class ProtocolSaveFacet {
                     : `Saved ${singularTypeForRepo} '${request.name}' (env-wide${receiptPackage}, state=${mode === 'draft' ? 'draft' : 'active'}) [seq=${result.seq}]`,
             };
         } catch (err: any) {
+            // [#39998] The in-transaction re-check found a row: the
+            // transaction has rolled back, so the refusal's audit row is
+            // written here and stays.
+            if (err instanceof CreateOnlyTaken) {
+                throw await createOnlyConflict(host, err.conflict, request, err.holder, writeSource);
+            }
             if (err instanceof ConflictError) {
                 // [#39998] A create's first-write pin refused by the store's
                 // lock: a row landed at the address after the check.

@@ -29,7 +29,7 @@
  * [#39998] The save's create intent (`createOnly`) lives here beside it: the
  * check the door asks before a create writes, the refusal it answers in this
  * door's conflict envelope, and the put that asks it again inside the write's
- * transaction ({@link createOnlyRefusal}, {@link createOnlyGuardedPut}).
+ * transaction ({@link createOnlyTaken}, {@link createOnlyGuardedPut}).
  */
 
 import { ConflictError, type MetaRef } from '@objectstack/metadata-core';
@@ -91,7 +91,10 @@ export async function saveConflict(
  *
  * The refusal is the door's conflict envelope (`METADATA_CONFLICT`, 409, the
  * existing row's served `currentVersion`, and the optimistic-conflict audit
- * row), built by {@link saveConflict} and re-worded for a create.
+ * row), built by {@link saveConflict} and re-worded for a create. It is built
+ * only OUTSIDE the put's transaction: the audit row is an engine insert, and
+ * one made inside a transaction that is then rolled back by the refusal goes
+ * with it ({@link CreateOnlyTaken}).
  */
 export interface CreateOnlyHeadReader {
     headAt(
@@ -100,8 +103,8 @@ export interface CreateOnlyHeadReader {
     ): Promise<{ head: { hash: string } | null; packageId: string | null }>;
 }
 
-/** What {@link createOnlyRefusal} reads: the row found and where. */
-interface CreateOnlyHolder {
+/** What the create-only check reads: the row found and where. */
+export interface CreateOnlyHolder {
     readonly lifecycle: 'active' | 'draft';
     readonly hash: string;
     readonly packageId: string | null;
@@ -123,8 +126,26 @@ async function createOnlyHolder(
 }
 
 /**
+ * The create-only check's finding, as a plain marker: the store's
+ * `ConflictError` and the row that holds the name. It carries no envelope and
+ * wrote nothing. Inside the put's transaction ({@link createOnlyGuardedPut})
+ * it is what is thrown, so the rollback takes nothing of the refusal with it;
+ * the door's catch, after the rollback, turns it into the refusal with
+ * {@link createOnlyConflict}, audit row included, the way it does the store
+ * lock's `ConflictError`. ⛔ Never build the envelope inside that transaction.
+ */
+export class CreateOnlyTaken extends Error {
+    constructor(readonly conflict: ConflictError, readonly holder: CreateOnlyHolder) {
+        super(`createOnly: the name already has a row (${holder.lifecycle}) at the save's address`);
+        this.name = 'CreateOnlyTaken';
+    }
+}
+
+/**
  * The create-only refusal built from a `ConflictError` — the pre-write check's
  * own, or the store lock's when a row landed at the address after the check.
+ * It writes the optimistic-conflict audit row, so it is called only outside
+ * the put's transaction.
  */
 export async function createOnlyConflict(
     host: Pick<ProtocolHost, 'saveConflict'>,
@@ -148,22 +169,20 @@ export async function createOnlyConflict(
 }
 
 /**
- * The refusal of a `createOnly` save whose name already has a row in the
- * target package, in either lifecycle; `undefined` when there is none.
+ * The create-only check: the marker naming the row of the save's name in the
+ * target package, in either lifecycle; `undefined` when there is none. It
+ * reads and never writes, so it is safe inside the put's transaction.
  */
-export async function createOnlyRefusal(
-    host: Pick<ProtocolHost, 'saveConflict'>,
+export async function createOnlyTaken(
     repo: CreateOnlyHeadReader,
     ref: MetaRef,
-    request: { type: string; name: string; actor?: string; packageId?: string | null; item?: unknown },
+    request: { packageId?: string | null; item?: unknown },
     at: { mode: 'draft' | 'publish'; member: string | null | undefined },
-    writeSource: string,
-): Promise<Error | undefined> {
+): Promise<CreateOnlyTaken | undefined> {
     const holder = await createOnlyHolder(repo, ref, {
         mode: at.mode, packageId: request.packageId, member: at.member, body: request.item,
     });
-    if (!holder) return undefined;
-    return createOnlyConflict(host, new ConflictError(ref, null, holder.hash), request, holder, writeSource);
+    return holder ? new CreateOnlyTaken(new ConflictError(ref, null, holder.hash), holder) : undefined;
 }
 
 /**
@@ -171,19 +190,28 @@ export async function createOnlyRefusal(
  * the put's transaction. The repository's lock already refuses a row of the
  * written lifecycle stored since the check (the write is pinned as a first
  * write); this re-read covers the other lifecycle, from inside the same
- * transaction the put commits in. Without a check (`check` undefined: the save
- * is not a create) it is the put alone, unchanged. An engine with no
+ * transaction the put commits in. A finding is thrown as the plain
+ * {@link CreateOnlyTaken} marker, never as the built refusal: the refusal's
+ * audit row would be inserted inside this transaction and rolled back with
+ * it, so the door's catch builds it after the rollback.
+ *
+ * The re-read closes the other lifecycle's window only under serializable
+ * isolation. Under a weaker level (Postgres READ COMMITTED) a concurrent
+ * writer of the other lifecycle that commits between this re-read and the
+ * put's insert is not seen, and both rows land; the repository's lock spans
+ * one lifecycle, not both. Without a check (`check` undefined: the save is
+ * not a create) it is the put alone, unchanged. An engine with no
  * `transaction` runs the check and the put back to back.
  */
 export async function createOnlyGuardedPut<T>(
     engine: unknown,
-    check: (() => Promise<Error | undefined>) | undefined,
+    check: (() => Promise<CreateOnlyTaken | undefined>) | undefined,
     put: () => Promise<T>,
 ): Promise<T> {
     if (!check) return put();
     const run = async (): Promise<T> => {
-        const refused = await check();
-        if (refused) throw refused;
+        const taken = await check();
+        if (taken) throw taken;
         return put();
     };
     const transaction = (engine as { transaction?: (cb: () => Promise<T>) => Promise<T> } | null | undefined)?.transaction;

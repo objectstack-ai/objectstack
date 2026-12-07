@@ -19,7 +19,8 @@
  *  - without `createOnly` the first-draft-after-publish edit still saves
  *    (the pin's meaning is unchanged), and with it a brand-new name saves;
  *  - a row landing at the address after the check is refused inside the put's
- *    transaction, the other lifecycle included.
+ *    transaction, the other lifecycle included, and its conflict audit row is
+ *    written after the rollback, so it stays.
  *
  * The engine double is `protocol.permission-set-name-cross-package.test.ts`'s
  * (a store of rows plus a registry keyed by name), copied, not imported, so
@@ -84,6 +85,8 @@ function matchesWhere(r: Row, where: Record<string, unknown>): boolean {
 function makeStubEngine() {
     const rows = new Map<string, Row>();
     const historyRows: HistoryRow[] = [];
+    /** `sys_metadata_audit` rows; a rolled-back transaction takes its own with it, as a real engine's does. */
+    const auditRows: Array<Record<string, unknown>> = [];
     const registered = new Map<string, Map<string, unknown>>();
     /** Install claims: permission-set name → the package whose install declared it. */
     const claims = new Map<string, string>();
@@ -139,6 +142,10 @@ function makeStubEngine() {
                 historyRows.push(h);
                 return { id: h.id };
             }
+            if (table === 'sys_metadata_audit') {
+                auditRows.push({ ...data });
+                return { id: `a_${auditRows.length}` };
+            }
             if (table !== 'sys_metadata') return { id: 'side_effect_skip' };
             nextId += 1;
             const row = { ...(data as unknown as Row), id: `r_${nextId}` };
@@ -165,12 +172,14 @@ function makeStubEngine() {
         async transaction<T>(cb: (ctx: unknown, info: { owned: boolean }) => Promise<T>): Promise<T> {
             const rowsAtBegin = new Map(rows);
             const historyAtBegin = historyRows.slice();
+            const auditAtBegin = auditRows.slice();
             try {
                 return await cb(undefined, { owned: true });
             } catch (error) {
                 rows.clear();
                 for (const [k, r] of rowsAtBegin) rows.set(k, r);
                 historyRows.splice(0, historyRows.length, ...historyAtBegin);
+                auditRows.splice(0, auditRows.length, ...auditAtBegin);
                 throw error;
             }
         },
@@ -205,6 +214,7 @@ function makeStubEngine() {
         engine,
         rows,
         historyRows,
+        auditRows,
         registered,
         /** A package's install declares `name` (a claim: no stored row, no registered item). */
         claim: (name: string, packageId: string) => { claims.set(name, packageId); },
@@ -229,6 +239,11 @@ const app = (name: string, label = 'App') => ({ name, label });
 const stored = (h: Harness, type: string) => Array.from(h.rows.values())
     .filter((r) => r.type === type)
     .map((r) => ({ row: r.name, state: r.state, binding: r.package_id ?? null, label: JSON.parse(r.metadata).label }));
+
+/** The optimistic-conflict audit rows written for a save of `name`. */
+const conflictAudits = (h: Harness, name: string) => h.auditRows
+    .filter((a) => a.name === name && a.code === 'metadata_conflict')
+    .map((a) => ({ type: a.type, operation: a.operation, outcome: a.outcome }));
 
 /** The minimum a rejection pin asserts: the ADR-0112 envelope, not "it threw". */
 function expectCreateRefused(error: any) {
@@ -265,6 +280,7 @@ describe('createOnly: a create is refused over a row of its name in the target p
         expect(error.message).toContain('a published item');
         expect(typeof error.currentVersion).toBe('string');
         expect(stored(h, 'permission')).toEqual([{ row: SET, state: 'active', binding: OWNER_A, label: 'Live' }]);
+        expect(conflictAudits(h, SET)).toEqual([{ type: 'permission', operation: 'save', outcome: 'denied' }]);
     });
 
     it.each(['draft', 'publish'] as const)('%s mode: a pending DRAFT in package A (never published) is refused the same way, and stays as it was', async (mode) => {
@@ -338,7 +354,7 @@ describe('without createOnly the save is unchanged: the first-write pin means "n
 });
 
 describe('createOnly: a row stored at the address after the check is refused inside the put\'s transaction', () => {
-    it('a published row landing between the door\'s check and the put (the other lifecycle) is refused 409, and the draft is not written', async () => {
+    it('a published row landing between the door\'s check and the put (the other lifecycle) is refused 409, the draft is not written, and the conflict audit row survives the rollback', async () => {
         const h = makeProtocol();
         // The pre-write check reads no row; the in-transaction re-check runs
         // after a concurrent publish stored one.
@@ -360,5 +376,8 @@ describe('createOnly: a row stored at the address after the check is refused ins
         expectCreateRefused(error);
         expect(error.message).toContain('a published item');
         expect(stored(h, 'permission')).toEqual([{ row: SET, state: 'active', binding: OWNER_A, label: 'Raced' }]);
+        // The refusal is built after the transaction rolled back, so its
+        // optimistic-conflict audit row is not taken with it.
+        expect(conflictAudits(h, SET)).toEqual([{ type: 'permission', operation: 'save', outcome: 'denied' }]);
     });
 });
