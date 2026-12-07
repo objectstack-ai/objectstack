@@ -1182,6 +1182,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "Centro de coste"
         }
       },
+      location: {
+        label: "Ubicación",
+        help: "Provincia y ciudad donde se encuentra esta unidad, por ejemplo 浙江省绍兴市. El asistente de IA la usa para responder normas que varían según el lugar, como dietas de viaje distintas dentro y fuera de la provincia. Déjelo vacío para usar la de la unidad superior. Se lee una vez por conversación, así que un cambio se aplica a partir de la siguiente conversación."
+      },
       parent_business_unit_id: {
         label: "Unidad de negocio principal",
         help: "Autorreferencia para el árbol organizativo. Null = raíz del tenant. Una unidad que aún tiene unidades hijas no se puede eliminar hasta que se reasignen a otro padre o se eliminen."

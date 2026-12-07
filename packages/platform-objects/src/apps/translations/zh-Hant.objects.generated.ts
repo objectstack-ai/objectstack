@@ -1182,6 +1182,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "成本中心"
         }
       },
+      location: {
+        label: "所在地",
+        help: "該單元所在的省和市，例如：浙江省紹興市。AI 助理據此回答因地點而異的制度，例如省內、省外不同的差旅補貼。留空則使用上級單元的所在地。每次對話開始時讀取一次，修改後從下一次對話起生效。"
+      },
       parent_business_unit_id: {
         label: "上級業務單位",
         help: "該單位的上級單位。留空表示頂級單位。仍有下級單位的業務單位無法刪除，須先將下級單位改掛到其他上級或刪除。"

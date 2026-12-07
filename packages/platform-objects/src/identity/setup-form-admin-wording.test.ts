@@ -31,7 +31,7 @@ const DEVELOPER_TERMS: ReadonlyArray<readonly [string, RegExp]> = [
 const FORMS = {
   sys_business_unit: {
     schema: SysBusinessUnit,
-    fields: ['kind', 'parent_business_unit_id', 'active', 'effective_from', 'effective_to', 'external_ref'],
+    fields: ['kind', 'location', 'parent_business_unit_id', 'active', 'effective_from', 'effective_to', 'external_ref'],
   },
   sys_organization: { schema: SysOrganization, fields: ['require_mfa'] },
   sys_user: { schema: SysUser, fields: ['banned', 'must_change_password'] },
