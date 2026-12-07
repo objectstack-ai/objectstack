@@ -42,5 +42,9 @@ failure: scenarios `N1`/`N2` run the shipped script over them unchanged, and
 annotation leg is exercised on its own.
 
 The three limb (4) files are one real ejection end to end: scenario `U1` runs
-the shipped script over them unchanged and expects `unrelated`; `U2`-`U12`
-vary one fact each and expect the existing class.
+the shipped script over them unchanged and expects `unrelated`; `U2`-`U16`
+vary one fact each and expect the existing class (`U14`, one annotation
+below GitHub's per-step cap, is the control that still reads `unrelated`).
+`U13`-`U16` replace the failing shard's annotations with synthetic ones built
+from this record's own exit line and turbo's message shape: no captured shard
+has reached GitHub's caps (10 error annotations per step, 50 per job).

@@ -175,6 +175,14 @@ name: Merge Queue Triage
 #     names carry no package, so they are not used. DIR is taken relative to
 #     the runner's `…/REPO/REPO` checkout; the workspace root itself ('', a root
 #     task such as `test:repo`) contains every file, so it is never unrelated.
+#     DIR never spans a line break: a multi-line message is not turbo's.
+#   * a record that may be TRUNCATED places nothing. GitHub keeps at most 10
+#     error annotations per step and 50 annotations per job and drops the
+#     rest without a trace (actions/toolkit `docs/problem-matchers.md`); a
+#     shard runs its whole suite in one step, so with many red packages the
+#     later ones are simply absent. A job whose `failure`-level annotations
+#     reach 10, or whose annotations reach 50 (or fill the one page read),
+#     is unplaced: the pull's own package may be among the dropped ones.
 #   * every other red job must be accounted for: a `Verify … results`
 #     aggregate whose own shard family has a placed member, a no-runner job,
 #     or a cancelled job whose check run carries the platform's fail-fast
@@ -488,8 +496,18 @@ jobs:
             // (`command (DIR) … exited (N)`), and the pull's side is its file
             // list. `unrelated` needs EVERY red job accounted for; any job the
             // record cannot place keeps the existing class. See the header.
-            const TURBO_TASK_FAILED = /^command \((\/[^)]*)\) .* exited \(\d+\)$/;
+            const TURBO_TASK_FAILED = /^command \((\/[^)\r\n]*)\) .* exited \(\d+\)$/;
             const MAX_PACKAGE_JOBS = 16;
+            // GitHub keeps at most 10 error annotations per step and 50 per
+            // job, and drops the rest silently (actions/toolkit
+            // docs/problem-matchers.md). A shard's whole suite is ONE step, so
+            // a record at either cap may be missing the very package the pull
+            // changed: it places nothing. Counting the runner's own
+            // `failure` lines (exit code, fail-fast) toward the step cap only
+            // errs toward `failure`. One page is read; a full page is the cap.
+            const STEP_ERROR_CAP = 10;
+            const JOB_ANNOTATION_CAP = 50;
+            const ANNOTATION_PAGE = 100;
             const workspaceDir = (abs) => {
               // The runner checks out into …/<repo>/<repo>; what follows is the
               // package directory, '' for the workspace root. Anything else
@@ -519,11 +537,17 @@ jobs:
                   const checkRunId = Number(String(j.check_run_url ?? '').split('/').pop()) || j.id;
                   try {
                     const res = await github.rest.checks.listAnnotations({
-                      owner, repo, check_run_id: checkRunId, per_page: 100,
+                      owner, repo, check_run_id: checkRunId, per_page: ANNOTATION_PAGE,
                     });
+                    const anns = res.data ?? [];
+                    const errorCount = anns.filter((a) => a?.annotation_level === 'failure').length;
+                    if (errorCount >= STEP_ERROR_CAP || anns.length >= Math.min(JOB_ANNOTATION_CAP, ANNOTATION_PAGE)) {
+                      unplaced.push(`${j.name}（注解可能被截断：${anns.length} 条，failure 级 ${errorCount} 条，到了 GitHub 每步 ${STEP_ERROR_CAP} 条 / 每 job ${JOB_ANNOTATION_CAP} 条的上限）`);
+                      continue;
+                    }
                     const dirs = [];
                     let unplaceable = false;
-                    for (const a of res.data ?? []) {
+                    for (const a of anns) {
                       const mm = TURBO_TASK_FAILED.exec(String(a?.message ?? '').trim());
                       if (!mm) continue;
                       const dir = workspaceDir(mm[1]);

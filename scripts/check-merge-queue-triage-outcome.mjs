@@ -47,10 +47,12 @@
 //     record: turbo's own `command (DIR) ... exited (N)` check-run annotation
 //     places each failing job's package, and the pull's file list must leave
 //     every such directory untouched. U1 is the real 2026-12-05 ejection of
-//     #39796 (run 47523955190) with the pull's real 39 files; U2-U12 are the
+//     #39796 (run 47523955190) with the pull's real 39 files; U2-U16 are the
 //     ways it must NOT read unrelated (touched, mixed, unplaceable, the root,
 //     an unexplained cancel, not knowing the files or the head, a rename, an
-//     aggregate of another family). `CLASS_MARK` is the reader regex the
+//     aggregate of another family, a record at GitHub's annotation caps, a
+//     DIR spanning a line break). U14 is the cap's control: one below it
+//     still reads unrelated. `CLASS_MARK` is the reader regex the
 //     workflow header documents, and battery 6 holds the header to it.
 //
 // So the subject here is the shipped bytes, driven twice where it matters, with
@@ -442,11 +444,14 @@ function makeDoubles(world) {
   };
 
   const checksApi = {
-    async listAnnotations({ check_run_id: id }) {
+    // ONE page, as the endpoint serves it: `per_page` defaults to 30 there,
+    // so a call that stops asking for a full page sees fewer annotations
+    // than the record holds (M42).
+    async listAnnotations({ check_run_id: id, per_page: perPage = 30 }) {
       calls.listAnnotations.push(id);
       const err = w.annotationErrors[id];
       if (err) throw err;
-      return { data: w.annotations[id] ?? [] };
+      return { data: (w.annotations[id] ?? []).slice(0, perPage) };
     },
   };
 
@@ -763,6 +768,14 @@ function scenarios(root) {
   // (a plugin-dev timeout), its real job records and check-run annotations,
   // and the pull's real 39-file list and head. Nothing here is synthetic.
   const RED_ANN = JSON.parse(fixture(root, 'run-47523955190.annotations.json'));
+  // The runner's own step-exit line, verbatim from that record.
+  const EXIT_1 = RED_ANN[145687017663].find((a) => a.message === 'Process completed with exit code 1.');
+  // Nine real package directories, none of them under the pull's 39 files.
+  const CAP_DIRS = [
+    'packages/plugins/plugin-dev', 'packages/plugins/plugin-security', 'packages/plugins/plugin-auth',
+    'packages/services/service-cache', 'packages/services/service-job', 'packages/qa/dogfood',
+    'packages/formula', 'packages/runtime', 'packages/cli',
+  ];
   const PR39796 = JSON.parse(fixture(root, 'pr-39796.files.json'));
   const redWorld = (over = {}) => ({
     runId: 47523955190,
@@ -1717,6 +1730,92 @@ function scenarios(root) {
         return [t(postedBody(r).includes(FAILURE_CLASS) && postedBody(r).includes('注解读不到'), `refused -> failure, got: ${JSON.stringify(postedBody(r).slice(0, 900))}`)];
       },
     },
+    // GitHub keeps 10 error annotations per step and 50 per job and drops the
+    // rest silently (actions/toolkit docs/problem-matchers.md). Synthetic
+    // shapes on the real record: no captured shard has reached a cap (a scan
+    // of 53 failing shards on 2026-12-07 found at most 2 turbo annotations).
+    {
+      id: 'U13',
+      name: 'a shard at the per-step ERROR cap (10 failure-level annotations) may have dropped the pull\'s own package -> `failure`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [EXIT_1, ...CAP_DIRS.slice(0, 9).map(turboAnnotation)],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && !body.includes(UNRELATED_CLASS),
+            `a record at the cap is not complete, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes('Test Core (7/12)（注解可能被截断：10 条，failure 级 10 条'), 'the comment names the job and the cap'),
+          t(r.calls.pullsListFiles.length === 0, 'nothing placed, so the file list is not read'),
+          t(classMarks(body)[0]?.cls === 'failure', 'the marker says failure'),
+        ];
+      },
+    },
+    {
+      id: 'U14',
+      name: 'the cap\'s CONTROL: one failure-level annotation below it (9), none touched -> still `unrelated`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [EXIT_1, ...CAP_DIRS.slice(0, 8).map(turboAnnotation)],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(UNRELATED_CLASS), `nine is below the cap, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes(`\`${CAP_DIRS[7]}\``), 'every placed package is named'),
+        ];
+      },
+    },
+    {
+      id: 'U15',
+      name: 'a shard at the per-JOB cap (50 annotations, only 2 of them failure-level) -> `failure`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [
+            EXIT_1,
+            turboAnnotation('packages/plugins/plugin-dev'),
+            ...Array.from({ length: 48 }, (_, i) => ({
+              path: '.github', annotation_level: 'warning', title: 'Suite-duration ceiling', message: `warning ${i + 1}`,
+            })),
+          ],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && !body.includes(UNRELATED_CLASS),
+            `a record at the job cap is not complete, got: ${JSON.stringify(body.slice(0, 900))}`),
+          t(body.includes('Test Core (7/12)（注解可能被截断：50 条，failure 级 2 条'), 'the comment names the job and the count'),
+        ];
+      },
+    },
+    {
+      id: 'U16',
+      name: 'a DIR that spans a line break is no turbo annotation (a multi-line message names no one package) -> `failure`',
+      world: () => redWorld({
+        annotations: {
+          ...RED_ANN,
+          145687017663: [EXIT_1, {
+            path: '.github', annotation_level: 'failure', title: '',
+            message: 'command (/home/runner/work/objectstack/objectstack/packages/zzz\n'
+              + '/home/runner/work/objectstack/objectstack/packages/plugins/plugin-dev) pnpm run test exited (1)',
+          }],
+        },
+      }),
+      check(r, t) {
+        const body = postedBody(r);
+        return [
+          t(body.includes(FAILURE_CLASS) && body.includes('Test Core (7/12)（无可读的 turbo 包注解）'),
+            `a newline inside DIR does not match, got: ${JSON.stringify(body.slice(0, 900))}`),
+        ];
+      },
+    },
   ];
 }
 
@@ -2232,6 +2331,46 @@ const MUTATIONS = [
     to: 'const classMarker = prHead',
     expect: ['N1'],
     keepGreen: ['U1', 'N5'],
+  },
+  {
+    id: 'M40',
+    what: 'the per-step error cap is ignored, so a record GitHub may have truncated is read as complete',
+    from: 'errorCount >= STEP_ERROR_CAP || ',
+    to: '',
+    expect: ['U13'],
+    keepGreen: ['U1', 'U14', 'U15'],
+  },
+  {
+    id: 'M41',
+    what: 'the per-job annotation cap (and the full page) is ignored',
+    from: ' || anns.length >= Math.min(JOB_ANNOTATION_CAP, ANNOTATION_PAGE)',
+    to: '',
+    expect: ['U15'],
+    keepGreen: ['U1', 'U13', 'U14'],
+  },
+  {
+    id: 'M42',
+    what: 'the read stops asking for a full page, so the endpoint\'s default 30 hides the job cap',
+    from: 'check_run_id: checkRunId, per_page: ANNOTATION_PAGE,',
+    to: 'check_run_id: checkRunId,',
+    expect: ['U15'],
+    keepGreen: ['U1', 'U13'],
+  },
+  {
+    id: 'M43',
+    what: 'the step cap is off by one: a record AT the cap reads complete',
+    from: 'errorCount >= STEP_ERROR_CAP',
+    to: 'errorCount > STEP_ERROR_CAP',
+    expect: ['U13'],
+    keepGreen: ['U1', 'U14'],
+  },
+  {
+    id: 'M44',
+    what: 'DIR may span a line break again, so a multi-line message places a package nobody ran',
+    from: '[^)\\r\\n]*',
+    to: '[^)]*',
+    expect: ['U16'],
+    keepGreen: ['U1'],
   },
 ];
 
