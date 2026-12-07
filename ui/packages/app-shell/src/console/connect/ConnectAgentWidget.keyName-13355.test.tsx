@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Connect an Agent → API keys mints a key only under a name the administrator
+ * Connect an Agent → New API key mints a key only under a name the person
  * typed, and only after a confirm that names it (objectui#13355).
  *
  * The defect: `mintKey` posted `name: keyName.trim() || 'agent-key'`, so one
@@ -17,35 +17,53 @@
  *  - §3 confirming posts exactly the typed (trimmed) name, never a default, and
  *    the key is revealed once.
  *
- * The key form lives in the collapsed "Advanced: scripts and CI" section, so
- * those cases open it first. The last block holds the page's shape: the
- * endpoint and SKILL.md on top, a picker that shows one client's steps and
- * remembers the choice on this browser, and the key form collapsed. The
- * reachability block holds that claude.ai (web) and Doubao Work's cloud tasks
- * are marked not available on an address that is not public HTTPS. The
- * capabilities block holds the page's opening: what a connected assistant can
- * do and example requests above everything else, and no protocol word in any
- * pack except where a client's own form or menu names it.
+ * Since objectstack#39906 the key form sits at the bottom of the Connected
+ * rail, behind New API key, so those cases open it first. The later blocks
+ * hold the page's shape: a picker of six assistants that remembers the choice
+ * on this browser, three steps for the chosen one, and the SKILL.md download
+ * and the way to a new key in the footer line. The reachability block holds
+ * that claude.ai (web) and Doubao Work's cloud tasks are marked not available
+ * on an address that is not public HTTPS, in step 2 only. The packs block holds
+ * that no protocol word appears in any pack except where a client's own form
+ * or menu names it.
  *
- * `fetch` is stubbed by path; `t` echoes the KEY (with the `name` or
- * `address` option appended when one is passed), as the sibling suites do,
- * so the assertions read which string the widget asked for and with which
+ * `fetch` is stubbed by path; `t` echoes the KEY (with the `name`, `address`
+ * or `assistant` option appended when one is passed), as the sibling suites
+ * do, so the assertions read which string the widget asked for and with which
  * value.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useObjectTranslation: () => ({
-    t: (key: string, opts?: { name?: string; address?: string }) => {
-      const arg = opts?.name ?? opts?.address;
+    t: (key: string, opts?: { name?: string; address?: string; assistant?: string }) => {
+      const arg = opts?.name ?? opts?.address ?? opts?.assistant;
       return typeof arg === 'string' ? `«${key}|${arg}»` : `«${key}»`;
     },
     language: 'en',
   }),
+}));
+
+// The Connected rail (and the New API key form at its bottom) renders for a
+// signed-in person with an adapter: both empty lists.
+const adapter = {
+  getClient: () => ({
+    oauth: { authorizedClients: { list: vi.fn(async () => ({ clients: [], truncated: false })) } },
+  }),
+  find: vi.fn(async () => ({ data: [] })),
+  update: vi.fn(),
+};
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => adapter,
+}));
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: { id: 'user_me' }, activeOrganization: null, organizations: [] }),
 }));
 
 import { ConnectAgent } from './ConnectAgentWidget';
@@ -93,23 +111,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Render and wait for discovery to settle: the client picker is up. */
+/** Render and wait for discovery to settle: the assistant picker is up. */
 async function renderPage() {
   const view = render(<ConnectAgent />);
-  await screen.findByRole('tablist');
+  await screen.findByRole('radiogroup', { name: '«connectAgent.client.title»' });
   return view;
 }
 
-/** The API key form sits in the collapsed Advanced section; open it and return its name box. */
+/** The key form waits behind the rail's New API key button; open it and return its name box. */
 async function renderSettled() {
   await renderPage();
-  fireEvent.click(screen.getByRole('button', { name: /«connectAgent\.advanced\.title»/ }));
+  const rail = await screen.findByTestId('connected-rail');
+  fireEvent.click(within(rail).getByRole('button', { name: '«connectAgent.access.newKey»' }));
   return screen.findByPlaceholderText('«connectAgent.apiKey.namePlaceholder»');
 }
 
-/** Pick a client in the picker (Radix tabs activate on mouse-down). */
+/** Pick an assistant in the picker. */
 function pickClient(label: string) {
-  fireEvent.mouseDown(screen.getByRole('tab', { name: label }), { button: 0 });
+  fireEvent.click(screen.getByRole('radio', { name: label }));
 }
 
 const PICKER_LABELS = [
@@ -122,7 +141,19 @@ const PICKER_LABELS = [
   '«connectAgent.qwenwork.title»',
 ];
 
+const pickerTiles = () =>
+  within(screen.getByRole('radiogroup', { name: '«connectAgent.client.title»' })).getAllByRole('radio');
+
 const createButton = () => screen.getByRole('button', { name: '«connectAgent.apiKey.mint»' });
+
+/** The confirm's own Create key: the form's one sits behind the modal. */
+function confirmButton(dialog: HTMLElement): HTMLElement {
+  const confirm = Array.from(dialog.querySelectorAll('button')).find(
+    (b) => b.textContent === '«connectAgent.apiKey.mint»',
+  );
+  expect(confirm, 'the confirm offers a Create key action').toBeDefined();
+  return confirm!;
+}
 
 describe('Connect an Agent mints a key only under a typed, confirmed name (objectui#13355)', () => {
   it('§1 a blank or whitespace-only name cannot mint', async () => {
@@ -150,10 +181,10 @@ describe('Connect an Agent mints a key only under a typed, confirmed name (objec
     // Opening the confirm is not minting.
     expect(keyPosts()).toEqual([]);
 
-    fireEvent.click(screen.getByRole('button', { name: '«common.cancel»' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '«common.cancel»' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(keyPosts()).toEqual([]);
-    // The typed name survives a Cancel, so the administrator can try again.
+    // The typed name survives a Cancel, so the person can try again.
     expect(input).toHaveValue('ci-agent');
   });
 
@@ -164,38 +195,52 @@ describe('Connect an Agent mints a key only under a typed, confirmed name (objec
 
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('«connectAgent.apiKey.confirmTitle|ci-agent»');
-    // The dialog's confirm button carries the same label as the card's button;
-    // the card's one sits behind the modal, so pick the one inside the dialog.
-    const confirm = Array.from(dialog.querySelectorAll('button')).find(
-      (b) => b.textContent === '«connectAgent.apiKey.mint»',
-    );
-    expect(confirm, 'the confirm offers a Create key action').toBeDefined();
-    fireEvent.click(confirm!);
+    fireEvent.click(confirmButton(dialog));
 
     await waitFor(() => expect(keyPosts()).toEqual([{ name: 'ci-agent' }]));
     expect(await screen.findByText('«connectAgent.apiKey.showOnce|ci-agent»')).toBeInTheDocument();
     expect(screen.getByText(MINTED_KEY)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
+
+  it('§4 the request-header spellings wait behind one button', async () => {
+    const input = await renderSettled();
+    fireEvent.change(input, { target: { value: 'ci-agent' } });
+    fireEvent.click(createButton());
+    fireEvent.click(confirmButton(await screen.findByRole('alertdialog')));
+    await screen.findByText(MINTED_KEY);
+
+    expect(screen.queryByText(`Authorization: Bearer ${MINTED_KEY}`)).not.toBeInTheDocument();
+    const show = screen.getByRole('button', { name: '«connectAgent.apiKey.showHeaders»' });
+    expect(show).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(show);
+    expect(screen.getByText(`Authorization: Bearer ${MINTED_KEY}`)).toBeInTheDocument();
+    expect(screen.getByText(`x-api-key: ${MINTED_KEY}`)).toBeInTheDocument();
+  });
 });
 
-describe('Connect an Agent offers the Chinese clients after the international ones (WorkBuddy, Doubao Work, QwenWork)', () => {
+describe('Connect an Agent offers six assistants, international first, then WorkBuddy, Doubao Work and QwenWork', () => {
   const MCP_URL = `${window.location.origin}/api/v1/mcp`;
 
   /** Every copy-ready value the widget renders: snippets (`code`) and form rows (`dd`). */
   const copyable = () =>
     Array.from(document.querySelectorAll('code, dd')).map((el) => el.textContent ?? '');
 
-  it('offers one picker, international clients first, then WorkBuddy, Doubao Work and QwenWork', async () => {
+  it('offers one picker of six tiles, each a letter placeholder and the name, no connected mark', async () => {
     await renderPage();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(PICKER_LABELS);
+    const tiles = pickerTiles();
+    // The letter is decoration (aria-hidden): each tile's name is the assistant's alone.
+    expect(tiles.map((tile) => tile.getAttribute('data-client'))).toEqual([
+      'claude', 'codex', 'cursor', 'workbuddy', 'doubao', 'qwenwork',
+    ]);
+    PICKER_LABELS.forEach((label, index) => {
+      expect(tiles[index]).toBe(screen.getByRole('radio', { name: label }));
+      // Placeholder letter + name, and nothing else (no "connected" dot).
+      expect(tiles[index].textContent).toBe(`${Array.from(label)[0].toUpperCase()}${label}`);
+    });
     for (const dropped of ['DuMate', 'VS Code / Copilot']) {
       expect(screen.queryByText(dropped)).not.toBeInTheDocument();
     }
-    // Claude carries both ways in: the connector, then the CLI.
-    const desktop = screen.getByText('claude.ai / Claude Desktop');
-    const code = screen.getByText('Claude Code');
-    expect(desktop.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const [label, key] of [
       ['Codex', 'codex'],
       ['WorkBuddy', 'workbuddy'],
@@ -205,6 +250,7 @@ describe('Connect an Agent offers the Chinese clients after the international on
       pickClient(label);
       expect(await screen.findByText(`«connectAgent.${key}.body»`)).toBeInTheDocument();
       expect(screen.getByText(`«connectAgent.${key}.hint»`)).toBeInTheDocument();
+      expect(screen.getByText(`«connectAgent.steps.addTitle|${label}»`)).toBeInTheDocument();
     }
   });
 
@@ -218,7 +264,7 @@ describe('Connect an Agent offers the Chinese clients after the international on
     pickClient('«connectAgent.qwenwork.title»');
     await waitFor(() => expect(copyable()).toContain(json('streamable-http')));
     // The Codex app and Doubao Work are dialog forms: name, transport and URL, each copyable
-    // (after the endpoint's own URL on top).
+    // (after step 1's own URL).
     pickClient('Codex');
     await waitFor(() => expect(copyable()).toEqual([MCP_URL, 'objectstack', 'Streamable HTTP', MCP_URL]));
     // The Codex steps describe the app's form, not a config.toml snippet.
@@ -226,70 +272,84 @@ describe('Connect an Agent offers the Chinese clients after the international on
     pickClient('«connectAgent.doubao.title»');
     await waitFor(() => expect(copyable()).toEqual([MCP_URL, 'objectstack', 'HTTP', MCP_URL]));
   });
-
-  it('reveals a minted key in the Authorization: Bearer form the steps point to', async () => {
-    const input = await renderSettled();
-    fireEvent.change(input, { target: { value: 'ci-agent' } });
-    fireEvent.click(createButton());
-    const dialog = await screen.findByRole('alertdialog');
-    const confirm = Array.from(dialog.querySelectorAll('button')).find(
-      (b) => b.textContent === '«connectAgent.apiKey.mint»',
-    );
-    fireEvent.click(confirm!);
-    expect(await screen.findByText(`Authorization: Bearer ${MINTED_KEY}`)).toBeInTheDocument();
-    expect(screen.getByText(`x-api-key: ${MINTED_KEY}`)).toBeInTheDocument();
-  });
 });
 
-describe('Connect an Agent asks which client the person uses and shows only those steps', () => {
+describe('Connect an Agent asks which assistant the person uses and shows only its three steps', () => {
   const PREFERENCE_KEY = 'os:pref:connect.client';
   const CLAUDE_CODE = /^claude mcp add --transport http objectstack /;
 
-  it('§1 the endpoint and SKILL.md stay on top; one client\'s steps show; the API key form is collapsed', async () => {
+  it('§1 picker, then steps 1–3, then the footer line; no Advanced section', async () => {
     await renderPage();
-    // On top, for everyone: the endpoint and the skill download.
-    const endpoint = screen.getByText('«connectAgent.url.title»');
-    const picker = screen.getByText('«connectAgent.client.title»');
-    expect(endpoint.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('link', { name: /«connectAgent\.url\.downloadSkill»/ })).toHaveAttribute(
+    const picker = screen.getByRole('radiogroup', { name: '«connectAgent.client.title»' });
+    const steps = [1, 2, 3].map((n) => screen.getByTestId(`connect-step-${n}`));
+    const footer = screen.getByTestId('connect-footer');
+    for (const [before, after] of [[picker, steps[0]], [steps[0], steps[1]], [steps[1], steps[2]], [steps[2], footer]]) {
+      expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // Step 1: the address, with the primary copy button.
+    expect(within(steps[0]).getByText('«connectAgent.steps.copyTitle»')).toBeInTheDocument();
+    expect(within(steps[0]).getByRole('button', { name: '«connectAgent.steps.copy»' })).toBeInTheDocument();
+    // The footer: SKILL.md, and the way to a key for scripts and CI.
+    expect(within(footer).getByRole('link', { name: /«connectAgent\.url\.downloadSkill»/ })).toHaveAttribute(
       'download',
       'SKILL.md',
     );
+    expect(within(footer).getByRole('button', { name: '«connectAgent.access.newKey»' })).toBeInTheDocument();
+    expect(screen.queryByText(/connectAgent\.advanced\./)).not.toBeInTheDocument();
     // A person who never chose sees Claude, and only Claude.
-    expect(screen.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText(CLAUDE_CODE)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true');
     for (const key of ['codex', 'cursor', 'workbuddy', 'doubao', 'qwenwork']) {
       expect(screen.queryByText(`«connectAgent.${key}.body»`)).not.toBeInTheDocument();
     }
-    // Scripts and CI: the API key form waits behind the collapsed Advanced section, after the picker.
-    const advanced = screen.getByRole('button', { name: /«connectAgent\.advanced\.title»/ });
-    expect(advanced).toHaveAttribute('aria-expanded', 'false');
-    expect(picker.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText('«connectAgent.apiKey.title»')).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('«connectAgent.apiKey.namePlaceholder»')).not.toBeInTheDocument();
-    fireEvent.click(advanced);
-    expect(advanced).toHaveAttribute('aria-expanded', 'true');
-    expect(await screen.findByText('«connectAgent.apiKey.title»')).toBeInTheDocument();
   });
 
-  it('§2 one click switches clients, and this browser remembers the choice', async () => {
+  it('§2 one click switches assistants, and this browser remembers the choice', async () => {
     const first = await renderPage();
     pickClient('Cursor');
     expect(await screen.findByText('«connectAgent.cursor.body»')).toBeInTheDocument();
-    expect(screen.queryByText(CLAUDE_CODE)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cursor' })).toHaveAttribute('aria-checked', 'true');
     expect(JSON.parse(window.localStorage.getItem(PREFERENCE_KEY) ?? 'null')).toEqual({ client: 'cursor', v: 1 });
 
     first.unmount();
     await renderPage();
-    expect(screen.getByRole('tab', { name: 'Cursor' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('radio', { name: 'Cursor' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('«connectAgent.cursor.body»')).toBeInTheDocument();
   });
 
   it('§3 a stored client the page does not offer reads as no choice', async () => {
     window.localStorage.setItem(PREFERENCE_KEY, JSON.stringify({ client: 'copilot', v: 1 }));
     await renderPage();
-    expect(screen.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('radio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('§4 Claude: a segmented control between claude.ai / Desktop and Claude Code', async () => {
+    discoveredMcp = 'https://crm.example.com/api/v1/mcp';
+    await renderPage();
+    const ways = screen.getByRole('radiogroup', { name: '«connectAgent.claude.wayLabel»' });
+    const web = within(ways).getByRole('radio', { name: '«connectAgent.claude.web»' });
+    const code = within(ways).getByRole('radio', { name: 'Claude Code' });
+    // On public HTTPS the web way is the default.
+    expect(web).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('«connectAgent.claude.body»')).toBeInTheDocument();
+    expect(screen.queryByText(CLAUDE_CODE)).not.toBeInTheDocument();
+    fireEvent.click(code);
+    expect(code).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText(CLAUDE_CODE)).toBeInTheDocument();
+    expect(screen.queryByText('«connectAgent.claude.body»')).not.toBeInTheDocument();
+  });
+
+  it('§5 step 3 shows one request as a bubble, with two alternatives a click away', async () => {
+    await renderPage();
+    const step3 = screen.getByTestId('connect-step-3');
+    expect(within(step3).getByTestId('try-request')).toHaveTextContent('«connectAgent.examples.first»');
+    const chips = within(step3).getAllByRole('button').filter((b) => /examples\./.test(b.textContent ?? ''));
+    expect(chips.map((c) => c.textContent)).toEqual([
+      '«connectAgent.examples.second»',
+      '«connectAgent.examples.third»',
+    ]);
+    fireEvent.click(chips[1]);
+    expect(within(step3).getByTestId('try-request')).toHaveTextContent('«connectAgent.examples.third»');
+    expect(within(step3).getByText('«connectAgent.steps.afterFirstCall»')).toBeInTheDocument();
   });
 });
 
@@ -328,16 +388,23 @@ describe('Connect an Agent marks the cloud-connected ways in as not available on
     }
   });
 
-  it('§2 on an http://localhost address, claude.ai (web) and Doubao cloud tasks say why and what fixes it; local clients unchanged', async () => {
+  it('§2 on http://localhost, Claude opens on Claude Code with the web way struck and the reason in step 2; Doubao says its own; local clients unchanged', async () => {
     discoveredMcp = 'http://localhost:3000/api/v1/mcp';
     await renderPage();
+    const ways = screen.getByRole('radiogroup', { name: '«connectAgent.claude.wayLabel»' });
+    const web = within(ways).getByRole('radio', { name: '«connectAgent.claude.web»' });
+    expect(within(ways).getByRole('radio', { name: 'Claude Code' })).toHaveAttribute('aria-checked', 'true');
+    expect(web).toHaveAttribute('aria-checked', 'false');
+    expect(web).toHaveAttribute('data-struck', 'true');
+    expect(web.className).toContain('line-through');
+    expect(screen.getByText(/^claude mcp add --transport http objectstack http:\/\/localhost:3000\/api\/v1\/mcp$/)).toBeInTheDocument();
     expect(notes()).toEqual([
       '«connectAgent.unreachable.claudeWebTitle»«connectAgent.unreachable.claudeWebReason|http://localhost:3000»«connectAgent.unreachable.remedy»',
     ]);
+    // The note is step 2's, nowhere else.
+    expect(within(screen.getByTestId('connect-step-2')).getByRole('note')).toBeInTheDocument();
+    for (const n of [1, 3]) expect(within(screen.getByTestId(`connect-step-${n}`)).queryByRole('note')).toBeNull();
     expect(screen.queryByText('«connectAgent.claude.reachability»')).not.toBeInTheDocument();
-    // Claude Desktop and Claude Code keep their steps.
-    expect(screen.getByText('«connectAgent.claude.body»')).toBeInTheDocument();
-    expect(screen.getByText(/^claude mcp add --transport http objectstack http:\/\/localhost:3000\/api\/v1\/mcp$/)).toBeInTheDocument();
 
     pickClient('«connectAgent.doubao.title»');
     await screen.findByText('«connectAgent.doubao.body»');
@@ -345,9 +412,9 @@ describe('Connect an Agent marks the cloud-connected ways in as not available on
       '«connectAgent.unreachable.doubaoCloudTitle»«connectAgent.unreachable.doubaoCloudReason|http://localhost:3000»«connectAgent.unreachable.remedy»',
     ]);
 
-    for (const local of ['Codex', 'Cursor']) {
+    for (const local of ['Codex', 'Cursor', 'WorkBuddy', '«connectAgent.qwenwork.title»']) {
       pickClient(local);
-      await waitFor(() => expect(screen.getByRole('tab', { name: local })).toHaveAttribute('aria-selected', 'true'));
+      await waitFor(() => expect(screen.getByRole('radio', { name: local })).toHaveAttribute('aria-checked', 'true'));
       expect(notes()).toEqual([]);
     }
   });
@@ -356,6 +423,7 @@ describe('Connect an Agent marks the cloud-connected ways in as not available on
     discoveredMcp = 'https://crm.example.com/api/v1/mcp';
     await renderPage();
     expect(notes()).toEqual([]);
+    expect(screen.getByRole('radio', { name: '«connectAgent.claude.web»' })).not.toHaveAttribute('data-struck');
     expect(screen.getByText('«connectAgent.claude.reachability»')).toBeInTheDocument();
     pickClient('«connectAgent.doubao.title»');
     await screen.findByText('«connectAgent.doubao.body»');
@@ -363,7 +431,7 @@ describe('Connect an Agent marks the cloud-connected ways in as not available on
   });
 });
 
-describe('Connect an Agent says what a connected assistant can do, in plain words, before any setup', () => {
+describe('Connect an Agent speaks in plain words in every pack', () => {
   /**
    * The `connectAgent.*` strings that may name a protocol: a client's own menu
    * or form spells it there (Codex's "MCP servers", WorkBuddy's "Configure
@@ -381,53 +449,20 @@ describe('Connect an Agent says what a connected assistant can do, in plain word
     );
   }
 
-  it('§1 opens with what the assistant can do, then example requests to copy, above the address', async () => {
-    await renderPage();
-    const capabilities = screen.getByText('«connectAgent.capabilities.title»');
-    const endpoint = screen.getByText('«connectAgent.url.title»');
-    expect(capabilities.compareDocumentPosition(endpoint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('«connectAgent.capabilities.body»')).toBeInTheDocument();
-    const examples = ['example1', 'example2', 'example3'].map((n) =>
-      screen.getByText(`«connectAgent.capabilities.${n}»`),
-    );
-    for (const example of examples) {
-      // Each request sits beside its own copy button.
-      expect(example.closest('li')?.querySelector('button')).not.toBeNull();
-      expect(example.compareDocumentPosition(endpoint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
-    // Without a read of what is connected (no adapter here), the line says what to try first.
-    expect(screen.getByText('«connectAgent.capabilities.tryFirst»')).toBeInTheDocument();
-  });
-
-  it('§2 every pack says it in its own words: the capability strings are present and not English copies', () => {
-    const en = flatten((builtInLocales.en as Record<string, unknown>).connectAgent);
-    const caps = en.filter(([key]) => key.startsWith('capabilities.'));
-    expect(caps.map(([key]) => key)).toEqual([
-      'capabilities.title',
-      'capabilities.body',
-      'capabilities.examplesTitle',
-      'capabilities.example1',
-      'capabilities.example2',
-      'capabilities.example3',
-      'capabilities.tryFirst',
-      'capabilities.connected',
-      'capabilities.connectedKey',
-      'capabilities.lastCallHour',
-      'capabilities.lastCallAt',
-      'capabilities.noCallYet',
-      'capabilities.moreConnected',
-    ]);
+  it('§1 every pack says the try-it requests in its own words', () => {
+    const en = new Map(flatten((builtInLocales.en as Record<string, unknown>).connectAgent));
+    const keys = ['examples.first', 'examples.second', 'examples.third', 'steps.afterFirstCall', 'access.body'];
     for (const [lang, pack] of Object.entries(builtInLocales)) {
       const strings = new Map(flatten((pack as Record<string, unknown>).connectAgent));
-      for (const [key, english] of caps) {
+      for (const key of keys) {
         const text = strings.get(key);
         expect(text, `${lang} ${key}`).toBeTruthy();
-        if (lang !== 'en') expect(text, `${lang} ${key}`).not.toBe(english);
+        if (lang !== 'en') expect(text, `${lang} ${key}`).not.toBe(en.get(key));
       }
     }
   });
 
-  it('§3 no protocol word appears in any pack except where a client form names it', () => {
+  it('§2 no protocol word appears in any pack except where a client form names it', () => {
     const offenders: string[] = [];
     for (const [lang, pack] of Object.entries(builtInLocales)) {
       for (const [key, text] of flatten((pack as Record<string, unknown>).connectAgent)) {
@@ -437,12 +472,14 @@ describe('Connect an Agent says what a connected assistant can do, in plain word
     expect(offenders).toEqual([]);
   });
 
-  it('§4 the hints that fall back to an API key point to the Advanced section, in every pack', () => {
+  it('§3 the hints that fall back to an API key point to New API key in the Connected rail, in every pack', () => {
     for (const [lang, pack] of Object.entries(builtInLocales)) {
       const strings = new Map(flatten((pack as Record<string, unknown>).connectAgent));
-      const advanced = String(strings.get('advanced.title'));
+      const newKey = String(strings.get('access.newKey'));
+      const rail = String(strings.get('access.title'));
       for (const key of ['codex.hint', 'workbuddy.hint', 'doubao.hint', 'qwenwork.hint']) {
-        expect(strings.get(key), `${lang} ${key}`).toContain(advanced);
+        expect(strings.get(key), `${lang} ${key}`).toContain(newKey);
+        expect(strings.get(key), `${lang} ${key}`).toContain(rail);
       }
     }
   });

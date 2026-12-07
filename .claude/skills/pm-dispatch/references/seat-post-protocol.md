@@ -51,11 +51,12 @@
 2. 认领卡落地,或同笔 `Release:`+`Resume-from:`+清 assignee 交回 `pm:queue`;`needs_decision` 进决策箱。
 3. 全量枚举本车道队列、决策箱与 findings,成继承台账;等裁决的卡只挂 `needs-user-decision`。
 4. 台账义务逐条带卡号(条件型开 `pm:blocked`+`Blocked-by:`,定时型 `Restart-when:`),正文只放指针。
-5. 第 2、3 步由 `node scripts/pm/check-handover.mjs --session=ID --account=LOGIN` 核,退出 0 才写空座正文。
+5. 第 2、3 步由 `node scripts/pm/check-handover.mjs --session=ID --account=LOGIN --since=ISO` 核(ISO = 贴上登记的上任时刻),退出 0 才写空座正文。
 6. 贴正文改 `⏳ vacant` + 台账:前任会话 ID、注销时间、队列快照、串行队、跨车道备忘。
 7. 收班简报与审计评论存档;本账号再坐席先读座位贴。
 8. 在飞卡与留跑会话贴里点名(卡号+派发会话 ID);派出的会话离任 PM 自 `archive_session`。
-9. 关本席信箱(`mailbox-open.mjs --close N`),再坐席时重开;向维护者交最终报告。
+9. 项目记忆里本席的状态行全删,只留一行指针:状态住 GitHub。
+10. 关本席信箱(`mailbox-open.mjs --close N`),再坐席时重开;向维护者交最终报告。
 
 ## 座位 Routine 创建
 

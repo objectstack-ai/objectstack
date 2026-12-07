@@ -8,15 +8,27 @@
  * to send the link and reads "sent" only once the button has sent it
  * (objectstack#34706).
  *
+ * The mail carries a link and a 6-digit code. Once a mail went out, the page
+ * takes the code: typed or pasted, it is sent on its sixth digit to
+ * `GET /verify-email?email=&code=`, which redeems it at the link's own door
+ * (plugin-auth `email-verification-code.ts`), so a correct code verifies the
+ * address, signs the person in where the link would, and the page lands where
+ * the link lands (`verificationCallbackURL`). A wrong, expired or exhausted
+ * code is said in the UI language, by its error code.
+ *
+ * Each send issues a new code and ends the previous one, so the resend button
+ * waits {@link RESEND_COOLDOWN_SECONDS} after every send, the sign-up's own
+ * included, with the seconds left on it.
+ *
  * Ported from `framework/apps/account/src/routes/verify-email-prompt.tsx`.
  * Calls `useAuth().sendVerificationEmail(email, callbackURL)` on resend.
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MailCheck, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAuth } from '@object-ui/auth';
+import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
   Button,
@@ -25,10 +37,37 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
+  Label,
 } from '@object-ui/components';
 import { AuthLayout } from './AuthLayout';
 import { handoffMarkQuery, verificationCallbackURL } from './handoffRedirect';
 import { VERIFICATION_SENT_PARAM } from './verifyEmailPromptQuery';
+import { withConsoleBaseRootRelative } from '../../utils/consoleBase';
+
+const AUTH_BASE = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
+
+/** Digits in the code the mail carries. */
+export const VERIFICATION_CODE_LENGTH = 6;
+
+/** Seconds the resend button waits after a send. */
+export const RESEND_COOLDOWN_SECONDS = 60;
+
+/** The i18n key each refusal of a code is said with; anything else is `codeFailed`. */
+const CODE_REFUSAL_KEYS: Record<string, { key: string; defaultValue: string }> = {
+  VERIFICATION_CODE_INVALID: {
+    key: 'auth.verifyEmail.codeInvalid',
+    defaultValue: 'That code is not correct. Check the email and try again.',
+  },
+  VERIFICATION_CODE_EXPIRED: {
+    key: 'auth.verifyEmail.codeExpired',
+    defaultValue: 'That code has expired. Send a new email to get a new code.',
+  },
+  VERIFICATION_CODE_ATTEMPTS_EXHAUSTED: {
+    key: 'auth.verifyEmail.codeAttemptsExhausted',
+    defaultValue: 'Too many wrong codes. Use the link in the email, or send a new email later.',
+  },
+};
 
 export function VerifyEmailPromptPage() {
   const { t } = useObjectTranslation();
@@ -47,6 +86,80 @@ export function VerifyEmailPromptPage() {
   // of silently succeeding, so surface it on the screen — not just a toast —
   // so the user understands why no email arrives and isn't left stuck.
   const [resendError, setResendError] = useState<string | null>(null);
+
+  // When the next send may go; a send (the sign-up's included) moves it on.
+  const [cooldownUntil, setCooldownUntil] = useState(() =>
+    sentOnArrival ? Date.now() + RESEND_COOLDOWN_SECONDS * 1000 : 0,
+  );
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return undefined;
+    const timer = setInterval(() => {
+      const at = Date.now();
+      setNow(at);
+      if (at >= cooldownUntil) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
+  const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+
+  const [code, setCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const submitted = useRef<string | null>(null);
+
+  const submitCode = useCallback(
+    async (value: string) => {
+      if (submitted.current === value) return;
+      submitted.current = value;
+      setVerifying(true);
+      setCodeError(null);
+      try {
+        const query = new URLSearchParams({ email, code: value });
+        const res = await createAuthenticatedFetch()(`${AUTH_BASE}/verify-email?${query}`, {
+          method: 'GET',
+          credentials: 'include',
+        });
+        const data = (await res.json().catch(() => null)) as {
+          status?: unknown;
+          twoFactorRedirect?: unknown;
+          error?: { code?: unknown };
+          code?: unknown;
+        } | null;
+        // The link's own receipt, or its second-factor challenge (the address
+        // is verified; the sign-in waits for the second factor).
+        if (res.ok && (data?.status === true || data?.twoFactorRedirect === true)) {
+          window.location.assign(verificationCallbackURL(redirect) ?? withConsoleBaseRootRelative('/'));
+          return;
+        }
+        const errorCode = typeof data?.error?.code === 'string' ? data.error.code : data?.code;
+        const refusal = typeof errorCode === 'string' ? CODE_REFUSAL_KEYS[errorCode] : undefined;
+        setCodeError(
+          refusal
+            ? t(refusal.key, { defaultValue: refusal.defaultValue })
+            : t('auth.verifyEmail.codeFailed', {
+                defaultValue: 'The code could not be checked. Try again, or use the link in the email.',
+              }),
+        );
+      } catch {
+        setCodeError(
+          t('auth.verifyEmail.codeFailed', {
+            defaultValue: 'The code could not be checked. Try again, or use the link in the email.',
+          }),
+        );
+      }
+      submitted.current = null;
+      setCode('');
+      setVerifying(false);
+    },
+    [email, redirect, t],
+  );
+
+  const handleCodeChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, VERIFICATION_CODE_LENGTH);
+    setCode(digits);
+    if (digits.length === VERIFICATION_CODE_LENGTH) void submitCode(digits);
+  };
 
   const handleResend = async () => {
     if (!email) {
@@ -75,6 +188,12 @@ export function VerifyEmailPromptPage() {
       // (#30157, `./handoffRedirect` rule 6).
       await sendVerificationEmail(email, verificationCallbackURL(redirect));
       setResent(true);
+      const sentAt = Date.now();
+      setNow(sentAt);
+      setCooldownUntil(sentAt + RESEND_COOLDOWN_SECONDS * 1000);
+      // The new mail's code replaces the one typed against the old mail.
+      setCode('');
+      setCodeError(null);
       toast.success(
         t('auth.verifyEmail.resentSuccess', {
           defaultValue: 'Verification email sent!',
@@ -124,7 +243,7 @@ export function VerifyEmailPromptPage() {
             {sentOnArrival
               ? t('auth.verifyEmail.description', {
                   defaultValue:
-                    'We sent a verification link to your email address. Please click the link to verify your account.',
+                    'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.',
                 })
               : email
                 ? t('auth.verifyEmail.sendDescription', {
@@ -158,9 +277,36 @@ export function VerifyEmailPromptPage() {
               </div>
             ) : null}
 
+            {email ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="verification-code">
+                  {t('auth.verifyEmail.codeLabel', { defaultValue: 'Or enter the 6-digit code from the email' })}
+                </Label>
+                <Input
+                  id="verification-code"
+                  name="verification-code"
+                  value={code}
+                  onChange={(event) => handleCodeChange(event.target.value)}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]*"
+                  maxLength={VERIFICATION_CODE_LENGTH + 8}
+                  disabled={verifying}
+                  aria-invalid={codeError ? true : undefined}
+                  aria-describedby={codeError ? 'verification-code-error' : undefined}
+                  className="text-center font-mono text-lg tracking-[0.5em]"
+                />
+                {codeError ? (
+                  <p id="verification-code-error" role="alert" className="text-sm text-destructive">
+                    {codeError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <Button
               onClick={handleResend}
-              disabled={resending || resent}
+              disabled={resending || cooldown > 0}
               className="w-full"
               variant={resent ? 'outline' : 'default'}
             >
@@ -169,14 +315,15 @@ export function VerifyEmailPromptPage() {
                   <RefreshCw className="mr-2 size-4 animate-spin" />
                   {t('auth.verifyEmail.resending', { defaultValue: 'Sending…' })}
                 </>
-              ) : resent ? (
-                t('auth.verifyEmail.resent', {
-                  defaultValue: 'Email sent! Check your inbox',
+              ) : cooldown > 0 ? (
+                t('auth.verifyEmail.resendIn', {
+                  seconds: cooldown,
+                  defaultValue: 'Resend in {{seconds}}s',
                 })
               ) : (
                 <>
                   <RefreshCw className="mr-2 size-4" />
-                  {sentOnArrival
+                  {sentOnArrival || resent
                     ? t('auth.verifyEmail.resendButton', {
                         defaultValue: 'Resend verification email',
                       })

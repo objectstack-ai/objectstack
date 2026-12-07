@@ -63,8 +63,12 @@ import {
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
 import {
   DeclaredRuleReconcileStopped,
+  isConfirmedCriteriaRefusal,
+  keysetPages,
+  readEveryKeysetPage,
   reconcileDeclaredRuleAcrossOrganizations,
   type DeclaredRuleReconcileHalf,
+  type KeysetReadPort,
 } from './declared-rule-reconcile.js';
 
 /**
@@ -580,6 +584,8 @@ export class SharingRuleService implements ISharingRuleService {
   private readonly queueRecipientRefusalsReported = new Set<string>();
   /** [ADR-0131 D1/D8] Stored rules refused for carrying no organization, reported once each. */
   private readonly organizationlessRuleReported = new Set<string>();
+  /** Rules whose criteria the engine refused, reported once each ({@link reportCriteriaRefusedOnce}). */
+  private readonly criteriaRefusalReported = new Set<string>();
 
   constructor(opts: SharingRuleServiceOptions) {
     this.engine = opts.engine;
@@ -1452,6 +1458,7 @@ export class SharingRuleService implements ISharingRuleService {
       grant: (rule, recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId),
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
       warn: (message, meta) => this.logger?.warn?.(message, meta),
+      reportCriteriaRefused: (rule, err) => this.reportCriteriaRefusedOnce(rule, (err ?? {}) as { code?: unknown; message?: unknown }),
       shouldStop,
     }, projections, { half });
     if (!pass) return null;
@@ -1472,8 +1479,8 @@ export class SharingRuleService implements ISharingRuleService {
    * Where the paged pass does not apply (a deployment-wide projection, an
    * object with no tenant column), the whole per-projection pass runs with the
    * revoke half, which the backfill runs before the server listens, and the
-   * grant half has nothing left to do. Its criteria read is strict there: a
-   * read that fails fails the pass, never reads as "matches nothing".
+   * grant half has nothing left to do. Its criteria read reads every page or
+   * fails the pass ({@link findMatchingRows}), never reads as "matches nothing".
    *
    * `null` when it is served nowhere — no organization yet, scopes unknown,
    * switched off, or answered by a row of its name everywhere — so the caller
@@ -1502,7 +1509,7 @@ export class SharingRuleService implements ISharingRuleService {
     if (half === 'grant') return total;
     for (const projection of projections) {
       if (options.shouldStop?.()) throw new DeclaredRuleReconcileStopped();
-      const pass = await this.evaluateResolvedRule(projection, { strictCriteriaRead: true });
+      const pass = await this.evaluateResolvedRule(projection);
       total.matchedRecords += pass.matchedRecords;
       total.expandedUsers += pass.expandedUsers;
       total.grantsCreated += pass.grantsCreated;
@@ -1515,10 +1522,7 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /** One rule's whole pass, the rule already resolved. */
-  private async evaluateResolvedRule(
-    rule: SharingRuleRow,
-    options: { strictCriteriaRead?: boolean } = {},
-  ): Promise<SharingRuleReconcilePassResult> {
+  private async evaluateResolvedRule(rule: SharingRuleRow): Promise<SharingRuleReconcilePassResult> {
     if (!rule.active) {
       // Inactive — purge any leftover grants and report revoke count.
       const revoked = await this.purgeGrants(ruleGrantScope(rule));
@@ -1532,7 +1536,7 @@ export class SharingRuleService implements ISharingRuleService {
     // the `kernel:bootstrapped` backfill and the REST evaluate endpoint — so a
     // `field` rule is either right here or wrong after every unbounded bulk
     // write and every restart.
-    return this.reconcile(rule, await this.desiredGrantsForRule(rule, options.strictCriteriaRead === true));
+    return this.reconcile(rule, await this.desiredGrantsForRule(rule));
   }
 
   /**
@@ -1563,15 +1567,24 @@ export class SharingRuleService implements ISharingRuleService {
    *
    * Reads the rule ids first and diffs in memory: the grant table is the big
    * one, and a per-grant existence probe would be one query per row.
+   *
+   * [#39851] Both reads are EVERY row, in keyset pages ({@link keysetPages},
+   * the pager the whole-rule reconcile reads with), never one capped read. A
+   * rule list cut short holds live rules out of the live set, and their grants
+   * would be revoked as orphans; a grant list cut short leaves every orphan
+   * past the cap answering, on every boot. All or nothing: the orphans are
+   * collected while the grants are read and revoked only once the last page
+   * is in, so a page that fails rejects the sweep before any revocation and
+   * every grant stays for the next boot to judge (rulings 7454950364 and
+   * 7457114750: a failed read keeps grants). Only the orphans are held in
+   * memory, never the whole grant table.
    */
   async sweepOrphanedRuleGrants(): Promise<number> {
-    const ruleRows = await this.engine.find('sys_sharing_rule', {
-      fields: ['id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const port = this.systemReadPort();
     const live = new Set<string>();
-    for (const r of (ruleRows ?? [])) live.add(String((r as any).id));
+    for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
+      for (const r of page) live.add(String(r.id));
+    }
     // [ADR-0131 D2] A declared rule's grants carry its NAME, and they are live
     // exactly where it is served: deployment-wide (every organization's
     // records — {@link DeploymentWideSharingRule}) under `single`, its
@@ -1610,22 +1623,22 @@ export class SharingRuleService implements ISharingRuleService {
     const refusedNames = new Map<string, PackageScopedRefusal>();
     for (const refusal of (await this.declaredSource?.refused?.()) ?? []) refusedNames.set(refusal.name, refusal);
 
-    const grants = await this.engine.find('sys_record_share', {
-      where: { source: 'rule' },
-      fields: ['id', 'source_id', 'organization_id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const orphans: Array<{ id: string; refusal: PackageScopedRefusal | undefined }> = [];
+    const grantFields = ['id', 'source_id', 'organization_id'];
+    for await (const page of keysetPages(port, 'sys_record_share', { source: 'rule' }, grantFields)) {
+      for (const g of page) {
+        const sourceId = g.source_id;
+        // A `source: 'rule'` row with no `source_id` names no rule that could
+        // ever re-grant it — equally unreachable, equally void.
+        if (sourceId != null && live.has(String(sourceId))) continue;
+        if (sourceId != null && liveDeclared.has(`${String(sourceId)}::${String(g.organization_id)}`)) continue;
+        orphans.push({ id: String(g.id), refusal: sourceId != null ? refusedNames.get(String(sourceId)) : undefined });
+      }
+    }
     let revoked = 0;
     let revokedRefused = 0;
-    for (const g of (grants ?? [])) {
-      const sourceId = (g as any).source_id;
-      // A `source: 'rule'` row with no `source_id` names no rule that could
-      // ever re-grant it — equally unreachable, equally void.
-      if (sourceId != null && live.has(String(sourceId))) continue;
-      if (sourceId != null && liveDeclared.has(`${String(sourceId)}::${String((g as any).organization_id)}`)) continue;
-      const refusal = sourceId != null ? refusedNames.get(String(sourceId)) : undefined;
-      await this.sharing.revoke(String((g as any).id), SYSTEM_CTX);
+    for (const { id, refusal } of orphans) {
+      await this.sharing.revoke(id, SYSTEM_CTX);
       revoked += 1;
       if (refusal) {
         this.reportSweptRefusal(refusal);
@@ -1861,14 +1874,9 @@ export class SharingRuleService implements ISharingRuleService {
     // hands a `field` rule in; this guard is what makes that a contract rather
     // than a coincidence, and `field-recipient.test.ts` pins both halves.
     if (rule.recipient_type === 'field') return 0;
-    const existing = await this.engine.find('sys_record_share', {
-      where: ruleGrantScope(rule),
-      fields: ['id', 'recipient_id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const existing = await this.readRuleGrants(ruleGrantScope(rule), ['id', 'recipient_id']);
     const granted = new Set<string>();
-    for (const row of (existing ?? [])) {
+    for (const row of existing) {
       const rid = (row as any).recipient_id;
       if (rid != null && rid !== '') granted.add(String(rid));
     }
@@ -1945,14 +1953,9 @@ export class SharingRuleService implements ISharingRuleService {
     if (!rule?.id || !userId || rule.recipient_type === 'field') return pass;
 
     const scope = { ...ruleGrantScope(rule), recipient_id: userId };
-    const existing = await this.engine.find('sys_record_share', {
-      where: scope,
-      fields: ['id', 'record_id', 'access_level'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const existing = await this.readRuleGrants(scope, ['id', 'record_id', 'access_level']);
     const held = new Map<string, any>();
-    for (const row of (existing ?? [])) held.set(String((row as any).record_id), row);
+    for (const row of existing) held.set(String(row.record_id), row);
 
     if (!(await this.ruleReachesUser(rule, userId, {}))) {
       for (const [, row] of held.entries()) {
@@ -2182,8 +2185,8 @@ export class SharingRuleService implements ISharingRuleService {
     return null;
   }
 
-  private async findMatchingRecords(rule: SharingRuleRow, strict = false): Promise<string[]> {
-    const rows = await this.findMatchingRows(rule, ['id'], strict);
+  private async findMatchingRecords(rule: SharingRuleRow): Promise<string[]> {
+    const rows = await this.findMatchingRows(rule, ['id']);
     return rows.map((r: any) => String(r.id)).filter(Boolean);
   }
 
@@ -2193,30 +2196,77 @@ export class SharingRuleService implements ISharingRuleService {
    * rule, whose recipients are read off these very rows
    * ({@link desiredGrantsForRule}).
    *
-   * `strict`: a failed read is rethrown rather than answered as no rows, so a
-   * caller that would revoke on the answer revokes nothing (the declared-rule
-   * backfill, which records a version on success).
+   * EVERY matched row, read in keyset pages (`readEveryKeysetPage`, the
+   * declared-rule reconcile's own paged read). It used to be one read capped
+   * at 5,000 rows, and every caller diffs its answer against the rule's
+   * grants: a rule matching more than 5,000 records in one organization had
+   * the grants on the rest revoked, or never written, with no warning.
+   *
+   * All or nothing. A read that fails, on any page, rejects: the rows read
+   * before it are never answered, and a failure is never answered as "matches
+   * nothing". Either answer would be diffed against the rule's grants and
+   * revoke the ones it left out. The caller's pass ends there with every grant
+   * as it was, and the caller reports it (the evaluate endpoint answers the
+   * error; the object and membership passes log it per rule; the declared-rule
+   * backfill records no version).
+   *
+   * One cause is not a failed read but a verdict on the criteria: the engine
+   * refuses the query itself with a declared client error, `INVALID_FILTER` or
+   * `INVALID_FIELD` with status 400, confirmed by a field the criteria names
+   * that the object does not register, or by the service's own re-check of the
+   * criteria with the spec's pure filter checks ({@link isConfirmedCriteriaRefusal}),
+   * so no later pass can read it either. A refusal only a driver gives is not
+   * confirmed and is handled as below. That rule matches nothing: the answer is no rows, so its existing
+   * grants are revoked, said once per rule at `error` with the remedy. It is
+   * the verdict {@link matchRecord} gives the per-record half on the same
+   * refusal. Every other failure (an outage, a timeout, an unknown error)
+   * rethrows as above and revokes nothing; the next pass reads again.
    */
-  private async findMatchingRows(rule: SharingRuleRow, fields: string[], strict = false): Promise<Record<string, unknown>[]> {
+  private async findMatchingRows(rule: SharingRuleRow, fields: string[]): Promise<Record<string, unknown>[]> {
     if (this.isInertMatchAll(rule)) return [];
     // [#10119] The rule's own organization, when it has one — and nowhere
     // when it may sweep nowhere (ADR-0131 D8, {@link criteriaContext}).
     const context = this.sweepContextOrReport(rule);
     if (!context) return [];
-    const filter = (rule.criteria ?? {}) as any;
+    const filter = (rule.criteria ?? {}) as Record<string, unknown>;
     try {
-      const rows = await this.engine.find(rule.object_name, {
+      return await readEveryKeysetPage(
+        { find: (object, options) => this.engine.find(object, { ...options, context }) },
+        rule.object_name,
         filter,
         fields,
-        limit: 5000,
-        context,
-      });
-      return Array.isArray(rows) ? rows : [];
+      );
     } catch (err: any) {
-      this.logger?.warn?.('[sharing-rule] criteria query failed', { rule: rule.name, error: err?.message });
-      if (strict) throw err;
-      return [];
+      const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
+      if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) {
+        this.reportCriteriaRefusedOnce(rule, err);
+        return [];
+      }
+      this.logger?.warn?.(
+        '[sharing-rule] criteria read failed — this pass of the rule stopped there and revoked nothing on the ' +
+          'strength of it; its grants are unchanged until a later pass reads every matching record',
+        { rule: rule.name, error: err?.message },
+      );
+      throw err;
     }
+  }
+
+  /**
+   * A criteria the engine refuses with a declared client error matches nothing
+   * ({@link findMatchingRows}); said once per rule per process, at `error`: the
+   * rule looks configured and grants nobody until its criteria are fixed.
+   */
+  private reportCriteriaRefusedOnce(rule: SharingRuleRow, err: { code?: unknown; message?: unknown }): void {
+    const key = String(rule.id ?? rule.name);
+    if (this.criteriaRefusalReported.has(key)) return;
+    this.criteriaRefusalReported.add(key);
+    const message =
+      `[sharing-rule] sharing rule '${rule.name ?? rule.id}' has criteria the engine refuses (${String(err.code)}), ` +
+      'so it matches no record and its grants are revoked. Remedy: fix the rule\'s criteria to name fields the ' +
+      'object has, with values of their type, then evaluate the rule again.';
+    const meta = { rule: rule.name ?? rule.id, object: rule.object_name, code: err.code, error: err.message };
+    if (this.logger?.error) this.logger.error(message, meta);
+    else this.logger?.warn?.(message, meta);
   }
 
   /**
@@ -2354,10 +2404,10 @@ export class SharingRuleService implements ISharingRuleService {
    * rule-wide recipient list to multiply by. `expandedUsers` for that kind is
    * the number of DISTINCT users across the matched records.
    */
-  private async desiredGrantsForRule(rule: SharingRuleRow, strict = false): Promise<DesiredGrantSet> {
+  private async desiredGrantsForRule(rule: SharingRuleRow): Promise<DesiredGrantSet> {
     const desired = new Map<string, DesiredGrant>();
     if (rule.recipient_type === 'field') {
-      const rows = (await this.findMatchingRows(rule, ['id', rule.recipient_id], strict))
+      const rows = (await this.findMatchingRows(rule, ['id', rule.recipient_id]))
         .filter((r) => r.id != null && String(r.id) !== '');
       const users = new Set<string>();
       for (const row of rows) {
@@ -2369,7 +2419,7 @@ export class SharingRuleService implements ISharingRuleService {
       }
       return { desired, matchedRecords: rows.length, expandedUsers: users.size };
     }
-    const matchedIds = await this.findMatchingRecords(rule, strict);
+    const matchedIds = await this.findMatchingRecords(rule);
     const users = await this.expandRecipient(rule);
     for (const recordId of matchedIds) {
       for (const userId of users) desired.set(`${recordId}::${userId}`, { record_id: recordId, recipient_id: userId });
@@ -2813,15 +2863,10 @@ export class SharingRuleService implements ISharingRuleService {
    * continues.
    */
   private async reconcile(rule: SharingRuleRow, desiredSet: DesiredGrantSet): Promise<SharingRuleReconcilePassResult> {
-    const existing = await this.engine.find('sys_record_share', {
-      where: ruleGrantScope(rule),
-      fields: ['id', 'record_id', 'recipient_id', 'access_level'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    const existing = await this.readRuleGrants(ruleGrantScope(rule), ['id', 'record_id', 'recipient_id', 'access_level']);
     const desired = desiredSet.desired;
     const existingMap = new Map<string, any>();
-    for (const row of (existing ?? [])) existingMap.set(`${row.record_id}::${row.recipient_id}`, row);
+    for (const row of existing) existingMap.set(`${row.record_id}::${row.recipient_id}`, row);
 
     let created = 0;
     let updated = 0;
@@ -2934,19 +2979,32 @@ export class SharingRuleService implements ISharingRuleService {
     }, skipped);
   }
 
-  /** Revoke every grant `scope` names ({@link ruleGrantScope}), one row at a time through the sharing service. */
+  /**
+   * Revoke every grant `scope` names ({@link ruleGrantScope}), one row at a time through the sharing service,
+   * page by page in `id` order until a read comes back empty ({@link keysetPages}).
+   */
   private async purgeGrants(scope: Record<string, unknown>): Promise<number> {
-    const existing = await this.engine.find('sys_record_share', {
-      where: scope,
-      fields: ['id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
     let revoked = 0;
-    for (const row of (existing ?? [])) {
-      await this.sharing.revoke((row as any).id, SYSTEM_CTX);
-      revoked += 1;
+    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', scope, ['id'])) {
+      for (const row of page) {
+        await this.sharing.revoke(String(row.id), SYSTEM_CTX);
+        revoked += 1;
+      }
     }
     return revoked;
+  }
+
+  /** Elevated reads with no tenant, for the keyset reads of `sys_record_share`. */
+  private systemReadPort(): KeysetReadPort {
+    return { find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }) };
+  }
+
+  /**
+   * Every grant `scope` names, read in `id` order page by page until a read comes back empty
+   * ({@link readEveryKeysetPage}), all or nothing: a page that fails rejects the read before
+   * the caller diffs or revokes anything. `fields` must name `id`.
+   */
+  private readRuleGrants(scope: Record<string, unknown>, fields: string[]): Promise<Record<string, unknown>[]> {
+    return readEveryKeysetPage(this.systemReadPort(), 'sys_record_share', scope, fields);
   }
 }

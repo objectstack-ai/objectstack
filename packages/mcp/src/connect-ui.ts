@@ -95,9 +95,9 @@ export const CONNECT_AGENT_PAGE: Page = {
           type: 'page:header',
           properties: {
             title: 'Connect an AI Assistant',
-            subtitle:
-              'Work in this system from Claude, Doubao and other AI assistants. ' +
-              'Each one acts as you: it sees and changes only what your own permissions allow.',
+            // One line on what connecting does. That an assistant acts as the
+            // person is said once on the page, under the widget's Connected rail.
+            subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
             // `icon` removed here (#6946): `page:header` never drew one — retired from the spec.
           },
         },

@@ -30,6 +30,13 @@ export const fr: TranslationData = {
         grp_account_security: { label: 'Sécurité' },
         grp_account_developer: { label: 'Développeur' },
         grp_account_ai_assistant: { label: 'Assistant IA' },
+        grp_account_menu: { label: 'Menu du compte' },
+        grp_account_menu_organization: { label: 'Organisation' },
+        grp_account_menu_admin: { label: 'Administration' },
+        nav_account_menu_organizations: { label: 'Mes organisations' },
+        nav_account_menu_create_organization: { label: 'Créer une organisation' },
+        nav_account_menu_settings: { label: 'Paramètres du compte' },
+        nav_account_menu_setup: { label: 'Configuration' },
         nav_account_profile: { label: 'Profil' },
         nav_account_mobile_app: { label: 'Application mobile' },
         nav_account_notifications: { label: 'Notifications' },
@@ -271,9 +278,7 @@ export const fr: TranslationData = {
     },
     connect_agent: {
       label: 'Connecter un assistant IA',
-      subtitle:
-        'Travaillez dans ce système depuis Claude, Doubao et d’autres assistants IA. '
-        + 'Chacun agit en votre nom : il ne voit et ne modifie que ce que vos propres autorisations permettent.',
+      subtitle: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

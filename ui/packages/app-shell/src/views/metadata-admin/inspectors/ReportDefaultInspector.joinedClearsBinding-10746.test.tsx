@@ -38,6 +38,8 @@
  * tells an own key holding `undefined` from a missing one.
  */
 
+// Pay the dynamic `@objectstack/lint` load at collection, never inside a case's clocked window.
+import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -117,7 +119,7 @@ type Patch = Record<string, unknown>;
 async function switchType(draft: Record<string, unknown>, optionLabel: string): Promise<Patch> {
   const onPatch = vi.fn<(patch: Patch) => void>();
   render(<ReportDefaultInspector {...baseProps} draft={draft} onPatch={onPatch} readOnly={false} />);
-  await userEvent.click(screen.getByRole('combobox', { name: 'Report type' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Report format' }));
   await userEvent.click(await screen.findByRole('option', { name: optionLabel }));
   expect(onPatch, 'the type picker commits exactly one patch').toHaveBeenCalledTimes(1);
   return onPatch.mock.calls[0][0];

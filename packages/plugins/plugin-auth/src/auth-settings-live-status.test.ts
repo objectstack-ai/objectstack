@@ -41,6 +41,7 @@ import {
   registerSettingsRoutes,
 } from '@objectstack/service-settings';
 import { AuthPlugin } from './auth-plugin.js';
+import { VERIFY_EMAIL_CODE_COUNT_PATH } from './email-verification-code.js';
 import type { AuthManager } from './auth-manager.js';
 import {
   AUTH_LIVE_STATUS_COPY,
@@ -678,7 +679,16 @@ describe('Setup → Authentication states the auth rate limit that runs while no
   const instanceRateLimit = async (manager: AuthManager) => {
     const auth: any = await manager.getAuthInstance();
     const context = await auth.$context;
-    return { received: auth.options.rateLimit ?? {}, resolved: context.rateLimit };
+    // Every instance carries the verification-code door's own rule, at the
+    // path code requests are counted under (`email-verification-code.ts`); a
+    // saved pair names no rule there, so what is read below is everything
+    // beside it.
+    const { [VERIFY_EMAIL_CODE_COUNT_PATH]: codeDoorRule, ...rules } = context.rateLimit.customRules ?? {};
+    expect(typeof codeDoorRule).toBe('function');
+    return {
+      received: auth.options.rateLimit ?? {},
+      resolved: { ...context.rateLimit, customRules: Object.keys(rules).length ? rules : undefined },
+    };
   };
   /** The per-endpoint cap a saved pair writes, as the auth instance holds it. */
   const SIGN_IN = '/sign-in/email';

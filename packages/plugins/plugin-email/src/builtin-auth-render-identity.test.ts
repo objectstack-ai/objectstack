@@ -37,6 +37,7 @@ const DATA = {
   user: { name: 'Ada <Lovelace>', email: 'ada@example.test' },
   resetUrl: 'https://example.test/reset?token=a1&next=/home',
   verificationUrl: 'https://example.test/verify?token=v1&next=/home',
+  verificationCode: '305417',
   magicLinkUrl: 'https://example.test/magic?token=m1&next=/home',
   acceptUrl: 'https://example.test/accept?invite=i1&next=/home',
   setPasswordUrl: 'https://example.test/reset-password/s1?callbackURL=%2Fset&next=/home',
@@ -101,23 +102,43 @@ const RENDERED: Record<string, { subject: string; html: string; text: string }> 
   },
   'auth.verify_email@en-US': {
     subject: 'Verify your Acme & <Co> email address',
-    html: '6762966601763f062f4d94fd4ce92fefc5e70f3c633dfb36192e0b49fe6435da',
-    text: 'c092293bd22ebe603584b17313fe69630ef7e02afd902c9afcfccf3926606615',
+    html: '5fc1a46e5b4ec855d3d7d284becc45c85acd31fb433f7f16de4731ab3bf95e20',
+    text: 'ab52268b85ea3fe4d59ba4952135a66fa02c4710a97d8ece43b22b5ea1ca8c76',
   },
   'auth.verify_email@zh-CN': {
     subject: '验证您的 Acme & <Co> 邮箱地址',
-    html: '0ebe7296b2561b3e668f22224a956980ed7544d1471f09fe2c0c2275500681af',
-    text: '3f671f4982e6c2b6f921a4bc3bebd628f43f01f9eef9442c237673938b6c9cbf',
+    html: 'd8aecff24147322bd0649326bcbea0261080c55cc845c69959da53e0a35e1c3b',
+    text: '5ddb72b1e66f6f311b70be4ef0acd16a2393b4ad6e9d7df7e8f199307abf3d81',
   },
   'auth.verify_email@ja-JP': {
     subject: 'Acme & <Co> のメールアドレスを確認してください',
-    html: '2e67b8f21d18a649b423bdd5de14fa5ed03c3c07a14e3d630da4b589f4855c1c',
-    text: 'cd091abab8124673ab214481086c0ca5d1cd06c876fa1c015b68e5f75f9e7326',
+    html: 'dd8adec6070b8a04b5f7fdd62a9426db429d594cc61554537ffe98c5842ece39',
+    text: 'fec2130f38982859210c858da725998b7cae9791589435094e3a50b8d5d1f370',
   },
   'auth.verify_email@es-ES': {
     subject: 'Verifica tu dirección de correo de Acme & <Co>',
-    html: '663f7eeff9a5f300e7603b5f83301565b1c09e278525e351dd4cd89ddcd01b85',
-    text: '13ec3fae02bbf5ec0a984705d290f5a1c86d5516736cb82a42887f5be235be11',
+    html: '08c721cc87ccc650d9b343112b586c164e7c956f1de149ed6aeb8f13d7d62de2',
+    text: 'eaf5f550bc0e85b1011f523c1a1a5fce89566a11cd0d4a02b0eba4e0666369e4',
+  },
+  'auth.confirm_email_change@en-US': {
+    subject: 'Confirm your new Acme & <Co> email address',
+    html: 'f480f552a78a6762d3b9636ef438fa269b62b00759d5210be8dad8c05f44aa05',
+    text: 'e264c25ca1072bd470a41f304cff564b727d6808945312ee30130045a918bcfe',
+  },
+  'auth.confirm_email_change@zh-CN': {
+    subject: '确认您的 Acme & <Co> 新邮箱地址',
+    html: '6164d9931b02517c10ddc087f7ce08feebba5f8134523e5efdfc6aa5324138bb',
+    text: 'b55d6475417d23894123c6a77ba4ae1b87fa4dd9c51bddb1cdeabf192e2681b6',
+  },
+  'auth.confirm_email_change@ja-JP': {
+    subject: 'Acme & <Co> の新しいメールアドレスを確認してください',
+    html: '7de0882c7b5892c6b6f16f0f1425d5a12b19e236792f7f4d3c1b37f25928f6e7',
+    text: '595174ad8f49ea49284ba8e3b381ba8ae5390871bc265b1d9458febae2aaa970',
+  },
+  'auth.confirm_email_change@es-ES': {
+    subject: 'Confirma tu nueva dirección de correo de Acme & <Co>',
+    html: '6e6381da3678944d9b0cb485972a6852988012ddbb8e5375e5ac5602cf25d308',
+    text: '78a6baf8c957b4681beeb8f928333ca2f036810b60c5706d5677fe5809f77d2e',
   },
   'auth.magic_link@en-US': {
     subject: 'Your Acme & <Co> sign-in link',
@@ -362,7 +383,7 @@ describe('every built-in auth mail renders byte-identical from the registry', ()
       };
     }
 
-    expect(Object.keys(rendered)).toHaveLength(40);
+    expect(Object.keys(rendered)).toHaveLength(44);
     expect(rendered).toEqual(RENDERED);
   });
 });
