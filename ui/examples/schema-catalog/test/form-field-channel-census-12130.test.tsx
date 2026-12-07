@@ -305,13 +305,16 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
   // objectstack#35688 — the list grid's cell editor (`ObjectGrid` through
   // `FieldEditWidget`) sets these two; a form never does. The typed inputs,
   // rating and record pickers read them since S3 (objectstack#36023); radio
-  // and checkboxes since objectstack#40007.
+  // and checkboxes since objectstack#40007; `inCell` alone also by the code
+  // and JSON boxes (objectstack#40010), which size the in-place popover.
   inCell: {
     readers: [
-      'props@fields/src/widgets/CheckboxesField.tsx', 'props@fields/src/widgets/ColorField.tsx',
+      'props@fields/src/widgets/CheckboxesField.tsx', 'props@fields/src/widgets/CodeField.tsx',
+      'props@fields/src/widgets/ColorField.tsx',
       'props@fields/src/widgets/CurrencyField.tsx', 'props@fields/src/widgets/EmailField.tsx',
       'props@fields/src/widgets/LookupField.tsx', 'props@fields/src/widgets/MultiSelectField.tsx',
-      'props@fields/src/widgets/NumberField.tsx', 'props@fields/src/widgets/PercentField.tsx',
+      'props@fields/src/widgets/NumberField.tsx', 'props@fields/src/widgets/ObjectField.tsx',
+      'props@fields/src/widgets/PercentField.tsx',
       'props@fields/src/widgets/PhoneField.tsx', 'props@fields/src/widgets/RadioField.tsx',
       'props@fields/src/widgets/RatingField.tsx', 'props@fields/src/widgets/TagsField.tsx',
       'props@fields/src/widgets/TextField.tsx', 'props@fields/src/widgets/TimeField.tsx',
