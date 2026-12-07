@@ -25,7 +25,12 @@
  * (`protocol.datasource-driver-change-carry-forward-39737.test.ts`).
  */
 import { describe, expect, it } from 'vitest';
-import { assertEngineFindOnePredicate, assertEngineUpdateDispatch, hashSpec } from '@objectstack/metadata-core';
+import {
+  assertEngineDeleteDispatch,
+  assertEngineFindOnePredicate,
+  assertEngineUpdateDispatch,
+  hashSpec,
+} from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { DatasourceAdminServicePlugin } from '@objectstack/service-datasource';
 // Pays these dist-resolved deps' first load at collection, never inside a clocked case.
@@ -71,6 +76,7 @@ function makeEngine() {
       return { id: row.id };
     },
     async delete(_table: string, opts: { where: Row }) {
+      assertEngineDeleteDispatch(opts);
       const i = rows.findIndex((r) => matches(r, opts.where));
       if (i >= 0) rows.splice(i, 1);
       return true;
