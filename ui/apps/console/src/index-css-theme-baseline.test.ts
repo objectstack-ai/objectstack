@@ -138,3 +138,31 @@ describe('the console and the library share one baseline (#40006)', () => {
     },
   );
 });
+
+/**
+ * The boot splash paints before any stylesheet loads, so `index.html` inlines
+ * the accent as a literal on its progress bar. Nothing read that copy before
+ * item 19 of objectstack-ai/objectstack#40006: it kept the old blue while the
+ * sheet moved. Each mode's literal must equal that mode's `--primary`.
+ */
+describe('the boot splash progress bar draws the sheet accent (#40006)', () => {
+  const html = fs.readFileSync(path.resolve(HERE, '../index.html'), 'utf8');
+  const style = strip(html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '');
+
+  /** The one `background` of the rule whose whole selector is `selector` (a rule boundary before it). */
+  function splashBackground(selector: string): string | undefined {
+    const escaped = selector.replace(/[.*:[\]'=()#]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const rules = [...style.matchAll(new RegExp(`(?:^|[{}])\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g'))];
+    expect(rules, selector).toHaveLength(1);
+    return rules[0][1].match(/(?:^|[;\s])background\s*:\s*([^;]+);/)?.[1].trim();
+  }
+
+  it.each([
+    [':root', '#boot-splash .bs-fill'],
+    ['.dark', ":root[data-boot-theme='dark'] #boot-splash .bs-fill"],
+  ])('the %s accent is the literal on %s', (sheetSelector, splashSelector) => {
+    const primary = declarations(blocks(CONSOLE, sheetSelector)).get('--primary');
+    expect(primary).toBeTruthy();
+    expect(splashBackground(splashSelector)).toBe(`hsl(${primary})`);
+  });
+});
