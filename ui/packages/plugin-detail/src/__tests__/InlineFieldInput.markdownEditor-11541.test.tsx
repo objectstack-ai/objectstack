@@ -204,27 +204,28 @@ describe('objectui#11541 — a markdown save reads back unchanged, newlines incl
 });
 
 // ---------------------------------------------------------------------------
-// html / richtext — unchanged: still no editor
+// html / richtext — routed to the same multi-line editor since objectstack#40011
 // ---------------------------------------------------------------------------
 
-describe('objectui#11541 — `html` and `richtext` still open no editor', () => {
+describe('objectstack#40011 — `html` and `richtext` edit in the same multi-line editor', () => {
   const MARKUP: Record<string, string> = { html: '<p>a</p>\n<p>b</p>', richtext: '<p>a</p>' };
 
   for (const type of ['html', 'richtext']) {
-    it(`a \`${type}\` row has no affordance, and no editor in edit mode`, () => {
+    it(`a \`${type}\` row has the affordance, and one editor in edit mode`, () => {
       const schema = { fields: { body: { type, label: 'Body' } } };
       const section = { fields: [{ name: 'body', label: 'Body' }] } as unknown as DetailViewSection;
       render(
         <DetailSection section={section} data={{ body: MARKUP[type] }} objectSchema={schema} onEnterInlineEdit={vi.fn()} />,
       );
-      expect(hasPencil()).toBe(false);
+      expect(hasPencil()).toBe(true);
       const { container } = render(
         <DetailSection section={section} data={{ body: MARKUP[type] }} objectSchema={schema} isEditing onEnterInlineEdit={vi.fn()} />,
       );
-      expect(editors(container)).toHaveLength(0);
+      expect(editors(container)).toHaveLength(1);
+      expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe(MARKUP[type]);
     });
 
-    it(`a \`${type}\` highlight opens no editor inside the edit session`, () => {
+    it(`a \`${type}\` highlight opens the editor inside the edit session`, () => {
       function EnterEdit() {
         const inline = useInlineEdit();
         return <button type="button" onClick={() => inline!.enter('body')}>enter-edit</button>;
@@ -240,7 +241,7 @@ describe('objectui#11541 — `html` and `richtext` still open no editor', () => 
         </InlineEditProvider>,
       );
       fireEvent.click(screen.getByText('enter-edit'));
-      expect(editors(container)).toHaveLength(0);
+      expect(editors(container)).toHaveLength(1);
     });
   }
 });
