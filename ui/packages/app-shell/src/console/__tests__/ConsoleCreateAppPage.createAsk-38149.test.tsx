@@ -21,7 +21,17 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MetadataClient } from '@object-ui/data-objectstack';
 
 type Write = { method: string; path: string; mode: string | null; packageId: string | null; ifNoneMatch: string | null };
-const server = { writes: [] as Write[] };
+const server = {
+  writes: [] as Write[],
+  /** objectstack#40125 — each PUT's `?createOnly=` values, in order. */
+  createOnly: [] as string[][],
+  /**
+   * objectstack#40125 — the apps the package already holds, name to label
+   * (`undefined` = none of its own): a create's PUT over one is refused, and
+   * the package's published list serves them.
+   */
+  taken: new Map<string, string | undefined>(),
+};
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -30,6 +40,19 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const method = (init?.method ?? 'GET').toUpperCase();
   const url = new URL(String(input), 'http://console.test');
   if (method === 'PUT' || method === 'POST') {
+    if (method === 'PUT') {
+      const createOnly = url.searchParams.getAll('createOnly');
+      server.createOnly.push(createOnly);
+      const name = decodeURIComponent(url.pathname.split('/').pop() ?? '');
+      if (createOnly.includes('true') && server.taken.has(name)) {
+        return json(409, {
+          error: 'conflict',
+          code: 'METADATA_CONFLICT',
+          message: `app/${name}: this save is a create (createOnly), but "${name}" is held`,
+          currentVersion: 'hmac-sha256:held',
+        });
+      }
+    }
     server.writes.push({
       method,
       path: url.pathname,
@@ -39,6 +62,10 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     });
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: method === 'PUT' ? 'draft' : 'active' });
   }
+  if (method === 'GET' && url.pathname === '/api/v1/meta/app') {
+    return json(200, [...server.taken].map(([name, label]) => (label === undefined ? { name } : { name, label })));
+  }
+  if (method === 'GET' && url.pathname === '/api/v1/meta/_drafts') return json(200, []);
   return json(404, { error: { code: 'NOT_FOUND', message: 'absent' } });
 }
 
@@ -60,7 +87,15 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
     const [answer, setAnswer] = React.useState<string>('');
     return (
       <div>
-        <button type="button" onClick={() => void saveApp?.('crm_lite', { name: 'crm_lite', label: 'CRM Lite' }).then((ok) => setAnswer(String(ok)))}>
+        <button
+          type="button"
+          onClick={() =>
+            void saveApp?.('crm_lite', { name: 'crm_lite', label: 'CRM Lite' }).then(
+              (ok) => setAnswer(String(ok)),
+              (err: unknown) => setAnswer(`refused: ${err instanceof Error ? err.message : String(err)}`),
+            )
+          }
+        >
           finish
         </button>
         <output data-testid="wizard-answer">{answer}</output>
@@ -73,6 +108,8 @@ import { ConsoleCreateAppPage } from '../ConsoleCreateAppPage';
 
 beforeEach(() => {
   server.writes = [];
+  server.createOnly = [];
+  server.taken.clear();
   client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 });
 afterEach(() => cleanup());
@@ -97,6 +134,41 @@ describe('the console create-app route asks for the package (objectstack#38149)'
     fireEvent.click(screen.getByText('finish'));
     fireEvent.click(within(await screen.findByTestId('package-create-ask')).getByTestId('package-create-ask-cancel'));
     await waitFor(() => expect(screen.getByTestId('wizard-answer')).toHaveTextContent('false'));
+    expect(server.writes).toEqual([]);
+  });
+});
+
+describe('the console create-app route is a create: createOnly, and the door\'s refusal (objectstack#40125)', () => {
+  async function finishInto(packageId: string) {
+    render(<ConsoleCreateAppPage />);
+    fireEvent.click(screen.getByText('finish'));
+    const dialog = await screen.findByTestId('package-create-ask');
+    fireEvent.click(await within(dialog).findByTestId(`package-create-ask-option-${packageId}`));
+    fireEvent.click(within(dialog).getByTestId('package-create-ask-continue'));
+  }
+
+  it('the draft carries createOnly=true, once, beside the first-write pin', async () => {
+    await finishInto('app.alpha');
+    await waitFor(() => expect(screen.getByTestId('wizard-answer')).toHaveTextContent('true'));
+    expect(server.createOnly).toEqual([['true']]);
+  });
+
+  it('a name the package holds is refused 409 METADATA_CONFLICT: the wizard is told in the taken-name sentence naming the holder\'s label, nothing is published', async () => {
+    server.taken.set('crm_lite', 'Field Operations');
+    await finishInto('app.alpha');
+    const sentence =
+      'This package already has an item of type Application with the identifier “crm_lite”: Field Operations. Open it, or choose another identifier.';
+    await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(`refused: ${sentence}`));
+    expect(server.writes).toEqual([]);
+  });
+
+  it('a holder with no label of its own is named once, by its identifier, never twice', async () => {
+    server.taken.set('crm_lite', undefined);
+    await finishInto('app.alpha');
+    await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(
+      'refused: This package already has an item of type Application with the identifier “crm_lite”. Open it, or choose another identifier.',
+    ));
+    expect(screen.getByTestId('wizard-answer').textContent!.split('crm_lite')).toHaveLength(2);
     expect(server.writes).toEqual([]);
   });
 });

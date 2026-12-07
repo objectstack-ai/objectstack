@@ -3112,6 +3112,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.explain.ruleKind.rls_policy': 'RLS policy',
   // Access pillar: a create over a taken identifier, and the draft discard (objectstack#26836).
   'engine.studio.access.createTaken': 'This package already has a permission set with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.access.createTakenNoLabel': 'This package already has a permission set with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.access.createTakenElsewhere': 'A permission set with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.access.createDraftTaken': 'A draft permission set with the identifier “{name}” already exists. Choose another identifier.',
   'engine.studio.access.discardConfirm': 'Discard the pending draft of “{item}”? The published set stays as it is; only its unpublished changes are removed.',
@@ -3121,10 +3122,13 @@ const STUDIO_EN: Record<string, string> = {
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': 'Open “{label}”',
   'engine.studio.create.taken': 'This package already has an item of type {type} with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.create.takenNoLabel': 'This package already has an item of type {type} with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.auto.createTaken': 'This package already has an automation with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.auto.createTakenNoLabel': 'This package already has an automation with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.auto.createTakenElsewhere': 'An automation with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.app.createTaken': 'An app with the identifier “{name}” already exists: {label}. Choose another identifier.',
   'engine.studio.data.createTaken': 'This package already has an object with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.data.createTakenNoLabel': 'This package already has an object with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.data.createTakenElsewhere': 'An object with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   // The rest of engine.studio.* (all but engine.studio.inspector) and the
   // metadata preview panes (engine.*Preview, engine.previewShell; the doc, book,
