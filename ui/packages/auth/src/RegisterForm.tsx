@@ -126,6 +126,13 @@ export interface RegisterFormProps {
    * Unset, the form is unchanged.
    */
   turnstileSiteKey?: string;
+  /**
+   * The line drawn right under the submit button, saying what creating the
+   * account agrees to (objectstack#39869): the host composes it, typically
+   * from the terms and privacy links its server serves. Unset, nothing is
+   * drawn there.
+   */
+  consent?: React.ReactNode;
 }
 
 /** The confirm field's own error line, named by its `aria-describedby`. */
@@ -222,6 +229,7 @@ export function RegisterForm({
   labels = {},
   errorMessages,
   turnstileSiteKey,
+  consent,
 }: RegisterFormProps) {
   const { signUp, isLoading } = useAuth();
   const [name, setName] = useState('');
@@ -443,6 +451,11 @@ export function RegisterForm({
             {isLoading && <AuthSpinner />}
             {isLoading ? l.submittingButton : l.submitButton}
           </button>
+          {consent ? (
+            <p className="text-center text-xs text-muted-foreground" data-testid="register-consent">
+              {consent}
+            </p>
+          ) : null}
         </form>
       </div>
 

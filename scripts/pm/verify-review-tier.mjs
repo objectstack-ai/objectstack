@@ -63,7 +63,9 @@
  * Exit: 0 served at the tier · 1 refused (the reason is printed) · 2 usage.
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
 import { isEntrypoint } from '../invoked-as.mjs';
 import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME } from './dispatch-gates.mjs';
@@ -205,6 +207,48 @@ export function verifyReviewTranscriptFile(path, tier = CONTRACT_REVIEW_TIER) {
   return judgeReviewTranscript(text, tier);
 }
 
+/**
+ * Does this HOST keep a session transcript — any `SLUG/SESSION.jsonl` directly under a projects directory
+ * (`$CLAUDE_CONFIG_DIR/projects` when that is set, and `$HOME/.claude/projects`)? The declared-tier route
+ * (`TIER_DECLARED_LINE`, ruling record 7463159328) is for a host that keeps NONE, so a writer refuses the line
+ * where this answers `held` (review 7463721907, S2 item 3).
+ *
+ * The narrowest probe that is honest, measured: the harness's session id names no directory under the projects
+ * directory on the host the card measured, and `SLUG` is spelled from the directory the session was LAUNCHED in,
+ * which a script cannot see — so neither the session nor the project can be picked out, and any session transcript
+ * of the host counts. Sub-agent files deeper in the tree are not looked for: the session file sits beside them.
+ * Fail closed: a projects directory that exists but cannot be read answers `held` (a transcript may be there); only
+ * one that is absent (ENOENT, ENOTDIR) answers nothing. Pure but for the directory reads; `env` is injectable so the
+ * self-test drives a fake HOME. ⛔ The answer carries no path: a caller may print it.
+ *
+ * @returns {{ held: boolean, reason: string }}
+ */
+export function hostTranscriptHeld(env = process.env) {
+  const home = typeof env.HOME === 'string' && env.HOME !== '' ? env.HOME : homedir();
+  const roots = [...(typeof env.CLAUDE_CONFIG_DIR === 'string' && env.CLAUDE_CONFIG_DIR !== '' ? [join(env.CLAUDE_CONFIG_DIR, 'projects')] : []), join(home, '.claude', 'projects')];
+  const absent = (err) => err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+  for (const root of roots) {
+    let slugs;
+    try {
+      slugs = readdirSync(root, { withFileTypes: true });
+    } catch (err) {
+      if (absent(err)) continue;
+      return { held: true, reason: `a projects directory could not be read (${err?.code ?? 'read error'}), so a session transcript there cannot be ruled out` };
+    }
+    for (const slug of slugs.filter((d) => d.isDirectory())) {
+      let files;
+      try {
+        files = readdirSync(join(root, slug.name), { withFileTypes: true });
+      } catch (err) {
+        if (absent(err)) continue;
+        return { held: true, reason: `a project directory could not be read (${err?.code ?? 'read error'}), so a session transcript there cannot be ruled out` };
+      }
+      if (files.some((f) => !f.isDirectory() && f.name.endsWith('.jsonl'))) return { held: true, reason: 'this host keeps a session transcript (a SESSION.jsonl under its projects directory)' };
+    }
+  }
+  return { held: false, reason: 'this host keeps no session transcript (no SESSION.jsonl under its projects directory)' };
+}
+
 /** The one-line verdict a caller prints. ⛔ No model identifier, no path. */
 export function verdictText(verdict) {
   return verdict.ok
@@ -225,8 +269,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'refuses: the fallback notice in a harness entry, and only there': 3,
   'refuses: no model field, empty, unparseable or unreadable': 6,
   'output: no model identifier and no path in any verdict line': 2,
+  'host: whether a session transcript is kept, on a fake HOME': 6,
 });
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 7;
 
 function selfTest() {
   const TIER = CONTRACT_REVIEW_TIER;
@@ -332,6 +377,31 @@ function selfTest() {
   ];
   t('no verdict line carries the tier value or the other model', lines.every((l) => !l.includes(TIER) && !l.includes(OTHER)));
   t('no verdict line carries the path it read', lines.every((l) => !l.includes('/nonexistent/')));
+
+  battery('host: whether a session transcript is kept, on a fake HOME');
+  const fake = mkdtempSync(join(tmpdir(), 'verify-review-tier-host-'));
+  try {
+    const home = (name) => join(fake, name);
+    const projects = (name) => join(home(name), '.claude', 'projects');
+    mkdirSync(home('none'), { recursive: true });
+    mkdirSync(join(projects('bare'), '-home-user', '9988e7c8', 'tool-results'), { recursive: true });
+    mkdirSync(join(projects('kept'), '-home-user'), { recursive: true });
+    writeFileSync(join(projects('kept'), '-home-user', 'SESSION.jsonl'), '{}\n', 'utf8');
+    mkdirSync(join(projects('deep'), '-home-user', 'SESSION', 'subagents'), { recursive: true });
+    writeFileSync(join(projects('deep'), '-home-user', 'SESSION', 'subagents', 'agent-1.jsonl'), '{}\n', 'utf8');
+    mkdirSync(join(home('cfg'), 'alt', 'projects', 'slug'), { recursive: true });
+    writeFileSync(join(home('cfg'), 'alt', 'projects', 'slug', 'S.jsonl'), '{}\n', 'utf8');
+    mkdirSync(home('file'), { recursive: true });
+    writeFileSync(join(home('file'), '.claude'), 'not a directory', 'utf8');
+    t('a HOME with no projects directory, or one not a directory, keeps no transcript', !hostTranscriptHeld({ HOME: home('none') }).held && !hostTranscriptHeld({ HOME: home('file') }).held);
+    t('⭐ the card\'s host, measured: a session directory holding only tool results keeps no transcript', !hostTranscriptHeld({ HOME: home('bare') }).held);
+    t('⛔ a SESSION.jsonl under a project slug is a transcript kept', hostTranscriptHeld({ HOME: home('kept') }).held);
+    t('a sub-agent file deeper in the tree alone is not looked for (the session file sits beside it)', !hostTranscriptHeld({ HOME: home('deep') }).held);
+    t('⛔ CLAUDE_CONFIG_DIR is probed too, beside HOME', hostTranscriptHeld({ HOME: home('none'), CLAUDE_CONFIG_DIR: join(home('cfg'), 'alt') }).held);
+    t('no answer carries the path it probed', [home('none'), home('kept')].map((h) => hostTranscriptHeld({ HOME: h }).reason).every((r) => !r.includes(fake)));
+  } finally {
+    rmSync(fake, { recursive: true, force: true });
+  }
 
   const floorFailure = (message) => {
     failed += 1;

@@ -453,3 +453,20 @@ describe('DatePickerField — a click in the text box opens the calendar (object
     expect(popover()).toBeNull();
   });
 });
+
+describe('DatePickerField — the quick picks share one quiet style (objectstack#40001)', () => {
+  it('today, tomorrow, next week and no date are the same 28px text button', () => {
+    render(<DatePickerField value="2026-10-16" onChange={() => {}} field={FIELD} inCell />);
+    const picks = within(screen.getByTestId('date-picker-quick-picks')).getAllByRole('button');
+    expect(picks).toHaveLength(4);
+    const styles = new Set(picks.map((b) => b.className));
+    expect(styles.size).toBe(1);
+    const classes = picks[0].className.split(/\s+/);
+    // The ghost variant: a background on hover only, no outline of its own.
+    expect(classes).toEqual(expect.arrayContaining(['hover:bg-accent', 'h-7', 'text-muted-foreground']));
+    expect(classes).not.toContain('border-input');
+    expect(classes).not.toContain('h-9');
+    // Below `sm` the phone's touch height is kept.
+    expect(classes).toEqual(expect.arrayContaining(['min-h-[44px]', 'sm:min-h-0']));
+  });
+});
