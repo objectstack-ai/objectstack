@@ -26,6 +26,7 @@ export const jaJP: PlatformTranslationData = {
         api_key: { title: 'API キー' },
         from_address: { title: '差出人アドレス' },
         delivery: { title: '配信方法', description: '送信メールをプロバイダーに渡す方法。' },
+        notifications: { title: '通知メール', description: '通知メールで受信者に表示する内容。' },
       },
       keys: {
         provider: {
@@ -55,6 +56,10 @@ export const jaJP: PlatformTranslationData = {
           help: '各メッセージをインライン送信ではなくジョブキューに渡します。配信に失敗してもワーカーが'
             + 'バックオフ付きで再試行し、再起動後も失われません。永続アダプターを備えたキュー機能が必要です。'
             + '「テストメール送信」は常にインラインで送信します。',
+        },
+        sender_avatar_outside_recipients: {
+          label: '組織外の受信者に送信者の画像を表示',
+          help: '通知メールには操作した人の画像がメッセージに埋め込まれて表示されます。組織のメンバーには常に表示され、組織外の受信者にはこの設定がオンのときのみ表示されます。',
         },
       },
       actions: {

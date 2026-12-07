@@ -20,6 +20,7 @@ export const zhHant: PlatformTranslationData = {
         api_key: { title: 'API 金鑰' },
         from_address: { title: '寄件地址' },
         delivery: { title: '投遞方式', description: '外寄郵件如何交給服務商。' },
+        notifications: { title: '通知郵件', description: '通知郵件向收件人顯示的內容。' },
       },
       keys: {
         provider: {
@@ -38,6 +39,10 @@ export const zhHant: PlatformTranslationData = {
         queue_delivery: {
           label: '持久化佇列投遞',
           help: '將每封郵件交給工作佇列，而非直接寄出：投遞失敗時由 worker 依退避策略重試，且重新啟動後不會遺失。需要具備持久化轉接器的佇列能力。「傳送測試郵件」一律直接寄出。',
+        },
+        sender_avatar_outside_recipients: {
+          label: '向組織外收件人顯示寄件人頭像',
+          help: '通知郵件會顯示觸發通知者的頭像（隨郵件內嵌傳送）。組織成員一律可見；組織外的收件人僅在開啟此項後可見。',
         },
       },
       actions: {

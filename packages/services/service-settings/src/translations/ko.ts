@@ -20,6 +20,7 @@ export const ko: PlatformTranslationData = {
         api_key: { title: 'API 키' },
         from_address: { title: '보내는 주소' },
         delivery: { title: '전송 방식', description: '발신 메일을 공급자에게 넘기는 방식입니다.' },
+        notifications: { title: '알림 메일', description: '알림 메일에서 수신자에게 보여 주는 내용입니다.' },
       },
       keys: {
         provider: {
@@ -38,6 +39,10 @@ export const ko: PlatformTranslationData = {
         queue_delivery: {
           label: '영구 대기열 전송',
           help: '각 메일을 바로 보내지 않고 작업 대기열에 넘깁니다. 전송에 실패하면 worker가 백오프로 재시도하며, 재시작 후에도 유지됩니다. 영구 어댑터를 갖춘 대기열 기능이 필요합니다. "테스트 이메일 보내기"는 항상 바로 보냅니다.',
+        },
+        sender_avatar_outside_recipients: {
+          label: '조직 외부 수신자에게 보낸 사람 사진 표시',
+          help: '알림 메일에는 작업한 사람의 사진이 메시지에 포함되어 표시됩니다. 조직 구성원에게는 항상 표시되며, 조직 외부 수신자에게는 이 설정이 켜져 있을 때만 표시됩니다.',
         },
       },
       actions: {
