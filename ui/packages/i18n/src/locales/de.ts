@@ -3260,6 +3260,15 @@ const de = {
       socialButton: "Mit {provider} registrieren",
       orText: "oder mit E-Mail fortfahren",
       captchaRetry: "Erneut versuchen",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} und der {{privacy}} zu.",
+        termsOnly: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} zu.",
+        privacyOnly: "Mit dem Erstellen eines Kontos nehmen Sie die {{privacy}} zur Kenntnis.",
+        terms: "Nutzungsbedingungen",
+        privacy: "Datenschutzerklärung",
+      },
       errors: {
         userExists: "Ein Konto mit dieser E-Mail existiert bereits. Versuchen Sie sich anzumelden.",
         selfRegistrationClosed: "Die Selbstregistrierung ist in diesem System nicht möglich. Bitten Sie einen Administrator um eine Einladung.",
@@ -3549,7 +3558,8 @@ const de = {
     default: "Meine Organisation",
     switch: "Organisation wechseln",
     createTitle: "Organisation erstellen",
-    createDescription: "Eine Organisation ist ein gemeinsamer Raum für Ihr Team zur Zusammenarbeit.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Eine Organisation ist der gemeinsame Bereich Ihres Teams. Beim Erstellen wird auch ihre Umgebung eingerichtet, in der die Apps und Daten Ihres Teams liegen.",
     createButton: "Organisation erstellen",
     nameLabel: "Name der Organisation",
     namePlaceholder: "z.B. Acme Inc",

@@ -3926,6 +3926,15 @@ const en = {
       socialButton: 'Sign up with {provider}',
       orText: 'or continue with email',
       captchaRetry: 'Retry',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+        termsOnly: 'By creating an account, you agree to the {{terms}}.',
+        privacyOnly: 'By creating an account, you acknowledge the {{privacy}}.',
+        terms: 'Terms of Service',
+        privacy: 'Privacy Policy',
+      },
       errors: {
         userExists: 'An account with this email already exists. Try signing in instead.',
         selfRegistrationClosed: 'Self-registration is not open on this system. Ask an administrator for an invitation.',
@@ -4271,7 +4280,8 @@ const en = {
     default: 'My Organization',
     switch: 'Switch organization',
     createTitle: 'Create an organization',
-    createDescription: 'An organization is a shared space for your team to collaborate.',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its environment, where your team\'s apps and data live.',
     createButton: 'Create organization',
     nameLabel: 'Organization name',
     namePlaceholder: 'e.g., Acme Inc',

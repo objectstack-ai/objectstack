@@ -3575,6 +3575,15 @@ const ar = {
       socialButton: "التسجيل باستخدام {provider}",
       orText: "أو تابع باستخدام البريد الإلكتروني",
       captchaRetry: "إعادة المحاولة",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "بإنشاء حساب، فإنك توافق على {{terms}} و{{privacy}}.",
+        termsOnly: "بإنشاء حساب، فإنك توافق على {{terms}}.",
+        privacyOnly: "بإنشاء حساب، فإنك تقر بالاطلاع على {{privacy}}.",
+        terms: "شروط الخدمة",
+        privacy: "سياسة الخصوصية",
+      },
       errors: {
         userExists: "يوجد حساب بهذا البريد الإلكتروني بالفعل. حاول تسجيل الدخول.",
         selfRegistrationClosed: "التسجيل الذاتي غير متاح في هذا النظام. اطلب دعوة من المسؤول.",
@@ -3864,7 +3873,8 @@ const ar = {
     default: "مؤسستي",
     switch: "تبديل المؤسسة",
     createTitle: "إنشاء مؤسسة",
-    createDescription: "المؤسسة مكان مشترك يتعاون فيه فريقك.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "المؤسسة هي المكان المشترك لفريقك. عند إنشائها تُجهَّز أيضًا بيئتها التي تضم تطبيقات فريقك وبياناته.",
     createButton: "إنشاء مؤسسة",
     nameLabel: "اسم المؤسسة",
     namePlaceholder: "مثلاً، Acme Inc",

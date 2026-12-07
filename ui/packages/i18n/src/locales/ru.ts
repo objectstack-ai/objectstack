@@ -3425,6 +3425,15 @@ const ru = {
       socialButton: "Зарегистрироваться через {provider}",
       orText: "или продолжите с электронной почтой",
       captchaRetry: "Повторить",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Создавая учётную запись, вы принимаете {{terms}} и {{privacy}}.",
+        termsOnly: "Создавая учётную запись, вы принимаете {{terms}}.",
+        privacyOnly: "Создавая учётную запись, вы подтверждаете, что прочитали {{privacy}}.",
+        terms: "Условия использования",
+        privacy: "Политику конфиденциальности",
+      },
       errors: {
         userExists: "Аккаунт с таким email уже существует. Попробуйте войти.",
         selfRegistrationClosed: "Самостоятельная регистрация в этой системе закрыта. Обратитесь к администратору за приглашением.",
@@ -3714,7 +3723,8 @@ const ru = {
     default: "Моя организация",
     switch: "Переключить организацию",
     createTitle: "Создать организацию",
-    createDescription: "Организация — это общее место для совместной работы вашей команды.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Организация — общее место вашей команды. При её создании также готовится её среда, в которой хранятся приложения и данные команды.",
     createButton: "Создать организацию",
     nameLabel: "Название организации",
     namePlaceholder: "например, Acme Inc",

@@ -336,7 +336,8 @@ export function CreateWorkspaceDialog({
             </DialogTitle>
             <DialogDescription>
               {t('workspace.createDescription', {
-                defaultValue: 'An organization is a shared space for your team to collaborate.',
+                defaultValue:
+                  "An organization is your team's shared space. Creating it also sets up its environment, where your team's apps and data live.",
               })}
             </DialogDescription>
           </DialogHeader>

@@ -3383,6 +3383,15 @@ const zhHant = {
       socialButton: '使用 {provider} 註冊',
       orText: '或使用郵箱繼續',
       captchaRetry: '重試',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '建立賬戶即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '建立賬戶即表示你同意{{terms}}。',
+        privacyOnly: '建立賬戶即表示你已閱讀{{privacy}}。',
+        terms: '《服務條款》',
+        privacy: '《隱私政策》',
+      },
       errors: {
         userExists: '該郵箱已被註冊，請直接登入或更換郵箱。',
         selfRegistrationClosed: '本系統未開放自助註冊，請聯絡管理員獲取邀請。',
@@ -3685,7 +3694,8 @@ const zhHant = {
     default: '我的組織',
     switch: '切換組織',
     createTitle: '建立組織',
-    createDescription: '組織是團隊協作的共享空間。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '組織是團隊共用的空間。建立後會同時為它建好環境，團隊的應用和資料都在環境裡。',
     createButton: '建立組織',
     nameLabel: '組織名稱',
     namePlaceholder: '例如：極客科技',

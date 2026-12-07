@@ -3262,6 +3262,15 @@ const ja = {
       socialButton: "{provider} で新規登録",
       orText: "またはメールアドレスで続行",
       captchaRetry: "再試行",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "アカウントを作成すると、{{terms}}と{{privacy}}に同意したことになります。",
+        termsOnly: "アカウントを作成すると、{{terms}}に同意したことになります。",
+        privacyOnly: "アカウントを作成すると、{{privacy}}を確認したことになります。",
+        terms: "利用規約",
+        privacy: "プライバシーポリシー",
+      },
       errors: {
         userExists: "このメールアドレスのアカウントはすでに存在します。代わりにサインインしてください。",
         selfRegistrationClosed: "このシステムではセルフ登録を受け付けていません。管理者に招待を依頼してください。",
@@ -3551,7 +3560,8 @@ const ja = {
     default: "マイ組織",
     switch: "組織を切り替え",
     createTitle: "組織の作成",
-    createDescription: "組織はチームで協力するための共有スペースです。",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "組織はチームの共有スペースです。作成すると、チームのアプリとデータを置く環境も同時に用意されます。",
     createButton: "組織を作成",
     nameLabel: "組織名",
     namePlaceholder: "例: Acme Inc",
