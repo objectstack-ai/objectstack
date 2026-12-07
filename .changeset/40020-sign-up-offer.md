@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/plugin-auth': patch
 '@object-ui/auth': patch
 '@object-ui/console': patch
@@ -8,7 +8,7 @@
 feat(auth): a host can say what a new account gets, served as `features.signUpOffer` on `/auth/config` and drawn on the register page
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 Who sees it: a host that sets the new option, such as the cloud control plane, and the visitors of its register page. Every other deployment serves the same `/auth/config` and draws the same register page as before.
 
