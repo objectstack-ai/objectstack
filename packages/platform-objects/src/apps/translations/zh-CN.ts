@@ -270,7 +270,7 @@ export const zhCN: TranslationData = {
     },
     connect_agent: {
       label: '连接 AI 助手',
-      subtitle: '在 Claude、豆包等 AI 助手里使用本系统。助手始终以你的身份操作：只能查看和修改你有权限的内容。',
+      subtitle: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

@@ -372,9 +372,7 @@ export const en: TranslationData = {
     },
     connect_agent: {
       label: 'Connect an AI Assistant',
-      subtitle:
-        'Work in this system from Claude, Doubao and other AI assistants. '
-        + 'Each one acts as you: it sees and changes only what your own permissions allow.',
+      subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
     },
 
     // The platform's own record pages (`@objectstack/platform-objects/pages`,

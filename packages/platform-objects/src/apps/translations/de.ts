@@ -278,9 +278,7 @@ export const de: TranslationData = {
     },
     connect_agent: {
       label: 'KI-Assistenten verbinden',
-      subtitle:
-        'Arbeiten Sie in diesem System über Claude, Doubao und andere KI-Assistenten. '
-        + 'Jeder handelt als Sie: Er sieht und ändert nur, was Ihre eigenen Berechtigungen erlauben.',
+      subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

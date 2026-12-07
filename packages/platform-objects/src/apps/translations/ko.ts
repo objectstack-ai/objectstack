@@ -277,9 +277,7 @@ export const ko: TranslationData = {
     },
     connect_agent: {
       label: 'AI 어시스턴트 연결',
-      subtitle:
-        'Claude, Doubao 및 기타 AI 어시스턴트에서 이 시스템으로 작업하세요. '
-        + '각 어시스턴트는 사용자를 대신해 동작하며, 사용자 본인의 권한이 허용하는 것만 보고 변경합니다.',
+      subtitle: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.
