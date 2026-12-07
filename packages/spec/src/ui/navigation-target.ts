@@ -46,6 +46,20 @@
  * the same runner — `@object-ui/types`' `row-table` row action — judges it by
  * this grammar by reference instead of restating it. The table and the
  * sentences stay module-internal.
+ *
+ * ## The app navigation entry's `url`: the same schemes, a narrower path set
+ *
+ * {@link appNavUrlRefusal} judges a `type: 'url'` app navigation entry's `url`
+ * with the same scheme table and the same refusals of `//host`, `/` followed
+ * by a backslash and the three parser-deleted characters. It admits two forms
+ * fewer, because the console opens that url as written, from every menu
+ * surface, on whatever page the member is on: no `${` template (nothing
+ * interpolates a navigation url) and no `./` path (relative to the page the
+ * member happens to be on, so one entry would open a different address from
+ * each page). An in-app path there starts with a single `/`. The console's
+ * half is `@object-ui/core`'s `classifyNavItemUrl`, which every navigation
+ * opener reaches through `@object-ui/layout`'s `resolveHref`. ⛔ A change to
+ * either set is made on both sides, never on one.
  */
 
 /**
@@ -77,6 +91,67 @@ const ADMITTED_SET_SENTENCE =
   + 'or an in-app path that starts with `/` or `./`, such as `/thanks`. A target that opens with `${…}` '
   + 'is checked when it is clicked, after interpolation.';
 
+/** The closing sentence of every app navigation url refusal: its admitted set, as the fix to write. */
+const NAV_URL_SET_SENTENCE =
+  `Write an address that opens with ${ADMITTED_FORMS} (an \`http(s)://\` URL or a \`mailto:\` address), `
+  + 'or an in-app path that starts with a single `/`, such as `/apps/crm/lead`.';
+
+/**
+ * One grammar's differences from the other: which forms it admits beyond the
+ * scheme table and rooted paths, and the sentences its refusals end with.
+ */
+interface TargetGrammar {
+  /** A target opening with `${` is left to the hop, which judges it after interpolation. */
+  readonly templates: boolean;
+  /** A `./` path is admitted. */
+  readonly dotRelative: boolean;
+  /** The closing sentence: the admitted set, as the fix to write. */
+  readonly setSentence: string;
+  /** What follows "a scheme a url target never opens." on a refused scheme. */
+  readonly schemeRefusalTail: string;
+  /** Why a tab, line feed or carriage return is refused: the sentence after the rule. */
+  readonly parserDeletedWhy: string;
+  /** The repair a bare relative target is told to write. */
+  readonly bareRelativeFix: string;
+  /**
+   * An empty target, and one starting with a space or a control character,
+   * get a sentence of their own. Without it both still refuse, by the
+   * bare-relative sentence.
+   */
+  readonly namesEmptyAndLeading: boolean;
+}
+
+const ACTION_GRAMMAR: TargetGrammar = {
+  templates: true,
+  dotRelative: true,
+  setSentence: ADMITTED_SET_SENTENCE,
+  schemeRefusalTail: `Only ${ADMITTED_FORMS} are admitted, compared case-insensitively: \`javascript:\` and \`data:\` `
+    + 'would run or render content inside the app, and every other scheme is refused here rather than '
+    + 'at the click. ',
+  parserDeletedWhy: 'The browser deletes those three characters before it reads an address, so they can hide what '
+    + 'the target really opens with: `java`, a tab, then `script:` is read as `javascript:`. ',
+  bareRelativeFix: 'Write the rooted in-app path, `/thanks`, or a `./` path. ',
+  namesEmptyAndLeading: false,
+};
+
+const NAV_URL_GRAMMAR: TargetGrammar = {
+  templates: false,
+  dotRelative: false,
+  setSentence: NAV_URL_SET_SENTENCE,
+  schemeRefusalTail: `Only ${ADMITTED_FORMS} are admitted, compared case-insensitively, and every other scheme `
+    + 'is refused here rather than at the click. ',
+  parserDeletedWhy: 'The browser deletes those three characters before it reads an address, so the address it '
+    + 'opens is not the one written. ',
+  bareRelativeFix: 'Write the rooted in-app path, `/thanks`. ',
+  namesEmptyAndLeading: true,
+};
+
+/**
+ * A leading character the URL parser strips before it reads an address: a
+ * space or any C0 control character (U+0000 to U+001F).
+ */
+const PARSER_STRIPPED_LEADING_RE = /^[\u0000-\u0020]/;
+
 /**
  * Judge an authored navigation target against the admitted set.
  *
@@ -87,17 +162,54 @@ const ADMITTED_SET_SENTENCE =
  * its scheme.
  */
 export function navigationTargetRefusal(raw: string, subject: string): string | undefined {
-  if (raw.startsWith('${')) return undefined;
+  return judgeTarget(raw, subject, ACTION_GRAMMAR);
+}
+
+/**
+ * Judge a `type: 'url'` app navigation entry's `url` against its admitted set:
+ * an `http://` or `https://` URL, a `mailto:` address, or an in-app path that
+ * starts with a single `/` (see the module comment for why a `./` path and a
+ * `${` template are not in it).
+ *
+ * Module-internal to the package (not on the `ui` entry): `UrlNavItemSchema`
+ * is its one mount, so every door that parses a navigation item (an app's
+ * `navigation`, an area's, a package's navigation contribution) applies it.
+ */
+export function appNavUrlRefusal(raw: string, subject: string): string | undefined {
+  return judgeTarget(raw, subject, NAV_URL_GRAMMAR);
+}
+
+function judgeTarget(raw: string, subject: string, grammar: TargetGrammar): string | undefined {
+  const ADMITTED_SET_SENTENCE = grammar.setSentence;
+
+  if (raw.startsWith('${')) {
+    if (grammar.templates) return undefined;
+    return `${subject} opens with \`\${\`, a template, and a navigation url is opened exactly as written. `
+      + 'Nothing interpolates it, so the console would open the placeholder text itself. Write the address. '
+      + ADMITTED_SET_SENTENCE;
+  }
 
   if (PARSER_DELETED_RE.test(raw)) {
     return `${subject} must not contain a tab, line feed or carriage return. `
-      + 'The browser deletes those three characters before it reads an address, so they can hide what '
-      + 'the target really opens with: `java`, a tab, then `script:` is read as `javascript:`. '
+      + grammar.parserDeletedWhy
       + 'Percent-encode one that belongs in the address (`%09`, `%0A`, `%0D`). '
       + ADMITTED_SET_SENTENCE;
   }
 
-  if (raw.startsWith('./')) return undefined;
+  if (grammar.namesEmptyAndLeading && PARSER_STRIPPED_LEADING_RE.test(raw)) {
+    return `${subject} starts with a space or a control character. `
+      + 'The browser strips those before it reads an address, so what the entry opens is not what it '
+      + 'starts with. Write the address with nothing before it. '
+      + ADMITTED_SET_SENTENCE;
+  }
+
+  if (raw.startsWith('./')) {
+    if (grammar.dotRelative) return undefined;
+    return `${subject} opens with \`./\`, a path relative to whichever page the member is on. `
+      + 'A navigation entry is shown on every page, so it would open a different address from each one. '
+      + 'Write the rooted in-app path instead, such as `/apps/crm/lead`. '
+      + ADMITTED_SET_SENTENCE;
+  }
 
   if (raw.startsWith('/')) {
     if (raw[1] === '/') {
@@ -120,9 +232,7 @@ export function navigationTargetRefusal(raw: string, subject: string): string | 
     const after = ADMITTED_SCHEMES[scheme.toLowerCase()];
     if (after === undefined) {
       return `${subject} opens with \`${scheme}:\`, a scheme a url target never opens. `
-        + `Only ${ADMITTED_FORMS} are admitted, compared case-insensitively: \`javascript:\` and \`data:\` `
-        + 'would run or render content inside the app, and every other scheme is refused here rather than '
-        + 'at the click. '
+        + grammar.schemeRefusalTail
         + ADMITTED_SET_SENTENCE;
     }
     if (raw.slice(scheme.length + 1).startsWith(after)) return undefined;
@@ -132,8 +242,13 @@ export function navigationTargetRefusal(raw: string, subject: string): string | 
       + ADMITTED_SET_SENTENCE;
   }
 
-  return `${subject} opens with neither an admitted scheme nor \`/\` or \`./\`. `
+  if (raw === '' && grammar.namesEmptyAndLeading) {
+    return `${subject} is empty. An entry with no address opens nothing. `
+      + ADMITTED_SET_SENTENCE;
+  }
+  const leading = grammar.dotRelative ? '`/` or `./`' : '`/`';
+  return `${subject} opens with neither an admitted scheme nor ${leading}. `
     + 'A bare relative target such as `thanks`, `../thanks`, `?tab=2` or `#top` is not one the runner '
-    + 'opens. Write the rooted in-app path, `/thanks`, or a `./` path. '
+    + 'opens. ' + grammar.bareRelativeFix
     + ADMITTED_SET_SENTENCE;
 }
