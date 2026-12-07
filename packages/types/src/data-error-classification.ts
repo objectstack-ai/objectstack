@@ -1283,7 +1283,10 @@ function structuredCodeAnswer(
     // developer about write options, so it is not shipped; the sentence names
     // the fields instead. No `fields` member: on this wire that member is the
     // validation shape (`{ field, code, message }` rows), not a name list.
-    if (error?.code === 'ERR_READONLY_FIELD_REJECTED') {
+    // Gated on `!isSandboxOrigin` like the OBJECT_NOT_FOUND arm below: a
+    // sandboxed body that throws this code keeps the unwrap door's answer it
+    // had before this arm existed.
+    if (error?.code === 'ERR_READONLY_FIELD_REJECTED' && !isSandboxOrigin(error)) {
         const name = typeof error?.object === 'string' && error.object.length > 0 ? error.object : object;
         const fields = Array.isArray(error?.fields) ? error.fields.map(String) : [];
         const named = fields.map((f: string) => (name ? `${name}.${f}` : f)).join(', ');

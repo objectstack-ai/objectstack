@@ -13,7 +13,8 @@
  *
  * Controls: a genuine unknown object keeps its 404, and the same refusal text
  * thrown WITHOUT the code is not answered as the refusal (the arm reads the
- * code, never the text).
+ * code, never the text), and a sandboxed body throwing the code keeps the
+ * unwrap door's answer.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -56,5 +57,18 @@ describe('a strict readonly refusal is classified by its code', () => {
     it('control: the same text without the code is not read as the refusal', () => {
         const wire = mapDataError(strictRefusal('account', ['status'], false), 'account');
         expect(wire.body.code).not.toBe('FIELD_NOT_ACCESSIBLE');
+    });
+
+    it('control: a sandboxed body throwing the code keeps the unwrap door, not this arm', () => {
+        const err: any = new Error("hook 'guard' threw: Error: status is locked");
+        err.name = 'SandboxError';
+        err.innerMessage = 'status is locked';
+        err.code = 'ERR_READONLY_FIELD_REJECTED';
+        err.status = 422;
+        err.object = 'account';
+        err.fields = ['status'];
+        const wire = mapDataError(err, 'account');
+        expect(wire.body.code).not.toBe('FIELD_NOT_ACCESSIBLE');
+        expect(wire.body.error).not.toContain('read-only, so nothing was written');
     });
 });
