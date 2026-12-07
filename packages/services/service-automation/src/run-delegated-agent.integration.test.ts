@@ -662,7 +662,7 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       const childId = await agentParkedChild(WRITE);
       const out = await parentWrite(() => automation.resume(childId, throughOtherAgent(WRITE) as never));
       expect(out.landed).toBe(1);
-      expect(out.context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_mia' }, permissions: WRITE });
+      expect(out.context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE });
     });
   });
 });

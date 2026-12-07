@@ -14,29 +14,36 @@
  * stored reach. Recursively up the chain, since the parent's bounded segment
  * ends it the same way.
  *
- * The ending segment's own context decides, whoever resumed it: a child whose
- * ending segment runs as a delegation (a delegated decision's segment that a
- * later system resume carries to its end included) wakes its parent bounded
- * as it; one whose ending segment runs for its own user wakes its parent
- * exactly as before, however it was ended.
- * A parent that already runs as the same delegation (an agent started it,
- * and its children inherit it) keeps its own context, on the narrower of its
- * stored ceiling and the ending act's: never wider than its own.
+ * The ending segment's own context decides, whoever resumed it and at any
+ * depth: a child whose ending segment runs as a delegation (a delegated
+ * decision's segment that a later system resume carries to its end included)
+ * wakes its parent bounded as it; one whose ending segment runs for its own
+ * user wakes its parent exactly as before, however it was ended. A child
+ * resumed through its parent's id hands that context back on its result, so
+ * the parent reads what the child's ending segment ran as, never a
+ * re-derivation from the caller's signal.
+ * A parent that already runs as a delegation for the same person keeps its
+ * own context, on the narrower of its stored ceiling and the ending act's,
+ * whichever agent client ended the child: never wider than its own.
+ * A parent woken bounded whose segment then strands is journalled on the
+ * context that segment ran on, so a restore re-parks it bounded.
  *
  * The carried delegation rides under a module-private symbol: no transport
  * produces a symbol key, so a caller's signal cannot name one, and it is
  * honoured in place of the owning service's marker only here.
  */
 
-import type { AutomationContext, ResumeSignal } from '@objectstack/spec/contracts';
+import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
-import { decisionDelegationOf } from './run-decision-delegation.js';
 import { runOnBehalfOf, type SeededRunContext } from './runtime-identity.js';
+import type { SuspendedRun } from './engine.js';
 
 /** The decision members a child's ending act carries to its parent. */
 type EndingAct = Pick<ResumeSignal, 'resumedBy' | 'onBehalfOf' | 'performedBy' | 'permissions' | 'impersonatedBy'>;
 
 const CHILD_ENDING_DELEGATION = Symbol('objectstack.automation.resume.childEndingDelegation');
+/** The context a child's ending segment ran on, on the result its frame hands back. */
+const CHILD_ENDING_CONTEXT = Symbol('objectstack.automation.resume.childEndingContext');
 
 function clientOf(context: AutomationContext | undefined): string | undefined {
     const clientId = (context as SeededRunContext | undefined)?.performedBy?.clientId;
@@ -46,7 +53,9 @@ function clientOf(context: AutomationContext | undefined): string | undefined {
 /**
  * The delegation the segment that ended a child ran as, read off that
  * segment's context, in the `ResumeSignal` members a decision names it with;
- * `undefined` when the segment ran for its own user.
+ * `undefined` when the segment ran for its own user. A delegation whose
+ * acting user cannot be read is carried for its delegator on an empty
+ * ceiling, never dropped.
  */
 function endingActOf(context: AutomationContext | undefined): EndingAct | undefined {
     const onBehalfOf = runOnBehalfOf(context);
@@ -54,11 +63,12 @@ function endingActOf(context: AutomationContext | undefined): EndingAct | undefi
     const ctx = context as SeededRunContext;
     const clientId = clientOf(context);
     const impersonatedBy = typeof ctx.impersonatedBy === 'string' && ctx.impersonatedBy.trim() ? ctx.impersonatedBy.trim() : undefined;
+    const readable = typeof ctx.userId === 'string' && ctx.userId !== '';
     return {
-        resumedBy: typeof ctx.userId === 'string' ? ctx.userId : '',
+        resumedBy: readable ? ctx.userId as string : onBehalfOf.userId,
         onBehalfOf: { userId: onBehalfOf.userId },
         ...(clientId ? { performedBy: { clientId } } : {}),
-        permissions: Array.isArray(ctx.permissions) ? ctx.permissions.filter((p): p is string => typeof p === 'string') : [],
+        permissions: readable && Array.isArray(ctx.permissions) ? ctx.permissions.filter((p): p is string => typeof p === 'string') : [],
         ...(impersonatedBy ? { impersonatedBy } : {}),
     };
 }
@@ -75,28 +85,35 @@ export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: 
 }
 
 /**
- * The same, for a child resumed through its parent's id (the caller's
- * `callerSignal` was carried down to it): the child's segment ran as the
- * delegation that signal's decision names, or, when it names none, as the
- * one the child's stored context (`childContext`) carries and keeps.
+ * Hand back, on a child's terminal `result`, the context its ending segment
+ * ran on (`endingContext`). Returns `result`.
  */
-export function carryDelegatedChildEnding(signal: ResumeSignal, callerSignal: ResumeSignal, childContext: AutomationContext | undefined): ResumeSignal {
-    const decider = callerSignal[RESUME_AUTHORITY_SERVICE] === true ? callerSignal.resumedBy : undefined;
-    if (typeof decider !== 'string' || decider === '') return carryChildEndingDelegation(signal, childContext);
-    const delegation = decisionDelegationOf(callerSignal);
-    if (!delegation) {
-        // A decision in person moves the child to its decider, who acts for
-        // themselves, unless the decider is the child's own user.
-        return childContext?.userId === decider ? carryChildEndingDelegation(signal, childContext) : signal;
-    }
-    const act: EndingAct = {
-        resumedBy: decider,
-        onBehalfOf: { userId: delegation.onBehalfOf.userId },
-        ...(delegation.clientId ? { performedBy: { clientId: delegation.clientId } } : {}),
-        permissions: [...delegation.ceiling],
-        ...(typeof callerSignal.impersonatedBy === 'string' ? { impersonatedBy: callerSignal.impersonatedBy } : {}),
-    };
-    return Object.assign(signal, { [CHILD_ENDING_DELEGATION]: act });
+export function withChildEndingContext<R extends AutomationResult>(result: R, endingContext: AutomationContext | undefined): R {
+    return Object.assign(result, { [CHILD_ENDING_CONTEXT]: endingContext ?? null });
+}
+
+/**
+ * The same as {@link carryChildEndingDelegation}, for a child resumed through
+ * its parent's id: the delegation its ending segment ran as, read off the
+ * result its frame handed back ({@link withChildEndingContext}), at any
+ * depth. A result that hands back nothing is read off the child's stored
+ * context (`childContext`).
+ */
+export function carryResumedChildEnding(signal: ResumeSignal, childResult: AutomationResult, childContext: AutomationContext | undefined): ResumeSignal {
+    const handed = (childResult as unknown as Record<symbol, unknown>)[CHILD_ENDING_CONTEXT];
+    const ending = handed === undefined ? childContext : (handed as AutomationContext | null) ?? undefined;
+    return carryChildEndingDelegation(signal, ending);
+}
+
+/**
+ * The run a stranded resume journals: a parent woken bounded as a child's
+ * ending delegation is journalled on the context its segment ran on
+ * (`segmentContext`), so a restore re-parks it bounded and a re-sent resume
+ * runs bounded; any other run is journalled as it was stored.
+ */
+export function journalledRunOf(run: SuspendedRun, signal: ResumeSignal, segmentContext: AutomationContext): SuspendedRun {
+    if (!(CHILD_ENDING_DELEGATION in signal) || segmentContext === run.context) return run;
+    return { ...run, context: segmentContext };
 }
 
 /**
@@ -104,44 +121,41 @@ export function carryDelegatedChildEnding(signal: ResumeSignal, callerSignal: Re
  * the owning service marked it, the delegation a child's ending act carried
  * to its parent, or `undefined`.
  *
- * A parent that already runs as that same delegation (the same person, the
- * same agent client) keeps its own context, on the narrower of the two
- * ceilings: its own stored ceiling, intersected with the ending act's. An
- * ending act whose ceiling holds every name the parent's does leaves the
- * parent exactly as it is; one that holds fewer bounds the parent's next
- * segment on what both hold. Never wider than the parent's own.
+ * A parent that already runs as a delegation for the same person (whichever
+ * agent client ended the child) keeps its own context, on the narrower of
+ * the two ceilings: its own stored ceiling, intersected with the ending
+ * act's. An ending act whose ceiling holds every name the parent's does
+ * leaves the parent exactly as it is; one that holds fewer bounds the
+ * parent's next segment on what both hold. Never wider than the parent's own.
  */
 export function decidingSignalOf(signal: ResumeSignal, context: AutomationContext | undefined): ResumeSignal | undefined {
     if (signal[RESUME_AUTHORITY_SERVICE] === true) return signal;
     const act = (signal as Record<symbol, unknown>)[CHILD_ENDING_DELEGATION] as EndingAct | undefined;
     if (!act) return undefined;
     const own = runOnBehalfOf(context);
-    if (
-        own
-        && own.userId === act.onBehalfOf?.userId
-        && context?.userId === act.resumedBy
-        && clientOf(context) === act.performedBy?.clientId
-    ) return narrowedOwnDelegation(context, act);
+    if (own && own.userId === act.onBehalfOf?.userId) return narrowedOwnDelegation(context, act);
     return act as ResumeSignal;
 }
 
 /**
- * The same-delegation arm of {@link decidingSignalOf}: `undefined` (the
- * parent keeps its context) when the ending act's ceiling holds every name
- * the parent's stored ceiling does, else the parent's own delegation on the
- * intersection of the two.
+ * The same-person arm of {@link decidingSignalOf}: `undefined` (the parent
+ * keeps its context) when the ending act's ceiling holds every name the
+ * parent's stored ceiling does, else the parent's own delegation (its own
+ * acting user and agent client) on the intersection of the two.
  */
 function narrowedOwnDelegation(context: AutomationContext | undefined, act: EndingAct): ResumeSignal | undefined {
-    const stored = (context as SeededRunContext | undefined)?.permissions;
+    const ctx = context as SeededRunContext | undefined;
+    const stored = ctx?.permissions;
     const ownCeiling = Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : [];
     const actCeiling = new Set(Array.isArray(act.permissions) ? act.permissions : []);
     const narrowed = ownCeiling.filter((p) => actCeiling.has(p));
     if (narrowed.length === ownCeiling.length) return undefined;
-    const impersonatedBy = (context as SeededRunContext | undefined)?.impersonatedBy;
+    const ownClient = clientOf(context);
+    const impersonatedBy = ctx?.impersonatedBy;
     return {
-        resumedBy: act.resumedBy,
+        resumedBy: typeof ctx?.userId === 'string' && ctx.userId !== '' ? ctx.userId : act.onBehalfOf!.userId,
         onBehalfOf: { userId: act.onBehalfOf!.userId },
-        ...(act.performedBy ? { performedBy: { clientId: act.performedBy.clientId } } : {}),
+        ...(ownClient ? { performedBy: { clientId: ownClient } } : {}),
         permissions: narrowed,
         ...(typeof impersonatedBy === 'string' && impersonatedBy !== '' ? { impersonatedBy } : {}),
     } as ResumeSignal;

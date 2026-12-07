@@ -25,7 +25,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
-import { carryDelegatedChildEnding, decidingSignalOf } from './run-parent-delegation.js';
+import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -1771,8 +1771,8 @@ export async function resumeInternal(
                 // Child completed — continue below with its output as the
                 // resume signal (replaces the caller's signal, which the
                 // child already consumed).
-                // [ADR-0090 D10] Carrying the delegation the child's ending act ran as.
-                signal = carryDelegatedChildEnding(this.buildSubflowResumeSignal(childRun.context, childRes.output), signal, childRun.context);
+                // [ADR-0090 D10] Carrying the delegation the child's ending segment ran as, as its frame handed it back.
+                signal = carryResumedChildEnding(this.buildSubflowResumeSignal(childRun.context, childRes.output), childRes, childRun.context);
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events, onto the same step.
@@ -2246,7 +2246,7 @@ export async function resumeInternal(
             // runner shows it instead of a generic "Done". `summary` (#4354)
             // covers the WHOLE run — the steps before the pause and after it
             // are one log, so a resumed approval reports what it did in total.
-            return {
+            return withChildEndingContext({
                 success: true,
                 output,
                 durationMs,
@@ -2260,7 +2260,7 @@ export async function resumeInternal(
                 // #32861 — like `summary`, over the WHOLE run: a drop before
                 // the pause reaches the answer the run finally gives.
                 ...(droppedFields ? { droppedFields } : {}),
-            };
+            }, context);
         } catch (err: unknown) {
             // [#15788] A resumed run reached a refusing `end` — the SECOND
             // producer, and the one a screen flow actually takes: a wizard
@@ -2320,7 +2320,7 @@ export async function resumeInternal(
                         context,
                     );
                 }
-                return refused;
+                return withChildEndingContext(refused, context);
             }
             // Re-suspended at a downstream node: persist a fresh continuation.
             if (isSuspendSignal(err)) {
@@ -2391,7 +2391,8 @@ export async function resumeInternal(
             // ordering above is untouched. It is the evidence a repair
             // needs, written at the only moment it still exists.
             const consumed = this.journalConsumedSuspension(
-                run,
+                // [ADR-0090 D10] A parent woken bounded is journalled bounded.
+                journalledRunOf(run, signal, context),
                 stepCountAtPause,
                 errorMessage,
                 variablesAtPause,
