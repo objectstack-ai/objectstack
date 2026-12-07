@@ -87,7 +87,7 @@ function Controlled({ initial, onChange, ...rest }: { initial: unknown; onChange
   const [value, setValue] = React.useState<unknown>(initial);
   return (
     <LookupField
-      {...(rest as object)}
+      {...(rest as unknown as React.ComponentProps<typeof LookupField>)}
       value={value as never}
       onChange={(v: unknown) => {
         setValue(v);
