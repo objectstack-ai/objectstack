@@ -237,25 +237,40 @@ permission-set surface.
 > owns all metadata; Setup owns the deployment's administration*) as it
 > stands: **permission sets are designed only in Studio, and Setup only
 > assigns them** (Setup's Position Holders and Permission Set Assignment
-> pages). No entry into the structured editor returns to Setup; Decision 3's
+> pages). "Only assigns" is said against designing: Setup still lists the
+> sets and shows their read-only summaries, as the note above keeps. No entry into the structured editor returns to Setup; Decision 3's
 > Setup-side entry is retired, not replaced by a second door.
 >
 > What answers the bootstrap concern instead is the built-in platform
-> administrator. **It always carries Studio entry, and it cannot be edited:**
+> administrator. **It always carries Studio entry, and its capability set
+> cannot be edited:**
 >
 > - its capabilities come from one code declaration,
 >   `packages/spec/src/identity/eval-user.zod.ts#ADMIN_FULL_ACCESS_CAPABILITIES`,
 >   whose capability list holds `studio.access` beside `setup.access` and
->   `manage_metadata`; the shipped `admin_full_access` set spreads it
->   (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts#defaultPermissionSets`);
-> - in a single-organization deployment the platform administrator is the
->   first sign-up: the first human who can sign in is granted
->   `admin_full_access`, at boot or at that sign-up
+>   `manage_metadata`; the shipped `admin_full_access` set spreads it (the
+>   spread is written in the module-private `baseDefaultPermissionSets`, from
+>   which the exported
+>   `packages/plugins/plugin-security/src/objects/default-permission-sets.ts#defaultPermissionSets`
+>   is built);
+> - in a single-organization deployment that declares no owner, the platform
+>   administrator is the first sign-up: the first human who can sign in is
+>   granted `admin_full_access`, at boot or at that sign-up
 >   (`packages/plugins/plugin-security/src/bootstrap-platform-admin.ts#bootstrapPlatformAdmin`);
+> - in a single-organization deployment that declares an owner
+>   (`OS_PLATFORM_OWNER_EMAIL`), a verified declared owner is likewise the
+>   platform administrator: the same function grants `admin_full_access` only
+>   to a verified holder of a declared address who can sign in, and never
+>   falls back to the first sign-up (it refuses with
+>   `declared_owner_not_verified` or `declared_owner_not_authenticable`,
+>   maintainer ruling of 2026-09-08); the request-time resolver also confers
+>   the standing on every verified holder of a declared address
+>   (`packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants`);
 > - in a multi-organization (walled) deployment no grant is written; the
->   platform administrator is the owner the deployment config names
->   (`OS_PLATFORM_OWNER_EMAIL`, on a verified address), and the request-time
->   resolver hands that person the same code list
+>   platform administrators are the owners the deployment config names
+>   (`OS_PLATFORM_OWNER_EMAIL` is a list of addresses; each verified holder of
+>   a declared address counts), and the request-time resolver hands each of
+>   them the same code list
 >   (`packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants`),
 >   without reading any stored copy of the set;
 > - the set ships on the security plugin's manifest
