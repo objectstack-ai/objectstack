@@ -25,9 +25,19 @@ import { StandardErrorCode } from './errors.zod';
  * makes the server hold the turn as stopped by the person: a running turn ends
  * before its next model round or tool batch, an answer that arrives after the
  * stop is not stored, and at most the round already in flight is spent. Writes
- * the turn already made are not undone. The server records the stop on the
- * turn's end (`TurnEndSchema.stopped`), so a reloaded conversation still shows
- * the turn as stopped.
+ * the turn already made are not undone.
+ *
+ * ## Where a stopped turn's end is stored
+ *
+ * The server stores the stopped turn's end, a `TurnEndSchema` with
+ * `stopped: true` and `resumable: false`, on the turn's last stored message,
+ * whatever that message's role. Because no answer that arrives after the stop
+ * is stored, that is often not an answer: it is the person's own message of
+ * the turn when the stop came before any round was stored, and a `tool` row
+ * when the last stored round ended in a tool result. The conversation routes
+ * return it there as `AiConversationMessageSchema.turnEnd`, and a reader takes
+ * a turn's end from the turn's last message of any role, so a reloaded
+ * conversation still shows the turn as stopped.
  *
  * ## Idempotent, and safe to race the turn
  *
@@ -36,8 +46,35 @@ import { StandardErrorCode } from './errors.zod';
  * does. The answer is `200` in every case the caller may stop, with
  * {@link AiTurnStopOutcomeSchema} saying which held: a turn the server had not
  * started yet is held stopped and does not run when its request arrives; a
- * repeated stop changes nothing; a turn that had already ended keeps what it
+ * repeated stop changes nothing; a turn that had ended for good keeps what it
  * stored. A caller never needs to retry a stop on an outcome.
+ *
+ * ## A stopped turn stays stopped
+ *
+ * The stop holds the turn by its `turnId`, and a turn can be asked to run more
+ * than once under that id: a retry re-sends the request's `turnId` (the
+ * per-turn idempotency key), and a resume names it in `resume.turnId`. So:
+ *
+ * - **Retry and resume after the stop.** A stopped turn is never run again. A
+ *   later chat request naming it, by `turnId` or by `resume.turnId`, runs no
+ *   model round, calls no tool and draws nothing on the allowance. That held
+ *   request answers `200` with a stream that carries no model output: the
+ *   `data-turn-end` part (`TURN_END_PART_TYPE`) with the stopped turn's end
+ *   (`stopped: true`, `resumable: false`), then `finish`.
+ * - **A turn that ended resumable.** A turn whose end said `resumable: true`
+ *   has not ended for good: a resume may still arrive, or be on its way. A
+ *   stop of such a turn answers `stopped`, never `already_ended`: the server
+ *   rewrites the stored end with `stopped: true` and `resumable: false`, a
+ *   resume already running ends as a running turn does, and one that arrives
+ *   later is held as above. `already_ended` answers only a turn that ended
+ *   and may not be resumed.
+ * - **A turn the server has not seen yet.** A stop that outruns the turn's
+ *   chat request is kept as a hold on that `turnId` for at least 10 minutes.
+ *   While it is kept, the request that arrives is held as above, and the
+ *   person's message it carries is stored with the stopped turn's end, so a
+ *   reload shows the turn stopped. After that a server may drop a hold no
+ *   request consumed, and a request that arrives later runs as if never
+ *   stopped. A hold no request consumed stores nothing in the conversation.
  *
  * ## Producer and reader
  *
@@ -49,7 +86,9 @@ import { StandardErrorCode } from './errors.zod';
  * {@link StopAiTurnResponseSchema} is its `data`. A failure body is
  * `{ success: false, error }` with `error` an {@link AiTurnStopErrorSchema}. The
  * framework door answers ahead of the handler, with no `details`: 401
- * UNAUTHENTICATED for a caller with no session, 501 NOT_IMPLEMENTED when the
+ * UNAUTHENTICATED for a caller with no session (a route mounted on the HTTP
+ * server answers the flat `{ error, code, message }` body instead, ADR-0112),
+ * 501 NOT_IMPLEMENTED when the
  * deployment serves no AI, and 503 SERVICE_UNAVAILABLE before the AI routes are
  * published.
  *
@@ -63,9 +102,11 @@ import { StandardErrorCode } from './errors.zod';
  * is not running after it.
  */
 export const AiTurnStopOutcomeSchema = lazySchema(() => z.enum(['stopped', 'already_stopped', 'already_ended']).describe(
-  '`stopped` — this request stopped the turn: a running turn ends before its next round, and a turn the server has '
-  + 'not started yet does not run when its request arrives. `already_stopped` — an earlier stop of the same turn '
-  + 'did; nothing changed. `already_ended` — the turn had ended before the stop arrived; what it stored stands',
+  '`stopped` — this request stopped the turn: a running turn (a resumed run included) ends before its next round, '
+  + 'a turn the server has not started yet does not run when its request arrives, and a turn that ended resumable '
+  + 'may no longer be resumed. `already_stopped` — an earlier stop of the same turn did; nothing changed, and the '
+  + 'turn is not running. `already_ended` — the turn had ended for good (its end said `resumable: false`) before '
+  + 'the stop arrived; what it stored stands',
 ));
 
 /** `POST /api/v1/ai/conversations/:id/turns/:turnId/stop`. */

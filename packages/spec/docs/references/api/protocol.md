@@ -211,7 +211,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
-| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. Absent or null on every other message, and on a turn stored with none |
+| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only, whatever its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit on the person's own message or on a `tool` row. Absent or null on every other message, and on a turn stored with none |
 
 
 ---
@@ -226,7 +226,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
-| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. Absent or null on every other message, and on a turn stored with none |
+| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only, whatever its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit on the person's own message or on a `tool` row. Absent or null on every other message, and on a turn stored with none |
 
 ### Nested Shape: `AiConversationMessage.turnEnd`
 
@@ -237,7 +237,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **resumable** | `boolean` | ✅ | The server's verdict that a resume of this turn would be accepted now. The chat offers Continue only when it is `true` and `resumesLeft` is above zero |
 | **resumesLeft** | `integer` | ✅ | How many more times this turn may be resumed; `0` once none are left |
 | **turnId** | `string` | ✅ | The turn this end belongs to: the `turnId` a resume names in `AiChatRequestSchema.resume.turnId` |
-| **stopped** | `boolean` | optional | `true` when the person stopped the turn (`POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, `StopAiTurnResponseSchema`): the server ended it before its next round and stored no answer that arrived after the stop. The chat labels the turn Stopped, and says that writes already made are not undone. Absent reads as `false` |
+| **stopped** | `boolean` | optional | `true` when the person stopped the turn (`POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, `StopAiTurnResponseSchema`): the server ended it before its next round and stored no answer that arrived after the stop. A stopped turn is never run again, so its end carries `resumable: false`. Stored on the turn's last stored message whatever its role, which is the person's own message when the stop came before any round was stored. The chat labels the turn Stopped, and says that writes already made are not undone. Absent reads as `false` |
 
 
 ---

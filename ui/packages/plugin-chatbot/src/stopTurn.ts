@@ -18,6 +18,7 @@
  * after a reload. A stop the server refused or did not answer leaves the
  * label off, because the turn may still be running there.
  */
+import type { ApiFetch } from '@object-ui/react';
 import { StopAiTurnResponseSchema } from '@objectstack/spec/api';
 import type { TurnEndParsed } from '@objectstack/spec/ai';
 
@@ -53,14 +54,23 @@ export function inFlightTurnOf(body: Readonly<Record<string, unknown>>): InFligh
 /**
  * Send the stop and resolve whether the server holds the turn stopped.
  *
- * `keepalive` lets the request outlive a page that closes right after Stop.
- * Never rejects: a refused or failed stop resolves `false`, and the caller
- * closes the stream either way. `already_ended` resolves `false` too: the turn
- * finished before the stop, and what it stored stands.
+ * The request rides `doFetch`: the host's authenticated `apiFetch`
+ * (`SchemaRendererContext`) when one is mounted, as the package's other route
+ * clients do, so a session held by its bearer token alone is not read as
+ * anonymous and a 401 reaches the host's session-ended check. Cookies go with
+ * it (`credentials: 'include'`), and `keepalive` lets it outlive a page that
+ * closes right after Stop. Never rejects: a refused or failed stop resolves
+ * `false`, and the caller closes the stream either way. `already_ended`
+ * resolves `false` too: the turn ended for good before the stop, and what it
+ * stored stands.
  */
-export async function requestTurnStop(url: string, headers?: HeadersInit): Promise<boolean> {
+export async function requestTurnStop(
+  url: string,
+  headers?: HeadersInit,
+  doFetch: ApiFetch = fetch,
+): Promise<boolean> {
   try {
-    const response = await fetch(url, { method: 'POST', headers, keepalive: true });
+    const response = await doFetch(url, { method: 'POST', credentials: 'include', headers, keepalive: true });
     if (!response.ok) return false;
     const body = (await response.json()) as { data?: unknown };
     const parsed = StopAiTurnResponseSchema.safeParse(body?.data);

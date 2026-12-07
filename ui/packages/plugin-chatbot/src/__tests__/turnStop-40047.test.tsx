@@ -23,6 +23,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SchemaRendererContext } from '@object-ui/react';
 import { ChatbotEnhanced, type ChatbotEnhancedMessage } from '../ChatbotEnhanced';
 import { toRuntimeMessages } from '../chatMessageAdapter';
 import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl } from '../stopTurn';
@@ -70,10 +71,22 @@ describe('the server\'s answer to a stop (objectstack#40047)', () => {
     await expect(requestTurnStop(`${AI_BASE}/conversations/c1/turns/u1/stop`)).resolves.toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
       `${AI_BASE}/conversations/c1/turns/u1/stop`,
-      expect.objectContaining({ method: 'POST', keepalive: true }),
+      expect.objectContaining({ method: 'POST', keepalive: true, credentials: 'include' }),
     );
     vi.stubGlobal('fetch', vi.fn(async () => stopAnswer('already_stopped')));
     await expect(requestTurnStop('/stop')).resolves.toBe(true);
+  });
+
+  it('rides the host\'s authenticated fetch when one is given, never the global one', async () => {
+    const globalFetch = vi.fn(async () => stopAnswer('stopped'));
+    vi.stubGlobal('fetch', globalFetch);
+    const apiFetch = vi.fn(async () => stopAnswer('stopped'));
+    await expect(requestTurnStop('/stop', { 'x-env': 'e1' }, apiFetch)).resolves.toBe(true);
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/stop',
+      expect.objectContaining({ method: 'POST', credentials: 'include', headers: { 'x-env': 'e1' } }),
+    );
+    expect(globalFetch).not.toHaveBeenCalled();
   });
 
   it('does not on `already_ended`, a refusal, an off-contract body or a network failure', async () => {
@@ -161,7 +174,16 @@ function openStream(signal: AbortSignal | undefined): Response {
 }
 
 /** The console's wiring in small: send, Stop, and the chat drawn from the hook. */
-function Host({ stopBase, initialMessages }: { stopBase?: string; initialMessages?: unknown[] }) {
+function Host(props: { stopBase?: string; initialMessages?: unknown[]; apiFetch?: typeof fetch }) {
+  if (!props.apiFetch) return <HostChat {...props} />;
+  return (
+    <SchemaRendererContext.Provider value={{ apiFetch: props.apiFetch } as never}>
+      <HostChat {...props} />
+    </SchemaRendererContext.Provider>
+  );
+}
+
+function HostChat({ stopBase, initialMessages }: { stopBase?: string; initialMessages?: unknown[] }) {
   const chat = useObjectChat({
     api: CHAT_API,
     conversationId: 'c1',
@@ -241,6 +263,34 @@ describe('Stop through the chat runtime (objectstack#40047)', () => {
     await sendThenStop();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('turn-stopped')).toBeNull();
+  });
+
+  it('sends the stop through the host\'s authenticated fetch when one is mounted', async () => {
+    const { fetchMock, seen } = serve(() => stopAnswer('stopped'));
+    const apiFetch = vi.fn(async () => stopAnswer('stopped'));
+    render(<Host stopBase={AI_BASE} apiFetch={apiFetch as never} />);
+    await sendThenStop();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen.stopUrl).toBeUndefined();
+    expect(apiFetch).toHaveBeenCalledWith(
+      `${AI_BASE}/conversations/c1/turns/${encodeURIComponent(seen.chatTurnId!)}/stop`,
+      expect.objectContaining({ method: 'POST', credentials: 'include' }),
+    );
+    await waitFor(() => expect(screen.getByTestId('turn-stopped-label')).toHaveTextContent('Stopped'));
+  });
+
+  it('keeps the label after a reload when the person\'s message is all the stopped turn stored', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const end = { reason: 'stopped', wrapUp: false, resumable: false, resumesLeft: 0, turnId: 'u1', stopped: true };
+    render(
+      <Host
+        stopBase={AI_BASE}
+        initialMessages={[{ id: 'u1', role: 'user', content: 'Update every open opportunity.', turnId: 'u1', turnEnd: end }]}
+      />,
+    );
+    expect(screen.getByText('Update every open opportunity.')).toBeInTheDocument();
+    expect(screen.getAllByTestId('turn-stopped')).toHaveLength(1);
   });
 
   it('keeps the label after a reload, from the stored turn end', () => {

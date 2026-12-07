@@ -699,10 +699,26 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
   // a later row of the same turn (a resumed turn's continuation) starts a new
   // message. A row with no `turnId` folds into nothing.
   let open: OpenAnswer | undefined;
+  // objectstack#40047 — the turn end of a row that draws no message of its
+  // own (a `tool` row, or an assistant row with no content) goes onto the last
+  // message its turn drew: a stopped turn stores no answer after the stop, so
+  // its end can sit on a `tool` row (`AiConversationMessageSchema.turnEnd`).
+  const endOnTurnsLastMessage = (row: ServerMessage) => {
+    if (!row.turnEnd || typeof row.turnEnd !== 'object') return;
+    const turnId = typeof row.turnId === 'string' && row.turnId.length > 0 ? row.turnId : undefined;
+    const target =
+      open && open.turnId === turnId
+        ? open.message
+        : turnId
+          ? [...out].reverse().find((message) => message.turnId === turnId)
+          : undefined;
+    if (target) target.parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
+  };
   rows.forEach((row, idx) => {
     const role = row.role as HydratedUIMessage['role'] | 'tool';
     if (role === 'tool') {
       mergeToolResultsInto(row.content, toolPartByCallId);
+      endOnTurnsLastMessage(row);
       return;
     }
     if (role !== 'user' && role !== 'assistant' && role !== 'system') return;
@@ -712,7 +728,10 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
     const parts =
       (role === 'user' ? (storedUserTurnParts(row.parts) as HydratedUIMessagePart[] | undefined) : undefined) ??
       contentToParts(row.content);
-    if (parts.length === 0) return;
+    if (parts.length === 0) {
+      endOnTurnsLastMessage(row);
+      return;
+    }
     if (role === 'assistant') {
       for (const part of parts) {
         // ModelMessage format persists an assistant tool CALL as the literal
@@ -734,7 +753,9 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
     // objectstack#38609 — the stored turn end goes back as the `data-turn-end`
     // part the live stream gave (`STORED_ANSWER_DATA_PARTS.turnEnd`), so one
     // reader, `storedAnswerData`, parses it on every path.
-    if (role === 'assistant' && row.turnEnd && typeof row.turnEnd === 'object') {
+    // objectstack#40047 — on the person's own message too: a turn stopped
+    // before any round was stored keeps its end there.
+    if ((role === 'assistant' || role === 'user') && row.turnEnd && typeof row.turnEnd === 'object') {
       parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
     }
     const turnId = typeof row.turnId === 'string' && row.turnId.length > 0 ? row.turnId : undefined;

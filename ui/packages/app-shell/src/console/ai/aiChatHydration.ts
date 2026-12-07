@@ -219,8 +219,15 @@ function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
     // `data-record-citations` list, drawn again as chips, never re-verified.
     // objectstack#38609 — and the turn end the server stored with the turn's
     // last answer, so Continue is offered again after a reload.
+    // objectstack#40047 — a turn stopped before any round was stored keeps
+    // its end on the person's own message: read there too, so the turn is
+    // labelled Stopped after a reload. Continue is drawn only under an answer.
     const { charts, recordCitations, turnEnd } =
-      message.role === 'assistant' ? storedAnswerData(message.parts) : {};
+      message.role === 'assistant'
+        ? storedAnswerData(message.parts)
+        : message.role === 'user'
+          ? { turnEnd: storedAnswerData(message.parts).turnEnd }
+          : {};
 
     return {
       id: message.id,

@@ -732,6 +732,42 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   reload from server history and from the message cache.
 - Strings come from the `chatbot.continueTurn.*` keys of `@object-ui/i18n`.
 
+### Stop the turn on the server: `turnStopApiBase`
+
+Closing the stream alone tells the server nothing. With `turnStopApiBase` set
+to the AI service base (the console passes `/api/v1/ai`), the person's Stop
+first sends `POST {turnStopApiBase}/conversations/:id/turns/:turnId/stop`
+(`StopAiTurnResponseSchema` from `@objectstack/spec/api`) for the turn in
+flight, then closes the stream:
+
+```tsx
+import { useObjectChat } from '@object-ui/plugin-chatbot';
+
+export function useAskChat(api: string, conversationId: string) {
+  return useObjectChat({ api, conversationId, turnStopApiBase: '/api/v1/ai' });
+}
+```
+
+- The stop addresses the last chat request's `conversationId` and its
+  `turnId`, or `resume.turnId` on a resume. It is sent only while a request is
+  in flight, with `keepalive`, and is not awaited: the stream closes at once.
+- It rides the host's authenticated `apiFetch` (`SchemaRendererContext`) when
+  one is mounted, with `credentials: 'include'`, like the package's other
+  route clients; otherwise the global `fetch`.
+- The turn is labelled Stopped (`TurnStoppedNote`, "Stopped · Changes already
+  made are not undone.") only on the server's word: a stop answered
+  `stopped` or `already_stopped`, or a stored turn end with `stopped: true`.
+  The hook sets `stopped: true` on the turn's last message, and
+  `ChatbotEnhanced` draws the note under a message with `stopped` once it is
+  not streaming. A refused or failed stop, `already_ended`, or no
+  `turnStopApiBase` draws nothing, because the turn may still be running.
+- After a reload the label comes from the stored turn end, which a stopped
+  turn keeps on its last stored message whatever its role: the answer, or the
+  person's own message when the stop came before any round was stored.
+- A stopped turn is never run again: a Regenerate or a resume that names it is
+  answered with its stopped turn end and runs nothing.
+- Strings come from the `chatbot.turnStopped.*` keys of `@object-ui/i18n`.
+
 ## Examples
 
 ### Simple AI Chat

@@ -6,7 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useContext, useRef, useEffect, useMemo } from 'react';
+import { SchemaRendererContext } from '@object-ui/react';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
@@ -823,7 +824,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
           return {
             id: msg.id || `msg-${idx}`,
             role: 'user',
-            parts: userTurnPartsOf({ ...msg, content }),
+            // objectstack#40047 — with the turn end a turn stopped before any
+            // round was stored keeps on the person's own message.
+            parts: [...userTurnPartsOf({ ...msg, content }), ...storedAnswerParts('', { turnEnd: msg.turnEnd })],
           };
         }
         const normalized = normalizeMessages([msg])[0];
@@ -1183,16 +1186,18 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // objectstack#40047 — Stop tells the server first, then closes the stream.
   // The stop is not awaited: the stream closes at once, and the turn is
   // marked stopped only once the server says it holds it stopped.
+  // The stop rides the host's authenticated fetch when one is mounted.
   const stopPersonTurn = stoppedTurn.stop;
+  const apiFetch = useContext(SchemaRendererContext)?.apiFetch;
   const stopTurn = useCallback(() => {
     const turn = inFlightTurnRef.current;
     if (turnStopApiBase && turn && isLoading) {
-      void requestTurnStop(turnStopUrl(turnStopApiBase, turn), headersRef.current).then((held) => {
+      void requestTurnStop(turnStopUrl(turnStopApiBase, turn), headersRef.current, apiFetch).then((held) => {
         if (held) setStoppedTurnIds((prev) => (prev.has(turn.turnId) ? prev : new Set(prev).add(turn.turnId)));
       });
     }
     stopPersonTurn();
-  }, [turnStopApiBase, isLoading, stopPersonTurn]);
+  }, [turnStopApiBase, isLoading, stopPersonTurn, apiFetch]);
 
   // ---- Local/legacy mode callbacks ----
   const localStop = useCallback(() => {

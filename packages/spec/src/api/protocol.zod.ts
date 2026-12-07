@@ -4742,7 +4742,7 @@ export const AiModelsResponseSchema = lazySchema(() => z.object({
 /**
  * One message of a persisted conversation, as the `/ai/conversations` routes
  * return it: {@link AiMessageSchema} plus the turn it belongs to, and on the
- * turn's last message the turn's end.
+ * turn's last message, whatever its role, the turn's end.
  */
 export const AiConversationMessageSchema = lazySchema(() => AiMessageSchema.extend({
   turnId: z.string().nullable().optional().describe(
@@ -4750,9 +4750,11 @@ export const AiConversationMessageSchema = lazySchema(() => AiMessageSchema.exte
     + 'Absent or null on a message stored with no turn',
   ),
   turnEnd: TurnEndSchema.nullable().optional().describe(
-    'Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn\'s last message only: the same '
-    + 'object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. '
-    + 'Absent or null on every other message, and on a turn stored with none',
+    'Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn\'s last message only, whatever '
+    + 'its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer '
+    + 'Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit '
+    + 'on the person\'s own message or on a `tool` row. Absent or null on every other message, and on a turn stored '
+    + 'with none',
   ),
 }));
 
