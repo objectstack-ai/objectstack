@@ -412,9 +412,9 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.optionSource': 'Options from',
   'designer.field.optionSourceInline': "This field's own options",
   'designer.field.picklistBound':
-    'Options come from the picklist “{picklist}”. A field bound to a picklist has no options of its own: to offer another value, add it to the picklist in its package.',
+    'Options come from the picklist “{picklist}”. A field bound to a picklist has no options of its own: to offer another value, open the picklist and use Add option under Extensions. The value is saved in your customization package and must end in __c.',
   'designer.field.picklistOwnValues':
-    'These are the picklist’s own values. Values other packages add to it are offered too.',
+    'These are the picklist’s own values. Values added to it by other packages or in your customization package are offered too.',
   'designer.field.optMalformed': 'This option cannot be edited here',
   'designer.field.optMalformed.notAnObject': 'It is not an option object.',
   'designer.field.optMalformed.valueNotText': 'Its `value` is missing or is not text.',
@@ -3401,12 +3401,33 @@ const STUDIO_EN: Record<string, string> = {
   'engine.picklistPreview.colValue': 'Value',
   'engine.picklistPreview.noOptions': 'This picklist declares no options.',
   'engine.picklistPreview.extensions': 'Extensions',
-  'engine.picklistPreview.extensionsHint': 'Options other packages add to this picklist.',
+  'engine.picklistPreview.extensionsHint': 'Options added to this picklist outside its own package: by other packages, and in your customization package.',
   'engine.picklistPreview.addedBy': 'Added by {package}',
   'engine.picklistPreview.noExtensions': 'No package extends this picklist.',
   'engine.picklistPreview.extensionsLoading': 'Loading extensions…',
   'engine.picklistPreview.extensionsFailed':
     'The installed packages could not be read, so the extensions of this picklist are unknown.',
+  // objectstack#39536 (ruling 7406020670, term 3) — 「添加选项」: a customer's value,
+  // stored in the owning package's customization package, its value ending in `__c`.
+  'engine.picklistPreview.readOnlyAddBelow':
+    'The list’s own options belong to the package that declares it and are not edited here. To offer another value, use Add option under Extensions below: it is saved in your customization package, and its value must end in __c.',
+  'engine.picklistPreview.addOption': 'Add option',
+  'engine.picklistPreview.addOptionHint':
+    'The value is saved in your customization package and offered on every field bound to this picklist. Its value must end in __c; its label is free text.',
+  'engine.picklistPreview.addValuePlaceholder': 'e.g. trade_show__c',
+  'engine.picklistPreview.addLabelRequired': 'Enter a label.',
+  'engine.picklistPreview.addValueRequired': 'Enter a value.',
+  'engine.picklistPreview.addValueSuffix': 'The value must end in __c, for example {example}.',
+  'engine.picklistPreview.addSubmit': 'Add',
+  'engine.picklistPreview.addSaving': 'Adding…',
+  'engine.picklistPreview.addCancel': 'Cancel',
+  'engine.picklistPreview.addFailed': 'The value was not added:',
+  'engine.picklistPreview.addNotWritable':
+    'The customization package of this picklist’s package is read-only, so no value can be added here.',
+  'engine.picklistPreview.addPendingDraft':
+    'Your extension of this picklist already has a pending draft. Publish or discard it first, then add the value.',
+  'engine.picklistPreview.added': 'Added “{label}” ({value}). Every field bound to this picklist now offers it.',
+  'engine.picklistPreview.addedByPair': 'Added in your customization package {package}',
   // objectui#10862 (slice 3) — the object / data previews (`ObjectPreview`,
   // `DatasetPreview`, `ViewPreview`, `ReportPreview`, `PagePreview`,
   // `PageBlockCanvas` and its add-block picker, `SourcePageEditor`,
