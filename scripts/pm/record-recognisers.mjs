@@ -2272,7 +2272,11 @@ export function contractReviewRecordLines(values = {}) {
  * (`post-stamped.mjs`'s tier judge, which `label-write.mjs` and the relay's door import) refuse it beside
  * `--tier-evidence`, and refuse it with none on a host that holds a session transcript (`hostTranscriptHeld`,
  * `verify-review-tier.mjs`). A record carrying it lands nothing on the two no-human arms (the low-risk skills arm and
- * the `.claude/**` declaration split): those stay Tier H for an approver. A decision analysis never carries it.
+ * the `.claude/**` declaration split): those stay Tier H for an approver. A DECISION ANALYSIS at the tier may carry it
+ * too, on the same three refusals (the same ruling, applied to the analysis half by ruling record 7471244792):
+ * directly under the analysis's own `Served-tier:` line, read by `readsTierDeclared(text, { analysis: true })` — and
+ * never on a text carrying a `## Contract review` heading line the queue guard reads as a record (`post-stamped.mjs`,
+ * `analysisDeclarationStands`). The analysis is typed by hand; no template prints it.
  */
 export const TIER_DECLARED_LINE = 'Tier-evidence: declared — not transcript-verified';
 
@@ -2282,13 +2286,23 @@ export const TIER_DECLARED_LINE = 'Tier-evidence: declared — not transcript-ve
  * `details` blocks blanked first (an unclosed one runs to the end), so a line a reader of the rendered comment cannot
  * see, a quoted record, a line further down, or any other wording (`declared` alone, `declared — transcript-verified`)
  * declares nothing — and a record that declares nothing owes a transcript. Pure.
+ *
+ * `{ analysis: true }` reads a DECISION ANALYSIS instead, which has no heading: the anchor is the `Served-tier:` line
+ * `readDecisionAnalysisTier` reads (the first one outside fenced code, the line the listing grades), and it must
+ * itself be visible — one hidden in an HTML comment or a `details` block anchors nothing, so a hidden tier claim with
+ * a visible declaration further down declares nothing.
  */
-export function readsTierDeclared(text) {
+export function readsTierDeclared(text, { analysis = false } = {}) {
   const blank = (s) => s.replace(/[^\n]/g, '');
-  const visible = stripMarkdownCode(String(text ?? '').replace(/\r\n?/g, '\n'), { inline: false })
+  const prose = stripMarkdownCode(String(text ?? '').replace(/\r\n?/g, '\n'), { inline: false });
+  const visible = prose
     .replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
     .replace(/<details\b[\s\S]*?(?:<\/details\s*>|$)/gi, blank);
   const lines = visible.split('\n');
+  if (analysis) {
+    const served = prose.split('\n').findIndex((line) => SERVED_TIER_LINE.test(line));
+    return served >= 0 && SERVED_TIER_LINE.test(lines[served] ?? '') && (lines[served + 1] ?? '').trimEnd() === TIER_DECLARED_LINE;
+  }
   const heading = lines.findIndex((line) => /^## Contract review\b/.test(line));
   if (heading < 0) return false;
   const served = lines.findIndex((line, i) => i > heading && SERVED_TIER_LINE.test(line));
@@ -3569,6 +3583,21 @@ export async function selfTest() {
   t('⛔ a model identifier on `Analysed-by:` reads `unreadable` and is NEVER quoted back — the template forbids it', (() => { const r = readAnalysedBy(`Analysed-by: \`${CONTRACT_REVIEW_TIER}\``); return r.state === 'unreadable' && r.line === null && !JSON.stringify(r).includes(CONTRACT_REVIEW_TIER) && readAnalysedBy('Analysed-by: claude-example-9-9').state === 'unreadable'; })());
   t('an empty `Analysed-by:` is started-and-unreadable and quoted through the shared helper; no line is `missing`', readAnalysedBy('Analysed-by:').state === 'unreadable' && readAnalysedBy('Analysed-by:').line.includes('Analysed-by') && readAnalysedBy('no line').state === 'missing');
   t('the line is read anywhere in the text, as on a record — the template asks the AUTHOR for the top', da(`${DA(null, null)}\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``).state === 'at-tier');
+
+  // Ruling record 7471244792 (7463159328 applied to the analysis half): the declared line reads on an analysis exactly as on a
+  // record (S1 one for one) — exactly, directly under the visible `Served-tier:` line the listing grades.
+  {
+    const DA_DECL = DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
+    const aRead = (text) => readsTierDeclared(text, { analysis: true });
+    const under = (line) => DA_DECL.replace(TIER_DECLARED_LINE, line);
+    t('⭐ analysis: the line directly under `Served-tier:` reads declared (CRLF too), the pair still reads at tier, and ⛔ the plain analysis declares nothing', aRead(DA_DECL) && aRead(DA_DECL.replace(/\n/g, '\r\n')) && da(DA_DECL).state === 'at-tier' && da(DA_DECL).analysedBy.state === 'read' && !aRead(DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)));
+    t('⛔ analysis S1: the line HIDDEN — in an HTML comment (closed or not) or a `details` block — declares nothing', [under(`<!-- ${TIER_DECLARED_LINE} -->`), under(`<!--\n${TIER_DECLARED_LINE}\n-->`), DA_DECL.replace(TIER_DECLARED_LINE, '<!--').concat(`\n${TIER_DECLARED_LINE}`), under(`<details><summary>x</summary>\n\n${TIER_DECLARED_LINE}\n</details>`), under(`<details>\n${TIER_DECLARED_LINE}`)].every((text) => !aRead(text)));
+    t('⛔ analysis S1: any other wording declares nothing — `declared` alone, `declared — transcript-verified`, a code span, a trailing word, a bullet, a quote, an indent', ['Tier-evidence: declared', 'Tier-evidence: declared — transcript-verified', 'Tier-evidence: `declared`', `${TIER_DECLARED_LINE} (really)`, `- ${TIER_DECLARED_LINE}`, `> ${TIER_DECLARED_LINE}`, `    ${TIER_DECLARED_LINE}`, `\`${TIER_DECLARED_LINE}\``].every((line) => !aRead(under(line))) && aRead(under(`${TIER_DECLARED_LINE}  `)));
+    t('⛔ analysis S1: the line anywhere but directly under `Served-tier:` declares nothing — after `Analysed-by:`, at the end, above the pair', [DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace(/^(Analysed-by: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`), `${DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)}\n${TIER_DECLARED_LINE}`, DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace('## 维护者速读', `${TIER_DECLARED_LINE}\n## 维护者速读`)].every((text) => !aRead(text)));
+    t('⛔ analysis S1: a pair quoted in a fence (backtick or tilde) declares nothing, and a fenced `Served-tier:` above the real one is not the one read', ['```', '~~~'].every((f) => !aRead(['A quoted analysis:', f, DA_DECL, f].join('\n'))) && aRead(DA_DECL.replace('## 维护者速读\n', `## 维护者速读\n\n\`\`\`\nServed-tier: \`${TIER_DEFAULT_NAME}\`\n\`\`\`\n`)));
+    t('⛔ analysis: a `Served-tier:` hidden in an HTML comment or a `details` block anchors nothing, though the listing reads the tier off it — the visible declaration right under it declares nothing', [`<!--\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` -->\n${TIER_DECLARED_LINE}\n${DA(null)}`, `<details>\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` </details>\n${TIER_DECLARED_LINE}\n${DA(null)}`].every((text) => da(text).state === 'at-tier' && !aRead(text)));
+    t('⛔ the record reading is unchanged: a declared analysis, with no `## Contract review` heading, declares nothing to the record reader', !readsTierDeclared(DA_DECL) && readsTierDeclared(contractReviewRecordLines({ declared: true }).join('\n')));
+  }
 
   // -- the `Contract-review-handoff:` line --------------------------------------
   //

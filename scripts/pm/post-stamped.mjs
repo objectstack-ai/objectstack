@@ -969,6 +969,7 @@ import {
   claimSeatNumber,
   contractReviewHeadSha,
   h56EstimatedStamp,
+  latestContractReviewOnHead,
   h56StampedReadings,
   hasDecisionFacetMarker,
   markerMatches,
@@ -2397,7 +2398,12 @@ export function recordLineRefusalText(rows) {
  * exactly, right under its `Served-tier:` (`readsTierDeclared`, `record-recognisers.mjs`), is written with NO
  * `--tier-evidence` on the posting session's declaration — ONLY on a host that keeps no session transcript
  * (`hostTranscriptHeld`, `verify-review-tier.mjs`); where one is kept it is refused. The line means exactly "no
- * transcript was judged", so it is refused BESIDE `--tier-evidence` too. A decision analysis never stands on it.
+ * transcript was judged", so it is refused BESIDE `--tier-evidence` too. A DECISION ANALYSIS stands on it the same
+ * way, on the same three refusals — the same ruling, applied to the analysis half by ruling record 7471244792: the
+ * line exactly, directly under the analysis's own visible `Served-tier:` line
+ * (`readsTierDeclared(text, { analysis: true })`); beside `--tier-evidence`, or on a host that keeps a transcript, it
+ * is refused; on a text the queue guard may read as a contract-review record it does not stand at all
+ * (`analysisDeclarationStands`).
  */
 export function recordTierEvidenceRefusal(body, tierEvidence) {
   const text = String(body ?? '');
@@ -2430,7 +2436,8 @@ function declaresAtTierAnalysis(text) {
  * body refresh call this half only.
  */
 export function analysisTierEvidenceRefusal(body, tierEvidence) {
-  return declaresAtTierAnalysis(String(body ?? '')) ? tierEvidenceVerdict('analysis', tierEvidence) : null;
+  const text = String(body ?? '');
+  return declaresAtTierAnalysis(text) ? tierEvidenceVerdict('analysis', tierEvidence, text) : null;
 }
 
 /**
@@ -2438,20 +2445,46 @@ export function analysisTierEvidenceRefusal(body, tierEvidence) {
  * carry. A refresh that keeps a line already written (a director's `Ruled:` edit over an analysis filed at the tier) has
  * no transcript to show and is untouched; one that adds the line is the act of the run that just analysed, whose
  * transcript is what `--tier-evidence=PATH` names. Reads the stored body the refresh already fetched for its unread check.
+ *
+ * "Keeps" covers the declaration too (review 7471291322, S1): the refresh is untouched only when the stored body is an
+ * at-tier analysis AND the declared line stands the same on both (`analysisDeclarationStands`). A refresh that deletes
+ * the line from a declared analysis, or adds it to one filed on a transcript, changes what the card says about its
+ * evidence, so it is judged as an introduction: the one deleting it owes a transcript, the one adding it stands only
+ * where the host keeps none.
  */
 export function bodyTierEvidenceRefusal(body, storedBody, tierEvidence) {
-  return declaresAtTierAnalysis(String(storedBody ?? '')) ? null : analysisTierEvidenceRefusal(body, tierEvidence);
+  const stored = String(storedBody ?? '');
+  const text = String(body ?? '');
+  const kept = declaresAtTierAnalysis(stored) && analysisDeclarationStands(stored) === analysisDeclarationStands(text);
+  return kept ? null : analysisTierEvidenceRefusal(text, tierEvidence);
+}
+
+/**
+ * Does an analysis's declared line stand — `readsTierDeclared(text, { analysis: true })`, AND the text carries no
+ * `## Contract review` heading marker read RAW (`CONTRACT_REVIEW_HEADING_MARKER`, the first filter of the queue guard's
+ * record locator `latestContractReviewOnHead`, `check-half-states.mjs`)? The door and the guard must agree on what is a
+ * contract-review record (review 7471291322, M1): the analysis reading blanks fenced code with `stripMarkdownCode`,
+ * the guard's locator reads the heading raw, so a text the guard may read as a record never stands on the analysis
+ * declaration and owes a transcript, as on `main`. Reusing the guard's own marker, ⛔ never a third fence reader, keeps
+ * this fail-closed: an analysis quoting a record, fenced or not, owes a transcript too. Pure.
+ */
+function analysisDeclarationStands(text) {
+  return readsTierDeclared(text, { analysis: true }) && !CONTRACT_REVIEW_HEADING_MARKER.test(text);
 }
 
 /**
  * The evidence verdict both halves share: no transcript, or one `verify-review-tier.mjs` refuses, is a refusal — but
- * for a RECORD declaring its tier (`readsTierDeclared`) on a host that keeps no session transcript (ruling record
- * 7463159328). A record declaring it beside a transcript, or on a host that keeps one, is refused (review 7463721907,
- * S2): the line says no transcript was judged, and a host that keeps one shows it.
+ * for a record or an analysis declaring its tier (`readsTierDeclared`, each on its own anchor) on a host that keeps no
+ * session transcript (ruling record 7463159328; for an analysis, ruling record 7471244792). One declaring it beside a
+ * transcript, or on a host that keeps one, is refused (review 7463721907, S2): the line says no transcript was judged,
+ * and a host that keeps one shows it. An analysis's line stands only where `analysisDeclarationStands` says so.
  */
 function tierEvidenceVerdict(kind, tierEvidence, text) {
-  const declared = kind === 'record' && readsTierDeclared(text);
+  const declared = kind === 'analysis' ? analysisDeclarationStands(text) : readsTierDeclared(text);
+  // An analysis whose line reads but does not stand (`analysisDeclarationStands`): judged exactly as one with no line.
+  const unstood = kind === 'analysis' && !declared && readsTierDeclared(text, { analysis: true });
   if (tierEvidence === null || tierEvidence === undefined) {
+    if (unstood) return { kind, declared: 'heading', why: `its \`${TIER_DECLARED_LINE}\` line does not stand on a text that also carries a \`## Contract review\` heading line, which the queue guard reads as a contract-review record — no --tier-evidence was given` };
     if (!declared) return { kind, why: `no --tier-evidence was given — nothing shows this ${kind === 'record' ? 'review' : 'analysis'} was served at ${CONTRACT_REVIEW_TIER_NAME}` };
     const host = hostTranscriptHeld();
     return host.held ? { kind, declared: 'host', why: `its \`${TIER_DECLARED_LINE}\` line stands only on a host that keeps no session transcript, and ${host.reason}` } : null;
@@ -2476,6 +2509,7 @@ export function recordTierEvidenceRefusalText(refusal, { tool = 'post-stamped' }
     '  this session\'s own transcript under ~/.claude/projects/ (SESSION.jsonl, every turn of it).\n' +
     (refusal?.declared === 'evidence' ? `  Or post it with no --tier-evidence: delete the \`${TIER_DECLARED_LINE}\` line, or ⛔ keep it only where no transcript is kept.\n` : '') +
     (!analysis && refusal?.declared === undefined && !hostTranscriptHeld().held ? `  This host keeps no session transcript: \`record-recognisers.mjs --template --declared\` prints the \`${TIER_DECLARED_LINE}\`\n  line (ruling 7463159328); the tier then stands on this session's declaration, and the PR stays Tier H for an approver.\n` : '') +
+    (analysis && refusal?.declared === undefined && !hostTranscriptHeld().held ? `  This host keeps no session transcript: put the line \`${TIER_DECLARED_LINE}\` directly under the analysis's\n  \`Served-tier:\` line (ruling 7471244792); the tier then stands on this session's declaration.\n` : '') +
     '  The file stays local; neither it nor any model identifier enters the comment. `node scripts/pm/verify-review-tier.mjs\n' +
     `  PATH\` reads the same verdict. A transcript that refuses means the ${analysis ? 'analysis' : 'review'} did not run at the tier: rerun it with the\n` +
     '  tier\'s model passed explicitly, ⛔ never post it as at-tier and ⛔ never rename its tier to clear this.'
@@ -4567,7 +4601,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 19,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
-  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 19,
+  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, or on the declared line where the host keeps none, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 31,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
 });
 const SELF_TEST_BATTERY_FLOOR = 30;
@@ -6364,7 +6398,7 @@ export function selfTest() {
     }
   }
 
-  battery('the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched');
+  battery('the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, or on the declared line where the host keeps none, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched');
   {
     const SIG = 'repo:objectstack@os-example · os-example · session_01AnalysisWriterFixture7Q';
     const OTHER = 'other-model-for-the-self-test';
@@ -6389,17 +6423,56 @@ export function selfTest() {
       t('⛔ a transcript with one turn served off the tier is refused', !off.ok && off.text.includes('REFUSED'));
       t('⛔ no refusal text carries a model identifier or the evidence path', [none, off].every((r) => !String(r.text).includes(CONTRACT_REVIEW_TIER) && !String(r.text).includes(OTHER) && !String(r.text).includes(dir)));
       t('⛔ a delta re-analysis carrying the pair and no facet block is an analysis by its `Analysed-by:` line, and judged', !judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { marker: false }), null).ok && judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { marker: false }), atTier).ok);
-      // S4 of review 7463721907: ruling 7463159328 names records only — an analysis never stands on the declared line.
+      // Ruling record 7471244792 (7463159328 applied to the analysis half): the declared line stands in for a transcript ONLY where
+      // the host keeps none, on the record pins one for one — driven on a fake HOME either way.
       const DECLARED = ANALYSIS(CONTRACT_REVIEW_TIER_NAME).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
+      const missingEv = join(dir, 'missing.output');
       const bareHome = join(dir, 'home-bare');
-      mkdirSync(join(bareHome, '.claude', 'projects'), { recursive: true });
-      const savedHome = process.env.HOME;
-      process.env.HOME = bareHome;
-      try {
-        t('⛔ an analysis carrying the declared line is still refused without a transcript, on a host that keeps none — on a comment and on a body refresh', !judged(DECLARED, null).ok && analysisTierEvidenceRefusal(DECLARED, null) !== null && bodyTierEvidenceRefusal(DECLARED, '', null) !== null && judged(DECLARED, atTier).ok);
-      } finally {
-        if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
-      }
+      mkdirSync(join(bareHome, '.claude', 'projects', '-home-user', 'SESSION', 'tool-results'), { recursive: true });
+      const keptHome = join(dir, 'home-kept');
+      mkdirSync(join(keptHome, '.claude', 'projects', '-home-user'), { recursive: true });
+      writeFileSync(join(keptHome, '.claude', 'projects', '-home-user', 'SESSION.jsonl'), '{}\n');
+      const onHome = (home, fn) => {
+        const saved = [process.env.HOME, process.env.CLAUDE_CONFIG_DIR];
+        process.env.HOME = home;
+        delete process.env.CLAUDE_CONFIG_DIR;
+        try {
+          return fn();
+        } finally {
+          if (saved[0] === undefined) delete process.env.HOME; else process.env.HOME = saved[0];
+          if (saved[1] !== undefined) process.env.CLAUDE_CONFIG_DIR = saved[1];
+        }
+      };
+      t('⭐ DECLARED: on a host that keeps no session transcript, an analysis carrying the line right under `Served-tier:` is written with NO --tier-evidence — on a comment, a new card and a body refresh (ruling 7471244792)', onHome(bareHome, () => judged(DECLARED, null).ok && recordTierEvidenceRefusal(DECLARED, null) === null && analysisTierEvidenceRefusal(DECLARED, null) === null && bodyTierEvidenceRefusal(DECLARED, '', null) === null && bodyTierEvidenceRefusal(DECLARED, ANALYSIS(null), null) === null));
+      t('⭐ …and every reader still reads it AT the tier: the listing\'s reading is at-tier, its `Analysed-by:` reads, and the claim is an analysis', readDecisionAnalysisTier(DECLARED).state === 'at-tier' && readDecisionAnalysisTier(DECLARED).analysedBy.state === 'read' && recordTierClaim(DECLARED) === 'analysis');
+      t('⛔ S2: on a host that KEEPS a session transcript the declared analysis is refused, naming why and no path — on a comment and on a body refresh', onHome(keptHome, () => { const r = judged(DECLARED, null); return !r.ok && r.text.startsWith('post-stamped: REFUSED — this decision analysis') && r.text.includes('keeps a session transcript') && !r.text.includes(dir) && analysisTierEvidenceRefusal(DECLARED, null)?.declared === 'host' && bodyTierEvidenceRefusal(DECLARED, '', null)?.declared === 'host'; }));
+      t('⛔ S2: the line BESIDE --tier-evidence is refused, whatever the transcript reads — the line means no transcript was judged', onHome(bareHome, () => [atTier, offTier, missingEv].every((ev) => !judged(DECLARED, ev).ok && bodyTierEvidenceRefusal(DECLARED, '', ev) !== null) && judged(DECLARED, atTier).text.includes('says no transcript was judged') && analysisTierEvidenceRefusal(DECLARED, atTier)?.declared === 'evidence'));
+      t('⛔ S1: on a host with no transcript, the line hidden (HTML comment, `details`), reworded (`declared` alone, `declared — transcript-verified`), after `Analysed-by:`, at the end or in a fence declares nothing: refused', onHome(bareHome, () => [
+        DECLARED.replace(TIER_DECLARED_LINE, `<!-- ${TIER_DECLARED_LINE} -->`),
+        DECLARED.replace(TIER_DECLARED_LINE, `<details>\n\n${TIER_DECLARED_LINE}\n\n</details>`),
+        DECLARED.replace(TIER_DECLARED_LINE, 'Tier-evidence: declared'),
+        DECLARED.replace(TIER_DECLARED_LINE, 'Tier-evidence: declared — transcript-verified'),
+        ANALYSIS(CONTRACT_REVIEW_TIER_NAME).replace(/^(Analysed-by: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`),
+        `${ANALYSIS(CONTRACT_REVIEW_TIER_NAME)}\n${TIER_DECLARED_LINE}`,
+        ANALYSIS(CONTRACT_REVIEW_TIER_NAME).replace('Background prose.', ['```', TIER_DECLARED_LINE, '```', '', 'Background prose.'].join('\n')),
+      ].every((body) => !judged(body, null).ok && analysisTierEvidenceRefusal(body, null) !== null)));
+      // Review 7471291322, M1: the door and the queue guard agree on what is a contract-review record. Two lines the
+      // analysis reading takes for a fence and the guard's locator does not, each above an ordinary PASS record on a
+      // head: the guard finds that record, undeclared, so the analysis declaration never stands on such a text.
+      const HEAD = '0123456789abcdef0123456789abcdef01234567';
+      const PASS_RECORD = ['## Contract review', '', `Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``, `Head-sha: \`${HEAD}\``, 'Local-runs: none', '', '**VERDICT: PASS**'];
+      const SPLIT = (fence) => [...DECLARED.split('\n'), '', fence, ...PASS_RECORD, fence].join('\n');
+      const SPLITS = ['```a`b', '\t```'].map(SPLIT);
+      const guardFinds = (body) => latestContractReviewOnHead([{ id: 1, body, created_at: '2026-12-07T04:00:00Z' }], HEAD);
+      t('M1 fixture: each split body is an analysis to the door, a PASS record on the head to the guard\'s locator, and undeclared to the guard\'s `readsTierDeclared(body)`', SPLITS.every((body) => recordTierClaim(body) === 'analysis' && readsTierDeclared(body, { analysis: true }) && guardFinds(body)?.verdict === 'PASS' && readsTierDeclared(body) === false));
+      t('⛔ M1: on a host with no transcript, neither split body stands on the declared line — refused on a comment and a new card, naming the heading, owing a transcript as on `main`', onHome(bareHome, () => SPLITS.every((body) => { const r = judged(body, null); return !r.ok && r.text.includes('## Contract review` heading line') && recordTierEvidenceRefusal(body, null)?.declared === 'heading' && analysisTierEvidenceRefusal(body, null)?.declared === 'heading'; })));
+      t('⭐ M1: …and each is written on a transcript `verify-review-tier.mjs` passes, refused on an off-tier one — the transcript is judged, never the line', onHome(bareHome, () => SPLITS.every((body) => judged(body, atTier).ok && !judged(body, offTier).ok)));
+      t('⛔ M1, fail-closed: an analysis quoting a record in a plain fence owes a transcript too — the guard\'s raw marker decides, not a third fence reader', onHome(bareHome, () => recordTierEvidenceRefusal(SPLIT('```'), null)?.declared === 'heading' && analysisTierEvidenceRefusal(SPLIT('```'), null)?.declared === 'heading' && recordTierEvidenceRefusal(DECLARED, null) === null));
+      // Review 7471291322, S1: a refresh that CHANGES the declaration is judged as an introduction.
+      const RULED = (body) => `${body}\n\nRuled: 7302999 · letter A · 2026-11-30T10:05Z`;
+      t('⛔ S1: a refresh DELETING the declared line from a stored declared analysis owes a transcript, on either host; at-tier evidence passes it', onHome(bareHome, () => bodyTierEvidenceRefusal(RULED(ANALYSIS(CONTRACT_REVIEW_TIER_NAME)), DECLARED, null) !== null && bodyTierEvidenceRefusal(RULED(ANALYSIS(CONTRACT_REVIEW_TIER_NAME)), DECLARED, atTier) === null) && onHome(keptHome, () => bodyTierEvidenceRefusal(RULED(ANALYSIS(CONTRACT_REVIEW_TIER_NAME)), DECLARED, null) !== null));
+      t('⛔ S1: a refresh ADDING the declared line to a stored at-tier analysis is refused on a host that keeps a transcript; ⭐ a refresh keeping the declaration as stored is untouched on either host', onHome(keptHome, () => bodyTierEvidenceRefusal(RULED(DECLARED), ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null)?.declared === 'host' && bodyTierEvidenceRefusal(RULED(DECLARED), DECLARED, null) === null) && onHome(bareHome, () => bodyTierEvidenceRefusal(RULED(DECLARED), DECLARED, null) === null));
+      t('⛔ N3: the refusal of an analysis with neither names the declared line only on a host with no transcript', onHome(bareHome, () => judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null).text.includes(`put the line \`${TIER_DECLARED_LINE}\``)) && onHome(keptHome, () => !judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null).text.includes(TIER_DECLARED_LINE)));
       t('⭐ an analysis declaring TIER_DEFAULT is untouched, with no evidence', judged(ANALYSIS('TIER_DEFAULT'), null).ok);
       t('⭐ an analysis carrying no `Served-tier:` line is untouched here (the listing reads it `missing`)', judged(ANALYSIS(null), null).ok);
       t('⭐ the pair quoted inside a FENCE is a citation, not a declaration: untouched', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { fence: true }), null).ok);

@@ -579,7 +579,9 @@
  * empty, unreadable or off-tier transcript refuses, and so does a reader that does not load (3). A body that is no
  * record, or a record naming another tier, passes unchanged with no evidence; `tier_evidence` on any other op is
  * refused. A record carrying `TIER_DECLARED_LINE` right under its `Served-tier:` passes with no key on a host that
- * keeps no session transcript (ruling record 7463159328); a key handed with it is refused (review 7463721907).
+ * keeps no session transcript (ruling record 7463159328); a key handed with it is refused (review 7463721907). A
+ * decision analysis is judged by the same reader the same way (ruling record 7471244792): an at-tier one owes the key
+ * or the declared line, and the line stands on no body the queue guard may read as a record (review 7471291322).
  *
  * The evidence is judged HERE, on the seat, and ⛔ never travels: the key is taken off every action before the
  * packer, so neither the path nor the transcript enters the payload. Two measured reasons, not a preference — the
@@ -1044,7 +1046,7 @@ export function judgeRecordTierEvidence(actions, refusalOf, claimOf) {
     const claimsTier = () => TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' && claimOf(a.body) !== null;
     if (!Object.hasOwn(a, TIER_EVIDENCE_KEY)) {
       const bare = TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' ? refusalOf(a.body, null) : null;
-      if (bare !== null) refused.push({ action, op, kind: 'record', why: bare.declared === 'host' ? bare.why : `the action carries no ${TIER_EVIDENCE_KEY}, so nothing shows the review was served at the tier` });
+      if (bare !== null) refused.push({ action, op, kind: 'record', claim: bare.kind, why: bare.declared === 'host' || bare.declared === 'heading' ? bare.why : `the action carries no ${TIER_EVIDENCE_KEY}, so nothing shows the ${bare.kind === 'analysis' ? 'analysis' : 'review'} was served at the tier` });
       return a;
     }
     const { [TIER_EVIDENCE_KEY]: evidence, ...rest } = a;
@@ -1057,7 +1059,7 @@ export function judgeRecordTierEvidence(actions, refusalOf, claimOf) {
     } else {
       const refusal = refusalOf(a.body, evidence);
       if (refusal === null) read.push({ action, op, judged: true });
-      else refused.push({ action, op, kind: 'record', why: refusal.why });
+      else refused.push({ action, op, kind: 'record', claim: refusal.kind, why: refusal.why });
     }
     return rest;
   });
@@ -1067,14 +1069,15 @@ export function judgeRecordTierEvidence(actions, refusalOf, claimOf) {
 /** The refusal a seat reads for one `judgeRecordTierEvidence` row. ⛔ No path and no model identifier in it. Pure. */
 export function recordTierRefusalText(row, tierName) {
   if (row.kind === 'key') return `fleet-write/dispatch: REFUSED — action ${row.action} (${row.op}): ${row.why}.`;
+  const analysis = row.claim === 'analysis';
   return (
-    `fleet-write/dispatch: REFUSED — action ${row.action} (${row.op})'s body is a \`## Contract review\` record declaring \`Served-tier: ${tierName}\` without evidence that passes: ${row.why}.\n` +
+    `fleet-write/dispatch: REFUSED — action ${row.action} (${row.op})'s body is ${analysis ? 'a decision analysis' : 'a `## Contract review` record'} declaring \`Served-tier: ${tierName}\` without evidence that passes: ${row.why}.\n` +
     (row.op === 'comment' ? '  Post it with the stamped writer, `node scripts/pm/post-stamped.mjs --comment=N --file=PATH --tier-evidence=TRANSCRIPT`,\n  or give' : '  Give') +
-    ` this action "${TIER_EVIDENCE_KEY}": "TRANSCRIPT", the transcript of the run that REVIEWED: a review sub-agent's output file,\n` +
-    "  or the reviewing session's own transcript under ~/.claude/projects/ (SESSION.jsonl, every turn of it). The file is read HERE, on\n" +
+    ` this action "${TIER_EVIDENCE_KEY}": "TRANSCRIPT", the transcript of the run that ${analysis ? 'ANALYSED: an analysis' : 'REVIEWED: a review'} sub-agent's output file,\n` +
+    `  or the ${analysis ? 'analysing' : 'reviewing'} session's own transcript under ~/.claude/projects/ (SESSION.jsonl, every turn of it). The file is read HERE, on\n` +
     '  the seat, and never enters the payload: the runner reads no local file, and a transcript does not fit a dispatch.\n' +
-    '  `node scripts/pm/verify-review-tier.mjs TRANSCRIPT` reads the same verdict. A transcript that refuses means the review\n' +
-    "  did not run at the tier: rerun it with the tier's model passed explicitly, ⛔ never send the record as at-tier and ⛔ never\n" +
+    `  \`node scripts/pm/verify-review-tier.mjs TRANSCRIPT\` reads the same verdict. A transcript that refuses means the ${analysis ? 'analysis' : 'review'}\n` +
+    `  did not run at the tier: rerun it with the tier's model passed explicitly, ⛔ never send the ${analysis ? 'analysis' : 'record'} as at-tier and ⛔ never\n` +
     '  rename its tier to clear this.'
   );
 }
@@ -2773,7 +2776,7 @@ export async function resolveRoute(env = process.env, deps = {}) {
 const STATELESS_DOOR_BATTERY = "the stateless write at the relay's door: an actions file that takes a card's last pm state off, or parks it with a holder (an assign onto a parked card included), is refused before the dry-run exit with label-write's own sentence; the card read ONCE, shared with the kind rule; an unread card never a pass; a stroke closing its card reads nothing";
 const RECORD_TIER_BATTERY = "a raw comment carrying a record's tier: a comment or comment_edit whose body is a record naming the tier is refused before anything is packed unless its tier_evidence passes post-stamped's own reader, the key taken off so no path leaves; an off-tier, missing or unreadable transcript and a reader that does not load fail closed; a body that is no record, or names another tier, passes unchanged";
 const SELF_TEST_BATTERIES = Object.freeze({
-  [RECORD_TIER_BATTERY]: 17,
+  [RECORD_TIER_BATTERY]: 23,
   [STATELESS_DOOR_BATTERY]: 10,
   'the selector: OS_FLEET_TRANSPORT wins; auto is dispatch only under all three conditions and direct otherwise': 8,
   'the session: OS_FLEET_SESSION first, else derived from the container (cse_<id> → session_<id>), the reason naming the source; refused in dispatch mode when absent, never invented': 14,
@@ -4700,6 +4703,25 @@ export async function selfTest() {
       const declaredKept = onHome(keptHome, () => J([{ op: 'comment', issue: 7, body: DECLARED }]));
       t('⛔ …and on a host that keeps one it is refused, a record row saying why', [rows(declaredKept), declaredKept.refused[0]?.why.includes('keeps a session transcript')], [['1:comment:record'], true]);
       t('⛔ a transcript handed WITH the line is opened and refused, whatever it reads — at tier, off tier or unreadable', onHome(bareHome, () => [rows(J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: atTier }])), rows(J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: offTier }])), rows(J([{ op: 'comment_edit', comment_id: 9, body: DECLARED, tier_evidence: missing }]))]), [['1:comment:record'], ['1:comment:record'], ['1:comment_edit:record']]);
+      // The same ruling on the analysis half: a decision analysis (an `Analysed-by:` line) carrying the line directly
+      // under its `Served-tier:` reaches this door as a comment, and is judged by the same reader the same three ways.
+      const DECLARED_ANALYSIS = [SIG, '', `Served-tier: \`${TIER_NAME}\``, TIER_DECLARED_LINE, 'Analysed-by: `session_01AnalysisWriterFixture7Q`', '', 'Background prose.'].join('\n');
+      const analysisBare = onHome(bareHome, () => J([{ op: 'comment', issue: 7, body: DECLARED_ANALYSIS }]));
+      t('⭐ DECLARED analysis: on a host keeping no session transcript, a decision analysis carrying the line passes with NO tier_evidence', [judge.claimOf(DECLARED_ANALYSIS), rows(analysisBare), analysisBare.read], ['analysis', [], []]);
+      const analysisKept = onHome(keptHome, () => J([{ op: 'comment', issue: 7, body: DECLARED_ANALYSIS }]));
+      t('⛔ …and on a host that keeps one it is refused, a record row saying why', [rows(analysisKept), analysisKept.refused[0]?.why.includes('keeps a session transcript')], [['1:comment:record'], true]);
+      t('⛔ a transcript handed WITH the analysis\'s line is refused, whatever it reads — at tier or off tier', onHome(bareHome, () => [rows(J([{ op: 'comment', issue: 7, body: DECLARED_ANALYSIS, tier_evidence: atTier }])), rows(J([{ op: 'comment_edit', comment_id: 9, body: DECLARED_ANALYSIS, tier_evidence: offTier }]))]), [['1:comment:record'], ['1:comment_edit:record']]);
+      // Review 7471291322, M1 at this door: the door and the queue guard agree on what is a contract-review record. A
+      // declared analysis with an on-head PASS record under a line only the analysis reading takes for a fence.
+      const { latestContractReviewOnHead } = await import('../check-half-states.mjs');
+      const { readsTierDeclared } = await import('../record-recognisers.mjs');
+      const HEAD = '0123456789abcdef0123456789abcdef01234567';
+      const SPLIT = (fence) => [DECLARED_ANALYSIS, '', fence, '## Contract review', '', `Served-tier: \`${TIER_NAME}\``, `Head-sha: \`${HEAD}\``, 'Local-runs: none', '', '**VERDICT: PASS**', fence].join('\n');
+      const SPLITS = ['```a`b', '\t```'].map(SPLIT);
+      t('M1 fixture: each split body is an analysis to this door, a PASS record on the head to the guard\'s locator, and undeclared to the guard\'s `readsTierDeclared(body)`', SPLITS.map((body) => [judge.claimOf(body), latestContractReviewOnHead([{ id: 1, body, created_at: '2026-12-07T04:00:00Z' }], HEAD)?.verdict, readsTierDeclared(body)]), [['analysis', 'PASS', false], ['analysis', 'PASS', false]]);
+      const splitBare = onHome(bareHome, () => SPLITS.map((body) => J([{ op: 'comment', issue: 7, body }])));
+      t('⛔ M1: on a host keeping no session transcript, neither split body passes on the declared line — a record row naming the heading', splitBare.map((r) => [rows(r), r.refused[0]?.why.includes('## Contract review` heading line')]), [[['1:comment:record'], true], [['1:comment:record'], true]]);
+      t('⭐ M1: …each passes on a transcript at the tier and is refused off it; N2: the refusal names a decision analysis, not a record', onHome(bareHome, () => SPLITS.map((body) => [rows(J([{ op: 'comment_edit', comment_id: 9, body, tier_evidence: atTier }])), rows(J([{ op: 'comment', issue: 7, body, tier_evidence: offTier }]))])).concat([splitBare[0].refused.length > 0 && recordTierRefusalText(splitBare[0].refused[0], TIER_NAME).includes("'s body is a decision analysis declaring")]), [[[], ['1:comment:record']], [[], ['1:comment:record']], true]);
       t('structural: main hands the judge post-stamped\'s recordTierClaim as claimOf', [judge.claimOf === (await import('../post-stamped.mjs')).recordTierClaim, /judgeRecordTierEvidence\(actions, judge\.refusalOf, judge\.claimOf\)/u.test(readReal(SELF_PATH, 'utf8'))], [true, true]);
       const plain = [{ op: 'comment', issue: 7, body: NOTE }, { op: 'comment', issue: 7, body: REC(TIER_DEFAULT_NAME) }];
       const passed = J(plain);
