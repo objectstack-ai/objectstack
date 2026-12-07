@@ -128,7 +128,26 @@ import { DATE_MACRO_UNITS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from './dat
  * Re-exported here unchanged — the same objects — so every existing import
  * keeps working. This file keeps the two zod schemas over it.
  */
-export * from './date-macros';
+export {
+  DATE_MACRO_INSTANT_TOKENS,
+  DATE_MACRO_PERIOD_TOKENS,
+  DATE_MACRO_ALIAS_TOKENS,
+  DATE_MACRO_TOKENS,
+  PERIOD_KEY_TOKENS,
+  isPeriodKeyToken,
+  DATE_MACRO_PARAM_RE,
+  DATE_MACRO_UNITS,
+  isDateMacroToken,
+  parseDateMacroParam,
+  DATE_MACRO_WRAPPED_RE,
+  DATE_MACRO_DESCRIPTIONS,
+  PERIOD_KEY_TOKEN_DESCRIPTIONS,
+  type DateMacroToken,
+  type PeriodKeyToken,
+  type DateMacroUnit,
+  type DateMacroDirection,
+  type DateMacroParamMatch,
+} from './date-macros';
 
 /**
  * Strict zod schema for the **token name** (the bit inside `{}`).

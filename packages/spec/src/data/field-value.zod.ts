@@ -48,7 +48,28 @@ import { strictObject } from '../shared/strict-object';
  * `@objectstack/spec/browser-safe` can serve them without the schema graph).
  * Re-exported here unchanged — the same objects — so every existing import
  * keeps working; the schemas below import what they use. */
-export * from './field-value-types';
+export {
+  STRING_VALUE_TYPES,
+  NUMERIC_VALUE_TYPES,
+  BOOLEAN_VALUE_TYPES,
+  CALENDAR_DATE_TYPES,
+  INSTANT_TYPES,
+  CLOCK_TIME_TYPES,
+  NON_TEXT_STORED_VALUE_TYPES,
+  SINGLE_OPTION_TYPES,
+  MULTI_OPTION_TYPES,
+  REFERENCE_VALUE_TYPES,
+  referenceTargetOf,
+  referenceCarrierOf,
+  FILE_REFERENCE_TYPES,
+  isFileIdToken,
+  RAW_FILE_VALUES_CONTEXT_KEY,
+  STRUCTURED_JSON_TYPES,
+  COMPUTED_VALUE_TYPES,
+  MULTI_CAPABLE_TYPES,
+  isMultiValueField,
+  type ValueShapeFieldDef,
+} from './field-value-types';
 import {
   STRING_VALUE_TYPES,
   NUMERIC_VALUE_TYPES,

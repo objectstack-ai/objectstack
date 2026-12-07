@@ -135,7 +135,20 @@ import { CONTEXT_TOKENS, CONTEXT_TOKEN_WRAPPED_RE, isContextToken } from './cont
  * Re-exported here unchanged — the same objects — so every existing import
  * keeps working. This file keeps the two zod schemas over it.
  */
-export * from './context-tokens';
+export {
+  CONTEXT_TOKENS,
+  isContextToken,
+  RECORD_CONTEXT_TOKENS,
+  isRecordContextToken,
+  CONTEXT_TOKEN_WRAPPED_RE,
+  FILTER_TOKEN_WRAPPED_RE,
+  CONTEXT_TOKEN_DESCRIPTIONS,
+  CONTEXT_TOKEN_SUGGESTIONS,
+  isKnownFilterToken,
+  classifyFilterToken,
+  type ContextToken,
+  type RecordContextToken,
+} from './context-tokens';
 
 /** Strict zod schema for the **token name** (the bit inside `{}`). */
 export const ContextTokenSchema = z
