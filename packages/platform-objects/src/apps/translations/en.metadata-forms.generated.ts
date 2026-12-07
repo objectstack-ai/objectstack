@@ -124,6 +124,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Description",
         helpText: "Text shown under the header, on the entry form and the record detail page."
       },
+      "fieldGroups.columns": {
+        label: "Columns",
+        helpText: "How many columns the group lays its fields out in on the record detail page: 1 (one field a row) or 2. A ceiling: a narrow page still folds to one column, and a wide field (long text, rich text, an inline list) still spans the row. The entry form does not read it. Unset: the record page picks the count as before. Not allowed with Related List."
+      },
       "fieldGroups.relatedList": {
         label: "Related List",
         helpText: "Makes this entry a related list's table instead of a section of fields: name the child object (or object.field) whose list is drawn at this position in the record's details column. Such a group holds no fields; a field that names it as its group is refused, and so is a name that matches no relationship pointing at this object. The parent's create and edit forms inline the table too, and the record page's Edit saves the record and its rows together."

@@ -322,6 +322,18 @@ export interface DetailViewSection {
    */
   columns?: number;
   /**
+   * The object field group's own declared column count
+   * (`ObjectFieldGroupSchema.columns`, @objectstack/spec, #39711), carried
+   * beside `columns` for a section drawn from a field group that declares one.
+   * `columns` is always set on such a section (the declared count, else the
+   * object-wide inferred width), so only this key tells "the group asked for
+   * N" apart from "the renderer chose N": the default record page's frameless
+   * face lays the group out in this many columns, a ceiling its container
+   * still narrows to one, in place of its own choice by field count. Absent
+   * when the group declares none.
+   */
+  fieldGroupColumns?: 1 | 2;
+  /**
    * Section visibility condition
    */
   visible?: boolean | string;

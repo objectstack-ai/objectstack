@@ -124,6 +124,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Description du groupe",
         helpText: "Texte affiché sous l’en-tête, sur le formulaire de saisie et la page de détail de l’enregistrement."
       },
+      "fieldGroups.columns": {
+        label: "Colonnes",
+        helpText: "Nombre de colonnes dans lesquelles le groupe dispose ses champs sur la page de détail de l'enregistrement : 1 (un champ par ligne) ou 2. C'est un plafond : une page étroite repasse quand même à une colonne, et un champ large (texte long, texte enrichi, liste intégrée) occupe quand même toute la ligne. Le formulaire de saisie ne le lit pas. Vide : la page de l'enregistrement choisit le nombre comme avant. Interdit avec Liste associée."
+      },
       "fieldGroups.relatedList": {
         label: "Liste associée",
         helpText: "Fait de cette entrée le tableau d’une liste associée au lieu d’une section de champs : indiquez l’objet enfant (ou object.field) dont la liste est dessinée à cette position dans la colonne de détails de l’enregistrement. Un tel groupe ne contient aucun champ ; un champ qui le désigne comme groupe est refusé, de même qu’un nom qui ne correspond à aucune relation pointant vers cet objet. Les formulaires de création et de modification du parent intègrent aussi le tableau en ligne, et « Modifier » sur la page de l’enregistrement sauvegarde l’enregistrement et ses lignes en une seule fois."

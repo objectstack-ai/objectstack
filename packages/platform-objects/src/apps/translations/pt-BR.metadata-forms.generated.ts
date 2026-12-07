@@ -124,6 +124,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Descrição do grupo",
         helpText: "Texto exibido sob o cabeçalho, no formulário de entrada e na página de detalhes do registro."
       },
+      "fieldGroups.columns": {
+        label: "Colunas",
+        helpText: "Em quantas colunas o grupo dispõe seus campos na página de detalhes do registro: 1 (um campo por linha) ou 2. É um teto: uma página estreita ainda recolhe para uma coluna, e um campo largo (texto longo, texto formatado, uma lista incorporada) ainda ocupa a linha inteira. O formulário de entrada não o lê. Sem valor: a página do registro escolhe o número como antes. Não permitido com Lista relacionada."
+      },
       "fieldGroups.relatedList": {
         label: "Lista relacionada",
         helpText: "Faz desta entrada a tabela de uma lista relacionada em vez de uma seção de campos: nomeie o objeto filho (ou objeto.campo) cuja lista é desenhada nesta posição na coluna de detalhes do registro. Esse grupo não contém campos; um campo que o nomeia como seu grupo é recusado, assim como um nome que não corresponde a nenhum relacionamento que aponte para este objeto. Os formulários de criação e edição do pai também exibem a tabela embutida, e \"Editar\" na página do registro salva o registro e suas linhas juntos."
