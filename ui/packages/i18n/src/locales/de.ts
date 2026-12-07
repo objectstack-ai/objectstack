@@ -2233,6 +2233,11 @@ const de = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Wird noch geladen',
+      retrying: 'Das Laden dauert länger, neuer Versuch…',
+      failed: 'Der Server hat nicht geantwortet, daher konnte diese Seite nicht geladen werden.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn unter Einrichtung → Berechtigungssatz-Zuweisung mit einem Berechtigungssatz erteilen.",
@@ -4989,6 +4994,13 @@ const de = {
       update_record: "Den Datensatz ändern",
       validate_expression: "Den Ausdruck prüfen",
       verify_build: "Das Ergebnis des Aufbaus prüfen",
+      start_app_building: "Mit dem Aufbau der App beginnen",
+      read_skill: "Eine Aufbauanleitung nachlesen",
+      list_metadata_items: "Metadateneinträge auflisten",
+      get_metadata_item: "Einen Metadateneintrag lesen",
+      list_drafts: "Offene Entwürfe auflisten",
+      save_metadata_draft: "Als Entwurf speichern",
+      delete_metadata_draft: "Einen Entwurf verwerfen",
     },
     toolState: {
       agentActivity: "Agentenaktivität",

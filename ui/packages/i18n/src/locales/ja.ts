@@ -2233,6 +2233,11 @@ const ja = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'まだ読み込んでいます',
+      retrying: '読み込みに時間がかかっています。再試行しています…',
+      failed: 'サーバーが応答しないため、このページを読み込めませんでした。',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
@@ -4991,6 +4996,13 @@ const ja = {
       update_record: "レコードを変更する",
       validate_expression: "式が正しいか確認する",
       verify_build: "構築結果を照合する",
+      start_app_building: "アプリの構築を始める",
+      read_skill: "構築ガイドを読む",
+      list_metadata_items: "メタデータ項目を一覧表示する",
+      get_metadata_item: "メタデータ項目を読む",
+      list_drafts: "未公開の下書きを一覧表示する",
+      save_metadata_draft: "下書きとして保存する",
+      delete_metadata_draft: "下書きを破棄する",
     },
     toolState: {
       agentActivity: "エージェントの動作",

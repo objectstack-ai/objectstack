@@ -1636,7 +1636,7 @@ export default defineConfig({
             // (`evaluateLazyChatChunks` in `scripts/check-eager-closure-budget.mjs`).
             {
               name: 'plugin-chatbot-core',
-              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip|chat[\\/]userTurn|chat[\\/]composerAttachments|chat[\\/]composerNotices|tool-display)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

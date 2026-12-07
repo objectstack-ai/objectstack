@@ -2291,6 +2291,11 @@ const fr = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Toujours en cours de chargement',
+      retrying: 'Le chargement est lent, nouvelle tentative…',
+      failed: 'Le serveur n’a pas répondu : cette page n’a pas pu être chargée.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Attribution des ensembles d’autorisations.",
@@ -5085,6 +5090,13 @@ const fr = {
       update_record: "Modifier la fiche",
       validate_expression: "Vérifier l’expression",
       verify_build: "Vérifier le résultat de la construction",
+      start_app_building: "Commencer à construire l’application",
+      read_skill: "Consulter un guide de construction",
+      list_metadata_items: "Lister les éléments de métadonnées",
+      get_metadata_item: "Lire un élément de métadonnées",
+      list_drafts: "Lister les brouillons en attente",
+      save_metadata_draft: "Enregistrer un brouillon",
+      delete_metadata_draft: "Supprimer un brouillon",
     },
     toolState: {
       agentActivity: "Activité de l’agent",

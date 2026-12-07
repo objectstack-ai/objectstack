@@ -36,6 +36,7 @@ import {
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
 import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
 import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
+import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 
 /* -------------------------------------------------------------------------- */
 /* 1) Top-level admin pages — bound to `metadata:directory` + `metadata:resource` */
@@ -345,10 +346,14 @@ registerAppComponent({
 /**
  * The workbench's home (`workbench:home`): the page the built-in workbench
  * app's Home menu entry mounts — greeting, ask-AI slot, today's three columns,
- * recents and the 「My apps」 rail. It loads the first time it is drawn.
+ * recents and the 「My apps」 rail. It loads the first time it is drawn; while
+ * its module loads it draws the home skeleton the route slot drew before it
+ * (objectstack#39927), not a line of text.
  */
-const WorkbenchHomePage = lazyPage('workbench home', () =>
-  import('../console/workbench/WorkbenchHomePage.js').then((m) => m.WorkbenchHomePage),
+const WorkbenchHomePage = lazyPage(
+  'workbench home',
+  () => import('../console/workbench/WorkbenchHomePage.js').then((m) => m.WorkbenchHomePage),
+  <RouteMetadataSkeleton kind="workbench-home" testId="workbench-home-module-loading" />,
 );
 registerAppComponent({
   ref: WORKBENCH_HOME_COMPONENT_REF,

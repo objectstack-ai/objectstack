@@ -2233,6 +2233,11 @@ const ko = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '아직 불러오는 중',
+      retrying: '불러오기가 느립니다. 다시 시도하는 중…',
+      failed: '서버가 응답하지 않아 이 페이지를 불러오지 못했습니다.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 권한 집합 할당'에서 권한 세트로 부여할 수 있습니다.",
@@ -4988,6 +4993,13 @@ const ko = {
       update_record: "레코드 변경하기",
       validate_expression: "표현식이 맞는지 확인하기",
       verify_build: "빌드 결과 대조하기",
+      start_app_building: "앱 구축 시작하기",
+      read_skill: "구축 가이드 읽기",
+      list_metadata_items: "메타데이터 항목 나열하기",
+      get_metadata_item: "메타데이터 항목 읽기",
+      list_drafts: "게시 대기 중인 초안 나열하기",
+      save_metadata_draft: "초안으로 저장하기",
+      delete_metadata_draft: "초안 삭제하기",
     },
     toolState: {
       agentActivity: "에이전트 활동",

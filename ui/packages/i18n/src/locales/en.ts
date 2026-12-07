@@ -2739,6 +2739,14 @@ const en = {
     },
   },
   console: {
+    // objectstack#39927 — the quiet line under a route skeleton still up after
+    // about 10 s, and the error state that replaces it when the server stops
+    // answering. The retry wording only while the data adapter reports a retry.
+    routeLoad: {
+      stillLoading: 'Still loading',
+      retrying: 'Loading slowly, retrying…',
+      failed: 'The server did not answer, so this page could not be loaded.',
+    },
     // The fixed crumb `AppHeader`'s `studio` variant draws on the Studio front
     // door (objectui#11863), as `organizations.title` is the `orgs` variant's.
     // A product name (ADR-0084): App Studio, which a Chinese pack writes as
@@ -5934,6 +5942,13 @@ const en = {
       update_record: 'Change the record',
       validate_expression: 'Check the expression',
       verify_build: 'Check the build',
+      start_app_building: 'Start building the app',
+      read_skill: 'Read a building guide',
+      list_metadata_items: 'List the metadata items',
+      get_metadata_item: 'Read a metadata item',
+      list_drafts: 'List the pending drafts',
+      save_metadata_draft: 'Save a draft',
+      delete_metadata_draft: 'Discard a draft',
     },
     toolState: {
       agentActivity: 'Agent activity',

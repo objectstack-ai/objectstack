@@ -2368,6 +2368,11 @@ const zh = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在加载',
+      retrying: '加载较慢，正在重试…',
+      failed: '服务器没有响应，页面未能加载。',
+    },
     studio: {
       title: '应用搭建',
       accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“设置 → 权限集分配”中通过权限集授予。',
@@ -5246,6 +5251,13 @@ const zh = {
       update_record: '修改记录',
       validate_expression: '检查表达式是否有效',
       verify_build: '核对搭建结果',
+      start_app_building: '开始搭建应用',
+      read_skill: '查阅搭建指南',
+      list_metadata_items: '列出元数据项',
+      get_metadata_item: '读取一项元数据',
+      list_drafts: '查看待发布的草稿',
+      save_metadata_draft: '保存为草稿',
+      delete_metadata_draft: '丢弃一份草稿',
     },
     toolState: {
       agentActivity: '智能体活动',
