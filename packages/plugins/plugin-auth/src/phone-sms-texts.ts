@@ -155,10 +155,17 @@ export function phoneSmsLocaleChain(locale: string | undefined): string[] {
  * `data` member at the top level and under `payload`, so a template row
  * renders a topic's declared variable as `{{ name }}` or `{{ payload.name }}`,
  * the two spellings the topic registry and the template form offer
- * (`phone-sms-notification-topics.ts`). Unknown holes render to ''.
+ * (`phone-sms-notification-topics.ts`), and `{{ topic }}` as the topic the
+ * text is sent under, which `renderNotification` fills for every topic too and
+ * the template form names under every topic's own list. Unknown holes render
+ * to ''.
+ *
+ * `{{ title }}` and `{{ body }}` are NOT filled: they are a notification's own
+ * title and text, and an auth SMS is no notification. So these topics do not
+ * declare them, and the template form does not offer them here.
  */
-export function interpolatePhoneSms(template: string, data: Record<string, unknown>): string {
-  return interpolate(template, { ...data, payload: data });
+export function interpolatePhoneSms(template: string, data: Record<string, unknown>, topic: string): string {
+  return interpolate(template, { ...data, payload: data, topic });
 }
 
 /** Pick the built-in text for `(topic, locale chain)` — `en` always hits. */
