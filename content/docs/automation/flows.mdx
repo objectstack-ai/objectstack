@@ -1948,9 +1948,13 @@ approval decided, or a recall or a resubmit asked for, through the agent;
 ADR-0090 D10). When the segment that step started ends the child (or a `map`
 item), the parent's next steps run as that same delegation: the agent's
 consented scope intersected with that user's own permissions, and so up the
-chain to every waiting ancestor. A child ended in person, by the system, by an
-SLA or by the run itself wakes its parent as before, and a parent the same agent
-started for the same user keeps its own delegation.
+chain to every waiting ancestor. The parent is bounded whenever the child's
+ending segment runs as a delegation, whoever resumed that segment; a child whose
+ending segment runs for its own user wakes its parent as before, however it was
+ended. A record delete an agent makes for a user, voiding a pending `map` item,
+wakes the batch as that delegation too. A parent the same agent started for the
+same user keeps its own delegation, on the narrower of its own consented scope
+and the ending step's, never the wider.
 
 A child that fails terminally after the pause fails every waiting ancestor, so
 none of them is left stranded as resumable-forever. **When the child's failure

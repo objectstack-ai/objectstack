@@ -14,8 +14,11 @@
  * stored reach. Recursively up the chain, since the parent's bounded segment
  * ends it the same way.
  *
- * A child ended in person, by the system, by an SLA or by the run itself
- * carries no delegation of its own, and wakes its parent exactly as before.
+ * The ending segment's own context decides, whoever resumed it: a child whose
+ * ending segment runs as a delegation (a delegated decision's segment that a
+ * later system resume carries to its end included) wakes its parent bounded
+ * as it; one whose ending segment runs for its own user wakes its parent
+ * exactly as before, however it was ended.
  * A parent that already runs as the same delegation (an agent started it,
  * and its children inherit it) keeps its own context, on the narrower of its
  * stored ceiling and the ending act's: never wider than its own.
