@@ -1889,6 +1889,7 @@
     "api/RuntimeBuildIssue:userMessage",
     "api/SaveMetaItemRequest:actor",
     "api/SaveMetaItemRequest:client",
+    "api/SaveMetaItemRequest:createOnly",
     "api/SaveMetaItemRequest:force",
     "api/SaveMetaItemRequest:item",
     "api/SaveMetaItemRequest:mode",
