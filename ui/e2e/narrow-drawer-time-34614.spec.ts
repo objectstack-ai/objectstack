@@ -29,7 +29,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * row, icon cell, content column, header row, right-hand tail and time classes
  * (`RecordActivityTimeline.tsx`, the dense day-grouped rows of objectstack#35602),
  * the badge's base classes (`ui/badge.tsx`), the select badge's own classes
- * (`@object-ui/fields`) and the default page's key-field grid cell
+ * (`@object-ui/fields`' `OptionBadge`) and the default page's key-field grid cell
  * (`HeaderHighlight.tsx`), plus real Tailwind compiled from the installed
  * `tailwindcss` for exactly those candidates. FIXTURE: the names, labels and
  * times, and the element trees, transcribed from those sources.
@@ -58,7 +58,7 @@ const META = 'packages/plugin-detail/src/RecordMetaFooter.tsx';
 const FEED = 'packages/plugin-detail/src/RecordActivityTimeline.tsx';
 const STRIP = 'packages/plugin-detail/src/HeaderHighlight.tsx';
 const BADGE = 'packages/components/src/ui/badge.tsx';
-const FIELDS = 'packages/fields/src/index.tsx';
+const FIELDS = 'packages/fields/src/OptionBadge.tsx';
 
 const CLS = {
   metaRow: grab(META, /'(flex flex-wrap items-center gap-x-4 gap-y-1)'/, ['flex-wrap']),
@@ -77,7 +77,7 @@ const CLS = {
   feedTail: grab(FEED, /<span className="(ml-auto [^"]+)">\s*\{\(toggleReaction/, ['ml-auto', 'flex']),
   feedWhen: grab(FEED, /<span className="([^"]+)" data-feed-when="">\s*\{formatTimestamp\(item\.createdAt/, ['text-xs']),
   badgeBase: grab(BADGE, /cva\(\s*(?:\/\/[^\n]*\n\s*)*"([^"]+)"/, ['inline-flex', 'whitespace-nowrap', 'rounded-full']),
-  badgeSelect: grab(FIELDS, /<Badge[\s\S]{0,200}?className=\{cn\('([^']+)', colorClasses\)\}/, ['max-w-full']),
+  badgeSelect: grab(FIELDS, /<Badge[\s\S]{0,200}?className=\{cn\('([^']+)', colorClasses, className\)\}/, ['max-w-full']),
   stripGrid: grab(STRIP, /className=\{gridFace \? cn\(\s*'([^']+)'/, ['grid', 'grid-cols-2']),
   stripCell: grab(STRIP, /className=\{gridFace \? '([^']+)' : cn\(/, ['min-w-0']),
   stripValueRow: grab(STRIP, /cn\(\s*'(flex items-start justify-between gap-1)'/, ['flex']),

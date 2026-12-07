@@ -538,7 +538,7 @@ const ar = {
     },
     tags: {
       placeholder: "اكتب واضغط Enter للإضافة…",
-      add: "إضافة «{{value}}»",
+      add: "إضافة {{value}}",
     },
     color: {
       swatches: "الألوان",

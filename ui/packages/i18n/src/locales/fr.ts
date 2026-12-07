@@ -520,7 +520,7 @@ const fr = {
     },
     tags: {
       placeholder: "Saisissez puis appuyez sur Entrée pour ajouter…",
-      add: "Ajouter « {{value}} »",
+      add: "Ajouter {{value}}",
     },
     color: {
       swatches: "Couleurs",

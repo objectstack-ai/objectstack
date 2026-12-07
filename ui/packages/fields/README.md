@@ -164,15 +164,29 @@ param support ⊇ form support.
 
 `FieldEditWidget` forwards two optional host keys of `FieldWidgetComponentProps`
 to the widget it draws. `inCell` asks for the face a list grid's cell editor
-needs: a single select or multi-select field draws a searchable list of its
-options that is open from the start, a tags field the same list of this
-record's tags (plus an "Add" row for new text), a date opens its calendar (with today, tomorrow, next
+needs: a select, multi-select, radio or checkboxes field draws a searchable
+list of its options that is open from the start, a tags field the same list of
+this record's tags (plus an "Add" row for new text), a date opens its calendar (with today, tomorrow, next
 week and clear picks) while its text stays typeable, a time opens the browser
 picker, and a colour offers swatches. `onCommit` is the host's "write the last
 `onChange` value and close", which the date picker calls after a day or a quick
 pick and the in-cell colour face after a swatch.
 A host that passes neither gets the form faces unchanged; `ObjectGrid` passes
 both.
+
+Each row of that option list draws its option as the read face draws it, an
+`OptionBadge` in the colour the option declares (neutral when it declares
+none), with the check on the right of a selected row. A multi-value list opens
+with the options already chosen first, then a separator, then the rest; that
+order is taken when the list opens and does not move while rows are toggled.
+`OptionBadge` is exported for any host that draws an option outside these
+widgets:
+
+```tsx
+import { OptionBadge } from '@object-ui/fields';
+
+<OptionBadge label="Closed won" color="green" />; // a family name, a hex, or nothing
+```
 
 `inCell` also unlocks the rich-content types (`markdown`, `html`, `richtext`):
 they stay in `INLINE_EXCLUDED_FIELD_TYPES` and `hasFieldEditWidget` answers

@@ -286,7 +286,9 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // author declared no `placeholder` of their own (author declaration wins).
   'fields.tags.placeholder': 'Type and press Enter to add…',
   // objectstack#35688 — the grid cell editor's tag list and colour swatches.
-  'fields.tags.add': 'Add "{{value}}"',
+  // No quotes round the value: the list draws it as the badge it becomes
+  // (objectstack#40007).
+  'fields.tags.add': 'Add {{value}}',
   'fields.color.swatches': 'Colors',
   'fields.color.custom': 'Custom color',
   // objectui#4028 — `AddressField`'s five sub-labels. The parts of an address

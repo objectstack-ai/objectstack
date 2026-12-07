@@ -516,7 +516,7 @@ const ko = {
     },
     tags: {
       placeholder: "입력 후 Enter 키로 추가…",
-      add: "“{{value}}” 추가",
+      add: "{{value}} 추가",
     },
     color: {
       swatches: "색상",

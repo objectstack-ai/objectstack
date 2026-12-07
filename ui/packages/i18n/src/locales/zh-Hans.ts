@@ -526,7 +526,7 @@ const zh = {
     },
     tags: {
       placeholder: '输入后回车添加…',
-      add: '添加“{{value}}”',
+      add: '添加 {{value}}',
     },
     color: {
       swatches: '颜色',

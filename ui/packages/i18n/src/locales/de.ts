@@ -516,7 +516,7 @@ const de = {
     },
     tags: {
       placeholder: "Tippen und mit der Eingabetaste hinzufügen…",
-      add: "„{{value}}“ hinzufügen",
+      add: "{{value}} hinzufügen",
     },
     color: {
       swatches: "Farben",
