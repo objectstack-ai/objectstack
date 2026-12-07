@@ -74,6 +74,14 @@ type SaveMetaItemRequest = {
      * (`SaveMetaItemRequestSchema.userTextLocales`). Stated by the door.
      */
     userTextLocales?: readonly (string | undefined)[],
+    /**
+     * [#39998] The create intent (`SaveMetaItemRequestSchema.createOnly`):
+     * `true` refuses the save `409 METADATA_CONFLICT` when the name already
+     * has a row, active or draft, in the package the save writes into.
+     * Absent or `false`, the save is unchanged (`createOnlyRefusal`,
+     * `protocol-save-conflict.ts`).
+     */
+    createOnly?: boolean,
 };
 
 /** The request of {@link ObjectStackProtocolImplementation.publishMetaItem}. */

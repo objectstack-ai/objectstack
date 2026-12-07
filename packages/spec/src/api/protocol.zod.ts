@@ -1385,6 +1385,19 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
     + 'read.',
   ),
   userTextLocales: userTextLocalesMember(),
+  createOnly: z.boolean().optional().describe(
+    'Create intent: `true` makes this save a create, refused `409 METADATA_CONFLICT` before anything is '
+    + 'written when a row of this name already exists in the target package in ANY lifecycle, the '
+    + 'published (`active`) row or a pending draft, whichever lifecycle this save writes. The target '
+    + 'package is the one the save writes into (`packageId`; for a draft save naming none, the package '
+    + 'its address resolves to). A row of the same name in ANOTHER package is not judged, so the same '
+    + 'name stays creatable there (ADR-0150 D2/D9). The written row is pinned as a first write, so a row '
+    + 'stored at the address between the check and the write is refused by the store\'s own lock. On '
+    + 'the REST door and the runtime dispatcher it is the `?createOnly=` query parameter, which takes '
+    + '`true` or `false` and refuses every other value `400 VALIDATION_ERROR`. ABSENT or `false` keeps '
+    + 'the save exactly as it is without it: the first-write pin (`parentVersion: null`) still asserts '
+    + 'only "no row of this lifecycle", so a first draft over a published item saves.',
+  ),
 }));
 
 /**

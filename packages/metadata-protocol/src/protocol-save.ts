@@ -104,6 +104,7 @@ import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { createOnlyConflict, createOnlyGuardedPut, createOnlyRefusal } from './protocol-save-conflict.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
 
@@ -2275,6 +2276,20 @@ export class ProtocolSaveFacet {
             name: request.name,
             org: 'env',
         } as Parameters<typeof repo.put>[0];
+        // [#39998, seat ruling D] A create (`createOnly: true`) is refused when
+        // the name already has a row in the target package, published or
+        // draft, before anything is written. Absent, nothing here runs and the
+        // first-write pin keeps its "no row of this lifecycle" meaning.
+        const createOnly = request.createOnly === true;
+        const createOnlyCheck = () => createOnlyRefusal(
+            host, repo, ref, request,
+            { mode: mode === 'draft' ? 'draft' : 'publish', member: itemDiscriminator(singularTypeForRepo, request.item) },
+            writeSource,
+        );
+        if (createOnly) {
+            const refused = await createOnlyCheck();
+            if (refused) throw refused;
+        }
         let parentVersion: string | null;
         // [#23495] The package a draft save naming no package writes into, as
         // the repository resolves it (#11087: the package of the item's active
@@ -2347,6 +2362,10 @@ export class ProtocolSaveFacet {
                 }
             }
         }
+        // [#39998] The check above found no row, so the write is pinned as a
+        // first write: a row stored at this address since is refused by the
+        // repository's own lock, inside the put's transaction.
+        if (createOnly) parentVersion = null;
         // [#8154] THE WRITE-PATH INVERSE of the read exits' credential
         // redaction — the half without which this card's fix is a DATA-LOSS
         // bug rather than a security fix.
@@ -2453,7 +2472,10 @@ export class ProtocolSaveFacet {
             return typeof host.engine?.transaction === 'function' ? retireOverlayCacheOnRollback(host.engine, () => host.engine.transaction!(run)) : run();
         };
         try {
-            const result = await putFormAware(() => repo.put(ref, request.item, {
+            // [#39998] A create re-asks its question inside the put's
+            // transaction, so a row of the other lifecycle stored since the
+            // check above is refused there too (`createOnlyGuardedPut`).
+            const result = await putFormAware(() => createOnlyGuardedPut(host.engine, createOnly ? createOnlyCheck : undefined, () => repo.put(ref, request.item, {
                 parentVersion,
                 // #4556 — `actor` lands in `sys_metadata_history.recorded_by`,
                 // a lookup('sys_user'). No caller actor → NULL, never the
@@ -2474,7 +2496,7 @@ export class ProtocolSaveFacet {
                         ...(request.client !== undefined ? { draftChangesClient: authoringClientOf(request.client) } : {}),
                     }
                     : {}),
-            }));
+            })));
             // [ADR-0159 D5] The registry heal of each old-shape row the write
             // removed or re-saved, after the commit.
             await healOldShapeFormRowRemovals(host, removedOldShapeRows);
@@ -2670,7 +2692,17 @@ export class ProtocolSaveFacet {
                     : `Saved ${singularTypeForRepo} '${request.name}' (env-wide${receiptPackage}, state=${mode === 'draft' ? 'draft' : 'active'}) [seq=${result.seq}]`,
             };
         } catch (err: any) {
-            if (err instanceof ConflictError) throw await host.saveConflict(err, request, writeSource);
+            if (err instanceof ConflictError) {
+                // [#39998] A create's first-write pin refused by the store's
+                // lock: a row landed at the address after the check.
+                if (createOnly) {
+                    throw await createOnlyConflict(host, err, request, {
+                        lifecycle: mode === 'draft' ? 'draft' : 'active',
+                        packageId: request.packageId ?? inheritedDraftPackageId,
+                    }, writeSource);
+                }
+                throw await host.saveConflict(err, request, writeSource);
+            }
             throw err;
         }
     }
