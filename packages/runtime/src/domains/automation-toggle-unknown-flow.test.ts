@@ -13,7 +13,7 @@
  * wrong, don't". A typo'd flow name presented as a transient server fault, so
  * a retry-on-5xx client re-sent a request that can never succeed.
  *
- * The bar is the neighbour on the same endpoint: `{ enabled?: boolean }` is
+ * The bar is the neighbour on the same endpoint: `{ enabled: boolean }` is
  * strict, and `{"enable": false}` — one letter off — is a LOCATED 400 naming
  * the offending key rather than a silent enable (#3899). The missing-flow arm
  * now answers in kind: 404 in the house envelope, naming the flow.
