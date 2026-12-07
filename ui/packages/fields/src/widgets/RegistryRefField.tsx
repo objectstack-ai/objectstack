@@ -621,11 +621,12 @@ function preferenceText(
       value: item.name,
     });
   }
-  // A channel reads as its name in the reader's language beside its id
-  // (`notificationChannels.<id>`, objectstack#40048); one the pack does not
-  // name reads as its id. A registered topic reads as its label beside its
-  // value, as a registry item does.
-  const text = list === 'topics' ? itemText(item) : channelText(item.name, t);
+  // A registered topic reads as its label beside its value, as a registry
+  // item does. A channel the door labels reads the same way; one it does not
+  // label reads as its name in the reader's language beside its id
+  // (`notificationChannels.<id>`, objectstack#40048), or as its id when the
+  // pack names none. The door's label wins: it is the registrant's own word.
+  const text = list === 'topics' || item.label ? itemText(item) : channelText(item.name, t);
   if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: text });
   return text;
 }

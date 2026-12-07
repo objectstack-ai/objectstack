@@ -138,10 +138,14 @@ export function ProfilePage() {
     setCropSource(URL.createObjectURL(file));
   };
 
-  const closeCrop = () => {
-    if (cropSource) URL.revokeObjectURL(cropSource);
-    setCropSource(null);
-  };
+  // Leaving the page with the dialog open frees the picked photo too.
+  useEffect(() => {
+    if (!cropSource) return undefined;
+    return () => URL.revokeObjectURL(cropSource);
+  }, [cropSource]);
+
+  // Closing drops the source; the effect above frees its object URL.
+  const closeCrop = () => setCropSource(null);
 
   const handleAvatarCropped = async (blob: Blob) => {
     closeCrop();
