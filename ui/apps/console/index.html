@@ -341,14 +341,17 @@
         const org = user ? read('auth-active-organization-id:u:' + user) : null;
         if (org) headers['X-Tenant-ID'] = org;
 
-        const slot = { reads: [] };
+        // `asked`: what the console asked while this script `waiting` on
+        // discovery could not yet; never asked again here.
+        const slot = { reads: [], waiting: true, asked: [] };
         globalThis[Symbol.for('objectui.earlyBootReads')] = slot;
         const ctrl = new AbortController();
         let dropped = false;
         let userId;
         function ask(path) {
-          if (dropped) return;
-          const response = fetch(new URL(base + path, location.href).href, {
+          const url = new URL(base + path, location.href).href;
+          if (dropped || slot.asked.indexOf(url) !== -1) return;
+          const response = fetch(url, {
             credentials: 'include',
             headers: headers,
             signal: ctrl.signal,
@@ -356,7 +359,7 @@
           // Taken later, or dropped: a failure is never unhandled.
           response.catch(function () {});
           slot.reads.push({
-            url: new URL(base + path, location.href).href,
+            url: url,
             headers: headers,
             response: response,
             userId: userId,
@@ -365,6 +368,7 @@
         }
         function drop() {
           dropped = true;
+          slot.waiting = false;
           slot.reads.length = 0;
           ctrl.abort();
         }
@@ -376,7 +380,10 @@
           const meta = doc && doc.routes && typeof doc.routes.metadata === 'string' ? doc.routes.metadata : '/api/v1/meta';
           ask(meta + '/app');
           if (app) ask(meta + '/app/' + encodeURIComponent(app) + '/bundle');
-        }, function () { /* no discovery: the console connects, then asks, itself */ });
+          slot.waiting = false;
+        }, function () {
+          slot.waiting = false; // no discovery: the console connects, then asks, itself
+        });
         session.body.then(function (answer) {
           const id = answer && answer.user && typeof answer.user.id === 'string' ? answer.user.id : '';
           if (!id) return drop(); // signed out: nothing may be adopted

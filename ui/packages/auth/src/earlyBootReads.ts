@@ -43,6 +43,10 @@
  * - taken at most once, and within {@link EARLY_READ_TTL_MS} of being asked: a
  *   slot is this page load's boot answer, never a cache for later reads.
  *
+ * While the script still waits on discovery for the metadata reads, a request
+ * for a URL it holds no read for is recorded in the slot's `asked` list, and
+ * the script then never asks it: whoever asks first asks alone.
+ *
  * Anything else answers `null` and the caller asks the server itself, exactly
  * as before; a mismatch costs a request, never a wrong answer. The script
  * aborts and drops every read once the session answers signed out or fails,
@@ -89,6 +93,13 @@ export interface EarlyBootRead {
 /** The slot object the script leaves on `globalThis`. */
 export interface EarlyBootReadsSlot {
   reads: EarlyBootRead[];
+  /**
+   * True while the script still has reads to ask (they wait on discovery).
+   * Only then is a request it holds no read for recorded in {@link asked}.
+   */
+  waiting?: boolean;
+  /** The URLs the console asked while the script was {@link waiting}: it asks none of them. */
+  asked?: string[];
 }
 
 function readSlot(): EarlyBootReadsSlot | undefined {
@@ -183,7 +194,7 @@ export function takeEarlyBootRead(
   headers: Headers,
 ): Promise<Response | null> | null {
   const slot = readSlot();
-  if (!slot || slot.reads.length === 0) return null;
+  if (!slot || (slot.reads.length === 0 && !slot.waiting)) return null;
   const method = (init?.method ?? 'GET').toUpperCase();
   if (method !== 'GET' || init?.body != null || init?.cache !== undefined) return null;
   if (headers.has('If-None-Match')) return null;
@@ -193,7 +204,11 @@ export function takeEarlyBootRead(
   if (!sendsCookies) return null;
 
   const index = slot.reads.findIndex((read) => !read.taken && read.url === target);
-  if (index < 0) return null;
+  if (index < 0) {
+    // Asked first by the console: the script must not ask it a second time.
+    if (slot.waiting) (slot.asked ??= []).push(target);
+    return null;
+  }
   const read = slot.reads[index]!;
   // Whatever happens next, this read is spent: a mismatch means the reader
   // asks for itself, and nobody else may take an answer it would not have got.
