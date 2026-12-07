@@ -1009,16 +1009,18 @@ continuity levers on the same request. All are `POST
 **Through an OAuth-delegated agent (ADR-0090 D10).** A verb that moves the flow,
 asked by an agent acting for a user (an MCP client, or an AI-exposed `api`
 action it runs), runs as that delegation or is refused. After an `approve`,
-`reject`, `recall` or `resubmit` the agent asks for, the flow's next steps run on
-the agent's consented scope intersected with the user's own permissions, as the
-agent's own request does; a step beyond either is refused. When the approval
-sits in a `subflow` child or a `map` item and that verb ends it, the parent run's
-next steps are bounded the same way, up the chain. A `revise` (send back)
+`reject`, `recall` or `resubmit` the agent asks for, the rest of the request's
+own run runs on the agent's consented scope intersected with the user's own
+permissions, as the agent's own request does; a step beyond either is refused.
+A parent flow or batch that run wakes is carried by the parent-wake rule: when
+the approval sits in a `subflow` child or a `map` item and that verb ends it,
+the parent run's next steps are bounded the same way, up the chain. A `revise` (send back)
 an agent asks for is refused `403 PERMISSION_DENIED` before anything is
 recorded: its steps would not run as the approver it acts for. The approver sends
 the request back herself. A flow-moving verb whose delegation does not name the
 user it acts for is refused the same way, never read as asked in person. The
-same verbs asked by the user in person are unchanged.
+same verbs asked by the user in person are unchanged, and a token action link
+decides as the slot's person.
 
 **Send-back → resubmit (ADR-0044).** An approver who wants changes rather than a
 hard reject calls `revise`: the round finalizes `returned`, the record unlocks,

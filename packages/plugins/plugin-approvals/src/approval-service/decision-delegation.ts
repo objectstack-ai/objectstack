@@ -53,9 +53,8 @@ export function decisionDelegationOf(context: ExecutionContext | undefined): App
  * resubmit, a send-back) arrives through, failing closed on one that cannot be
  * read. A context that carries a delegation link (`onBehalfOf` present, or an
  * agent principal whose context holds the `onBehalfOf` key at all) but names no
- * person in it is still a delegated request: reading it as in person would move
- * the run on the requester's whole reach. It is refused
- * ({@link delegatedContinuationRefusal}) before anything is written.
+ * person in it is still a delegated request, never read as made in person: it
+ * is refused ({@link delegatedContinuationRefusal}) before anything is written.
  * `undefined` for a request made in person.
  */
 export function requestDelegationOf(
