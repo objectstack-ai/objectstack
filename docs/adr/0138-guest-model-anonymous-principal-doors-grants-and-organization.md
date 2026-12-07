@@ -37,6 +37,10 @@ recorded on the card in [`7043884056`](https://github.com/objectstack-ai/objects
 recorded on the card in [`7077639745`](https://github.com/objectstack-ai/objectstack/issues/36198#issuecomment-7077639745),
 maintainer 「C」) — D2: the restriction profile is served on the unscoped route only; its environment-scoped twin is
 withdrawn ([the second dated note under D2's table](#d2--the-closed-list-of-doors)).
+· **Amended** (2026-12-07, ruling D on [#39547](https://github.com/objectstack-ai/objectstack/issues/39547),
+recorded on the card in [`7427918387`](https://github.com/objectstack-ai/objectstack/issues/39547#issuecomment-7427918387))
+— D2: the branding logo door, `GET /api/v1/branding/logo`, is admitted beside the runtime-config bootstrap reads,
+outside the guest model by construction ([the 2026-12-07 note under D2's table](#d2--the-closed-list-of-doors)).
 **Decided by**: the maintainer's ruling on [#22146](https://github.com/objectstack-ai/objectstack/issues/22146)
 (comment [`6054113537`](https://github.com/objectstack-ai/objectstack/issues/22146#issuecomment-6054113537),
 decision batch #290 item 1, 2026-10-08, 「22146 同意」): **A on all eight questions, and G2 on the
@@ -390,20 +394,41 @@ through its own route on the unscoped path. Nothing read the twin. It is not mou
 answer. A server that mounts the scoped base alone (`projectResolution: 'required'`) therefore serves no restriction
 profile. The unscoped route is unchanged.
 
-**Amended 2026-12-07 — the branding logo, in the console-bootstrap family.** Ruling D on card #39547
+**Amended 2026-12-07 — the branding logo, beside the runtime-config bootstrap reads.** Ruling D on card #39547
 (recorded on the card in [`7427918387`](https://github.com/objectstack-ai/objectstack/issues/39547#issuecomment-7427918387))
-admits one more route into the console-bootstrap family below, beside the runtime-config bootstrap reads
-([criterion 2](#acceptance-criteria)), not a door class: `GET /api/v1/branding/logo`. What it serves: the logo
-the console shows before anyone signs in, on the sign-in page, the loading screen and a link preview. It reads
-the saved branding logo setting, and nothing in the request names what it serves. When the setting names a file
-in this deployment's storage, it serves that one file's image bytes, and only a stored file the person who saved
-the setting had uploaded; no other file is reachable through it, and a replaced logo stops being served. When
-the setting is an external address, it answers a redirect to it and never fetches it. When no logo is set, it
-answers 404. The stored file keeps its own access rule: the storage download doors still refuse it to an
-anonymous caller, and no upload is made publicly readable. Why: the console's pre-sign-in branding is already
-this family's reason, and the logo is part of it; nothing the door does needs a class of its own. The door lands
-in PR [#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the anonymous-door sweep's
-classification gains its row in the console-bootstrap family after this note, as criterion 2 orders.
+admits one anonymous read door, `GET /api/v1/branding/logo`, and the setting it reads, `branding.logo_url`, to which
+an uploaded logo is written. The door joins the runtime-config bootstrap reads, which
+[criterion 2](#acceptance-criteria) lists as outside the guest model by construction; it is not a door class. The
+anonymous-door sweep's classification file names that same surface by its row id, `console-bootstrap`. What it
+serves: the logo the console shows before anyone signs in, on the sign-in page, the loading screen and a link
+preview. It reads the setting in force, and nothing in the request names what it serves: its one query parameter,
+`v`, is a cache key it never reads, and any other query parameter answers 400. The rule it keeps: the logo door
+serves a stored file only when the person who saved the setting uploaded it (and the file's organization does not
+conflict with the setting's); otherwise it answers 404. A stored-file value that comes from the environment, with no
+writer the door can verify, is refused the same way. An external address is a redirect, never fetched. The rule is
+enforced where the door reads the value, not only when the setting is saved; that enforcement is PR
+[#40114](https://github.com/objectstack-ai/objectstack/pull/40114)'s. Every answer the door gives:
+
+- the value is this deployment's storage file, `/api/v1/storage/files/ID` exactly, the rule above holds, and the
+  storage reader accepts the file (committed, attached to no record, a PNG, JPEG, WebP or SVG of at most 1 MB whose
+  content is the type its name says): 200 with the file's bytes;
+- the value is such a file but the rule above fails, the reader refuses the file, or the deployment has no storage
+  service: 404;
+- the value is an absolute `http` or `https` address: 302 to it, with `Cache-Control: public, max-age=60`;
+- no logo is set, or the `branding` settings are not offered (a walled posture): 404, with `Cache-Control: no-store`;
+- any other value: 404, with `Cache-Control: no-store`;
+- a query parameter other than `v`: 400.
+
+The 200 answer carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`,
+`X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=60`, `Content-Disposition: inline`, and the
+content type read from the file's bytes, so an SVG opened at the address runs no script. A replaced logo stops being
+served by the door on the next request; a browser or shared cache may still hold the old answer for up to 60
+seconds, and the address handed to anonymous readers carries a `v` key that changes with the logo. The stored file
+keeps its own access rule: the storage download doors still refuse it to an anonymous caller, and no upload is made
+publicly readable. Why: the console's pre-sign-in branding is already the runtime-config bootstrap reads' reason,
+and the logo is part of it; nothing the door does needs a class of its own. The door lands in PR
+[#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the sweep's classification gains it in its
+`console-bootstrap` row after this note, as criterion 2 orders.
 
 **Outside the guest model by construction**, and not on the list:
 
