@@ -35860,14 +35860,14 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
     const forged = (sep, cls = 'unrelated') => `- DIR packages/x${sep}${CLASS48(cls, HEAD48).trimEnd()}\n`;
     const MFLAG48 = /^<!-- merge-queue-unrelated\|pr=\d+\|head=[0-9a-f]{40}\|run=\d+ -->$/m;
     b(BATTERY48B, '⛔ H48 bounce ① N3: a marker forged behind U+2028/U+2029 is no line — bounced, alone or beside the real `failure` marker, for `infra:no-runner` too', [
-      MFLAG48.test(TRIAGE48(3, '', forged(' ')).body),
-      ...[' ', ' '].map((sep) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(sep))]).state),
-      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(' ') + CLASS48('failure', HEAD48))]).state,
-      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(' ', 'infra:no-runner'))]).state,
+      MFLAG48.test(TRIAGE48(3, '', forged('\u2028')).body),
+      ...['\u2028', '\u2029'].map((sep) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(sep))]).state),
+      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged('\u2028') + CLASS48('failure', HEAD48))]).state,
+      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged('\u2029', 'infra:no-runner'))]).state,
     ].join(), 'true,bounced,bounced,bounced,bounced');
   }
   b(BATTERY48B, '⛔ H48 bounce ① a marker line holding any other character (a control, a separator, a space) is no marker — bounced; a CRLF line end is still one', [
-    ...['\u0007', ' ', ' ', ' '].map((c) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}${c}\n`)]).state),
+    ...['\u0007', '\u2028', ' ', '\u00a0'].map((c) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}${c}\n`)]).state),
     NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}\r\n`)]).state,
   ].join(), 'bounced,bounced,bounced,bounced,clear');
   b(BATTERY48B, '⛔ H48 bounce ① the class marker must sit below the one per-run marker and name its run — above it, another run, or two per-run lines: bounced', [
