@@ -21,7 +21,10 @@ export const InCellTextInput = React.forwardRef<
   HTMLInputElement,
   Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value'> & {
     value: string | number | null | undefined;
-    /** `end` for numbers, so digits line up as they do in the cell. */
+    /**
+     * The side of the value it replaces (objectstack#39988): `end` in a list
+     * column that lines its figures up on the right, `start` elsewhere.
+     */
     align?: 'start' | 'end';
     /** Drawn before the text, muted (a currency code). */
     leading?: React.ReactNode;
