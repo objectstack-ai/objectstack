@@ -1292,7 +1292,7 @@ export class RuntimeConfigPlugin implements Plugin {
                     },
                     // Read per request (#24766): a Branding save shows on the
                     // next load, with no restart.
-                    branding: this.brandingBlock(await this.readSavedBranding(ctx)),
+                    branding: this.brandingBlock(await this.readSavedBranding(ctx, c)),
                     // Its OWN namespace, deliberately not a member of
                     // `features` (#12681). That map is open-ended and a host's
                     // `resolveFeatures` hook merges arbitrary keys into it
@@ -1364,7 +1364,7 @@ export class RuntimeConfigPlugin implements Plugin {
      * organization's row; it is the read `plugin-auth` already makes for
      * `workspace_name`.
      */
-    private async readSavedBranding(ctx: PluginContext): Promise<SavedBranding> {
+    private async readSavedBranding(ctx: PluginContext, c?: any): Promise<SavedBranding> {
         let settings: BrandingSettingsSurface | undefined;
         try { settings = ctx.getService<BrandingSettingsSurface>('settings'); } catch { return {}; }
         if (typeof settings?.listManifests !== 'function' || typeof settings.getMany !== 'function') return {};
@@ -1386,6 +1386,25 @@ export class RuntimeConfigPlugin implements Plugin {
                 if (!entry || entry.source === 'default') continue;
                 const value = typeof entry.value === 'string' ? entry.value.trim() : '';
                 if (value !== '') saved[field] = value;
+            }
+            // An uploaded logo is a private storage file no anonymous reader
+            // may open: hand out the settings plugin's anonymous logo door
+            // instead (`branding-logo-door.ts`, `@objectstack/service-settings`),
+            // absolute at the origin this request addressed. No door on this
+            // kernel: the value is served as saved.
+            if (saved.logoUrl !== undefined && c) {
+                let door: { publicAddress?(logoUrl: string, origin: string): string | undefined } | undefined;
+                try { door = ctx.getService('settings.branding-logo-door'); } catch { door = undefined; }
+                let origin: string | undefined;
+                try {
+                    const url = new URL(c.req.url);
+                    const forwarded = String(c.req.header('x-forwarded-proto') ?? '').split(',')[0].trim().toLowerCase();
+                    origin = `${forwarded === 'http' || forwarded === 'https' ? `${forwarded}:` : url.protocol}//${url.host}`;
+                } catch { origin = undefined; }
+                const address = origin && typeof door?.publicAddress === 'function'
+                    ? door.publicAddress(saved.logoUrl, origin)
+                    : undefined;
+                if (address !== undefined) saved.logoUrl = address;
             }
             this.reportedBrandingReadFailure = false;
             return saved;

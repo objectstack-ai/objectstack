@@ -44,6 +44,8 @@ import { currencyLockObjectLabels } from './currency-lock-object-labels.js';
 import { registerLocalizationLocaleOptions, type LocaleListService } from './localization-locale-options.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { registerBrandingLogoDoor } from './branding-logo-door.js';
+import { brandingLogoDoorOptions, offerBrandingLogo } from './branding-logo-mount.js';
 import { registerSettingsReadDoor } from './settings-read-door.js';
 import {
   settingsObjects,
@@ -320,6 +322,8 @@ export class SettingsServicePlugin implements Plugin {
       // First, before the engine binds (its change event names every
       // registered namespace) and before any later `kernel:ready` reader runs.
       await this.offerUnwalledOnlyNamespaces(ctx);
+      // The branding logo door's write predicate and address service.
+      offerBrandingLogo(ctx, this.service!);
 
       // Contribute built-in settings translations into the i18n service.
       // Done in `kernel:ready` (not `init`) because the i18n service plugin
@@ -587,6 +591,8 @@ export class SettingsServicePlugin implements Plugin {
         contextFromRequest: verifiedContextFromRequest,
         deploymentNotice,
       });
+      // The one anonymous read of the uploaded logo (`branding-logo-door.ts`).
+      registerBrandingLogoDoor(http, brandingLogoDoorOptions(ctx, this.service!));
       // The door is composed on this host: say so where the runtime config
       // reads it (`features.deploymentNotice`), so the Console asks the
       // notice of this host and of no host without it.

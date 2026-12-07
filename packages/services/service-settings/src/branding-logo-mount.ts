@@ -1,0 +1,74 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { PluginContext } from '@objectstack/core';
+import {
+  BRANDING_LOGO_ADDRESS_SERVICE,
+  STANDALONE_IMAGE_SERVICE_NAME,
+  brandingLogoAddressService,
+  brandingLogoWritePredicate,
+  type BrandingLogoDoorOptions,
+  type BrandingLogoImageReader,
+} from './branding-logo-door.js';
+import type { SettingsService } from './settings-service.js';
+import { UnknownKeyError, UnknownNamespaceError } from './settings-service.types.js';
+
+/**
+ * How the settings plugin composes the branding logo door
+ * (`branding-logo-door.ts`): the storage reader is read per call (the storage
+ * plugin may register in any order, and a kernel may have none), and the logo
+ * is the saved `branding.logo_url`, read per request.
+ */
+
+const BRANDING_NAMESPACE = 'branding';
+const LOGO_KEY = 'logo_url';
+
+/** The storage service's standalone-image reader, or `undefined` when the kernel has none. */
+export function standaloneImageReaderOf(ctx: PluginContext): () => BrandingLogoImageReader | undefined {
+  return () => {
+    try {
+      const reader = ctx.getService<BrandingLogoImageReader>(STANDALONE_IMAGE_SERVICE_NAME);
+      return reader && typeof reader.read === 'function' ? reader : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/**
+ * Offer the logo door's two non-HTTP halves, called once the posture decided
+ * whether `branding` is offered: the write predicate on `branding.logo_url`
+ * (only where the namespace is registered), and the address service the
+ * runtime-config door hands anonymous readers the door's address from.
+ */
+export function offerBrandingLogo(ctx: PluginContext, service: SettingsService): void {
+  let offered = true;
+  try {
+    service.getManifest(BRANDING_NAMESPACE);
+  } catch {
+    offered = false;
+  }
+  if (offered) service.registerWritePredicate(BRANDING_NAMESPACE, LOGO_KEY, brandingLogoWritePredicate(standaloneImageReaderOf(ctx)));
+  ctx.registerService(BRANDING_LOGO_ADDRESS_SERVICE, brandingLogoAddressService);
+}
+
+/** The door's sources on this kernel. */
+export function brandingLogoDoorOptions(ctx: PluginContext, service: SettingsService): BrandingLogoDoorOptions {
+  return {
+    async readLogoUrl() {
+      try {
+        // No caller: under `single` this resolves the deployment's one
+        // organization, the read the runtime-config door makes.
+        const resolved = await service.get(BRANDING_NAMESPACE, LOGO_KEY, {});
+        if (resolved.source === 'default') return undefined;
+        const value = typeof resolved.value === 'string' ? resolved.value.trim() : '';
+        return value === '' ? undefined : value;
+      } catch (err) {
+        // Not offered (a walled posture) or not declared: no logo here.
+        if (err instanceof UnknownNamespaceError || err instanceof UnknownKeyError) return undefined;
+        throw err;
+      }
+    },
+    reader: standaloneImageReaderOf(ctx),
+    logger: ctx.logger,
+  };
+}

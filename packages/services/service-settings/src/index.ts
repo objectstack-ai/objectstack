@@ -225,3 +225,11 @@ export {
   zhCN as settingsTranslationsZhCN,
   jaJP as settingsTranslationsJaJP,
 } from './translations/index.js';
+// The branding logo door — the one anonymous read of an uploaded logo.
+export {
+  BRANDING_LOGO_DOOR_PATH,
+  BRANDING_LOGO_ADDRESS_SERVICE,
+  brandingLogoPublicAddress,
+  registerBrandingLogoDoor,
+} from './branding-logo-door.js';
+export type { BrandingLogoAddressService, BrandingLogoDoorOptions, BrandingLogoImageReader } from './branding-logo-door.js';
