@@ -106,3 +106,85 @@ export function deriveLookupColumns(
   const ordered = dedupe([displayField, ...candidates]);
   return ordered.slice(0, max).map(toCol);
 }
+
+/**
+ * The most fields a lookup candidate row shows after the record's name
+ * (objectstack#40008, ruling A): the first one or two that fit.
+ */
+export const LOOKUP_ROW_MAX_FIELDS = 2;
+
+export interface LookupRowFieldSources {
+  /**
+   * The lookup field's own `descriptionField`. When declared it is the row's
+   * one secondary field: the author named exactly what goes under the name.
+   */
+  descriptionField?: string;
+  /**
+   * The picker columns: the field's authored `lookupColumns` when it declares
+   * them, else the ones {@link deriveLookupColumns} reads off the referenced
+   * object (its `highlightFields` first). The same list the browse-all table
+   * shows, so the row and the table read one declaration.
+   */
+  columns?: ReadonlyArray<string | LookupColumnDef>;
+  /** Fields the row's name already shows (the display field, the object's name field). */
+  titleFields: Iterable<string>;
+}
+
+/**
+ * The fields a lookup candidate row may show after the record's name, in the
+ * order they are tried (objectstack#40008, ruling A). Overrides first:
+ *   1. the lookup field's `descriptionField`, alone;
+ *   2. else the picker columns — the field's authored `lookupColumns`, else
+ *      the referenced object's own `highlightFields` — minus the fields the
+ *      name already shows.
+ * No object name and no field type is special-cased here: what a row shows is
+ * what the object (or the lookup) declares.
+ */
+export function lookupRowFieldCandidates({
+  descriptionField,
+  columns,
+  titleFields,
+}: LookupRowFieldSources): string[] {
+  if (descriptionField) return [descriptionField];
+  const skip = new Set(titleFields);
+  const out: string[] = [];
+  for (const c of columns ?? []) {
+    const name = typeof c === 'string' ? c : c?.field;
+    if (!name || skip.has(name)) continue;
+    skip.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+/**
+ * Whether a candidate row has something to show for a field. A `boolean`
+ * shows (as its label) only when true: a false flag says nothing about which
+ * record this is, and a drawn checkbox in a row the user clicks reads as a
+ * control (objectstack#40008).
+ */
+export function lookupRowFieldHeld(value: unknown, type: string | undefined): boolean {
+  if (type === 'boolean' || typeof value === 'boolean') return value === true;
+  if (value === null || value === undefined || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+/**
+ * The fields one candidate row shows: the first {@link LOOKUP_ROW_MAX_FIELDS}
+ * candidates the record holds a value for ({@link lookupRowFieldHeld}), in
+ * candidate order. Whether they fit the row's width is the renderer's to judge.
+ */
+export function pickLookupRowFields(
+  row: Record<string, unknown> | null | undefined,
+  candidates: readonly string[],
+  typeOf: (field: string) => string | undefined,
+  max: number = LOOKUP_ROW_MAX_FIELDS,
+): string[] {
+  const out: string[] = [];
+  for (const field of candidates) {
+    if (out.length >= max) break;
+    if (lookupRowFieldHeld(row?.[field], typeOf(field))) out.push(field);
+  }
+  return out;
+}
