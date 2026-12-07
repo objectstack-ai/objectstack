@@ -129,8 +129,8 @@ async function boot(
   dealFields: Record<string, Record<string, unknown>> = DEAL_FIELDS,
   /** Matching records to seed: {@link MATCHES} for a paging case, {@link FEW} otherwise. */
   matches: number = MATCHES,
-  /** The service's keyset page: the seam's {@link PAGE}, or `undefined` for the production default. */
-  keysetPageSize: number | undefined = PAGE,
+  /** The service's keyset page: the seam's {@link PAGE}, or `null` for the production default (the seam unset). */
+  keysetPageSize: number | null = PAGE,
 ) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
@@ -178,7 +178,7 @@ async function boot(
   const error = vi.fn();
   const sharing = new SharingService({ engine: ql as never });
   const rules = new SharingRuleService({
-    engine: ql as never, sharing, keysetPageSize, logger: { warn, info: vi.fn(), error } as never,
+    engine: ql as never, sharing, keysetPageSize: keysetPageSize ?? undefined, logger: { warn, info: vi.fn(), error } as never,
   });
   const rule = (await rules.getRule(ruleId, SYSTEM))!;
   const grantee = recipient === 'user' ? RECIPIENT : OWNER;
@@ -301,7 +301,7 @@ describe('a sharing rule matching more records in one organization than a capped
 describe('the production page size', () => {
   it('a service built without the seam reads the criteria at DECLARED_RULE_RECONCILE_PAGE, which is 1,000 rows', async () => {
     expect(DECLARED_RULE_RECONCILE_PAGE).toBe(1000);
-    const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, FEW, undefined);
+    const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, FEW, null);
     await h.seedGrants(FEW);
     const reads = h.traceCriteriaReads();
 
