@@ -851,9 +851,9 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
 
   describe('the owner-creator, ALICE, under the wideners', () => {
     // [ruling of record 7288570890 (C)] On delete the owner half of the OR
-    // term admits r2 as well: she owns it, CAROL created it. On update the
-    // term is still the creator's alone.
-    for (const [verb, expected] of [['update', ['r1']], ['delete', ['r1', 'r2']]] as const) {
+    // term admits r2 as well: she owns it, CAROL created it. [ruling of record
+    // 7403226966 (B)] On update the whole update `allow` admits it too.
+    for (const [verb, expected] of [['update', ['r1', 'r2']], ['delete', ['r1', 'r2']]] as const) {
       it(`by-id ${verb} of her own closed rows is admitted (${expected.join(', ')}), and the predicate ${verb} agrees row for row`, async () => {
         await expectPredicateMatchesById(verb, memberOf(ALICE, WIDENER_SET.name), expected, ALL_CLOSED);
       });
@@ -870,8 +870,8 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
   describe('the rest of the #35802 matrix under the wideners, every row closed', () => {
     // [ruling of record 7288570890 (C)] BOB owns r3 and r4 and created
     // neither: ownership admits his delete of both beside the widener, by id
-    // and by predicate alike; his update is still the creator term's, nothing.
-    for (const [verb, expected] of [['update', []], ['delete', ['r3', 'r4']]] as const) {
+    // and by predicate alike; [ruling of record 7403226966 (B)] his update too.
+    for (const [verb, expected] of [['update', ['r3', 'r4']], ['delete', ['r3', 'r4']]] as const) {
       it(`BOB (owner, created none), ${verb}: ${expected.length ? expected.join(', ') : 'nothing'}`, async () => {
         await expectPredicateMatchesById(verb, memberOf(BOB, WIDENER_SET.name), expected, ALL_CLOSED);
       });
@@ -883,8 +883,12 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
       it(`the Modify All holder under the wideners, ${verb}: nothing, unchanged (ADR-0066 ①)`, async () => {
         await expectPredicateMatchesById(verb, memberOf(WIDE_MANAGER, MODIFY_ALL_WIDENER_SET.name), [], ALL_CLOSED);
       });
-      it(`the edit-share target DAVE under the wideners, ${verb}: nothing — the shared rows are closed`, async () => {
-        await expectPredicateMatchesById(verb, memberOf(DAVE, WIDENER_SET.name), [], ALL_CLOSED);
+    }
+    // [ruling of record 7403226966 (B)] The `edit` share admits the update
+    // beside the widener, as without it; it earns no delete (ADR-0111 D3).
+    for (const [verb, expected] of [['update', ['r2', 'r3']], ['delete', []]] as const) {
+      it(`the edit-share target DAVE under the wideners, ${verb}: ${expected.length ? expected.join(', ') : 'nothing'}, the shared rows closed`, async () => {
+        await expectPredicateMatchesById(verb, memberOf(DAVE, WIDENER_SET.name), expected, ALL_CLOSED);
       });
     }
     it('the Modify All holder still writes only the open rows the widener admits (r2, r3), unchanged', async () => {
@@ -897,8 +901,8 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
         ...ALL_CLOSED, r1: { stage: 'closed', created_by: WIDE_MANAGER },
       });
     });
-    it('the edit-share target updates the open row shared with him (r2), and not the closed one (r3)', async () => {
-      await expectPredicateMatchesById('update', memberOf(DAVE, WIDENER_SET.name), ['r2'], {
+    it('the edit-share target updates the open row shared with him (r2), and the closed one (r3) by the share (ruling 7403226966 B)', async () => {
+      await expectPredicateMatchesById('update', memberOf(DAVE, WIDENER_SET.name), ['r2', 'r3'], {
         ...ALL_CLOSED, r2: { stage: 'open' },
       });
     });
@@ -906,8 +910,8 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
     // on an update, so the floor stays beside the widener and admits the
     // closed row the share holder created; on a delete the share earns no
     // `allow`, and the sharing gate refuses it (ADR-0111 D3).
-    it('the edit-share target who created the closed shared r2: the update is admitted by the floor', async () => {
-      await expectPredicateMatchesById('update', memberOf(DAVE, WIDENER_SET.name), ['r2'], {
+    it('the edit-share target who created the closed shared r2: the update is admitted, and r3 by the share (ruling 7403226966 B)', async () => {
+      await expectPredicateMatchesById('update', memberOf(DAVE, WIDENER_SET.name), ['r2', 'r3'], {
         ...ALL_CLOSED, r2: { stage: 'closed', created_by: DAVE },
       });
     });
@@ -934,8 +938,10 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
       expect(await byIdAdmits(DEAL, 'update', emea.ids, caller, ['r1'])).toEqual(['r1']);
     });
 
+    // r1 sits in another organization and stays refused; r2, which she owns in
+    // hers, is admitted by the update `allow` (ruling of record 7403226966 (B)).
     it('the tenant wall still refuses the owner-creator her own closed row in another organization', async () => {
-      await expectPredicateMatchesById('update', memberOf(ALICE, WIDENER_SET.name), [], {
+      await expectPredicateMatchesById('update', memberOf(ALICE, WIDENER_SET.name), ['r2'], {
         ...ALL_CLOSED, r1: { stage: 'closed', organization_id: 'org_other' },
       });
     });
@@ -1479,7 +1485,7 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
       });
     }
 
-    it('why the skip moves no row: no floor in the vouched Layer 1, the update replacement is not empty beside a policy, and sharing abstains', async () => {
+    it('why the skip moves no row: no floor in the vouched Layer 1, the replacement admits beside a policy, and sharing abstains', async () => {
       const plugin = securityPlugin as any;
       const rep = memberOf(ALICE, REP_SET.name);
       for (const verb of ['update', 'delete'] as const) {
@@ -1495,13 +1501,13 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
         const authored = memberOf(ALICE, set.name);
         const vouched = await plugin.computeLayeredRlsFilter([set, MEMBER_DEFAULT], LINE_STAGED, verb, authored, { masterGateCoversThisWrite: true });
         expect(vouched.layer1, `${verb}: the vouched Layer 1 beside a policy`).toEqual({ stage: 'open' });
-        // On delete, a replacement for a caller without Modify All is an
-        // ownership `allow` (ruling of record 7288570890 (C)), which admits the
-        // row beside the policy, so that composition is empty and the relief
-        // would go on to ask; it never runs on a vouched write.
+        // A replacement for a caller without Modify All is an `allow` that
+        // admits the row beside the policy (ruling of record 7288570890 (C) on
+        // delete, ruling of record 7403226966 (B) on update), so that
+        // composition is empty and the relief would go on to ask; it never
+        // runs on a vouched write.
         const replaced = await plugin.computeLayeredRlsFilter([set, MEMBER_DEFAULT], LINE_STAGED, verb, authored, { dropPlatformOwnershipFloor: true });
-        if (verb === 'update') expect(replaced.layer1, `${verb}: the floor-only replacement beside a policy`).toBeTruthy();
-        else expect(replaced.layer1 ?? null, `${verb}: the ownership replacement beside a policy`).toBeNull();
+        expect(replaced.layer1 ?? null, `${verb}: the record-access replacement beside a policy`).toBeNull();
 
         // And an asked verdict would replace no floor: record sharing abstains
         // on every row of a controlled_by_parent detail.

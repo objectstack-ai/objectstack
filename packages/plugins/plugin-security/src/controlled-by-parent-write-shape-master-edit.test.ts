@@ -141,7 +141,9 @@ async function boot() {
       SysOrganization, SysUser, SysMember, SysRecordShare,
       { name: M.object, label: 'Master', sharingModel: 'public_read_write', fields: masterFields },
       { name: M.sharing, label: 'Master', sharingModel: 'private', fields: masterFields },
-      { name: M.rls, label: 'Master', sharingModel: 'public_read_write', fields: masterFields },
+      // [ruling of record 7403479935 (B)] `public_read`: on `public_read_write` the model's edit grant
+      // stands beside the master's authored update policy, which then refuses no member.
+      { name: M.rls, label: 'Master', sharingModel: 'public_read', fields: masterFields },
       { name: M.hidden, label: 'Master', sharingModel: 'public_read_write', fields: masterFields },
       detailOf(D.object, M.object),
       detailOf(D.sharing, M.sharing),
@@ -203,7 +205,9 @@ async function boot() {
   for (const master of Object.values(M)) {
     await e.insert(master, { id: `${master}_held`, name: 'held', owner_id: OTHER, created_by: OTHER, organization_id: ORG }, SYS);
   }
-  await e.insert(M.rls, { id: EDITABLE_MASTER, name: 'free', owner_id: OTHER, created_by: OTHER, organization_id: ORG }, SYS);
+  // [ruling of record 7403479935 (B)] The free masters belong to the member: on `public_read` an agent's
+  // delegated write is admitted by record access, never by the authored widener (`checkAuthoredRowWrite` abstains on it).
+  await e.insert(M.rls, { id: EDITABLE_MASTER, name: 'free', owner_id: MEMBER, created_by: MEMBER, organization_id: ORG }, SYS);
 
   let security: unknown;
   let sharing: SharingService | undefined;

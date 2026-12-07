@@ -38,14 +38,13 @@
  * where none applies. So the term is that narrowing, and a member still
  * writes only what it can read.
  *
- * The grant stands exactly where the floor yielded to the model: the floor was
- * in the caller's update collection (the principal is in the floor's domain),
- * and the caller is not an external principal. For an external every object is
- * owner-only (ruling of record 6355206139), the authored policy is a grant that
- * lifts that floor, and the policy keeps bounding the rows. The
- * floor-in-collection test also keeps `checkAuthoredRowWrite`, which compiles
- * the caller's sets with the floor taken out, asking about the authored terms
- * alone: the open model's grant never answers there as an authored admission.
+ * The grant stands for every caller the model speaks for: an internal
+ * principal. For an external every object is owner-only (ruling of record
+ * 6355206139), the authored policy is a grant that lifts that floor, and the
+ * policy keeps bounding the rows. Nor does it answer `checkAuthoredRowWrite`,
+ * which asks whether an AUTHORED term admits a row (`authoredTermsOnly`): the
+ * model's grant is record access, and answering there would pass it off as an
+ * authored admission (#5493 / #7281).
  *
  * ## The post-image check
  *
@@ -60,7 +59,7 @@
 
 import type { RowLevelSecurityPolicy } from '@objectstack/spec/security';
 import { isExternalAudienceContext } from '@objectstack/core';
-import { isPlatformOwnershipFloorPolicy, owdOpenWritesCoversOperation } from './platform-ownership-policies.js';
+import { owdOpenWritesCoversOperation } from './platform-ownership-policies.js';
 import { policyDeclaresClause } from './rls-compiler.js';
 
 /**
@@ -76,20 +75,21 @@ export function writeAllowAdmitsRow(rlsOperation: string, allowGiven: boolean, h
 
 /**
  * Does the `public_read_write` model's edit grant stand beside an authored
- * update policy for this caller? `collected` is the caller's update collection
- * BEFORE the floor yields to the model.
+ * update policy for this caller? `authoredTermsOnly` is the caller's
+ * `RlsFilterOptions.authoredTermsOnly`: a question about the authored terms
+ * alone is never answered by the model.
  */
 export function openModelEditGrantStands(
   meta: { owdOpensRowWrites?: boolean },
   operation: string,
-  collected: readonly RowLevelSecurityPolicy[],
   context: unknown,
+  authoredTermsOnly: boolean,
 ): boolean {
   return (
     !!meta.owdOpensRowWrites &&
     owdOpenWritesCoversOperation(operation) &&
-    collected.some(isPlatformOwnershipFloorPolicy) &&
-    !isExternalAudienceContext(context)
+    !isExternalAudienceContext(context) &&
+    !authoredTermsOnly
   );
 }
 

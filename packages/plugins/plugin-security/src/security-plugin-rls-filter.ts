@@ -319,7 +319,7 @@ export async function computeLayeredRlsFilter(
     //     (`masterGateCoversOperation`), which is every class the floor ships.
     // Layer 0 (the tenant wall) is untouched, and so is the read path: the
     // floor is a write-side construct that never applied to `select`.
-    const openModelEditGrant = openModelEditGrantStands(meta, operation, collected, context);
+    const openModelEditGrant = openModelEditGrantStands(meta, operation, context, !!opts?.authoredTermsOnly);
     if (this.platformFloorYieldsToObjectWriteModel(meta, object, operation, opts)) {
       collected = collected.filter((p) => !isPlatformOwnershipFloorPolicy(p));
     }
@@ -839,7 +839,7 @@ export async function computeWriteCheckFilter(
   // [rulings 7403226966 / 7403479935, B] Record access admitted the row: no stand-in check (`record-access-beside-authored-update.ts`).
   const holdsModifyAll = this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
   const recordAccessAdmits = rlsOperationForVerb(operation) === 'update' &&
-    (writeAllowAdmitsRow('update', !!preImageOpts?.dropPlatformOwnershipFloor, holdsModifyAll) || openModelEditGrantStands(meta, operation, applicable, context));
+    (writeAllowAdmitsRow('update', !!preImageOpts?.dropPlatformOwnershipFloor, holdsModifyAll) || openModelEditGrantStands(meta, operation, context, !!preImageOpts?.authoredTermsOnly));
   if (recordAccessAdmits && !applicable.some((p) => policyDeclaresClause(p, 'check'))) return null;
   const floorReplaced =
     this.platformFloorYieldsToObjectWriteModel(meta, object, operation, preImageOpts) ||

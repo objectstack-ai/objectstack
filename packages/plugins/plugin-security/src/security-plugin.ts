@@ -713,6 +713,14 @@ interface RlsFilterOptions {
    * (the tenant wall) or any app-authored policy.
    */
   masterGateCoversThisWrite?: boolean;
+  /**
+   * [ruling of record 7403479935, B] The caller asks about the app-AUTHORED
+   * terms alone (`checkAuthoredRowWrite` and its filter twin), so the
+   * `public_read_write` model's edit grant, which is record access and never
+   * an authored admission, is not composed beside them
+   * (`record-access-beside-authored-update.ts`).
+   */
+  authoredTermsOnly?: boolean;
 }
 
 /**

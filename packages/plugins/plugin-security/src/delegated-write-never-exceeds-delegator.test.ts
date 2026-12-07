@@ -205,9 +205,15 @@ async function boot(posture: TenancyPosture) {
   // whose refusal this file pins are created by someone else, and the
   // `held_created*` rows pin the creator's admission, by the delegator and
   // on its behalf alike.
+  //
+  // [ruling of record 7403226966 (B)] Beside an authored update policy the
+  // delegator's whole update `allow` admits, and its write depth `org` reaches
+  // every OWNED row, so the rows its own update refuses (and the rows whose
+  // stored value only the defaulted check refuses) are rows no owner holds,
+  // as the delete rows below already were.
   for (const r of [
-    row('held_1', 'held', BOUNDED, OTHER),
-    row('held_2', 'held', OTHER, OTHER),
+    { ...row('held_1', 'held', BOUNDED, OTHER), owner_id: null },
+    { ...row('held_2', 'held', OTHER, OTHER), owner_id: null },
     row('free_1', 'free', BOUNDED, BOUNDED),
     // [ruling of record 7288570890 (C)] Owner-less: the delegator's write depth
     // `org` reaches every OWNED row for delete, so the row its own delete
@@ -221,15 +227,16 @@ async function boot(posture: TenancyPosture) {
     row('held_owned_del_agent', 'held', BOUNDED, OTHER),
     row('free_del_direct', 'free', BOUNDED, BOUNDED),
     row('free_del_agent', 'free', BOUNDED, BOUNDED),
-    row('store_direct', 'free', BOUNDED, OTHER),
-    row('store_agent', 'free', BOUNDED, OTHER),
+    { ...row('store_direct', 'free', BOUNDED, OTHER), owner_id: null },
+    { ...row('store_agent', 'free', BOUNDED, OTHER), owner_id: null },
     row('held_created', 'held', BOUNDED, BOUNDED),
     row('held_created_del_direct', 'held', BOUNDED, BOUNDED),
     row('held_created_del_agent', 'held', BOUNDED, BOUNDED),
     row('plain_1', 'x', OTHER, OTHER),
     row('plain_2', 'x', PLAIN, OTHER),
   ]) await e.insert(OBJ, r, SYS);
-  await e.insert(MASTER, row('m_held', 'held', BOUNDED, OTHER), SYS);
+  // [ruling of record 7403226966 (B)] Owner-less, for the reason above.
+  await e.insert(MASTER, { ...row('m_held', 'held', BOUNDED, OTHER), owner_id: null }, SYS);
   await e.insert(MASTER, row('m_free', 'free', BOUNDED, BOUNDED), SYS);
   // [#35917, ruled A] A held master the delegator CREATED: the floor stays
   // beside the master's authored policy, so the master gate admits its details.

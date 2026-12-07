@@ -171,7 +171,7 @@ function fixturePlugin(): Plugin {
 describe('[ruling 7403479935, B] an authored update policy on a public_read_write object only widens', () => {
   let kernel: ObjectKernel;
   let ql: ObjectQL;
-  let security: Required<Pick<ISecurityService, 'explain'>>;
+  let security: Required<Pick<ISecurityService, 'explain' | 'checkAuthoredRowWrite'>>;
   let seq = 0;
 
   beforeAll(async () => {
@@ -186,7 +186,7 @@ describe('[ruling 7403479935, B] an authored update policy on a public_read_writ
     await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
-    security = kernel.getService<Required<Pick<ISecurityService, 'explain'>>>('security');
+    security = kernel.getService<Required<Pick<ISecurityService, 'explain' | 'checkAuthoredRowWrite'>>>('security');
 
     await ql.insert('sys_organization', { id: ORG, name: 'Acme', slug: 'acme' }, SYS);
     for (const userId of USERS) {
@@ -299,6 +299,14 @@ describe('[ruling 7403479935, B] an authored update policy on a public_read_writ
       expect(out.kind).toBe('refused');
       expect((await rowOf(ARTICLE, published))?.name).toBe(published);
     });
+  });
+
+  it('the open model\'s grant is record access, never an authored admission: checkAuthoredRowWrite still reads the rule alone', async () => {
+    const published = await seed(ARTICLE, AUTHOR, AUTHOR);
+    const draft = await seed(ARTICLE, AUTHOR, AUTHOR, { stage: 'draft' });
+    const context = member(MEMBER, REP.name);
+    expect(await security.checkAuthoredRowWrite(ARTICLE, published, 'update', context as never)).toBe('abstain');
+    expect(await security.checkAuthoredRowWrite(ARTICLE, draft, 'update', context as never)).toBe('admit');
   });
 
   it('unchanged on an owner-edits model: the same rule on a public_read object refuses a non-owner a published row', async () => {
