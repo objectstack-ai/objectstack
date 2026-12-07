@@ -205,3 +205,9 @@ export * from './tenancy-service.js';
 // (`BUILTIN_MEMBERSHIP_ROLE_OPTIONS`), which the platform objects read
 // directly. An app's own business roles are POSITIONS.
 export type { AuthConfig, AuthProviderConfig, AuthPluginConfig } from '@objectstack/spec/system';
+// The Account → Security → Authorized AI Assistants page and the UI bundle that
+// carries it (#39905). AuthPlugin registers the bundle itself on `kernel:ready`;
+// both are published so a reader of the shipped pages (the CLI's `pages.*`
+// i18n parity test) addresses the page from its carrier, as it does the
+// Connect page from `@objectstack/mcp`, instead of a copy.
+export { AUTHORIZED_ASSISTANTS_PAGE, AUTHORIZED_ASSISTANTS_UI_BUNDLE } from './authorized-assistants-ui.js';
