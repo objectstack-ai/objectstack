@@ -16,8 +16,8 @@ the canonical API contract.
 ## TypeScript Usage
 
 ```typescript
-import { AuthEndpointSchema, AuthFeaturesConfigSchema, AuthProviderInfoSchema, DeviceRequestResponseSchema, DeviceTokenResponseSchema, EmailPasswordConfigPublicSchema, GetAuthConfigResponseSchema, OneTimeTokenHandoffQuerySchema, OneTimeTokenVerifyRequestSchema, OneTimeTokenVerifyResponseSchema, OrganizationEditionChoiceSchema } from '@objectstack/spec/api';
-import type { AuthEndpoint, AuthFeaturesConfig, AuthProviderInfo, DeviceRequestResponse, DeviceTokenResponse, EmailPasswordConfigPublic, GetAuthConfigResponse, OneTimeTokenHandoffQuery, OneTimeTokenVerifyRequest, OneTimeTokenVerifyResponse, OrganizationEditionChoice } from '@objectstack/spec/api';
+import { AuthEndpointSchema, AuthFeaturesConfigSchema, AuthProviderInfoSchema, DeviceRequestResponseSchema, DeviceTokenResponseSchema, EmailPasswordConfigPublicSchema, GetAuthConfigResponseSchema, OneTimeTokenHandoffQuerySchema, OneTimeTokenVerifyRequestSchema, OneTimeTokenVerifyResponseSchema, OrganizationEditionChoiceSchema, SignUpOfferSchema } from '@objectstack/spec/api';
+import type { AuthEndpoint, AuthFeaturesConfig, AuthProviderInfo, DeviceRequestResponse, DeviceTokenResponse, EmailPasswordConfigPublic, GetAuthConfigResponse, OneTimeTokenHandoffQuery, OneTimeTokenVerifyRequest, OneTimeTokenVerifyResponse, OrganizationEditionChoice, SignUpOffer } from '@objectstack/spec/api';
 
 // Validate data
 const result = AuthEndpointSchema.parse(data);
@@ -65,6 +65,7 @@ const result = AuthEndpointSchema.parse(data);
 | **hostOrganizationMenu** | `boolean` | optional | The host serves its own organization entries in the account menu: the built-in My Organizations and Create Organization rows of the Account app's grp_account_menu_organization and the menu's organization switcher yield, and the rows the host contributes into that group are the section. Set by the host (AuthManagerOptions.hostOrganizationMenu), never by package metadata: a package that contributes a row into the group adds it beside the built-in rows. An instruction to the console only: it changes no server behaviour. Absent or false means the built-in entries follow multiOrgEnabled and cloudManaged as before |
 | **developerEditionCreate** | `boolean` | optional | Developer Edition organizations can be created here: true exactly when organizationEditions holds a choice whose edition is developer, i.e. the host's organization-create door accepts ?edition=developer. The same fact as a boolean, so an action, param or field group can gate on it with requiresFeature; the choice's words and cap live in organizationEditions. An advertisement of the host's door, not a switch: it changes no server behaviour. Absent or false means no developer choice is offered |
 | **organizationEditions** | `{ edition: string; label: string; hint: string; memberLimit?: integer }[]` | optional | Editions the host's organization-create door accepts besides its default, each with the edition query value, a label and a hint the host resolved in the request language, and its member cap when one applies. Each edition value appears once, so a picked choice names one door value. The create-organization form draws each as a choice that starts unchecked (the renderer's rule: no choice is ever picked for the user) and, when one is picked, sends its edition value to the create door. Served only when the host declares choices; absent means the door takes no edition and the form offers none |
+| **signUpOffer** | `{ title: string; lines: string[] }` | optional | What an account created here gets, as a title and one to six lines the host already resolved in the request language. The register page draws it as given, under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment's first account. Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind |
 | **turnstileSiteKey** | `string` | optional | Public Cloudflare Turnstile site key, present only while the opt-in sign-up challenge is on: the sign-up form renders the widget and sends its token in the x-captcha-response header; absent means no challenge |
 | **multiOrgEnabled** | `boolean` | optional | Multi-organization capability: true when the effective tenancy posture enforces an organization wall (group or isolated), the same answer the create-organization door gives; false on a single posture, and on a degraded deployment that asked for isolation but has none. The console offers creating, switching and leaving organizations only when it is on; the flag is default-on, so absent reads as on |
 | **tenancyPosture** | `Enum<'single' \| 'group' \| 'isolated'>` | optional | Which tenancy posture is in force (single, group or isolated): the effective posture, from the same derivation as multiOrgEnabled. A value, not a gate: multiOrgEnabled stays the capability flag, while this tells the console how to render organization context (under group the organization switcher picks the write target and reads span every organization the member belongs to) |
@@ -85,6 +86,13 @@ const result = AuthEndpointSchema.parse(data);
 | **label** | `string` | ✅ | Display name of the choice, already resolved by the host in the language the request asked for; the form shows it as given |
 | **hint** | `string` | ✅ | One line under the label saying what the choice means, already resolved by the host in the request language; the form shows it as given |
 | **memberLimit** | `integer` | optional | Most members an organization of this edition may hold, when the edition caps them; the host's own figure, so a form that mentions the cap never spells a constant of its own. Absent means no cap is stated |
+
+### Nested Shape: `AuthFeaturesConfig.signUpOffer`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **title** | `string` | ✅ | One short line naming what a new account gets, already resolved by the host in the request language; the register page shows it as given |
+| **lines** | `string[]` | ✅ | One to six short lines, each one thing the account gets, already resolved by the host in the request language; the register page lists them as given, in this order |
 
 
 ---
@@ -219,6 +227,7 @@ This schema accepts one of the following structures:
 | **hostOrganizationMenu** | `boolean` | optional | The host serves its own organization entries in the account menu: the built-in My Organizations and Create Organization rows of the Account app's grp_account_menu_organization and the menu's organization switcher yield, and the rows the host contributes into that group are the section. Set by the host (AuthManagerOptions.hostOrganizationMenu), never by package metadata: a package that contributes a row into the group adds it beside the built-in rows. An instruction to the console only: it changes no server behaviour. Absent or false means the built-in entries follow multiOrgEnabled and cloudManaged as before |
 | **developerEditionCreate** | `boolean` | optional | Developer Edition organizations can be created here: true exactly when organizationEditions holds a choice whose edition is developer, i.e. the host's organization-create door accepts ?edition=developer. The same fact as a boolean, so an action, param or field group can gate on it with requiresFeature; the choice's words and cap live in organizationEditions. An advertisement of the host's door, not a switch: it changes no server behaviour. Absent or false means no developer choice is offered |
 | **organizationEditions** | `{ edition: string; label: string; hint: string; memberLimit?: integer }[]` | optional | Editions the host's organization-create door accepts besides its default, each with the edition query value, a label and a hint the host resolved in the request language, and its member cap when one applies. Each edition value appears once, so a picked choice names one door value. The create-organization form draws each as a choice that starts unchecked (the renderer's rule: no choice is ever picked for the user) and, when one is picked, sends its edition value to the create door. Served only when the host declares choices; absent means the door takes no edition and the form offers none |
+| **signUpOffer** | `{ title: string; lines: string[] }` | optional | What an account created here gets, as a title and one to six lines the host already resolved in the request language. The register page draws it as given, under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment's first account. Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind |
 | **turnstileSiteKey** | `string` | optional | Public Cloudflare Turnstile site key, present only while the opt-in sign-up challenge is on: the sign-up form renders the widget and sends its token in the x-captcha-response header; absent means no challenge |
 | **multiOrgEnabled** | `boolean` | optional | Multi-organization capability: true when the effective tenancy posture enforces an organization wall (group or isolated), the same answer the create-organization door gives; false on a single posture, and on a degraded deployment that asked for isolation but has none. The console offers creating, switching and leaving organizations only when it is on; the flag is default-on, so absent reads as on |
 | **tenancyPosture** | `Enum<'single' \| 'group' \| 'isolated'>` | optional | Which tenancy posture is in force (single, group or isolated): the effective posture, from the same derivation as multiOrgEnabled. A value, not a gate: multiOrgEnabled stays the capability flag, while this tells the console how to render organization context (under group the organization switcher picks the write target and reads span every organization the member belongs to) |
@@ -297,6 +306,18 @@ This schema accepts one of the following structures:
 | **label** | `string` | ✅ | Display name of the choice, already resolved by the host in the language the request asked for; the form shows it as given |
 | **hint** | `string` | ✅ | One line under the label saying what the choice means, already resolved by the host in the request language; the form shows it as given |
 | **memberLimit** | `integer` | optional | Most members an organization of this edition may hold, when the edition caps them; the host's own figure, so a form that mentions the cap never spells a constant of its own. Absent means no cap is stated |
+
+
+---
+
+## SignUpOffer
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **title** | `string` | ✅ | One short line naming what a new account gets, already resolved by the host in the request language; the register page shows it as given |
+| **lines** | `string[]` | ✅ | One to six short lines, each one thing the account gets, already resolved by the host in the request language; the register page lists them as given, in this order |
 
 
 ---
