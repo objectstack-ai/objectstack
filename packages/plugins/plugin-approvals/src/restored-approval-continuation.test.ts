@@ -1455,6 +1455,50 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     expect(seen.after_reject).toBeUndefined();
   });
 
+  // A delegation link that names no person is still a delegated request: read
+  // as in person it would move the run on the requester's whole reach.
+  const UNREADABLE: Array<[string, (ctx: any) => any]> = [
+    ['onBehalfOf naming no user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { principalKind: 'human' } })],
+    ['onBehalfOf with an empty user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { userId: '' } })],
+    ['onBehalfOf with a non-string user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { userId: 7 } })],
+    ['an agent principal whose onBehalfOf is null', (ctx) => ({ ...delegated(ctx), onBehalfOf: null })],
+  ];
+  const refusedAs403 = (err: any) => {
+    expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+    expect(err?.status).toBe(403);
+  };
+
+  it.each(UNREADABLE)('an unreadable delegation (%s) is refused at every door, and nothing is recorded or resumed', async (_label, malform) => {
+    let automation = boot();
+    let req = await parked(automation);
+    refusedAs403(await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, malform(APPROVER_CTX))
+      .then(() => null, (e: unknown) => e));
+    refusedAs403(await service.recall(req.id, { actorId: 'submitter' }, malform(SUBMITTER_CTX)).then(() => null, (e: unknown) => e));
+    refusedAs403(await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, malform(APPROVER_CTX))
+      .then(() => null, (e: unknown) => e));
+    expect((await rowOf(req.id)).status).toBe('pending');
+    expect(await actionsOf(req.id)).toEqual(expect.not.arrayContaining(['approve', 'recall', 'revise']));
+    expect(await automation.hasSuspendedRun(req.flow_run_id), 'the run stays parked at the approval').toBe(true);
+    expect(seen.after_approve).toBeUndefined();
+    expect(seen.after_reject).toBeUndefined();
+
+    data = makeFakeEngine();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger });
+    automation = boot();
+    req = await returned(automation);
+    refusedAs403(await service.resubmit(req.id, { actorId: 'submitter' }, malform(SUBMITTER_CTX)).then(() => null, (e: unknown) => e));
+    expect((await rowOf(req.id)).status).toBe('returned');
+    expect(seen.after_resubmit).toBeUndefined();
+  });
+
+  it('CONTROL: an agent principal with no delegation link at all (a service account) decides as itself, unchanged', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, { ...APPROVER_CTX, principalKind: 'agent' });
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_approve).toEqual({ userId: 'u1', permissions: ['deal_manager'] });
+  });
+
   it('the continuation helper refuses a delegation that names no user PERMISSION_DENIED / 403, never an empty bound', () => {
     const { userId: _dropped, ...nameless } = delegated(SUBMITTER_CTX);
     const err: any = (() => { try { continuationDelegationOf(nameless as any, 'recall an approval request'); return null; } catch (e) { return e; } })();
