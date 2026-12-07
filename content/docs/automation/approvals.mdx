@@ -1014,8 +1014,9 @@ the agent's consented scope intersected with the user's own permissions, as the
 agent's own request does; a step beyond either is refused. A `revise` (send back)
 an agent asks for is refused `403 PERMISSION_DENIED` before anything is
 recorded: its steps would not run as the approver it acts for. The approver sends
-the request back herself. The same verbs
-asked by the user in person are unchanged.
+the request back herself. A flow-moving verb whose delegation does not name the
+user it acts for is refused the same way, never read as asked in person. The
+same verbs asked by the user in person are unchanged.
 
 **Send-back → resubmit (ADR-0044).** An approver who wants changes rather than a
 hard reject calls `revise`: the round finalizes `returned`, the record unlocks,
