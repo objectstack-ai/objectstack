@@ -582,6 +582,7 @@
     "ai/TurnEnd:reason",
     "ai/TurnEnd:resumable",
     "ai/TurnEnd:resumesLeft",
+    "ai/TurnEnd:stopped",
     "ai/TurnEnd:turnId",
     "ai/TurnEnd:wrapUp"
   ]

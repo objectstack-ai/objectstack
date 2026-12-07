@@ -49,6 +49,7 @@ import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
+import { continuationDelegationOf } from './approval-service/decision-delegation.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 const noopLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1275,5 +1276,251 @@ describe('#28271 — GUARD 3 reads where the run is parked by its id, not from o
     expect(refused?.message).toMatch(/^INVALID_STATE: this automation engine cannot report WHERE run '.*' is parked \(no suspensionOf\)/);
     expect(marks, 'nothing ran').toEqual([]);
     expect(await b.automation.hasSuspendedRun(req.flow_run_id), 'the pause is left as it was').toBe(true);
+  });
+});
+
+// [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+// delegation, or is refused: a submitter's recall or resubmit an agent asks
+// for moves the run to a segment on the agent's ceiling, an approver's
+// send-back an agent asks for is refused before anything is written, and a
+// continuation the person asks for herself keeps the identity the run paused
+// with.
+describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that delegation, or is refused', () => {
+  const GRANTS: Record<string, { positions: string[]; permissions: string[] }> = {
+    submitter: { positions: ['sales_rep'], permissions: ['deal_rep'] },
+    u1: { positions: ['sales_manager'], permissions: ['deal_manager'] },
+  };
+  const SUBMITTER_CTX = { userId: 'submitter', isSystem: false, positions: [], permissions: [] } as any;
+  const APPROVER_CTX = { userId: 'u1', isSystem: false, positions: [], permissions: [] } as any;
+  const delegated = (ctx: any) => ({
+    ...ctx, principalKind: 'agent', onBehalfOf: { userId: ctx.userId, principalKind: 'human' },
+    performedBy: { clientId: `client_${ctx.userId}` }, positions: [], permissions: ['mcp_agent_data_write'],
+  }) as any;
+  const IN_PERSON = { userId: 'submitter', permissions: ['deal_rep'] };
+  const ON_THE_CEILING = { userId: 'submitter', permissions: ['mcp_agent_data_write'] };
+  /** start → before → review ─approve→ after_approve / ─reject→ after_reject / ─revise→ rework ─resubmit→ after_resubmit ⟲ review */
+  const LOOP_FLOW = {
+    name: 'loop_flow', label: 'Loop Flow', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'before', type: 'whoami', label: 'Before' },
+      { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'u1' }], maxRevisions: 3 } },
+      { id: 'after_approve', type: 'whoami', label: 'After approve' },
+      { id: 'after_reject', type: 'whoami', label: 'After reject' },
+      { id: 'rework', type: APPROVAL_REVISE_NODE_TYPE, label: 'Rework' },
+      { id: 'after_resubmit', type: 'whoami', label: 'After resubmit' },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'before' },
+      { id: 'e2', source: 'before', target: 'review' },
+      { id: 'e3', source: 'review', target: 'after_approve', label: 'approve' },
+      { id: 'e4', source: 'review', target: 'after_reject', label: 'reject' },
+      { id: 'e5', source: 'review', target: 'rework', label: 'revise' },
+      { id: 'e6', source: 'rework', target: 'after_resubmit', label: 'resubmit' },
+      { id: 'e7', source: 'after_resubmit', target: 'review', type: 'back' },
+      { id: 'e8', source: 'after_approve', target: 'end' },
+      { id: 'e9', source: 'after_reject', target: 'end' },
+    ],
+  };
+
+  let data: ReturnType<typeof makeFakeEngine>;
+  let service: ApprovalService;
+  let seen: Record<string, { userId?: string; permissions?: string[] }>;
+  let rejectThrowsOnce: boolean;
+
+  function boot() {
+    const automation = new AutomationEngine(noopLogger as any, new InMemorySuspendedRunStore());
+    automation.setUserGrantsResolver(async (userId) => GRANTS[userId]);
+    registerApprovalNode(automation, service, noopLogger as any);
+    registerApprovalReviseNode(automation, noopLogger as any);
+    automation.registerNodeExecutor({
+      type: 'whoami',
+      async execute(node: any, _vars: any, context: any) {
+        if (node.id === 'after_reject' && rejectThrowsOnce) {
+          rejectThrowsOnce = false;
+          throw new Error(DOWNSTREAM_FAILURE);
+        }
+        const ctx = resolveRunDataContext(context);
+        seen[node.id] = { userId: ctx?.userId, permissions: ctx?.permissions };
+        return { success: true };
+      },
+    } as never);
+    automation.registerFlow('loop_flow', LOOP_FLOW as never);
+    service.attachAutomation(automation);
+    return automation;
+  }
+
+  beforeEach(() => {
+    seen = {}; rejectThrowsOnce = false;
+    data = makeFakeEngine();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger });
+  });
+
+  const rowOf = async (id: string) => (await data.find('sys_approval_request', { where: { id } }))[0];
+  const actionsOf = async (id: string) => (await data.find('sys_approval_action', { where: { request_id: id } })).map((a: any) => a.action);
+
+  async function parked(automation: AutomationEngine) {
+    await automation.execute('loop_flow', { object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter' } as never);
+    expect(seen.before, 'the nodes before the pause run as the submitter').toEqual(IN_PERSON);
+    return (await data.find('sys_approval_request', { where: { status: 'pending' } }))[0];
+  }
+  /** Parked, then sent back by the approver herself: the request is `returned`, the run waits in its revise window. */
+  async function returned(automation: AutomationEngine) {
+    const req = await parked(automation);
+    await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, APPROVER_CTX);
+    expect((await rowOf(req.id)).status).toBe('returned');
+    return req;
+  }
+
+  it('recall through a delegated agent: the nodes after the recall run on the agent\'s ceiling', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.recall(req.id, { actorId: 'submitter' }, delegated(SUBMITTER_CTX));
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_reject).toEqual(ON_THE_CEILING);
+  });
+
+  it('CONTROL: a recall the submitter asks for herself keeps the identity the run paused with', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.recall(req.id, { actorId: 'submitter' }, SUBMITTER_CTX);
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_reject).toEqual(IN_PERSON);
+  });
+
+  it('a stranded delegated recall is replayed bounded as the same delegation', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    rejectThrowsOnce = true;
+    const out = await service.recall(req.id, { actorId: 'submitter' }, delegated(SUBMITTER_CTX));
+    expect(out.resumed, JSON.stringify(out)).toBe(false);
+    const journal = JSON.parse((await rowOf(req.id)).node_config_json).__strandedContinuation;
+    expect(journal).toMatchObject({
+      decision: 'recall', resumedBy: 'submitter', onBehalfOf: { userId: 'submitter' },
+      performedBy: { clientId: 'client_submitter' }, permissions: ['mcp_agent_data_write'],
+    });
+
+    expect((await automation.restoreConsumedSuspension(req.flow_run_id)).restored).toBe(true);
+    const replayed = await service.continueRestoredRun(req.id, { requestedBy: 'ops', reason: 'fixed the record' });
+    expect(replayed.resumed, JSON.stringify(replayed)).toBe(true);
+    expect(seen.after_reject).toEqual(ON_THE_CEILING);
+  });
+
+  it('resubmit through a delegated agent: the nodes after the resubmit run on the agent\'s ceiling', async () => {
+    const automation = boot();
+    const req = await returned(automation);
+    const out = await service.resubmit(req.id, { actorId: 'submitter' }, delegated(SUBMITTER_CTX));
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_resubmit).toEqual(ON_THE_CEILING);
+  });
+
+  it('CONTROL: a resubmit the submitter asks for herself keeps the identity the run paused with', async () => {
+    const automation = boot();
+    const req = await returned(automation);
+    const out = await service.resubmit(req.id, { actorId: 'submitter' }, SUBMITTER_CTX);
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_resubmit).toEqual(IN_PERSON);
+  });
+
+  it('send-back through a delegated agent is refused PERMISSION_DENIED / 403, and nothing is recorded or resumed', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const err: any = await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, delegated(APPROVER_CTX))
+      .then(() => null, (e: unknown) => e);
+    expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+    expect(err?.status).toBe(403);
+    expect((await rowOf(req.id)).status).toBe('pending');
+    expect(await actionsOf(req.id)).not.toContain('revise');
+    expect(await automation.hasSuspendedRun(req.flow_run_id), 'the run stays parked at the approval').toBe(true);
+  });
+
+  it('CONTROL: a send-back the approver makes herself is unchanged', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, APPROVER_CTX);
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect((await rowOf(req.id)).status).toBe('returned');
+  });
+
+  it('a delegated request that names no user is refused, and nothing is recorded or resumed', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const { userId: _dropped, ...nameless } = delegated(SUBMITTER_CTX);
+    const err: any = await service.recall(req.id, { actorId: 'submitter' }, nameless as any).then(() => null, (e: unknown) => e);
+    // Refused before the door reads the delegation (no authenticated caller);
+    // the door's own fail-closed refusal backs it.
+    expect(err?.message).toMatch(/^FORBIDDEN/);
+    expect((await rowOf(req.id)).status).toBe('pending');
+    expect(seen.after_reject).toBeUndefined();
+  });
+
+  // A delegation link that names no person is still a delegated request,
+  // never read as made in person.
+  const UNREADABLE: Array<[string, (ctx: any) => any]> = [
+    ['onBehalfOf naming no user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { principalKind: 'human' } })],
+    ['onBehalfOf with an empty user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { userId: '' } })],
+    ['onBehalfOf with a non-string user', (ctx) => ({ ...delegated(ctx), onBehalfOf: { userId: 7 } })],
+    ['an agent principal whose onBehalfOf is null', (ctx) => ({ ...delegated(ctx), onBehalfOf: null })],
+  ];
+  const refusedAs403 = (err: any) => {
+    expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+    expect(err?.status).toBe(403);
+  };
+
+  it.each(UNREADABLE)('an unreadable delegation (%s) is refused at every door, and nothing is recorded or resumed', async (_label, malform) => {
+    let automation = boot();
+    let req = await parked(automation);
+    refusedAs403(await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, malform(APPROVER_CTX))
+      .then(() => null, (e: unknown) => e));
+    refusedAs403(await service.recall(req.id, { actorId: 'submitter' }, malform(SUBMITTER_CTX)).then(() => null, (e: unknown) => e));
+    refusedAs403(await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, malform(APPROVER_CTX))
+      .then(() => null, (e: unknown) => e));
+    expect((await rowOf(req.id)).status).toBe('pending');
+    expect(await actionsOf(req.id)).toEqual(expect.not.arrayContaining(['approve', 'recall', 'revise']));
+    expect(await automation.hasSuspendedRun(req.flow_run_id), 'the run stays parked at the approval').toBe(true);
+    expect(seen.after_approve).toBeUndefined();
+    expect(seen.after_reject).toBeUndefined();
+
+    data = makeFakeEngine();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger });
+    automation = boot();
+    req = await returned(automation);
+    refusedAs403(await service.resubmit(req.id, { actorId: 'submitter' }, malform(SUBMITTER_CTX)).then(() => null, (e: unknown) => e));
+    expect((await rowOf(req.id)).status).toBe('returned');
+    expect(seen.after_resubmit).toBeUndefined();
+  });
+
+  it('a decision whose delegation names no acting user beside it is refused PERMISSION_DENIED / 403, and nothing is recorded or resumed', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const { userId: _dropped, ...nameless } = delegated(APPROVER_CTX);
+    refusedAs403(await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, { ...nameless, isSystem: true } as any)
+      .then(() => null, (e: unknown) => e));
+    expect((await rowOf(req.id)).status).toBe('pending');
+    expect(await actionsOf(req.id)).not.toContain('approve');
+    expect(await automation.hasSuspendedRun(req.flow_run_id), 'the run stays parked at the approval').toBe(true);
+    expect(seen.after_approve).toBeUndefined();
+
+    // CONTROL: the same system context with no delegation link decides, and the run keeps the identity it paused with.
+    const out = await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, { isSystem: true, positions: [], permissions: [] } as any);
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_approve).toEqual(IN_PERSON);
+  });
+
+  it('CONTROL: an agent principal with no delegation link at all (a service account) decides as itself, unchanged', async () => {
+    const automation = boot();
+    const req = await parked(automation);
+    const out = await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, { ...APPROVER_CTX, principalKind: 'agent' });
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_approve).toEqual({ userId: 'u1', permissions: ['deal_manager'] });
+  });
+
+  it('the continuation helper refuses a delegation that names no user PERMISSION_DENIED / 403, never an empty bound', () => {
+    const { userId: _dropped, ...nameless } = delegated(SUBMITTER_CTX);
+    const err: any = (() => { try { continuationDelegationOf(nameless as any, 'recall an approval request'); return null; } catch (e) { return e; } })();
+    expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+    expect(err?.status).toBe(403);
+    expect(continuationDelegationOf(SUBMITTER_CTX, 'recall an approval request'), 'in person: no members').toEqual({});
   });
 });

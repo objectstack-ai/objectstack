@@ -63,7 +63,14 @@ import type {
 // what forced this file to cast its way out of its own contract to read
 // fields the caller had already supplied.
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { decisionDelegationOf, type ApprovalDecisionDelegation } from './approval-service/decision-delegation.js';
+import {
+  continuationDelegationOf,
+  decisionDelegationOf,
+  delegatedContinuationRefusal,
+  refuseDelegatedSendBack,
+  requestDelegationOf,
+  type ApprovalDecisionDelegation,
+} from './approval-service/decision-delegation.js';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
@@ -7715,6 +7722,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown> }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
+    // [ADR-0090 D10] A decision whose delegation link names no person, or
+    // that names no acting user beside its delegation, cannot be bounded as
+    // that delegation, and is never read as in person: refused before anything
+    // is read or written.
+    const decisionWhat = 'decide an approval request';
+    if (requestDelegationOf(context, decisionWhat) && !actingUserId(context)) {
+      throw delegatedContinuationRefusal(decisionWhat);
+    }
     const actorId = await this.resolveActor(input?.actorId, context);
     if (input.decision !== 'approve' && input.decision !== 'reject') {
       throw new Error('VALIDATION_FAILED: decision must be approve|reject');
@@ -8811,6 +8826,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A returned request is only recallable while it is still the run's live
     // frontier — a resubmitted (or later-node) request supersedes it.
     if (inReviseWindow) await this.assertLatestForRun(raw);
+    // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+    // delegation: the requester and the delegation ride the reject edge's
+    // resume. Read before anything is written, so a delegation that cannot be
+    // bound refuses the recall whole. `{}` for a recall made in person.
+    const delegated = continuationDelegationOf(context, 'recall an approval request');
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
@@ -8887,6 +8907,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const bubbleStrand = await this.serviceResume(runId, {
             branchLabel: APPROVAL_BRANCH_LABELS.reject,
             output: { decision: 'recall', requestId },
+            ...delegated,
           });
           resumed = true;
           if (bubbleStrand) {
@@ -8942,6 +8963,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'recall', requestId },
               decision: 'recall', what: 'the recall',
+              // [ADR-0090 D10] The requester's delegation, so a replay bounds the segment as the recall did.
+              ...delegated,
             });
           }
         }
@@ -9408,6 +9431,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: ApprovalSendBackInput,
     context: ExecutionContext,
   ): Promise<ApprovalSendBackResult> {
+    // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+    // delegation, or is refused: a send-back's segment runs as the run's
+    // submitter, never as the approver the agent acts for, so it is refused
+    // before anything is read or written.
+    refuseDelegatedSendBack(context);
     const actorId = await this.resolveActor(input?.actorId, context);
     const raw = await this.loadPendingRow(requestId, context);
     const pending = pendingSlateOf(raw);
@@ -9605,6 +9633,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error('FORBIDDEN: only the submitter may resubmit');
     }
     await this.assertLatestForRun(raw);
+    // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+    // delegation: the requester and the delegation ride the resubmit edge's
+    // resume, read before anything is written. `{}` for a resubmit in person.
+    const delegated = continuationDelegationOf(context, 'resubmit an approval request');
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make
@@ -9647,6 +9679,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           {
             branchLabel: APPROVAL_BRANCH_LABELS.resubmit,
             output: { resubmitted: true, requestId },
+            ...delegated,
           },
           'resubmit',
         );

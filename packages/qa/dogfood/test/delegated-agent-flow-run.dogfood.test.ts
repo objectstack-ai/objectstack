@@ -512,3 +512,269 @@ describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a s
   });
 });
 let priorDsOidc: string | undefined;
+
+// ── A continuation a delegated agent asks for ─────────────────────────────────
+//
+// [ADR-0090 D10] A continuation a delegated agent asks for runs as that
+// delegation, or is refused: a submitter's agent that recalls or resubmits
+// moves the run to a segment bounded as its delegation (the agent's ceiling
+// AND the person's grants), and an approver's agent is refused a send-back,
+// whose segment would run as somebody other than the person it acts for. A
+// continuation the person asks for herself is unchanged.
+//
+// Each agent reaches its door through an AI-exposed `type: 'api'` action an
+// app author declared on the asking record, forwarded to the approvals route
+// with the per-forward credential. Each asking object's flow waits on the
+// approver; the step the continuation runs creates one row of its target as
+// the run's user (`runAs: 'user'`):
+//   - `dlgc_secret`: a `private`-posture object every member is granted by
+//     name; the write agent's wildcard ceiling does not reach it;
+//   - `dlgc_note`: an object both the ceiling and the person reach.
+
+const DC_SUBMITTER = { email: 'dlgc-submitter@verify.test', password: 'Submitter-Pass-123' };
+const DC_APPROVER = { email: 'dlgc-approver@verify.test', password: 'Approver-Pass-123' };
+const DC_DOORS = ['recall', 'resubmit', 'revise'] as const;
+const DC_TARGETS = ['secret', 'note'] as const;
+type DcDoor = (typeof DC_DOORS)[number];
+type DcTarget = (typeof DC_TARGETS)[number];
+const dcAskName = (door: DcDoor, target: DcTarget) => `dlgc_ask_${door}_${target}`;
+
+const dcAsk = (door: DcDoor, target: DcTarget) => ObjectSchema.create({
+  name: dcAskName(door, target), label: `Ask ${door} ${target}`, sharingModel: 'public_read_write',
+  fields: { title: text(), approval_request: Field.text({ label: 'Approval request' }) },
+  actions: [{
+    name: `${door}_through_agent`, label: door, type: 'api', method: 'POST',
+    target: `/api/v1/approvals/requests/{approval_request}/${door}`, locations: ['record_page'],
+    ai: ai(`Ask the approval request this record names to ${door}, for the signed-in user.`),
+  }],
+} as never);
+const dcMake = (target: DcTarget) => ({ id: 'mk', type: 'create_record', label: 'mk', config: { objectName: `dlgc_${target}`, fields: { title: 'after the continuation' } } });
+const dcStart = (door: DcDoor, target: DcTarget) => ({ id: 'start', type: 'start', label: 'On create', config: { objectName: dcAskName(door, target), triggerType: 'record-after-create' } });
+const dcDecide = (maxRevisions?: number) => ({
+  id: 'decide', type: 'approval', label: 'Decide',
+  config: { approvers: [{ type: 'user', value: DC_APPROVER.email }], behavior: 'first_response', lockRecord: false, ...(maxRevisions === undefined ? {} : { maxRevisions }) },
+});
+/**
+ * recall: a pending request's recall resumes the reject edge, which writes.
+ * resubmit: the resubmit edge out of the revise window writes, then re-enters the approval.
+ * revise: past the revision budget a send-back rejects and resumes the reject edge, which writes.
+ */
+const dcFlow = (door: DcDoor, target: DcTarget) => {
+  const name = `dlgc_flow_${door}_${target}`;
+  const base = { name, label: name, type: 'autolaunched', status: 'active', runAs: 'user' };
+  const ends = [{ id: 'done', type: 'end', label: 'Done' }, { id: 'rejected', type: 'end', label: 'Rejected' }];
+  if (door === 'resubmit') {
+    return {
+      ...base,
+      nodes: [dcStart(door, target), dcDecide(3), { id: 'rework', type: 'approval_revise', label: 'Rework' }, dcMake(target), ...ends],
+      edges: [
+        { id: 'e1', source: 'start', target: 'decide' },
+        { id: 'e2', source: 'decide', target: 'done', label: 'approve' },
+        { id: 'e3', source: 'decide', target: 'rejected', label: 'reject' },
+        { id: 'e4', source: 'decide', target: 'rework', label: 'revise' },
+        { id: 'e5', source: 'rework', target: 'mk', label: 'resubmit' },
+        { id: 'e6', source: 'mk', target: 'decide', type: 'back' },
+      ],
+    };
+  }
+  const reviseLoop = door === 'revise';
+  return {
+    ...base,
+    nodes: [
+      dcStart(door, target), dcDecide(reviseLoop ? 0 : undefined), dcMake(target), ...ends,
+      ...(reviseLoop ? [{ id: 'rework', type: 'approval_revise', label: 'Rework' }] : []),
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'decide' },
+      { id: 'e2', source: 'decide', target: 'done', label: 'approve' },
+      { id: 'e3', source: 'decide', target: 'mk', label: 'reject' },
+      { id: 'e4', source: 'mk', target: 'rejected' },
+      ...(reviseLoop ? [
+        { id: 'e5', source: 'decide', target: 'rework', label: 'revise' },
+        { id: 'e6', source: 'rework', target: 'decide', label: 'resubmit', type: 'back' },
+      ] : []),
+    ],
+  };
+};
+const DC_PAIRS = DC_DOORS.flatMap((door) => DC_TARGETS.map((target) => [door, target] as const));
+const dcStackConfig = defineStack({
+  manifest: {
+    id: 'com.dogfood.delegated-agent-continuation', namespace: 'dlgc', version: '0.0.0', type: 'app',
+    name: 'Delegated agent continuation', description: 'Approvals whose recall, resubmit or send-back an agent asks for, then a write.',
+  },
+  requires: ['automation', 'triggers'],
+  objects: [
+    ...DC_PAIRS.map(([door, target]) => dcAsk(door, target)),
+    ObjectSchema.create({ name: 'dlgc_secret', label: 'Secret', sharingModel: 'public_read_write', access: { default: 'private' }, fields: { title: text() } } as never),
+    ObjectSchema.create({ name: 'dlgc_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text() } } as never),
+  ],
+  flows: DC_PAIRS.map(([door, target]) => dcFlow(door, target)),
+} as never);
+/** Every member: the asking objects and notes in full, the secret by name. */
+const dcBaselineSet: PermissionSet = PermissionSetSchema.parse({
+  name: 'dlgc_baseline', label: 'Delegated agent continuation baseline',
+  objects: {
+    ...Object.fromEntries(DC_PAIRS.map(([door, target]) => [dcAskName(door, target), { allowRead: true, allowCreate: true, allowEdit: true }])),
+    dlgc_note: { allowRead: true, allowCreate: true, allowEdit: true },
+    dlgc_secret: { allowRead: true, allowCreate: true, allowEdit: true },
+  },
+});
+let priorDcOidc: string | undefined;
+
+describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that delegation, or is refused', () => {
+  let stack: VerifyStack;
+  let ql: any;
+  let submitterSession: string;
+  let approverSession: string;
+  let submitterAgent: string;
+  let approverAgent: string;
+
+  const count = async (object: string) => rowsOf(await ql.find(object, { context: SYS })).length;
+  const requestRow = async (requestId: string) =>
+    rowsOf(await ql.find('sys_approval_request', { where: { id: requestId }, context: SYS }))[0];
+  /** Point the asking record at `requestId`, the request its door action names. */
+  const pointAt = (door: DcDoor, target: DcTarget, recordId: string, requestId: string) =>
+    ql.update(dcAskName(door, target), { id: recordId, approval_request: requestId }, { context: SYS });
+  /** The submitter asks; the flow opens the approval; the asking record names it. */
+  const ask = async (door: DcDoor, target: DcTarget): Promise<{ recordId: string; requestId: string }> => {
+    const res = await stack.apiAs(submitterSession, 'POST', `/data/${dcAskName(door, target)}`, { title: `ask ${door} ${target}` });
+    const body: any = await res.json();
+    expect(res.status, JSON.stringify(body)).toBe(201);
+    const recordId = String(body?.id ?? body?.data?.id ?? body?.record?.id);
+    const request = rowsOf(await ql.find('sys_approval_request', { where: { object_name: dcAskName(door, target), record_id: recordId }, context: SYS }))[0];
+    expect(request?.status, 'the flow opened the approval').toBe('pending');
+    await pointAt(door, target, recordId, String(request.id));
+    return { recordId, requestId: String(request.id) };
+  };
+  /** As `ask`, then the approver herself sends the request back: it is `returned`, the run waits in its revise window. */
+  const askReturned = async (target: DcTarget) => {
+    const asked = await ask('resubmit', target);
+    const sent = await stack.apiAs(approverSession, 'POST', `/approvals/requests/${asked.requestId}/revise`, {});
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    expect((await requestRow(asked.requestId))?.status).toBe('returned');
+    return asked;
+  };
+  const viaAgent = (token: string, door: DcDoor, target: DcTarget, recordId: string) =>
+    callMcpTool(stack, token, 'run_action', { actionName: `${door}_through_agent`, objectName: dcAskName(door, target), recordId });
+
+  beforeAll(async () => {
+    priorDcOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
+    process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    stack = await bootStack(dcStackConfig as unknown as Parameters<typeof bootStack>[0], {
+      automation: true,
+      security: new SecurityPlugin({
+        defaultPermissionSets: [...securityDefaultPermissionSets, dcBaselineSet],
+        fallbackPermissionSet: dcBaselineSet.name,
+      }),
+      extraPlugins: [new RecordChangeTriggerPlugin(), new ApprovalsServicePlugin(), new MCPServerPlugin()],
+    } as never);
+    ql = await stack.kernel.getServiceAsync('objectql');
+    await stack.signIn();
+    submitterSession = await stack.signUp(DC_SUBMITTER.email, DC_SUBMITTER.password);
+    approverSession = await stack.signUp(DC_APPROVER.email, DC_APPROVER.password);
+    submitterAgent = await mintMcpAgentToken(stack, DC_SUBMITTER, WRITE_SCOPE);
+    approverAgent = await mintMcpAgentToken(stack, DC_APPROVER, WRITE_SCOPE);
+  }, 300_000);
+
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (priorDcOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED; else process.env.OS_OIDC_PROVIDER_ENABLED = priorDcOidc;
+  });
+
+  it('CONTROL: the submitter herself creates a secret; her write agent is refused the secret and creates a note', async () => {
+    expect((await stack.apiAs(submitterSession, 'POST', '/data/dlgc_secret', { title: 'direct' })).status).toBe(201);
+    const secrets = await count('dlgc_secret');
+    const direct = await callMcpTool(stack, submitterAgent, 'create_record', { objectName: 'dlgc_secret', data: { title: 'by agent' } });
+    expect(direct.isError, direct.raw).toBe(true);
+    expect(await count('dlgc_secret')).toBe(secrets);
+    const notes = await count('dlgc_note');
+    const note = await callMcpTool(stack, submitterAgent, 'create_record', { objectName: 'dlgc_note', data: { title: 'by agent' } });
+    expect(note.isError, note.raw).toBe(false);
+    expect(await count('dlgc_note')).toBe(notes + 1);
+  });
+
+  describe('recall', () => {
+    it('the agent\'s recall is recorded, and the segment after it is refused a write beyond the agent\'s ceiling', async () => {
+      const { recordId, requestId } = await ask('recall', 'secret');
+      const before = await count('dlgc_secret');
+      const r = await viaAgent(submitterAgent, 'recall', 'secret', recordId);
+      expect((await requestRow(requestId))?.status, r.raw).toBe('recalled');
+      expect(await count('dlgc_secret'), r.raw).toBe(before);
+    });
+
+    it('POSITIVE: the segment after the agent\'s recall writes within the ceiling and the person\'s grants', async () => {
+      const { recordId, requestId } = await ask('recall', 'note');
+      const before = await count('dlgc_note');
+      const r = await viaAgent(submitterAgent, 'recall', 'note', recordId);
+      expect(r.isError, r.raw).toBe(false);
+      expect((await requestRow(requestId))?.status, r.raw).toBe('recalled');
+      expect(await count('dlgc_note'), r.raw).toBe(before + 1);
+    });
+
+    it('CONTROL: a recall the submitter asks for herself keeps her own grants: the segment creates the secret', async () => {
+      const { requestId } = await ask('recall', 'secret');
+      const before = await count('dlgc_secret');
+      const res = await stack.apiAs(submitterSession, 'POST', `/approvals/requests/${requestId}/recall`, {});
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await requestRow(requestId))?.status).toBe('recalled');
+      expect(await count('dlgc_secret')).toBe(before + 1);
+    });
+  });
+
+  describe('resubmit', () => {
+    it('the segment after the agent\'s resubmit is refused a write beyond the agent\'s ceiling', async () => {
+      const { recordId } = await askReturned('secret');
+      const before = await count('dlgc_secret');
+      const r = await viaAgent(submitterAgent, 'resubmit', 'secret', recordId);
+      expect(r.isError, r.raw).toBe(true);
+      expect(await count('dlgc_secret'), r.raw).toBe(before);
+    });
+
+    it('POSITIVE: the segment after the agent\'s resubmit writes within the ceiling and the person\'s grants', async () => {
+      const { recordId } = await askReturned('note');
+      const before = await count('dlgc_note');
+      const r = await viaAgent(submitterAgent, 'resubmit', 'note', recordId);
+      expect(r.isError, r.raw).toBe(false);
+      expect(await count('dlgc_note'), r.raw).toBe(before + 1);
+    });
+
+    it('CONTROL: a resubmit the submitter asks for herself keeps her own grants: the segment creates the secret', async () => {
+      const { requestId } = await askReturned('secret');
+      const before = await count('dlgc_secret');
+      const res = await stack.apiAs(submitterSession, 'POST', `/approvals/requests/${requestId}/resubmit`, {});
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await count('dlgc_secret')).toBe(before + 1);
+    });
+  });
+
+  describe('send-back', () => {
+    it('the approver\'s agent is refused a send-back PERMISSION_DENIED / 403: nothing is recorded and nothing is written', async () => {
+      const { recordId, requestId } = await ask('revise', 'secret');
+      const before = await count('dlgc_secret');
+      const r = await viaAgent(approverAgent, 'revise', 'secret', recordId);
+      expect(r.isError, r.raw).toBe(true);
+      expect(r.body.error, r.raw).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect((await requestRow(requestId))?.status, r.raw).toBe('pending');
+      expect(await count('dlgc_secret'), r.raw).toBe(before);
+    });
+
+    it('the approver\'s agent is refused a send-back within the ceiling too: the refusal is the door\'s, not the write\'s', async () => {
+      const { recordId, requestId } = await ask('revise', 'note');
+      const before = await count('dlgc_note');
+      const r = await viaAgent(approverAgent, 'revise', 'note', recordId);
+      expect(r.isError, r.raw).toBe(true);
+      expect(r.body.error, r.raw).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect((await requestRow(requestId))?.status, r.raw).toBe('pending');
+      expect(await count('dlgc_note'), r.raw).toBe(before);
+    });
+
+    it('CONTROL: a send-back the approver makes herself is unchanged: the rejection\'s segment creates the secret', async () => {
+      const { requestId } = await ask('revise', 'secret');
+      const before = await count('dlgc_secret');
+      const res = await stack.apiAs(approverSession, 'POST', `/approvals/requests/${requestId}/revise`, {});
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await requestRow(requestId))?.status).toBe('rejected');
+      expect(await count('dlgc_secret')).toBe(before + 1);
+    });
+  });
+});

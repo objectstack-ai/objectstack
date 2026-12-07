@@ -5075,6 +5075,10 @@ const es = {
       left_many: '{{count}} veces más',
       left_other: '{{count}} veces más',
     },
+    turnStopped: {
+      label: 'Detenido',
+      note: 'Los cambios ya realizados no se deshacen.',
+    },
     questionCard: {
       aiAsks: 'La IA pregunta:',
       progress: 'Pregunta {{current}} de {{total}}',

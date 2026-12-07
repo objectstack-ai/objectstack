@@ -5920,6 +5920,10 @@ const en = {
       left_one: '{{count}} more time',
       left_other: '{{count}} more times',
     },
+    turnStopped: {
+      label: 'Stopped',
+      note: 'Changes already made are not undone.',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',
