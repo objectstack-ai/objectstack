@@ -13,7 +13,7 @@ import { useNavigationContext } from '../../context/NavigationContext.js';
 import { AppHeader } from '../../layout/AppHeader.js';
 import { CONSOLE_TOP_BAR } from '../../layout/consoleTopBar.js';
 import { CONSOLE_FULL_HEIGHT } from '../../layout/chromeBannerHost.js';
-import { HostOrganizationsGate } from './hostOrganizations.js';
+import { HostOrganizationsGate } from '../hostMenuTarget.js';
 
 interface OrganizationsLayoutProps {
   children: React.ReactNode;

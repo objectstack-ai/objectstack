@@ -21,7 +21,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 
 let metadata: Record<string, unknown> = { apps: [], loading: false };
-vi.mock('../../../providers/MetadataProvider', async (importOriginal) => ({
+vi.mock('../../providers/MetadataProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadata: () => metadata,
 }));
@@ -31,8 +31,8 @@ import {
   hostOrganizationsTargetFrom,
   hostServesOrganizations,
   isAtHostOrganizations,
-} from '../hostOrganizations';
-import { RequireOrganization } from '../../ConsoleShell';
+} from '../hostMenuTarget';
+import { RequireOrganization } from '../ConsoleShell';
 
 const CONTROL_PLANE_PAGE = '/apps/cloud_control/page/organization_switch';
 const CLOUD_PAGE = 'https://cloud.example.test/_console/apps/cloud_control/page/organization_switch';

@@ -37,13 +37,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { classifyNavigationTarget } from '@object-ui/core';
 import { resolveHref } from '@object-ui/layout';
-import { useMetadata } from '../../providers/MetadataProvider.js';
+import { useMetadata } from '../providers/MetadataProvider.js';
 import type { NavigationItem } from '@object-ui/types';
 import { useAuth, type AuthPublicConfig } from '@object-ui/auth';
-import { accountMenuSections } from '../../layout/accountMenuNav.js';
-import { appAddressSegment } from '../../utils/appRoute.js';
-import { ConsoleBootFallback } from '../ConsoleBootShell.js';
-import { resolveRootUrl } from './resolveHomeUrl.js';
+import { ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID } from '../layout/accountMenuNav.js';
+import { appAddressSegment } from '../utils/appRoute.js';
+import { ConsoleBootFallback } from './ConsoleBootShell.js';
+import { resolveRootUrl } from './organizations/resolveHomeUrl.js';
 
 /** The Account app's own organization rows (`account.app.ts`): they open the legacy pages. */
 export const BUILT_IN_ORGANIZATION_ROW_IDS: readonly string[] = [
@@ -108,36 +108,92 @@ function currentConsoleRoot(): string {
   }
 }
 
+/** Which declared menu rows to read, and which of them never to take. */
+export interface DeclaredMenuTargetQuery {
+  /** The served app whose navigation declares the rows. */
+  app: string;
+  /** The group path to the rows, outermost first; its leaves at every depth are read in order. */
+  groupPath: readonly string[];
+  /** Rows the console itself declares there: never a host's target. */
+  skipIds: readonly string[];
+  /** A console path that must never be the target (a loop back to where the person is). */
+  isLoop: (consolePath: string) => boolean;
+}
+
+function leavesOf(items: readonly NavigationItem[] | undefined): NavigationItem[] {
+  const out: NavigationItem[] = [];
+  for (const item of items ?? []) {
+    if (!item || item.type === 'separator') continue;
+    if (item.type === 'group') out.push(...leavesOf(item.children));
+    else out.push(item);
+  }
+  return out;
+}
+
+function groupAt(navigation: readonly NavigationItem[], path: readonly string[]): NavigationItem[] | undefined {
+  let level: readonly NavigationItem[] | undefined = navigation;
+  for (const id of path) {
+    const group: NavigationItem | undefined = level?.find((item) => item?.type === 'group' && item.id === id);
+    if (!group) return undefined;
+    level = group.children;
+  }
+  return leavesOf(level);
+}
+
+/**
+ * The first row a host declares in a served app's menu group that this
+ * console can open, as the menus open it (`resolveHref` under the app's own
+ * base path, `classifyNavigationTarget`), or `null`. Rows the console declares
+ * itself, actions, components, relative `./` rows and any row that resolves
+ * to a loop (a console path, or an absolute address on this console's own
+ * origin and mount) are skipped. Pure: callers decide when inputs are
+ * conclusive.
+ */
+export function declaredMenuTargetFrom(
+  apps: readonly unknown[] | null | undefined,
+  query: DeclaredMenuTargetQuery,
+  consoleRoot: string = currentConsoleRoot(),
+): HostOrganizationsTarget | null {
+  const served = (apps ?? []) as ServedApp[];
+  const app = served.find((a) => a?.name === query.app && a.active !== false);
+  if (!app || !Array.isArray(app.navigation)) return null;
+  const rows = groupAt(app.navigation as NavigationItem[], query.groupPath) ?? [];
+  const basePath = `/apps/${appAddressSegment(served, app) ?? query.app}`;
+  for (const item of rows) {
+    if (!item?.id || query.skipIds.includes(item.id)) continue;
+    if (item.type === 'action' || item.type === 'component') continue;
+    const { href, server } = resolveHref(item, basePath);
+    const kind = classifyNavigationTarget(href);
+    if (kind !== 'web' && kind !== 'path') continue;
+    // A relative `./` row resolves against the route it would leave from.
+    if (kind === 'path' && href.startsWith('./')) continue;
+    if (kind === 'path' && query.isLoop(href)) continue;
+    if (kind === 'web') {
+      const consolePath = consolePathOf(href, consoleRoot);
+      if (consolePath !== null && query.isLoop(consolePath)) continue;
+    }
+    return { href, leaves: kind === 'web' || Boolean(server) };
+  }
+  return null;
+}
+
+/** The organizations rows: the Account app's organization section (objectstack#39901). */
+const ORGANIZATIONS_QUERY: DeclaredMenuTargetQuery = {
+  app: 'account',
+  groupPath: [ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID],
+  skipIds: BUILT_IN_ORGANIZATION_ROW_IDS,
+  isLoop: isLegacyOrganizationsPath,
+};
+
 /**
  * The host's organizations page as the served Account app declares it, or
- * `null` when it declares none this console can open. Pure: the hook below
- * decides when the inputs are conclusive.
+ * `null` when it declares none this console can open.
  */
 export function hostOrganizationsTargetFrom(
   apps: readonly unknown[] | null | undefined,
   consoleRoot: string = currentConsoleRoot(),
 ): HostOrganizationsTarget | null {
-  const served = (apps ?? []) as ServedApp[];
-  const accountApp = served.find((a) => a?.name === 'account' && a.active !== false);
-  if (!accountApp || !Array.isArray(accountApp.navigation)) return null;
-  const { organization } = accountMenuSections(accountApp.navigation as NavigationItem[]);
-  const basePath = `/apps/${appAddressSegment(served, accountApp) ?? 'account'}`;
-  for (const item of organization) {
-    if (!item?.id || BUILT_IN_ORGANIZATION_ROW_IDS.includes(item.id)) continue;
-    if (item.type === 'action' || item.type === 'component') continue;
-    const { href, server } = resolveHref(item, basePath);
-    const kind = classifyNavigationTarget(href);
-    if (kind !== 'web' && kind !== 'path') continue;
-    // A relative `./` row resolves against the legacy route it would leave from.
-    if (kind === 'path' && href.startsWith('./')) continue;
-    if (kind === 'path' && isLegacyOrganizationsPath(href)) continue;
-    if (kind === 'web') {
-      const consolePath = consolePathOf(href, consoleRoot);
-      if (consolePath !== null && isLegacyOrganizationsPath(consolePath)) continue;
-    }
-    return { href, leaves: kind === 'web' || Boolean(server) };
-  }
-  return null;
+  return declaredMenuTargetFrom(apps, ORGANIZATIONS_QUERY, consoleRoot);
 }
 
 /**

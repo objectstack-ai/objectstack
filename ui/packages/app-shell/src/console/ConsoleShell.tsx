@@ -26,7 +26,7 @@ import {
 import { AdapterProvider, useAdapter } from '../providers/AdapterProvider.js';
 import { withSettleSignal } from '../observability/settleSignal.js';
 import { MetadataProvider, useMetadata } from '../providers/MetadataProvider.js';
-import { useHostOrganizationsTarget, useIsAtHostOrganizations } from './organizations/hostOrganizations.js';
+import { useHostOrganizationsTarget, useIsAtHostOrganizations } from './hostMenuTarget.js';
 import { useAppObjectScopePrefetch } from './appObjectScope.js';
 import { appRouteSegment } from '../utils/appRoute.js';
 import { SETUP_APP_PACKAGE_ID, SETUP_APP_NAME } from './setupApp.js';
