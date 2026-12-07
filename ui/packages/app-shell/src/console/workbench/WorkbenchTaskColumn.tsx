@@ -116,8 +116,13 @@ function toTaskRow(raw: unknown): WorkbenchTaskRow | null {
  * The open tasks assigned to the signed-in person. Re-reads when `sys_task`
  * changes through the console; a re-read that fails keeps the rows it had and
  * reports `error`, so the column can say it is showing a stale answer.
+ *
+ * The workbench home reads it once and hands the reading to the column, the
+ * ask slot and the greeting, so the page asks `sys_task` once. A reader handed
+ * a reading calls this with `read: false`: the hook still runs (hooks run in
+ * one order), but asks the server nothing.
  */
-export function useWorkbenchTasks(): WorkbenchTasksReading {
+export function useWorkbenchTasks({ read = true }: { read?: boolean } = {}): WorkbenchTasksReading {
   const dataSource = useAdapter() as {
     find?: (object: string, params: Record<string, unknown>) => Promise<{ data?: unknown[]; total?: number }>;
   } | null;
@@ -141,7 +146,7 @@ export function useWorkbenchTasks(): WorkbenchTasksReading {
   });
 
   useEffect(() => {
-    if (!readable || !userId || typeof dataSource?.find !== 'function') return;
+    if (!read || !readable || !userId || typeof dataSource?.find !== 'function') return;
     let live = true;
     Promise.resolve(
       dataSource.find(WORKBENCH_TASK_OBJECT, {
@@ -170,7 +175,7 @@ export function useWorkbenchTasks(): WorkbenchTasksReading {
     return () => {
       live = false;
     };
-  }, [dataSource, userId, readable, changed]);
+  }, [read, dataSource, userId, readable, changed]);
 
   return { ...state, readable, creatable, ...(userId ? { userId } : {}) };
 }
@@ -222,11 +227,23 @@ function TaskRow({
   );
 }
 
-export function WorkbenchTaskColumn({ appSegment }: { appSegment: string }) {
+/**
+ * The column. `tasks` is the reading of a page that already asked
+ * (`WorkbenchHomePage`, which also feeds the greeting and the ask slot); with
+ * none the column reads for itself.
+ */
+export function WorkbenchTaskColumn({
+  appSegment,
+  tasks: given,
+}: {
+  appSegment: string;
+  tasks?: WorkbenchTasksReading;
+}) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const displayLocale = useDisplayLocale();
-  const tasks = useWorkbenchTasks();
+  const own = useWorkbenchTasks({ read: !given });
+  const tasks = given ?? own;
   const openTasks = () => navigate(workbenchTasksPath(appSegment));
   const canQuickAdd = tasks.readable && tasks.creatable && !!tasks.userId;
   return (

@@ -726,3 +726,41 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
     });
   });
 });
+
+describe('WorkbenchHomePage: one task read feeds the column, the ask slot and the greeting (objectstack#39873)', () => {
+  const OVERDUE = { id: 't1', title: 'Send quote', due_at: '2020-01-01T09:00:00Z' };
+  const LATER = { id: 't2', title: 'Plan offsite', due_at: '2999-01-01T09:00:00Z' };
+
+  it('asks sys_task once on mount, with the ask slot drawn beside the column', async () => {
+    taskFind.mockResolvedValue({ data: [OVERDUE, LATER], total: 2 });
+    render(<WorkbenchHomePage />);
+    // The ask slot's chips read the same reading: the overdue chip appears.
+    expect(await screen.findByTestId('workbench-ask-suggestion')).toHaveAttribute('data-kind', 'overdue_tasks');
+    expect(within(screen.getByTestId('workbench-tasks')).getAllByTestId('workbench-task-row')).toHaveLength(2);
+    expect(taskFind.mock.calls.filter(([object]) => object === 'sys_task')).toHaveLength(1);
+  });
+
+  it("the greeting's summary counts the open tasks after the approvals, overdue included", async () => {
+    taskFind.mockResolvedValue({ data: [OVERDUE, LATER], total: 2 });
+    render(<WorkbenchHomePage />);
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('home-work-summary')).toHaveTextContent(
+        '«home.summary.approvals»«home.summary.andTasksOverdue»',
+      ),
+    );
+  });
+
+  it('no approval and no task: the greeting says nothing is waiting', async () => {
+    approvalsWaiting = 0;
+    render(<WorkbenchHomePage />);
+    await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.none»'));
+    expect(taskFind).toHaveBeenCalledTimes(1);
+  });
+
+  it('no approval, open tasks none overdue: the greeting counts the tasks', async () => {
+    approvalsWaiting = 0;
+    taskFind.mockResolvedValue({ data: [LATER], total: 1 });
+    render(<WorkbenchHomePage />);
+    await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.tasks»'));
+  });
+});

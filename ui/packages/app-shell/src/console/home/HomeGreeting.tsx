@@ -23,28 +23,74 @@ export function pickGreetingKey(hour: number): string {
 }
 
 /**
+ * The open tasks assigned to the person, as the greeting counts them: the
+ * workbench task column's reading (`useWorkbenchTasks`), passed in by the page
+ * that already holds it.
+ */
+export interface HomeWorkSummaryTasks {
+  status: HomeInboxStatus;
+  /** Open tasks assigned to the person — the read's total. */
+  count: number;
+  /** How many of them are past their due time. */
+  overdue: number;
+}
+
+/**
  * The greeting's one-line summary of what is waiting (objectui#12601). Its
- * number is the pending-approvals count, the one the bell badges and the
- * action center shows, read from the same shared feed. The artboard's second
- * number — what is assigned to the user — has no source to read today: an
- * inbox row carries a free-text `topic` and no declared kind that marks it an
- * assignment, so the line names approvals only instead of guessing a
- * classification. At zero it says nothing is waiting.
+ * first number is the pending-approvals count, the one the bell badges and the
+ * action center shows, read from the same shared feed. Its second, where the
+ * caller hands one in, is the open tasks assigned to the person, with how many
+ * are overdue (objectstack#39873) — the workbench home passes its task
+ * column's reading; the retired desktop home passes none and names approvals
+ * only. An inbox row is never counted as an assignment: it carries a
+ * free-text `topic` and no declared kind that marks it one. At zero on every
+ * count it says nothing is waiting.
  *
- * Only when the count is an ANSWER — the feed's `ready`. While the read is in
+ * Only when every count is an ANSWER — each read `ready`. While a read is in
  * flight, after it fails, or before anything was asked, the line makes no
  * claim at all (`undefined`): "Nothing is waiting" on a failed read is a
  * denial arriving dressed as good news, and a count kept from an earlier read
  * is no longer vouched for.
  */
-export function homeWorkSummary(t: TFn, status: HomeInboxStatus, pendingApprovalsCount: number): string | undefined {
+export function homeWorkSummary(
+  t: TFn,
+  status: HomeInboxStatus,
+  pendingApprovalsCount: number,
+  tasks?: HomeWorkSummaryTasks,
+): string | undefined {
   if (status !== 'ready') return undefined;
-  return pendingApprovalsCount > 0
-    ? t('home.summary.approvals', {
-        count: pendingApprovalsCount,
-        defaultValue: 'You have {{count}} approval(s) waiting today',
-      })
-    : t('home.summary.none', { defaultValue: 'Nothing is waiting for you today' });
+  if (tasks && tasks.status !== 'ready') return undefined;
+  const taskCount = tasks?.count ?? 0;
+  const overdue = Math.min(tasks?.overdue ?? 0, taskCount);
+  if (pendingApprovalsCount > 0) {
+    const approvals = t('home.summary.approvals', {
+      count: pendingApprovalsCount,
+      defaultValue: 'You have {{count}} approval(s) waiting today',
+    });
+    if (taskCount === 0) return approvals;
+    // The tasks join the approvals sentence as its tail, in the locale's own
+    // joiner and punctuation (the tail key carries both).
+    return (
+      approvals +
+      (overdue > 0
+        ? t('home.summary.andTasksOverdue', {
+            count: taskCount,
+            overdue,
+            defaultValue: ', and {{count}} open task(s) ({{overdue}} overdue)',
+          })
+        : t('home.summary.andTasks', { count: taskCount, defaultValue: ', and {{count}} open task(s)' }))
+    );
+  }
+  if (taskCount > 0) {
+    return overdue > 0
+      ? t('home.summary.tasksOverdue', {
+          count: taskCount,
+          overdue,
+          defaultValue: 'You have {{count}} open task(s), {{overdue}} overdue',
+        })
+      : t('home.summary.tasks', { count: taskCount, defaultValue: 'You have {{count}} open task(s)' });
+  }
+  return t('home.summary.none', { defaultValue: 'Nothing is waiting for you today' });
 }
 
 /**
