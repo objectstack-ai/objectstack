@@ -8,8 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { AdapterProvider, useAdapter } from './AdapterProvider';
-import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
+import type { ComponentType, ReactNode } from 'react';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -18,7 +17,8 @@ function json(body: unknown, status = 200): Response {
 const server = { down: true, discoveryReads: 0 };
 let serverNo = 0;
 
-vi.mock('@object-ui/auth', () => ({
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   createAuthenticatedFetch: () => async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('/api/v1/discovery')) {
@@ -52,11 +52,25 @@ async function advance(ms: number) {
   }
 }
 
-/** What the console's readiness gate reads: the boot frame until an adapter is provided. */
-function Gate() {
-  const adapter = useAdapter();
-  return adapter ? <p data-testid="console-ready">ready</p> : <RouteMetadataSkeleton kind="grid" boot />;
-}
+/**
+ * The real provider and boot skeleton, imported fresh after `vi.mock` so a
+ * module cached by a sibling file in the same worker (`isolate: false`) can't
+ * bring the unmocked auth fetch with it.
+ */
+let AdapterProvider: ComponentType<{ children: ReactNode }>;
+let Gate: ComponentType;
+
+beforeEach(async () => {
+  vi.resetModules();
+  const provider = await import('./AdapterProvider');
+  const { RouteMetadataSkeleton } = await import('../console/ConsoleBootShell.js');
+  AdapterProvider = provider.AdapterProvider;
+  // What the console's readiness gate reads: the boot frame until an adapter is provided.
+  Gate = function GateView() {
+    const adapter = provider.useAdapter();
+    return adapter ? <p data-testid="console-ready">ready</p> : <RouteMetadataSkeleton kind="grid" boot />;
+  };
+});
 
 function renderConsole() {
   return render(
