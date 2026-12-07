@@ -45,7 +45,7 @@ export function ConsoleCreateAppPage() {
         // (its draft pin) means something else and is thrown as it came.
         const e = err as { status?: unknown } | null;
         if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
-          throw new Error(createTakenSentence('app', typeLabel, { name, label: name }, locale));
+          throw new Error(createTakenSentence('app', typeLabel, { name, label: name }, locale), { cause: err });
         }
         throw err;
       }

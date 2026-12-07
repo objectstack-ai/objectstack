@@ -85,6 +85,7 @@ export function newAppStep(
         if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
           throw new Error(
             createTakenSentence('app', translateMetadataType('app', locale, 'App'), { name, label: name }, locale),
+            { cause: err },
           );
         }
         throw err;
