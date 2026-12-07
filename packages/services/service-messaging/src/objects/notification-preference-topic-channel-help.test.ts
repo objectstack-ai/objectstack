@@ -21,8 +21,10 @@
  *    four with #29041);
  *  - the topic help names where topics come from and the wildcard;
  *  - the widget hints name the two inputs the console registers, and only a
- *    hint: the field type and the wildcard default do not move with them, and
- *    the template's channel, which has its own refusal, declares none.
+ *    hint: the field type and the wildcard default do not move with them; the
+ *    template's channel declares the channel input too (#39660), which on
+ *    that object's form lists the served template channels, and keeps its
+ *    own refusal and bound.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -34,7 +36,7 @@ import { createSmsChannel } from '../sms-channel.js';
 import { createPushChannel } from '../push-channel.js';
 import { NotificationTemplateStore } from '../template-renderer.js';
 
-type FieldShape = { type?: string; defaultValue?: unknown; description?: string; widget?: string };
+type FieldShape = { type?: string; defaultValue?: unknown; description?: string; widget?: string; maxLength?: number };
 const fields = NotificationPreference.fields as Record<string, FieldShape>;
 const templateFields = NotificationTemplate.fields as Record<string, FieldShape>;
 
@@ -86,9 +88,12 @@ describe('sys_notification_preference topic / channel help (#25346)', () => {
         expect(fields.channel?.widget).toBe('notification-channel');
         expect(templateFields.topic?.widget).toBe('notification-topic');
         expect(templateFields.topic?.type).toBe('text');
-        // The template channel keeps `channel_renders_template` and no widget.
-        expect(templateFields.channel?.widget).toBeUndefined();
+        // [#39660] The template channel declares the same input (the console
+        // lists `templateChannels` on that object's form); it stays `text`,
+        // bounded 64, with `channel_renders_template` as its refusal.
+        expect(templateFields.channel?.widget).toBe('notification-channel');
         expect(templateFields.channel?.type).toBe('text');
+        expect(templateFields.channel?.maxLength).toBe(64);
     });
 
     it('quiet_hours declares the quiet-hours widget and stays a json field (#31426)', () => {
