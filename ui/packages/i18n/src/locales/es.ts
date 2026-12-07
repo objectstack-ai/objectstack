@@ -5291,6 +5291,7 @@ const es = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Esta aprobación recopila datos de la decisión: ábrela para decidir.',
     recordUnresolvable: 'Este registro no se puede abrir',
     loadMore: 'Cargar más',
     loadingMore: 'Cargando…',

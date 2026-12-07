@@ -5444,6 +5444,7 @@ const zhHant = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '此審批需要填寫決策資訊，請開啟後再處理。',
     recordUnresolvable: '無法開啟此記錄',
     loadMore: '載入更多',
     loadingMore: '載入中…',

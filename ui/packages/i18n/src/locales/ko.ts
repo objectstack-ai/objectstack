@@ -5185,6 +5185,7 @@ const ko = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '이 승인은 결정 항목을 입력해야 합니다. 열어서 결정하세요.',
     recordUnresolvable: '이 레코드를 열 수 없습니다',
     loadMore: '더 보기',
     loadingMore: '로딩 중…',
