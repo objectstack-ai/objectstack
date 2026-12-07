@@ -1084,6 +1084,15 @@ export interface SaveMetaItemOptions {
      * INVALID_REQUEST` by the grammar — loud, at the door, before any write.
      */
     mode?: 'draft' | 'publish';
+    /**
+     * [#39998] `?createOnly=true` — make this save a CREATE: the door refuses
+     * it `409 METADATA_CONFLICT`, writing nothing, when an item of this name
+     * already exists in the target package, published or as a pending draft
+     * (`SaveMetaItemRequestSchema.createOnly`). The same name in another
+     * package is not judged. Only `true` reaches the wire, as for `force`;
+     * `false` and `undefined` send nothing and the save is the plain one.
+     */
+    createOnly?: boolean;
 }
 
 /**
@@ -1109,6 +1118,8 @@ function metaSaveQuery(options?: SaveMetaItemOptions): string {
     // Only `'draft'` is actionable server-side; `'publish'` is the default
     // said out loud and sends nothing.
     if (options.mode === 'draft') params.set('mode', 'draft');
+    // [#39998] Only the opt-IN is spelled, as for `force`.
+    if (options.createOnly) params.set('createOnly', 'true');
     const qs = params.toString();
     return qs ? `?${qs}` : '';
 }
