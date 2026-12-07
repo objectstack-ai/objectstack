@@ -484,6 +484,7 @@ const ja = {
       refusedRange: "保存されていません: {{detail}}",
       latitude: "緯度",
       longitude: "経度",
+      useMyLocation: "現在地を使用",
       refusedResidueOne:
         "保存されていません: {{name}}「{{text}}」は数値ではありません。通常の小数で入力してください（例: 30.2741, 120.1551）。",
       refusedResidue:

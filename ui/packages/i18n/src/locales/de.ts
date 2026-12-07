@@ -484,6 +484,7 @@ const de = {
       refusedRange: "Nicht gespeichert: {{detail}}",
       latitude: "Breitengrad",
       longitude: "Längengrad",
+      useMyLocation: "Meinen Standort verwenden",
       refusedResidueOne:
         "Nicht gespeichert: {{name}} „{{text}}“ ist keine Zahl. Geben Sie einfache Dezimalzahlen ein (Beispiel: 30.2741, 120.1551).",
       refusedResidue:

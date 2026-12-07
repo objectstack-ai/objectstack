@@ -48,6 +48,7 @@ import '@testing-library/jest-dom';
 import { valueSchemaFor } from '@objectstack/spec/data';
 
 import { LocationField, type LocationValue } from '../widgets/LocationField';
+import { clearPair, latitudeBox } from './locationPairBoxes';
 
 const LOCATION_SCHEMA = valueSchemaFor({ type: 'location' } as any)!;
 
@@ -71,7 +72,9 @@ function emissionsFor(text: string, value: unknown = STORED): unknown[] {
   render(
     <LocationField field={field} value={value as LocationValue | null} onChange={onChange} />,
   );
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+  // A blank pair is two emptied boxes (objectstack#40010).
+  if (!text.trim()) clearPair(text);
+  else fireEvent.change(latitudeBox(), { target: { value: text } });
   return onChange.mock.calls.map(c => c[0]);
 }
 

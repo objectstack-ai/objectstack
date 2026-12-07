@@ -61,6 +61,7 @@ import '@testing-library/jest-dom';
 import { valueSchemaFor } from '@objectstack/spec/data';
 
 import { LocationField, type LocationValue } from '../widgets/LocationField';
+import { clearPair, latitudeBox, longitudeBox, pairText } from './locationPairBoxes';
 
 const LOCATION_SCHEMA = valueSchemaFor({ type: 'location' } as any)!;
 
@@ -70,7 +71,7 @@ const field = { name: 'site', label: 'Site', type: 'location' } as any;
 const STORED: LocationValue = { lat: 10, lng: 20 };
 
 function box(): HTMLInputElement {
-  return screen.getByRole('textbox') as HTMLInputElement;
+  return latitudeBox();
 }
 
 /** The widget's own refusal line, or `null` when it is announcing nothing. */
@@ -131,7 +132,8 @@ describe('LocationField announces a FORMAT refusal (objectui#6716)', () => {
   it('keeps the refused text in the box, so the message has something to point at', () => {
     mount();
     fireEvent.change(box(), { target: { value: 'not a coordinate' } });
-    expect(box()).toHaveValue('not a coordinate');
+    // The longitude box keeps the stored longitude (objectstack#40010).
+    expect(pairText()).toBe('not a coordinate, 20');
   });
 
   it('announces the pair-shaped text that still is not a pair', () => {
@@ -176,7 +178,7 @@ describe('LocationField announces a RANGE refusal (objectui#6716)', () => {
   it('keeps the refused pair in the box', () => {
     mount();
     fireEvent.change(box(), { target: { value: '999, 999' } });
-    expect(box()).toHaveValue('999, 999');
+    expect(pairText()).toBe('999, 999');
   });
 });
 
@@ -203,7 +205,7 @@ describe('LocationField clears the announcement when the refusal is corrected (o
   it('clearing the box clears the announcement too, and still emits null', () => {
     const { container, onChange } = mount();
     fireEvent.change(box(), { target: { value: '999, 999' } });
-    fireEvent.change(box(), { target: { value: '' } });
+    clearPair();
     expect(diagnostic(container)).toBeNull();
     expect(box()).toHaveAttribute('aria-invalid', 'false');
     expect(onChange).toHaveBeenCalledWith(null);
@@ -244,7 +246,7 @@ describe('LocationField still accepts every coordinate the spec accepts (objectu
     await user.click(box());
     await user.type(box(), '30.27, 120.15');
 
-    expect(box()).toHaveValue('30.27, 120.15');
+    expect(pairText()).toBe('30.27, 120.15');
     expect(box()).toHaveAttribute('aria-invalid', 'false');
     expect(diagnostic(container)).toBeNull();
     const emissions = onChange.mock.calls.map(c => c[0]);
@@ -265,7 +267,7 @@ describe('LocationField still accepts every coordinate the spec accepts (objectu
     const { container, onChange } = mount(null);
     fireEvent.change(box(), { target: { value: '30.27, 120.15' } });
     // `value` is still `null` — this parent ignores emissions entirely.
-    expect(box()).toHaveValue('30.27, 120.15');
+    expect(pairText()).toBe('30.27, 120.15');
     expect(diagnostic(container)).toBeNull();
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -275,9 +277,9 @@ describe('LocationField still accepts every coordinate the spec accepts (objectu
     // been typed, so the box must show what is now stored.
     cleanup();
     const { rerender } = render(<LocationField field={field} value={null} onChange={vi.fn()} />);
-    expect(box()).toHaveValue('');
+    expect(pairText()).toBe('');
     rerender(<LocationField field={field} value={{ lat: 12, lng: 34 }} onChange={vi.fn()} />);
-    expect(box()).toHaveValue('12, 34');
+    expect(pairText()).toBe('12, 34');
   });
 
   it('still carries the optional keys across an in-range edit (objectui#6664)', () => {
@@ -332,6 +334,7 @@ describe('LocationField reports a refused draft through `onInvalidInputChange` (
     expect(onInvalidInputChange).toHaveBeenLastCalledWith(FORMAT);
 
     await user.clear(box());
+    await user.clear(longitudeBox());
     expect(onInvalidInputChange).toHaveBeenLastCalledWith(null);
     // Clearing on purpose is still a write of `null`.
     expect(onChange).toHaveBeenLastCalledWith(null);

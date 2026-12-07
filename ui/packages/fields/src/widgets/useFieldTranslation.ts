@@ -242,6 +242,7 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // `… latitude "12abc" and longitude "34xyz" are not numbers. …`.
   'fields.location.latitude': 'latitude',
   'fields.location.longitude': 'longitude',
+  'fields.location.useMyLocation': 'Use my location',
   'fields.location.refusedResidueOne':
     'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
   'fields.location.refusedResidue':

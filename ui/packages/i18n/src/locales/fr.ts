@@ -488,6 +488,7 @@ const fr = {
       refusedRange: "Non enregistré : {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Utiliser ma position",
       refusedResidueOne:
         "Non enregistré : {{name}} « {{text}} » n'est pas un nombre. Saisissez des décimales simples (exemple : 30.2741, 120.1551).",
       refusedResidue:

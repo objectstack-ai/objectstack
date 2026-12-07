@@ -494,6 +494,7 @@ const zh = {
       refusedRange: '未保存：{{detail}}',
       latitude: '纬度',
       longitude: '经度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未保存：{{name}}“{{text}}”不是数字。请输入普通小数（例如 30.2741, 120.1551）。',
       refusedResidue:

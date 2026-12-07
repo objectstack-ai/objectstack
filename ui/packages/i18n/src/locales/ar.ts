@@ -506,6 +506,7 @@ const ar = {
       refusedRange: "لم يتم الحفظ: {{detail}}",
       latitude: "خط العرض",
       longitude: "خط الطول",
+      useMyLocation: "استخدام موقعي",
       refusedResidueOne:
         "لم يتم الحفظ: {{name}} «{{text}}» ليس رقمًا. أدخل أرقامًا عشرية عادية (مثال: 30.2741, 120.1551).",
       refusedResidue:

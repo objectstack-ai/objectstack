@@ -484,6 +484,7 @@ const ko = {
       refusedRange: "저장되지 않았습니다: {{detail}}",
       latitude: "위도",
       longitude: "경도",
+      useMyLocation: "내 위치 사용",
       refusedResidueOne:
         "저장되지 않았습니다: {{name}} “{{text}}”은(는) 숫자가 아닙니다. 일반 소수로 입력하세요(예: 30.2741, 120.1551).",
       refusedResidue:

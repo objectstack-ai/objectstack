@@ -495,6 +495,7 @@ const ru = {
       refusedRange: "Не сохранено: {{detail}}",
       latitude: "широта",
       longitude: "долгота",
+      useMyLocation: "Использовать моё местоположение",
       refusedResidueOne:
         "Не сохранено: {{name}} «{{text}}» — не число. Введите обычные десятичные дроби (например: 30.2741, 120.1551).",
       refusedResidue:

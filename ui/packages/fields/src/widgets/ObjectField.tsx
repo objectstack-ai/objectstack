@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Textarea, cn, EmptyValue } from '@object-ui/components';
+import { EmptyValue } from '@object-ui/components';
 import { isEmptyValue } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
+import { CodeSurface } from './CodeSurface.js';
 
 /** The JSON text the box shows for a stored value — empty for no value. */
 function jsonText(value: unknown): string {
@@ -38,7 +39,7 @@ function draftDenotes(text: string, value: unknown): boolean {
  * itself: the box holds `JSON.stringify(value, null, 2)` and an edit emits
  * `JSON.parse(text)`.
  */
-export function ObjectField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<any>) {
+export function ObjectField({ value, onChange, field, readonly, error, inCell, ...props }: FieldWidgetComponentProps<any>) {
   const config = field;
 
   const [jsonString, setJsonString] = useState(() => jsonText(value));
@@ -102,15 +103,11 @@ export function ObjectField({ value, onChange, field, readonly, error, ...props 
     // values and print, and `[]` is a structure and prints. The old `!value`
     // test drew a stored `0` or `false` as empty.
     if (isEmptyValue(value) && !Array.isArray(value)) return <EmptyValue />;
-    return (
-      <pre className={cn("text-xs bg-gray-50 p-2 rounded border border-gray-200 overflow-auto max-h-40", props.className)}>
-        {JSON.stringify(value, null, 2)}
-      </pre>
-    );
+    // The same box as the editor, read-only and coloured (objectstack#40010).
+    return <CodeSurface value={JSON.stringify(value, null, 2)} language="json" readOnly className={props.className} />;
   }
 
-  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const str = e.target.value;
+  const handleChange = (str: string) => {
     setJsonString(str);
 
     if (!str.trim()) {
@@ -136,22 +133,43 @@ export function ObjectField({ value, onChange, field, readonly, error, ...props 
     }
   };
 
+  const domProps = toDomProps(props) as Record<string, unknown>;
+  const { className: _className, disabled, onBlur, ...rest } = domProps;
+
+  /**
+   * On leaving the box, text that parses is written out again with a
+   * two-space indent (objectstack#40010), so `{"a":1}` reads as a block.
+   * Text that does not parse is left as typed, with its refusal; the value
+   * it denotes is the one already emitted, so nothing new is written.
+   */
+  const reformat = (e: React.FocusEvent<HTMLTextAreaElement>) => {
+    if (!parseError && jsonString.trim()) {
+      try {
+        const pretty = JSON.stringify(JSON.parse(jsonString), null, 2);
+        if (pretty !== jsonString) setJsonString(pretty);
+      } catch {
+        // Unreachable while `parseError` is clear; the text stays as typed.
+      }
+    }
+    (onBlur as React.FocusEventHandler<HTMLTextAreaElement> | undefined)?.(e);
+  };
+
   return (
     <div className="space-y-1">
-      <Textarea
+      <CodeSurface
         // DOM pass-through onto the real focusable control (objectui#3318).
-        {...toDomProps(props)}
-        ref={textareaRef}
+        textareaProps={{ ...rest, onBlur: reformat }}
+        textareaRef={textareaRef}
         value={jsonString}
         onChange={handleChange}
+        language="json"
         placeholder={config?.placeholder || '{\n  "key": "value"\n}'}
-        disabled={readonly || props.disabled}
-        className={cn("font-mono text-xs", parseError ? "border-red-500 focus-visible:ring-red-500" : "", props.className)}
-        rows={6}
-        // AFTER the spread so this widget's own computation wins (#3222).
-        // Invalid = the form's validation slot OR this widget's own unparsable
-        // draft (which already draws the red border above).
-        aria-invalid={!!error || !!parseError}
+        disabled={!!disabled}
+        inCell={inCell}
+        className={props.className}
+        // Invalid = the form's validation slot (#3222) OR this widget's own
+        // unparsable draft.
+        invalid={!!error || !!parseError}
       />
       {parseError && <p className="text-xs text-red-500">{parseError}</p>}
     </div>

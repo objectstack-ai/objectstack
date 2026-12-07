@@ -493,6 +493,7 @@ const es = {
       refusedRange: "No guardado: {{detail}}",
       latitude: "latitud",
       longitude: "longitud",
+      useMyLocation: "Usar mi ubicación",
       refusedResidueOne:
         "No guardado: {{name}} «{{text}}» no es un número. Introduce decimales simples (ejemplo: 30.2741, 120.1551).",
       refusedResidue:

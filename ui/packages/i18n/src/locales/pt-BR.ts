@@ -488,6 +488,7 @@ const pt = {
       refusedRange: "Não salvo: {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Usar minha localização",
       refusedResidueOne:
         "Não salvo: {{name}} “{{text}}” não é um número. Informe decimais simples (exemplo: 30.2741, 120.1551).",
       refusedResidue:

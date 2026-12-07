@@ -691,6 +691,7 @@ const en = {
       refusedRange: 'Not saved: {{detail}}',
       latitude: 'latitude',
       longitude: 'longitude',
+      useMyLocation: 'Use my location',
       refusedResidueOne:
         'Not saved: {{name}} "{{text}}" is not a number. Enter plain decimals (example: 30.2741, 120.1551).',
       refusedResidue:
