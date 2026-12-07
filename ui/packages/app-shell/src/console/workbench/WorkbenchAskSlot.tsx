@@ -61,7 +61,7 @@ import { useHomeInbox } from '../../hooks/useHomeInbox.js';
 import { useLauncherApps } from '../../hooks/useLauncherApps.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { useHomeAiAvailability } from '../home/HomePage.js';
-import { useWorkbenchTasks } from './WorkbenchTaskColumn.js';
+import { useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import {
   appDeclaredAskQuestions,
   overdueTaskCount,
@@ -72,11 +72,19 @@ import {
 /** Lines the box grows to before it scrolls. */
 const MAX_LINES = 6;
 
-export function WorkbenchAskSlot({ className }: { className?: string } = {}) {
+/**
+ * `tasks` is the reading of a page that already asked `sys_task`
+ * (`WorkbenchHomePage`); with none (`PhoneAppHome`) the chips read for
+ * themselves.
+ */
+export function WorkbenchAskSlot({
+  className,
+  tasks,
+}: { className?: string; tasks?: WorkbenchTasksReading } = {}) {
   const { askAvailable, buildAvailable } = useHomeAiAvailability();
   return (
     <section data-testid="workbench-ask-slot" data-workbench-slot="ask-ai" className={cn('empty:hidden', className)}>
-      {askAvailable && <WorkbenchAsk buildAvailable={buildAvailable} />}
+      {askAvailable && <WorkbenchAsk buildAvailable={buildAvailable} tasks={tasks} />}
     </section>
   );
 }
@@ -85,9 +93,9 @@ export function WorkbenchAskSlot({ className }: { className?: string } = {}) {
  * The box and its suggestions: both ask through the drawer, on a new thread,
  * with the files attached in the box, which leave the box with the question.
  */
-function WorkbenchAsk({ buildAvailable }: { buildAvailable: boolean }) {
+function WorkbenchAsk({ buildAvailable, tasks }: { buildAvailable: boolean; tasks?: WorkbenchTasksReading }) {
   const openAssistant = useOpenAssistant();
-  const suggestions = useWorkbenchAskSuggestions(buildAvailable);
+  const suggestions = useWorkbenchAskSuggestions(buildAvailable, tasks);
   const [files, setFiles] = React.useState<File[]>([]);
   const handoff = (prompt: string): BuilderHandoffState => {
     setFiles([]);
@@ -109,14 +117,18 @@ function WorkbenchAsk({ buildAvailable }: { buildAvailable: boolean }) {
  * `workbenchAskSuggestions`. A count is used only once its read has answered,
  * and no chip is offered while the launcher's first read is out.
  */
-function useWorkbenchAskSuggestions(buildAvailable: boolean): WorkbenchAskSuggestion[] {
+function useWorkbenchAskSuggestions(
+  buildAvailable: boolean,
+  given: WorkbenchTasksReading | undefined,
+): WorkbenchAskSuggestion[] {
   const { t } = useObjectTranslation();
   const { apps } = useMetadata();
   const launcher = useLauncherApps(apps);
   const { isAdmin } = useWorkspaceAdminStatus();
   const canAuthor = useCanAuthorMetadata();
   const { pendingApprovalsCount, pendingApprovalsStatus } = useHomeInbox();
-  const tasks = useWorkbenchTasks();
+  const own = useWorkbenchTasks({ read: !given });
+  const tasks = given ?? own;
   const productApps = launcher.pending ? [] : launcher.apps.filter(isProductApp);
   return workbenchAskSuggestions(
     {
