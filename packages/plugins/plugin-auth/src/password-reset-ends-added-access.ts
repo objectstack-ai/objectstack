@@ -66,9 +66,7 @@
  * one of the stores `USER_KEYED_STORES` keys by the account, and every reset
  * reads them through the data engine by their object and user column
  * ({@link storedOAuthGrants}): a grant row is the account's whether or not
- * its plugin is mounted now, and one a reset left behind would serve again
- * the moment that plugin is mounted. A table the database never created
- * holds none. The registered apps and the
+ * its plugin is mounted now. A table the database never created holds none. The registered apps and the
  * minted credentials are read and written through the data engine, the store
  * the Disable action and the credential door write them through, by their
  * object and its `user_id` column ({@link endWhatTheAccountRegistered}): a

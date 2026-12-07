@@ -498,7 +498,7 @@ describe('a password reset ends every OAuth grant the account holds, whatever pl
 
   /**
    * A stage on which neither plugin is mounted (the provider is on by default,
-   * since it follows the MCP server, so it is turned off), the grant rows of
+   * so it is turned off), the grant rows of
    * the account and of another account written straight to the stores, as an
    * earlier mount would have left them.
    */

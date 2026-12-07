@@ -46,8 +46,7 @@
  *   stored access tokens and device codes, read and deleted through this
  *   engine as the project database holds them ({@link storedOAuthGrants}),
  *   whatever plugins are mounted now. A grant row is the user's whether or
- *   not the plugin that wrote it is mounted, and one left behind would serve
- *   again the moment that plugin is mounted; a store whose table the database
+ *   not the plugin that wrote it is mounted; a store whose table the database
  *   does not hold has no row to end.
  * - Every OAuth application the user registered is disabled and every SCIM
  *   connection credential the user minted is revoked, as a completed

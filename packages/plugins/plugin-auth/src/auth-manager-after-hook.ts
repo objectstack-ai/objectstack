@@ -252,8 +252,7 @@ function mountedOAuthGrantsOf(ctx: any): MountedOAuthGrants {
  * Where a completed reset ends the account's OAuth grants: the project
  * database, every grant store read and deleted through the data engine
  * ({@link storedOAuthGrants}), whatever plugins are mounted now. A grant row
- * is the account's whether or not the plugin that wrote it is mounted, and
- * one left behind would serve again the moment that plugin is mounted. Only a
+ * is the account's whether or not the plugin that wrote it is mounted. Only a
  * manager with no data engine, whose grants live in better-auth's own
  * in-memory store, ends them through the vendor's adapter.
  */
