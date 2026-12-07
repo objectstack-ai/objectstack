@@ -181,6 +181,7 @@ import { useActionLedger } from '../setup/packagedActionLedger.js';
 import { standaloneActionObjectName } from '../setup/packagedActions.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { studioCreateLandsInApp } from '../studio-design/studioAppEdit.js';
+import { createTakenSentence, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';
 import { declarationOnlyAuthoredObject } from './sharing-rule-catalog.js';
 import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
@@ -2070,6 +2071,9 @@ function MetadataResourceEditPageImpl({
       setRevealIssues(true);
       setCreateDirty(true);
     }
+    // objectstack#39998 — the name a create's pinned write is in flight for,
+    // so a `409 METADATA_CONFLICT` it draws is told as a taken name.
+    let pinnedCreateName: string | undefined;
     try {
       // Ensure identity is set on create, and that any `createDefaults`
       // / `createBuildBody` shape (e.g. `{ fields: {} }` for object,
@@ -2195,6 +2199,19 @@ function MetadataResourceEditPageImpl({
         chosenCreatePackageRef.current = chosen;
         activePackage = chosen;
       }
+      // objectstack#39998 — a create never saves over an item its package
+      // already holds, published or as a draft: the first-write pin below
+      // refuses only a draft, so over a published item the publish would
+      // replace it live. The same name in another package is allowed
+      // (ADR-0150 D2/D9).
+      if (createMode) {
+        const taken = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {});
+        if (taken) {
+          setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), taken, locale));
+          setSaving(false);
+          return;
+        }
+      }
       const saveOptions = {
         force,
         mode: 'draft' as const,
@@ -2220,7 +2237,9 @@ function MetadataResourceEditPageImpl({
         // objectstack#38149 — a create names a package now (the ask above), so
         // such a type takes the draft-and-publish path like every other.
         const live = !!config.createLive && !activePackage;
+        pinnedCreateName = savedName;
         const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*' });
+        pinnedCreateName = undefined;
         wroteDraft = !live;
         draftVersion = draftReceiptVersion(receipt);
       } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
@@ -2380,6 +2399,19 @@ function MetadataResourceEditPageImpl({
       if (err?.status === 409 && errorCodeIs(err, 'DESTRUCTIVE_CHANGE')) {
         setDestructiveIssues(parsedIssues as Array<{ kind?: string; path?: string; message?: string }>);
         setPendingItem(draft);
+      }
+      // objectstack#39998 — the create's first-write pin refused: the name was
+      // taken after the check above read it. Said in the translated sentence,
+      // never the door's wire text.
+      else if (pinnedCreateName !== undefined && err?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
+        setError(
+          createTakenSentence(
+            type,
+            translateMetadataType(type, locale, entry?.label ?? type),
+            { name: pinnedCreateName, label: pinnedCreateName },
+            locale,
+          ),
+        );
       }
       // ADR-0070 D1/D3 — the kernel rejects authoring into a read-only
       // code/installed package (`writable_package_required`, also HTTP 422,

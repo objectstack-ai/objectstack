@@ -208,22 +208,25 @@ describe('MetadataResourceEditPage — a create sends If-None-Match: * (objectui
     server.drafts.set('doc/new_guide', { body: { name: 'new_guide', content: '# Someone else\'s' }, version: 'hmac-sha256:theirs' });
     server.packages.set('doc/new_guide', 'app.test');
     await createNewGuide();
-    expect(await screen.findByText(takenSentence('new_guide'), {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('new_guide'));
     expect(server.puts).toEqual([]);
     expect(server.drafts.get('doc/new_guide')?.body).toEqual({ name: 'new_guide', content: '# Someone else\'s' });
     // The page stays on the create form: nothing was created.
     expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
   });
 });
-});
 
-/** The page's refusal of a taken identifier, in the translated catalog's words. */
+/**
+ * The page's refusal of a taken identifier, in the translated catalog's words:
+ * its lead sentence, which the error box shows unfolded (`RefusalMessage`).
+ */
 function takenSentence(label: string): string {
-  return tFormat('engine.studio.create.taken', 'en', {
+  const sentence = tFormat('engine.studio.create.taken', 'en', {
     type: translateMetadataType('doc', 'en', 'Documentation'),
     name: 'new_guide',
     label,
   });
+  return sentence.slice(0, sentence.indexOf(label) + label.length);
 }
 
 describe('MetadataResourceEditPage — a create never saves over a same-package item (objectstack#39998)', () => {
@@ -231,9 +234,11 @@ describe('MetadataResourceEditPage — a create never saves over a same-package 
     server.active.set('doc/new_guide', { name: 'new_guide', label: 'Live Guide', content: '# Live' });
     server.packages.set('doc/new_guide', 'app.test');
     await createNewGuide();
-    expect(await screen.findByText(takenSentence('Live Guide'), {}, { timeout: 8000 })).toBeInTheDocument();
+    // Settled either way: the page wrote, or it said why it did not.
+    await waitFor(() => expect(server.puts.length > 0 || screen.queryByTestId('resource-edit-error') !== null).toBe(true), { timeout: 8000 });
     expect(server.puts).toEqual([]);
     expect(server.active.get('doc/new_guide')).toEqual({ name: 'new_guide', label: 'Live Guide', content: '# Live' });
+    expect(screen.getByTestId('resource-edit-error')).toHaveTextContent(takenSentence('Live Guide'));
     expect(server.drafts.has('doc/new_guide')).toBe(false);
     expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
   });
@@ -252,7 +257,7 @@ describe('MetadataResourceEditPage — a create never saves over a same-package 
     server.packages.set('doc/new_guide', 'app.test');
     server.unlisted.add('doc/new_guide');
     await createNewGuide();
-    expect(await screen.findByText(takenSentence('new_guide'), {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('new_guide'));
     expect(server.puts).toEqual([{ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', status: 409 }]);
     expect(screen.queryByText(/has been modified since you loaded it/)).toBeNull();
     expect(server.drafts.get('doc/new_guide')?.body).toEqual({ name: 'new_guide', content: '# Raced' });
