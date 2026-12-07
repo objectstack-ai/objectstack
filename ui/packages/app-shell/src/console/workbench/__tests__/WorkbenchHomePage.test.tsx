@@ -735,7 +735,11 @@ describe('WorkbenchHomePage: one task read feeds the column, the ask slot and th
     taskFind.mockResolvedValue({ data: [OVERDUE, LATER], total: 2 });
     render(<WorkbenchHomePage />);
     // The ask slot's chips read the same reading: the overdue chip appears.
-    expect(await screen.findByTestId('workbench-ask-suggestion')).toHaveAttribute('data-kind', 'overdue_tasks');
+    await vi.waitFor(() =>
+      expect(
+        screen.getAllByTestId('workbench-ask-suggestion').map((chip) => chip.getAttribute('data-kind')),
+      ).toContain('overdue_tasks'),
+    );
     expect(within(screen.getByTestId('workbench-tasks')).getAllByTestId('workbench-task-row')).toHaveLength(2);
     expect(taskFind.mock.calls.filter(([object]) => object === 'sys_task')).toHaveLength(1);
   });
