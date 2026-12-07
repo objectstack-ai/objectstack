@@ -382,7 +382,8 @@ export function ChatPane({
 
   // ADR-0013 D2: reconcile a stream-transport failure instead of blindly
   // retrying. Shared across chat surfaces — see useReconcileOnError.
-  const { errorSuppressed, handleChatError, setMessagesRef, resetSuppression } =
+  // objectstack#40046: and after the person's Stop, which never reaches onError.
+  const { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, resetSuppression } =
     useReconcileOnError({ chatApi, conversationId });
 
   // ADR-0028: plan-filtered selectable AI model on the full-page Build/Ask
@@ -431,6 +432,7 @@ export function ChatPane({
     // ADR-0028: the user's picked model (or the env default) rides each request.
     model: effectiveModelId,
     onError: handleChatError,
+    onStopped: handleChatStop,
     body: {
       context: {
         // objectstack#30043 — the app the user has selected, never a constant:
@@ -461,6 +463,9 @@ export function ChatPane({
   useEffect(() => {
     setMessagesRef.current = setMessages;
   }, [setMessages]);
+  // Assigned in render, not in an effect: a look after a Stop must see a
+  // Regenerate that started in this very render as busy.
+  busyRef.current = isLoading;
 
   // ── The one conversion: where the hook's values enter this page's
   // runtime-typed world (objectui#4437) ──────────────────────────────────────
