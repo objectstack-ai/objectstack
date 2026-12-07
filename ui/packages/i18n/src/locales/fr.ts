@@ -1484,6 +1484,7 @@ const fr = {
     longContentMode: 'Mode d\'édition',
     longContentWrite: 'Écrire',
     longContentPreview: 'Aperçu',
+    longContentSource: 'Source',
     longContentExpand: 'Agrandir',
     longContentHint: '{{modifier}}↵ pour enregistrer · Échap pour annuler',
     longContentDiscardPrompt: 'Abandonner les modifications ?',

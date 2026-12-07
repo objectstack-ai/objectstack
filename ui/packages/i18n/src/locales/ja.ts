@@ -1452,6 +1452,7 @@ const ja = {
     longContentMode: '編集モード',
     longContentWrite: '編集',
     longContentPreview: 'プレビュー',
+    longContentSource: 'ソース',
     longContentExpand: '展開',
     longContentHint: '{{modifier}}↵ で保存 · Esc でキャンセル',
     longContentDiscardPrompt: '変更を破棄しますか？',

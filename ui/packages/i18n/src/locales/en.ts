@@ -1771,6 +1771,7 @@ const en = {
     longContentMode: 'Editor mode',
     longContentWrite: 'Write',
     longContentPreview: 'Preview',
+    longContentSource: 'Source',
     longContentExpand: 'Expand',
     longContentHint: '{{modifier}}↵ to save · Esc to cancel',
     longContentDiscardPrompt: 'Discard changes?',

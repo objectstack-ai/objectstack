@@ -809,9 +809,12 @@ Two ways into an edit, one write path:
   A `markdown`, `html` or `richtext` value opens `LongContentEditorPanel`
   instead (objectstack#40011): a panel of its own size with Write | Preview
   (Preview is the type's read renderer, so HTML is sanitized as on the page),
-  Expand to the fullscreen editor dialog, and Cancel / Save in a footer. Esc
-  over a changed value asks "Discard changes?" first. Each type's Write face is
-  a row of `LONG_CONTENT_FACES`.
+  Expand to the fullscreen editor dialog (the editor fills it down to the
+  footer), and Cancel / Save in a footer. Esc over a changed value asks
+  "Discard changes?" first. `richtext` is written in its formatted editor
+  (`RichTextField`), with a "Source" toggle for the raw HTML in place of Write |
+  Preview (objectstack#40012). Each type's faces are a row of
+  `LONG_CONTENT_FACES`.
 - **The whole record** (#2407): the header's Edit, and on a page an author
   laid out a double-click on a field (or its hover pencil), stages edits into
   ONE shared draft (`InlineEditProvider` from `@object-ui/react`), committed by

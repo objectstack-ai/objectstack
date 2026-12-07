@@ -88,8 +88,11 @@ form first draws such a field. The editor writes only elements the read sanitize
 seeded with the sanitizer's output. A stored value with markup it cannot keep
 opens in the source editor with a notice, so opening and saving drops nothing;
 opening never writes. Paste keeps basic formatting and drops images.
-Ctrl/Cmd+Enter is left to the host. `markdown` and `html` keep the source
-editor.
+Ctrl/Cmd+Enter is left to the host, unprevented, so a host that saves on it
+does. `markdown` and `html` keep the source editor. `RichTextField` and
+`RichTextSourceField` take `fill` for a host that gives the editor a box to
+fill (the record page panel's fullscreen dialog); otherwise it is
+`rows`-sized.
 
 ### `type="number"` widgets: what is announced and what is not
 

@@ -205,12 +205,14 @@ describe('RichTextField — richtext is edited as formatted text (objectstack#40
 
   it('Ctrl/Cmd+Enter is left to the host: no line break is written', async () => {
     const { editable, onChange } = await openEditor('<p>hello</p>');
-    const host = vi.fn();
-    editable.parentElement!.addEventListener('keydown', host);
+    // The host reads the key as the record page's panel does: a prevented key
+    // is one the field already used.
+    const seen: boolean[] = [];
+    editable.parentElement!.addEventListener('keydown', (event) => seen.push(event.defaultPrevented));
     fireEvent.keyDown(editable, { key: 'Enter', ctrlKey: true });
     fireEvent.keyDown(editable, { key: 'Enter', metaKey: true });
     expect(onChange).not.toHaveBeenCalled();
-    expect(host).toHaveBeenCalledTimes(2);
+    expect(seen).toEqual([false, false]);
   });
 
   it("the host's wiring lands on the editable element", async () => {

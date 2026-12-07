@@ -1484,6 +1484,7 @@ const pt = {
     longContentMode: 'Modo de edição',
     longContentWrite: 'Escrever',
     longContentPreview: 'Visualizar',
+    longContentSource: 'Código-fonte',
     longContentExpand: 'Expandir',
     longContentHint: '{{modifier}}↵ para salvar · Esc para cancelar',
     longContentDiscardPrompt: 'Descartar alterações?',

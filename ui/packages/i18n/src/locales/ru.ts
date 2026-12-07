@@ -1522,6 +1522,7 @@ const ru = {
     longContentMode: 'Режим редактора',
     longContentWrite: 'Редактировать',
     longContentPreview: 'Просмотр',
+    longContentSource: 'Исходный код',
     longContentExpand: 'Развернуть',
     longContentHint: '{{modifier}}↵ — сохранить · Esc — отменить',
     longContentDiscardPrompt: 'Отменить изменения?',

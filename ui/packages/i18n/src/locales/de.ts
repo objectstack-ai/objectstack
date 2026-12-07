@@ -1452,6 +1452,7 @@ const de = {
     longContentMode: 'Editormodus',
     longContentWrite: 'Schreiben',
     longContentPreview: 'Vorschau',
+    longContentSource: 'Quelltext',
     longContentExpand: 'Erweitern',
     longContentHint: '{{modifier}}↵ zum Speichern · Esc zum Abbrechen',
     longContentDiscardPrompt: 'Änderungen verwerfen?',
