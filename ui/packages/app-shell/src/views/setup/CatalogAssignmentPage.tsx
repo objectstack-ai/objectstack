@@ -90,6 +90,14 @@ export interface CatalogAssignmentPageProps {
    * read; an item it drops is unknown to the page, as one the catalog lacks.
    */
   select?: (entries: CatalogEntry[]) => CatalogEntry[];
+  /**
+   * objectstack#39474 — what the detail shows while no item is picked, given
+   * the listed entries (the recycle-bin page's overview across its objects).
+   * Absent: the `pick` sentence.
+   */
+  renderUnpicked?: (entries: CatalogEntry[]) => React.ReactNode;
+  /** objectstack#39474 — a short mark beside an item's label in the list (the recycle-bin page's entry count). */
+  entryBadge?: (entry: CatalogEntry) => React.ReactNode;
 }
 
 type CatalogRead = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; entries: CatalogEntry[] };
@@ -103,6 +111,8 @@ export function CatalogAssignmentPage({
   renderSection,
   testId,
   select,
+  renderUnpicked,
+  entryBadge,
 }: CatalogAssignmentPageProps) {
   const metadata = useMetadata();
   // Read through a ref: the store's context value is rebuilt whenever any
@@ -231,7 +241,14 @@ export function CatalogAssignmentPage({
                     isPicked(e) && 'bg-muted font-medium',
                   )}
                 >
-                  <span className="block truncate">{e.label}</span>
+                  {entryBadge ? (
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="block truncate">{e.label}</span>
+                      {entryBadge(e)}
+                    </span>
+                  ) : (
+                    <span className="block truncate">{e.label}</span>
+                  )}
                   {e.label !== e.name && (
                     <code className="block truncate font-mono text-xs text-muted-foreground">{e.name}</code>
                   )}
@@ -246,7 +263,9 @@ export function CatalogAssignmentPage({
   }
 
   let detail: React.ReactNode;
-  if (!picked) {
+  if (!picked && renderUnpicked && read.kind === 'ready' && entries.length > 0) {
+    detail = renderUnpicked(entries);
+  } else if (!picked) {
     detail = <p className="text-sm text-muted-foreground" data-testid={`${testId}-pick`}>{copy.pick}</p>;
   } else if (read.kind === 'ready' && !pickedKnown) {
     detail = (
