@@ -171,19 +171,22 @@ type RunOfRequest = { flow_run_id?: unknown; root_run_id?: unknown };
 
 /**
  * The person the parent of the nested run `runId` belongs to, as the engine
- * reads it (`nestedRunOwnerOf`): `{ owner }` (`owner` absent when the parent
- * names no person or is not parked), `undefined` when `runId` is no nested
- * run, or `'unknown'` when the engine cannot be asked. Rejects when the
- * store cannot be read.
+ * reads it (`suspensionOf`, one keyed read for the run and one for its
+ * parent): `{ owner }` (`owner` absent when the parent names no person or is
+ * not parked), `undefined` when `runId` is not parked or is no nested run, or
+ * `'unknown'` when the engine cannot be asked. Rejects when the store cannot
+ * be read.
  */
 async function parentOwnerOf(
   automation: ApprovalResumeSurface | undefined,
   runId: string,
 ): Promise<{ owner?: string } | undefined | 'unknown'> {
-  if (typeof automation?.nestedRunOwnerOf !== 'function') return 'unknown';
-  const parent = await automation.nestedRunOwnerOf(runId);
-  if (!parent) return undefined;
-  return typeof parent.owner === 'string' && parent.owner !== '' ? { owner: parent.owner } : {};
+  if (typeof automation?.suspensionOf !== 'function') return 'unknown';
+  const run = await automation.suspensionOf(runId);
+  if (!run) return undefined;
+  if (typeof run.parentRunId !== 'string' || run.parentRunId === '') return undefined;
+  const parent = await automation.suspensionOf(run.parentRunId);
+  return typeof parent?.person === 'string' && parent.person !== '' ? { owner: parent.person } : {};
 }
 
 /**

@@ -5171,24 +5171,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * The run the parked nested run `runId` (a `subflow` child or a `map`
-     * item) wakes when it ends — the parent its `$parentRunId` names — and
-     * the person that parent belongs to (`owner`: the person it acts for when
-     * it runs as a delegation, else its own user; absent when the parent is
-     * not parked or names no person). `undefined` when `runId` is not parked
-     * or is no nested run. Rule: an agent never moves another person's run;
-     * the approvals doors read it before a delegated agent's act is written.
-     *
-     * Read-only: two keyed reads. THROWS when the store cannot be read, as
-     * {@link hasSuspendedRun} does.
-     */
-    nestedRunOwnerOf(runId: string): Promise<{ parentRunId: string; owner?: string } | undefined> {
-        return ResumeFacet.nestedRunOwnerOf.call(resumeHost.of(this), runId);
-    }
-
-    /**
-     * [#28271] Where `runId` is parked — its flow, node and correlation — or
-     * `undefined` when it is not suspended. One keyed read through the strict,
+     * [#28271] Where `runId` is parked — its flow, node, correlation, the parent a nested run wakes and its
+     * person (delegator, else user) — or `undefined` when not suspended. One keyed read through the strict,
      * store-authoritative loader {@link hasSuspendedRun} uses, never a listing:
      * {@link listSuspendedRunsDurable} reads one capped page of a DB-backed
      * store, so past 1000 parked runs a run another process parked may not be
@@ -5200,7 +5184,7 @@ export class AutomationEngine implements IAutomationService {
      */
     suspensionOf(
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string } | undefined> {
         return ResumeFacet.suspensionOf.call(resumeHost.of(this), runId);
     }
 

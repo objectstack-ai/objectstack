@@ -312,7 +312,21 @@ export interface ApprovalResumeSurface {
    * sits at the bottom of (each parent's correlation names its child). Absent,
    * that door cancels the request's own run alone.
    */
-  suspensionOf?(runId: string): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined>;
+  suspensionOf?(runId: string): Promise<{
+    runId: string; flowName: string; nodeId: string; correlation?: string;
+    /**
+     * The run a nested run (a `subflow` child or a `map` item) wakes when it
+     * ends, and the person the run belongs to (the person it acts for when it
+     * runs as a delegation, else its own user). Read by the decide and recall
+     * doors and the record-delete wake: rule, an agent never moves another
+     * person's run (`decision-delegation.ts`). An engine that does not answer
+     * them leaves a delegated agent's act refused where the request's row
+     * names a root run other than its own run, and a delegated delete leaves
+     * the batch parked.
+     */
+    parentRunId?: string;
+    person?: string;
+  } | undefined>;
   /**
    * [#28230] The run parked at a `map` node on the item run `itemRunId`, or
    * `undefined` when there is none. Read by
@@ -327,20 +341,6 @@ export interface ApprovalResumeSurface {
    * read. Optional: without it no batch is woken, as before #28183.
    */
   suspendedMapParentOf?(itemRunId: string): Promise<BatchParent | undefined>;
-  /**
-   * The run the parked nested run `runId` (a `subflow` child or a `map`
-   * item) wakes when it ends, and the person that parent belongs to
-   * (`owner`), or `undefined` when `runId` is no parked nested run. Read by
-   * the decide and recall doors and the record-delete wake: rule, an agent
-   * never moves another person's run (`decision-delegation.ts`).
-   *
-   * ⚠️ Declares the method `AutomationEngine` implements publicly
-   * (`nestedRunOwnerOf`). Read-only; rejects when the store cannot be read.
-   * Optional: absent, a delegated agent's act on a request whose row names a
-   * root run other than its own run is refused, and a delegated delete leaves
-   * the batch parked.
-   */
-  nestedRunOwnerOf?(runId: string): Promise<{ parentRunId: string; owner?: string } | undefined>;
   /**
    * [#15358] Whether the consumed suspension behind a `failed` run SURVIVES —
    * i.e. whether the engine's `restoreConsumedSuspension` would re-arm it.

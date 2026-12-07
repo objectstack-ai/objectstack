@@ -738,11 +738,13 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       });
     });
 
-    it('the nested run\'s parent and its person are read for the approvals doors; a top-level run reads none', async () => {
+    it('a parked run names the parent it wakes and its person for the approvals doors; a top-level run names no parent', async () => {
       const { parentId, childId } = await parkedChild('dlg_bubble_sub');
-      expect(await automation.nestedRunOwnerOf(childId)).toEqual({ parentRunId: parentId, owner: 'usr_mia' });
-      expect(await automation.nestedRunOwnerOf(parentId)).toBeUndefined();
-      expect(await automation.nestedRunOwnerOf('run_unknown')).toBeUndefined();
+      expect(await automation.suspensionOf(childId)).toMatchObject({ parentRunId: parentId, person: 'usr_mia' });
+      const top = await automation.suspensionOf(parentId);
+      expect(top).toMatchObject({ person: 'usr_mia' });
+      expect(top?.parentRunId).toBeUndefined();
+      expect(await automation.suspensionOf('run_unknown')).toBeUndefined();
     });
   });
 });

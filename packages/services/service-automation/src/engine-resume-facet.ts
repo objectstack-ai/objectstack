@@ -358,27 +358,22 @@ export class ResumeFacet {
         return { runId: parent.runId, flowName: parent.flowName, nodeId: parent.nodeId, correlation: parent.correlation };
     }
 
-    /** The body of `AutomationEngine#nestedRunOwnerOf`; the method's docblock there is its contract. */
-    static async nestedRunOwnerOf(
-        this: Pick<ResumeHost, 'loadSuspendedRunStrict'>,
-        runId: string,
-    ): Promise<{ parentRunId: string; owner?: string } | undefined> {
-        const run = await this.loadSuspendedRunStrict(runId);
-        const parentRunId = (run?.context as Record<string, unknown> | undefined)?.$parentRunId;
-        if (typeof parentRunId !== 'string' || !parentRunId) return undefined;
-        const parent = await this.loadSuspendedRunStrict(parentRunId);
-        const owner = parent ? runPersonOf(parent.context) : undefined;
-        return { parentRunId, ...(owner ? { owner } : {}) };
-    }
-
     /** The body of `AutomationEngine#suspensionOf`; the method's docblock there is its contract. */
     static async suspensionOf(
         this: Pick<ResumeHost, 'loadSuspendedRunStrict'>,
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string } | undefined> {
         const run = await this.loadSuspendedRunStrict(runId);
         if (!run) return undefined;
-        return { runId: run.runId, flowName: run.flowName, nodeId: run.nodeId, correlation: run.correlation };
+        // Rule: an agent never moves another person's run. The parent a nested run wakes,
+        // and the person the run belongs to, for the approvals doors that judge that rule.
+        const parentRunId = (run.context as Record<string, unknown> | undefined)?.$parentRunId;
+        const person = runPersonOf(run.context);
+        return {
+            runId: run.runId, flowName: run.flowName, nodeId: run.nodeId, correlation: run.correlation,
+            ...(typeof parentRunId === 'string' && parentRunId !== '' ? { parentRunId } : {}),
+            ...(person ? { person } : {}),
+        };
     }
 
     /**
