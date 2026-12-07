@@ -232,9 +232,10 @@ export const SCAN_ROOTS = ['skills'];
  * A skill BUNDLE is any directory under a scan root that contains an `evals/`
  * directory. The oracle corpus is every `.md` under THAT bundle — which is what
  * "the answering agent loads the whole skill" means when there is more than one
- * skill. Today there is exactly one bundle, `skills/objectui`, so this is
- * identical to "every `.md` under `skills/`"; it is written per-bundle so it
- * stays correct rather than accidentally right.
+ * skill. The scored population is one bundle, `skills/objectui`, and each
+ * bundle is scored against its own `.md` only, never the catalog's. The other
+ * bundles of the published catalog are read for `forbids-own-answer` alone
+ * (`skill-eval-own-answer.mjs`) and are no population for this oracle.
  */
 export const ORACLE = 'bundle-wide';
 

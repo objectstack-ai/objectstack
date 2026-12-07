@@ -425,6 +425,12 @@ describe('the real corpus', () => {
     expect(r.shapeFindings).toEqual([]);
     expect(r.fresh).toEqual([]);
     expect(r.stale).toEqual([]);
+    // The catalog read for forbids-own-answer, held non-empty on the same
+    // ground: a walk that stopped finding the other bundles reads zero and
+    // would leave `shapeFindings` empty for the wrong reason.
+    expect(r.catalog.length).toBeGreaterThan(0);
+    expect(r.catalog.flatMap((b: { evalFiles: string[] }) => b.evalFiles).length).toBeGreaterThan(0);
+    expect(r.catalog.reduce((n: number, b: { evalCount: number }) => n + b.evalCount, 0)).toBeGreaterThan(0);
   });
 
   it('keeps the rejected oracle re-derivable rather than deleted', () => {
