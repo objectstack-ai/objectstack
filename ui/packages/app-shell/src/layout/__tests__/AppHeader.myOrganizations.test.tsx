@@ -367,6 +367,76 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('a host row in the organization group on a deployment the cloud does not manage: only the host row; the built-in rows and the switcher yield (objectstack#40089)', async () => {
+    // The cloud control plane: multi-organization, never cloud-managed, two memberships.
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    organizations = TWO_ORGS;
+    served.apps = [
+      servedAccountApp({
+        organization: [
+          { id: 'nav_cloud_organizations', type: 'url', label: 'My Organizations', url: '/apps/cloud_control/page/organization_switch', icon: 'building-2' },
+        ],
+      }),
+    ];
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    expect(orgEntries()).toEqual({
+      myOrganizations: false,
+      switchOrganization: false,
+      createOrganization: false,
+      topBarSwitcher: false,
+    });
+    const row = screen.getByTestId(menuRow('nav_cloud_organizations'));
+    const rows = screen.getAllByTestId(/^account-menu-item-/).map((el) => el.getAttribute('data-testid'));
+    expect(rows.filter((id) => id === menuRow('nav_cloud_organizations') || id === MY_ORGANIZATIONS || id === CREATE_ORGANIZATION)).toEqual([
+      menuRow('nav_cloud_organizations'),
+    ]);
+    row.click();
+    expect(navigate).toHaveBeenCalledWith('/apps/cloud_control/page/organization_switch');
+  });
+
+  it('a host row this member is not shown still replaces the built-in rows: they neither show nor flicker (objectstack#40089)', async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    served.apps = [
+      servedAccountApp({
+        organization: [
+          { id: 'nav_cloud_organizations', type: 'url', label: 'My Organizations', url: 'https://cloud.example.com/o', visible: 'features.cloudManaged == true' },
+        ],
+      }),
+    ];
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    expect(screen.queryByTestId(menuRow('nav_cloud_organizations'))).not.toBeInTheDocument();
+    expect(orgEntries()).toEqual({
+      myOrganizations: false,
+      switchOrganization: false,
+      createOrganization: false,
+      topBarSwitcher: false,
+    });
+    // Counter-probe: the menu itself rendered, with the account rows.
+    expect(screen.getByTestId(menuRow('nav_account_menu_settings'))).toBeInTheDocument();
+  });
+
+  it('a host row in another group leaves the built-in organization rows as they are (objectstack#40089 control)', async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false };
+    organizations = TWO_ORGS;
+    served.apps = [
+      servedAccountApp({ menu: [{ id: 'nav_third_party', type: 'url', label: 'Third party', url: '/third' }] }),
+    ];
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    expect(orgEntries()).toEqual({
+      myOrganizations: true,
+      switchOrganization: true,
+      createOrganization: true,
+      topBarSwitcher: false,
+    });
+    expect(screen.getByTestId(menuRow('nav_third_party'))).toBeInTheDocument();
+  });
+
   it('cloud-managed single-tenant: nothing', async () => {
     features = { multiOrgEnabled: false, tenancyPosture: 'single', cloudManaged: true };
     render(<AppHeader variant="home" />);

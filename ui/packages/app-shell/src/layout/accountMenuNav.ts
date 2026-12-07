@@ -10,8 +10,12 @@
  * (`ACCOUNT_APP` in `@objectstack/platform-objects`) and this shell:
  *
  *  - `grp_account_menu_organization`: the organization section, first in the
- *    menu. The built-in rows yield on a cloud-managed environment, where the
- *    cloud contributes its own into this sub-group.
+ *    menu. The built-in rows yield on a cloud-managed environment (their
+ *    `visible` reads `features.cloudManaged`), and wherever a host contributes
+ *    a row of its own into this sub-group ({@link hostOwnsOrganizationSection},
+ *    objectstack#40089): the cloud control plane is no cloud-managed runtime,
+ *    yet it contributes its own My Organizations there. The menu's built-in
+ *    organization switcher yields on the same two conditions.
  *  - `grp_account_menu_admin`: the administration section (Setup), after the
  *    preferences.
  *  - every other child of `grp_account_menu` — its own leaves, a row a package
@@ -38,6 +42,14 @@ export const ACCOUNT_MENU_ORGANIZATION_GROUP_ID = 'grp_account_menu_organization
 export const ACCOUNT_MENU_ADMIN_GROUP_ID = 'grp_account_menu_admin';
 /** The Account app's AI Assistant group, which the menu draws after the account section. */
 export const ACCOUNT_AI_ASSISTANT_GROUP_ID = 'grp_account_ai_assistant';
+/**
+ * The organization rows the Account app itself declares in
+ * {@link ACCOUNT_MENU_ORGANIZATION_GROUP_ID}. Any other row there is a host's.
+ */
+export const BUILT_IN_ORGANIZATION_ROW_IDS: ReadonlySet<string> = new Set([
+  'nav_account_menu_organizations',
+  'nav_account_menu_create_organization',
+]);
 
 /** The menu's metadata rows, by section, each a list of leaf entries. */
 export interface AccountMenuSections {
@@ -85,6 +97,76 @@ export function accountMenuSections(navigation: readonly NavigationItem[] | null
     }
   }
   return sections;
+}
+
+/** Does a group's subtree hold a leaf the Account app does not declare (a host's row)? */
+function holdsHostRow(items: readonly NavigationItem[] | undefined): boolean {
+  return leaves(items).some((item) => typeof item.id === 'string' && !BUILT_IN_ORGANIZATION_ROW_IDS.has(item.id));
+}
+
+/** `items` without the built-in organization rows, at every group depth. */
+function withoutBuiltInOrganizationRows(items: readonly NavigationItem[]): NavigationItem[] {
+  return items
+    .filter((item) => !(item && item.type !== 'group' && BUILT_IN_ORGANIZATION_ROW_IDS.has(item.id as string)))
+    .map((item) =>
+      item?.type === 'group' && Array.isArray(item.children)
+        ? ({ ...item, children: withoutBuiltInOrganizationRows(item.children) } as NavigationItem)
+        : item,
+    );
+}
+
+/** The served organization sub-group of the top-level `grp_account_menu`, if any. */
+function servedOrganizationGroup(navigation: readonly NavigationItem[]): NavigationItem | undefined {
+  const menu = navigation.find((item) => item?.type === 'group' && item.id === ACCOUNT_MENU_GROUP_ID);
+  return menu?.children?.find((item) => item?.type === 'group' && item.id === ACCOUNT_MENU_ORGANIZATION_GROUP_ID);
+}
+
+/**
+ * Does a host own the menu's organization section (objectstack#40089)? True
+ * when the served `grp_account_menu_organization` holds a row the Account app
+ * does not declare. Then the built-in organization rows
+ * ({@link withHostOrganizationRows}) and the menu's built-in organization
+ * switcher yield to the host's rows. Read on the navigation as served, before
+ * any member gate.
+ */
+export function hostOwnsOrganizationSection(navigation: readonly NavigationItem[] | null | undefined): boolean {
+  if (!Array.isArray(navigation)) return false;
+  return holdsHostRow(servedOrganizationGroup(navigation)?.children);
+}
+
+/**
+ * The Account app's navigation as served, where a host's organization rows
+ * replace the built-in ones (objectstack#40089): when the top-level
+ * `grp_account_menu`'s `grp_account_menu_organization` holds a row the
+ * Account app does not declare, the built-in My Organizations and Create
+ * Organization rows are dropped from it, so the section draws the host's rows
+ * only. With no host row the same list comes back, unchanged.
+ *
+ * Read on the navigation AS SERVED, before any member gate: a host row that
+ * is declared but not drawn for this member (its `visible` false, or its data
+ * read still pending) still replaces the built-in rows, so they neither show
+ * for a member the host chose to show nothing nor appear and then vanish when
+ * the host row's read answers.
+ */
+export function withHostOrganizationRows(navigation: NavigationItem[]): NavigationItem[];
+export function withHostOrganizationRows(navigation: NavigationItem[] | undefined): NavigationItem[] | undefined;
+export function withHostOrganizationRows(navigation: NavigationItem[] | undefined): NavigationItem[] | undefined {
+  if (!Array.isArray(navigation) || !hostOwnsOrganizationSection(navigation)) return navigation;
+  const menuAt = navigation.findIndex((item) => item?.type === 'group' && item.id === ACCOUNT_MENU_GROUP_ID);
+  const menu = navigation[menuAt]!;
+  const children = menu.children!;
+  const organizationAt = children.findIndex(
+    (item) => item?.type === 'group' && item.id === ACCOUNT_MENU_ORGANIZATION_GROUP_ID,
+  );
+  const organization = children[organizationAt]!;
+  const nextChildren = [...children];
+  nextChildren[organizationAt] = {
+    ...organization,
+    children: withoutBuiltInOrganizationRows(organization.children ?? []),
+  } as NavigationItem;
+  const next = [...navigation];
+  next[menuAt] = { ...menu, children: nextChildren } as NavigationItem;
+  return next;
 }
 
 /**
