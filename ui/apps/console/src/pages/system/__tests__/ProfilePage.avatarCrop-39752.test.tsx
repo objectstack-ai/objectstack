@@ -13,7 +13,6 @@
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import React from 'react';
 
 const { upload, updateUser, cropperProps } = vi.hoisted(() => ({
   upload: vi.fn(async (_file: File) => ({ url: '/api/v1/storage/files/f_avatar' })),
