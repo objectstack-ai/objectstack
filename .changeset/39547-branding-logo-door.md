@@ -6,7 +6,7 @@
 
 feat(branding): an uploaded logo is shown before sign-in through one anonymous logo door
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: every visitor of a single-organization deployment whose Branding logo is an uploaded file (`branding.logo_url` set to `/api/v1/storage/files/ID`): the sign-in page, the loading screen and a link preview's `og:image`.
