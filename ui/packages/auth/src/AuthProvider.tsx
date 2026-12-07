@@ -9,6 +9,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
 import { sessionEndEvents } from './session-end-events.js';
+import { useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
 import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
@@ -1036,6 +1037,22 @@ export function AuthProvider({
     },
     [client, loadSession],
   );
+
+  // objectstack#40210 — follow an active organization the server moved
+  // (a metadata action's create / set-active / invitation accept over the
+  // data lane); see `useServerOrganizationAdoption`.
+  useServerOrganizationAdoption({
+    active: enabled && !isPreviewMode && holdsSession,
+    client,
+    activeOrgIdRef,
+    sessionLoadInFlight,
+    sessionLoadGeneration,
+    onActiveOrganizationMoving: () => { bootMemberRef.current = null; },
+    setUser,
+    setSession,
+    setOrganizations,
+    setActiveOrganization,
+  });
 
   const createOrganization = useCallback(
     async (data: {

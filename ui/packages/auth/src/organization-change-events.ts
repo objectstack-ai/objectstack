@@ -1,0 +1,73 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * Client side of "the server moved this session's active organization"
+ * (objectstack#40210).
+ *
+ * `AuthProvider` moves the active organization itself when the console's own
+ * switcher asks (`switchOrganization`, over the auth lane). Three calls move it
+ * on the server without the provider: better-auth's `organization/create`
+ * (makes the new organization active unless the body says
+ * `keepCurrentActiveOrganization`), `organization/set-active` and
+ * `organization/accept-invitation` (both make the named organization active).
+ * A metadata `type: 'api'` action that posts to one of them runs over the DATA
+ * lane (`createAuthenticatedFetch`), so the provider never heard of it and the
+ * console kept the old organization, its `X-Tenant-ID` stamp and its sidebar
+ * until a reload. better-auth's create writes the session row and sets no
+ * cookie, so no token rotation announces it either.
+ *
+ * The wrapper reports a successful one here; `AuthProvider` subscribes, reads
+ * the session and the organization list once, and adopts the organization the
+ * server now names. The report is a hint, never the verdict: the server's
+ * answer decides, so a create that kept the current organization changes
+ * nothing. Every other organization call (rename, members, invitations sent)
+ * leaves the active organization where it is and is not reported.
+ *
+ * Same module-level emitter shape as `session-end-events.ts`, which keeps the
+ * plain fetch wrapper free of React.
+ */
+
+/**
+ * The better-auth organization endpoints whose success moves the session's
+ * active organization, as the last path segments after `/organization/`.
+ */
+export const ACTIVE_ORGANIZATION_MOVING_ENDPOINTS = ['create', 'set-active', 'accept-invitation'] as const;
+
+const MOVING_PATH = new RegExp(
+  `/auth/organization/(?:${ACTIVE_ORGANIZATION_MOVING_ENDPOINTS.join('|')})/?$`,
+  'i',
+);
+
+/**
+ * Whether a request to `url` with `method` is one of the calls whose success
+ * may move the session's active organization. The query string and fragment
+ * are ignored; a `GET` never moves anything.
+ */
+export function movesActiveOrganization(url: string, method: string | undefined): boolean {
+  if ((method ?? 'GET').toUpperCase() === 'GET') return false;
+  const path = url.split(/[?#]/, 1)[0];
+  return MOVING_PATH.test(path);
+}
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export const organizationChangeEvents = {
+  /** Report that a call which may move the active organization succeeded. */
+  emit(): void {
+    for (const l of Array.from(listeners)) {
+      try { l(); } catch { /* a listener throwing must not break others */ }
+    }
+  },
+  /** Subscribe; returns an unsubscribe fn. */
+  subscribe(listener: Listener): () => void {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+};
