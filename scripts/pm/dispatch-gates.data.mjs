@@ -341,8 +341,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  *
  * 330 code-position matches over the tracked JS/TS corpus, 21 of them under
  * `ui/` since the objectui import (objectstack#25803). 294 are the bare
- * `selfTest`; the remaining 36 carry compound names over 29 distinct spellings,
- * and they are the rows below. 25 are genuine self-test batteries — the
+ * `selfTest`; the remaining 37 carry compound names over 30 distinct spellings,
+ * and they are the rows below. 26 are genuine self-test batteries — the
  * anchor firing on them is the anchor working. ELEVEN are production code:
  *
  *   scripts/check-self-test-wired.mjs             carriesSelfTest
@@ -369,7 +369,7 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  * and it is exactly the kind of claim that stops being true without anything
  * going red, which is what the pin in this module's self-test exists to catch.
  *
- * The same measurement, redone over the table's current 25 genuine rows,
+ * The same measurement, redone over the table's current 26 genuine rows,
  * is still NOT zero, and that asymmetry is what makes the classification
  * load-bearing rather than decorative: `fixtureSelfTest` drops
  * `packages/spec/spec-changes.json` and `prePushIsArmedSelfTest` drops
@@ -398,8 +398,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  *     wider — and it would make the tool's self-scan differ from every other
  *     scan, which is a hazard of its own.
  *
- * ⇒ What ships is neither. The anchor keeps firing on all 36, the mask keeps
- * blanking all 36, and the cost of the eleven accidental ones is MEASURED on
+ * ⇒ What ships is neither. The anchor keeps firing on all 37, the mask keeps
+ * blanking all 37, and the cost of the eleven accidental ones is MEASURED on
  * every run instead of asserted in prose. Silence was the defect; the remedy is
  * noise on the day it starts costing something.
  *
@@ -451,6 +451,9 @@ export const COMPOUND_ANCHOR_LEDGER = [
   ['ui/scripts/__tests__/helpers/child-verdict.ts', 'selfTestCases', false],
   ['ui/scripts/check-comment-mask-corpus.mjs', 'runSelfTestCases', false],
   ['ui/scripts/check-pre-install-import-graph.mjs', 'runSelfTest', false],
+  // The own-answer module's battery rows, reached only from `selfTest()` in
+  // `ui/scripts/check-skill-eval-tokens.mjs`. Genuine: its fixture paths are masked.
+  ['ui/scripts/skill-eval-own-answer.mjs', 'ownAnswerSelfTestCases', false],
   ['scripts/check-self-test-wired.mjs', 'carriesSelfTest', true],
   ['scripts/check-self-test-workflow-commands.mjs', 'runSelfTest', true],
   ['scripts/check-step-collectors.mjs', 'selfTestTargets', true],
