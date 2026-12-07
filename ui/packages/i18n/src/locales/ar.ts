@@ -1566,6 +1566,17 @@ const ar = {
   },
   detail: {
     editInlineHint: "انقر نقرًا مزدوجًا للتحرير",
+    // The record page's long-content panel (objectstack#40011).
+    longContent: {
+      mode: 'وضع المحرر',
+      write: 'كتابة',
+      preview: 'معاينة',
+      expand: 'توسيع',
+      hint: '{{modifier}}↵ للحفظ · Esc للإلغاء',
+      discardPrompt: 'تجاهل التغييرات؟',
+      keepEditing: 'متابعة التحرير',
+      discard: 'تجاهل',
+    },
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
     unknownUser: "غير معروف",

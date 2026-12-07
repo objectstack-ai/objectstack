@@ -1466,6 +1466,17 @@ const es = {
   },
   detail: {
     editInlineHint: "Haga doble clic para editar",
+    // The record page's long-content panel (objectstack#40011).
+    longContent: {
+      mode: 'Modo de edición',
+      write: 'Escribir',
+      preview: 'Vista previa',
+      expand: 'Ampliar',
+      hint: '{{modifier}}↵ para guardar · Esc para cancelar',
+      discardPrompt: '¿Descartar los cambios?',
+      keepEditing: 'Seguir editando',
+      discard: 'Descartar',
+    },
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} en nombre de {{user}}",
     unknownUser: "Desconocido",

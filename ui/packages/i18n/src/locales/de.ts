@@ -1429,6 +1429,17 @@ const de = {
   },
   detail: {
     editInlineHint: "Zum Bearbeiten doppelklicken",
+    // The record page's long-content panel (objectstack#40011).
+    longContent: {
+      mode: 'Editormodus',
+      write: 'Schreiben',
+      preview: 'Vorschau',
+      expand: 'Erweitern',
+      hint: '{{modifier}}↵ zum Speichern · Esc zum Abbrechen',
+      discardPrompt: 'Änderungen verwerfen?',
+      keepEditing: 'Weiter bearbeiten',
+      discard: 'Verwerfen',
+    },
     systemActor: "System",
     impersonatedActor: "{{admin}} im Auftrag von {{user}}",
     unknownUser: "Unbekannt",

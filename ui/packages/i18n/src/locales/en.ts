@@ -1748,6 +1748,17 @@ const en = {
     saving: 'Saving…',
     editFieldsInline: 'Edit fields',
     editInlineHint: 'Double-click to edit',
+    // The record page's long-content panel (objectstack#40011).
+    longContent: {
+      mode: 'Editor mode',
+      write: 'Write',
+      preview: 'Preview',
+      expand: 'Expand',
+      hint: '{{modifier}}↵ to save · Esc to cancel',
+      discardPrompt: 'Discard changes?',
+      keepEditing: 'Keep editing',
+      discard: 'Discard',
+    },
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',

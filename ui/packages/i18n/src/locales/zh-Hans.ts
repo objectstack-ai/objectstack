@@ -1463,6 +1463,17 @@ const zh = {
     saving: '保存中…',
     editFieldsInline: '编辑字段',
     editInlineHint: '双击编辑',
+    // The record page's long-content panel (objectstack#40011).
+    longContent: {
+      mode: '编辑模式',
+      write: '编辑',
+      preview: '预览',
+      expand: '展开',
+      hint: '{{modifier}}↵ 保存 · Esc 取消',
+      discardPrompt: '放弃更改？',
+      keepEditing: '继续编辑',
+      discard: '放弃',
+    },
     lockedByApproval: '审批中已锁定',
     lockedTooltip: '该记录有待审批的请求，编辑已被锁定',
     lockedByState: '当前状态下不可编辑',

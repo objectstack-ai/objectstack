@@ -1429,6 +1429,17 @@ const ko = {
   },
   detail: {
     editInlineHint: "더블클릭하여 편집",
+    // The record page's long-content panel (objectstack#40011).
+    longContent: {
+      mode: '편집 모드',
+      write: '작성',
+      preview: '미리 보기',
+      expand: '펼치기',
+      hint: '{{modifier}}↵ 저장 · Esc 취소',
+      discardPrompt: '변경 사항을 버릴까요?',
+      keepEditing: '계속 편집',
+      discard: '버리기',
+    },
     systemActor: "시스템",
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
     unknownUser: "알 수 없음",
