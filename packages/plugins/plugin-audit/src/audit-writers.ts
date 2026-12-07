@@ -361,24 +361,6 @@ const SKIP_OBJECTS = new Set<string>([
   // security; a purge by a person is an event-specific writer's to record.
   'sys_recycle_bin',             // deleted-record snapshots (reaped by TTL)
   'ai_traces',                   // LLM trace telemetry
-  // (3) [#39273 ruling D, #40016] The AI assistant's record of its own turns.
-  // Both objects are cloud's (like `ai_traces`); the platform lists them by
-  // name because the writer is here. An object joins this group only when all
-  // three hold: the AI service is its only writer (system context, no person
-  // on the ledger row), its data door opens no create, update or delete (`get`
-  // and `list` only), and its rows ARE the record of what was asked or what
-  // the assistant did, read where they are stored. Mirrored, each question
-  // cost several ledger and activity rows naming no one, a full copy of each
-  // message among them, and a deleted conversation's text stayed readable in
-  // the ledger. ⛔ NOT `ai_conversations`: its create, rename and delete are a
-  // person's acts through the data door, so they stay recorded (#39273 §9).
-  // Rows already stored stay (ADR-0057: an exclusion only stops creating rows).
-  'ai_messages',                 // one row per stored chat message
-  // The AI-governance ledger (licensed runtimes): one row per governed tool
-  // call, refusal or write hold, written only by the governance interceptors.
-  // It is its own compliance record with its own export and SIEM stream; its
-  // mirror was a second copy of each row, the same three tests as above.
-  'sys_ai_audit_log',            // AI-governance ledger (its own record)
   // [ADR-0057 §3.3] The lifecycle sweeper's own clock state (one row per
   // datastore, `managedBy: 'engine-owned'`), written ONLY by objectql's
   // `LifecycleService` under SYSTEM_CTX after every completed sweep. Audited,
@@ -410,6 +392,24 @@ const SKIP_OBJECTS = new Set<string>([
   'sys_audit_checkpoint',
   'sys_audit_amendment',
   'sys_audit_signing_key',
+  // (3) [#39273 ruling D, #40016] The AI assistant's record of its own turns.
+  // Both objects are cloud's (like `ai_traces`); the platform lists them by
+  // name because the writer is here. An object joins this group only when all
+  // three hold: the AI service is its only writer (system context, no person
+  // on the ledger row), its data door opens no create, update or delete (`get`
+  // and `list` only), and its rows ARE the record of what was asked or what
+  // the assistant did, read where they are stored. Mirrored, each question
+  // cost several ledger and activity rows naming no one, a full copy of each
+  // message among them, and a deleted conversation's text stayed readable in
+  // the ledger. ⛔ NOT `ai_conversations`: its create, rename and delete are a
+  // person's acts through the data door, so they stay recorded (#39273 §9).
+  // Rows already stored stay (ADR-0057: an exclusion only stops creating rows).
+  'ai_messages',                 // one row per stored chat message
+  // The AI-governance ledger (licensed runtimes): one row per governed tool
+  // call, refusal or write hold, written only by the governance interceptors.
+  // It is its own compliance record with its own export and SIEM stream; its
+  // mirror was a second copy of each row, the same three tests as above.
+  'sys_ai_audit_log',            // AI-governance ledger (its own record)
 ]);
 
 /**
