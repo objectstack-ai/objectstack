@@ -4,7 +4,7 @@
 
 fix(metadata-protocol): two saves of one metadata name on PostgreSQL take turns, so a create can no longer land beside a draft or published row saved at the same moment
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: a Studio or API create (`createOnly: true`) racing another save of the same name in the other lifecycle (a draft against a published create, or the reverse) on PostgreSQL.
