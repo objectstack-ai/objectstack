@@ -16,7 +16,7 @@ import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './ma
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
-import { useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
+import { useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -273,7 +273,8 @@ export interface UseObjectChatOptions {
   onError?: (error: Error) => void;
   /**
    * API mode: fired after the person's Stop ended a turn, naming that turn
-   * (objectstack#40046). The SDK's Stop never reaches `onError`, yet the
+   * (objectstack#40046), from the first render that shows the chat idle
+   * (`isLoading` false), so a host reading its own loading state sees it so. The SDK's Stop never reaches `onError`, yet the
    * server may still store the stopped turn's answer, so a host reconciles
    * the thread with the store here too. Not fired by the stop the SDK makes
    * itself when the chat unmounts.
@@ -1072,6 +1073,8 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   } = chatResult;
 
   const isLoading = status === 'submitted' || status === 'streaming';
+  // objectstack#40046 — a Stop is reported from the render that shows it idle.
+  useReportStoppedTurn(stoppedTurn, isLoading);
 
   // Vercel AI SDK v6 UIMessage → the runtime `ChatbotEnhancedMessage`. The
   // shared mapper handles parts (text, reasoning, tool-*, source-*),

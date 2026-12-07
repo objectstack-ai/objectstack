@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * objectstack#40046 — tell the host which turn the person's Stop ended, so it
@@ -22,6 +22,14 @@ import { useCallback, useRef } from 'react';
  *
  * Only the person's Stop reports: the SDK also calls `stop()` itself when the
  * chat unmounts, and that is no turn the person ended.
+ *
+ * The report waits for the render that shows the chat idle. The SDK calls
+ * `onFinish` right after it sets the status to ready, before React has
+ * re-rendered, so a host reading `isLoading` at that moment still reads the
+ * stopped request as running and takes the chat for busy. Reported from an
+ * effect once `isLoading` is false (`useReportStoppedTurn`), the host sees
+ * what the person sees. A new request before then drops the report: the
+ * thread has moved on.
  */
 export interface StoppedTurn {
   /**
@@ -55,6 +63,10 @@ export interface StoppedTurnWiring {
   onFinish: (event: { isAbort: boolean }) => void;
   /** The person's Stop: hand out in place of the SDK's own `stop`. */
   stop: () => void;
+  /** Bumped when a Stop is waiting to be reported; read by `useReportStoppedTurn`. */
+  pending: number;
+  /** Reports the waiting Stop, if any (refs only, so its identity never matters). */
+  reportRef: { readonly current: () => void };
 }
 
 export function useStoppedTurn(
@@ -63,22 +75,33 @@ export function useStoppedTurn(
 ): StoppedTurnWiring {
   const sentTurnRef = useRef<string | null>(null);
   const stopRequestedRef = useRef(false);
+  const waitingRef = useRef<StoppedTurn | null>(null);
+  const [pending, setPending] = useState(0);
   const onStoppedRef = useRef(onStopped);
   onStoppedRef.current = onStopped;
 
   const recordSent = useCallback((body: Record<string, unknown>) => {
     sentTurnRef.current = sentTurnOf(body);
     // A new request: a Stop pressed before an earlier one left (which never
-    // reaches `onFinish`) is not this request's.
+    // reaches `onFinish`) is not this request's, and a Stop still waiting to
+    // be reported is about a thread that has moved on.
     stopRequestedRef.current = false;
+    waitingRef.current = null;
   }, []);
 
   const onFinish = useCallback(({ isAbort }: { isAbort: boolean }) => {
     const requested = stopRequestedRef.current;
     stopRequestedRef.current = false;
     if (!isAbort || !requested) return;
-    onStoppedRef.current?.({ turnId: sentTurnRef.current });
+    waitingRef.current = { turnId: sentTurnRef.current };
+    setPending((n) => n + 1);
   }, []);
+
+  const reportRef = useRef(() => {
+    const waiting = waitingRef.current;
+    waitingRef.current = null;
+    if (waiting) onStoppedRef.current?.(waiting);
+  });
 
   const stop = useCallback(() => {
     const chat = chatRef.current;
@@ -87,5 +110,16 @@ export function useStoppedTurn(
     void chat.stop();
   }, [chatRef]);
 
-  return { recordSent, onFinish, stop };
+  return { recordSent, onFinish, stop, pending, reportRef };
+}
+
+/**
+ * Report a waiting Stop from the first render that shows the chat idle (see
+ * the module note). Call after `isLoading` is known.
+ */
+export function useReportStoppedTurn(wiring: Pick<StoppedTurnWiring, 'pending' | 'reportRef'>, isLoading: boolean): void {
+  const { pending, reportRef } = wiring;
+  useEffect(() => {
+    if (!isLoading) reportRef.current();
+  }, [isLoading, pending, reportRef]);
 }

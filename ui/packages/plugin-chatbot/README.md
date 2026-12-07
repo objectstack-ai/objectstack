@@ -651,11 +651,15 @@ const chat = useObjectChat({
   ends a turn. `turnId` is the turn the stopped request was sent for: a
   resume's `resume.turnId`, otherwise the request's top-level `turnId`;
   `null` when it named none.
+- It fires from the first render that shows the chat idle (`isLoading`
+  false), so a host that reads its own loading state sees the chat as idle.
+  A new request before that render drops the report.
 - The stop the SDK makes itself when the chat unmounts does not fire it.
 - A host compares the stored answer's `turnId` with it before showing that
   answer: a stored thread that still ends on an earlier turn's answer is not
-  the stopped turn's. The console's chat pane looks a few times over about a
-  minute and a quarter and stops when the person sends again.
+  the stopped turn's. The console's chat pane looks at once and then at about
+  2, 7, 17, 37 and 77 seconds after the Stop, and stops when the person sends
+  again.
 - A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
   server's per-turn dedup answers from the store when the answer was stored.
 

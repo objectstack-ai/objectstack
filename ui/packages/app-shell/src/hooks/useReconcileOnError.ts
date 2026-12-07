@@ -13,10 +13,10 @@ import { isReconcilableCompletedTurn, isStoredAnswerOfTurn } from '../console/ai
 /**
  * objectstack#40046 — how long after the person's Stop the console keeps
  * looking for the stopped turn's answer in the store: the wait before each
- * look, the first one at once. The server finishes the model call it is in
+ * look, the first one at once, so the looks run at about 0, 2, 7, 17, 37
+ * and 77 seconds after the Stop. The server finishes the model call it is in
  * and stores the answer before it would have streamed it, so the answer can
- * land well after the Stop; a few looks spread over about a minute and a
- * quarter, then it stops asking.
+ * land well after the Stop; after the last look it stops asking.
  */
 export const STOP_RECONCILE_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_000, 20_000, 40_000];
 
