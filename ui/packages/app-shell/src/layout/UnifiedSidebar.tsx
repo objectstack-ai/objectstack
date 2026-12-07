@@ -99,8 +99,10 @@ import { useWorkspacePreference } from '../utils/workspacePreference.js';
 import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './SidebarItemMenu.js';
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
 import {
+  AllFavoritesEntry,
   CompactFavoriteButton,
   INERT_FAVORITE_ROW_BUTTON_CLASS,
+  allFavoritesEntryShown,
   preventInertRowAuxClick,
   sidebarContentFavorites,
   useCompactFavoriteFace,
@@ -786,16 +788,39 @@ export function UnifiedSidebar({
     );
   };
   const contentFavoriteRows = contentFavorites.length === 0
-    ? null
+    ? []
     : isMobile
       ? contentFavorites.map(item => <SidebarMenuItem key={item.id}>{contentFavoriteRow(item)}</SidebarMenuItem>)
-      : (
+      : [
           <SortableFavoriteRows
+            key="favorite-rows"
             items={contentFavorites}
             onReorder={reorderFavorites}
             renderRow={contentFavoriteRow}
-          />
-        );
+          />,
+        ];
+  // objectstack#39947 — the section's last row, 「全部收藏」, opens every
+  // favorite grouped by app, with the count against the cap.
+  if (allFavoritesEntryShown(favorites, enabledApps, activeApp, workbench)) {
+    contentFavoriteRows.push(
+      <AllFavoritesEntry
+        key="all-favorites"
+        favorites={favorites}
+        apps={enabledApps}
+        face={compactFavoriteFace}
+        onRemove={removeFavorite}
+        onOpen={(item, event) => {
+          if (item.type === 'conversation') openConversationFavorite(item, event);
+        }}
+        goneNote={(item) =>
+          unavailableConversations.has(item.id)
+            ? t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' })
+            : undefined
+        }
+        isMobile={isMobile}
+      />,
+    );
+  }
 
   // The app's menu: its context selectors, its area switcher and its
   // navigation tree. Drawn in the sidebar, and on a phone also into the app

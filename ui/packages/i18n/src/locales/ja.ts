@@ -3671,6 +3671,9 @@ const ja = {
     conversationUnavailable: "この会話はもう利用できません",
     appUnavailable: "アプリは利用できません",
     starredWhen: "{{time}}にお気に入り登録",
+    allFavorites: "すべてのお気に入り",
+    favoritesUnowned: "その他",
+    favoriteEvicted: "お気に入りの上限（{{max}} 件）に達したため、「{{name}}」をお気に入りから外しました",
     allReports: "すべてのレポート",
     collapse: 'サイドバーを折りたたむ',
     expand: 'サイドバーを展開',
@@ -4292,6 +4295,16 @@ const ja = {
     preferences: "設定",
     theme: "テーマ",
     language: "言語",
+    languageSearch: '言語を検索',
+    languageDialogDescription: '画面の表示言語と、あなた宛てのメッセージに使用される言語です。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '言語、テーマ、通知',
+      accountTitle: 'このアカウント',
+      accountDescription: '画面の表示言語と、あなた宛ての通知やメッセージに使用される言語です。どこでサインインしても適用されます。',
+      browserTitle: 'このブラウザー',
+      browserDescription: 'このブラウザーにのみ保存されます。ほかのブラウザーや端末ではそれぞれの設定が使われます。',
+    },
   },
   report: {
     total: "合計",

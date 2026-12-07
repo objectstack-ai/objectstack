@@ -17,27 +17,40 @@
  *
  * ## What is pinned
  *
- * - with more than 100,000 rules and more than 100,000 rule grants, the
- *   sweep revokes exactly the orphans (all of them past the old cap) and
- *   keeps every grant of a live rule (those of the rules past the old cap
- *   included), and a second pass revokes nothing;
- * - both reads are paged: more than one read each, none larger than the
- *   reconcile's page;
+ * - with more rules and more rule grants than a capped read returns, the
+ *   sweep revokes exactly the orphans (all of them past the cap) and keeps
+ *   every grant of a live rule (those of the rules past the cap included),
+ *   and a second pass revokes nothing;
+ * - both reads are paged: more pages each than the cap holds, every read at
+ *   the service's page size, and none answered twice (the revocation count is
+ *   exact);
  * - a read that fails rejects the sweep before any revocation, no grant
- *   deleted: a page of the rules past the old cap, and the grant read after
- *   the page holding every orphan (so the orphans were already read).
+ *   deleted: a page of the rules past the cap, and the grant read after the
+ *   page holding every orphan (so the orphans were already read);
+ * - the production page size is unchanged: a service built without the seam
+ *   reads at `DECLARED_RULE_RECONCILE_PAGE`, which is 1,000.
  *
- * ## Why more than 100,000 rows, on a real driver
+ * ## Why a few hundred rows, on a real driver
  *
- * The cap under test was 100,000 rows, so only a fixture past it tells the
- * paged read from the capped one. The ids are laid out so that each cap,
- * restored alone, is caught on its own: the grants of the rules past the rule
- * cap sort FIRST among the grants (a capped rule read would revoke them), and
- * the orphans sort LAST (a capped grant read would never see them). A real
- * `SqlDriver` behind a real `ObjectQL` answers the keyset read (`$gt` on
- * `id`, ordered by `id`) the way production does, which a fake would have to
- * imitate. One fixture is seeded for the file: the failing-read cases revoke
- * nothing, so they run first against it, and the case that sweeps runs last.
+ * The defect was a single read capped at 100,000 rows, and a fixture past
+ * that cap took about 200,000 seeded rows and over 10 s of CI wall. The sweep
+ * reads through the keyset pager at whatever page size the service is built
+ * with (`keysetPageSize`, the test seam), so here it pages at {@link PAGE}
+ * rows and the fixture passes a stand-in cap of {@link CAP} rows
+ * (`CAP_PAGES` pages): what is under test is that the read keeps going past a
+ * full read's worth of rows, every page of them, and that does not depend on
+ * where the page boundary sits. A read capped again, at any size, is caught
+ * by the read limits (each read must ask for exactly one page, and there must
+ * be more pages than the cap holds) and by the orphans past the cap.
+ *
+ * The ids are laid out so that each cap, restored alone, is caught on its
+ * own: the grants of the rules past the rule cap sort FIRST among the grants
+ * (a capped rule read would revoke them), and the orphans sort LAST (a capped
+ * grant read would never see them). A real `SqlDriver` behind a real
+ * `ObjectQL` answers the keyset read (`$gt` on `id`, ordered by `id`) the way
+ * production does, which a fake would have to imitate. One fixture is seeded
+ * for the file: the failing-read cases revoke nothing, so they run first
+ * against it, and the case that sweeps runs last.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
@@ -48,10 +61,13 @@ import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
 
-/** The old cap on each of the sweep's two reads. */
-const OLD_CAP = 100_000;
-/** Rules, and orphans, past the old cap. */
-const PAST_CAP = 250;
+/** Rows per keyset page, set through the service's test seam. */
+const PAGE = 10;
+/** Pages a capped read would have returned, and the stand-in cap they make. */
+const CAP_PAGES = 20;
+const CAP = PAGE * CAP_PAGES;
+/** Rules, and orphans, past the cap: more than two pages of each. */
+const PAST_CAP = 25;
 const ORG = 'org_39851_sweep';
 
 const SHARE_FIELDS: Record<string, Record<string, unknown>> = Object.fromEntries(
@@ -68,10 +84,10 @@ RULE_FIELDS.id = { type: 'text', name: 'id', label: 'Id', primary: true };
 const pad = (i: number) => String(i).padStart(6, '0');
 const ruleId = (i: number) => `rule_${pad(i)}`;
 
-/** Grants of the rules past the old rule cap: their ids sort before every other grant. */
+/** Grants of the rules past the rule cap: their ids sort before every other grant. */
 const PAST_RULE_CAP_GRANTS = Array.from({ length: PAST_CAP }, (_, k) => `g_a_${pad(k)}`);
-/** Grants of the first rule, enough to fill the old grant cap on their own. */
-const LIVE_GRANTS = OLD_CAP;
+/** Grants of the first rule, enough to fill the grant cap on their own. */
+const LIVE_GRANTS = CAP;
 /** Grants whose rule is gone: their ids sort after every other grant. */
 const ORPHANS = Array.from({ length: PAST_CAP }, (_, k) => `g_z_${pad(k)}`);
 
@@ -91,7 +107,7 @@ function grant(id: string, sourceId: string): Record<string, unknown> {
 /**
  * How many grants the table holds: all of them, or those whose id starts
  * with `prefix` (`g_a_`, `g_b_`, `g_z_`). One aggregate read on the driver,
- * so asserting on the table costs no 100,000-row read inside a case.
+ * so asserting on the table adds no read the sweep's trace would see.
  */
 async function grantCount(prefix?: string): Promise<number> {
   const where = prefix ? { id: { $gte: prefix, $lt: `${prefix}~` } } : undefined;
@@ -130,19 +146,21 @@ beforeAll(async () => {
   ]);
 
   // Inserted in id order, so an unordered capped read returns the lowest ids.
-  await bulk('sys_sharing_rule', Array.from({ length: OLD_CAP + PAST_CAP }, (_, i) => ({
+  await bulk('sys_sharing_rule', Array.from({ length: CAP + PAST_CAP }, (_, i) => ({
     id: ruleId(i), organization_id: ORG, name: `os39851_rule_${pad(i)}`, object_name: 'os39851_deal',
   })));
   await bulk('sys_record_share', [
-    ...PAST_RULE_CAP_GRANTS.map((id, k) => grant(id, ruleId(OLD_CAP + k))),
+    ...PAST_RULE_CAP_GRANTS.map((id, k) => grant(id, ruleId(CAP + k))),
     ...Array.from({ length: LIVE_GRANTS }, (_, i) => grant(`g_b_${pad(i)}`, ruleId(0))),
     ...ORPHANS.map((id, k) => grant(id, `rule_gone_${pad(k)}`)),
   ]);
 
   warn = vi.fn();
   const sharing = new SharingService({ engine: ql as never });
-  rules = new SharingRuleService({ engine: ql as never, sharing, logger: { warn, info: vi.fn(), error: vi.fn() } as never });
-}, 60_000);
+  rules = new SharingRuleService({
+    engine: ql as never, sharing, keysetPageSize: PAGE, logger: { warn, info: vi.fn(), error: vi.fn() } as never,
+  });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -153,21 +171,11 @@ afterAll(async () => {
   await driver?.disconnect?.();
 });
 
-/**
- * Each case runs at least one sweep over about 100 pages of rules and 100
- * pages of grants; the fixture cannot shrink below the old caps without
- * losing what it pins. Measured on CI (Test Core, job 146245727002, before
- * the table reads became aggregate counts): 2,353 ms, 1,546 ms and 3,927 ms
- * against vitest's 5,000 ms default, on a runner reading 3x to 5x the local
- * figures. Held to 15 s each so a loaded runner reds a hang, never a sweep.
- */
-const SWEEP_CASE_TIMEOUT = 15_000;
-
 describe('a sweep read that fails part-way revokes nothing', () => {
   it('the grant read fails after the page holding the orphans: the sweep rejects and no grant is deleted', async () => {
     const before = await grantCount();
     // Every page of grants is read, the orphans' page last; the closing read after it fails.
-    const closingRead = Math.ceil(before / DECLARED_RULE_RECONCILE_PAGE) + 1;
+    const closingRead = Math.ceil(before / PAGE) + 1;
     const reads = traceReads('sys_record_share', closingRead);
     const deletes = vi.spyOn(ql, 'delete');
     await expect(rules.sweepOrphanedRuleGrants()).rejects.toThrow('SQLITE_IOERR');
@@ -175,27 +183,27 @@ describe('a sweep read that fails part-way revokes nothing', () => {
     expect(deletes).not.toHaveBeenCalled();
     expect(await grantCount()).toBe(before);
     expect(await grantCount('g_z_')).toBe(PAST_CAP);
-  }, SWEEP_CASE_TIMEOUT);
+  });
 
-  it('a page of the rules past the old cap fails: the sweep rejects and no grant is deleted', async () => {
+  it('a page of the rules past the cap fails: the sweep rejects and no grant is deleted', async () => {
     const before = await grantCount();
-    traceReads('sys_sharing_rule', OLD_CAP / DECLARED_RULE_RECONCILE_PAGE + 1);
+    traceReads('sys_sharing_rule', CAP / PAGE + 1);
     const deletes = vi.spyOn(ql, 'delete');
     await expect(rules.sweepOrphanedRuleGrants()).rejects.toThrow('SQLITE_IOERR');
     expect(deletes).not.toHaveBeenCalled();
     expect(await grantCount()).toBe(before);
-  }, SWEEP_CASE_TIMEOUT);
+  });
 });
 
-describe('more than 100,000 rules and more than 100,000 rule grants', () => {
-  it('the sweep revokes exactly the orphans past the old cap, keeps every live grant, and a second pass revokes nothing', async () => {
+describe('more rules and more rule grants than a capped read returns', () => {
+  it('the sweep revokes exactly the orphans past the cap, keeps every live grant, and a second pass revokes nothing', async () => {
     expect(await grantCount()).toBe(PAST_CAP + LIVE_GRANTS + PAST_CAP);
     expect(await grantCount('g_z_')).toBe(PAST_CAP);
     const { sys_sharing_rule: ruleReads, sys_record_share: grantReads } = traceReads();
 
     expect(await rules.sweepOrphanedRuleGrants()).toBe(PAST_CAP);
 
-    // Every orphan is gone; the grants of the rules past the old rule cap, and
+    // Every orphan is gone; the grants of the rules past the rule cap, and
     // every grant of a live rule, stay; nothing else is touched.
     expect(await grantCount('g_z_')).toBe(0);
     expect(await grantCount('g_a_')).toBe(PAST_CAP);
@@ -203,13 +211,34 @@ describe('more than 100,000 rules and more than 100,000 rule grants', () => {
     expect(await grantCount()).toBe(PAST_CAP + LIVE_GRANTS);
     expect(warn).toHaveBeenCalledWith('[sharing-rule] revoked rule grants whose rule row no longer exists', { grants: PAST_CAP });
 
-    // Paged: more pages than the old cap holds, each at the reconcile's page.
-    expect(ruleReads.length).toBeGreaterThan(OLD_CAP / DECLARED_RULE_RECONCILE_PAGE);
-    expect(new Set(ruleReads)).toEqual(new Set([DECLARED_RULE_RECONCILE_PAGE]));
-    expect(grantReads.length).toBeGreaterThan(OLD_CAP / DECLARED_RULE_RECONCILE_PAGE);
-    expect(new Set(grantReads)).toEqual(new Set([DECLARED_RULE_RECONCILE_PAGE]));
+    // Paged: more pages than the cap holds, each read asking for one page.
+    expect(ruleReads.length).toBeGreaterThan(CAP / PAGE);
+    expect(new Set(ruleReads)).toEqual(new Set([PAGE]));
+    expect(grantReads.length).toBeGreaterThan(CAP / PAGE);
+    expect(new Set(grantReads)).toEqual(new Set([PAGE]));
+    // Every page once: the rows' pages and the one empty read that ends each read.
+    expect(ruleReads).toHaveLength(Math.ceil((CAP + PAST_CAP) / PAGE) + 1);
+    expect(grantReads).toHaveLength(Math.ceil((PAST_CAP + LIVE_GRANTS + PAST_CAP) / PAGE) + 1);
 
     expect(await rules.sweepOrphanedRuleGrants()).toBe(0);
     expect(await grantCount()).toBe(PAST_CAP + LIVE_GRANTS);
-  }, SWEEP_CASE_TIMEOUT);
+  });
+});
+
+describe('the production page size', () => {
+  it('a service built without the seam sweeps at DECLARED_RULE_RECONCILE_PAGE, which is 1,000 rows', async () => {
+    expect(DECLARED_RULE_RECONCILE_PAGE).toBe(1000);
+    const production = new SharingRuleService({
+      engine: ql as never,
+      sharing: new SharingService({ engine: ql as never }),
+      logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never,
+    });
+    const reads = traceReads();
+
+    expect(await production.sweepOrphanedRuleGrants()).toBe(0);
+
+    // Every row fits one production page: one page each, and the empty read that ends it.
+    expect(reads.sys_sharing_rule).toEqual([DECLARED_RULE_RECONCILE_PAGE, DECLARED_RULE_RECONCILE_PAGE]);
+    expect(reads.sys_record_share).toEqual([DECLARED_RULE_RECONCILE_PAGE, DECLARED_RULE_RECONCILE_PAGE]);
+  });
 });

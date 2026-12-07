@@ -157,6 +157,26 @@ function adrRows(): AdrRow[] {
     .map((m): AdrRow => ({ domain: m[1], order: Number(m[2]), type: m[3], tier: m[4] === '常用' ? 'common' : 'advanced' }));
 }
 
+/**
+ * One no-row entry of the same table: Order `—`, Tier `—` — a registered type
+ * the menu draws no row for (`field`, edited inside its object; `datasource`,
+ * decision 12), still written under the group its domain serves.
+ */
+interface AdrNoRow {
+  readonly domain: string;
+  readonly type: string;
+}
+
+const ADR_NO_ROW = /^\| \*\*[^|]+\*\* \| `([a-z_]+)` \| — \| `([a-z_]+)`[^|]* \| — \|$/;
+
+function adrNoRows(): AdrNoRow[] {
+  return readFileSync(ADR_0084, 'utf8')
+    .split('\n')
+    .map((line) => ADR_NO_ROW.exec(line.trim()))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m): AdrNoRow => ({ domain: m[1], type: m[2] }));
+}
+
 /** Each type's served registry `domain`. */
 const DOMAIN_OF = new Map<string, string>(DEFAULT_METADATA_TYPE_REGISTRY.map((entry) => [entry.type, entry.domain]));
 
@@ -178,6 +198,21 @@ describe("the menu placement table equals ADR-0084's Order and Tier columns (obj
 
   it("every ADR row's group is the type's served domain", () => {
     for (const r of rows) expect(DOMAIN_OF.get(r.type), r.type).toBe(r.domain);
+  });
+
+  // objectstack#37977 — the no-row entries are read too, so deleting one, moving
+  // it to another group or giving it a menu row again turns this suite red.
+  it("the ADR's no-row entries are exactly the registered types the menu draws no row for", () => {
+    const placed = new Set<string>(STUDIO_MENU_PLACEMENT.map((row) => row.type));
+    const noRow = DEFAULT_METADATA_TYPE_REGISTRY.map((entry) => entry.type).filter((type) => !placed.has(type));
+    expect(adrNoRows().map((r) => r.type).sort()).toEqual([...noRow].sort());
+    expect(noRow.sort()).toEqual(['datasource', 'field']);
+  });
+
+  it("every no-row entry's group is the type's served domain", () => {
+    const noRows = adrNoRows();
+    expect(noRows.length).toBeGreaterThan(0);
+    for (const r of noRows) expect(DOMAIN_OF.get(r.type), r.type).toBe(r.domain);
   });
 
   it("inside each group, the list's order is the ADR's Order column", () => {

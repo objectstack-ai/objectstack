@@ -3805,6 +3805,9 @@ const zhHant = {
     conversationUnavailable: '該對話已不可用',
     appUnavailable: '應用不可用',
     starredWhen: '{{time}}收藏',
+    allFavorites: '全部收藏',
+    favoritesUnowned: '其他',
+    favoriteEvicted: '已達 {{max}} 個上限，「{{name}}」已移出收藏',
     allReports: '全部報表',
     collapse: '收起側邊欄',
     expand: '展開側邊欄',
@@ -4640,6 +4643,16 @@ const zhHant = {
     preferences: '偏好設定',
     theme: '主題',
     language: '語言',
+    languageSearch: '搜尋語言',
+    languageDialogDescription: '介面以及發給您的訊息所使用的語言。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '您的語言、主題和通知',
+      accountTitle: '本賬戶',
+      accountDescription: '介面以及發給您的通知和訊息所使用的語言，在任何地方登入都生效。',
+      browserTitle: '本瀏覽器',
+      browserDescription: '只儲存在這個瀏覽器裡，其他瀏覽器或裝置各自儲存。',
+    },
   },
   organizations: {
     mine: '我的組織',

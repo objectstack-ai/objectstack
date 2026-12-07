@@ -70,6 +70,8 @@
  * bucket plus one diagnostic per distinct value. This module follows it.
  */
 
+import { activityFieldChangesOf, type ActivityFieldChange } from '@object-ui/plugin-detail/core';
+
 /**
  * What the shell's activity surfaces can present a row AS.
  *
@@ -101,6 +103,15 @@ export interface ActivityItem {
   user: string;
   description: string;
   timestamp: string;
+  /**
+   * The row's changed fields as served to this reader (objectstack#40112), read
+   * by plugin-detail's `activityFieldChangesOf`, the record page's reading:
+   * absent when the row carries no field-change code. A surface that draws a
+   * change from these words each side as the record page does (an empty side
+   * as the word for empty, a rich-content side as plain text); `description`
+   * is the server's sentence for the same change.
+   */
+  fieldChanges?: ActivityFieldChange[];
 }
 
 /**
@@ -217,11 +228,10 @@ export function activityItemTypeOf(rawType: string): ActivityItemType {
  *
  * This is the THIRD copy of that quirk in the repo; objectui#5896 folded the
  * other two into `activityTimestamp` (@object-ui/plugin-detail). It stays a
- * copy rather than an import because the quirk is the only part of the reading
- * that is target-type-independent, and importing it would put a runtime edge
- * from the shell's header chrome onto a record-detail widget plugin for one
- * five-line predicate — plugin-detail is a PEER dependency of this package, so
- * that edge is a real install-time requirement, not a free one. There is no
+ * copy rather than an import: `activityTimestamp` is not on
+ * `@object-ui/plugin-detail/core`, the side-effect-free subpath this module
+ * reads `activityFieldChangesOf` through (objectstack#40112), and the package
+ * root registers the detail renderers when it is evaluated. There is no
  * package that owns "how to read a `sys_activity` column" today; until there
  * is, the honest instrument is a pin, and
  * `activityItemType-6730.test.ts` asserts this function agrees with
@@ -260,6 +270,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
   if (typeof r.type !== 'string') return null;
   const description = String(r.summary ?? '').trim();
   if (description.length === 0) return null;
+  const fieldChanges = activityFieldChangesOf(r);
   return {
     id: String(r.id),
     type: activityItemTypeOf(r.type),
@@ -268,5 +279,6 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
     user: String(r.actor_name ?? ''),
     description: String(r.summary ?? ''),
     timestamp: activityRowTimestamp(r),
+    ...(fieldChanges ? { fieldChanges } : {}),
   };
 }
