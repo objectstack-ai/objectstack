@@ -7,8 +7,10 @@
  */
 
 /**
- * objectstack#32158 — `formatDateTimeStamp`, the timestamp face: the compact
- * face's numeric date and 12-hour clock, to the second, in the display zone.
+ * objectstack#32158 — `formatDateTimeStamp`, the timestamp face: a numeric
+ * date and the compact face's 12-hour clock, to the second, in the display
+ * zone. (The compact face's date half writes the day as `formatDate` does
+ * since objectstack#39988; the stamp's date stays numeric.)
  *
  * A zh-CN reader saw `2026/11/10 上午7:03` in a grid cell beside
  * `2026/11/10 07:24:26` in the audit log: two clocks in one locale, because the
@@ -27,7 +29,7 @@ describe('formatDateTimeStamp (objectstack#32158)', () => {
     const stamp = formatDateTimeStamp(STORED, { locale: 'zh-CN' });
     expect(stamp).toBe('2020/3/4 下午3:30:07');
     const cell = formatDateTimeCompactParts(STORED, { locale: 'zh-CN' });
-    expect(stamp).toBe(`${cell?.date} ${cell?.time}:07`);
+    expect(stamp.endsWith(` ${cell?.time}:07`), `${stamp} ends with the cell's clock`).toBe(true);
   });
 
   it('en: the face the audit log has always drawn, `toLocaleString` to the second', () => {

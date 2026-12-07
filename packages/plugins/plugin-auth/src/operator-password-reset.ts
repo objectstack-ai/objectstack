@@ -35,9 +35,9 @@
  *   and as a self-service reset does (`password-reset-ends-added-access.ts`):
  *   the sessions, keys, links, grants, apps and credentials the account held
  *   under the old password do not outlive it. The grants are read where the
- *   project database keeps them (`storedOAuthGrants`): the command runs with
- *   no auth server, so there is no plugin registry to ask, and a store the
- *   database does not hold has nothing to end. The registered apps and the
+ *   project database keeps them (`storedOAuthGrants`), as every reset reads
+ *   them, whatever plugins are mounted, and a store the database does not
+ *   hold has nothing to end. The registered apps and the
  *   minted credentials are read there too, by their own `user_id`. It sends
  *   the account no notice: it runs with no mail service, and the operator is
  *   told what it ended.
@@ -49,7 +49,6 @@
 import { SystemObjectName } from '@objectstack/spec/system';
 import { DEV_SEED_CREDENTIAL_FIELD, isDevSeedPassword } from './dev-seed-credential.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
-import { storedOAuthGrants } from './password-reset-ends-added-access.js';
 import { endResetTokensOnCredentialWrite } from './credential-change-ends-reset-tokens.js';
 
 /** better-auth's default bounds for a password (`emailAndPassword.minPasswordLength` / `maxPasswordLength`). */
@@ -202,7 +201,7 @@ export async function setOperatorPassword(
     },
     { context: SYSTEM_CTX },
   );
-  const revocation = await revokeSessionsAndApiKeys(engine, user.id, { logger: opts.logger, oauth: storedOAuthGrants(engine) });
+  const revocation = await revokeSessionsAndApiKeys(engine, user.id, { logger: opts.logger });
   return {
     outcome: 'set',
     userId: user.id,

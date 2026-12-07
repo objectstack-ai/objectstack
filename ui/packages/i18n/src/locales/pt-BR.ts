@@ -4291,7 +4291,7 @@ const pt = {
     },
     page: {
       title: "Lixeira",
-      subtitle: "Escolha um objeto para ver seus registros excluídos, restaurá-los ou esvaziar a lixeira dele. Um registro excluído é mantido até a data mostrada e depois removido definitivamente.",
+      subtitle: "Todos os registros excluídos das lixeiras que você gerencia, os mais recentes primeiro. Escolha um objeto para ver só os registros dele ou esvaziar a lixeira dele. Um registro excluído é mantido até a data mostrada e depois removido definitivamente.",
       objectsList: "Objetos",
       objectsFilter: "Filtrar objetos",
       noObjectsTitle: "Nenhuma lixeira para gerenciar",
@@ -4318,6 +4318,14 @@ const pt = {
       emptied_many: "{{count}} de registros excluídos removidos definitivamente",
       emptied_other: "{{count}} registros excluídos removidos definitivamente",
       emptyFailed: "Não foi possível esvaziar a lixeira de {{object}}.",
+      allTitle: "Todos os registros excluídos",
+      colObject: "Objeto",
+      overviewEmpty: "Não há registros excluídos nas lixeiras que você gerencia.",
+      overviewLoadFailed: "Não foi possível ler a lixeira.",
+      entryCount: "{{count}} registros excluídos",
+      entryCount_one: "{{count}} registro excluído",
+      entryCount_many: "{{count}} de registros excluídos",
+      entryCount_other: "{{count}} registros excluídos",
     },
   },
   objectActions: {

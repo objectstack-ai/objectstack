@@ -17,7 +17,7 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 import { valueSchemaFor, resolveFieldScale } from '@objectstack/spec/data';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
-import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
+import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
 import { Check, Copy, Phone as PhoneIcon, MapPin, CircleQuestionMark, Lock, Star } from 'lucide-react';
 import { useObjectTranslation, classifyLoadError } from '@object-ui/react';
 import { SchemaRendererContext as _SchemaRendererContext } from '@object-ui/react';
@@ -39,6 +39,8 @@ import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCel
 import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
+import { resolveBooleanControl } from './widgets/booleanControl.js';
+import { TimeCellRenderer } from './widgets/TimeCell.js';
 import { GridField } from './widgets/GridField.js';
 import { RecordHoverCard, type RecordHoverCardObjectDef } from './RecordHoverCard.js';
 
@@ -1227,6 +1229,19 @@ export function BooleanCellRenderer({ value, field }: CellRendererProps): React.
     );
   }
 
+  // The read face draws the control the field's form draws (objectstack#39988):
+  // `toggle` a switch, `boolean` a checkbox, through the one type-to-widget
+  // map `BooleanField` reads, so the two faces of one field cannot disagree.
+  // This renderer stays the one both types map to: hosts match it by identity
+  // (a read-only record row draws the Yes / No word for either type).
+  if (resolveBooleanControl(field) === 'switch') {
+    return (
+      <div className="flex items-center justify-start">
+        <Switch checked={value} disabled aria-label={fieldLabel} className="pointer-events-none" />
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-center justify-start">
       {/* Named by the field (objectui#12584): with no name a screen reader
@@ -1686,6 +1701,11 @@ export function SelectCellRenderer({ value, field }: CellRendererProps): React.R
   // Match a stored value to a configured option (`findDeclaredOption`: exact,
   // then case-insensitive), resolving to the localized option label.
   const findOption = (val: any): SelectOptionMetadata | undefined => findDeclaredOption(options, val);
+  // A `tags` value is free-form text the user typed (the spec's
+  // `MULTI_OPTION_TYPES`: "tags: free-form"), not a machine code, so a tag that
+  // names no declared option reads as it is stored — the text its editor lists
+  // (objectstack#39988). `humanizeLabel` turned `alpha` into `Alpha` here.
+  const freeFormText = selectField.type === 'tags';
 
   const renderOne = (val: any, key?: number): React.ReactElement => {
     const option = findOption(val);
@@ -1698,7 +1718,7 @@ export function SelectCellRenderer({ value, field }: CellRendererProps): React.R
     // is deliberately skipped for it: it exists to turn a machine CODE into
     // words (`in_progress` → `In Progress`) and rewrites anything else.
     const label = option?.label
-      || (isPlainObjectValue(val) ? String(coerceToSafeValue(val)) : humanizeLabel(String(val)));
+      || (isPlainObjectValue(val) || freeFormText ? String(coerceToSafeValue(val)) : humanizeLabel(String(val)));
 
     if (appearance === 'dot') {
       // The dot's colour is the option's declared colour and nothing else
@@ -4061,7 +4081,9 @@ function buildStandardCellRendererMap(): Record<string, React.FC<CellRendererPro
     toggle: BooleanCellRenderer,
     date: DateCellRenderer,
     datetime: DateTimeCellRenderer,
-    time: TextCellRenderer,
+    // The clock time in the display locale, by the compact `datetime` face's
+    // time-half rule (objectstack#39988), not the stored `14:30:00` as text.
+    time: TimeCellRenderer,
     select: SelectCellRenderer,
     status: SelectCellRenderer,
     multiselect: SelectCellRenderer,
