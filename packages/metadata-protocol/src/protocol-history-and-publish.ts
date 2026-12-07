@@ -2430,6 +2430,15 @@ export class ProtocolHistoryAndPublishFacet {
                 if (firstRefused) throw tagCausal(firstRefused[1], judgedDrafts[firstRefused[0]]!);
             }
             await inTxn(async () => {
+                // [#40196] Every name this batch promotes is locked first, in
+                // the store's one order (`sys-metadata-name-lock.ts`), under
+                // the type each promotion's put locks it by: another publish
+                // sharing two of these names then waits for this one instead
+                // of deadlocking with it (PostgreSQL's `40P01`).
+                await repo.lockNames?.(ordered.map((d) => {
+                    const type = canonicalMetaType(d.type);
+                    return { type: PLURAL_TO_SINGULAR[type] ?? type, name: d.name };
+                }));
                 for (const d of ordered) {
                     try {
                         if (d.type === 'seed') {
