@@ -1601,22 +1601,58 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
     service = new ApprovalService({ engine: data as any, logger: noopLogger });
   });
 
-  /** The submitter starts `flow` herself; its child parks on the approval. */
-  async function parked(automation: AutomationEngine, flow: string) {
-    const res = await automation.execute(flow, { object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter' } as never);
+  /** The submitter (or `starter`) starts `flow` herself; its child parks on the approval. */
+  async function parked(automation: AutomationEngine, flow: string, starter = 'submitter') {
+    const res = await automation.execute(flow, { object: 'crm_deal', record: { id: 'd1' }, userId: starter } as never);
     expect(res.status, JSON.stringify(res)).toBe('paused');
     const req = (await data.find('sys_approval_request', { where: { status: 'pending' } }))[0];
     expect(req, 'the child opened its request').toBeDefined();
     return req;
   }
 
+  const rowOf = async (id: string) => (await data.find('sys_approval_request', { where: { id } }))[0];
+  const actionsOf = async (id: string) => (await data.find('sys_approval_action', { where: { request_id: id } })).map((a: any) => a.action);
+
   for (const flow of ['sub_parent', 'map_parent']) {
     describe(flow === 'sub_parent' ? 'a subflow parent' : 'a map parent', () => {
-      it('an approval the approver\'s agent makes ends the child: the parent\'s next segment runs on the agent\'s ceiling', async () => {
+      it('rule: an agent never moves another person\'s run — the approver\'s agent deciding on a run the submitter started is refused 403, nothing written, the parent not woken', async () => {
         const automation = boot();
         const req = await parked(automation, flow);
+        const before = await actionsOf(req.id);
+        const err: any = await service.decide(req.id, { decision: 'approve', actorId: 'u1' } as any, delegated(APPROVER_CTX))
+          .then(() => null, (e: unknown) => e);
+        expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+        expect(err?.status).toBe(403);
+        expect((await rowOf(req.id)).status).toBe('pending');
+        expect(await actionsOf(req.id), 'no decision is recorded').toEqual(before);
+        expect(await automation.hasSuspendedRun(req.flow_run_id), 'the child stays parked at the approval').toBe(true);
+        expect(seen.after_child, 'the parent is not woken').toBeUndefined();
+      });
+
+      it('the approver\'s agent on a run the approver started herself ends the child: the parent\'s next segment runs on the agent\'s ceiling', async () => {
+        const automation = boot();
+        const req = await parked(automation, flow, 'u1');
         await service.decide(req.id, { decision: 'approve', actorId: 'u1' } as any, delegated(APPROVER_CTX));
         expect(seen.after_child).toEqual({ userId: 'u1', permissions: ['mcp_agent_data_write'] });
+      });
+
+      it('rule: an agent never moves another person\'s run — an administrator\'s agent recalling a request on a run the submitter started is refused 403, nothing written', async () => {
+        const automation = boot();
+        const req = await parked(automation, flow);
+        const admin = { ...APPROVER_CTX, posture: 'PLATFORM_ADMIN' };
+        const before = await actionsOf(req.id);
+        const err: any = await service.recall(req.id, { actorId: 'u1' }, delegated(admin)).then(() => null, (e: unknown) => e);
+        expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+        expect(err?.status).toBe(403);
+        expect((await rowOf(req.id)).status).toBe('pending');
+        expect(await actionsOf(req.id), 'no recall is recorded').toEqual(before);
+        expect(await automation.hasSuspendedRun(req.flow_run_id), 'the child stays parked at the approval').toBe(true);
+        expect(seen.after_child, 'the parent is not woken').toBeUndefined();
+
+        // CONTROL: the same administrator recalling in person is admitted, as before.
+        const out = await service.recall(req.id, { actorId: 'u1' }, admin);
+        expect(out.resumeError, JSON.stringify(out)).toBeUndefined();
+        expect((await rowOf(req.id)).status).toBe('recalled');
       });
 
       it('CONTROL: an approval the approver makes herself wakes the parent on its own identity, as before', async () => {
@@ -1635,7 +1671,6 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       expect((await rowOf(req.id)).status).toBe('returned');
       return req;
     }
-    const rowOf = async (id: string) => (await data.find('sys_approval_request', { where: { id } }))[0];
 
     it('a recall the submitter\'s agent makes: the batch parent\'s next segment runs on the agent\'s ceiling', async () => {
       const automation = boot();
@@ -1674,11 +1709,12 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       expect(seen.after_child).toEqual({ userId: 'submitter', permissions: ['mcp_agent_data_write'] });
     });
 
-    it('a delete another person\'s agent makes: the batch parent runs as that delegation, never on the trigger person\'s grants', async () => {
+    it('rule: an agent never moves another person\'s run — a delete another person\'s agent makes wakes the batch parent as its own person on an empty ceiling', async () => {
       const automation = boot();
-      await parked(automation, 'map_parent');
+      const req = await parked(automation, 'map_parent');
       await deleteHook()(delegated(APPROVER_CTX));
-      expect(seen.after_child).toEqual({ userId: 'u1', permissions: ['mcp_agent_data_write'] });
+      expect(await statusOf(req.id)).toBe('cancelled');
+      expect(seen.after_child).toEqual({ userId: 'submitter', permissions: [] });
     });
 
     it('a delete whose delegation link names no person voids the item and leaves the batch parked, never woken on full grants', async () => {
