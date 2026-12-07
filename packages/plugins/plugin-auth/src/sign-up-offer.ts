@@ -19,10 +19,10 @@
  * option and the first issue.
  */
 
-import { AuthFeaturesConfigSchema, type SignUpOffer } from '@objectstack/spec/api';
+import { AuthFeaturesConfigSchema, type SignUpOfferText } from '@objectstack/spec/api';
 
 /** `AuthManagerOptions.signUpOffer`: the host's offer for one request, or `undefined` for none. */
-export type SignUpOfferOption = (request: { acceptLanguage?: string }) => SignUpOffer | undefined;
+export type SignUpOfferOption = (request: { acceptLanguage?: string }) => SignUpOfferText | undefined;
 
 /**
  * How many distinct `AuthManagerOptions.signUpOffer` failures one process
@@ -63,7 +63,7 @@ export class SignUpOfferResolver {
   ) {}
 
   /** The checked offer for this request, or `undefined` when the host sets none or its answer fails. */
-  resolve(acceptLanguage: string | undefined): SignUpOffer | undefined {
+  resolve(acceptLanguage: string | undefined): SignUpOfferText | undefined {
     const host = this.option();
     if (!host) return undefined;
     try {

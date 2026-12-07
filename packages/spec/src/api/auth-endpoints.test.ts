@@ -14,7 +14,7 @@ import {
   OneTimeTokenVerifyRequestSchema,
   OneTimeTokenVerifyResponseSchema,
   OrganizationEditionChoiceSchema,
-  SignUpOfferSchema,
+  SignUpOfferTextSchema,
 } from './auth-endpoints.zod';
 import {
   PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS,
@@ -364,18 +364,18 @@ describe('OrganizationEditionChoice', () => {
 // The host-resolved sign-up offer (objectui ADR-0060 contract door): a title
 // and one to six lines in the host's words, which the register page draws as
 // given.
-describe('SignUpOffer', () => {
+describe('SignUpOfferText', () => {
   const offer = { title: 'Host title, «quoted»', lines: ['Host line one', 'Host line two — 3 members'] };
   const six = ['1', '2', '3', '4', '5', '6'].map((n) => `Host line ${n}`);
 
   it('keeps a well-formed offer, words and order unchanged, through a parse', () => {
-    expect(SignUpOfferSchema.parse(offer)).toEqual(offer);
+    expect(SignUpOfferTextSchema.parse(offer)).toEqual(offer);
     expect(AuthFeaturesConfigSchema.parse({ signUpOffer: offer }).signUpOffer).toEqual(offer);
   });
 
   it('CONTROL: one line and six lines both pass', () => {
-    expect(SignUpOfferSchema.parse({ title: 'T', lines: ['one'] }).lines).toEqual(['one']);
-    expect(SignUpOfferSchema.parse({ title: 'T', lines: six }).lines).toEqual(six);
+    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: ['one'] }).lines).toEqual(['one']);
+    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: six }).lines).toEqual(six);
   });
 
   it.each([
@@ -386,7 +386,7 @@ describe('SignUpOffer', () => {
     ['more than six lines', { ...offer, lines: [...six, 'Host line 7'] }, ['lines'], 'too_big'],
     ['a non-string line', { ...offer, lines: [3] }, ['lines', 0], 'invalid_type'],
   ])('refuses %s', (_name, value, path, code) => {
-    const result = SignUpOfferSchema.safeParse(value);
+    const result = SignUpOfferTextSchema.safeParse(value);
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues).toEqual([expect.objectContaining({ code, path })]);
@@ -394,7 +394,7 @@ describe('SignUpOffer', () => {
 
   it.each(['title', 'lines'])('requires `%s`', (key) => {
     const { [key as keyof typeof offer]: _dropped, ...rest } = offer;
-    const result = SignUpOfferSchema.safeParse(rest);
+    const result = SignUpOfferTextSchema.safeParse(rest);
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues).toEqual([expect.objectContaining({ code: 'invalid_type', path: [key] })]);

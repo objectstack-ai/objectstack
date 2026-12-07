@@ -15,7 +15,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import type { AudiencePosture } from '@objectstack/spec/system';
-import type { OrganizationEditionChoice, SignUpOffer } from '@objectstack/spec/api';
+import type { OrganizationEditionChoice, SignUpOfferText } from '@objectstack/spec/api';
 import type { AuthInvitationStatus } from './invitation-status.js';
 
 /**
@@ -385,7 +385,7 @@ export interface AuthPublicConfig {
      * (not an invitation sign-up, not the deployment's first account). Absent
      * ⇒ the register page says nothing of the kind.
      */
-    signUpOffer?: SignUpOffer;
+    signUpOffer?: SignUpOfferText;
     /**
      * When `false`, the server's `beforeCreateOrganization` hook blocks
      * creation of new organizations. The org plugin endpoints (list, update,

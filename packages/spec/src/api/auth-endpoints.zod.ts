@@ -238,7 +238,7 @@ export const OrganizationEditionChoiceSchema = lazySchema(() => z.object({
  * has already resolved in the request language, drawn as given, and nothing
  * secret.
  */
-export const SignUpOfferSchema = lazySchema(() => z.object({
+export const SignUpOfferTextSchema = lazySchema(() => z.object({
   title: z.string().refine(NON_BLANK_STRING, { message: 'title must not be blank' }).describe(
     'One short line naming what a new account gets, already resolved by the host in the request language; the register page shows it as given',
   ),
@@ -372,7 +372,7 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
     ),
   // Served by plugin-auth from the host option
   // `AuthManagerOptions.signUpOffer`, only when the host sets it.
-  signUpOffer: SignUpOfferSchema.optional().describe(
+  signUpOffer: SignUpOfferTextSchema.optional().describe(
     'What an account created here gets, as a title and one to six lines the host already resolved in the request language. '
     + 'The register page draws it as given, under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
     + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
@@ -461,9 +461,9 @@ export type AuthProviderInfoParsed = z.infer<typeof AuthProviderInfoSchema>;
 export type OrganizationEditionChoice = z.input<typeof OrganizationEditionChoiceSchema>;
 /** Post-parse shape of {@link OrganizationEditionChoice} — defaults applied, transforms run (ADR-0122). */
 export type OrganizationEditionChoiceParsed = z.infer<typeof OrganizationEditionChoiceSchema>;
-export type SignUpOffer = z.input<typeof SignUpOfferSchema>;
-/** Post-parse shape of {@link SignUpOffer} — defaults applied, transforms run (ADR-0122). */
-export type SignUpOfferParsed = z.infer<typeof SignUpOfferSchema>;
+export type SignUpOfferText = z.input<typeof SignUpOfferTextSchema>;
+/** Post-parse shape of {@link SignUpOfferText} — defaults applied, transforms run (ADR-0122). */
+export type SignUpOfferTextParsed = z.infer<typeof SignUpOfferTextSchema>;
 export type EmailPasswordConfigPublic = z.input<typeof EmailPasswordConfigPublicSchema>;
 export type AuthFeaturesConfig = z.input<typeof AuthFeaturesConfigSchema>;
 /** Post-parse shape of {@link AuthFeaturesConfig} — defaults applied, transforms run (ADR-0122). */
