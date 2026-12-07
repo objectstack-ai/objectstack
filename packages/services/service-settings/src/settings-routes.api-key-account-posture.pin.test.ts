@@ -25,6 +25,7 @@
  * data engine that knows the key.
  */
 
+import { BRANDING_LOGO_DOOR_PATH } from './branding-logo-door.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, currentCredentialUseClient, hashApiKey } from '@objectstack/core';
 import type { IHttpRequest, IHttpResponse, IHttpServer, RouteHandler } from '@objectstack/spec/contracts';
@@ -148,7 +149,8 @@ describe('settings family — a key answers as its owner\'s session does (#23287
     expect(context.userId).toBe(OWNER);
     expect(context.authGate).toEqual(MFA_REQUIRED);
     expect(http.routes.length).toBeGreaterThan(0);
-    for (const route of http.routes) {
+    // The branding logo door is anonymous by design, outside the family.
+    for (const route of http.routes.filter((r) => r.path !== BRANDING_LOGO_DOOR_PATH)) {
       const answer = await drive(route);
       expect(answer.status, `${route.verb} ${route.path}`).toBe(403);
       expect(answer.body?.error?.code).toBe('MFA_REQUIRED');
