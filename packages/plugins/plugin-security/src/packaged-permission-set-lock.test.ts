@@ -430,25 +430,37 @@ describe('[#32780] a stored permission set in its package\'s registry slot is ne
   });
 });
 
-// The control the refusal sends the admin to is named by the label the console
-// draws on it: "New similar" (Studio's Access pillar and Setup, the console's
-// `perm.clone.action`), "新建类似" in a Chinese session, Traditional included,
-// and the English label in every language the console's designer strings do
-// not ship. A sentence naming a "Clone" button points at a control that is not there.
-describe('the lock refusals name the clone control by its console label', () => {
-  const LOCALES = ['en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'de', 'pt-BR', 'ru', 'ar'];
-  const CHINESE = new Set(['zh-Hans', 'zh-Hant']);
+// The control the refusal sends the admin to is named by its common name in the
+// admin's language: "Save as new" (the console's `perm.clone.action`),
+// "另存为新权限集" in a Chinese session, and every other language's usual
+// "Save As" wording, never the untranslated English label. A sentence naming a
+// "Clone" button points at a control that is not there.
+describe('the lock refusals name the clone control by its common name', () => {
+  const ACTION_NAME: Readonly<Record<string, string>> = {
+    en: '"Save as new"',
+    'zh-Hans': '“另存为新权限集”',
+    'zh-Hant': '「另存為新權限集」',
+    ja: '「名前を付けて保存」',
+    ko: '"다른 이름으로 저장"',
+    es: '«Guardar como»',
+    fr: '« Enregistrer sous »',
+    de: '„Speichern unter“',
+    'pt-BR': '"Salvar como"',
+    ru: '«Сохранить как»',
+    ar: '"حفظ باسم"',
+  };
   const refusals = (locale: string) => [
     new PackagedPermissionSetLockedError('crm_sales', 'com.example.crm', 'update', [locale]),
     new PackagedPermissionSetProvenanceUnknownError('crm_sales', 'registry unavailable', [locale]),
   ];
 
-  for (const locale of LOCALES) {
-    it(`${locale}: the guidance names the "${CHINESE.has(locale) ? '新建类似' : 'New similar'}" action`, () => {
+  for (const [locale, name] of Object.entries(ACTION_NAME)) {
+    it(`${locale}: the guidance names the ${name} action`, () => {
       for (const refusal of refusals(locale)) {
         expect(refusal.code).toBe('NOT_OVERRIDABLE');
         expect(refusal.status).toBe(403);
-        expect(refusal.userMessage).toContain(CHINESE.has(locale) ? '新建类似' : 'New similar');
+        expect(refusal.userMessage).toContain(name);
+        expect(refusal.userMessage).not.toMatch(/New similar|新建类似/);
         expect(refusal.userMessage).not.toMatch(/Clone action|“克隆”|「複製」動作|「複製」アクション|Clonar|Cloner|„Klonen“|«Клонировать»|복제 작업/);
       }
     });
@@ -456,7 +468,7 @@ describe('the lock refusals name the clone control by its console label', () => 
 
   it('the diagnostic names the same control', () => {
     const [locked] = refusals('en');
-    expect(locked.message).toContain('the "New similar" action on the permission set, or POST /api/v1/security/permission-sets/crm_sales/clone');
+    expect(locked.message).toContain('the "Save as new" action on the permission set, or POST /api/v1/security/permission-sets/crm_sales/clone');
     expect(locked.message).not.toContain('"Clone" action');
   });
 });

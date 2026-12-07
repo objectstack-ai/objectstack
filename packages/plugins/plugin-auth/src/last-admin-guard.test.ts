@@ -1393,15 +1393,30 @@ describe('[#5978] path 3 — revoking the last administrator\'s admin_full_acces
     );
   });
 
-  it('EXTENDING the window, or editing a grant while another admin exists, is allowed', async () => {
+  it('EXTENDING the window, or editing a grant while another platform admin exists, is allowed', async () => {
     await seedUser(engine, 'usr_platform', { platformAdmin: true });
     const future = new Date(Date.now() + 86_400_000).toISOString();
 
     // A standing key is touched, so the guard does run — and allows it.
     await expect(editGrant('ups_usr_platform', { valid_until: future })).resolves.toBeTruthy();
 
-    await seedUser(engine, 'usr_owner', { role: 'owner' });
+    await seedUser(engine, 'usr_second', { platformAdmin: true });
     await expect(revoke('ups_usr_platform')).resolves.toBeDefined();
+  });
+
+  // [#40107] An organization owner can sign in, but cannot assign
+  // `admin_full_access` back or enter Studio, so the owner is no way back for
+  // the last platform admin's grant (the #33082 verdict, on the grant halves).
+  it('#40107 — an organization owner standing does not make revoking the last platform admin\'s grant legal', async () => {
+    await seedUser(engine, 'usr_platform', { platformAdmin: true });
+    await seedUser(engine, 'usr_owner', { role: 'owner' });
+
+    await expect(revoke('ups_usr_platform')).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+      status: 403,
+      object: 'sys_user_permission_set',
+    });
+    expect(await rowExists(engine, 'sys_user_permission_set', 'ups_usr_platform')).toBe(true);
   });
 
   it('revoking an ALREADY-org-scoped grant is untouched — it never conferred standing', async () => {

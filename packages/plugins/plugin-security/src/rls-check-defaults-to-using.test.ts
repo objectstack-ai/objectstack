@@ -54,7 +54,12 @@ const OBJECTS = [
   {
     name: 'qa_ticket',
     label: 'Ticket',
-    sharingModel: 'public_read_write',
+    // `public_read`, not `public_read_write`: on an open-write object the
+    // model's own edit grant admits every member beside an authored `update`
+    // policy, and a `using` standing in for `check` does not judge a row that
+    // grant admitted (ruling 7403479935 B on #39510). This file pins the
+    // stand-in itself, so it needs an object whose model grants no edit.
+    sharingModel: 'public_read',
     fields: {
       id: { name: 'id', type: 'text', primaryKey: true },
       title: { name: 'title', type: 'text' },
