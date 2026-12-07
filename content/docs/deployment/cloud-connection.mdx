@@ -232,6 +232,16 @@ the row: the
 server logs an `error` at start that says so, and each replica keeps its own
 file.
 
+**Apps installed as a copy.** The server also records each marketplace app it
+installed as an unmanaged copy, so the marketplace can show the app as
+installed and its sample data can be purged later. That record is one row per
+copy of the `sys_unmanaged_copy` object in the server's default database, on
+every server whose data engine is composed, with or without replicas: every
+replica, and the same server after a restart or a redeploy, reads it. A server
+with no data engine keeps it as files under its installed-packages directory.
+Records an earlier release kept there are moved into the database the first
+time they are read.
+
 ## Rename [#rename]
 
 The name your server is known by is its **host name** at the moment you

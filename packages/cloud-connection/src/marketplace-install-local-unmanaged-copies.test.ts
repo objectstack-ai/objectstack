@@ -9,13 +9,15 @@
  * pinned in `marketplace-install-local-install-modes.test.ts`.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import '@objectstack/runtime';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { SysUnmanagedCopy } from './sys-unmanaged-copy.object.js';
+import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import {
     UNMANAGED_COPY_OBJECT,
     UnmanagedCopyRecord,
@@ -23,9 +25,9 @@ import {
 } from './marketplace-install-local-unmanaged-copies.js';
 
 const dirs: string[] = [];
-const engines: ObjectQL[] = [];
+const kernels: ObjectKernel[] = [];
 afterEach(async () => {
-    for (const e of engines.splice(0)) await e.close().catch(() => {});
+    for (const k of kernels.splice(0)) if (k.getState() === 'running') await k.shutdown().catch(() => {});
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
@@ -35,17 +37,31 @@ const tempDir = (prefix: string) => {
     return d;
 };
 
-/** One engine over the database file at `filename`, with the door's object registered as its init would. */
+/**
+ * One container: a kernel with the real ObjectQL plugin over the SQLite file at
+ * `filename`, and the install-local door's `init()` run against its services,
+ * so `sys_unmanaged_copy` is registered exactly as on a server (ObjectQL's
+ * `manifest` service, namespace `sys`). `register: false` runs no door init:
+ * the engine then does not hold the object.
+ */
 async function engineOver(filename: string, opts: { register?: boolean } = {}) {
-    const ql = new ObjectQL();
-    engines.push(ql);
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+    kernels.push(kernel);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.bootstrap();
+    const ql = kernel.getService<ObjectQL>('objectql');
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true });
     await driver.connect();
     ql.registerDriver(driver, true);
-    await ql.init();
-    if (opts.register !== false) (ql as any).registry.registerObject(SysUnmanagedCopy as never, 'test');
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    if (opts.register !== false) {
+        const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: tempDir('door-') });
+        await plugin.init({ getService: (name: string) => kernel.getService(name), registerService: () => {}, logger } as never);
+        expect(logger.error).not.toHaveBeenCalled();
+    }
     await ql.syncSchemas();
-    return { ql, raw: async () => driver.find(UNMANAGED_COPY_OBJECT, {} as never) as Promise<Record<string, unknown>[]> };
+    return { ql, logger, raw: async () => driver.find(UNMANAGED_COPY_OBJECT, {} as never) as Promise<Record<string, unknown>[]> };
 }
 
 const ENTRY: UnmanagedCopyRecordEntry = {
@@ -68,6 +84,8 @@ describe('[#40004] the copy record is one row in the environment database', () =
         const recordA = new UnmanagedCopyRecord(dirA, () => a.ql);
         const recordB = new UnmanagedCopyRecord(dirB, () => b.ql);
         expect(recordA.where()).toBe('the environment database (sys_unmanaged_copy)');
+        // Registered as the door registers it: a system object of the `sys` namespace, closed to the data API.
+        expect(a.ql.registry.getObject(UNMANAGED_COPY_OBJECT)).toMatchObject({ name: UNMANAGED_COPY_OBJECT, isSystem: true });
 
         await recordA.write(ENTRY);
         expect(await recordB.read(ENTRY.baseId)).toEqual({ entry: ENTRY });
@@ -109,6 +127,57 @@ describe('[#40004] the copy record is one row in the environment database', () =
         // Read from the table by a container that never had the file.
         expect(await new UnmanagedCopyRecord(tempDir('copy-new-'), () => ql).read(ENTRY.baseId)).toEqual({ entry: ENTRY });
         expect(await record.read(ENTRY.baseId)).toEqual({ entry: ENTRY });
+        expect(await raw()).toHaveLength(1);
+    });
+
+    it('a write that races another replica\'s insert of the same base lands on that row (the unique index\'s DUPLICATE_RECORD branch)', async () => {
+        const db = join(tempDir('unmanaged-copy-db-'), 'env.db');
+        const a = await engineOver(db);
+        const b = await engineOver(db);
+        await new UnmanagedCopyRecord(tempDir('copy-a-'), () => a.ql).write(ENTRY);
+        // Replica B read the table before A's insert landed: its first read finds no row.
+        let blind = true;
+        const racing = new Proxy(b.ql, {
+            get(target, key, receiver) {
+                if (key === 'find') {
+                    return async (object: string, query?: Record<string, unknown>) => {
+                        if (blind && object === UNMANAGED_COPY_OBJECT) { blind = false; return []; }
+                        return target.find(object as never, query as never);
+                    };
+                }
+                const value = Reflect.get(target, key, receiver);
+                return typeof value === 'function' ? value.bind(target) : value;
+            },
+        });
+        const insert = vi.spyOn(b.ql, 'insert');
+        const again = { ...ENTRY, seeded: false, copiedAt: '2026-12-07T03:00:00.000Z' };
+        await new UnmanagedCopyRecord(tempDir('copy-b-'), () => racing).write(again);
+        expect(blind).toBe(false);
+        // The insert was tried and refused by the unique index, then the row was updated.
+        expect(insert).toHaveBeenCalledTimes(1);
+        await expect(insert.mock.results[0]!.value).rejects.toMatchObject({ code: 'DUPLICATE_RECORD' });
+        expect(await a.raw()).toHaveLength(1);
+        expect(await new UnmanagedCopyRecord(tempDir('copy-c-'), () => a.ql).read(ENTRY.baseId)).toEqual({ entry: again });
+    });
+
+    it('a move into the table that fails keeps the file, which still answers, and says so; a later read moves it', async () => {
+        const db = join(tempDir('unmanaged-copy-db-'), 'env.db');
+        const { ql, raw } = await engineOver(db);
+        const old = tempDir('copy-old-');
+        mkdirSync(join(old, 'unmanaged-copies'), { recursive: true });
+        const file = join(old, 'unmanaged-copies', `${ENTRY.baseId}.json`);
+        writeFileSync(file, JSON.stringify(ENTRY, null, 2) + '\n');
+        const warn = vi.fn();
+        const record = new UnmanagedCopyRecord(old, () => ql, warn);
+        const insert = vi.spyOn(ql, 'insert').mockRejectedValueOnce(new Error('database is locked'));
+        expect(await record.read(ENTRY.baseId)).toEqual({ entry: ENTRY });
+        expect(existsSync(file)).toBe(true);
+        expect(await raw()).toHaveLength(0);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${file} could not be moved into sys_unmanaged_copy`));
+        // The next read (here the listing's scan) moves it once the insert answers again.
+        expect(await record.copiesOf(ENTRY.sourcePackageId)).toEqual([ENTRY]);
+        expect(insert).toHaveBeenCalledTimes(2);
+        expect(existsSync(file)).toBe(false);
         expect(await raw()).toHaveLength(1);
     });
 

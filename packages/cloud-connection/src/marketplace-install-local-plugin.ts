@@ -2073,6 +2073,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
     /** [#40004] The data engine the copy record is kept in, read at each call; set by init(). */
     private copyRecordEngine?: () => unknown;
+    /** [#40004] Where the copy record says a read it swallowed failed; set by init(). */
+    private copyRecordLogger?: { warn?(message: string): unknown };
 
     constructor(config: MarketplaceInstallLocalPluginConfig = {}) {
         this.cloudUrl = resolveCloudUrl(config.controlPlaneUrl);
@@ -2080,7 +2082,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         this.storageDir = this.ledger.dir;
         // [#40004] The records live in the environment's database once init()
         // has registered the object on this kernel's data engine.
-        this.unmanagedCopies = new UnmanagedCopyRecord(this.storageDir, () => this.copyRecordEngine?.());
+        this.unmanagedCopies = new UnmanagedCopyRecord(
+            this.storageDir,
+            () => this.copyRecordEngine?.(),
+            (message) => this.copyRecordLogger?.warn?.(`[MarketplaceInstallLocal] ${message}`),
+        );
         this.credentials = new ConnectionCredentialStore();
     }
 
@@ -2118,8 +2124,18 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * on a hosted container that directory does not outlive a redeploy.
      */
     private registerUnmanagedCopyObject = (ctx: PluginContext): void => {
+        this.copyRecordLogger = ctx.logger;
+        let manifest: { register?(m: unknown): void } | undefined;
+        try { manifest = ctx.getService<{ register?(m: unknown): void } | undefined>('manifest'); } catch { manifest = undefined; }
+        if (typeof manifest?.register !== 'function') {
+            ctx.logger?.info?.(
+                '[MarketplaceInstallLocal] no manifest service to register sys_unmanaged_copy: the record of the unmanaged '
+                + 'copies this door makes is kept under its ledger directory, on this runtime\'s disk only',
+            );
+            return;
+        }
         try {
-            ctx.getService<{ register(m: unknown): void }>('manifest').register({
+            manifest.register({
                 id: 'com.objectstack.runtime.marketplace-install-local.copies',
                 name: 'Unmanaged Copy Record',
                 version: '1.0.0',
@@ -2131,10 +2147,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 objects: [SysUnmanagedCopy],
             });
         } catch {
-            ctx.logger?.info?.(
-                '[MarketplaceInstallLocal] no manifest service to register sys_unmanaged_copy: the record of the unmanaged '
-                + 'copies this door makes is kept under its ledger directory, on this runtime\'s disk only',
-            );
+            // [#40004] A data engine is composed and refused the object: the
+            // record falls back to the ledger directory, which on a hosted
+            // container does not outlive a redeploy. Said at `error`, with the
+            // consequence and the fix; the registry's own text is not
+            // interpolated (this is the line an operator acts on).
+            const message = '[MarketplaceInstallLocal] the data engine refused to register sys_unmanaged_copy, so the record of '
+                + 'the unmanaged copies this door makes is kept under its ledger directory, on this runtime\'s disk only: '
+                + 'after a restart on another disk, or on another replica, a copy is no longer shown as installed and its '
+                + 'sample data cannot be purged. Check the engine\'s registration log line for sys_unmanaged_copy and restart.';
+            if (typeof ctx.logger?.error === 'function') ctx.logger.error(message);
+            else ctx.logger?.warn?.(message);
             return;
         }
         this.copyRecordEngine = () => {

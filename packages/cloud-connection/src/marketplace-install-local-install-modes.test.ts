@@ -1196,6 +1196,61 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
         expect(w.writes.length).toBe(before);
     });
 
+    it('[#40004] a copy whose record could not be written to the table is installed, and says the record was not kept: copyRecord.written false', async () => {
+        const w = world({ copyTable: true });
+        const h = await w.boot();
+        const tables = w.tables as Record<string, unknown>;
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, get: () => { throw new Error('database is locked'); } });
+        const res = await h.install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, writable: true, value: [] });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data.targetPackageId).toBe('com.example.crm-copy');
+        expect(res.payload.data.copyRecord).toMatchObject({ written: false });
+        expect(res.payload.data.copyRecord.message).toContain('the environment database (sys_unmanaged_copy)');
+        expect(h.logger.warn).toHaveBeenCalledWith(expect.stringContaining("the record of the unmanaged copy 'com.example.crm-copy' was not kept"));
+        // Nothing was written to the disk in its place, and no replica reads a copy.
+        expect(existsSync(join(dir, 'unmanaged-copies'))).toBe(false);
+        expect(await (await w.boot(freshDir())).door?.heldUnmanagedCopyOf?.('com.example.crm')).toBeNull();
+    });
+
+    it('[#40004] the listing\'s read of a table that fails shows no copy and says so at warn', async () => {
+        const w = world({ copyTable: true });
+        await (await w.boot()).install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        const replica = await w.boot(freshDir());
+        const tables = w.tables as Record<string, unknown>;
+        const held = tables.sys_unmanaged_copy;
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, get: () => { throw new Error('database is locked'); } });
+        const copy = await replica.door?.heldUnmanagedCopyOf?.('com.example.crm');
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, writable: true, value: held });
+        expect(copy).toBeNull();
+        expect(replica.logger.warn).toHaveBeenCalledWith(
+            expect.stringContaining("the unmanaged-copy records of 'com.example.crm' could not be read from sys_unmanaged_copy"),
+        );
+        // CONTROL: the next read, with the table answering, shows it.
+        expect(await replica.door?.heldUnmanagedCopyOf?.('com.example.crm')).toMatchObject({ baseId: 'com.example.crm-copy' });
+    });
+
+    it('[#40004] a data engine that refuses to register the object is said at error; no manifest service is said at info', async () => {
+        const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: freshDir() });
+        const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+        const services: Record<string, unknown> = { manifest: { register: () => { throw new Error('object refused'); } } };
+        await plugin.init({
+            getService: (name: string) => { if (!(name in services)) throw new Error(`no ${name}`); return services[name]; },
+            registerService: (name: string, svc: unknown) => { services[name] = svc; },
+            logger,
+        } as never);
+        expect(logger.error).toHaveBeenCalledTimes(1);
+        expect(logger.error.mock.calls[0]![0]).toContain('refused to register sys_unmanaged_copy');
+        expect(logger.error.mock.calls[0]![0]).not.toContain('object refused');
+        // CONTROL: no manifest service at all is the runtime's own choice, said at info.
+        const bare = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+        await new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: freshDir() }).init({
+            getService: (name: string) => { throw new Error(`no ${name}`); }, registerService: () => {}, logger: bare,
+        } as never);
+        expect(bare.error).not.toHaveBeenCalled();
+        expect(bare.info).toHaveBeenCalledWith(expect.stringContaining('no manifest service to register sys_unmanaged_copy'));
+    });
+
     // ── [#30808] The record is tied to the base instance, not only to its id ──
 
     it('a later base under the copy\'s id is not reached: its package-store row carries another created_at, 404, nothing deleted', async () => {

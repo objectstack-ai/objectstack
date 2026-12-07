@@ -44,7 +44,8 @@
  * listing's scan of the directory). A file that does not read as a record
  * stays where it is and answers as before (`failure` on a named read, skipped
  * on the scan). A file whose move into the table fails stays too, and still
- * answers from the file, so the record is never lost by the move.
+ * answers from the file, so the record is never lost by the move (see
+ * "What it leaves" below for the one move that is not wanted).
  *
  * ## Tied to the base instance, not only to its id
  *
@@ -64,6 +65,13 @@
  * service's `get` and answers 404 when it is gone or its `created_at` differs.
  *
  * What it leaves:
+ *   - [#40004] a file is moved into the table whenever no row names its base,
+ *     so after an uninstall removed the row, a stale file of the same base on
+ *     another replica's persistent disk (one the cleanup did not reach) is
+ *     moved in again on that replica's next read. A record that carries an
+ *     `instance` still reaches nothing (the base row it names is gone, and a
+ *     later base under the same id has another `created_at`); a record with no
+ *     `instance` regains its reach by id alone;
  *   - a runtime with no `package` service persists no base row; the record
  *     then holds no `instance`, and the purge's reach is by id alone — the
  *     condition above stays open there (such a base does not survive a
@@ -266,8 +274,14 @@ export class UnmanagedCopyRecord {
      * @param resolveEngine [#40004] the data engine, asked at each call; the
      *   records live in {@link UNMANAGED_COPY_OBJECT} when it answers one that
      *   holds the object, and in the directory otherwise.
+     * @param warn [#40004] told each failure a read swallows (the listing's
+     *   table read, a move from the directory that did not land).
      */
-    constructor(ledgerDir: string, private readonly resolveEngine: () => unknown = () => undefined) {
+    constructor(
+        ledgerDir: string,
+        private readonly resolveEngine: () => unknown = () => undefined,
+        private readonly warn: (message: string) => void = () => {},
+    ) {
         this.dir = join(ledgerDir, UNMANAGED_COPIES_SUBDIR);
     }
 
@@ -368,7 +382,13 @@ export class UnmanagedCopyRecord {
         const found = new Map<string, UnmanagedCopyRecordEntry>();
         if (engine) {
             let rows: Record<string, unknown>[] = [];
-            try { rows = await this.findRows(engine, { source_package_id: sourcePackageId }); } catch { rows = []; }
+            try {
+                rows = await this.findRows(engine, { source_package_id: sourcePackageId });
+            } catch (err: any) {
+                rows = [];
+                this.warn(`the unmanaged-copy records of '${sourcePackageId}' could not be read from ${UNMANAGED_COPY_OBJECT} `
+                    + `(${err?.message ?? err}); a copy they hold is not shown as installed until a read succeeds`);
+            }
             for (const row of rows) {
                 const entry = entryOfRow(row);
                 if (entry && entry.sourcePackageId === sourcePackageId && !found.has(entry.baseId)) found.set(entry.baseId, entry);
@@ -417,8 +437,10 @@ export class UnmanagedCopyRecord {
                 await engine.insert(UNMANAGED_COPY_OBJECT, { base_id: entry.baseId, ...columnsOf(entry) }, { context: SYSTEM_CONTEXT });
             }
             rmSync(this.fileFor(entry.baseId), { force: true });
-        } catch {
-            /* the file stays and answers; a later read moves it */
+        } catch (err: any) {
+            // The file stays and answers; a later read moves it.
+            this.warn(`the unmanaged-copy record ${this.fileFor(entry.baseId)} could not be moved into ${UNMANAGED_COPY_OBJECT} `
+                + `(${err?.message ?? err}); it stays on this disk and is read from there until a move succeeds`);
         }
     }
 
