@@ -157,7 +157,7 @@ describe('the console create-app route is a create: createOnly, and the door\'s 
     server.taken.set('crm_lite', 'Field Operations');
     await finishInto('app.alpha');
     const sentence =
-      'This package already has an item of type App with the identifier “crm_lite”: Field Operations. Open it, or choose another identifier.';
+      'This package already has an item of type Application with the identifier “crm_lite”: Field Operations. Open it, or choose another identifier.';
     await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(`refused: ${sentence}`));
     expect(server.writes).toEqual([]);
   });
@@ -166,7 +166,7 @@ describe('the console create-app route is a create: createOnly, and the door\'s 
     server.taken.set('crm_lite', undefined);
     await finishInto('app.alpha');
     await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(
-      'refused: This package already has an item of type App with the identifier “crm_lite”. Open it, or choose another identifier.',
+      'refused: This package already has an item of type Application with the identifier “crm_lite”. Open it, or choose another identifier.',
     ));
     expect(screen.getByTestId('wizard-answer').textContent!.split('crm_lite')).toHaveLength(2);
     expect(server.writes).toEqual([]);

@@ -526,7 +526,7 @@ describe('newAppStep: the app write is a create (objectstack#40125)', () => {
     );
     // The holder (no list row here) has no label to show: the identifier is said once.
     expect(refused?.message).toBe(
-      'This package already has an item of type App with the identifier “visits”. Open it, or choose another identifier.',
+      'This package already has an item of type Application with the identifier “visits”. Open it, or choose another identifier.',
     );
     expect(client.publish).not.toHaveBeenCalled();
   });
@@ -544,7 +544,7 @@ describe('newAppStep: the app write is a create (objectstack#40125)', () => {
     );
     expect(client.list).toHaveBeenCalledWith('app', { packageId: 'com.acme.visits' });
     expect(refused?.message).toBe(
-      'This package already has an item of type App with the identifier “visits”: Field Visits. Open it, or choose another identifier.',
+      'This package already has an item of type Application with the identifier “visits”: Field Visits. Open it, or choose another identifier.',
     );
   });
 
