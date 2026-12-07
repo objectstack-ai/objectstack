@@ -38,7 +38,6 @@ export const ptBR: TranslationData = {
         nav_account_menu_settings: { label: 'Configurações da conta' },
         nav_account_menu_setup: { label: 'Configuração' },
         nav_account_profile: { label: 'Perfil' },
-        nav_account_mobile_app: { label: 'Aplicativo móvel' },
         nav_account_notifications: { label: 'Notificações' },
         nav_account_notification_settings: { label: 'Configurações de notificação' },
         nav_account_approvals: { label: 'Minhas aprovações pendentes' },
@@ -278,9 +277,7 @@ export const ptBR: TranslationData = {
     },
     connect_agent: {
       label: 'Conectar um assistente de IA',
-      subtitle:
-        'Trabalhe neste sistema a partir do Claude, do Doubao e de outros assistentes de IA. '
-        + 'Cada um age como você: ele só vê e altera o que as suas próprias permissões permitem.',
+      subtitle: 'Consulte dados e resolva tarefas neste sistema a partir do Claude, do Doubao e de outros assistentes de IA.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

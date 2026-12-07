@@ -52,6 +52,7 @@ import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js
 import { isOwnPermissionSetWrite, isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
+import { OBJECT_EXTENSION_TYPE, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -1416,6 +1417,8 @@ export class ProtocolDiffDeleteLoadFacet {
             /** [ADR-0131 D6] Overlays of sealed managed content, reported. */
             const sealedOverlays: SealedOverlayRow[] = [];
             for (const record of records) {
+                /** [#39401] Why the current schema refuses this row, when it is an `object_extension` row. */
+                let extensionRefusals: readonly StoredObjectExtensionRefusal[] = [];
                 try {
                     // Normalize DB type to singular (DB may store legacy plural forms)
                     const normalizedType = PLURAL_TO_SINGULAR[record.type] ?? record.type;
@@ -1472,7 +1475,16 @@ export class ProtocolDiffDeleteLoadFacet {
                     // The stored seam yields no item of this row (ADR-0160 D7: a stored action
                     // row of the retired type): nothing is registered or served for it.
                     if (data === undefined) continue;
-                    const verdict = computeMetadataDiagnostics(normalizedType, data);
+                    // [#39401] A stored extension row the current schema refuses
+                    // (a `FieldSchema` narrowing landed after it was stored) is
+                    // registered anyway (`registrableStoredObjectExtension`). Its
+                    // refusals are read here and named ONCE, after the
+                    // registration below: the `error` naming the upgrade entry
+                    // when the registry took the row, the catch's not-registered
+                    // line when it did not. The generic `warn` is not printed for it.
+                    if (normalizedType === OBJECT_EXTENSION_TYPE) extensionRefusals = storedObjectExtensionRefusals(data);
+                    if (extensionRefusals.length > 0) invalid++;
+                    const verdict = extensionRefusals.length === 0 ? computeMetadataDiagnostics(normalizedType, data) : undefined;
                     if (verdict && !verdict.valid) {
                         invalid++;
                         // [#16319] ⭐ THE ONE CLASS THIS POLICY NO LONGER COVERS.
@@ -1601,11 +1613,23 @@ export class ProtocolDiffDeleteLoadFacet {
                         if (hydrated && normalizedType === 'page') {
                             host.reportPageRequiresAbsentAtLoad(String(record.name), data, sduiManifest);
                         }
+                        // [#39401] Only now, once the registry took the row.
+                        const extensionLine = hydrated
+                            ? storedObjectExtensionInvalidLine(String(record.name), boundPackageOf(record.package_id), extensionRefusals)
+                            : undefined;
+                        if (extensionLine !== undefined) console.error(extensionLine);
                     }
                     loaded++;
                 } catch (e) {
                     errors++;
-                    if (isObjectFieldTypeRefused(e)) {
+                    if ((PLURAL_TO_SINGULAR[record.type] ?? record.type) === OBJECT_EXTENSION_TYPE) {
+                        // [#39401] One line for an extension row the registry did
+                        // not take, whichever door refused it: the object-shaped
+                        // lines below would name the wrong consequence and route.
+                        console.error(storedObjectExtensionNotRegisteredLine(
+                            String(record.name), boundPackageOf(record.package_id), e, extensionRefusals,
+                        ));
+                    } else if (isObjectFieldTypeRefused(e)) {
                         // [#16319] `error`, not `warn` — the AGENTS.md
                         // "Degradation log levels" question answers YES here:
                         // after this line the system looks entirely normal

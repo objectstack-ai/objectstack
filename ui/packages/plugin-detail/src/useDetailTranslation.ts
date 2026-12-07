@@ -61,6 +61,15 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // translated its copy, and this map's contract is to mirror the pack.
   'detail.editFieldsInline': 'Edit fields',
   'detail.editInlineHint': 'Double-click to edit',
+  // The record page's long-content panel (objectstack#40011).
+  'detail.longContentMode': 'Editor mode',
+  'detail.longContentWrite': 'Write',
+  'detail.longContentPreview': 'Preview',
+  'detail.longContentExpand': 'Expand',
+  'detail.longContentHint': '{{modifier}}↵ to save · Esc to cancel',
+  'detail.longContentDiscardPrompt': 'Discard changes?',
+  'detail.longContentKeepEditing': 'Keep editing',
+  'detail.longContentDiscard': 'Discard',
   'detail.cancel': 'Cancel',
   'detail.cancelEdit': 'Discard changes',
   'detail.openInNewTab': 'Open in new tab',

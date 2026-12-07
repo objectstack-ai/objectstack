@@ -102,15 +102,17 @@ test.describe('Console boot indicator', () => {
     expect(centreTag).not.toBe('body');
     expect(centreTag).not.toBe('html');
 
-    // And the canvas it draws on is the app's own background token, resolved
-    // from the inline <style> — not the user agent's white.
+    // And the canvas it draws on is painted by the inline <style>, not left to
+    // the user agent. Since objectstack#39928 it is the app's own background,
+    // which in the light theme IS white (the frame React draws next is white,
+    // and the boot frame must not change colour under it), so what proves the
+    // page is not blank is the mark below, not the canvas colour.
     const background = await splash.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(background).not.toBe('rgba(0, 0, 0, 0)');
-    expect(background).not.toBe('rgb(255, 255, 255)');
 
-    // The mark itself has real geometry, so "not white" is not just a tinted
-    // empty page.
-    const tile = page.locator(`${SPLASH} .boot-splash-tile`);
+    // The product mark (objectstack#39928: the ObjectOS mark or the cached
+    // deployment logo, never the old database glyph) has real geometry.
+    const tile = page.locator(`${SPLASH} .bs-mark`);
     const box = await tile.boundingBox();
     expect(box?.width ?? 0).toBeGreaterThan(0);
     expect(box?.height ?? 0).toBeGreaterThan(0);

@@ -3120,6 +3120,7 @@ const STUDIO_EN: Record<string, string> = {
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': 'Open “{label}”',
+  'engine.studio.create.taken': 'This package already has an item of type {type} with the identifier “{name}”: {label}. Open it, or choose another identifier.',
   'engine.studio.auto.createTaken': 'This package already has an automation with the identifier “{name}”: {label}. Open it, or choose another identifier.',
   'engine.studio.auto.createTakenElsewhere': 'An automation with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.app.createTaken': 'An app with the identifier “{name}” already exists: {label}. Choose another identifier.',

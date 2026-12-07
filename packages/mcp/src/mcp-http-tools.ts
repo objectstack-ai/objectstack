@@ -3575,6 +3575,22 @@ export const SEARCH_PACKAGE_DOCS_TOOL_NAME = 'search_package_docs';
 /** [#35442] The app-docs read tool's name, the one the cloud `service-ai` registry already holds. */
 export const READ_PACKAGE_DOC_TOOL_NAME = 'read_package_doc';
 
+/**
+ * [#39778] What counts as a question about the installed apps besides one that
+ * names them, in the words both the answer-order rule (`packageDocAnswerRule`,
+ * `mcp-server-runtime.ts`) and the `search_package_docs` lead sentence use:
+ * how work is done, named by its business areas. Eval-run #38830 measured an
+ * agent that answered questions phrased as general business advice ("how do I
+ * chase a late payment") from general knowledge, with no tool call, although
+ * the rule was in the instructions it received: it did not read them as
+ * questions about the installed apps. The description carries it too because
+ * some clients drop server instructions, and a client that defers tools finds
+ * one by its description's words. One constant, so the two cannot drift.
+ */
+export const PACKAGE_DOC_QUESTION_SCOPE =
+  'how work is done (customers, sales, approvals, collections, projects, tickets, budgets, who does what, what '
+  + 'happens when)';
+
 /** [#35442] The most pages one `search_package_docs` answer lists; its description states it. */
 export const PACKAGE_DOC_SEARCH_MAX_RESULTS = 10;
 
@@ -3652,7 +3668,8 @@ export function registerPackageDocTools(
     {
       description:
         'Find pages in the manuals of the apps installed here that contain business words, before you answer what '
-        + 'a term means or how a process works. Send each term as the user wrote it, without question words '
+        + `a term means, how a process works or ${PACKAGE_DOC_QUESTION_SCOPE}, even when the question is phrased `
+        + 'as general business advice. Send each term as the user wrote it, without question words '
         + '("回款", not "什么是回款"). A page matches when its title, a heading or its text contains a term, case '
         + 'aside. Pages that contain more of the terms come first, then pages where the terms sit higher (title, '
         + `then heading, then text), then by title; at most ${PACKAGE_DOC_SEARCH_MAX_RESULTS}, each with an excerpt `

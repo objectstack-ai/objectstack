@@ -38,7 +38,6 @@ export const ru: TranslationData = {
         nav_account_menu_settings: { label: 'Настройки аккаунта' },
         nav_account_menu_setup: { label: 'Настройка' },
         nav_account_profile: { label: 'Профиль' },
-        nav_account_mobile_app: { label: 'Мобильное приложение' },
         nav_account_notifications: { label: 'Уведомления' },
         nav_account_notification_settings: { label: 'Настройки уведомлений' },
         nav_account_approvals: { label: 'Ждут моего решения' },
@@ -278,9 +277,7 @@ export const ru: TranslationData = {
     },
     connect_agent: {
       label: 'Подключить ИИ-ассистента',
-      subtitle:
-        'Работайте с этой системой из Claude, Doubao и других ИИ-ассистентов. '
-        + 'Каждый действует от вашего имени: он видит и изменяет только то, что разрешают ваши собственные разрешения.',
+      subtitle: 'Находите данные и выполняйте задачи в этой системе прямо из Claude, Doubao и других ИИ-ассистентов.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

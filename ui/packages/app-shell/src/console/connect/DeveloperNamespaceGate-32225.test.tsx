@@ -167,15 +167,15 @@ describe('the connect widgets wait for their strings (objectstack#32225)', () =>
     // key — only the skeleton.
     const firstFrame = view.container.textContent ?? '';
     expect(firstFrame).not.toMatch(RAW_KEY);
-    expect(firstFrame).not.toContain(ENGLISH.capabilities.title);
+    expect(firstFrame).not.toContain(ENGLISH.client.title);
     expect(screen.getByTestId('developer-namespace-loading')).toBeInTheDocument();
 
-    expect(await screen.findByText(zh.capabilities.title)).toBeInTheDocument();
+    expect(await screen.findByText(zh.client.title)).toBeInTheDocument();
     expect(screen.queryByTestId('developer-namespace-loading')).toBeNull();
 
     const shown = (await view.shown()).join('\n');
-    expect(shown).not.toContain(ENGLISH.capabilities.title);
-    expect(shown).not.toContain(ENGLISH.capabilities.body);
+    expect(shown).not.toContain(ENGLISH.client.title);
+    expect(shown).not.toContain(ENGLISH.steps.copyTitle);
     expect(shown).not.toMatch(RAW_KEY);
   });
 
@@ -213,11 +213,11 @@ describe('the connect widgets wait for their strings (objectstack#32225)', () =>
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: ar.console.errors.tryAgain }));
     });
-    expect(await screen.findByText(builtInLocales.ar.connectAgent.capabilities.title)).toBeInTheDocument();
+    expect(await screen.findByText(builtInLocales.ar.connectAgent.client.title)).toBeInTheDocument();
     expect(arChunk.requests).toBe(2);
 
     const shown = (await view.shown()).join('\n');
-    expect(shown).not.toContain(ENGLISH.capabilities.title);
+    expect(shown).not.toContain(ENGLISH.client.title);
     expect(shown).not.toMatch(RAW_KEY);
   });
 });

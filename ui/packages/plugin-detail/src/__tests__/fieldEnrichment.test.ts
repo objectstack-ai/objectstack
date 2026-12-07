@@ -7,7 +7,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { enrichDetailField } from '../fieldEnrichment';
+import {
+  DETAIL_ROUTED_INLINE_TYPES,
+  enrichDetailField,
+  isInlineExcludedDetailFieldType,
+} from '../fieldEnrichment';
 
 describe('enrichDetailField', () => {
   it('carries the relational picker configuration a lookup editor needs', () => {
@@ -60,5 +64,20 @@ describe('enrichDetailField', () => {
       name: 'ad_hoc',
       type: 'text',
     });
+  });
+});
+
+describe('the long-content exemptions (objectstack#40011)', () => {
+  it('markdown, html and richtext are edited on the record page', () => {
+    for (const type of ['markdown', 'html', 'richtext']) {
+      expect(DETAIL_ROUTED_INLINE_TYPES.has(type), type).toBe(true);
+      expect(isInlineExcludedDetailFieldType(type, undefined), type).toBe(false);
+      expect(isInlineExcludedDetailFieldType(undefined, type), type).toBe(false);
+    }
+  });
+
+  it('an authored long-content type cannot open a credential or a container (narrow-only union)', () => {
+    expect(isInlineExcludedDetailFieldType('html', 'password')).toBe(true);
+    expect(isInlineExcludedDetailFieldType('richtext', 'object')).toBe(true);
   });
 });

@@ -38,7 +38,6 @@ export const zhHant: TranslationData = {
         nav_account_menu_settings: { label: '帳戶設定' },
         nav_account_menu_setup: { label: '系統設定' },
         nav_account_profile: { label: '個人資料' },
-        nav_account_mobile_app: { label: '移動應用' },
         nav_account_notifications: { label: '通知' },
         nav_account_notification_settings: { label: '通知設定' },
         nav_account_approvals: { label: '待我核准' },
@@ -276,7 +275,7 @@ export const zhHant: TranslationData = {
     },
     connect_agent: {
       label: '連接 AI 助理',
-      subtitle: '在 Claude、豆包等 AI 助理中使用本系統。助理始終以你的身分操作：只能檢視和修改你有權限的內容。',
+      subtitle: '在 Claude、豆包等 AI 助理裡直接查資料、辦事情。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.
