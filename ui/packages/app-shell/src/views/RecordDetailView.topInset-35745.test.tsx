@@ -165,8 +165,8 @@ describe('the scroller pads no top; what it hosts starts clear of the header (ob
     await waitFor(() => expect(container.textContent).toContain('auditor@example.com'));
     const scroller = scrollerOf(container);
     expect(topPadding(scroller)).toEqual([]);
-    // CONTROL: the scroller still insets its sides and foot.
-    for (const cls of ['px-3', 'pb-3', 'sm:px-4', 'sm:pb-4', 'lg:px-6', 'lg:pb-6']) expect(scroller.classList).toContain(cls);
+    // CONTROL: the scroller still insets its foot (its sides: objectstack#39987 below).
+    for (const cls of ['pb-3', 'sm:pb-4', 'lg:pb-6']) expect(scroller.classList).toContain(cls);
     const page = container.querySelector('[data-page-type="record"]') as HTMLElement;
     expect(page, 'the page renderer must draw the record page root').toBeTruthy();
     expect(scroller.contains(page)).toBe(true);
@@ -193,5 +193,66 @@ describe('the scroller pads no top; what it hosts starts clear of the header (ob
     const page = container.querySelector('[data-print-page]') as HTMLElement;
     expect(page, 'the page is drawn as a print page').toBeTruthy();
     expect(topPadding(page)).toEqual(expect.arrayContaining(['p-3', 'md:p-4', 'lg:p-6']));
+  });
+});
+
+/** Utilities that pad an element's SIDES: `p-*`, `px-*`, `pl-*`, `pr-*`, at any breakpoint. */
+const sidePadding = (el: Element) =>
+  Array.from(el.classList).filter((c) => /^(?:[a-z]+:)?(?:p|px|pl|pr)-\d+$/.test(c));
+
+/** An authored page's side inset: the `page` renderer's root. */
+const AUTHORED_PAGE_SIDE_INSET = ['px-3', 'md:px-4', 'lg:px-6'];
+
+describe('one side padding: the page pads its sides, the scroller none (objectstack#39987)', () => {
+  // Measured in the browser (main column left at 256px, >= 1024px): the
+  // details heading at 304px — the scroller's 24px side padding and the
+  // record page root's 24px stacked, against a header row 12px in. Now the
+  // heading and the header row's leading tile are both 12px in, at 768, 1280
+  // and 1440px, on the full page and in the side preview.
+  it("a laid-out record page pads its sides once, with the header row's own padding, at every width", async () => {
+    const container = renderRecordPage([]);
+    const page = await waitFor(() => {
+      const el = container.querySelector('[data-page-type="record"][data-record-page-tier]');
+      expect(el, 'a record with no assigned page is laid out by RecordPageColumns').toBeTruthy();
+      return el as HTMLElement;
+    });
+    const scroller = scrollerOf(container);
+    expect(scroller.contains(page)).toBe(true);
+    expect(sidePadding(scroller)).toEqual([]);
+    // The record row of the header bar, above the scroller: its title row.
+    const headerRow = container.querySelector('[data-record-top-bar-record]') as HTMLElement;
+    expect(headerRow, 'the full page draws its header bar\'s record row').toBeTruthy();
+    expect(scroller.contains(headerRow)).toBe(false);
+    // The line-up: the body's one side padding is the header row's, with no
+    // breakpoint widening either one (24px against 12px at lg was the gap).
+    expect(sidePadding(headerRow)).toEqual(['px-3']);
+    expect(sidePadding(page)).toEqual(sidePadding(headerRow));
+  });
+
+  it('an authored page pads its own sides under a scroller that pads none', async () => {
+    const container = renderRecordPage([ASSIGNED_PAGE]);
+    await waitFor(() => expect(container.textContent).toContain('auditor@example.com'));
+    const scroller = scrollerOf(container);
+    const page = container.querySelector('[data-page-type="record"]') as HTMLElement;
+    expect(sidePadding(scroller)).toEqual([]);
+    expect(sidePadding(page)).toEqual(expect.arrayContaining(['p-3', 'md:p-4', 'lg:p-6']));
+  });
+
+  it("a print page's screen-only chrome, beside the page, takes the page's side inset", async () => {
+    const PRINT_PAGE = {
+      ...ASSIGNED_PAGE,
+      name: 'os_39987_project_print',
+      isDefault: true,
+      print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'text', value: 'Project sheet' }] }],
+    };
+    const container = renderRecordPage([PRINT_PAGE]);
+    const chrome = await waitFor(() => {
+      const el = container.querySelector('[data-record-print-chrome]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(sidePadding(scrollerOf(container))).toEqual([]);
+    expect(sidePadding(chrome)).toEqual(expect.arrayContaining(AUTHORED_PAGE_SIDE_INSET));
   });
 });
