@@ -16,7 +16,10 @@ import { strictObject } from '../shared/strict-object';
  *   {@link TurnEndSchema} object. It stores the same object with the turn's
  *   last message, and the conversation routes return it there as
  *   `AiConversationMessageSchema.turnEnd`, so a reloaded conversation knows
- *   it too. A turn replayed by its `turnId` (nothing ran) sends none.
+ *   it too. A turn replayed by its `turnId` (nothing ran) sends none. A
+ *   turn the person stopped (the stop route, `StopAiTurnResponseSchema`) has
+ *   no stream left to send the part on: the host stores its turn end with
+ *   `stopped: true` all the same, so the stored field says it.
  * - **Reader:** the console's chat (`extractTurnEnd` in
  *   `@object-ui/plugin-chatbot`). It reads the part, or the stored field,
  *   through this schema; one the schema refuses is no turn end at all, and the
@@ -74,6 +77,12 @@ export const TurnEndSchema = lazySchema(() => strictObject(
     ),
     turnId: z.string().min(1).describe(
       'The turn this end belongs to: the `turnId` a resume names in `AiChatRequestSchema.resume.turnId`',
+    ),
+    stopped: z.boolean().optional().describe(
+      '`true` when the person stopped the turn (`POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, '
+      + '`StopAiTurnResponseSchema`): the server ended it before its next round and stored no answer that arrived '
+      + 'after the stop. The chat labels the turn Stopped, and says that writes already made are not undone. Absent '
+      + 'reads as `false`',
     ),
   },
 ));
