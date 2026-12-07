@@ -28,6 +28,7 @@ import {
   LoadingScreen,
   DefaultHomeLayout,
   DocsPortalShell,
+  RouteMetadataSkeleton,
   DefaultHomePage,
   DefaultOrganizationsLayout,
   DefaultOrganizationsPage,
@@ -237,6 +238,15 @@ function HomeRoute() {
 }
 
 /**
+ * What the docs portal's lazy chunks draw while they load: the route slot's
+ * skeleton, in the page shape every docs route has (`skeletonKindForPath`'s
+ * `docs/*` row). The portal's frame is already drawn around it, so the
+ * full-screen splash (`LoadingScreen`) would cover chrome that is up
+ * (objectstack#39928); it stays only where no chrome is drawn.
+ */
+const DOCS_ROUTE_FALLBACK = <RouteMetadataSkeleton kind="page" testId="docs-route-skeleton" />;
+
+/**
  * The docs portal's frame, around the lazily loaded docs layout, so the frame
  * is up while the portal's chunk loads. From 768 px up it is the app-less
  * variant of the app shell (objectstack#37197): the sidebar with a neutral
@@ -247,7 +257,7 @@ function DocsPortalRoute() {
   const { user } = useAuth();
   return (
     <DocsPortalShell userId={user?.id}>
-      <Suspense fallback={<LoadingScreen />}><DocsLayout /></Suspense>
+      <Suspense fallback={DOCS_ROUTE_FALLBACK}><DocsLayout /></Suspense>
     </DocsPortalShell>
   );
 }
@@ -453,9 +463,9 @@ export function App() {
                   *   :slug/:name  → in-book reader (doc identity stays single-
                   *                  coordinate; the book segment is derived nav). */}
                 <Route path="/docs" element={<DocsPortalRoute />}>
-                  <Route index element={<Suspense fallback={<LoadingScreen />}><DocsIndex /></Suspense>} />
-                  <Route path=":slug" element={<Suspense fallback={<LoadingScreen />}><DocsSlug /></Suspense>} />
-                  <Route path=":slug/:name" element={<Suspense fallback={<LoadingScreen />}><DocPage /></Suspense>} />
+                  <Route index element={<Suspense fallback={DOCS_ROUTE_FALLBACK}><DocsIndex /></Suspense>} />
+                  <Route path=":slug" element={<Suspense fallback={DOCS_ROUTE_FALLBACK}><DocsSlug /></Suspense>} />
+                  <Route path=":slug/:name" element={<Suspense fallback={DOCS_ROUTE_FALLBACK}><DocPage /></Suspense>} />
                 </Route>
                 <Route path="/apps/:appName/*" element={<AppContent />} />
                 {/* Internal authed form — same renderer as `/f/:slug`, different

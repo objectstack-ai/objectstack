@@ -14,7 +14,7 @@
  * | field                         | refused when                                                                 |
  * |-------------------------------|------------------------------------------------------------------------------|
  * | `organization_id`             | the row lands in no organization (non-null: a deployment-wide rule is a declared one) |
- * | `name`                        | not snake_case, or a declared assignment rule's name (ADR-0131 D4, one namespace) |
+ * | `name`                        | not text, or a declared assignment rule's name (ADR-0131 D4, one namespace); its snake_case shape is the declared `assignment_rule_name_shape` rule's, in the caller's language |
  * | `object_name`                 | not a registered object, or one with no ownership-queue column to route by   |
  * | the entry columns             | the shape the stack schema refuses for a declared entry (`AssignmentRuleSchema`) |
  * | `criteria`, `load`            | the engine's CEL paths cannot compile it (`assignmentExpressionRefusals`)     |
@@ -41,6 +41,7 @@ import {
   organizationMemberStanding,
 } from '@objectstack/objectql';
 import { resolveDeclaredName, type DeclaredNameAnswer } from './package-scoped-declarations.js';
+import { ASSIGNMENT_RULE_NAME_PATTERN } from './objects/sys-assignment-rule.object.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -50,7 +51,7 @@ export const ASSIGNMENT_RULE_GUARD_PACKAGE = 'plugin-sharing:assignment-rule-gua
 /** The registry type of a declared assignment rule. */
 const ASSIGNMENT_RULE_TYPE = 'assignment_rule';
 
-const RULE_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+const RULE_NAME_PATTERN = new RegExp(ASSIGNMENT_RULE_NAME_PATTERN);
 
 /** The columns a patch must touch for the update to be re-judged. */
 const JUDGED_COLUMNS = [
@@ -160,14 +161,19 @@ export async function assignmentRuleRowIssues(
     });
   }
 
+  // A text name of the wrong SHAPE is the declared `assignment_rule_name_shape`
+  // rule's to refuse (`objects/sys-assignment-rule.object.ts`): the engine
+  // judges it after this hook and words it in the caller's locale from the
+  // bundle's `_validations` entry, as `sys_queue`'s name is. Only a value that
+  // is not text at all, which that rule does not judge, is refused here.
   const name = present(row.name);
-  if (name !== null && !RULE_NAME_PATTERN.test(name)) {
+  if (row.name != null && typeof row.name !== 'string') {
     issues.push({
       field: 'name',
       code: 'invalid_format',
-      message: `An assignment rule name is a machine name — lowercase letters, digits and underscores, starting with a letter (got ${JSON.stringify(name)}).`,
+      message: `An assignment rule name is a machine name — lowercase letters, digits and underscores, starting with a letter (got ${JSON.stringify(row.name)}).`,
     });
-  } else if (name !== null) {
+  } else if (name !== null && RULE_NAME_PATTERN.test(name)) {
     const declared = declaredRuleAnswer(engine, name);
     if (declared.status === 'resolved') {
       issues.push({

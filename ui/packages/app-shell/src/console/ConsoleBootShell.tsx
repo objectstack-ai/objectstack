@@ -56,9 +56,16 @@ import {
   SkeletonPage,
 } from '../skeletons/index.js';
 import { skeletonKindForPath, type SkeletonKind } from './skeletonKindForPath.js';
+import { landingAwareSkeletonKind, readLastLandingKind } from './lastLandingKind.js';
 
 /** An app route: `/apps/:app` and everything under it. */
 const APP_ROUTE = /^\/apps\/[^/]+(?:\/|$)/;
+
+/**
+ * `/` and `/home`: the routes that resolve the landing and hand off to an app
+ * root, whose own landing then draws the kind `lastLandingKind` keeps.
+ */
+const LANDING_RESOLVER_ROUTE = /^\/(?:home\/?)?$/;
 
 /**
  * The skeleton drawn for one {@link SkeletonKind} (objectstack#39927): `page`
@@ -106,8 +113,9 @@ export function RouteMetadataSkeleton({
 const SIDEBAR_ROWS = ['w-[72%]', 'w-[58%]', 'w-[80%]', 'w-[64%]', 'w-[50%]', 'w-[68%]'];
 
 /**
- * The console chrome's frame, empty: see the file header. Drawn on an app
- * route only, after the session answer.
+ * The console chrome's frame, empty: see the file header. Drawn after the
+ * session answer on an app route, and from 768 px up on `/` and `/home` when
+ * a landing kind is kept ({@link ConsoleBootFallback}).
  */
 export function ConsoleBootShell() {
   // Before the sidebar provider reads its cookie, as `ConsoleLayout` does
@@ -116,8 +124,14 @@ export function ConsoleBootShell() {
   useState(primeConsoleSidebarOpen);
   const { pathname, search } = useLocation();
   const appSubPath = pathname.split('/').filter(Boolean).slice(2).join('/');
-  // objectstack#39926 — the slot's shape from the URL, as `AppContent` draws it.
-  const skeletonKind = skeletonKindForPath(appSubPath, search);
+  const phone = usePhoneViewport();
+  // objectstack#39926 — the slot's shape from the URL, as `AppContent` draws
+  // it. objectstack#39928 — an app root's URL names no entry, nor do `/` and
+  // `/home` (which land in one), so from 768 px up they draw the kind the last
+  // landing drew, as `AppContent`'s app-root slot does; a phone's root is its
+  // menu and keeps `home`.
+  const urlSkeletonKind: SkeletonKind = APP_ROUTE.test(pathname) ? skeletonKindForPath(appSubPath, search) : 'home';
+  const skeletonKind = phone ? urlSkeletonKind : landingAwareSkeletonKind(urlSkeletonKind);
   // The shape the chrome will have on this route, from the same predicates
   // `ConsoleLayout` reads, so nothing the frame draws is removed when the
   // chrome lands. From 768 px up an app draws no top bar: the app menu, the
@@ -126,7 +140,6 @@ export function ConsoleBootShell() {
   // which draws its own (objectstack#28483). An app's docs page is an app
   // page like the others from 768 px up (objectstack#37150); on a phone it
   // mounts no sidebar and keeps the bar (objectstack#35424).
-  const phone = usePhoneViewport();
   const phoneDocsPage = phone && isAppDocsPath(pathname);
   const recordPageOwnsTopBar = phone && isRecordPagePath(pathname);
   const desktopSidebar = !phone;
@@ -195,8 +208,11 @@ export function ConsoleBootShell() {
 
 /**
  * The console's boot-gate fallback: {@link ConsoleBootShell} on an app route
- * once the session has answered with a user, the splash everywhere else (the
- * session read itself, `/home`, the auth surfaces, a host with no router).
+ * once the session has answered with a user, and on `/` and `/home` too from
+ * 768 px up when the last landing's kind is kept (objectstack#39928: they land
+ * in an app root, which draws that kind); the splash everywhere else (the
+ * session read itself, a first `/home`, the auth surfaces, a host with no
+ * router).
  */
 export function ConsoleBootFallback() {
   return useInRouterContext() ? <RoutedBootFallback /> : <LoadingScreen />;
@@ -205,6 +221,9 @@ export function ConsoleBootFallback() {
 function RoutedBootFallback() {
   const { pathname } = useLocation();
   const { isLoading, user } = useAuth();
-  if (isLoading || !user || !APP_ROUTE.test(pathname)) return <LoadingScreen />;
-  return <ConsoleBootShell />;
+  const phone = usePhoneViewport();
+  if (isLoading || !user) return <LoadingScreen />;
+  if (APP_ROUTE.test(pathname)) return <ConsoleBootShell />;
+  if (!phone && LANDING_RESOLVER_ROUTE.test(pathname) && readLastLandingKind()) return <ConsoleBootShell />;
+  return <LoadingScreen />;
 }

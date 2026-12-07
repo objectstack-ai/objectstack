@@ -27,6 +27,7 @@ import {
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import {
   PACKAGE_DOC_CONTENTS_MAX_ENTRIES,
+  PACKAGE_DOC_QUESTION_SCOPE,
   PACKAGE_DOC_SEARCH_MAX_RESULTS,
   READ_PACKAGE_DOC_MAX_CHARS,
   READ_PACKAGE_DOC_TOOL_NAME,
@@ -169,6 +170,20 @@ describe('[#35442] the app-docs pair registers where the bridge carries both mem
       { terms: ['回款'], package: 'crm' },
       { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS, maxContents: PACKAGE_DOC_CONTENTS_MAX_ENTRIES },
     ]]);
+  });
+
+  it('[#39778] the description\'s lead sentence carries the answer-order rule\'s trigger, word for word', async () => {
+    const json = await rpc(runtime, makeBridge(), { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const description: string = json.result.tools.find((t: any) => t.name === SEARCH_PACKAGE_DOCS_TOOL_NAME).description;
+    expect(description.startsWith(
+      'Find pages in the manuals of the apps installed here that contain business words, before you answer what a '
+        + `term means, how a process works or ${PACKAGE_DOC_QUESTION_SCOPE}, even when the question is phrased as `
+        + 'general business advice. ',
+    )).toBe(true);
+    const instructions = await instructionsOf(runtime, makeBridge());
+    expect(instructions, 'the same trigger rides the initialize text').toContain(
+      `For a question about the installed apps or ${PACKAGE_DOC_QUESTION_SCOPE}, even as general advice, read their manuals`,
+    );
   });
 
   it('[#38445] the description says a search with no hit lists the readable pages, capped, and what to do with them', async () => {

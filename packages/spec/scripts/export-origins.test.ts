@@ -51,6 +51,7 @@ const ENTRY_NAMESPACES: ReadonlyArray<[string, () => Promise<object>]> = [
   ['./api', () => import('../src/api/index')],
   ['./api-assembled', () => import('../src/api-assembled/index')],
   ['./automation', () => import('../src/automation/index')],
+  ['./browser-safe', () => import('../src/browser-safe/index')],
   ['./contracts', () => import('../src/contracts/index')],
   ['./data', () => import('../src/data/index')],
   ['./identity', () => import('../src/identity/index')],

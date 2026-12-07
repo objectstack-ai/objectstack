@@ -417,6 +417,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "Por objeto"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "El nombre debe empezar por una letra minúscula y usar solo letras minúsculas, dígitos y guiones bajos, por ejemplo route_web_leads. Identifica la regla y no puede ser el nombre de una regla que proporciona una aplicación instalada."
+      }
     }
   }
 };

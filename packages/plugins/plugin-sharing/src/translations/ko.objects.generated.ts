@@ -417,6 +417,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "객체별"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다(예: route_web_leads). 이름은 규칙을 식별하며, 설치된 앱이 제공하는 규칙의 이름과 같을 수 없습니다."
+      }
     }
   }
 };

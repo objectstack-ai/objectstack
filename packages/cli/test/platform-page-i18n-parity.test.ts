@@ -24,6 +24,7 @@
 import { describe, it, expect } from 'vitest';
 import { CLOUD_CONNECTION_UI_BUNDLE } from '@objectstack/cloud-connection';
 import { CONNECT_AGENT_UI_BUNDLE } from '@objectstack/mcp';
+import { AUTHORIZED_ASSISTANTS_UI_BUNDLE } from '@objectstack/plugin-auth';
 import { SetupAppTranslations } from '@objectstack/platform-objects';
 import * as PlatformPages from '@objectstack/platform-objects/pages';
 import { PAGE_COMPONENT_COPY_KEYS, translatePage, walkAddressedPageComponents } from '@objectstack/spec/system';
@@ -1030,6 +1031,8 @@ const ALL_PAGE_SOURCES: Array<{ page: Record<string, any>; authoredBy: string }>
   ...([
     [CLOUD_CONNECTION_UI_BUNDLE, '@objectstack/cloud-connection'],
     [CONNECT_AGENT_UI_BUNDLE, '@objectstack/mcp'],
+    // The Account → Security page plugin-auth ships whatever the MCP switch says (#39905).
+    [AUTHORIZED_ASSISTANTS_UI_BUNDLE, '@objectstack/plugin-auth'],
   ] as Array<[{ pages?: Array<Record<string, any>> }, string]>).flatMap(([bundle, authoredBy]) =>
     (bundle.pages ?? []).map((page) => ({ page, authoredBy })),
   ),
@@ -1053,6 +1056,7 @@ describe('`pages.*` default-locale parity (#8764, moved off the nav roster by #1
     expect(SOURCE_BY_NAME.size).toBeGreaterThanOrEqual(4);
     expect([...SOURCE_BY_NAME.keys()].sort()).toEqual(
       expect.arrayContaining([
+        'authorized_assistants',
         'cloud_connection_settings',
         'connect_agent',
         'sys_organization_detail',

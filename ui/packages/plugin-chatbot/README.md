@@ -459,6 +459,9 @@ When an answer carries a verified record-citations part (the
 `data-record-citations` part, `RecordCitationsSchema` in `@objectstack/spec/ai`),
 the console draws it beside that block, one chip per citation showing the quoted
 passage, and verifies nothing again; a part that does not parse draws nothing.
+Nothing is listed before the turn draws an answer (text, a question card, or,
+once the turn has ended, a chart or a draft review): the list reaches the chat
+before the answer's first word.
 The chips appear on a live answer whose stream carries the part, and are drawn
 again when the conversation is reloaded or reopened: the history rebuild, the
 display cache and the `useObjectChat` store rebuild keep the data parts one
