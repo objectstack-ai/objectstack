@@ -34,6 +34,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The sidebar reaches the capability lint (via PhoneAppHome → HomePage), which
+// loads @objectstack/lint lazily: pay that load at collection, not in a case.
+import '@objectstack/lint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
