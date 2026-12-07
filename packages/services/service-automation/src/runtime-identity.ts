@@ -325,6 +325,14 @@ export interface SeededRunContext extends AutomationContext {
    */
   onBehalfOf?: RunDelegation;
   /**
+   * [ADR-0090 D10] The OAuth client of the delegated agent that started the
+   * run, forwarded by the launch door beside {@link onBehalfOf}. Read by the
+   * resume doors alone (`suspendedRunDelegation`): a delegated agent resumes
+   * only a run that carries its own delegation. Never part of a data
+   * operation's envelope. Removed with {@link onBehalfOf} by a decision.
+   */
+  performedBy?: { clientId: string };
+  /**
    * Who TRIGGERED the run, recorded when a human decision moved the run's
    * acting identity (`userId`) to the decider (ruling A on `FlowSchema.runAs`;
    * `AutomationEngine.resolveDecisionSegmentContext` is the only writer).

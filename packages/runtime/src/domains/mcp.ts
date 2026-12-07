@@ -8,6 +8,7 @@
  * Fetch-Request normalization ride along as family helpers.
  */
 
+import { DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { isMcpServerEnabled, resolveQueryReadPageCap } from '@objectstack/types';
 import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, deriveAiFaceName } from '@objectstack/spec/ai';
 import type { ErrorCode, MetadataProtocol } from '@objectstack/spec/api';
@@ -2537,6 +2538,10 @@ function notResumableRunMessage(runId: string): string {
  *     get the same code, status and message. This is the existence
  *     non-disclosure #16370 used for records: an agent learns nothing about a
  *     run id it did not start.
+ *     [ADR-0090 D10] A caller that is an OAuth-delegated agent is admitted
+ *     only to a run whose stored context carries its own delegation (the
+ *     same delegator and the same agent client); any other run is refused
+ *     403 `PERMISSION_DENIED` (`delegated-resume-admission.ts`).
  *  3. **Which action admits it.** The run records its flow and its object, not
  *     the action that started it. So the candidates are the `type: 'flow'`
  *     actions whose `target` is the run's flow, on the run's object (the
@@ -2658,6 +2663,11 @@ export async function resumeActionRun(
     if (!run || run.status !== 'paused' || !callerId || trigger?.userId !== callerId) {
         throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
+    // [ADR-0090 D10] A delegated agent resumes only a run that carries its
+    // own delegation: the run's stored context is what the resumed segment
+    // runs on, and a run the person started herself carries her whole reach.
+    const delegatedRefusal = await delegatedResumeRefusal(automation, runId, ec);
+    if (delegatedRefusal) throw resumeDoorError(deps, delegatedRefusal, DELEGATED_RESUME_DENY_STATUS);
 
     // ── 3. the flow action that admits it, through run_action's gates ────────
     // [ADR-0150 D4, #31696] A run of a flow name two packages hold carries its

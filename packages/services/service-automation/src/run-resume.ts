@@ -24,6 +24,7 @@ import type { AutomationContext, AutomationResult, ResumeSignal } from '@objects
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
+import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -448,11 +449,18 @@ async function deciderSegmentContext(
     // The stamp of the write that STARTED the run is never carried over:
     // whoever was at the keyboard then did not make this decision.
     const impersonatedBy = decisionImpersonatorOf(signal);
+    // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
+    // segment bounded as that delegation (`run-decision-delegation.ts`).
+    const delegation = decisionDelegationOf(signal);
     if (context?.userId === decider) {
-        if (context.impersonatedBy === impersonatedBy) return context;
+        if (context.impersonatedBy === impersonatedBy && !delegation) return context;
         const same: AutomationContext = { ...context };
         if (impersonatedBy) same.impersonatedBy = impersonatedBy;
         else delete same.impersonatedBy;
+        if (!delegation) return same;
+        boundAsDecisionDelegation(same, delegation);
+        if (same.runAs === 'system') return same;
+        await this.seedRunGrants(run.flowName, same, 'deciding');
         return same;
     }
     const switched: SeededRunContext = {
@@ -474,8 +482,10 @@ async function deciderSegmentContext(
     // [ADR-0151 D3] The trigger user's kind is theirs too: a decider is
     // resolved afresh, and only an account is an agent.
     delete switched.principalKind;
-    // [ADR-0090 D10] So is a delegation: the decider acts for themselves.
+    // [ADR-0090 D10] So is a delegation: the decider acts for themselves,
+    // or through the delegation the decision names, bound below.
     delete switched.onBehalfOf;
+    delete switched.performedBy;
     // The impersonating administrator belonged to the write that STARTED the
     // run: the segment the decider owns names only the administrator, if any,
     // who made THIS decision while impersonating the decider.
@@ -486,6 +496,9 @@ async function deciderSegmentContext(
     // the submitter. Removed on both postures, and seeded for the decider
     // below like their grants.
     delete switched.email;
+    // [ADR-0090 D10] The decider's delegation, when the decision names one:
+    // the ceiling is the segment's grants, never the person's resolved reach.
+    if (delegation) boundAsDecisionDelegation(switched, delegation);
     // A system run keeps its elevation: attribution moves, no grant is resolved.
     if (switched.runAs === 'system') return switched;
     await this.seedRunGrants(run.flowName, switched, 'deciding');

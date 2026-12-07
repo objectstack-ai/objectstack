@@ -407,6 +407,16 @@ export interface StrandedContinuationSignal {
    * carried none.
    */
   impersonatedBy?: string;
+  /**
+   * [ADR-0090 D10] The delegation the original resume named beside
+   * {@link resumedBy}, so a replay bounds the decider's segment exactly as
+   * the decision did. Absent when the original carried none.
+   */
+  onBehalfOf?: { userId: string };
+  /** [ADR-0090 D10] The delegated agent's client, beside {@link onBehalfOf}. */
+  performedBy?: { clientId: string };
+  /** [ADR-0090 D10] The delegated agent's scope ceiling, beside {@link onBehalfOf}. */
+  permissions?: string[];
 }
 
 /**

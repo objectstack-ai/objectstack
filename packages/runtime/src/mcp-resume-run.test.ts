@@ -123,6 +123,8 @@ interface Run {
     recordId?: string;
     /** The screens still to answer; `null` for a pause on a non-screen node. */
     screens: unknown[] | null;
+    /** The context the run was started with, which a resumed segment runs on. */
+    ctx?: any;
 }
 
 /**
@@ -150,6 +152,7 @@ function makeEngine() {
                 object: ctx?.object,
                 recordId: ctx?.record?.id,
                 screens: [...(FLOW_SCREENS[flowName] ?? [])],
+                ctx,
             });
             return { success: true, status: 'paused', runId, durationMs: 1, screen: FLOW_SCREENS[flowName]?.[0] };
         }),
@@ -164,6 +167,17 @@ function makeEngine() {
                 trigger: { type: 'manual', userId: run.userId, object: run.object, recordId: run.recordId },
                 steps: [],
             };
+        }),
+        // [ADR-0090 D10] The engine's read of the delegation a paused run's
+        // stored context carries (`suspendedRunDelegation`, pinned on the
+        // real engine in `@objectstack/service-automation`).
+        suspendedRunDelegation: vi.fn(async (runId: string) => {
+            const run = runs.get(runId);
+            if (!run || run.status !== 'paused') return null;
+            const delegator = run.ctx?.onBehalfOf?.userId;
+            if (typeof delegator !== 'string' || !delegator) return {};
+            const clientId = run.ctx?.performedBy?.clientId;
+            return { onBehalfOf: { userId: delegator, principalKind: 'human' }, ...(typeof clientId === 'string' ? { clientId } : {}) };
         }),
         getSuspendedScreen: vi.fn(async (runId: string) => {
             const run = runs.get(runId);
@@ -457,7 +471,11 @@ describe('MCP resumeRun — (b) a caller who may not resume is refused before th
         const h = makeHarness();
         // Started as the engine would have it: `run_action` itself hands a
         // gated call off now, so it starts no run to resume.
-        const started: any = await h.engine.execute(CONFIRMED.target, { userId: 'u1', object: OBJECT, record: { id: 'lead_1' } });
+        // The run is the agent's own: it carries the agent's delegation.
+        const started: any = await h.engine.execute(CONFIRMED.target, {
+            userId: 'u1', object: OBJECT, record: { id: 'lead_1' },
+            principalKind: 'agent', onBehalfOf: { userId: 'u1', principalKind: 'human' }, performedBy: { clientId: 'client_a' },
+        });
         for (const input of [{ values: { subject: 'x' } }, { values: { subject: 'x' }, confirm: true }]) {
             const refused = await refusalOf(h.bridgeFor('u1').resumeRun(started.runId, input));
             expect(refused, JSON.stringify(input)).toMatchObject({ code: 'ACTION_CONFIRMATION_REQUIRED', status: 428 });
@@ -483,7 +501,10 @@ describe('[ADR-0151 D3 rule 3] MCP resumeRun — an AI service account does not 
     /** An AI service account: an agent principal acting for itself. */
     const ACCOUNT_EC = { userId: 'bot_1', principalKind: 'agent', systemPermissions: [] as string[] };
     /** An OAuth-delegated agent: it acts for the person it names. */
-    const DELEGATED_EC = { userId: 'u1', principalKind: 'agent', onBehalfOf: { userId: 'u1', principalKind: 'human' }, systemPermissions: [] as string[] };
+    const DELEGATED_EC = {
+        userId: 'u1', principalKind: 'agent', onBehalfOf: { userId: 'u1', principalKind: 'human' },
+        performedBy: { clientId: 'client_a' }, systemPermissions: [] as string[],
+    };
 
     it('an account\'s resume of a confirmation-gated action is refused 428 with the confirmation member and without it: nothing resumed, no record read, no invocation row', async () => {
         const h = makeHarness({ audit: true });
@@ -516,7 +537,11 @@ describe('[ADR-0151 D3 rule 3] MCP resumeRun — an AI service account does not 
 
     it('[#33690] a delegated agent is not an account: its gated resume reaches the hand-off step (no service here: reason no_confirmation_service), with the member and without it', async () => {
         const h = makeHarness();
-        const started: any = await h.engine.execute(CONFIRMED.target, { userId: 'u1', object: OBJECT, record: { id: 'lead_1' } });
+        // The run is the agent's own: it carries the agent's delegation.
+        const started: any = await h.engine.execute(CONFIRMED.target, {
+            userId: 'u1', object: OBJECT, record: { id: 'lead_1' },
+            principalKind: 'agent', onBehalfOf: { userId: 'u1', principalKind: 'human' }, performedBy: { clientId: 'client_a' },
+        });
         for (const input of [{ values: { subject: 'x' } }, { values: { subject: 'x' }, confirm: true }]) {
             const refused = await refusalOf(h.bridgeAs(DELEGATED_EC).resumeRun(started.runId, input));
             expect(refused).toMatchObject({ code: 'ACTION_CONFIRMATION_REQUIRED', status: 428 });
@@ -932,4 +957,89 @@ describe('MCP resumeRun — a run of a flow name two namespaces hold (ADR-0150 D
             expect([h.engine.resume.mock.calls.length, h.engine.runs.get(runId)?.status]).toEqual([0, 'paused']);
         });
     }
+});
+
+describe('[ADR-0090 D10] MCP resumeRun — a delegated agent resumes only a run that carries its own delegation', () => {
+    /** An OAuth-delegated agent (client `client_a`) acting for u1, on its scope ceiling. */
+    const agentFor = (userId: string, clientId = 'client_a') => ({
+        userId,
+        principalKind: 'agent',
+        onBehalfOf: { userId, principalKind: 'human' },
+        performedBy: { clientId },
+        oauthScopes: ['data:read', 'data:write'],
+        permissions: ['agent_ceiling'],
+        positions: [],
+        systemPermissions: [] as string[],
+    });
+    /** A run started for u1 with a stated context: the context a resumed segment would run on. */
+    const parked = (h: ReturnType<typeof makeHarness>, ctx: Record<string, unknown>) =>
+        h.engine.execute(SCHEDULE.target, { object: OBJECT, record: { id: 'lead_1' }, ...ctx }) as Promise<any>;
+    const delegation = (userId: string, clientId?: string) => ({
+        principalKind: 'agent', onBehalfOf: { userId, principalKind: 'human' },
+        ...(clientId ? { performedBy: { clientId } } : {}), permissions: ['agent_ceiling'], positions: [],
+    });
+
+    it('a run the person started herself: refused PERMISSION_DENIED / 403 before the engine is asked, and the run stays parked for her', async () => {
+        const h = makeHarness({ audit: true });
+        const runId = await startPaused(h); // u1's own run_action
+        const rowsBefore = h.invocations.length;
+        const refused = await refusalOf(h.bridgeAs(agentFor('u1')).resumeRun(runId, { values: { subject: 'x' } }));
+        expect(refused).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+        expect(h.engine.resume).not.toHaveBeenCalled();
+        expect(h.engine.runs.get(runId)?.status).toBe('paused');
+        expect(h.invocations).toHaveLength(rowsBefore);
+        expect(h.engine.tasks).toHaveLength(0);
+
+        // CONTROL: the person resumes her own run.
+        const done = await h.bridgeFor('u1').resumeRun(runId, { values: { subject: 'mine' } });
+        expect(done).toMatchObject({ ok: true, action: SCHEDULE.name });
+        expect(h.engine.tasks).toEqual([expect.objectContaining({ by: 'u1' })]);
+    });
+
+    it('a run the agent started through run_action carries its delegation and ceiling, and the same agent resumes it', async () => {
+        const h = makeHarness();
+        const started = await h.bridgeAs(agentFor('u1')).runAction(SCHEDULE.name, { recordId: 'lead_1' });
+        expect(started.result.status).toBe('paused');
+        const runId = started.result.runId as string;
+        // What the resumed segment runs on: the delegation, its client, the ceiling.
+        expect(h.engine.runs.get(runId)?.ctx).toMatchObject(delegation('u1', 'client_a'));
+        const done = await h.bridgeAs(agentFor('u1')).resumeRun(runId, { values: { subject: 'x' } });
+        expect(done).toMatchObject({ ok: true, action: SCHEDULE.name });
+        expect(h.engine.resume).toHaveBeenCalledTimes(1);
+    });
+
+    for (const [what, ctx] of [
+        ['another agent client for the same person', { userId: 'u1', ...delegation('u1', 'client_b') }],
+        ['a delegation that names no agent client', { userId: 'u1', ...delegation('u1') }],
+        ['a delegation for a different delegator', { userId: 'u1', ...delegation('u2', 'client_a') }],
+        ['no delegation: an AI service account\'s context', { userId: 'u1', principalKind: 'agent' }],
+        ['no delegation: a system run for the person', { userId: 'u1', isSystem: true }],
+    ] as const) {
+        it(`a run carrying ${what}: refused PERMISSION_DENIED / 403, and the run stays parked`, async () => {
+            const h = makeHarness();
+            const started = await parked(h, ctx);
+            const refused = await refusalOf(h.bridgeAs(agentFor('u1')).resumeRun(started.runId, { values: { subject: 'x' } }));
+            expect(refused).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+            expect([h.engine.resume.mock.calls.length, h.engine.runs.get(started.runId)?.status]).toEqual([0, 'paused']);
+        });
+    }
+
+    it('an engine that cannot say what a run carries: the delegated caller is refused, the person is not', async () => {
+        const h = makeHarness();
+        delete (h.engine as any).suspendedRunDelegation;
+        const started = await parked(h, { userId: 'u1', ...delegation('u1', 'client_a') });
+        const refused = await refusalOf(h.bridgeAs(agentFor('u1')).resumeRun(started.runId, { values: { subject: 'x' } }));
+        expect(refused).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+        expect(h.engine.resume).not.toHaveBeenCalled();
+        await h.bridgeFor('u1').resumeRun(started.runId, { values: { subject: 'x' } });
+        expect(h.engine.resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('CONTROL: an AI service account resumes its own run, as before', async () => {
+        const h = makeHarness();
+        h.leads[0].owner = 'bot_1';
+        const started = await parked(h, { userId: 'bot_1', principalKind: 'agent' });
+        const done = await h.bridgeAs({ userId: 'bot_1', principalKind: 'agent', systemPermissions: [] }).resumeRun(started.runId, { values: { subject: 'x' } });
+        expect(done).toMatchObject({ ok: true });
+    });
 });

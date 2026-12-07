@@ -120,6 +120,18 @@ export interface ApprovalResumeSurface {
      */
     impersonatedBy?: string;
     /**
+     * [ADR-0090 D10] The delegation the decider named by {@link resumedBy}
+     * decided through, read off the decision request's context
+     * (`decisionDelegationOf`): a decision a delegated agent makes moves the
+     * run to a segment bounded as that delegation. Absent when the decider
+     * acted for themselves, and never sent without `resumedBy`.
+     */
+    onBehalfOf?: { userId: string };
+    /** [ADR-0090 D10] The delegated agent's client, beside {@link onBehalfOf}. */
+    performedBy?: { clientId: string };
+    /** [ADR-0090 D10] The delegated agent's scope ceiling, beside {@link onBehalfOf}. */
+    permissions?: string[];
+    /**
      * #3801: the engine refuses a resume of an `approval` suspension unless
      * the signal carries this marker — the proof that the resume is the tail
      * of a decision THIS service already authorized and recorded, not a raw
