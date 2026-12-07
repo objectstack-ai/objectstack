@@ -59,7 +59,12 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 
-import type { MetaRef } from '@objectstack/metadata-core';
+import {
+    assertEngineDeleteDispatch,
+    assertEngineFindOnePredicate,
+    assertEngineUpdateDispatch,
+    type MetaRef,
+} from '@objectstack/metadata-core';
 import { SysMetadataRepository, type SysMetadataEngine } from './sys-metadata-repository.js';
 import { CreateOnlyTaken, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 import { ensureMetadataOverlayIndexes } from './migrations/overlay-index.js';
@@ -154,6 +159,7 @@ function makeLiveEngine(pool: pg.Pool) {
             return rows;
         },
         async findOne(table: string, opts: { where: Record<string, unknown>; context?: unknown }) {
+            assertEngineFindOnePredicate(table, opts);
             return (await engine.find(table, { ...opts, limit: 1 }))[0] ?? null;
         },
         async insert(table: string, data: Record<string, unknown>, opts?: { context?: unknown }) {
@@ -166,6 +172,7 @@ function makeLiveEngine(pool: pg.Pool) {
             return { id: rows[0].id as string };
         },
         async update(table: string, data: Record<string, unknown>, opts: { where: Record<string, unknown>; context?: unknown }) {
+            assertEngineUpdateDispatch(data, opts);
             const keys = Object.keys(data);
             const params: unknown[] = keys.map((k) => data[k]);
             const set = keys.map((k, i) => `"${k}" = $${i + 1}`).join(', ');
@@ -173,6 +180,7 @@ function makeLiveEngine(pool: pg.Pool) {
             return { id: String(opts.where.id) };
         },
         async delete(table: string, opts: { where: Record<string, unknown>; context?: unknown }) {
+            assertEngineDeleteDispatch(opts);
             const params: unknown[] = [];
             const result = await on(opts.context).query(`DELETE FROM "${table}" WHERE ${compileWhere(opts.where, params)}`, params);
             return { deleted: result.rowCount ?? 0 };
