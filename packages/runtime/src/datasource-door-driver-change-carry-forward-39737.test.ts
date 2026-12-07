@@ -17,6 +17,12 @@
  * Control: an edit that keeps the driver keeps the credential in all three
  * places.
  *
+ * [#40166] The door decides "same driver" the way the kernel save does
+ * (`resolveDriverId`, an unresolved id compared as written): a respelled driver
+ * keeps the credential in the pool as the row keeps it. A driver change that
+ * omits `config` behaves as one that sends the served config back, so a key
+ * only the OLD driver withholds is dropped and named too.
+ *
  * Composition: `DatasourceAdminServicePlugin` with the real
  * `ObjectStackProtocolImplementation` as its `protocol` service, both over one
  * stub engine holding `sys_metadata`. The legacy row holding an inline
@@ -138,7 +144,8 @@ async function boot(legacy: Row = LEGACY) {
   /** The config every pool the door builds was built from. */
   const pools: Array<{ driver: unknown; config: Row }> = [];
   const driverFactory = {
-    supports: (id: string) => id === 'postgres' || id === 'mysql',
+    // Every id, plugin ids included: the factory is not the subject here.
+    supports: (_id: string) => true,
     create: async (spec: { name: string; driver?: unknown; config?: Row }) => {
       pools.push({ driver: spec.driver, config: { ...(spec.config ?? {}) } });
       return { driver: { name: spec.name } as never, connect: async () => {}, disconnect: async () => {} };
@@ -218,6 +225,93 @@ describe('[#39737] the Setup door over the real kernel save: a driver change sto
     expect(stored.config).toEqual({ ...LEGACY.config, host: 'db2.internal' });
     expect(b.pools.at(-1)).toEqual({ driver: 'postgres', config: stored.config });
     expect((b.registry.get('ledger') as Row).config).toEqual(stored.config);
+    expect(answer).not.toHaveProperty('droppedWithheldKeys');
+  });
+});
+
+const atRestConfigs = (b: Awaited<ReturnType<typeof boot>>) => ({
+  row: b.atRest().config,
+  slot: (b.registry.get('ledger') as Row).config,
+  pool: b.pools.at(-1)?.config,
+});
+
+describe('[#40166] the Setup door reads "same driver" as the kernel save does', () => {
+  it('a respelled driver (postgres to postgresql) with the served config: the row, the registry slot and the pool all keep the stored password', async () => {
+    const b = await boot();
+    const served = await b.door.getDatasource('ledger');
+
+    const answer = await b.door.updateDatasource('ledger', { driver: 'postgresql', config: served!.config });
+
+    expect(b.atRest().driver).toBe('postgresql');
+    const { row, slot, pool } = atRestConfigs(b);
+    expect(row).toEqual(LEGACY.config);
+    expect(pool).toEqual(row);
+    expect(slot).toEqual(row);
+    expect(b.pools.at(-1)?.driver).toBe('postgresql');
+    expect(answer).not.toHaveProperty('droppedWithheldKeys');
+  });
+
+  it('control, a real driver change that omits config: the same outcome as sending the served config back', async () => {
+    const omitted = await boot();
+    const omittedAnswer = await omitted.door.updateDatasource('ledger', { driver: 'mysql' });
+    const sent = await boot();
+    const served = await sent.door.getDatasource('ledger');
+    const sentAnswer = await sent.door.updateDatasource('ledger', { driver: 'mysql', config: served!.config });
+
+    const { row, slot, pool } = atRestConfigs(omitted);
+    expect(row).toEqual({ host: 'db.internal', database: 'ledger', username: 'app' });
+    expect(pool).toEqual(row);
+    expect(slot).toEqual(row);
+    expect(JSON.stringify(omitted.atRest())).not.toContain(PG_SECRET);
+    expect(atRestConfigs(sent)).toEqual({ row, slot, pool });
+    expect(omittedAnswer.droppedWithheldKeys).toEqual(['config.password']);
+    expect(sentAnswer.droppedWithheldKeys).toEqual(omittedAnswer.droppedWithheldKeys);
+  });
+
+  // Keys only the OLD driver withholds: mongo's measured `options` secrets and
+  // turso's `authToken` / `encryptionKey` are withheld by no other driver's
+  // read, so a plugin driver's served form would hold them as written.
+  const MONGO = {
+    name: 'ledger',
+    label: 'Ledger',
+    driver: 'mongodb',
+    config: { url: 'mongodb://db.internal/ledger', options: { key: 'mongo-tls-key-40166', proxyPassword: 'mongo-proxy-40166' } },
+  };
+  const TURSO = {
+    name: 'ledger',
+    label: 'Ledger',
+    driver: 'turso',
+    config: { url: 'libsql://ledger.turso.io', authToken: 'turso-token-40166', encryptionKey: 'turso-enc-40166' },
+  };
+
+  it.each([
+    ['mongodb', MONGO, { url: 'mongodb://db.internal/ledger', options: {} }, ['config.options.key', 'config.options.proxyPassword']],
+    ['turso', TURSO, { url: 'libsql://ledger.turso.io' }, ['config.authToken', 'config.encryptionKey']],
+  ] as const)(
+    'a %s row moved to a plugin driver with config omitted: every key only the old driver withholds is dropped from the row, the slot and the pool, and named',
+    async (_old, legacy, kept, names) => {
+      const b = await boot(legacy as unknown as Row);
+
+      const answer = await b.door.updateDatasource('ledger', { driver: 'acme_plugin_driver' });
+
+      expect(b.atRest().driver).toBe('acme_plugin_driver');
+      const { row, slot, pool } = atRestConfigs(b);
+      expect(row).toEqual(kept);
+      expect(pool).toEqual(row);
+      expect(slot).toEqual(row);
+      expect(answer.droppedWithheldKeys).toEqual(names);
+    },
+  );
+
+  it('control, the same driver with config omitted (a label edit): the row, the slot and the pool keep every stored key', async () => {
+    const b = await boot(MONGO);
+
+    const answer = await b.door.updateDatasource('ledger', { label: 'Ledger 2' });
+
+    const { row, slot, pool } = atRestConfigs(b);
+    expect(row).toEqual(MONGO.config);
+    expect(slot).toEqual(row);
+    expect(pool).toEqual(row);
     expect(answer).not.toHaveProperty('droppedWithheldKeys');
   });
 });
