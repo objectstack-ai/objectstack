@@ -4440,7 +4440,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Taux",
-        help: "1 unité de la devise de référence de l’organisation (Localisation → Devise par défaut) = Taux unités de cette devise. Exemple : devise de référence USD, devise EUR, taux 0,92 signifie 1 USD = 0,92 EUR."
+        help: "1 unité de la devise de référence de l’organisation (Configuration → Paramètres de l’entreprise → Langue et région → Devise par défaut) = Taux unités de cette devise. Exemple : devise de référence USD, devise EUR, taux 0,92 signifie 1 USD = 0,92 EUR."
       },
       effective_date: {
         label: "Date d’effet",
@@ -4459,7 +4459,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "Tous",
-        description: "1 unité de la devise de référence de l’organisation (Localisation → Devise par défaut) = Taux unités de cette devise. Exemple : devise de référence USD, devise EUR, taux 0,92 signifie 1 USD = 0,92 EUR.",
+        description: "1 unité de la devise de référence de l’organisation (Configuration → Paramètres de l’entreprise → Langue et région → Devise par défaut) = Taux unités de cette devise. Exemple : devise de référence USD, devise EUR, taux 0,92 signifie 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Aucun taux de change pour le moment",
           message: "Ajoutez une ligne par devise pour chaque date à laquelle son taux change, par exemple une ligne par devise au début de chaque mois."

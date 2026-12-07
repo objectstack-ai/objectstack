@@ -38,6 +38,7 @@ export const fr: TranslationData = {
         nav_account_menu_settings: { label: 'Paramètres du compte' },
         nav_account_menu_setup: { label: 'Configuration' },
         nav_account_profile: { label: 'Profil' },
+        nav_account_preferences: { label: 'Préférences' },
         nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Paramètres de notification' },
         nav_account_approvals: { label: 'Mes approbations en attente' },

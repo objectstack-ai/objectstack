@@ -3669,6 +3669,9 @@ const de = {
     conversationUnavailable: "Diese Unterhaltung ist nicht mehr verfügbar",
     appUnavailable: "App nicht verfügbar",
     starredWhen: "Als Favorit markiert {{time}}",
+    allFavorites: "Alle Favoriten",
+    favoritesUnowned: "Sonstige",
+    favoriteEvicted: "Limit von {{max}} Favoriten erreicht: „{{name}}“ wurde aus den Favoriten entfernt",
     allReports: "Alle Berichte",
     collapse: 'Seitenleiste einklappen',
     expand: 'Seitenleiste ausklappen',
@@ -4290,6 +4293,16 @@ const de = {
     preferences: "Einstellungen",
     theme: "Design",
     language: "Sprache",
+    languageSearch: 'Sprachen suchen',
+    languageDialogDescription: 'Die Sprache der Oberfläche und der Nachrichten, die an Sie gesendet werden.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Ihre Sprache, Ihr Design und Ihre Benachrichtigungen',
+      accountTitle: 'Dieses Konto',
+      accountDescription: 'Die Sprache der Oberfläche und der Benachrichtigungen und Nachrichten an Sie, wo immer Sie sich anmelden.',
+      browserTitle: 'Dieser Browser',
+      browserDescription: 'Nur in diesem Browser gespeichert. Andere Browser oder Geräte behalten ihre eigenen Einstellungen.',
+    },
   },
   report: {
     total: "Gesamt",

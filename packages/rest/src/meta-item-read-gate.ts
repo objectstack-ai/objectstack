@@ -2500,17 +2500,18 @@ export const META_ITEM_CALLER_PACKAGE_TYPES: readonly string[] = Object.freeze([
  * **Measured** from the handler and the helper it calls: `force` (the
  * destructive-change acknowledgement), `package` (the saved row's binding,
  * `metaItemPackageBinding`), and `mode` and [#24395] `surface` (the save's
- * authoring surface) — both read a frame down, by `metaSaveRequestOptions`
+ * authoring surface) and [#39998] `createOnly` (the save's create intent) —
+ * read a frame down, by `metaSaveRequestOptions`
  * (`./meta-save-request.ts`), beside the `If-Match` / `If-None-Match` headers
  * it reads. The capability, walled-catalog and actor gates read the session,
- * not the query. The same four names the door's multiplicity guard declares.
+ * not the query. The same names the door's multiplicity guard declares.
  *
  * ⛔ No member selector: the save is BODY-addressed (ruling 6116165299) — the
  * member it writes is named by the body's own discriminator field
  * (`email_template`'s `locale`), and `SaveMetaItemRequest` declares no
  * selector. A `?member=zh-CN` beside an `en-US` body is refused, not read.
  */
-export const META_ITEM_SAVE_PARAMS: readonly string[] = ['force', 'package', 'mode', 'surface'];
+export const META_ITEM_SAVE_PARAMS: readonly string[] = ['force', 'package', 'mode', 'surface', 'createOnly'];
 
 /**
  * [#23072] The closed set of `GET {metaPath}/:type/:name/layers`.

@@ -4440,7 +4440,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Rate",
-        help: "1 unit of the organization's home currency (Localization → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR."
+        help: "1 unit of the organization's home currency (Setup → Company Settings → Language & Region → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR."
       },
       effective_date: {
         label: "Effective Date",
@@ -4459,7 +4459,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "All",
-        description: "1 unit of the organization's home currency (Localization → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR.",
+        description: "1 unit of the organization's home currency (Setup → Company Settings → Language & Region → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR.",
         emptyState: {
           title: "No exchange rates yet",
           message: "Add one row per currency for each date its rate changes, for example one row per currency at the start of each month."

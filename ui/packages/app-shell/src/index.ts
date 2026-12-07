@@ -192,6 +192,15 @@ export {
   ConnectionStatus,
   ActivityFeed,
   LocaleSwitcher,
+  // The one language list (objectstack#39902): the account menu's dialog, the
+  // Account app's Preferences page and the sign-in globe draw it.
+  LanguageOptions,
+  useLanguageOptions,
+  orderLanguages,
+  englishLanguageName,
+  LanguageDialog,
+  // The inbox announcement switches, drawn on the Preferences page.
+  NotificationPreferencesMenu,
   ModeToggle,
   PreviewBadge,
   AuthPageLayout,
@@ -201,7 +210,14 @@ export {
   // `@object-ui/layout`'s `PageHeader`, a different component.
   ConsolePageHeader,
 } from './layout/index.js';
-export type { ActivityItem, ConsolePageHeaderProps } from './layout/index.js';
+export type {
+  ActivityItem,
+  ConsolePageHeaderProps,
+  LanguageOptionsProps,
+  LanguageOptionsState,
+  LanguageLeadingOption,
+  LanguageDialogProps,
+} from './layout/index.js';
 
 // Top-level chrome (dialogs, providers, error boundaries)
 export {

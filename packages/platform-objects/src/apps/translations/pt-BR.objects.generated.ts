@@ -4440,7 +4440,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Taxa",
-        help: "1 unidade da moeda local da organização (Localização → Moeda padrão) = Taxa unidades desta moeda. Exemplo: moeda local USD, moeda EUR, taxa 0.92 significa 1 USD = 0.92 EUR."
+        help: "1 unidade da moeda local da organização (Configuração → Configurações da empresa → Idioma e região → Moeda padrão) = Taxa unidades desta moeda. Exemplo: moeda local USD, moeda EUR, taxa 0.92 significa 1 USD = 0.92 EUR."
       },
       effective_date: {
         label: "Data de vigência",
@@ -4459,7 +4459,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "Todas",
-        description: "1 unidade da moeda local da organização (Localização → Moeda padrão) = Taxa unidades desta moeda. Exemplo: moeda local USD, moeda EUR, taxa 0.92 significa 1 USD = 0.92 EUR.",
+        description: "1 unidade da moeda local da organização (Configuração → Configurações da empresa → Idioma e região → Moeda padrão) = Taxa unidades desta moeda. Exemplo: moeda local USD, moeda EUR, taxa 0.92 significa 1 USD = 0.92 EUR.",
         emptyState: {
           title: "Nenhuma taxa de câmbio ainda",
           message: "Adicione uma linha por moeda para cada data em que a taxa dela muda, por exemplo uma linha por moeda no início de cada mês."

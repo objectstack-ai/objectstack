@@ -38,6 +38,7 @@ export const zhHant: TranslationData = {
         nav_account_menu_settings: { label: '帳戶設定' },
         nav_account_menu_setup: { label: '系統設定' },
         nav_account_profile: { label: '個人資料' },
+        nav_account_preferences: { label: '偏好' },
         nav_account_notifications: { label: '通知' },
         nav_account_notification_settings: { label: '通知設定' },
         nav_account_approvals: { label: '待我核准' },

@@ -3747,6 +3747,9 @@ const fr = {
     conversationUnavailable: "Cette conversation n’est plus disponible",
     appUnavailable: "Application indisponible",
     starredWhen: "Ajouté aux favoris {{time}}",
+    allFavorites: "Tous les favoris",
+    favoritesUnowned: "Autres",
+    favoriteEvicted: "Limite de {{max}} favoris atteinte : « {{name}} » a été retiré des favoris",
     allReports: "Tous les rapports",
     collapse: 'Réduire la barre latérale',
     expand: 'Développer la barre latérale',
@@ -4381,6 +4384,16 @@ const fr = {
     preferences: "Préférences",
     theme: "Thème",
     language: "Langue",
+    languageSearch: 'Rechercher une langue',
+    languageDialogDescription: 'La langue de l\'interface et des messages qui vous sont envoyés.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Votre langue, votre thème et vos notifications',
+      accountTitle: 'Ce compte',
+      accountDescription: 'La langue de l\'interface et des notifications et messages qui vous sont envoyés, où que vous vous connectiez.',
+      browserTitle: 'Ce navigateur',
+      browserDescription: 'Conservé dans ce navigateur uniquement. Un autre navigateur ou appareil garde ses propres réglages.',
+    },
   },
   report: {
     total: "Total",

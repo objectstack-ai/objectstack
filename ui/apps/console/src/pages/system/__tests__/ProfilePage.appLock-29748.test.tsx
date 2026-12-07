@@ -113,10 +113,10 @@ afterEach(() => {
   translate.mockClear();
 });
 
-/** Render, and let the language card's row read settle so a missing row is not a race. */
+/** Render, and let the page's first paint settle so a missing row is not a race. */
 async function renderPage() {
   const utils = render(<ProfilePage />);
-  await waitFor(() => expect(screen.getByTestId('profile-language-select')).toBeInTheDocument());
+  await waitFor(() => expect(document.getElementById('profile-name')).toBeInTheDocument());
   return utils;
 }
 

@@ -30,11 +30,12 @@ describe("the account app's withdrawn Mobile App entry", () => {
     expect(items.filter((item) => item.componentRef === 'account:mobile_app')).toEqual([]);
   });
 
-  it('Profile is followed directly by the Inbox group', () => {
+  it('Profile is followed by Preferences (#39902), then directly by the Inbox group', () => {
     const ids = (ACCOUNT_APP.navigation as NavItem[]).map((item) => item.id);
     const profile = ids.indexOf('nav_account_profile');
     expect(profile, 'the account app lost its Profile entry').toBeGreaterThanOrEqual(0);
-    expect(ids[profile + 1]).toBe('grp_account_inbox');
+    expect(ids[profile + 1]).toBe('nav_account_preferences');
+    expect(ids[profile + 2]).toBe('grp_account_inbox');
   });
 
   it('its label left the packs with it', () => {
