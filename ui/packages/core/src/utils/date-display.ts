@@ -650,13 +650,24 @@ export function formatDate(value: string | Date | number, style?: string, option
     return formatRelativeDate(date, options);
   }
   
-  // Default format: locale-aware human-readable. Drop the year when it
-  // matches the current year — Salesforce / HubSpot / Linear all do this
-  // because the year is rarely useful for in-progress records and the
-  // verbose "2026年7月21日" form crowds cards and table cells. Past- /
-  // future-year dates keep the year so users can disambiguate. A caller
-  // whose dates are read side by side opts out with `alwaysShowYear`
-  // (objectui#13331).
+  return dayFace(date, zone, options);
+}
+
+/**
+ * The DAY a date names, as every absolute date face draws it: `formatDate`'s
+ * default face and the date half of `formatDateTime`'s compact face
+ * (objectstack#39988). One rule, so a `date` and a `datetime` on one record
+ * page or in one grid write the same day the same way (`2026年6月17日` beside
+ * `2026年6月17日 下午10:30`, never beside `2026/6/17 下午10:30`).
+ *
+ * Locale-aware and human-readable. The year is dropped when it matches the
+ * current year — Salesforce / HubSpot / Linear all do this because the year is
+ * rarely useful for in-progress records and the verbose "2026年7月21日" form
+ * crowds cards and table cells. Past- / future-year dates keep the year so
+ * users can disambiguate. A caller whose dates are read side by side opts out
+ * with `alwaysShowYear` (objectui#13331).
+ */
+function dayFace(date: Date, zone: string | undefined, options?: DateDisplayOptions): string {
   const isCurrentYear = dayIn(date, zone).year === dayIn(new Date(), displayTimeZone).year;
   return date.toLocaleDateString(options?.locale, {
     year: isCurrentYear && options?.alwaysShowYear !== true ? undefined : 'numeric',
@@ -667,8 +678,44 @@ export function formatDate(value: string | Date | number, style?: string, option
 }
 
 /**
+ * The CLOCK TIME a value names, as every compact time face draws it: the time
+ * half of `formatDateTime`'s compact face, and a `time` field's own face
+ * ({@link formatTimeOfDay}, objectstack#39988). One rule, so a `time` beside a
+ * `datetime` reads its clock the same way (`下午2:30` beside
+ * `6月17日 下午10:30` in `zh-CN`, `2:30 pm` in `en-US`).
+ *
+ * `hour12` stays declared: this is the compact Airtable-style cell, and the
+ * 12-hour face is its design, not a locale artefact. Locales that write no
+ * am/pm marker simply ignore it. `seconds` adds the seconds (and a non-zero
+ * fraction), which only {@link formatTimeOfDay} asks for.
+ */
+function clockFace(
+  date: Date,
+  zone: string | undefined,
+  locale: string | undefined,
+  seconds?: { fractionDigits: 0 | 1 | 2 | 3 },
+): string {
+  return date.toLocaleTimeString(locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(seconds ? { second: '2-digit' as const } : {}),
+    ...(seconds && seconds.fractionDigits > 0 ? { fractionalSecondDigits: seconds.fractionDigits as 1 | 2 | 3 } : {}),
+    hour12: true,
+    ...inZone(zone),
+  }).toLowerCase();
+}
+
+/**
  * The `'compact'` datetime face as the two halves a grid cell paints
- * separately — `7/4/2024` and `7:00 am` for `2024-07-04T07:00:00Z` in `en-US`.
+ * separately — `Jul 4, 2024` and `7:00 am` for `2024-07-04T07:00:00Z` in
+ * `en-US`.
+ *
+ * The date half is {@link formatDate}'s default face, `options.alwaysShowYear`
+ * included (objectstack#39988): a `date` and a `datetime` field write one day
+ * one way. It used to be a numeric face of its own (`7/4/2024`, `2026/6/17`),
+ * so one record page read `2026年6月17日` beside `2026/6/17 下午10:30`. The
+ * time half is the clock rule a `time` field reads through too
+ * ({@link formatTimeOfDay}).
  *
  * `formatDateTime(value, { style: 'compact', ...options })` is exactly
  * `date + ' ' + time` of what this returns, so a caller that wants the face
@@ -693,33 +740,59 @@ export function formatDateTimeCompactParts(
   const zone = zoneFor(date);
 
   return {
-    date: date.toLocaleDateString(options?.locale, {
-      month: 'numeric',
-      day: 'numeric',
-      year: 'numeric',
-      ...inZone(zone),
-    }),
-    // `hour12` stays declared: this is the compact Airtable-style cell, and
-    // the 12-hour face is its design, not a locale artefact. Locales that
-    // write no am/pm marker simply ignore it.
-    time: date.toLocaleTimeString(options?.locale, {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-      ...inZone(zone),
-    }).toLowerCase(),
+    date: dayFace(date, zone, options),
+    time: clockFace(date, zone, options?.locale),
   };
 }
 
 /**
- * The timestamp face: the compact face's numeric date and 12-hour clock, to
+ * A stored time of day — `HH:MM`, `HH:MM:SS` or `HH:MM:SS.fff`, the shapes
+ * `@objectstack/core`'s `temporalStorageForm(…, 'time')` writes — in range.
+ */
+const TIME_OF_DAY_RE = /^(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?$/;
+
+/**
+ * A `time` field's face: its clock time drawn by the rule the compact
+ * `datetime` face draws its time half with (objectstack#39988) — `2:30 pm` in
+ * `en-US`, `下午2:30` in `zh-CN` for a stored `14:30:00`. Seconds are written
+ * only when the stored value has some (`2:30:15 pm`, and a non-zero fraction
+ * after them); the field declares no seconds of its own.
+ *
+ * A time of day names no instant and carries no zone (ADR-0053 D-C1), so it
+ * is never moved into the display zone: `14:30` reads `2:30 pm` wherever the
+ * viewer is.
+ *
+ * `null` for anything that is not a stored time of day, so the caller keeps
+ * its own face for a value this function cannot read.
+ */
+export function formatTimeOfDay(value: string, options?: DateDisplayOptions): string | null {
+  const match = typeof value === 'string' ? TIME_OF_DAY_RE.exec(value) : null;
+  if (!match) return null;
+  const [, hh, mm, ss, fraction] = match;
+  const hour = Number(hh);
+  const minute = Number(mm);
+  const second = ss === undefined ? 0 : Number(ss);
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  const millis = fraction === undefined ? 0 : Number(fraction.padEnd(3, '0'));
+  // Any calendar day will do: only its clock is read, in the local zone.
+  const clock = new Date(2000, 0, 1, hour, minute, second, millis);
+  const fractionDigits = (millis === 0 ? 0 : String(millis).padStart(3, '0').replace(/0+$/, '').length) as 0 | 1 | 2 | 3;
+  const seconds = second !== 0 || millis !== 0 ? { fractionDigits } : undefined;
+  return clockFace(clock, undefined, options?.locale, seconds);
+}
+
+/**
+ * The timestamp face: a numeric date and the compact face's 12-hour clock, to
  * the SECOND — `3/4/2020, 3:30:00 PM` in `en-US`, `2020/3/4 下午3:30:00` in
  * `zh-CN`. For a log line whose order within one minute matters (the audit
  * log), where the grid's minute-precision compact face would drop it.
  *
- * It is the compact face's convention, not a third one: the same numeric
- * date, the same `hour12: true` (so a zh-CN reader never sees `上午7:03` in a
- * cell beside `07:24:26` in a log), the same display zone (objectui#11693).
+ * Its clock is the compact face's convention, not a third one: the same
+ * `hour12: true` (so a zh-CN reader never sees `上午7:03` in a cell beside
+ * `07:24:26` in a log), the same display zone (objectui#11693). Its date stays
+ * numeric and always carries the year: a log is read as a column of stamps,
+ * where the compact face's date half writes the field's day as `formatDate`
+ * does (objectstack#39988).
  * Its own function rather than a `style` value, because a field's authored
  * `format` reaches `formatDateTime`'s `style` key (`temporalCellFace.ts`), and
  * a new value there would be a new metadata spelling.
@@ -747,7 +820,8 @@ export function formatDateTimeStamp(value: string | Date | number, options?: Dat
  *
  * `options.style` selects a named face:
  *
- *   - `'compact'` — the dense grid face, `7/4/2024 7:00 am` in `en-US`. It is
+ *   - `'compact'` — the dense grid face, `Jul 4, 2024 7:00 am` in `en-US`
+ *     (`Jul 4 7:00 am` in the current year, as `formatDate` drops it). It is
  *     what every `datetime` CELL renders, and what `DateTimeCellRenderer`
  *     used to build from its own inlined `Intl` bags (objectui#7443).
  *   - anything else, including absent — the verbose default,

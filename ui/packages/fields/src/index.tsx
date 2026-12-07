@@ -39,6 +39,7 @@ import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
 import { resolveBooleanControl } from './widgets/booleanControl.js';
+import { TimeCellRenderer } from './widgets/TimeCell.js';
 import { GridField } from './widgets/GridField.js';
 import { RecordHoverCard, type RecordHoverCardObjectDef } from './RecordHoverCard.js';
 
@@ -1563,8 +1564,13 @@ export function DateTimeCellRenderer({ value, field, deadlineSettled, alwaysShow
   // cell's text is now that string exactly. The time half keeps its muted
   // colour and a narrower `ml-1` margin, which with the space keeps the halves
   // visibly apart.
+  //
+  // The date half is `formatDate`'s face (objectstack#39988), so it takes the
+  // host's `alwaysShowYear` as the `date` cell one function up does: a record
+  // page writes `2026年6月17日` for both types, a grid drops the current year
+  // from both.
   if (style === 'compact') {
-    const parts = formatDateTimeCompactParts(date, { locale });
+    const parts = formatDateTimeCompactParts(date, { locale, alwaysShowYear });
     if (parts) {
       return (
         <span className={cellClass}>
@@ -4255,7 +4261,9 @@ function buildStandardCellRendererMap(): Record<string, React.FC<CellRendererPro
     toggle: BooleanCellRenderer,
     date: DateCellRenderer,
     datetime: DateTimeCellRenderer,
-    time: TextCellRenderer,
+    // The clock time in the display locale, by the compact `datetime` face's
+    // time-half rule (objectstack#39988), not the stored `14:30:00` as text.
+    time: TimeCellRenderer,
     select: SelectCellRenderer,
     status: SelectCellRenderer,
     multiselect: SelectCellRenderer,
