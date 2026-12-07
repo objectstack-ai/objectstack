@@ -115,6 +115,11 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 
+  /* Elevation of a floating surface: the library's own token
+     (`packages/components/src/index.css`), which its menus and popovers name
+     as `shadow-overlay`. */
+  --shadow-overlay: 0 12px 32px -8px hsl(240 40% 20% / 0.18), 0 4px 12px -4px hsl(240 40% 20% / 0.12);
+
   /* Color tokens mapped to CSS variables */
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
@@ -169,7 +174,16 @@
   --color-warning-foreground: hsl(var(--warning-foreground));
 }
 
-/* CSS custom properties for theme */
+/* CSS custom properties for theme.
+ *
+ * The console compiles its own sheet and does not load the component library's
+ * (`packages/components/src/index.css`), so the baseline it shares with the
+ * library is written in both: the radius scale, the neutral palette, the
+ * sidebar grey, the body font, the scrollbars and the selection wash.
+ * `index-css-theme-baseline.test.ts` holds the two sheets equal on those.
+ * The console's own additions are the brand accent (`--primary`, `--ring`,
+ * `--sidebar-primary`, `--sidebar-ring`, defined here and nowhere else in
+ * this sheet), its chart palette and its status colours. */
 @layer base {
   :root {
     /* Render native controls (date/time picker indicators, scrollbars) in
@@ -185,16 +199,18 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222.2 84% 4.9%;
  
-    --primary: 243 75% 59%;
+    /* The brand accent. Drives buttons, links, progress bars, focus rings,
+       active navigation, switches and the selection wash. */
+    --primary: 211 100% 50%;
     --primary-foreground: 0 0% 100%;
  
-    --secondary: 210 40% 96.1%;
+    --secondary: 240 18% 94%;
     --secondary-foreground: 222.2 47.4% 11.2%;
  
-    --muted: 210 40% 96.1%;
+    --muted: 240 18% 94%;
     --muted-foreground: 215.4 16.3% 46.9%;
  
-    --accent: 210 40% 96.1%;
+    --accent: 240 18% 94%;
     --accent-foreground: 222.2 47.4% 11.2%;
  
     --destructive: 0 84.2% 60.2%;
@@ -203,21 +219,29 @@
     --destructive-text: var(--destructive-text-light, 0 73.7% 41.8%);
     --destructive-foreground: 210 40% 98%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 243 75% 59%;
+    --border: 240 16% 90%;
+    /* An input's border is the same neutral grey as every other border. */
+    --input: var(--border);
+    --ring: 211 100% 50%;
  
-    --radius: 0.5rem;
+    /* Large surfaces (cards, `rounded-lg`) take the larger corner; controls
+       share one 8px corner (`rounded-md`), and what sits inside one is
+       `rounded-sm`, 6px, so the corners stay concentric. */
+    --radius: 0.875rem;
+    --radius-md: 0.5rem;
+    --radius-sm: 0.375rem;
 
-    /* Sidebar colors */
-    --sidebar: 0 0% 98%;
+    /* Sidebar colors. `--sidebar` is the light grey beside the white content
+       area, opaque (hsl(240 12% 96%) at 70% over white measures
+       hsl(240 12% 97.2%)). */
+    --sidebar: 240 12% 97.2%;
     --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 243 75% 59%;
+    --sidebar-primary: 211 100% 50%;
     --sidebar-primary-foreground: 0 0% 98%;
     --sidebar-accent: 240 4.8% 95.9%;
     --sidebar-accent-foreground: 240 5.9% 10%;
     --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 243 75% 59%;
+    --sidebar-ring: 211 100% 50%;
 
     /* Chart palette — modern, distinguishable hues for B2B dashboards */
     --chart-1: 221 83% 53%;   /* blue   */
@@ -269,25 +293,28 @@
        dark input background. */
     color-scheme: dark;
 
-    --background: 222.2 84% 4.9%;
+    /* Near-black, not blue-black: the content area is the darkest step, and
+       cards, popovers and the sidebar sit one step above it. */
+    --background: 240 6% 6%;
     --foreground: 210 40% 98%;
 
-    --card: 222.2 84% 4.9%;
+    --card: 240 6% 10%;
     --card-foreground: 210 40% 98%;
  
-    --popover: 222.2 84% 4.9%;
+    --popover: 240 6% 11%;
     --popover-foreground: 210 40% 98%;
  
-    --primary: 239 84% 67%;
+    /* The brand accent, a touch brighter on dark surfaces. */
+    --primary: 211 100% 60%;
     --primary-foreground: 0 0% 100%;
  
-    --secondary: 217.2 32.6% 17.5%;
+    --secondary: 240 5% 16%;
     --secondary-foreground: 210 40% 98%;
  
-    --muted: 217.2 32.6% 17.5%;
+    --muted: 240 5% 16%;
     --muted-foreground: 215 20.2% 65.1%;
  
-    --accent: 217.2 32.6% 17.5%;
+    --accent: 240 5% 16%;
     --accent-foreground: 210 40% 98%;
  
     --destructive: 0 62.8% 30.6%;
@@ -296,19 +323,19 @@
     --destructive-text: var(--destructive-text-dark, 0 91% 71%);
     --destructive-foreground: 210 40% 98%;
  
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 239 84% 67%;
+    --border: 240 5% 18%;
+    --input: var(--border);
+    --ring: 211 100% 60%;
 
-    /* Sidebar colors for dark mode */
-    --sidebar: 240 5.9% 10%;
+    /* Sidebar colors for dark mode. One step lighter than the content area. */
+    --sidebar: 240 6% 11%;
     --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 239 84% 67%;
+    --sidebar-primary: 211 100% 60%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 240 3.7% 15.9%;
     --sidebar-accent-foreground: 240 4.8% 95.9%;
     --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 239 84% 67%;
+    --sidebar-ring: 211 100% 60%;
 
     /* Chart palette — slightly desaturated for dark backgrounds */
     --chart-1: 217 91% 60%;
@@ -336,6 +363,41 @@
   body {
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
+    /* The system UI font (SF Pro on Apple platforms), with its own rendering
+       and a slightly tighter tracking. */
+    font-family: -apple-system, "SF Pro Text", "SF Pro Display",
+      BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif,
+      "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    letter-spacing: -0.011em;
+  }
+
+  /* Selected text takes a light wash of the primary colour. */
+  ::selection {
+    background-color: hsl(var(--primary) / 0.22);
+  }
+
+  /* Thin scrollbars whose thumb is the muted text colour, translucent, on a
+     clear track. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.45) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--muted-foreground) / 0.45);
+    border-radius: 9999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.65);
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
   }
 
   /* Prevent iOS zoom on input focus (ensure minimum 16px font) */
@@ -374,209 +436,4 @@
 .dark [data-sidebar="menu-button"][data-active="true"],
 .dark [data-sidebar="menu-button"][data-active="true"]:hover {
   background-color: hsl(var(--sidebar-foreground) / 0.12);
-}
-
-/* ============================================================
- * iOS desktop experience — "Liquid Glass" theme layer (iteration 1)
- *
- * App-level theming only (console/index.css); no shared component
- * library (packages/components/src/ui) is touched. Delete this whole
- * block to revert to the stock look.
- *
- * What it changes: iOS-scale concentric corners, a grouped system-gray
- * canvas so white cards read as floating layers, SF Pro typography with
- * iOS tracking, a frosted-glass top bar, soft elevation on overlays, and
- * an iOS press-springback on buttons.
- * ============================================================ */
-@layer base {
-  :root {
-    /* Large surfaces (cards, `rounded-lg`) keep the larger iOS corner. */
-    --radius: 0.875rem;
-
-    /* Controls share one 8px corner: buttons, inputs, selects, toolbar
-       controls, menus and chips are `rounded-md`. What sits inside one (a tab
-       trigger in its list, a menu row) is `rounded-sm`, 6px, so the corners
-       stay concentric. Set here rather than derived from `--radius`, which
-       would move the cards with them. */
-    --radius-md: 0.5rem;
-    --radius-sm: 0.375rem;
-
-    /* The content area is white; the sidebar is the one grey surface beside
-       it (see `--sidebar` below), and cards are told apart by their border. */
-    --background: 0 0% 100%;
-    --secondary: 240 18% 94%;
-    --muted: 240 18% 94%;
-    --accent: 240 18% 94%;
-    --border: 240 16% 90%;
-    /* An input's border is the same neutral grey as every other border; the
-       stock palette's blue-grey `--input` read as a second colour beside the
-       popover's own border. */
-    --input: var(--border);
-  }
-
-  .dark {
-    /* iOS dark uses near-black, not blue-black; the content area is the
-       darkest step and cards and the sidebar sit one step above it. */
-    --background: 240 6% 6%;
-    --card: 240 6% 10%;
-    --popover: 240 6% 11%;
-    --secondary: 240 5% 16%;
-    --muted: 240 5% 16%;
-    --accent: 240 5% 16%;
-    --border: 240 5% 18%;
-    --input: var(--border);
-  }
-
-  body {
-    /* SF Pro / system font with iOS rendering + tighter tracking */
-    font-family: -apple-system, "SF Pro Text", "SF Pro Display",
-      BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif,
-      "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
-    letter-spacing: -0.011em;
-  }
-}
-
-/* Frosted-glass top bar (the signature iOS "material") */
-header.sticky {
-  background-color: hsl(var(--background) / 0.72) !important;
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  border-bottom-color: hsl(var(--border) / 0.7);
-}
-.dark header.sticky {
-  background-color: hsl(var(--background) / 0.6) !important;
-}
-
-/* Soft, diffuse iOS elevation on floating surfaces (drawers, menus, popovers).
-   A modal dialog draws its own two-layer card (`dialog-surface`,
-   `packages/components/src/lib/dialog-surface.ts`) and is skipped here. */
-[role="dialog"]:not(.dialog-surface),
-[role="menu"],
-[data-radix-popper-content-wrapper] > * {
-  box-shadow:
-    0 12px 32px -8px hsl(240 40% 20% / 0.18),
-    0 4px 12px -4px hsl(240 40% 20% / 0.12) !important;
-}
-
-/* A checkbox keeps a small corner. The 16px box draws `rounded-sm`, which is
-   `--radius-sm`, and the larger `--radius` above would make that half the box
-   or more: a circle, which reads as a radio button (either/or) instead of an
-   independent yes/no. Scoped to the control, so every other `rounded-sm`
-   keeps the theme's corners. */
-[role="checkbox"] {
-  --radius-sm: 0.25rem;
-}
-
-/* iOS-style press springback on interactive controls. */
-@media (hover: hover) {
-  button:not([disabled]) {
-    transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
-      filter 0.18s ease;
-  }
-  button:not([disabled]):active {
-    transform: scale(0.96);
-  }
-}
-
-/* ------------------------------------------------------------
- * iOS theme — iteration 2: system-blue accent + deeper controls
- * ------------------------------------------------------------ */
-@layer base {
-  :root {
-    /* iOS system blue (#007AFF) replaces the indigo brand accent.
-       Drives buttons, links, progress bars, focus rings, active nav. */
-    --primary: 211 100% 50%;
-    --ring: 211 100% 50%;
-    --sidebar-primary: 211 100% 50%;
-    --sidebar-ring: 211 100% 50%;
-    /* The sidebar is a light grey beside the white content area, drawn at
-       70% over it (the frosted rule below), so it reads as ≈ #F7F7F8. */
-    --sidebar: 240 12% 96%;
-  }
-  .dark {
-    /* iOS dark blue (#0A84FF) is a touch brighter for contrast. */
-    --primary: 211 100% 60%;
-    --ring: 211 100% 60%;
-    --sidebar-primary: 211 100% 60%;
-    --sidebar-ring: 211 100% 60%;
-    /* One step lighter than the content area's 6%. */
-    --sidebar: 240 6% 11%;
-  }
-}
-
-/* Frosted-glass sidebar (iPad-style translucent vibrancy). */
-[data-sidebar="sidebar"] {
-  background-color: hsl(var(--sidebar) / 0.7) !important;
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-}
-
-/* iOS toggle: switches turn system-green (#34C759) when on, not blue. */
-[role="switch"][data-state="checked"] {
-  background-color: hsl(135 59% 49%) !important;
-}
-
-/* iOS bottom drawer: an extra-rounded top on the sheet that rises from the
-   bottom, keyed on its own attribute. Nothing else takes this corner: a popover
-   keeps its own 8px corner (`rounded-md`), like a menu, so the 6px rows inside
-   it stay concentric; a modal dialog carries its own corner (`dialog-surface`);
-   and a full-height edge drawer meets the viewport on three edges, so it keeps
-   square corners. */
-[data-vaul-drawer] {
-  border-radius: 1.25rem !important;
-}
-
-/* iOS-blue tinted text selection. */
-::selection {
-  background-color: hsl(211 100% 50% / 0.22);
-}
-
-/* Thin, overlay-style iOS scrollbars. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: hsl(240 6% 70% / 0.6) transparent;
-}
-*::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-*::-webkit-scrollbar-thumb {
-  background-color: hsl(240 6% 70% / 0.55);
-  border-radius: 9999px;
-}
-*::-webkit-scrollbar-thumb:hover {
-  background-color: hsl(240 6% 60% / 0.75);
-}
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* ------------------------------------------------------------
- * iOS theme — iteration 3: high-confidence control polish
- * (CSS-only overrides; shadcn ui components not edited)
- * ------------------------------------------------------------ */
-
-/* iOS "spotlight"-style backdrop for drawers: blur + lighten the dim behind a
-   sheet or a bottom drawer instead of a flat 80% black. A modal dialog's
-   overlay no longer carries `bg-black/80` (its faint, unblurred dim is
-   `DIALOG_OVERLAY_SURFACE`), so this rule reaches drawers only. */
-.fixed.inset-0.z-50.bg-black\/80 {
-  background-color: rgb(0 0 0 / 0.35) !important;
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
-  backdrop-filter: blur(8px) saturate(140%);
-}
-
-/* iOS slider thumb: solid white knob with a soft drop shadow instead of a
-   hollow accent-ring. (Radix SliderThumb carries role="slider".) */
-[role="slider"] {
-  height: 1.5rem !important;
-  width: 1.5rem !important;
-  background-color: #fff !important;
-  border-color: transparent !important;
-  box-shadow:
-    0 1px 4px rgb(0 0 0 / 0.25),
-    0 0 0 0.5px rgb(0 0 0 / 0.06) !important;
 }
