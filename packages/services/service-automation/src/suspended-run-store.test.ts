@@ -472,6 +472,57 @@ describe('ObjectStoreSuspendedRunStore — run-history retention + durable detai
         expect(await store.listHistory('busy_flow', 10)).toHaveLength(3);
     });
 
+    it('[#38303] a row a sibling prune already deleted is skipped, not warned, and the rest of the overflow is still pruned', async () => {
+        const engine = createFakeEngine();
+        // Five terminal rows written with the cap off, so nothing is pruned yet.
+        const seed = new ObjectStoreSuspendedRunStore(engine, createTestLogger(), { maxTerminalRunsPerFlow: 0 });
+        for (let n = 1; n <= 5; n++) await seed.recordTerminal(terminalRecord(n));
+
+        // The real by-id delete answers RECORD_NOT_FOUND for a row that is gone.
+        const fakeDelete = engine.delete!.bind(engine);
+        engine.delete = async (object, options) => {
+            const id = (options as any)?.where?.id;
+            if (typeof id === 'string' && !engine.rows.has(id)) {
+                throw Object.assign(new Error(`Record ${id} not found in ${object}`), { code: 'RECORD_NOT_FOUND', status: 404 });
+            }
+            return fakeDelete(object, options);
+        };
+        // A sibling terminal write's prune read the same overflow and deleted
+        // `run_r2` between this prune's read and its delete.
+        const fakeFind = engine.find.bind(engine);
+        engine.find = async (object, options) => {
+            const out = await fakeFind(object, options);
+            if ((options as any)?.where?.flow_name === 'busy_flow') engine.rows.delete('run_r2');
+            return out;
+        };
+
+        const logger = createTestLogger();
+        const warn = vi.fn();
+        logger.warn = warn;
+        const store = new ObjectStoreSuspendedRunStore(engine, logger, { maxTerminalRunsPerFlow: 3 });
+        await store.recordTerminal(terminalRecord(6));
+
+        expect(warn).not.toHaveBeenCalled();
+        // r3 and r1 are pruned too: the missing r2 did not stop the loop.
+        expect((await seed.listHistory('busy_flow', 10)).map((r) => r.runId)).toEqual(['r6', 'r5', 'r4']);
+    });
+
+    it('[#38303] a prune delete failing for any other reason still reaches the warn', async () => {
+        const engine = createFakeEngine();
+        const seed = new ObjectStoreSuspendedRunStore(engine, createTestLogger(), { maxTerminalRunsPerFlow: 0 });
+        for (let n = 1; n <= 4; n++) await seed.recordTerminal(terminalRecord(n));
+        engine.delete = async () => {
+            throw Object.assign(new Error('connection reset'), { code: 'DRIVER_ERROR' });
+        };
+        const logger = createTestLogger();
+        const warn = vi.fn();
+        logger.warn = warn;
+        const store = new ObjectStoreSuspendedRunStore(engine, logger, { maxTerminalRunsPerFlow: 3 });
+        await store.recordTerminal(terminalRecord(5));
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toContain('overflow prune failed');
+    });
+
     it('bounds steps_json bytes by dropping the oldest steps first', async () => {
         const engine = createFakeEngine();
         const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
