@@ -5070,6 +5070,7 @@ export class AutomationEngine implements IAutomationService {
     hasSuspendedRun(runId: string): Promise<boolean> {
         return ResumeFacet.hasSuspendedRun.call(resumeHost.of(this), runId);
     }
+    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return ResumeFacet.suspendedRunDelegation.call(resumeHost.of(this), runId); }
 
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its

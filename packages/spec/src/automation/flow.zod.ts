@@ -1300,7 +1300,8 @@ export const FlowSchema = lazySchema(() => strictObject(
         'an approval decision their attribution user is the decider; user = the human whose act is running ' +
         'this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes ' +
         "after an approval decision run with the decider's identity and permissions, so a node the decider may " +
-        'not perform is refused). ' +
+        "not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's " +
+        "consented scope intersected with the decider's permissions). " +
         "Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, " +
         'transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member ' +
         "are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the " +

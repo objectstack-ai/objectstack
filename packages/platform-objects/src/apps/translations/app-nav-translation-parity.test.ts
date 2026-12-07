@@ -138,8 +138,12 @@ function navIds(app: { navigation?: unknown[] }): string[] {
 // presence direction reds on an entry that still ships untranslated; delete it
 // after, and the reverse direction stays green over four dead keys — which is
 // the exact "dead weight that reads as coverage" this file exists to refuse.
+//
+// `nav_authorized_assistants` is contributed into Account's Security group by
+// `@objectstack/plugin-auth` (`authorized-assistants-ui.ts`) on `kernel:ready`,
+// whether or not MCP is on — another package this one does not depend on.
 const CONTRIBUTED_NAV_IDS: Readonly<Record<string, readonly string[]>> = {
-  account: ['nav_connect_agent'],
+  account: ['nav_connect_agent', 'nav_authorized_assistants'],
 };
 
 /**

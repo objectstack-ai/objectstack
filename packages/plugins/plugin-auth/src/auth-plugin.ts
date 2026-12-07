@@ -126,6 +126,7 @@ import {
 import type { CounterStore } from './rate-limit-storage.js';
 import { resolveKernelCache } from './kernel-cache.js';
 import { authIdentityManifest } from './manifest.js';
+import { AUTHORIZED_ASSISTANTS_UI_BUNDLE } from './authorized-assistants-ui.js';
 import { scheduleLegacySsoSecretMigration } from './sso-client-secret.js';
 import { reportSsoProvidersWithNonBareDomainEntries } from './sso-stored-domain-entries.js';
 import { reportSsoProviderAccessSweep } from './sso-provider-lifecycle.js';
@@ -1253,6 +1254,17 @@ export class AuthPlugin implements Plugin {
             ],
           }
         : {}),
+    });
+    // [#39905] Account → Security → Authorized AI Assistants: the person's own
+    // grants, listed and withdrawn whether or not MCP is on (the Connect page
+    // that also lists them ships with MCP and leaves with it). Registered as
+    // its own bundle on `kernel:ready`, as the Connect page's is, so the
+    // identity manifest above stays one registration. See
+    // `authorized-assistants-ui.ts`.
+    ctx.hook('kernel:ready', async () => {
+      try {
+        ctx.getService<{ register(m: unknown): void }>('manifest')?.register?.(AUTHORIZED_ASSISTANTS_UI_BUNDLE);
+      } catch { /* no manifest service (bare kernels, tests) */ }
     });
     if (!registerOrganizationRecordPage) {
       // A deliberate composition, said once at boot so a missing tab strip is

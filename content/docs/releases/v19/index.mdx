@@ -606,9 +606,12 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   `fields.NAME.options.INDEX.value`, and `os validate` / `os build` report
   it. Give the repeat a value of its own (`{ value: 'a2', label: 'A2' }`) or
   remove it. A stored object carrying one still registers, served badged
-  invalid; a stored object extension carrying one is not registered at boot,
-  so the fields it adds are absent until the row is fixed: read each
-  runtime-authored extension's `_diagnostics` before you upgrade.
+  invalid; a stored object extension carrying one also registers at boot,
+  with the field kept as stored, so every field it adds stays served. The
+  boot logs one error-level `[metadata_spec_invalid]` line naming the row,
+  the path and the upgrade entry, and the row's next save or publish is
+  refused until the repeat is removed
+  ([#40033](https://github.com/objectstack-ai/objectstack/pull/40033)).
   [#39400](https://github.com/objectstack-ai/objectstack/pull/39400) — `next.5`
 - `keywords: []` on a navigation item, or on a translation bundle's node
   `apps.APP.navigation.ID`, is refused: each `keywords` list takes 1 to 20
