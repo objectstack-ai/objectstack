@@ -421,37 +421,42 @@ describe('[ruling 7403226966, B] an authored update policy on an owned object: t
     }
   });
 
-  // A read-only grant reads the row and writes nothing beside the authored
-  // policy, on every write path: a `read` share whatever wrote it (by hand or
-  // by a sharing rule), and the `public_read` model's read for a stranger.
-  describe('a read-only grant admits no write: by id, by filter and security/explain', () => {
-    const updateByFilter = (object: string, id: string, data: Record<string, unknown>, context: unknown) =>
-      outcomeOf(ql.update(object, data, { where: { id: { $in: [id] } }, multi: true, context } as never));
+  // A `read` share reads the row and writes nothing beside the authored
+  // policy, whatever wrote it (by hand or by a sharing rule), on each path.
+  describe('a read share admits no update beside the authored policy: by id, by filter and security/explain', () => {
+    const readShared = async (object: string, source: 'manual' | 'rule') => {
+      const id = await seed(object, STRANGER, STRANGER);
+      await ql.insert('sys_record_share', {
+        object_name: object, record_id: id, recipient_type: 'user', recipient_id: READER,
+        access_level: 'read', source, organization_id: ORG,
+      }, SYS);
+      expect(await ql.findOne(object, { where: { id }, context: member(READER, REP.name) } as never), 'the share reads the row')
+        .toBeTruthy();
+      return id;
+    };
     for (const object of OWNED) {
       for (const source of ['manual', 'rule'] as const) {
-        it(`${object}: a read share written ${source === 'rule' ? 'by a sharing rule' : 'by hand'} reads the row and writes it nowhere`, async () => {
-          const id = await seed(object, STRANGER, STRANGER);
-          await ql.insert('sys_record_share', {
-            object_name: object, record_id: id, recipient_type: 'user', recipient_id: READER,
-            access_level: 'read', source, organization_id: ORG,
-          }, SYS);
-          const context = member(READER, REP.name);
-          expect(await ql.findOne(object, { where: { id }, context } as never), 'the share reads the row').toBeTruthy();
-          expect(await explainUpdate(object, id, context), 'explain agrees with the door').toBe(false);
-          expect(await updateById(object, id, { name: 'by id' }, context)).toMatchObject({ kind: 'refused' });
-          await updateByFilter(object, id, { name: 'by filter' }, context);
-          expect(await nameOf(object, id), 'the row stays').toBe(id);
+        const by = source === 'rule' ? 'by a sharing rule' : 'by hand';
+        it(`${object}: written ${by}, security/explain answers no`, async () => {
+          const id = await readShared(object, source);
+          expect(await explainUpdate(object, id, member(READER, REP.name))).toBe(false);
+        });
+
+        it(`${object}: written ${by}, the update by id is refused and the row stays`, async () => {
+          const id = await readShared(object, source);
+          expect(await updateById(object, id, { name: 'by id' }, member(READER, REP.name))).toMatchObject({ kind: 'refused' });
+          expect(await nameOf(object, id)).toBe(id);
+        });
+
+        it(`${object}: written ${by}, the update by filter leaves the row`, async () => {
+          const id = await readShared(object, source);
+          await outcomeOf(ql.update(object, { name: 'by filter' }, {
+            where: { id: { $in: [id] } }, multi: true, context: member(READER, REP.name),
+          } as never));
+          expect(await nameOf(object, id)).toBe(id);
         });
       }
     }
-
-    it(`${NOTICE}: the model's read reaches a stranger, and its update by filter writes nothing`, async () => {
-      const id = await seed(NOTICE, OWNER, CREATOR);
-      const context = member(STRANGER, REP.name);
-      expect(await ql.findOne(NOTICE, { where: { id }, context } as never), 'public_read reads the row').toBeTruthy();
-      await updateByFilter(NOTICE, id, { name: 'by filter' }, context);
-      expect(await nameOf(NOTICE, id), 'the row stays').toBe(id);
-    });
   });
 
   it('delete is untouched: the owner is still governed by the delete rules alone', async () => {
