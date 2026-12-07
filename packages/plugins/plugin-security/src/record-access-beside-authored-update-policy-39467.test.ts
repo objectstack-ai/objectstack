@@ -444,7 +444,9 @@ describe('[ruling 7403226966, B] an authored update policy on an owned object: t
 
         it(`${object}: written ${by}, the update by id is refused and the row stays`, async () => {
           const id = await readShared(object, source);
-          expect(await updateById(object, id, { name: 'by id' }, member(READER, REP.name))).toMatchObject({ kind: 'refused' });
+          const out = await updateById(object, id, { name: 'by id' }, member(READER, REP.name));
+          expect(out.kind).toBe('refused');
+          expect([403, 404]).toContain((out as { status?: number }).status);
           expect(await nameOf(object, id)).toBe(id);
         });
 
