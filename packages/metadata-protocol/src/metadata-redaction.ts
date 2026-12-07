@@ -544,12 +544,18 @@ export function redactedPathsCarriedForward(type: string, incoming: unknown, sto
  * from the row at rest: every position the type's redactor names in
  * `notCarriedForwardKeys` for the stored body (withheld AND not carried
  * forward — a connector's undeclared `auth` keys) where the stored body holds
- * a value and the incoming body holds none. Such a position is never
- * re-grafted, so a save of the served form persists the row without it; the
- * dotted paths (the redactor's spelling, sorted) are what the save names on
- * its answer, so the drop is loud rather than silent.
+ * a value and the incoming body holds none, or holds exactly what the read
+ * served there (#39737: a redactor that rewrites a value in place, a URL with
+ * its password stripped, serves a present value, and sending it back is the
+ * served form round-tripped, not the author's word). Such a position is never
+ * re-grafted, so a save of the served form persists the row without the stored
+ * value: the row keeps what the incoming body held there, no key or the
+ * served value. The dotted paths (the redactor's spelling, sorted) are what
+ * the save names on its answer, so the drop is loud rather than silent, and a
+ * door that registers the body itself (the Setup datasource door) writes the
+ * same served value at each named position.
  *
- * A position the incoming body DOES hold a value at is not dropped: that
+ * A position the incoming body holds ANOTHER value at is not named: that
  * value is the author's word and is judged at the door like any other (an
  * `auth` kind the author switched to may declare the key). Not on the
  * package entry: the save door's half, consumed inside this package only.
@@ -628,8 +634,9 @@ function planCarryForward<T>(type: string, incoming: T, stored: unknown): { out:
     // holds and the incoming body does not — and reports it (`dropped`).
     // [ruling record 7416154891] …and the ones the type's retirement names for
     // what the INCOMING body declares (a bound credentials reference), which
-    // the stored body alone cannot say on a first bind.
-    const retiredByIncoming = carryForwardRetirementFor(type)?.(incoming as Record<string, unknown>) ?? [];
+    // the stored body alone cannot say on a first bind — or changes against
+    // the stored body it is handed (#39737).
+    const retiredByIncoming = carryForwardRetirementFor(type)?.(incoming as Record<string, unknown>, stored as Record<string, unknown>) ?? [];
     const notCarriedForward = new Set([...(served.notCarriedForwardKeys ?? []), ...retiredByIncoming]);
     const dropped: string[] = [];
     const unchanged = { out: incoming, landed: [] as string[], dropped };
@@ -640,9 +647,16 @@ function planCarryForward<T>(type: string, incoming: T, stored: unknown): { out:
             const resolved = resolveRedactedPath(stored, path);
             if (!resolved) continue;
             const target = locate(incoming, resolved.hops);
+            // [#39737] A value equal to what the read SERVED there is the
+            // served form round-tripped, not the author's word: a redactor
+            // that rewrites a value in place (a URL with its credential
+            // stripped) serves a present value, and a save that sends it back
+            // drops the stored one exactly as a save that omits it does — so
+            // it is named the same. A value that differs is the author's.
             const authored = target !== undefined
                 && Object.prototype.hasOwnProperty.call(target.container, resolved.key)
-                && target.container[resolved.key] !== undefined;
+                && target.container[resolved.key] !== undefined
+                && !sameValue(target.container[resolved.key], containerAt(served.item, resolved.hops)?.[resolved.key]);
             if (!authored) dropped.push(path);
             continue;
         }
