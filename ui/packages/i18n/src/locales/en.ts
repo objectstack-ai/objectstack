@@ -6996,6 +6996,8 @@ const en = {
       sourceUnresolved: 'This related list’s data source could not be resolved',
       // The panel drawn when the list's `parentDataSource` read fails.
       parentUnreadable: 'This related list’s parent record could not be read',
+      // The loud absence drawn when the list's `parentDataSource` answers no row (objectstack#40179).
+      parentAbsent: 'No “{{object}}” record matches this related list’s parent binding, so there is no parent record to list related records for.',
     },
     form: {
       sourceUnresolved: 'This form’s data source could not be resolved',

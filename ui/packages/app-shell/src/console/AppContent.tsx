@@ -336,7 +336,7 @@ export const RECORD_NAMED_PAGE_ROUTE = ':objectName/record/:recordId/page/:pageN
 const NO_EXPRESSION_DATA: Record<string, unknown> = {};
 export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = {}) {
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
-  const { user, getAuthConfig, activeOrganization } = useAuth();
+  const { user, getAuthConfig, activeOrganization, isMembershipResolved } = useAuth();
   // objectstack#37575 — built once per signed-in user, not once per render:
   // `ExpressionProvider` rebuilds its evaluator whenever `user` or `data` is a
   // new object, and every navigation row, action and field predicate under it
@@ -1652,6 +1652,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       <FilterScopeProvider
         currentUserId={user?.id ?? null}
         currentOrgId={activeOrganization?.id ?? null}
+        // objectstack#40179 — until the organization list answers, a null
+        // org id means "not known yet", not "none": a block that reads one
+        // row by `{current_org_id}` waits instead of drawing its absence.
+        resolving={!isMembershipResolved}
       >
       <RecordDrawerOpeningProvider value={setRecordDrawersOpening}>
       <RecordPageDrawerOpenProvider value={setRecordPageDrawersOpen}>

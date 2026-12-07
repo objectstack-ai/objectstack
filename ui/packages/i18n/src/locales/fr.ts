@@ -6249,6 +6249,7 @@ const fr = {
     relatedList: {
       sourceUnresolved: "La source de données de cette liste associée n’a pas pu être résolue",
       parentUnreadable: "L’enregistrement parent de cette liste associée n’a pas pu être lu",
+      parentAbsent: "Aucun enregistrement « {{object}} » ne correspond à la liaison parente de cette liste associée : il n’y a donc pas d’enregistrement parent dont lister les enregistrements associés.",
     },
     form: {
       sourceUnresolved: "La source de données de ce formulaire n’a pas pu être résolue",

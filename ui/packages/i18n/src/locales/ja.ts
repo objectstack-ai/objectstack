@@ -6092,6 +6092,7 @@ const ja = {
     relatedList: {
       sourceUnresolved: "この関連リストのデータソースを解決できませんでした",
       parentUnreadable: "この関連リストの親レコードを読み込めませんでした",
+      parentAbsent: "この関連リストの親バインディングに一致する「{{object}}」レコードがないため、関連レコードを一覧表示する親レコードがありません。",
     },
     form: {
       sourceUnresolved: "このフォームのデータソースを解決できませんでした",

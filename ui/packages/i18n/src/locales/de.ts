@@ -6091,6 +6091,7 @@ const de = {
     relatedList: {
       sourceUnresolved: "Die Datenquelle dieser Bezugsliste konnte nicht aufgelöst werden",
       parentUnreadable: "Der übergeordnete Datensatz dieser Bezugsliste konnte nicht gelesen werden",
+      parentAbsent: "Kein „{{object}}“-Datensatz entspricht der übergeordneten Bindung dieser Bezugsliste, daher gibt es keinen übergeordneten Datensatz, zu dem Bezugsdatensätze aufgelistet werden können.",
     },
     form: {
       sourceUnresolved: "Die Datenquelle dieses Formulars konnte nicht aufgelöst werden",

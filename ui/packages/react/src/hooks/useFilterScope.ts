@@ -48,15 +48,22 @@ const FilterScopeContext = createContext<FilterTokenScope>({});
 export function FilterScopeProvider({
   currentUserId,
   currentOrgId,
+  resolving,
   children,
 }: {
   currentUserId?: string | null;
   currentOrgId?: string | null;
+  /**
+   * objectstack#40179 — `true` while the session values above are not known
+   * yet (published as `FilterTokenScope.sessionResolving`). Omitted, the
+   * scope reads as settled, exactly as before.
+   */
+  resolving?: boolean;
   children: ReactNode;
 }) {
   const value = useMemo<FilterTokenScope>(
-    () => ({ currentUserId, currentOrgId }),
-    [currentUserId, currentOrgId],
+    () => (resolving ? { currentUserId, currentOrgId, sessionResolving: true } : { currentUserId, currentOrgId }),
+    [currentUserId, currentOrgId, resolving],
   );
   return createElement(FilterScopeContext.Provider, { value }, children);
 }

@@ -6253,6 +6253,7 @@ const es = {
     relatedList: {
       sourceUnresolved: "No se pudo resolver el origen de datos de esta lista relacionada",
       parentUnreadable: "No se pudo leer el registro principal de esta lista relacionada",
+      parentAbsent: "Ningún registro «{{object}}» coincide con el vínculo principal de esta lista relacionada, así que no hay un registro principal del que listar registros relacionados.",
     },
     form: {
       sourceUnresolved: "No se pudo resolver el origen de datos de este formulario",

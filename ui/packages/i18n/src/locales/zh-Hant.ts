@@ -6137,6 +6137,7 @@ const zhHant = {
     relatedList: {
       sourceUnresolved: '無法解析此相關列表的資料來源',
       parentUnreadable: '無法讀取此相關列表的父記錄',
+      parentAbsent: '沒有與此相關列表的父記錄繫結匹配的“{{object}}”記錄，因此沒有可列出相關記錄的父記錄。',
     },
     form: {
       sourceUnresolved: '無法解析此表單的資料來源',
