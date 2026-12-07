@@ -1473,7 +1473,9 @@ export default defineConfig({
             // Scoping the capture to the directory is also what the group MEANS:
             // the validators are what has no eager reader, not everything they
             // happen to import. Their non-zod dependencies fall back to
-            // `framework`, which is where they were and where they belong.
+            // `framework` when the first screen reaches them, and to
+            // `framework-lazy` when it does not (objectstack#40109, see that
+            // group below): a framework chunk either way, never a plugin's.
             {
               name: 'types-zod',
               test: /[\\/]packages[\\/]types[\\/]src[\\/]zod[\\/]/,
@@ -1493,8 +1495,9 @@ export default defineConfig({
             // made the whole `vendor-react-markdown` chunk eager. The
             // `$initial` tag is the repair `vendor-objectstack` got in
             // objectui#11101. Each group now claims only modules statically
-            // reachable from the entry, and a lazily used module follows its
-            // importer into a lazy chunk.
+            // reachable from the entry, and a lazily used module goes to the
+            // group's lazy tail (`framework-lazy`, `ui-components-lazy`,
+            // `infrastructure-lazy`, below `infrastructure`).
             //
             // ⛔ The tag moves nothing the first paint needs, because `$initial`
             // IS the entry's static closure. The bytes are recorded once, on
@@ -1613,6 +1616,38 @@ export default defineConfig({
             { name: 'ui-components', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 80, tags: ['$initial'] },
             { name: 'ui-layout', test: /[\\/]packages[\\/]layout[\\/]/, priority: 80 },
             { name: 'infrastructure', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 80, tags: ['$initial'] },
+            //
+            // ## The lazy tails: a foundation module never lands in a plugin chunk (objectstack#40109)
+            //
+            // The three `$initial` groups above leave every module the first
+            // screen does not reach statically unclaimed. Unclaimed, such a
+            // module is taken by the recursive capture of the first lower group
+            // that imports it, which is a `plugin-*` group (priority 70). That
+            // inverts the layering: `packages/types/src/complex.ts` went to
+            // `plugin-dashboard`, the `types-zod` validators import it, and
+            // `plugin-dashboard` imports the validators. Two lazy chunks then
+            // import each other, and which body runs first depends on which
+            // importer the page loads first: entered through `plugin-charts`,
+            // `types-zod` read the dashboard widget list before
+            // `plugin-dashboard` had defined it and threw, so no chart drew,
+            // while a page entering the pair the other way round rendered.
+            //
+            // These groups give the remainder of each package set a chunk on
+            // its own layer. Priority 79 sits under the `$initial` groups, so
+            // they claim only what those leave, and over every `plugin-*`
+            // group, so a plugin's capture cannot take a foundation module.
+            // A foundation package imports no plugin, so a tail chunk imports
+            // only chunks below it, and no lazy chunk pair can close a loop
+            // through one. They load only behind an `import()`, so the eager
+            // closure is what the three tagged groups leave it.
+            //
+            // ⛔ Keep the default recursive capture here, for the reason given
+            // on `vendor-react` above: with `includeDependenciesRecursively:
+            // false` a tail module's own npm dependencies fall back to a
+            // `plugin-*` group's capture, and the cycle returns one layer down.
+            { name: 'framework-lazy', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 79 },
+            { name: 'ui-components-lazy', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 79 },
+            { name: 'infrastructure-lazy', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 79 },
             // Plugins — one chunk per plugin so dynamic imports cleave cleanly.
             { name: 'plugin-grid', test: /[\\/]packages[\\/]plugin-grid[\\/]/, priority: 70 },
             { name: 'plugin-form', test: /[\\/]packages[\\/]plugin-form[\\/]/, priority: 70 },
