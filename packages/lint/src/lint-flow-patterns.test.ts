@@ -2146,6 +2146,38 @@ describe('lintFlowPatterns — a multi update moving a stored expression input (
     expect(moving(stackOf({ objectName: 'invoice_line', filter: { id: 'line_1' }, fields: { quantity: 10 }, multi: false }))).toEqual([]);
   });
 
+  describe('a filter that pins `id` by equality bounds the match to one row (compare-and-set)', () => {
+    const ROW = { dialect: 'cel', source: 'vars.line.id' } as const;
+    const READ = { dialect: 'cel', source: 'vars.line.quantity' } as const;
+    const update = (filter: unknown) =>
+      moving(stackOf({ objectName: 'invoice_line', filter, multi: true, fields: { quantity: 10 } }));
+
+    it.each([
+      ['an implicit equality beside the read value', { id: ROW, quantity: READ }],
+      ['a literal id', { id: 'line_1', quantity: 3 }],
+      ['an explicit `$eq`', { id: { $eq: ROW }, quantity: READ }],
+      ['an `$eq` beside another operator on `id`', { id: { $eq: 'line_1', $ne: 'line_2' } }],
+      ['a member of a top-level `$and`', { $and: [{ quantity: READ }, { id: ROW }] }],
+      ['a nested `$and` member', { $and: [{ $and: [{ id: { $eq: 'line_1' } }] }, { quantity: 3 }] }],
+      ['a top-level key beside an `$or`', { id: ROW, $or: [{ quantity: 1 }, { quantity: 2 }] }],
+    ])('is silent on %s', (_label, filter) => {
+      expect(update(filter)).toEqual([]);
+    });
+
+    it.each([
+      ['an `id` inside `$or`', { $or: [{ id: ROW }, { quantity: READ }] }],
+      ['an `$in` of two ids', { id: { $in: ['line_1', 'line_2'] } }],
+      ['an `$ne` on `id`', { id: { $ne: 'line_1' } }],
+      ['an `id` under `$not`', { $not: { id: 'line_1' } }],
+      ['a cross-field `$field` comparand', { id: { $field: 'invoice' } }],
+      ['an `$eq` with a cross-field comparand', { id: { $eq: { $field: 'invoice' } } }],
+      ['an `$and` that is not a list', { $and: { id: 'line_1' } }],
+      ['a filter naming no `id`', { quantity: READ }],
+    ])('still warns on %s', (_label, filter) => {
+      expect(update(filter)).toHaveLength(1);
+    });
+  });
+
   it('counts a reference field read through as an input, and names only the stored field it moves', () => {
     const fnds = moving(stackOf({ ...BULK, fields: { invoice: 'INV-2', description: 'x' } }));
     expect(fnds).toHaveLength(1);
