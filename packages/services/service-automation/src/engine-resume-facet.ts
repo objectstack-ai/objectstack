@@ -35,7 +35,7 @@
 
 import type { FlowParsed, ActionDescriptor, FlowRunSummary } from '@objectstack/spec/automation';
 import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
-import { carryChildEndingDelegation, runPersonOf } from './run-parent-delegation.js';
+import { carryChildEndingDelegation, runDelegatedClientOf, runPersonOf } from './run-parent-delegation.js';
 import type {
     AutomationContext,
     AutomationResult,
@@ -362,17 +362,20 @@ export class ResumeFacet {
     static async suspensionOf(
         this: Pick<ResumeHost, 'loadSuspendedRunStrict'>,
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string } | undefined> {
         const run = await this.loadSuspendedRunStrict(runId);
         if (!run) return undefined;
         // Rule: an agent never moves another person's run. The parent a nested run wakes,
-        // and the person the run belongs to, for the approvals doors that judge that rule.
+        // the person the run belongs to, and the agent client it acts through when it runs as its
+        // person's delegation, for the approvals doors that judge that rule.
         const parentRunId = (run.context as Record<string, unknown> | undefined)?.$parentRunId;
         const person = runPersonOf(run.context);
+        const clientId = runDelegatedClientOf(run.context);
         return {
             runId: run.runId, flowName: run.flowName, nodeId: run.nodeId, correlation: run.correlation,
             ...(typeof parentRunId === 'string' && parentRunId !== '' ? { parentRunId } : {}),
             ...(person ? { person } : {}),
+            ...(clientId ? { clientId } : {}),
         };
     }
 

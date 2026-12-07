@@ -5171,8 +5171,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#28271] Where `runId` is parked — its flow, node, correlation, the parent a nested run wakes and its
-     * person (delegator, else user) — or `undefined` when not suspended. One keyed read through the strict,
+     * [#28271] Where `runId` is parked — its flow, node, correlation, the parent a nested run wakes, its
+     * person (delegator, else user) and, run as a delegation, its agent client — or `undefined` when not suspended. One keyed read through the strict,
      * store-authoritative loader {@link hasSuspendedRun} uses, never a listing:
      * {@link listSuspendedRunsDurable} reads one capped page of a DB-backed
      * store, so past 1000 parked runs a run another process parked may not be
@@ -5184,7 +5184,7 @@ export class AutomationEngine implements IAutomationService {
      */
     suspensionOf(
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string } | undefined> {
         return ResumeFacet.suspensionOf.call(resumeHost.of(this), runId);
     }
 

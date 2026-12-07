@@ -178,6 +178,14 @@ export function runPersonOf(context: AutomationContext | undefined): string | un
 }
 
 /**
+ * The agent client a run acts through when it runs as its person's
+ * delegation; `undefined` for a run made in person or naming no client.
+ */
+export function runDelegatedClientOf(context: AutomationContext | undefined): string | undefined {
+    return runOnBehalfOf(context) ? clientOf(context) : undefined;
+}
+
+/**
  * The other-person arm of {@link decidingSignalOf}: the parent continues as
  * its own person (`owner`) on an empty ceiling. A parent that runs as a
  * delegation keeps its own acting user and agent client; one its person

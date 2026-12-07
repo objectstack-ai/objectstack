@@ -732,6 +732,9 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       } as never);
       expect(res.status, JSON.stringify(res)).toBe('paused');
       const child = automation.listSuspendedRuns().filter((r) => r.flowName === 'dlg_wait_child').pop()!;
+      const parked = await automation.suspensionOf(child.runId);
+      expect(await automation.suspensionOf(parked!.parentRunId!), 'a parent run as a delegation names its agent client')
+        .toMatchObject({ person: 'usr_mia', clientId: 'client_mia' });
       await automation.resume(child.runId, throughDansAgent(WRITE) as never);
       expect(woke).toMatchObject({
         userId: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_mia' }, permissions: [],
@@ -744,6 +747,7 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       const top = await automation.suspensionOf(parentId);
       expect(top).toMatchObject({ person: 'usr_mia' });
       expect(top?.parentRunId).toBeUndefined();
+      expect(top?.clientId, 'a run made in person names no agent client').toBeUndefined();
       expect(await automation.suspensionOf('run_unknown')).toBeUndefined();
     });
   });
