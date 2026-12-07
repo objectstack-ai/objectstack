@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { deriveLookupColumns } from './deriveLookupColumns';
+import {
+  deriveLookupColumns,
+  LOOKUP_ROW_MAX_FIELDS,
+  lookupRowFieldCandidates,
+  lookupRowFieldHeld,
+  pickLookupRowFields,
+} from './deriveLookupColumns';
 
 const accountSchema = {
   name: 'showcase_account',
@@ -108,5 +114,44 @@ describe('deriveLookupColumns', () => {
     };
     const cols = deriveLookupColumns(schema, { displayField: 'name' });
     expect(cols.map((c) => c.field)).toEqual(['name', 'region']);
+  });
+});
+
+describe('lookup candidate row fields (objectstack#40008, ruling A)', () => {
+  it('takes descriptionField alone, ahead of any column', () => {
+    expect(
+      lookupRowFieldCandidates({ descriptionField: 'website', columns: ['name', 'industry'], titleFields: ['name'] }),
+    ).toEqual(['website']);
+  });
+
+  it('else reads the columns in order, minus the fields the name shows', () => {
+    expect(
+      lookupRowFieldCandidates({
+        columns: ['name', { field: 'email' }, 'email_verified', 'email'],
+        titleFields: ['name'],
+      }),
+    ).toEqual(['email', 'email_verified']);
+  });
+
+  it('shows a boolean only when true', () => {
+    expect(lookupRowFieldHeld(true, 'boolean')).toBe(true);
+    expect(lookupRowFieldHeld(false, 'boolean')).toBe(false);
+    expect(lookupRowFieldHeld(null, 'boolean')).toBe(false);
+    expect(lookupRowFieldHeld(false, undefined)).toBe(false);
+    expect(lookupRowFieldHeld('', 'text')).toBe(false);
+    expect(lookupRowFieldHeld([], 'multiselect')).toBe(false);
+    expect(lookupRowFieldHeld(0, 'number')).toBe(true);
+  });
+
+  it('caps a row at two held fields, in candidate order', () => {
+    const typeOf = (f: string) => ({ verified: 'boolean' } as Record<string, string>)[f];
+    expect(LOOKUP_ROW_MAX_FIELDS).toBe(2);
+    expect(
+      pickLookupRowFields({ a: 'x', verified: false, b: '', c: 'y', d: 'z' }, ['a', 'verified', 'b', 'c', 'd'], typeOf),
+    ).toEqual(['a', 'c']);
+    expect(pickLookupRowFields({ verified: true, a: 'x', c: 'y' }, ['verified', 'a', 'c'], typeOf)).toEqual([
+      'verified',
+      'a',
+    ]);
   });
 });
