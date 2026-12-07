@@ -366,6 +366,15 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       + 'generated or inline, in the one step every layout draws through (`gateFormFields`), dropping an authored '
       + 'key first. Not declared here, deliberately: no document authors it.',
   },
+  formObject: {
+    readers: ['entry@fields/src/widgets/permissionSetHolders.ts'],
+    why: 'RUNTIME-ONLY (objectstack#32795, objectstack#39660) — the object a record form edits, stamped '
+      + '(`withFormObject`, `FORM_OBJECT_KEY`) by the record form\'s field builders on the widgets that read it: '
+      + '`permission-ref`, `notification-topic`, `notification-channel`. A widget receives one field, not the '
+      + 'object; which object a form edits is the host\'s fact, not something a form document authors. The '
+      + '`permission-ref` and topic reads wait for a loaded list, so a render with no list never reaches them; '
+      + 'the channel face reads it on render to pick which list to load.',
+  },
   homeAmountSource: {
     readers: [CURRENCY],
     why: 'RUNTIME-ONLY (objectstack#27196) — the producers stamp the home-amount source onto the resolved field '
