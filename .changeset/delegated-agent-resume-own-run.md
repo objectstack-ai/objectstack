@@ -8,7 +8,7 @@ fix(runtime)!: a delegated agent resumes only a run that carries its own delegat
 Clause-②: yes (narrowing)
 Metadata-protocol: none
 
-<!-- adr-0087: not-required (no-migration-prescription) no metadata key, value, type or export changes: the rule is enforced at the doors that resume a run, and nothing an author writes is read differently -->
+<!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; the published AutomationEngine gains one read member (suspendedRunDelegation), and nothing an author writes is read differently -->
 
 **BREAKING** for an OAuth-delegated agent resuming a paused run: it is admitted only for a run that the same agent started for the same person. Any other paused run (one the person started herself, a system run, a run another agent client started) answers `403 PERMISSION_DENIED` and stays paused for the person to continue. To continue such a run, the person resumes it herself.
 
