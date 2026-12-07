@@ -52,7 +52,7 @@
  *     enters the card. A body that is not an analysis, or names another tier,
  *     is untouched. On a host that keeps no session transcript the analysis
  *     may instead carry `TIER_DECLARED_LINE` directly under its `Served-tier:`
- *     line (ruling record 7463159328) and is planned with no evidence; beside
+ *     line (ruling record 7471244792) and is planned with no evidence; beside
  *     `--tier-evidence`, or on a host that keeps one, that line is refused —
  *     the same judge's verdict, never a second one here.
  *
@@ -593,7 +593,7 @@ export async function selfTest() {
       t('structural: the judge is post-stamped.mjs\'s analysis half, imported — ⛔ never restated here, and ⛔ never the record half', /import \{[^}]*\banalysisTierEvidenceRefusal\b[^}]*\} from '\.\/post-stamped\.mjs';/u.test(own) && !/function\s+(analysisTierEvidenceRefusal|recordTierEvidenceRefusal|readDecisionAnalysisTier)\b/u.test(own) && !/\brecordTierEvidenceRefusal\(/u.test(own));
       t('⭐ a card body QUOTING a `## Contract review` record with an at-tier line is planned with no evidence — bare or fenced', plan('quoted-record.md').ok && plan('fenced-record.md').ok, true, [...plan('quoted-record.md').errors, ...plan('fenced-record.md').errors].join(' | '));
       t('⛔ …while an analysis body that quotes a fenced record is still judged on its own at-tier line', plan('analysis-quoting.md').ok === false && plan('analysis-quoting.md', `--tier-evidence=${atTier}`).ok === true);
-      // Ruling record 7463159328 on the analysis half: the declared line, on a fake HOME either way (post-stamped's pins, on a new card).
+      // Ruling record 7471244792 (7463159328 on the analysis half): the declared line, on a fake HOME either way (post-stamped's pins, on a new card).
       const { mkdirSync } = await import('node:fs');
       tierFiles['declared.md'] = analysis(CONTRACT_REVIEW_TIER_NAME).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
       const bareHome = join(tierDir, 'home-bare');
@@ -897,7 +897,7 @@ const USAGE = [
   '  `Served-tier: CONTRACT_REVIEW_TIER` is REFUSED unless --tier-evidence=PATH names the analysing run\'s transcript and',
   '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local.',
   `  On a host that keeps no session transcript, \`${TIER_DECLARED_LINE}\` directly under the`,
-  '  analysis\'s `Served-tier:` line stands in for it (ruling 7463159328); beside --tier-evidence, or where a transcript is kept, refused.',
+  '  analysis\'s `Served-tier:` line stands in for it (ruling 7471244792); beside --tier-evidence, or where a transcript is kept, refused.',
   `  Exits: 0 created and read back · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_READ_BACK_MISMATCH} read-back mismatch · ${EXIT_PLATFORM_REFUSAL} platform refused · ${EXIT_UNCONFIRMED} dispatched but UNCONFIRMED · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
 ].join('\n');
 

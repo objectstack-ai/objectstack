@@ -2273,9 +2273,10 @@ export function contractReviewRecordLines(values = {}) {
  * `--tier-evidence`, and refuse it with none on a host that holds a session transcript (`hostTranscriptHeld`,
  * `verify-review-tier.mjs`). A record carrying it lands nothing on the two no-human arms (the low-risk skills arm and
  * the `.claude/**` declaration split): those stay Tier H for an approver. A DECISION ANALYSIS at the tier may carry it
- * too, on the same three refusals (the same ruling, applied to the analysis half by the maintainer's approval of the
- * card that extended it): directly under the analysis's own `Served-tier:` line, read by `readsTierDeclared(text, {
- * analysis: true })`. The analysis is typed by hand; no template prints it.
+ * too, on the same three refusals (the same ruling, applied to the analysis half by ruling record 7471244792):
+ * directly under the analysis's own `Served-tier:` line, read by `readsTierDeclared(text, { analysis: true })` — and
+ * never on a text carrying a `## Contract review` heading line the queue guard reads as a record (`post-stamped.mjs`,
+ * `analysisDeclarationStands`). The analysis is typed by hand; no template prints it.
  */
 export const TIER_DECLARED_LINE = 'Tier-evidence: declared — not transcript-verified';
 
@@ -3583,7 +3584,7 @@ export async function selfTest() {
   t('an empty `Analysed-by:` is started-and-unreadable and quoted through the shared helper; no line is `missing`', readAnalysedBy('Analysed-by:').state === 'unreadable' && readAnalysedBy('Analysed-by:').line.includes('Analysed-by') && readAnalysedBy('no line').state === 'missing');
   t('the line is read anywhere in the text, as on a record — the template asks the AUTHOR for the top', da(`${DA(null, null)}\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``).state === 'at-tier');
 
-  // Ruling record 7463159328 applied to the analysis half: the declared line reads on an analysis exactly as on a
+  // Ruling record 7471244792 (7463159328 applied to the analysis half): the declared line reads on an analysis exactly as on a
   // record (S1 one for one) — exactly, directly under the visible `Served-tier:` line the listing grades.
   {
     const DA_DECL = DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
