@@ -21,6 +21,7 @@ import { AuthProvider } from '../AuthProvider';
 import { useAuth } from '../useAuth';
 import { createAuthenticatedFetch } from '../createAuthenticatedFetch';
 import { ActiveOrganizationStorage } from '../ActiveOrganizationStorage';
+import { TokenStorage } from '../createAuthClient';
 import { movesActiveOrganization, organizationChangeEvents } from '../organization-change-events';
 import type { AuthContextValue } from '../AuthContext';
 import type { AuthClient, AuthOrganization } from '../types';
@@ -153,6 +154,58 @@ describe('the console follows an active organization the server moved (objectsta
   });
 });
 
+describe('a server-moved reading during a manual switch (objectstack#40210 L1 S1)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    TokenStorage.clear();
+  });
+
+  it('leaves the switch\'s in-flight flag raised, so a token rotation inside the switch does not re-read', async () => {
+    const OTHER: AuthOrganization = { id: 'org_other', name: 'Other Org', slug: 'other' } as AuthOrganization;
+    const server = createServer();
+    server.create(OTHER, true);
+    // Hold the switch's `set-active` round-trip open.
+    let releaseSwitch!: () => void;
+    const held = new Promise<void>((r) => {
+      releaseSwitch = r;
+    });
+    const plainSetActive = server.client.setActiveOrganization.getMockImplementation()!;
+    server.client.setActiveOrganization.mockImplementation(async (orgId: string) => {
+      await held;
+      return plainSetActive(orgId);
+    });
+    await boot(server.client);
+    TokenStorage.set('tok-before-40210');
+
+    let switching!: Promise<void>;
+    act(() => {
+      switching = authRef.current!.switchOrganization(OTHER.id);
+    });
+
+    // A create over the data lane answers while the switch is still out.
+    server.create(CREATED, true);
+    await dataLanePost('/api/v1/auth/organization/create');
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('3'));
+    const reads = server.client.getSession.mock.calls.length;
+
+    // A rotation now is the switch's own (#5749/#5750): it must stay suppressed.
+    act(() => {
+      TokenStorage.set('tok-rotated-40210');
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(server.client.getSession.mock.calls.length).toBe(reads);
+
+    releaseSwitch();
+    await act(async () => {
+      await switching;
+    });
+    await waitFor(() => expect(screen.getByTestId('org').textContent).toBe(OTHER.name));
+    expect(ActiveOrganizationStorage.get()).toBe(OTHER.id);
+  });
+});
+
 describe('movesActiveOrganization — which calls report', () => {
   it.each([
     ['/api/v1/auth/organization/create', 'POST', true],
@@ -160,6 +213,7 @@ describe('movesActiveOrganization — which calls report', () => {
     ['/api/v1/auth/organization/accept-invitation', 'POST', true],
     ['https://app.example.com/api/v1/auth/organization/create?x=1', 'POST', true],
     ['/api/v1/auth/organization/create', 'GET', false],
+    ['/api/v1/auth/organization/create-something', 'POST', false],
     ['/api/v1/auth/organization/update', 'POST', false],
     ['/api/v1/auth/organization/invite-member', 'POST', false],
     ['/api/v1/auth/organization/remove-member', 'POST', false],

@@ -76,6 +76,9 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
     const unsubscribe = organizationChangeEvents.subscribe(() => {
       const o = latest.current;
       const generation = ++o.sessionLoadGeneration.current;
+      // Lower the flag afterwards only if this reading raised it: a switch or
+      // a boot read already holding it lowers it itself.
+      const raised = !o.sessionLoadInFlight.current;
       o.sessionLoadInFlight.current = true;
       void (async () => {
         try {
@@ -94,7 +97,7 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
         } catch {
           /* an unanswered read moves nothing */
         } finally {
-          if (o.sessionLoadGeneration.current === generation) o.sessionLoadInFlight.current = false;
+          if (raised && o.sessionLoadGeneration.current === generation) o.sessionLoadInFlight.current = false;
         }
       })();
     });
