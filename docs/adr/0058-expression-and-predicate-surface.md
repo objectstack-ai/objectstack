@@ -630,9 +630,14 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   authored `using` or the owner term (`owner_id == current_user.id`). With no declared `check`, the
 >   holder's post-image is checked against the same three, floor OR authored `using` OR owner term: the
 >   stored image must match a policy's `using` or remain a row the holder owns or created. A declared
->   `check` bounds alone; the owner term is no part of it.
-> - **By id and by filter alike.** An update by filter holds each row it writes to the check that row's
->   single-record update gets.
+>   `check` bounds alone; the owner term is no part of it. One boundary follows and is kept as built:
+>   once an update hands the row to another owner, its stored image no longer matches the owner term, so
+>   a holder's transfer of a row they own and did not create is refused unless the new image matches a
+>   policy's `using`, where a plain owner, who gets no stand-in, is not held to that check. Whether to
+>   admit the holder's transfer is an open question
+>   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).
+> - **By id and by filter alike, beside an authored update `using`.** There, an update by filter holds
+>   each row it writes to the check that row's single-record update gets.
 >
 > Code: `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
 > `packages/plugins/plugin-security/src/modify-all-owner-delete-term.ts#modifyAllOwnerWriteTerm`. Insert
