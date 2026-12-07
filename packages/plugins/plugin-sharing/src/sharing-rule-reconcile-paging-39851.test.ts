@@ -16,28 +16,35 @@
  *
  * ## What is pinned
  *
- * - every one of more than 5,000 matching records keeps its grant (none is
- *   revoked) and every one that lacks a grant gets it, for a rule-wide
- *   recipient and for a `field` recipient (the criteria read's two callers),
- *   and for the per-user membership pass;
- * - the read is paged: more than one page, none of them larger than the
- *   declared-rule reconcile's page;
+ * - every one of more matching records than a capped read returns keeps its
+ *   grant (none is revoked) and every one that lacks a grant gets it, for a
+ *   rule-wide recipient and for a `field` recipient (the criteria read's two
+ *   callers), and for the per-user membership pass;
+ * - the read is paged: more pages than the cap holds, every read asking for
+ *   exactly the service's page;
  * - a page an `afterFind` hook shortens does not end the read;
  * - the grant read and purge page through every grant, so a rule with many
  *   grants is reconciled in full;
- * - a page that fails part-way rejects the pass, revokes nothing and says so.
+ * - a page that fails part-way rejects the pass, revokes nothing and says so;
+ * - the production page size is unchanged: a service built without the seam
+ *   reads at `DECLARED_RULE_RECONCILE_PAGE`, which is 1,000.
  *
- * ## Why more than 5,000 rows, on a real driver
+ * ## Why a few hundred rows, on a real driver
  *
- * The cap under test was 5,000 rows, so only a fixture past it can tell the
- * paged read from the capped one; the page size (shared with the declared-rule
- * reconcile, which has no smaller seam) then gives six pages. The seeding goes
- * through the driver's `bulkCreate`, and each case asserts on a pass that
- * writes only a few grants, all of them past the old cap, which keeps the file
- * fast: every grant the pass writes is a sharing-service write of its own, so
- * a case that wrote all 250 past the cap spent most of its time there and ran
- * past the per-test timeout on a loaded CI runner. Cases that are not about
- * paging (a refused or failing criteria) boot {@link FEW} records instead. A real
+ * The defect was a read capped at 5,000 rows, and a fixture past that cap,
+ * seeded again for each case, held the file over 10 s of CI wall. The service
+ * reads through the keyset pager at whatever page size it is built with
+ * (`keysetPageSize`, the test seam), so here it pages at {@link PAGE} rows and
+ * the fixture passes a stand-in cap of {@link CAP} rows: five pages, the
+ * ratio the old cap had to the production page. What is under test is that
+ * the read keeps going past a full read's worth of rows, every page of them,
+ * and that does not depend on where the page boundary sits; a read capped
+ * again, at any size, is caught by the read limits and by the records past
+ * the cap. The seeding goes through the driver's `bulkCreate`, and each case
+ * asserts on a pass that writes only a few grants, all of them past the cap:
+ * every grant the pass writes is a sharing-service write of its own. Cases
+ * that are not about paging (a refused or failing criteria) boot {@link FEW}
+ * records instead. A real
  * `SqlDriver` behind a real `ObjectQL` answers the keyset read (`$gt` on
  * `id`, ordered by `id`) the way production does, which a fake would have to
  * imitate.
@@ -60,8 +67,12 @@ const OBJECT = 'os39851_deal';
 const ORG = 'org_39851';
 const RECIPIENT = 'usr_39851_team';
 const OWNER = 'usr_39851_owner';
-/** Past the old 5,000-row cap, and more than one page. */
-const MATCHES = 5_250;
+/** Rows per keyset page, set through the service's test seam. */
+const PAGE = 20;
+/** The stand-in cap: five pages, as the old 5,000-row cap was five production pages. */
+const CAP = PAGE * 5;
+/** Past the cap by more than two pages. */
+const MATCHES = CAP + 50;
 /** Matching records booted by the cases that are not about paging. */
 const FEW = 100;
 /** Records the rule's criteria do not match, in the same organization. */
@@ -96,10 +107,10 @@ const dealId = (i: number) => `deal_${String(i).padStart(5, '0')}`;
 const matchingIds = Array.from({ length: MATCHES }, (_, i) => dealId(i));
 /**
  * The matching records past the old cap that hold no grant before the pass:
- * one in every 25, spread over the pages past 5,000. A read capped at 5,000
- * never sees them, so the pass grants them only when it reads every page.
+ * one in every 5, spread over the pages past the cap. A capped read never
+ * sees them, so the pass grants them only when it reads every page.
  */
-const MISSING_PAST_CAP = new Set(Array.from({ length: (MATCHES - 5_000) / 25 }, (_, i) => dealId(5_000 + 12 + i * 25)));
+const MISSING_PAST_CAP = new Set(Array.from({ length: (MATCHES - CAP) / 5 }, (_, i) => dealId(CAP + 2 + i * 5)));
 
 const open: SqlDriver[] = [];
 
@@ -118,6 +129,8 @@ async function boot(
   dealFields: Record<string, Record<string, unknown>> = DEAL_FIELDS,
   /** Matching records to seed: {@link MATCHES} for a paging case, {@link FEW} otherwise. */
   matches: number = MATCHES,
+  /** The service's keyset page: the seam's {@link PAGE}, or `undefined` for the production default. */
+  keysetPageSize: number | undefined = PAGE,
 ) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
@@ -138,7 +151,7 @@ async function boot(
   // boundary never coincides with the criteria's boundary.
   const deals: Record<string, unknown>[] = matchingIds.slice(0, matches).map((id) => ({ id, stage: 'won', owner_id: OWNER, organization_id: ORG }));
   for (let i = 0; i < NON_MATCHES; i++) {
-    deals.push({ id: `${dealId(i * 131)}_lost`, stage: 'lost', owner_id: OWNER, organization_id: ORG });
+    deals.push({ id: `${dealId(i * 4)}_lost`, stage: 'lost', owner_id: OWNER, organization_id: ORG });
   }
   await bulk(driver, OBJECT, deals);
 
@@ -164,7 +177,9 @@ async function boot(
   const warn = vi.fn();
   const error = vi.fn();
   const sharing = new SharingService({ engine: ql as never });
-  const rules = new SharingRuleService({ engine: ql as never, sharing, logger: { warn, info: vi.fn(), error } as never });
+  const rules = new SharingRuleService({
+    engine: ql as never, sharing, keysetPageSize, logger: { warn, info: vi.fn(), error } as never,
+  });
   const rule = (await rules.getRule(ruleId, SYSTEM))!;
   const grantee = recipient === 'user' ? RECIPIENT : OWNER;
 
@@ -236,8 +251,8 @@ async function boot(
   };
 }
 
-describe('a sharing rule matching more than 5,000 records in one organization', () => {
-  it('evaluateRule keeps the grant on every matching record: none past 5,000 is revoked', async () => {
+describe('a sharing rule matching more records in one organization than a capped read returns', () => {
+  it('evaluateRule keeps the grant on every matching record: none past the cap is revoked', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES);
     const reads = h.traceCriteriaReads();
@@ -246,12 +261,13 @@ describe('a sharing rule matching more than 5,000 records in one organization', 
 
     expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 0, grantsCreated: 0 });
     expect(await h.granted()).toEqual(matchingIds);
-    // Paged: more than one page, none of them over the reconcile's page size.
-    expect(reads.length).toBeGreaterThan(1);
-    expect(reads.every((limit) => limit === DECLARED_RULE_RECONCILE_PAGE)).toBe(true);
+    // Paged: more pages than the cap holds, each read asking for one page, each page once.
+    expect(reads.length).toBeGreaterThan(CAP / PAGE);
+    expect(reads.every((limit) => limit === PAGE)).toBe(true);
+    expect(reads).toHaveLength(Math.ceil(MATCHES / PAGE) + 1);
   });
 
-  it('evaluateRule grants every matching record past 5,000 that holds no grant yet', async () => {
+  it('evaluateRule grants every matching record past the cap that holds no grant yet', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES, MISSING_PAST_CAP);
 
@@ -282,13 +298,28 @@ describe('a sharing rule matching more than 5,000 records in one organization', 
   });
 });
 
+describe('the production page size', () => {
+  it('a service built without the seam reads the criteria at DECLARED_RULE_RECONCILE_PAGE, which is 1,000 rows', async () => {
+    expect(DECLARED_RULE_RECONCILE_PAGE).toBe(1000);
+    const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, FEW, undefined);
+    await h.seedGrants(FEW);
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: FEW, grantsRevoked: 0, grantsCreated: 0 });
+    // Every matching record fits one production page: that page, and the empty read that ends it.
+    expect(reads).toEqual([DECLARED_RULE_RECONCILE_PAGE, DECLARED_RULE_RECONCILE_PAGE]);
+  });
+});
+
 describe('a page an `afterFind` hook shortens is not the last page', () => {
   it('evaluateRule keeps reading past it: only the record the hook hides loses its grant', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES);
     // An app-authored hook that hides one record on every read of the object,
     // system reads included: the first page of the criteria read comes back
-    // one row short of the page size although five more pages follow it.
+    // one row short of the page size although seven more pages follow it.
     const hidden = dealId(10);
     h.ql.registerHook('afterFind', (async (ctx: any) => {
       ctx.result = (ctx.result as Array<Record<string, unknown>>).filter((row) => row.id !== hidden);
@@ -299,8 +330,8 @@ describe('a page an `afterFind` hook shortens is not the last page', () => {
 
     expect(pass).toMatchObject({ matchedRecords: MATCHES - 1, grantsRevoked: 1, grantsCreated: 0 });
     expect(await h.granted()).toEqual(matchingIds.filter((id) => id !== hidden));
-    // Six pages of rows and the empty read that ends the read.
-    expect(reads.length).toBe(Math.ceil(MATCHES / DECLARED_RULE_RECONCILE_PAGE) + 1);
+    // Eight pages of rows and the empty read that ends the read.
+    expect(reads.length).toBe(Math.ceil(MATCHES / PAGE) + 1);
   });
 });
 
@@ -345,7 +376,7 @@ describe('the rule\'s grants are read page by page, every page', () => {
 
   it('revoking the rule\'s grants pages until a read comes back empty', async () => {
     const h = await boot('user');
-    await h.seedGrants(DECLARED_RULE_RECONCILE_PAGE + 500);
+    await h.seedGrants(PAGE + PAGE / 2);
     // What is under test is the purge's paging, not the per-grant revoke: each
     // revoke is a straight delete of the row, so the case stays fast.
     const revoked: string[] = [];
@@ -354,8 +385,8 @@ describe('the rule\'s grants are read page by page, every page', () => {
       await h.driver.delete('sys_record_share', id);
     }) as never);
 
-    expect(await h.rules.revokeRuleGrants(h.rule.id)).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
-    expect(new Set(revoked).size).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
+    expect(await h.rules.revokeRuleGrants(h.rule.id)).toBe(PAGE + PAGE / 2);
+    expect(new Set(revoked).size).toBe(PAGE + PAGE / 2);
 
     expect(await h.grantIds()).toEqual([]);
   });
