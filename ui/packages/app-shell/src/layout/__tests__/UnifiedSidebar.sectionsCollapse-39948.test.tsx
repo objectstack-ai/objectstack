@@ -14,7 +14,11 @@
  *  - in the workbench, Recent lists entries opened in several apps, at most
  *    five, one compact line each: the tile is drawn in its app's colour, and
  *    the name, kind, app and time are in the tooltip. A business app's Recent
- *    still lists its own entries (`UnifiedSidebar.recentThisApp-36112.test.tsx`).
+ *    still lists its own entries (`UnifiedSidebar.recentThisApp-36112.test.tsx`);
+ *  - objectstack#39946: a business app's Favorites list its own favorites; the
+ *    workbench's list every app's, after its menu, compact as its Recent is,
+ *    and a favorite whose app the member can no longer open is drawn dimmed,
+ *    opens nothing, and its ⋯ still removes it.
  *
  * Harness: `UnifiedSidebar.recentThisApp-36112.test.tsx`'s, with the favorites
  * store answering one starred dashboard.
@@ -23,12 +27,14 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 /** What the recent-items store holds, swapped per test. */
 const recent = vi.hoisted(() => ({ items: [] as unknown[] }));
+/** What the favorites store holds, swapped per test, and its remove. */
+const starred = vi.hoisted(() => ({ items: [] as unknown[], remove: (() => {}) as (id: string) => void }));
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -88,8 +94,8 @@ const STARRED_DASHBOARD = {
 };
 vi.mock('../../hooks/useFavorites', () => ({
   useFavorites: () => ({
-    favorites: [STARRED_DASHBOARD],
-    removeFavorite: vi.fn(),
+    favorites: starred.items,
+    removeFavorite: (id: string) => starred.remove(id),
     reorderFavorites: vi.fn(),
     refreshLabel: vi.fn(),
   }),
@@ -135,10 +141,16 @@ const APPS = [
   { name: 'hr', label: 'HR', active: true, navigation: [] },
 ];
 
-function renderSidebar(app: string) {
-  metadataState = { apps: APPS, objects: [] };
+/** Where the router is, read by the tests that follow a click. */
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
+function renderSidebar(app: string, apps: unknown[] = APPS) {
+  metadataState = { apps, objects: [] };
   return render(
     <MemoryRouter initialEntries={[`/apps/${app}`]}>
+      <LocationProbe />
       <UserStateAdaptersProvider>
         <SidebarSectionsProvider>
           <SidebarProvider>
@@ -157,6 +169,8 @@ const group = (button: HTMLElement) => button.closest('[data-sidebar="group"]') 
 beforeEach(() => {
   localStorage.clear();
   recent.items = [];
+  starred.items = [STARRED_DASHBOARD];
+  starred.remove = () => {};
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({ headers: new Headers(), ok: true, status: 200, json: async () => ({ data: [] }) })),
@@ -197,6 +211,9 @@ describe('the sidebar’s Favorites and Recent keep their open state (objectstac
   it('a toggle survives a reload and a switch to another app', async () => {
     const user = userEvent.setup();
     recent.items = [record('crm', 'a1', 'Acme', 5), record('hr', 'e1', 'Jane Doe', 6)];
+    // objectstack#39946 — a business app lists its own favorites: a conversation,
+    // owned by no app, keeps the section in both.
+    starred.items = [STARRED_DASHBOARD, { id: 'conversation:c1', type: 'conversation', label: 'Plan', href: '/ai/c1', favoritedAt: minutesAgo(1) }];
     const first = renderSidebar('crm');
     await user.click(favoritesButton());
     await user.click(recentButton());
@@ -249,5 +266,122 @@ describe('the workbench’s Recent lists every app’s entries, compact (objects
     renderSidebar('workbench');
     await user.click(recentButton());
     expect(within(group(recentButton())).getByTestId('workbench-recent-tile')).toHaveAttribute('data-app-tile', 'neutral');
+  });
+});
+
+describe('Favorites: a business app lists its own; the workbench aggregates every app’s (objectstack#39946)', () => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const CRM_RECORD = {
+    id: 'record:crm_account:a1',
+    type: 'record',
+    label: 'Acme Corporation',
+    href: '/apps/crm/crm_account/record/a1',
+    favoritedAt: daysAgo(3),
+  };
+  const HR_DASHBOARD = { id: 'dashboard:headcount', type: 'dashboard', label: 'Headcount', href: '/apps/hr/dashboard/headcount', favoritedAt: daysAgo(1) };
+  const CONVERSATION = { id: 'conversation:c1', type: 'conversation', label: 'Quarterly plan', href: '/ai/c1', favoritedAt: daysAgo(2) };
+  const GONE_APP = { id: 'dashboard:old', type: 'dashboard', label: 'Old board', href: '/apps/retired/dashboard/old', favoritedAt: daysAgo(9) };
+  const WORKBENCH_WITH_MENU = [
+    {
+      ...APPS[0],
+      navigation: [
+        { id: 'wb_home', type: 'url', url: '/apps/workbench', label: 'Home' },
+        { id: 'wb_approvals', type: 'url', url: '/apps/workbench/approvals', label: 'Approvals' },
+      ],
+    },
+    ...APPS.slice(1),
+  ];
+
+  const favoritesSection = () => screen.queryByTestId('nav-favorites-section');
+  const favoriteRows = () => within(favoritesSection()!).getAllByTestId('workbench-favorite-row');
+
+  it('a record starred in CRM shows in CRM’s sidebar and the workbench’s, not in HR’s', () => {
+    starred.items = [CRM_RECORD];
+    const crm = renderSidebar('crm');
+    expect(within(favoritesSection()!).getByRole('link', { name: /Acme Corporation/ })).toBeInTheDocument();
+    crm.unmount();
+
+    const hr = renderSidebar('hr');
+    expect(favoritesSection()).not.toBeInTheDocument();
+    hr.unmount();
+
+    renderSidebar('workbench');
+    expect(within(favoritesSection()!).getByRole('link', { name: /Acme Corporation/ })).toBeInTheDocument();
+  });
+
+  it('a business app keeps the unowned conversation and its own, never another app’s; its rows are not compact', () => {
+    starred.items = [CRM_RECORD, HR_DASHBOARD, CONVERSATION];
+    renderSidebar('hr');
+    const links = within(favoritesSection()!).getAllByRole('link');
+    expect(links.map((link) => link.textContent?.trim())).toEqual(['Headcount', 'Quarterly plan']);
+    expect(within(favoritesSection()!).queryByTestId('workbench-favorite-row')).not.toBeInTheDocument();
+  });
+
+  it('the workbench lists every app’s, after its menu, one compact line each, tile in its app’s colour', () => {
+    starred.items = [CRM_RECORD, HR_DASHBOARD, CONVERSATION];
+    renderSidebar('workbench', WORKBENCH_WITH_MENU);
+    const menuEntry = screen.getByRole('link', { name: /Approvals/ });
+    expect(menuEntry.compareDocumentPosition(favoritesSection()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const rows = favoriteRows();
+    expect(rows.map((row) => row.textContent?.trim())).toEqual(['Acme Corporation', 'Headcount', 'Quarterly plan']);
+    const tiles = rows.map((row) => within(row).getByTestId('workbench-recent-tile').getAttribute('data-app-tile'));
+    // The conversation names no app: the neutral tile.
+    expect(tiles).toEqual([autoTileColor('crm'), autoTileColor('hr'), 'neutral']);
+    // Each tile draws its kind's icon (a record of an unloaded object, a dashboard, a conversation).
+    expect(rows.map((row) => within(row).getByTestId('workbench-recent-tile').getAttribute('data-icon'))).toEqual([
+      'file',
+      'layout-dashboard',
+      'message-circle',
+    ]);
+    // The row carries its name alone: no kind, no app.
+    expect(rows[0]).not.toHaveTextContent('CRM');
+    expect(rows[1]).not.toHaveTextContent(/Dashboard|HR/);
+  });
+
+  it('the tooltip names the favorite, its kind, its app and when it was starred', async () => {
+    const user = userEvent.setup();
+    starred.items = [HR_DASHBOARD];
+    renderSidebar('workbench');
+    await user.hover(favoriteRows()[0]);
+    const parts = ((await screen.findByRole('tooltip')).textContent ?? '').split(' · ');
+    expect(parts.slice(0, 3)).toEqual(['Headcount', 'Dashboard', 'HR']);
+    expect(parts[3]).toMatch(/^Starred /);
+    expect(parts).toHaveLength(4);
+  });
+
+  it('a favorite whose app the member can no longer open: dimmed, opens nothing, says so; its ⋯ removes it', async () => {
+    const user = userEvent.setup();
+    const removed: string[] = [];
+    starred.remove = (id) => removed.push(id);
+    starred.items = [GONE_APP, HR_DASHBOARD];
+    renderSidebar('workbench');
+    const [gone, live] = favoriteRows();
+    expect(gone).toHaveAttribute('data-unavailable', 'true');
+    expect(gone).toHaveAttribute('aria-disabled', 'true');
+    expect(gone.className).toMatch(/opacity-50/);
+    expect(within(gone).getByTestId('workbench-recent-tile')).toHaveAttribute('data-app-tile', 'neutral');
+    // A click goes nowhere.
+    fireEvent.click(gone);
+    expect(screen.getByTestId('location')).toHaveTextContent('/apps/workbench');
+    // CONTROL: the live row's click opens it.
+    expect(live).not.toHaveAttribute('data-unavailable');
+    fireEvent.click(live);
+    expect(screen.getByTestId('location')).toHaveTextContent('/apps/hr/dashboard/headcount');
+
+    await user.hover(gone);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Old board · App unavailable');
+
+    // This harness's `t` returns the default text uninterpolated.
+    const goneItem = gone.closest('[data-sidebar="menu-item"]') as HTMLElement;
+    fireEvent.keyDown(within(goneItem).getByRole('button', { name: /^More actions for/ }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove from favorites' }));
+    expect(removed).toEqual([GONE_APP.id]);
+  });
+
+  it('at most eight rows in the workbench', () => {
+    starred.items = Array.from({ length: 11 }, (_, i) => ({ ...HR_DASHBOARD, id: `dashboard:d${i}`, label: `Board ${i}` }));
+    renderSidebar('workbench');
+    expect(favoriteRows()).toHaveLength(8);
   });
 });
