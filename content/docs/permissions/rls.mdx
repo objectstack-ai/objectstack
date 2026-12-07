@@ -61,7 +61,7 @@ export const ContributorAccess = definePermissionSet({
 | `object` | `string` | Target object — or `'*'` to apply to every object |
 | `operation` | `'select' \| 'insert' \| 'update' \| 'delete' \| 'all'` | Which operation the policy guards. A `select` policy also bounds writes when no write-class policy applies — see below |
 | `using` | `string` | Predicate for rows the user may **see / act on** (compiled into the query filter) |
-| `check` | `string` | Predicate **every row an insert or an update writes** must satisfy: each row of an insert (an array insert included) as its `beforeInsert` hooks leave it, and each row an update changes (by id or `multi: true`) after its `beforeUpdate` hooks. One failing row refuses the whole write. Omit it and `using` stands in, unless another applicable policy for the same operation declares a `check` — see [the fail-closed contract](#the-fail-closed-contract) |
+| `check` | `string` | Predicate **every row an insert or an update writes** must satisfy: each row of an insert (an array insert included) as its `beforeInsert` hooks leave it, and each row an update changes (by id or `multi: true`) after its `beforeUpdate` hooks. One failing row refuses the whole write. Omit it and `using` stands in, unless another applicable policy for the same operation declares a `check`, or record access admitted the updated row (see below) — see [the fail-closed contract](#the-fail-closed-contract) |
 | `positions` | `string[]` | Which positions the policy applies to. Omit = everyone |
 | `enabled` | `boolean` | Default `true`. `false` switches the policy off — a disabled policy is not evaluated |
 
@@ -81,15 +81,20 @@ derivation off for that class: an authored `update` predicate then joins
 the `update` *filter* as one more OR term, widening past the platform's
 owner-scoped write floor exactly as written. A write policy adds rows; it
 does not take away a row the caller could write without it. For `delete` that
-is a row the floor admits (one the caller created), whether or not record
-sharing replaces the floor for that row. For `update` it is also every row
-record access gives the caller: the owner, write depth, an `edit` share, the
-record's queue, and on an object whose org-wide default is `public_read_write`
-every row, for an internal member, because that sharing model grants edit to
-all of them (an external principal stays bounded by the policy). The policy's
-`using`, standing in for a missing `check`, does not judge the stored image of
-a row record access admitted; a declared `check` does. To restrict edit
-itself, choose a tighter sharing model. One exception: on a
+is a row the floor admits (one the caller created) and a row record ownership
+gives the caller: the owner, and write depth over the owner. For `update` it
+is every row record access gives the caller: the owner, write depth, an `edit`
+share, the record's queue, and on an object whose org-wide default is
+`public_read_write` every row, for an internal member, because that sharing
+model grants edit to all of them (an external principal stays bounded by the
+policy). `modifyAllRecords` adds no row beside the policy: its holder keeps
+the rows they created and the rows they own, and on an `update` an `edit`
+share or a queue gives that holder nothing here. The policy's `using`,
+standing in for a missing `check`, does not judge the stored image of a row
+record access admitted; a declared `check` does. For a `modifyAllRecords`
+holder the stand-in still judges it, with the rows they own or created beside
+the policy. To restrict edit itself, choose a tighter sharing model. One
+exception: on a
 `controlled_by_parent` detail, a write is
 judged by its master gate instead of the floor, so a detail policy bounds every
 detail row written, by id or by predicate (a write made on another user's
@@ -354,7 +359,11 @@ Five ways a policy denies rather than leaks:
 5. `check` is omitted → `using` stands in as the `check`. The choice is
    made per operation across all the applicable policies, not policy by
    policy: when any of them declares a `check`, only the declared checks
-   decide, and a USING-only sibling's `using` is not part of the check.
+   decide, and a USING-only sibling's `using` is not part of the check. An
+   `update` that record access admitted (the owner, write depth, an `edit`
+   share, the record's queue, a `public_read_write` model) gets no stand-in,
+   except for a `modifyAllRecords` holder: only a declared `check` judges its
+   stored image.
 
 <Callout type="warn">
 **The one non-obvious case: no applicable policy means *no restriction*, not
