@@ -579,9 +579,11 @@
           opacity: 1;
         }
       }
-      /* The warm frame: grey bars (the skeleton's `animate-pulse bg-muted`). */
+      /* The warm frame: grey bars (the skeleton's `animate-pulse bg-muted`),
+         with a flex item's default sizing, as the skeleton's blocks have: a
+         row narrower than its bars (a phone's view bar) shrinks them alike. */
       #boot-splash .bs-k {
-        flex: none;
+        flex: 0 1 auto;
         border-radius: 8px;
         background: rgb(237 237 242);
         animation: bs-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
