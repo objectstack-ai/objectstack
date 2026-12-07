@@ -144,9 +144,13 @@ async function boot() {
     objects: [
       SysPosition, SysPermissionSet, SysPositionPermissionSet, SysUserPosition, SysUserPermissionSet,
       SysOrganization, SysUser, SysMember, SysRecordShare,
-      { name: M.rls, label: 'Master', sharingModel: 'public_read_write', fields: masterFields },
+      // [ruling of record 7403479935 (B)] `public_read`: on `public_read_write` the model's edit grant
+      // stands beside the master's authored update policy, which then refuses no member.
+      { name: M.rls, label: 'Master', sharingModel: 'public_read', fields: masterFields },
       { name: M.sharing, label: 'Master', sharingModel: 'private', fields: masterFields },
-      { name: TOP, label: 'Top', sharingModel: 'public_read_write', fields: masterFields },
+      // [ruling of record 7403479935 (B)] `public_read`: on `public_read_write` the model's edit grant
+      // stands beside the master's authored update policy, which then refuses no member.
+      { name: TOP, label: 'Top', sharingModel: 'public_read', fields: masterFields },
       { ...detailOf(M.chain, TOP, 'top'), label: 'Master' },
       detailOf(D.rls, M.rls),
       detailOf(D.sharing, M.sharing),
@@ -199,15 +203,17 @@ async function boot() {
   const master = (object: string, id: string, name: string, owner = OTHER, extra: Record<string, unknown> = {}) =>
     e.insert(object, { id, name, owner_id: owner, created_by: owner, organization_id: ORG, ...extra }, SYS);
   await master(M.rls, held('rls'), 'held');
-  await master(M.rls, editable('rls', '', 1), 'free');
-  await master(M.rls, editable('rls', '', 2), 'free');
+  // [ruling of record 7403479935 (B)] The free masters belong to the member: on `public_read` an agent's
+  // delegated write is admitted by record access, never by the authored widener (`checkAuthoredRowWrite` abstains on it).
+  await master(M.rls, editable('rls', '', 1), 'free', MEMBER);
+  await master(M.rls, editable('rls', '', 2), 'free', MEMBER);
   await master(M.sharing, held('sharing'), 'held');
   for (const user of [MEMBER, ADMIN]) {
     await master(M.sharing, editable('sharing', user, 1), 'mine', user);
     await master(M.sharing, editable('sharing', user, 2), 'mine', user);
   }
   await master(TOP, `${TOP}_held`, 'held');
-  await master(TOP, `${TOP}_free`, 'free');
+  await master(TOP, `${TOP}_free`, 'free', MEMBER);
   // The middle masters carry no rule of their own: the top each sits under decides.
   await master(M.chain, held('chain'), 'held', OTHER, { top: `${TOP}_held` });
   await master(M.chain, editable('chain', '', 1), 'free', OTHER, { top: `${TOP}_free` });

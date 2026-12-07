@@ -54,8 +54,10 @@ const writerWith = (set: string) => ({
 
 const OBJECTS = [
   SysUser,
+  // [ruling of record 7403479935 (B)] `public_read`: on `public_read_write` the model's edit
+  // grant stands beside the authored update policy, which then refuses no member.
   {
-    name: 'cbw_account', label: 'Account', sharingModel: 'public_read_write',
+    name: 'cbw_account', label: 'Account', sharingModel: 'public_read',
     fields: { name: { name: 'name', type: 'text' }, region: { name: 'region', type: 'text' } },
   },
   { name: 'cbw_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { name: { name: 'name', type: 'text' } } },

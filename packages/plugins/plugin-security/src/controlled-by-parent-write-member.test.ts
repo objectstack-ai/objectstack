@@ -66,7 +66,10 @@ const SCHEMAS: Record<string, unknown> = {
     sharingModel: 'controlled_by_parent',
     fields: { id: text('id'), name: text('name'), account: masterDetail('account', 'cbpm_account') },
   },
-  cbpm_region: { name: 'cbpm_region', sharingModel: 'public_read_write', fields: { id: text('id'), region: text('region') } },
+  // `public_read`: on `public_read_write` the model's edit grant admits every
+  // member beside the region's `update` policy (ruling 7403479935 B on
+  // #39510), so the row-level security leg could refuse no one there.
+  cbpm_region: { name: 'cbpm_region', sharingModel: 'public_read', fields: { id: text('id'), region: text('region') } },
   cbpm_region_note: {
     name: 'cbpm_region_note',
     sharingModel: 'controlled_by_parent',

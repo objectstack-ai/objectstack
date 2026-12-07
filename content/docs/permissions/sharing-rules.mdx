@@ -80,15 +80,21 @@ Two things the bits do **not** override, regardless of the OWD:
   baseline floor for that row: ownership at the caller's write depth or
   `modifyAllRecords`, and, for an update, an `edit` share. On an update, a
   row sitting in a queue the caller belongs to gets the same `allow` under
-  any OWD. A by-id write and a predicate write both take that replacement
-  unless an app-authored `using` policy for the write applies to the caller.
-  Then the write keeps the floor beside that policy: a row the floor admits
-  (one the caller created) stays writable, and the policy still bounds every
-  other row. The master check of a `controlled_by_parent` detail write
-  composes its master row the same way, so a master's creator can write its
-  details beside the master's authored update policy. To hold the creator's
-  own rows to a limit as well: a `check` on the update policy judges the
-  stored image of every row, but not the row as it stood before the write;
+  any OWD. A by-id write and a predicate write both take that replacement.
+  Where an app-authored `using` policy for the write applies to the caller,
+  the policy only adds rows: a row the floor admits (one the caller created)
+  stays writable, and so does a row that `allow` admits, except the
+  `modifyAllRecords` bypass. For a delete that is the owner and write depth
+  over the owner; for an update also an `edit` share and the record's queue,
+  and on a `public_read_write` object every row, for an internal member. A
+  `modifyAllRecords` holder keeps the rows they own beside the policy, and on
+  an update an `edit` share or a queue gives that holder nothing there. The
+  policy bounds every other row. The master check of a `controlled_by_parent`
+  detail write composes its master row the same way, so a master's creator
+  can write its details beside the master's authored update policy. To hold
+  the caller's own rows to a limit as well: a `check` on the
+  update policy judges the stored image of every row, but not the row as it
+  stood before the write;
   a `beforeUpdate` lifecycle hook sees that prior row as `ctx.previous`, and
   a limit on deleting goes in a `beforeDelete` hook. For a master's details
   the limit goes in a hook on the detail object.

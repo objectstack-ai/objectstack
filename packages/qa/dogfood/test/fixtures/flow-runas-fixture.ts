@@ -58,7 +58,8 @@ export const RunAsNote = ObjectSchema.create({
   name: 'runas_note',
   // [ADR-0090 D1] grandfather stamp: this fixture's gate under test is
   // permission-set RLS / flow scoping, not owner-sharing.
-  sharingModel: 'public_read_write',
+  // public_read, not public_read_write: an update rule narrows only a narrower model (ruling 7403479935 B).
+  sharingModel: 'public_read',
   label: 'RunAs Note',
   pluralLabel: 'RunAs Notes',
   fields: {
