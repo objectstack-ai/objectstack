@@ -167,7 +167,9 @@ describe('objectstack#39419 — the share list marks a recipient denied at the o
     const { fn } = explainFetch(batchOf(() => ({ visible: false, decidedBy: 'object_crud' })));
     renderRows([shareRow('rec_zh')], fn, 'zh');
     await waitFor(() => expect(cell(0).querySelector(MARK)).not.toBeNull());
-    expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开Repair Order');
+    // The label is a second read (the object list), independent of the door's
+    // answer: until it lands the mark names the api name, so wait for it.
+    await waitFor(() => expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开Repair Order'));
     expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('权限集');
   });
 
