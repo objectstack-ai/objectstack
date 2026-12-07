@@ -26,6 +26,10 @@
  * - On a record page, 「Edit」: the header's own Edit, listed while the header
  *   draws it, and off while the header's button is off.
  *
+ * A page favorite starred in another app (objectstack#39945) is not toggled
+ * from here either: the group offers what that page's star offers, 「在 X 中
+ * 打开」 (the stored address) and 「取消收藏」, as two rows.
+ *
  * Those two are published by the page beside its own control
  * (`paletteCommands.ts`), never recomputed here.
  *
@@ -36,9 +40,9 @@
  * offers neither entry, so it has no group either.
  */
 
-import { matchPath, matchRoutes } from 'react-router-dom';
+import { matchPath, matchRoutes, useNavigate } from 'react-router-dom';
 import { CommandGroup, CommandItem } from '@object-ui/components';
-import { Pencil, Plus, Star, StarOff } from 'lucide-react';
+import { ArrowUpRight, Pencil, Plus, Star, StarOff } from 'lucide-react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { APP_ROUTE_METADATA_READS } from '../console/appRouteMetadataReads.js';
 import { objectViewRouteObject } from '../console/appObjectScope.js';
@@ -47,6 +51,8 @@ import { useFavorites } from '../hooks/useFavorites.js';
 import { useRecentItems } from '../context/RecentItemsProvider.js';
 import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { useObjectListFavorite } from '../layout/SidebarItemMenu.js';
+import { useFavoriteElsewhere, type FavoriteElsewhere } from '../layout/favoriteOwner.js';
+import { confirmUnsavedLeave } from './unsavedEdits.js';
 import { servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { ADD_VIEW_KIND, EDIT_RECORD_KIND, FAVORITE_ADD_KIND, FAVORITE_REMOVE_KIND } from './PaletteEnterHint.js';
 import { usePageCommands, type PageCommandId } from './paletteCommands.js';
@@ -119,18 +125,21 @@ export function PaletteCurrentPageGroup({
     label: servedObjectPluralLabel(objectDef, language, objectPluralLabel),
   });
   const { isFavorite, toggleFavorite } = useFavorites();
+  const favoriteElsewhere = useFavoriteElsewhere(page.appSegment);
+  const navigate = useNavigate();
   const { recentItems } = useRecentItems();
   const recentLabel = useRecentItemLabel();
 
-  let favorite: { isFavorite: boolean; toggle: () => void } | null = listFavorite;
+  let favorite: { isFavorite: boolean; toggle: () => void; elsewhere: FavoriteElsewhere | null } | null = listFavorite;
   if (page.kind === 'record') {
     const id = recordFavoriteItem(page.appSegment, page.objectName, page.recordId, undefined).id;
     // The record page records its visit under the favorite's id, with its title.
     const visit = recentItems.find((item) => item.type === 'record' && item.id === id);
     const item = recordFavoriteItem(page.appSegment, page.objectName, page.recordId, visit ? recentLabel(visit) : undefined);
-    favorite = { isFavorite: isFavorite(item.id), toggle: () => toggleFavorite(item) };
+    favorite = { isFavorite: isFavorite(item.id), toggle: () => toggleFavorite(item), elsewhere: favoriteElsewhere(item.id) };
   }
   const pageFavorite = favorite;
+  const elsewhere = pageFavorite?.elsewhere ?? null;
   // The page's own command for this kind of page, as the page publishes it.
   const commandId: PageCommandId = page.kind === 'list' ? 'add-view' : 'edit-record';
   const command = usePageCommands().find((published) => published.id === commandId);
@@ -138,7 +147,34 @@ export function PaletteCurrentPageGroup({
 
   return (
     <CommandGroup heading={t('console.commandPalette.currentPage', { defaultValue: 'Current page' })}>
-      {pageFavorite && (
+      {elsewhere && (
+        <CommandItem
+          data-testid="palette-current-page-favorite-open"
+          value={`favorite-open current page ${page.kind} ${page.objectName}`}
+          onSelect={() => run(() => confirmUnsavedLeave(() => navigate(elsewhere.href)))}
+        >
+          <ArrowUpRight className="mr-2 h-4 w-4" />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">
+              {t('common.openInApp', { defaultValue: 'Open in {{app}}', app: elsewhere.appLabel })}
+            </span>
+            <span className="truncate text-xs text-muted-foreground" data-testid="palette-current-page-favorite-owner">
+              {t('common.starredInApp', { defaultValue: 'Starred in {{app}}', app: elsewhere.appLabel })}
+            </span>
+          </span>
+        </CommandItem>
+      )}
+      {elsewhere && (
+        <CommandItem
+          data-testid="palette-current-page-favorite"
+          value={`${FAVORITE_REMOVE_KIND} current page ${page.kind} ${page.objectName}`}
+          onSelect={() => run(elsewhere.remove)}
+        >
+          <StarOff className="mr-2 h-4 w-4" />
+          <span className="truncate">{t('common.unstar', { defaultValue: 'Remove from favorites' })}</span>
+        </CommandItem>
+      )}
+      {pageFavorite && !elsewhere && (
         <CommandItem
           data-testid="palette-current-page-favorite"
           value={`${pageFavorite.isFavorite ? FAVORITE_REMOVE_KIND : FAVORITE_ADD_KIND} current page ${page.kind} ${page.objectName}`}

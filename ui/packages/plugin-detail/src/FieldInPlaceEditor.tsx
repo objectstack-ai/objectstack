@@ -72,6 +72,17 @@ export interface FieldInPlaceEditorProps {
 /** Types whose editor is multi-line: Enter is a new line there. */
 const MULTI_LINE_TYPES = new Set(['textarea', 'markdown', 'html', 'richtext']);
 
+/**
+ * How wide the layer is. A face that takes the value's place covers the whole
+ * value box: a typed input, which says so through its face marker
+ * (`data-in-cell-face="input"`), and a multi-line text box. Every other face (a
+ * calendar, an option list, a picker) has a width of its own and is drawn at
+ * that width, so no empty band is left beside it. 12rem is the floor for both.
+ */
+const ANCHOR_WIDE = 'min-w-[max(var(--radix-popper-anchor-width),12rem)]';
+// Written out whole, not composed: Tailwind finds a class only as literal text.
+const CONTENT_WIDE = 'min-w-48 has-[[data-in-cell-face=input]]:min-w-[max(var(--radix-popper-anchor-width),12rem)]';
+
 /** Whether a field type flips between two states on a click. */
 export function isToggleFieldType(type: unknown): boolean {
   return type === 'boolean' || type === 'toggle';
@@ -227,7 +238,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         data-field-in-place-editor={name}
         data-owns-escape=""
         className={cn(
-          'w-max min-w-[max(var(--radix-popper-anchor-width),12rem)] max-w-[min(32rem,var(--radix-popper-available-width))]',
+          'w-max max-w-[min(32rem,var(--radix-popper-available-width))]',
+          multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
           'max-h-(--radix-popper-available-height) overflow-auto p-1 shadow-lg',
           'has-[[data-in-cell-face=input]]:p-0 has-[[data-in-cell-face=input]]:border-2 has-[[data-in-cell-face=input]]:border-primary',
         )}

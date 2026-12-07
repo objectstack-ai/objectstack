@@ -288,6 +288,52 @@ describe('a click on a value edits that field alone (objectstack#36475)', () => 
   });
 });
 
+describe('the editor is as wide as the value only where it takes the value’s place (objectstack#40001)', () => {
+  // The test DOM has no compiled Tailwind, so the width rule is read from the
+  // classes the layer ships and from the face marker its `has-` variant keys on.
+  const ANCHOR_WIDE = 'min-w-[max(var(--radix-popper-anchor-width),12rem)]';
+  const classesOf = (el: HTMLElement) => el.className.split(/\s+/);
+  const inputFace = (el: HTMLElement) => el.querySelector('[data-in-cell-face="input"]');
+
+  it('a one-line text covers its value box: its typed input carries the face the anchor width keys on', async () => {
+    setup();
+    fireEvent.click(screen.getByText('555-0100'));
+    await waitFor(() => expect(editorOf('phone')).not.toBeNull());
+    const editor = editorOf('phone')!;
+    expect(inputFace(editor)).not.toBeNull();
+    expect(classesOf(editor)).toContain(`has-[[data-in-cell-face=input]]:${ANCHOR_WIDE}`);
+  });
+
+  it('a multi-line text covers its value box', async () => {
+    setup();
+    fireEvent.click(screen.getByText('Pays on time'));
+    await waitFor(() => expect(editorOf('note')).not.toBeNull());
+    expect(classesOf(editorOf('note')!)).toContain(ANCHOR_WIDE);
+  });
+
+  it('a date is as wide as its calendar: no anchor minimum, the 12rem floor kept', async () => {
+    setup();
+    const row = screen.getByText('Renewal', { exact: true }).closest('[data-detail-field-row]') as HTMLElement;
+    fireEvent.click(row.querySelector('[title="Click to edit"]') as HTMLElement);
+    await screen.findByTestId('date-picker-next-week', {}, { timeout: 5000 });
+    const editor = editorOf('renewal')!;
+    expect(editor.querySelector('[data-in-cell-face="panel"]')).not.toBeNull();
+    expect(inputFace(editor)).toBeNull();
+    expect(classesOf(editor)).not.toContain(ANCHOR_WIDE);
+    expect(classesOf(editor)).toEqual(expect.arrayContaining(['w-max', 'min-w-48']));
+  });
+
+  it('an option list is as wide as its options', async () => {
+    setup();
+    fireEvent.click(screen.getByText('Retail'));
+    await screen.findByTestId('in-cell-option-tech');
+    const editor = editorOf('industry')!;
+    expect(inputFace(editor)).toBeNull();
+    expect(classesOf(editor)).not.toContain(ANCHOR_WIDE);
+    expect(classesOf(editor)).toEqual(expect.arrayContaining(['w-max', 'min-w-48']));
+  });
+});
+
 describe('Esc in an editor inside an overlay cancels the edit, not the overlay (objectstack#36475)', () => {
   it('the surrounding dialog stays open', async () => {
     const onOpenChange = vi.fn();

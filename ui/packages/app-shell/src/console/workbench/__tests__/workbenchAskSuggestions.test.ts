@@ -120,6 +120,7 @@ describe('overdueTaskCount', () => {
     total: 3,
     status: 'ready',
     readable: true,
+    creatable: true,
     ...over,
   });
 

@@ -120,6 +120,7 @@ import { getRecordDisplayName } from '../utils/index.js';
 import { parseAuditValue, collectAuditChanges, collectLookupIds, formatAuditValue, auditImpersonatorId } from '../utils/auditHistoryDisplay.js';
 import { useFavorites } from '../hooks/useFavorites.js';
 import { recordFavoriteItem } from '../context/FavoritesProvider.js';
+import { useRecordFavoriteElsewhere } from '../layout/favoriteOwner.js';
 import {
   RECORD_DETAILS_WIDTH_PREFERENCE,
   RECORD_RELATED_ARRANGEMENT_PREFERENCE,
@@ -847,6 +848,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const handleToggleRecordFavorite = useCallback(() => {
     if (favoriteRecord) toggleFavorite(favoriteRecord);
   }, [favoriteRecord, toggleFavorite]);
+  // objectstack#39945 — starred in another app: the header star offers that
+  // app's choices (「已收藏于 X」) instead of toggling.
+  const recordFavoriteElsewhere = useRecordFavoriteElsewhere(appName, favoriteRecord?.id);
 
   // ─── Page Assignment (Salesforce Lightning-style record Pages) ──────
   // If a PageSchema(type='record') is authored for this object, render
@@ -5128,6 +5132,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // once it is, one press to toggle.
         isFavorite={isRecordFavorite}
         onToggleFavorite={favoriteRecord ? handleToggleRecordFavorite : undefined}
+        favoriteElsewhere={recordFavoriteElsewhere}
       >
         {/* objectui#2407 P2 — ONE record-level inline-edit session spanning
             the highlights strip AND the details body (both descend from this

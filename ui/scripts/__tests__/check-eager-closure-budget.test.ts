@@ -623,8 +623,9 @@ describe('chunk attribution (objectui#7399)', () => {
         expect(group!.options).toContain('includeDependenciesRecursively: false');
         // The control: the parse can see an options tail at all, and does not
         // report one where none is written. A tail-blind parse would satisfy the
-        // line above by reading `''` from every group.
-        expect(groups.find((g) => g.name === 'framework')!.options).toBe('');
+        // line above by reading `''` from every group. (`ui-layout`, because
+        // objectstack#39937 gave `framework` an options tail.)
+        expect(groups.find((g) => g.name === 'ui-layout')!.options).toBe('');
       },
     );
 
@@ -650,12 +651,31 @@ describe('chunk attribution (objectui#7399)', () => {
       // The control: the parse reads the tag off THIS group, not off every
       // group — a tail-blind or table-wide match would satisfy the line above.
       // objectui#11854 tags `vendor-markdown` the same way, for the same
-      // reason, so the exact set names both, in table order.
+      // reason, and objectstack#39937 the three workspace-package groups, so
+      // the exact set names all five, in table order.
       expect(groups.filter((g) => g.options.includes('$initial')).map((g) => g.name)).toEqual([
         'vendor-objectstack',
+        'framework',
+        'ui-components',
+        'infrastructure',
         'vendor-markdown',
       ]);
     });
+
+    /**
+     * objectstack#39937 — the workspace-package groups claim by module ID
+     * too, so `MarkdownContent`, read only through `import()`, sat in the eager
+     * `ui-components` and dragged `vendor-react-markdown` into the first load.
+     * Same option, same reason as `vendor-objectstack` above.
+     */
+    it.each(['framework', 'ui-components', 'infrastructure'])(
+      'narrows `%s` to the entry`s static closure, so an `import()` stays lazy',
+      (name) => {
+        const group = groups.find((g) => g.name === name);
+        expect(group).toBeDefined();
+        expect(group!.options).toContain(`tags: ['$initial']`);
+      },
+    );
 
     it('leaves no second claimant at the winner`s priority', () => {
       for (const id of [LOCALE_MODULE, RESIDENT_LOCALE_MODULE, DATA_MODULE, ZOD_MODULE]) {
@@ -851,10 +871,11 @@ describe('ceiling sensitivity, judged live (objectui#5924)', () => {
     // the first load, objectstack#25925 down to 1935.6 after the spec's shared
     // chunks and the move into objectstack, objectstack#37572 down to 1854.8
     // when the spec's module-scope initializers became droppable, and its second
-    // cut down to 1848.8 when the chat UI left the first load again) — a
-    // rendering derived in the test would agree with the renderer by
-    // construction and pin nothing.
-    expect(result.message).toContain('1848.8');
+    // cut down to 1848.8 when the chat UI left the first load again, and
+    // objectstack#39937 down to 1824.6 when the package chunk groups stopped
+    // claiming lazy modules) — a rendering derived in the test would agree with
+    // the renderer by construction and pin nothing.
+    expect(result.message).toContain('1824.6');
   });
 
   it('is exactly one regression wide, from either side of the line', () => {
@@ -1200,9 +1221,63 @@ describe('chunk membership (objectui#9345)', () => {
     const membership = passingMembership();
     (membership.packages as Record<string, Record<string, number>>).core = {
       framework: 99,
-      'plugin-grid': 1,
+      'vendor-objectstack': 1,
     };
     expect(judgeMembership({ membership }).status).toBe('fail');
+  });
+
+  /**
+   * objectstack#39937 — `$initial` on the package groups sends a module the
+   * first screen does not reach to the lazy chunk of its importer. That is no
+   * bypass of any budget: a lazy chunk is not downloaded on first load, which
+   * is the same test a carve-out's destination is held to below.
+   */
+  describe('a landing in a LAZY chunk (objectstack#39937)', () => {
+    it('passes, and still names the package, the chunk and the count', () => {
+      const membership = passingMembership();
+      (membership.packages as Record<string, Record<string, number>>).core = {
+        framework: 99,
+        'plugin-grid': 4,
+      };
+      const result = judgeMembership({ membership });
+      expect(result.status).toBe('pass');
+      expect(result.message).toContain('Left for LAZY chunks');
+      expect(result.message).toContain('`packages/core` 4 in `plugin-grid`');
+    });
+
+    it('FAILS the same landing once that chunk is in the eager closure', () => {
+      const membership = passingMembership();
+      (membership.packages as Record<string, Record<string, number>>).core = {
+        framework: 99,
+        'plugin-grid': 4,
+      };
+      const result = judgeMembership({
+        membership,
+        eagerChunkNames: [...EAGER_CHUNK_NAMES, 'plugin-grid'],
+      });
+      expect(result.status).toBe('fail');
+      expect(result.message).toContain('4 in `plugin-grid`');
+    });
+
+    it('FAILS it when the eager closure could not be read, rather than assuming lazy', () => {
+      const membership = passingMembership();
+      (membership.packages as Record<string, Record<string, number>>).core = {
+        framework: 99,
+        'plugin-grid': 4,
+      };
+      // No carve-outs, so the carve-out admission (which needs the closure too)
+      // does not answer first.
+      const result = judgeMembership({ membership, carveOuts: {}, eagerChunkNames: null });
+      expect(result.status).not.toBe('pass');
+    });
+
+    it('errors when EVERY module of a package left for lazy chunks', () => {
+      const membership = passingMembership();
+      (membership.packages as Record<string, Record<string, number>>).core = { 'plugin-grid': 92 };
+      const result = judgeMembership({ membership });
+      expect(result.status).toBe('error');
+      expect(result.message).toContain('contributed no module to its declared `framework`');
+    });
   });
 
   describe('refuses a verdict rather than passing by measuring nothing', () => {
@@ -1349,25 +1424,64 @@ describe('chunk membership (objectui#9345)', () => {
       const result = judgeMembership({
         membership: withTypes({
           src: { framework: 40 },
-          'src/zod': { 'types-zod': 8, 'plugin-map': 1 },
+          'src/zod': { 'types-zod': 8, 'vendor-objectstack': 1 },
         }),
       });
       expect(result.status).toBe('fail');
-      expect(result.message).toContain('`packages/types/src/zod` 1 in `plugin-map`');
+      expect(result.message).toContain('`packages/types/src/zod` 1 in `vendor-objectstack`');
+    });
+
+    it('passes a carved package`s module that left for a lazy chunk, and names it', () => {
+      const result = judgeMembership({
+        membership: withTypes({
+          src: { framework: 40, 'plugin-dashboard': 3 },
+          'src/zod': { 'types-zod': 9 },
+        }),
+      });
+      expect(result.status).toBe('pass');
+      expect(result.message).toContain('`packages/types` 40 modules in `framework`');
+      expect(result.message).toContain('`packages/types` `src` 3 in `plugin-dashboard`');
+    });
+
+    it('still FAILS a lazy landing in a chunk the declaration names (`types-zod`)', () => {
+      // `types-zod` is lazy, but a carve-out's chunk holds EXACTLY its subtree.
+      const result = judgeMembership({
+        membership: withTypes({
+          src: { framework: 37, 'types-zod': 3 },
+          'src/zod': { 'types-zod': 9 },
+        }),
+      });
+      expect(result.status).toBe('fail');
+    });
+
+    it('errors when the package outside its carve-out landed ONLY in lazy chunks', () => {
+      const result = judgeMembership({
+        membership: withTypes({ src: { 'plugin-dashboard': 40 }, 'src/zod': { 'types-zod': 9 } }),
+      });
+      expect(result.status).toBe('error');
+      expect(result.message).toContain('contributed no module to `framework`');
     });
 
     /**
-     * ⭐ The mis-declaration the old, wholesale pin amounts to on today's
-     * bundle: with the carve-out gone, the ruled split IS a stray. This is the
-     * pin firing on its own declaration rather than on the bundle.
+     * ⭐ The mis-declaration the old, wholesale pin amounts to: with the
+     * carve-out gone, the ruled split is a stray the moment `types-zod` is
+     * eager. While it is lazy the split reads as a lazy landing and is NAMED,
+     * not held exact — the exactness is what the carve-out adds
+     * (objectstack#39937).
      */
-    it('FAILS the ruled split when the carve-out is not declared', () => {
+    it('FAILS the ruled split when the carve-out is not declared and `types-zod` is eager', () => {
+      const membership = withTypes({ src: { framework: 40 }, 'src/zod': { 'types-zod': 9 } });
       const result = judgeMembership({
-        membership: withTypes({ src: { framework: 40 }, 'src/zod': { 'types-zod': 9 } }),
+        membership,
         carveOuts: {},
+        eagerChunkNames: [...EAGER_CHUNK_NAMES, 'types-zod'],
       });
       expect(result.status).toBe('fail');
       expect(result.message).toContain('`packages/types` is declared in `framework` but 9 in `types-zod`');
+
+      const lazy = judgeMembership({ membership, carveOuts: {} });
+      expect(lazy.status).toBe('pass');
+      expect(lazy.message).toContain('`packages/types` 9 in `types-zod`');
     });
 
     describe('refuses a carve-out it cannot check, rather than reading it', () => {
@@ -1699,7 +1813,7 @@ describe('main', () => {
     // about the FIXTURE while the gate under test behaved correctly. The number
     // this case is actually about is "the report's chunk count, echoed".
     expect(outputs.closure_chunks).toBe(String(fixture.files.length));
-    expect(outputs.closure_gzip_kb).toBe('1848.8');
+    expect(outputs.closure_gzip_kb).toBe('1824.6');
   });
 
   it('exits 1 — a verdict about the BUNDLE — when over budget', () => {
@@ -2154,9 +2268,11 @@ describe('main folds chunk membership into the exit code (objectui#9345)', () =>
 
   it('exits 1 — a size verdict`s code — when a budgeted package landed elsewhere', () => {
     const membership = passingMembership();
+    // An EAGER chunk of the report `healthyBudget` describes: a lazy landing
+    // is no finding (objectstack#39937).
     (membership.packages as Record<string, Record<string, number>>).core = {
       framework: 60,
-      'data-adapter': 32,
+      'vendor-objectstack': 32,
     };
     const { code, outputs } = runPair(healthyBudget(), membership);
     expect(outputs.closure_membership_status).toBe('fail');
@@ -2801,7 +2917,8 @@ describe('the prose attached to the baselines (objectui#7046)', () => {
    * objectstack#37572's back-fill did exactly that: the branch commit
    * `003fde60` and the squash `50b4bf82` that landed it. Its second cut moved
    * the constant onto the branch commit `686c9993` and left the one-commit
-   * shape again: `squashMerge` null until a back-fill names that merge.
+   * shape again, and objectstack#39937 onto `4768bde3` the same way:
+   * `squashMerge` null until a back-fill names that merge.
    */
   it('records what each baseline carries as data, so the pin cannot go vacuous', () => {
     expect(commitsCarriedBy(BASELINE)).toEqual([BASELINE.commit]);

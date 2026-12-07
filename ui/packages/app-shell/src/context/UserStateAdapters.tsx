@@ -37,7 +37,7 @@ import type { UserDataAdapter, UserPreferenceFamily } from '@object-ui/data-obje
 // on that declaration (objectui#6349, batch 9).
 export type { UserDataAdapter };
 
-export type UserStateKind = 'favorites' | 'recent' | 'flowPaletteRecents' | 'lastApp';
+export type UserStateKind = 'favorites' | 'recent' | 'flowPaletteRecents' | 'lastApp' | 'sidebarSections';
 
 interface UserStateAdaptersValue {
   favorites: UserDataAdapter<any> | null;
@@ -45,6 +45,11 @@ interface UserStateAdaptersValue {
   flowPaletteRecents: UserDataAdapter<any> | null;
   /** objectstack#35881 — the person's last app (`ui.app.last`, `LastAppProvider`). */
   lastApp: UserDataAdapter<any> | null;
+  /**
+   * objectstack#39948 — the sidebar sections' open state
+   * (`ui.sidebar.sections`, `SidebarSectionsProvider`).
+   */
+  sidebarSections: UserDataAdapter<any> | null;
   /**
    * objectstack#25883 — the per-object record-page state (`ui.record.<object>`),
    * a key FAMILY rather than one list: one row per object, loaded together by
@@ -68,6 +73,7 @@ const ReadCtx = createContext<UserStateAdaptersValue>({
   recent: null,
   flowPaletteRecents: null,
   lastApp: null,
+  sidebarSections: null,
   recordState: null,
 });
 const WriteCtx = createContext<AttachApi | null>(null);
@@ -82,6 +88,7 @@ export function UserStateAdaptersProvider({ children }: { children: ReactNode })
     recent: null,
     flowPaletteRecents: null,
     lastApp: null,
+    sidebarSections: null,
     recordState: null,
   });
 

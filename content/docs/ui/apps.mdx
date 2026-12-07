@@ -227,6 +227,42 @@ a file path:
 `params` is handed to the component as props and is **open by design** — the
 props are the component's own contract.
 
+#### The AI inquiry entry (`ai:chat`) and the workbench ask box
+
+`componentRef: 'ai:chat'` opens the app's AI inquiry page. Its `params` are the
+copy that page draws before the first question, judged by
+[`AiChatNavParamsSchema`](/docs/references/ui/ai-chat-nav-params): `title`,
+`subtitle`, `placeholder` and up to four `suggestions`.
+
+```typescript
+{
+  id: 'nav_ask', type: 'component', label: 'Ask', componentRef: 'ai:chat',
+  params: { suggestions: ['Which deals close this month?', 'Who has open service tickets?'] },
+}
+```
+
+The same `suggestions` are also offered on the **workbench**, the platform's home
+page. Under its greeting sits an ask box ("Ask about your data, or have AI do
+something for you…"), drawn only where the runtime serves the `ask` agent:
+
+- **Asking.** Enter (or the send button) opens the right-hand AI drawer on a new
+  conversation whose first message is the question; the workbench stays where
+  it is. A question asked here is not bound to one app: the drawer shows the
+  label **Scope: all apps**, and the conversation is filed under *All* in the
+  chat history. Opened from inside an app, the drawer keeps that app's scope.
+- **Suggested questions**, at most four chips, in this order: *Which of my tasks
+  are overdue?* while the reader has an open task past its due time; *What is
+  waiting for my approval?* while an approval waits on them; then the
+  `suggestions` of each installed app's `ai:chat` entry, in launcher order; and,
+  for an administrator who may build where the build agent is served, one
+  building suggestion, which opens the build agent instead. With no product app
+  installed there are no chips. A chip sends its question the way the box does.
+- **Attachments.** The paperclip attaches the files the drawer's composer
+  accepts (images, `.txt`, `.csv`, `.tsv`, `.xlsx`, `.xlsm`); they are sent with
+  the question, or with a chip's question.
+
+Answers stay within the reader's own access, as anywhere else in the drawer.
+
 ### Doc Navigation
 
 Puts package documentation ([docs and books](/docs/ui/doc-pages)) on the

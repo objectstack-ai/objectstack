@@ -18,6 +18,8 @@ const zhHant = {
       all: '全部',
       noApprovedYet: '應用市場暫無已通過稽核的應用。',
       noMatchFilters: '沒有應用匹配當前篩選條件。',
+      // objectstack#39869 item 5 — the way on under an empty catalog.
+      emptyNextStep: '你也可以先新建一個空白應用，自己搭建。',
       noDescription: '未提供描述。',
       back: '返回應用市場',
       browseLink: '去應用市場看看 →',
@@ -43,6 +45,7 @@ const zhHant = {
       detail: {
         homepage: '主頁',
         installedV: '已安裝 · v{{version}}',
+        installedAsCopy: '已安裝（副本：{{base}}）',
         upToDate: '已是最新版本',
         about: '簡介',
         noReadme: '未提供 README。',
