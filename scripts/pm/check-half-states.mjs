@@ -16587,6 +16587,15 @@ export function rulingInBox(body, comments) {
 }
 
 /**
+ * The decision-box thread H73 and H81 judge: the walked rows kept to the authors `authors` admits (the record
+ * binding, `h43RecordAuthors`). A `Ruling:` first line from anyone else is dropped, so the card is judged on its
+ * body. Pure; the sweep's `boxThreadFor` calls it, and the battery pins it.
+ */
+export function admittedBoxThread(rows, authors) {
+  return (Array.isArray(rows) ? rows : []).filter((row) => authors.admits(row));
+}
+
+/**
  * Does H73 speak about this card at all? ISSUES only, never a PR (a ruled
  * governed PR is H48/H52's subject); a CLOSED card is out (the label on it is
  * residue, H22/H39's reading); an unreadable `labels` is out and never read as
@@ -25939,7 +25948,7 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
       return null;
     }
     stats.rulingBoxThreadRead = (stats.rulingBoxThreadRead ?? 0) + 1;
-    return (Array.isArray(walk.rows) ? walk.rows : []).filter((row) => boxAuthors.admits(row));
+    return admittedBoxThread(walk.rows, boxAuthors);
   };
   for (const issue of unscoped) {
     seenUnscoped.set(issue.number, issue);
@@ -30665,6 +30674,9 @@ async function selfTest() {
   const h73t = (rows, extra = {}, nowMs = NOW73) => h73RuledCardStillInBox(card73({ body: NOBODY73, ...extra }), nowMs, rows);
   b(BATTERY29386, '⭐ H73 fires on a COMMENT-recorded ruling (a `Ruling` first line) older than the threshold, naming the comment and the thread', ['THREAD carries a ruling record: ruling comment 6566731599', 'a `Ruling` first line', `threshold ${RULED_IN_BOX_STALE_HOURS}h`].every((x) => String(h73t(thread73('Ruling: batch #9 item 2 · letter A · maintainer 「远程事务目前没有计划」'))).includes(x)), true);
   b(BATTERY29386, 'H73 control: …the same card with no thread handed in (the body alone) is silent — the ruling lived only in the comment', h73t(null), null);
+  const authors73 = { available: true, admits: (row) => row?.user?.login === 'objectstack-fleet[bot]' };
+  const stranger73 = thread73('Ruling: batch #9 item 2 · letter A').map((row) => ({ ...row, user: { login: 'drive-by-commenter' } }));
+  b(BATTERY29386, '⛔ H73: a `Ruling` first line from an author the record binding refuses is dropped (`admittedBoxThread`), so a body with no `Ruled:` is not ruled; the same row from a trusted author is', `${h73t(admittedBoxThread(stranger73, authors73))}/${typeof h73t(admittedBoxThread(thread73('Ruling: batch #9 item 2 · letter A'), authors73))}`, 'null/string');
   b(BATTERY29386, '⭐ H73: a first-line `Ruling-ref:` comment is a ruling record too, and the boundary holds — 5h59m silent, 6h01m fires', [h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'), {}, at73('2026-11-02T07:14:00Z')), String(h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'), {}, at73('2026-11-02T07:16:00Z'))).includes('a first-line `Ruling-ref:`')].join(), ',true');
   b(BATTERY29386, '⛔ H73: a claim citing `Ruling-ref:` BELOW its first content line is no ruling record', h73t([{ ...thread73('Claim: PM loop round 4\nRuling-ref: 6566700000')[0] }]), null);
   b(BATTERY29386, '⛔ H73: a comment ruling named on the `Prior rulings on this card:` line is the re-entry — clean, by its own id or the id its `Ruling-ref:` cites', [h73t(thread73('Ruling: letter A'), { body: `${NOBODY73}\nPrior rulings on this card: 6566731599 — old question.` }), h73t(thread73('Ruling-ref: 6566700000'), { body: `${NOBODY73}\nPrior rulings on this card: 6566700000 — old question.` })].join(), ',');
