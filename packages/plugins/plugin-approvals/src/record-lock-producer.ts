@@ -46,6 +46,7 @@
 
 import {
   approvalInPassage,
+  declaresClosedStates,
   detailRowsHeldByLockingApproval,
   masterEdgesOf,
   passageRequestsFor,
@@ -86,6 +87,15 @@ async function recordsHeldInPassage(
  * The ids among `recordIds` that are `master_detail` lines of a master held in
  * a passage: one SYSTEM read of the lines' foreign keys, then the passage
  * judgement per edge over the masters they name.
+ *
+ * Only edges whose master declares `closedStates` are read: no other master
+ * can be in a passage, so a line under none of them is not read here at all.
+ * Where one is, the foreign keys are read a second time, beside the same read
+ * of the pending arm ({@link detailRowsHeldByLockingApproval}). That is kept
+ * on purpose: the two arms are the approvals plugin's two lock judgements,
+ * each also read on its own by the write hooks, and sharing one read would
+ * thread a row cache through both. The cost is one read by at most the page's
+ * ids, on objects that hang under a master declaring `closedStates`.
  */
 async function detailRowsHeldInPassage(
   engine: ProducerEngine,
@@ -94,7 +104,7 @@ async function detailRowsHeldInPassage(
 ): Promise<Set<string>> {
   const held = new Set<string>();
   if (recordIds.length === 0) return held;
-  const edges = masterEdgesOf(engine, objectName);
+  const edges = masterEdgesOf(engine, objectName).filter((e) => declaresClosedStates(engine, e.master));
   if (edges.length === 0) return held;
   const rows = await engine.find(objectName, {
     where: recordIds.length === 1 ? { id: recordIds[0] } : { id: { $in: [...recordIds] } },
