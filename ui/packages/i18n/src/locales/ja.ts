@@ -1429,6 +1429,15 @@ const ja = {
   },
   detail: {
     editInlineHint: "ダブルクリックで編集",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '編集モード',
+    longContentWrite: '編集',
+    longContentPreview: 'プレビュー',
+    longContentExpand: '展開',
+    longContentHint: '{{modifier}}↵ で保存 · Esc でキャンセル',
+    longContentDiscardPrompt: '変更を破棄しますか？',
+    longContentKeepEditing: '編集を続ける',
+    longContentDiscard: '破棄',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
     unknownUser: "不明",

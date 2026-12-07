@@ -1499,6 +1499,15 @@ const ru = {
   },
   detail: {
     editInlineHint: "Дважды щёлкните для редактирования",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Режим редактора',
+    longContentWrite: 'Редактировать',
+    longContentPreview: 'Просмотр',
+    longContentExpand: 'Развернуть',
+    longContentHint: '{{modifier}}↵ — сохранить · Esc — отменить',
+    longContentDiscardPrompt: 'Отменить изменения?',
+    longContentKeepEditing: 'Продолжить редактирование',
+    longContentDiscard: 'Отменить',
     systemActor: "Система",
     impersonatedActor: "{{admin}} от имени {{user}}",
     unknownUser: "Неизвестно",

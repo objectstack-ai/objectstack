@@ -222,6 +222,17 @@ writes nothing, and an unchanged value writes nothing. A single select, a date,
 a record or a person opens its panel at once and saves on the pick; a
 multi-select saves when you move on; a check flips and saves on the click.
 
+A `markdown`, `html` or `richtext` value opens a larger editing panel instead
+(`LongContentEditorPanel`): the field's label, a **Write | Preview** toggle and
+an **Expand** button on top, the source editor below, and Cancel / Save in a
+footer with the keyboard hint. Preview draws the value with the field's read
+renderer, so HTML is sanitized exactly as on the page. Enter is a new line;
+Cmd/Ctrl+Enter, Save or a click outside saves. Esc over a changed value asks
+"Discard changes?" in the footer first. Expand moves the editing into the
+fullscreen editor dialog with the same toggle; Save there writes once, and
+Cancel returns to the page without writing. In the header's Edit these three
+types are edited as a multi-line source text box.
+
 The write carries that one field, guarded by the record's version. A refused
 save keeps the editor open with the typed value and the server's reason under
 the field; a conflicting change opens the reload / overwrite dialog; a value
