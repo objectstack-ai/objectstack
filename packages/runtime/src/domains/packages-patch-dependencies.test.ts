@@ -314,10 +314,28 @@ describe('[#39700] PATCH /packages/:id refuses a read key whose value is not a s
         const patched = await p.call('PATCH', `/${ID}`, { name: 'Renamed', description: null, version: { major: 2 } });
         expect({ status: patched.status, code: patched.code }).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
         const message = String(patched.body?.error?.message);
-        expect(message).toContain('"description"');
-        expect(message).toContain('"version"');
+        expect(message).toContain('"description" (got null)');
+        expect(message).toContain('"version" (got object)');
         expect(p.stored()).toEqual(before);
     });
+
+    for (const [label, body, located] of [
+        ['a numeric `version` (flat)', { version: 2, description: 'after' }, '"version" (got number)'],
+        ['an array `name` (flat)', { name: ['Renamed'], description: 'after' }, '"name" (got array)'],
+        ['a null `description` under the wrapper', { manifest: { name: 'Renamed', description: null } }, '"manifest.description" (got null)'],
+        ['an object `version` under the wrapper', { manifest: { name: 'Renamed', version: { major: 2 } } }, '"manifest.version" (got object)'],
+    ] as const) {
+        it(`${label} is refused, located with the type it got, and nothing is written`, async () => {
+            const updatePackage = vi.fn(async () => ({ package: {} }));
+            const p = boot({ updatePackage });
+            const before = p.stored();
+            const patched = await p.call('PATCH', `/${ID}`, body);
+            expect({ status: patched.status, code: patched.code }, JSON.stringify(patched.body)).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
+            expect(String(patched.body?.error?.message)).toContain(located);
+            expect(updatePackage).not.toHaveBeenCalled();
+            expect(p.stored()).toEqual(before);
+        });
+    }
 
     it('CONTROL: string values are admitted and the rename is applied', async () => {
         const p = boot();
