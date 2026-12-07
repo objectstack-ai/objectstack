@@ -4440,7 +4440,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Kurs",
-        help: "1 Einheit der Hauswährung der Organisation (Lokalisierung → Standardwährung) = Kurs Einheiten dieser Währung. Beispiel: Hauswährung USD, Währung EUR, Kurs 0,92 bedeutet 1 USD = 0,92 EUR."
+        help: "1 Einheit der Hauswährung der Organisation (Setup → Unternehmenseinstellungen → Sprache und Region → Standardwährung) = Kurs Einheiten dieser Währung. Beispiel: Hauswährung USD, Währung EUR, Kurs 0,92 bedeutet 1 USD = 0,92 EUR."
       },
       effective_date: {
         label: "Gültigkeitsdatum",
@@ -4459,7 +4459,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "Alle",
-        description: "1 Einheit der Hauswährung der Organisation (Lokalisierung → Standardwährung) = Kurs Einheiten dieser Währung. Beispiel: Hauswährung USD, Währung EUR, Kurs 0,92 bedeutet 1 USD = 0,92 EUR.",
+        description: "1 Einheit der Hauswährung der Organisation (Setup → Unternehmenseinstellungen → Sprache und Region → Standardwährung) = Kurs Einheiten dieser Währung. Beispiel: Hauswährung USD, Währung EUR, Kurs 0,92 bedeutet 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Noch keine Wechselkurse",
           message: "Fügen Sie pro Währung für jedes Datum, an dem sich ihr Kurs ändert, eine Zeile hinzu, zum Beispiel eine Zeile pro Währung zu Beginn jedes Monats."

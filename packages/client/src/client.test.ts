@@ -3328,3 +3328,24 @@ describe('[#11713] the docstring\'s OCC instruction is now executable end to end
         expect(headersOfCall(fetchMock, 1)['If-Match']).toBe(OCC_TOKEN);
     });
 });
+
+// [#39998] `meta.saveItem`'s create intent: `createOnly: true` is
+// `?createOnly=true`, the door's "refuse if this name already exists in the
+// package, published or draft"; anything else sends nothing.
+describe('[#39998] meta.saveItem createOnly', () => {
+    it('threads `createOnly: true` onto the URL beside the other options', async () => {
+        const { client, fetchMock } = createMockClient({ success: true });
+        await client.meta.saveItem('view', 'walk_grid', { name: 'walk_grid' }, {
+            packageId: 'app.crm', mode: 'draft', createOnly: true,
+        });
+        expect(String(fetchMock.mock.calls[0][0])).toBe(
+            'http://localhost:3000/api/v1/meta/view/walk_grid?package=app.crm&mode=draft&createOnly=true',
+        );
+    });
+
+    it('`createOnly: false` sends nothing: the save is the plain one', async () => {
+        const { client, fetchMock } = createMockClient({ success: true });
+        await client.meta.saveItem('view', 'walk_grid', {}, { createOnly: false });
+        expect(String(fetchMock.mock.calls[0][0])).toBe('http://localhost:3000/api/v1/meta/view/walk_grid');
+    });
+});

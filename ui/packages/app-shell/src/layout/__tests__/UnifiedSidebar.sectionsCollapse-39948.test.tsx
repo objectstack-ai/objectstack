@@ -18,7 +18,11 @@
  *  - objectstack#39946: a business app's Favorites list its own favorites; the
  *    workbench's list every app's, after its menu, compact as its Recent is,
  *    and a favorite whose app the member can no longer open is drawn dimmed,
- *    opens nothing, and its ⋯ still removes it.
+ *    opens nothing, and its ⋯ still removes it;
+ *  - objectstack#39947: the section ends with 「全部收藏」 (the workbench whenever
+ *    it holds a favorite, a business app when its rows hide some), which opens
+ *    every favorite grouped by app, unowned last, under the count against the
+ *    cap; a row's remove control removes it, and a row opens its favorite.
  *
  * Harness: `UnifiedSidebar.recentThisApp-36112.test.tsx`'s, with the favorites
  * store answering one starred dashboard.
@@ -394,5 +398,75 @@ describe('Favorites: a business app lists its own; the workbench aggregates ever
     starred.items = Array.from({ length: 11 }, (_, i) => ({ ...HR_DASHBOARD, id: `dashboard:d${i}`, label: `Board ${i}` }));
     renderSidebar('workbench');
     expect(favoriteRows()).toHaveLength(8);
+  });
+});
+
+describe('Favorites end with 「全部收藏」: every favorite, grouped by app, against the cap (objectstack#39947)', () => {
+  const board = (app: string, i: number) => ({
+    id: `dashboard:${app}_${i}`,
+    type: 'dashboard',
+    label: `${app.toUpperCase()} board ${i}`,
+    href: `/apps/${app}/dashboard/${app}_${i}`,
+    favoritedAt: minutesAgo(i + 1),
+  });
+  const boards = (app: string, n: number) => Array.from({ length: n }, (_, i) => board(app, i));
+  const CONVERSATION = { id: 'conversation:c1', type: 'conversation', label: 'Quarterly plan', href: '/ai/c1', favoritedAt: minutesAgo(1) };
+  const entry = () => screen.queryByTestId('all-favorites-entry');
+  const section = () => screen.getByTestId('nav-favorites-section');
+
+  it('the workbench ends its section with the row as soon as it holds one favorite', () => {
+    starred.items = [CONVERSATION];
+    renderSidebar('workbench');
+    const rows = within(section()).getAllByRole('listitem');
+    expect(rows[rows.length - 1]).toContainElement(entry());
+    expect(entry()).toHaveTextContent('All favorites');
+  });
+
+  it('a business app shows it when its eight rows hide some of its own, not before', () => {
+    starred.items = boards('crm', 8);
+    const eight = renderSidebar('crm');
+    expect(entry()).not.toBeInTheDocument();
+    eight.unmount();
+
+    starred.items = boards('crm', 9);
+    renderSidebar('crm');
+    expect(entry()).toBeInTheDocument();
+  });
+
+  it('with twelve favorites the list holds all twelve, grouped by app, the unowned last, and reads 12/20', async () => {
+    const user = userEvent.setup();
+    starred.items = [CONVERSATION, ...boards('hr', 6), ...boards('crm', 5)];
+    renderSidebar('workbench');
+    await user.click(entry()!);
+
+    const list = await screen.findByTestId('all-favorites-list');
+    expect(within(list).getByTestId('all-favorites-count')).toHaveTextContent('12/20');
+    expect(within(list).getByText('Favorites')).toBeInTheDocument();
+    const groups = within(list).getAllByTestId('all-favorites-group');
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['CRM', 'HR', 'Other']);
+    expect(groups.map((g) => within(g).getAllByTestId('all-favorites-row').length)).toEqual([5, 6, 1]);
+    expect(within(list).getAllByTestId('all-favorites-row')).toHaveLength(12);
+    // Each row: its name over its kind, in its app's colour.
+    const first = within(groups[0]).getAllByTestId('all-favorites-row')[0];
+    expect(first).toHaveTextContent('CRM board 0');
+    expect(first).toHaveTextContent('Dashboard');
+    expect(within(first).getByTestId('workbench-recent-tile')).toHaveAttribute('data-app-tile', autoTileColor('crm'));
+  });
+
+  it('a row’s remove control removes that favorite; a row opens its favorite and closes the list', async () => {
+    const user = userEvent.setup();
+    const removed: string[] = [];
+    starred.remove = (id) => removed.push(id);
+    starred.items = boards('hr', 2);
+    renderSidebar('workbench');
+    await user.click(entry()!);
+    const list = await screen.findByTestId('all-favorites-list');
+    // This harness's `t` returns the default text uninterpolated: every remove control reads alike.
+    await user.click(within(list).getAllByRole('button', { name: 'Remove {{name}} from favorites' })[0]);
+    expect(removed).toEqual(['dashboard:hr_0']);
+
+    await user.click(within(list).getByRole('link', { name: /HR board 1/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/apps/hr/dashboard/hr_1');
+    expect(screen.queryByTestId('all-favorites-list')).not.toBeInTheDocument();
   });
 });

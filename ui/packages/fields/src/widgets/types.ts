@@ -254,6 +254,19 @@ export type FieldWidgetComponentProps<T = any> = {
    */
   inCell?: boolean;
   /**
+   * Which side the typed figure of an `inCell` face sits on, so the editor
+   * keeps the alignment of the value it replaces (objectstack#39988): a list
+   * column that lines its figures up on the right hands `end`; a host that
+   * passes nothing gets `start`, the side the record page's read face draws
+   * its figures on, so the value no longer jumps across the row when its
+   * editor opens there.
+   *
+   * **Producer**: `ObjectGrid`'s `renderCellEditor`, from the column's
+   * alignment.
+   * **Consumer**: the number, currency and percent widgets' `inCell` face.
+   */
+  inCellAlign?: 'start' | 'end';
+  /**
    * The user has finished: the host writes the value last handed to
    * `onChange` and closes the editor. A widget calls it after the gesture
    * that ends a choice, and never instead of `onChange`.

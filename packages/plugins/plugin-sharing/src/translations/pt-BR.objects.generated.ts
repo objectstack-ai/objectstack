@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Compartilhamento de registro",
-    pluralLabel: "Compartilhamentos de registros",
+    label: "Detalhes de compartilhamento",
+    pluralLabel: "Detalhes de compartilhamento",
     description: "Registros compartilhados além do proprietário, uma linha por concessão.",
     fields: {
       id: {

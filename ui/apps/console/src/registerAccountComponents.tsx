@@ -15,11 +15,16 @@
  *
  * URL shape resolved by `ComponentNavView`:
  *   account:profile_card → /apps/account/component/account/profile_card
+ *   account:preferences_card → /apps/account/component/account/preferences_card
  *
  * The standalone `/system/profile` route in `AppContent.tsx` is left in
  * place — Console-shell's System Hub still links to it directly. This
  * module only wires the metadata-driven entry from app sidebars (the
  * `nav_account_profile` item in `account.app.ts`).
+ *
+ * `account:preferences_card` (objectstack#39902) is the Account app's
+ * Preferences page: the language this account uses, and this browser's theme
+ * and inbox announcement switches.
  *
  * Future: add `account:security_card`, `account:sessions_card`,
  * `account:api_keys_card`, … the same way as we replace the remaining
@@ -32,6 +37,10 @@ import { useObjectTranslation } from '@object-ui/i18n';
 
 const ProfilePage = lazy(() =>
   import('./pages/system/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
+
+const PreferencesPage = lazy(() =>
+  import('./pages/system/PreferencesPage').then((m) => ({ default: m.PreferencesPage })),
 );
 
 function AccountFallback() {
@@ -50,6 +59,17 @@ registerAppComponent({
   component: (props: any) => (
     <Suspense fallback={<AccountFallback />}>
       <ProfilePage {...props} />
+    </Suspense>
+  ),
+});
+
+registerAppComponent({
+  ref: 'account:preferences_card',
+  label: 'Preferences',
+  source: '@object-ui/console',
+  component: () => (
+    <Suspense fallback={<AccountFallback />}>
+      <PreferencesPage />
     </Suspense>
   ),
 });

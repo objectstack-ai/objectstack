@@ -954,8 +954,10 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── runner ──
   'packages/runner/src/lib/mockDataSource.ts :: MockDataSource > batchTransaction :: batch': door(ADAPTER),
   // ── console ──
-  'apps/console/src/pages/system/ProfilePage.tsx :: LanguageCard > handleSave :: update':
-    mapped(['editFormFields'], 'apps/console/src/pages/system/ProfilePage.tsx'),
+  // objectstack#39902 — the language write moved from the profile page's
+  // card to the Account app's Preferences page.
+  'apps/console/src/pages/system/PreferencesPage.tsx :: AccountLanguageCard > useDeploymentDefault :: update':
+    mapped(['editFormFields'], 'apps/console/src/pages/system/PreferencesPage.tsx'),
 };
 
 /**

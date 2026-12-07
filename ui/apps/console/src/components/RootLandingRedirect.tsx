@@ -33,6 +33,7 @@ import {
   useLastApp,
   useLauncherApps,
   useServedApps,
+  usePhoneViewport,
 } from '@object-ui/app-shell';
 import type { MetadataTypeStatus } from '@object-ui/app-shell';
 import { usePermissions } from '@object-ui/permissions';
@@ -47,6 +48,8 @@ type LandingApp = {
   hidden?: boolean;
   /** ADR-0048 owning package — the canonical identity of a shipped app. */
   _packageId?: string;
+  /** The served menu: the workbench's home entry is looked up in it (objectstack#40049). */
+  navigation?: ReadonlyArray<{ type?: string; componentRef?: string } | null | undefined>;
 };
 
 /**
@@ -165,6 +168,35 @@ export function resolveLandingPath(
 }
 
 /**
+ * The workbench home's navigation entry, by its component-registry key
+ * (`workbench.app.ts`'s `nav_workbench_home`).
+ */
+const WORKBENCH_HOME_COMPONENT_REF = 'workbench:home';
+
+/**
+ * Where a phone opening the environment goes when the landing is the
+ * workbench (objectstack#40049): the workbench home's own address, not the
+ * app root. On a phone the root draws the app's menu, so the first screen a
+ * new person saw was the workbench's menu list while their desktop opened on
+ * its home. The menu stays where it was, one 「‹」 away: the home's back
+ * control opens the app root.
+ *
+ * `null` (the root stands) when `landing` is not the workbench, or when the
+ * workbench the member is served carries no home entry, as a customized one
+ * may not. The entry's route is the sidebar's (`component/<ns>/<name>`,
+ * `NavigationRenderer`). Every other app keeps its menu page.
+ */
+export function phoneWorkbenchHome(apps: readonly LandingApp[], landing: string): string | null {
+  const workbench = apps.find((a) => a?._packageId === WORKBENCH_PACKAGE_ID && Boolean(a?.name));
+  if (!workbench || landing !== `/apps/${landingSegment(apps, workbench as LandingApp & { name: string })}`) return null;
+  const navigation = Array.isArray(workbench.navigation) ? workbench.navigation : [];
+  const home = navigation.find((item) => item?.type === 'component' && item?.componentRef === WORKBENCH_HOME_COMPONENT_REF);
+  if (!home) return null;
+  const [ns, name] = WORKBENCH_HOME_COMPONENT_REF.split(':');
+  return `${landing}/component/${ns}/${name}`;
+}
+
+/**
  * How long `/` waits for the person's last app to be read before it resolves
  * without it (objectstack#35881, objectstack#36732, objectstack#39872). The
  * row rides the console's one preference read, which is normally in by the
@@ -241,6 +273,9 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // inside `ConsolePermissionsScope`, which renders nothing below it until the
   // `/auth/me/permissions` answer is in; `undefined` (no answer) skips the step.
   const { tabPermissions } = usePermissions();
+  // objectstack#40049 — read once per render, like the gates below: a phone
+  // opening the environment on the workbench goes on to its home.
+  const phone = usePhoneViewport();
   const [lastAppWaitOver, setLastAppWaitOver] = useState(false);
   useEffect(() => {
     if (lastAppSettled) return;
@@ -290,5 +325,9 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // app root it lands on carries them on to the app's own landing in turn.
   const landing = resolveLandingPath(servedApps, lastApp, tabPermissions);
   if (home !== undefined && landing === '/home') return <>{home}</>;
-  return <RedirectWithSplash to={`${landing}${location.search}${location.hash}`} replace state={location.state} />;
+  // objectstack#40049 — on a phone an app's root draws its menu
+  // (objectstack#35881), so opening the environment there goes on to the
+  // workbench HOME, where the desktop's app root already ends.
+  const target = phone ? phoneWorkbenchHome(servedApps, landing) ?? landing : landing;
+  return <RedirectWithSplash to={`${target}${location.search}${location.hash}`} replace state={location.state} />;
 }

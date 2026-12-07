@@ -4440,7 +4440,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "Tipo",
-        help: "1 unidad de la moneda local de la organización (Localización → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR."
+        help: "1 unidad de la moneda local de la organización (Configuración → Configuración de la empresa → Idioma y región → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR."
       },
       effective_date: {
         label: "Fecha de entrada en vigor",
@@ -4459,7 +4459,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "Todos",
-        description: "1 unidad de la moneda local de la organización (Localización → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR.",
+        description: "1 unidad de la moneda local de la organización (Configuración → Configuración de la empresa → Idioma y región → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Aún no hay tipos de cambio",
           message: "Añade una fila por moneda para cada fecha en que cambie su tipo, por ejemplo una fila por moneda al inicio de cada mes."

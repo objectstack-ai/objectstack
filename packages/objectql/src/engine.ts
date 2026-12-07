@@ -84,7 +84,7 @@ import { openRecycleBinCapture, type RecycleBinCapture } from './recycle-bin/cap
 import { emptyRecycleBin, purgeRecycleBinEntry, type RecycleBinRemovalOptions } from './recycle-bin/purge.js';
 import type { RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { restoreRecycleBinEntry, type RecycleBinRestoreOptions, type RecycleBinRestoreResult } from './recycle-bin/restore.js';
-import { listRecycleBin, type RecycleBinDeleteObservability, type RecycleBinListOptions, type RecycleBinListResult } from './recycle-bin/list.js';
+import { listRecycleBin, listRecycleBinOverview, type RecycleBinDeleteObservability, type RecycleBinListOptions, type RecycleBinListResult, type RecycleBinOverviewOptions, type RecycleBinOverviewResult } from './recycle-bin/list.js';
 // [#25522 cut 6] The predicate-write hook dispatch bodies; the methods of the
 // same names below hand each body the members it reads (`HookDispatchHost`).
 import {
@@ -361,7 +361,7 @@ import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
   findHost, hooksAndFunctionsHost, insertHost, middlewareAndContextHost, migrationStateHost,
-  referencesAndMasterDetailHost, registrationHost, secretsAndRoutingHost, securityResolversHost,
+  recycleBinHost, referencesAndMasterDetailHost, registrationHost, secretsAndRoutingHost, securityResolversHost,
   summariesAndExpansionHost, transactionsSectionHost, updateHost,
 } from './engine-facet-hosts.js';
 // [#30052 codemod] Repository bound to one object and one execution context: the methods of the same names on `ObjectRepository` hand the bodies what they read (`ObjectRepositoryHost`).
@@ -4995,15 +4995,7 @@ export class ObjectQL implements IObjectQLEngine {
    * body lives in `recycle-bin/purge.ts`, its docblock with it.
    */
   purge(entryId: string | number, options?: RecycleBinRemovalOptions): Promise<boolean> {
-    const readRegistry = () => this._registry;
-    const host: ThisParameterType<typeof purgeRecycleBinEntry> = {
-      get _registry() { return readRegistry(); },
-      getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
-      executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
-      engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
-    };
-    return purgeRecycleBinEntry.call(host, entryId, options);
+    return purgeRecycleBinEntry.call(recycleBinHost.of(this), entryId, options);
   }
 
   /**
@@ -5016,15 +5008,7 @@ export class ObjectQL implements IObjectQLEngine {
    * as for {@link purge}. The body lives in `recycle-bin/purge.ts`.
    */
   empty(object: string, options?: RecycleBinRemovalOptions): Promise<number> {
-    const readRegistry = () => this._registry;
-    const host: ThisParameterType<typeof emptyRecycleBin> = {
-      get _registry() { return readRegistry(); },
-      getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
-      executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
-      engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
-    };
-    return emptyRecycleBin.call(host, object, options);
+    return emptyRecycleBin.call(recycleBinHost.of(this), object, options);
   }
 
   /**
@@ -5084,18 +5068,19 @@ export class ObjectQL implements IObjectQLEngine {
    * docblock with it.
    */
   listRecycleBin(object: string, options?: RecycleBinListOptions): Promise<RecycleBinListResult> {
-    const readRegistry = () => this._registry;
-    const readLogger = () => this.logger;
-    const readResolver = () => this._effectiveObjectPermissionsResolver;
-    const host: ThisParameterType<typeof listRecycleBin> = {
-      get _registry() { return readRegistry(); },
-      get logger() { return readLogger(); },
-      get effectiveObjectPermissionsResolver() { return readResolver(); },
-      getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
-      engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
-    };
-    return listRecycleBin.call(host, object, options);
+    return listRecycleBin.call(recycleBinHost.of(this), object, options);
+  }
+
+  /**
+   * [#39474, ADR-0148 D5] One page of the recycle-bin entries of every object
+   * whose bin the caller manages, newest first, with each object's entry
+   * count, in the caller's organization. The object set is built from the
+   * caller's effective permissions before any bin read; no resolver answering
+   * is refused `403 PERMISSION_DENIED`. Served unmasked, as `listRecycleBin`.
+   * The body lives in `recycle-bin/list.ts`, its docblock with it.
+   */
+  listRecycleBinOverview(options?: RecycleBinOverviewOptions): Promise<RecycleBinOverviewResult> {
+    return listRecycleBinOverview.call(recycleBinHost.of(this), options);
   }
 
   /**
@@ -6096,6 +6081,15 @@ export class ObjectQL implements IObjectQLEngine {
       referenceRow: (...a) => engine.referenceRow(...a),
       resolveEnginePosture: (...a) => engine.resolveEnginePosture(...a),
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
+    }));
+    recycleBinHost.install((engine) => ({
+      get _registry() { return engine._registry; },
+      get effectiveObjectPermissionsResolver() { return engine._effectiveObjectPermissionsResolver; },
+      get logger() { return engine.logger; },
+      buildDriverOptions: (...a) => engine.buildDriverOptions(...a),
+      engineLayer0Verdict: (...a) => engine.engineLayer0Verdict(...a),
+      executeWithMiddleware: (...a) => engine.executeWithMiddleware(...a),
+      getDriver: (...a) => engine.getDriver(...a),
     }));
     registrationHost.install((engine) => ({
       get _registry() { return engine._registry; },

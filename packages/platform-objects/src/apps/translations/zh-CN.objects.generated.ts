@@ -4440,7 +4440,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "汇率",
-        help: "1 单位组织本位币（本地化 → 默认币种）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。"
+        help: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认币种）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。"
       },
       effective_date: {
         label: "生效日期",
@@ -4459,7 +4459,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "全部",
-        description: "1 单位组织本位币（本地化 → 默认币种）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。",
+        description: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认币种）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。",
         emptyState: {
           title: "还没有汇率",
           message: "每个币种在汇率变动的每个日期各录一行，例如每月初为每个币种录一行。"
