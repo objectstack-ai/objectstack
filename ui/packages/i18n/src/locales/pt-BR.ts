@@ -1490,6 +1490,7 @@ const pt = {
     longContentDiscardPrompt: 'Descartar alterações?',
     longContentKeepEditing: 'Continuar editando',
     longContentDiscard: 'Descartar',
+    editInForm: 'Editar no formulário',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} em nome de {{user}}",
     unknownUser: "Desconhecido",

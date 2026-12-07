@@ -93,6 +93,18 @@ its own drawer or dialog around it. The `split` form type and its `SplitForm`
 renderer were removed (ADR-0050): use `tabbed`, or an
 `object-master-detail-form` block to edit child records beside the parent.
 
+## Where a record dialog puts focus
+
+`ModalForm` opens with focus on its first editable field, once the body has
+loaded. A host that opens it for one field passes `focusField` (the record
+page's "Edit in form" does, objectstack#40011): focus goes to that field's
+control, scrolled into view, and the section holding it is drawn open even
+when the object declares it collapsed (its tab is the active one in the tabbed
+layout). A name the form does not draw falls back to the first editable field.
+The full-page record form does the same with `watchNamedFieldFocus(root, name)`,
+which focuses the field once the form draws it and leaves focus alone once the
+person has moved it.
+
 ## What an edit save writes
 
 Which fields an edit save sends, and which fields and line-item actions a caller is offered, is the same in the SDK and the Console. It is documented under [What an edit save writes](/docs/ui/forms#what-an-edit-save-writes).
