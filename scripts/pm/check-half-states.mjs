@@ -16531,7 +16531,10 @@ export function isRulingRefComment(body) {
 const RULING_CITED_ID = /(?<!\d)(\d{6,})(?!\d)/gu;
 
 /**
- * The ruling RECORD one comment row is, or null: a `classifyRulingComment` shape or a first-line `Ruling-ref:`.
+ * The ruling RECORD one comment row is, or null: a `classifyRulingComment` shape or a first-line `Ruling-ref:` that
+ * CITES a comment id. ⛔ A first-line `Ruling-ref:` citing none (`Ruling-ref: priority:p2 · … a grade set by the
+ * maintainer`, `filing-gate.md`) is a grade or a citation, not a ruling the card is under: null, so neither H73/H81
+ * nor the `--decisions` row reads the card ruled on it.
  * `names` are the ids a `Prior rulings on this card:` line may name it by — its own comment id, and for a
  * `Ruling-ref:` record the ids its first line cites. `at` is the row's `created_at` in epoch-ms, null unreadable.
  */
@@ -16541,6 +16544,7 @@ export function rulingCommentRecord(row) {
   if (hit === null && !ref) return null;
   const id = row?.id === undefined || row?.id === null ? null : String(row.id);
   const cited = ref ? [...firstContentLine(row.body).matchAll(RULING_CITED_ID)].map((m) => m[1]) : [];
+  if (ref && cited.length === 0) return null;
   const at = Date.parse(String(row?.created_at ?? ''));
   return {
     id,
@@ -27315,7 +27319,8 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // re-entry line, the owing seat (read off the card's intake, a `domain:*` alone
   // owing nothing), the live record shapes, the text, the band.
   // 26 → 34: the thread channel — a comment-recorded ruling, read through the one shared reader (`rulingInBox`).
-  'H73 ruled card in the decision box': 34,
+  // 34 → 36: a first-line `Ruling-ref:` citing no comment id (a grade) is no ruling, beside its citing twin.
+  'H73 ruled card in the decision box': 36,
   // Registered with the blocking-relation rows, pin AT the count: for
   // each of H77–H81 the firing case beside the control that silences it, the
   // stand-down for the neighbouring row (H4/H19 for H77, H73 for H81), the
@@ -30678,6 +30683,10 @@ async function selfTest() {
   const stranger73 = thread73('Ruling: batch #9 item 2 · letter A').map((row) => ({ ...row, user: { login: 'drive-by-commenter' } }));
   b(BATTERY29386, '⛔ H73: a `Ruling` first line from an author the record binding refuses is dropped (`admittedBoxThread`), so a body with no `Ruled:` is not ruled; the same row from a trusted author is', `${h73t(admittedBoxThread(stranger73, authors73))}/${typeof h73t(admittedBoxThread(thread73('Ruling: batch #9 item 2 · letter A'), authors73))}`, 'null/string');
   b(BATTERY29386, '⭐ H73: a first-line `Ruling-ref:` comment is a ruling record too, and the boundary holds — 5h59m silent, 6h01m fires', [h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'), {}, at73('2026-11-02T07:14:00Z')), String(h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'), {}, at73('2026-11-02T07:16:00Z'))).includes('a first-line `Ruling-ref:`')].join(), ',true');
+  const GRADE73 = 'Ruling-ref: priority:p2 · 2026-11-02T01:15Z · a grade set by the maintainer.';
+  const old81 = (rows) => h81DecisionUnanswered(card73({ body: NOBODY73, created_at: '2026-10-01T00:00:00Z' }), NOW73, rows);
+  b(BATTERY29386, '⛔ H73/H81: a first-line `Ruling-ref:` citing NO comment id (a maintainer-set grade, `filing-gate.md`) is no ruling the card is under — H73 silent, H81 still reads it unanswered', `${h73t(thread73(GRADE73))}/${typeof old81(thread73(GRADE73))}`, 'null/string');
+  b(BATTERY29386, 'H73/H81 control: …while a first-line `Ruling-ref:` citing a comment id still is — H73 fires, H81 stands down', `${typeof h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'))}/${old81(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'))}`, 'string/null');
   b(BATTERY29386, '⛔ H73: a claim citing `Ruling-ref:` BELOW its first content line is no ruling record', h73t([{ ...thread73('Claim: PM loop round 4\nRuling-ref: 6566700000')[0] }]), null);
   b(BATTERY29386, '⛔ H73: a comment ruling named on the `Prior rulings on this card:` line is the re-entry — clean, by its own id or the id its `Ruling-ref:` cites', [h73t(thread73('Ruling: letter A'), { body: `${NOBODY73}\nPrior rulings on this card: 6566731599 — old question.` }), h73t(thread73('Ruling-ref: 6566700000'), { body: `${NOBODY73}\nPrior rulings on this card: 6566700000 — old question.` })].join(), ',');
   b(BATTERY29386, 'H73: the NEWEST record governs across both channels — a fresh comment ruling silences an old body record', h73t(thread73('Ruling: letter B', '2026-11-02T11:00:00Z'), { body: `${RULED73}\n${NOBODY73}` }), null);

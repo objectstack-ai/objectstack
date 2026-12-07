@@ -126,8 +126,8 @@
  *              unstamped `Ruled:` record counts as after (the safe direction).
  *   ruled      the row STATE that overrides the tier when the card is still under a ruling: H73's reading through
  *              the one shared reader (`rulingInBox`, `check-half-states.mjs`) — the newest ruling record, a body
- *              `Ruled:` line, a `Ruling` first-line comment or a first-line `Ruling-ref:` comment (trusted authors
- *              only), that the body's `Prior rulings on this card:` line does not name (a card that re-entered
+ *              `Ruled:` line, a `Ruling` first-line comment or a first-line `Ruling-ref:` comment citing a comment id
+ *              (trusted authors only; a `Ruling-ref:` grade citing none is not a ruling), that the body's `Prior rulings on this card:` line does not name (a card that re-entered
  *              the box with a new question names it there, and reads as before). The row prints the ruling's id,
  *              age and recorder and the lane intake that owns the exit; the summary counts these rows apart.
  *   act        `ruled — exit owed, Ruling-ref <id>` on a `ruled` row, ⛔ never a re-run: the card owes its exit
@@ -713,7 +713,7 @@ export function renderDecisionReport(rows, { repo, now, gaps }) {
   if (gaps.length > 0) lines.push('', `⚠️ sweep INCOMPLETE — ${gaps.length} read(s) failed; the rows above are not the whole answer:`, ...gaps.map((g) => `  - ${g}`));
   lines.push(
     '',
-    '`ruled` is H73\'s reading (`rulingInBox`, one reader): the newest ruling record — a body `Ruled:` line, a `Ruling` first line or a first-line `Ruling-ref:` comment — that the body\'s `Prior rulings on this card:` line does not name; the exit is the lane seat\'s, with that Ruling-ref.',
+    '`ruled` is H73\'s reading (`rulingInBox`, one reader): the newest ruling record — a body `Ruled:` line, a `Ruling` first line or a first-line `Ruling-ref:` comment citing a comment id (a grade citing none is not one) — that the body\'s `Prior rulings on this card:` line does not name; the exit is the lane seat\'s, with that Ruling-ref.',
     '`current` reads ruling comments (a first-line `Ruling-ref:` too), `Ruled:` records and the body\'s newest stamp; a body edit that writes no stamp is not seen (REST carries no body-edit time) — the premise re-check covers it.',
     'Report-only: exit 0, nothing written. The rule is `references/decision-analysis.md` 〈落卡分析模板〉.',
   );
@@ -871,7 +871,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT': 14,
   // The decision box (`--decisions`): the analysis tier read by the record's own parser, its carrier, its currency.
   // 22 → 31: the `ruled` state — a card still under a ruling owes its exit (H73's reading, one shared reader).
-  'the decision box: each open needs-user-decision card\'s analysis tier on its newest carrier — at tier, below, missing, unjudged — whether it is still current, and what the seat does with it': 31,
+  // 31 → 33: a first-line `Ruling-ref:` citing no comment id (a grade) is no ruling, beside its citing twin.
+  'the decision box: each open needs-user-decision card\'s analysis tier on its newest carrier — at tier, below, missing, unjudged — whether it is still current, and what the seat does with it': 33,
 });
 const SELF_TEST_BATTERY_FLOOR = 10;
 const UNATTRIBUTED_BATTERY = '(no battery open)';
@@ -1141,6 +1142,11 @@ export function selfTest() {
     t('ruled (3) control: …and the body-record form named on that line reads as before too, while a line naming a DIFFERENT ruling stays ruled', decisionAnalysisRow(boxCard({ body: `Ruled: 7302999 · letter A · 2026-11-30T10:05Z\n${analysisBody(AT)}\nPrior rulings on this card: 7302999 — old question.` }), []).act === DECISION_ACT_RERUN && decisionAnalysisRow(boxCard({ body: `${analysisBody(null)}\nPrior rulings on this card: 7200 — another.` }), [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')]).state === 'ruled');
     const rc = decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7306, '2026-11-30T10:00:00Z', `${DSIG}\n\nClaim: PM loop round 4\nRuling-ref: 7300000001`), cmt(7307, '2026-11-30T10:30:00Z', `${DSIG}\nTriage: lands in area:data · p2\nRuling-ref: 7300000002 · the grade`)]);
     t('⛔ ruled (4): a claim and an audit citing `Ruling-ref:` BELOW their first content line do not make the card ruled', rc.state === 'at-tier' && rc.ruled === null && rc.act === DECISION_ACT_PRESENT, JSON.stringify(rc));
+    const GRADE = `${DSIG}\nRuling-ref: priority:p2 · 2026-11-30T09:59Z · a grade set by the maintainer.`;
+    const rg = decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7309, '2026-11-30T10:00:00Z', GRADE)]);
+    const rg0 = decisionAnalysisRow(boxCard(), [cmt(7309, '2026-11-30T08:00:00Z', GRADE), delta(7301, '2026-11-30T09:00:00Z')]);
+    t('⛔ ruled: a first-line `Ruling-ref:` citing NO comment id (a maintainer-set grade, `filing-gate.md`) on a box card is no ruling — it keeps its tier reading, after the carrier or before it', rg.state === 'at-tier' && rg.ruled === null && rg.act === DECISION_ACT_RERUN && rg0.state === 'at-tier' && rg0.ruled === null && rg0.act === DECISION_ACT_PRESENT, JSON.stringify([rg.state, rg.act, rg0.state, rg0.act]));
+    t('ruled control: …while the same box card under a first-line `Ruling-ref:` citing a comment id reads ruled', decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7309, '2026-11-30T10:00:00Z', `${DSIG}\nRuling-ref: 7300000003 · maintainer 「不做」`)]).state === 'ruled');
     t('ruled: a first-line `Ruling-ref:` comment IS a ruling record ⇒ ruled, and a card with no area names triage, never a lane', (() => { const r = decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7308, '2026-11-30T10:00:00Z', `${DSIG}\nRuling-ref: 7300000003 · maintainer 「不做」`)]); return r.state === 'ruled' && r.ruled.shape === 'ruling-ref' && r.act.endsWith('7308') && renderDecisionRow(r, NOWD).includes('triage routes it first'); })());
     t('⛔ ruled: a ruling comment by an UNTRUSTED author is never read — the binding the carrier is read through', decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7302, '2026-11-30T10:05:00Z', ruling(7302, 'x').body, 'drive-by')]).state === 'at-tier');
     t('ruled: the report counts `ruled` rows APART and lists them first', (() => { const lines = renderDecisionReport(decisionRows({ cards: [{ ...boxCard({ number: 38001, body: analysisBody(AT) }), comments: [] }, { ...boxCard({ number: 38002 }), comments: [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')] }] }), { repo: DEFAULT_REPO, now: NOWD, gaps: [] }); return lines[0].includes('1 ruled (exit owed, never re-run), 1 at tier and current') && lines[0].includes(', 0 to re-run at tier') && lines[2].startsWith('#38002  ruled'); })());
