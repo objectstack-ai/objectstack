@@ -1196,12 +1196,205 @@ const alertDialogLongTokenPatches = [
 ];
 
 /**
+ * objectstack#40006 — the component library carries the console's look itself.
+ *
+ * Until #40006 the console drew part of its look with global `!important`
+ * rules keyed on roles and on Tailwind class lists, outside the library: a
+ * small corner on every `[role="checkbox"]`, a lighter blurred dim matched by
+ * the drawer overlay's own class list, an extra-rounded bottom drawer keyed on
+ * vaul's `[data-vaul-drawer]`, and one shadow on every menu and popover. A
+ * surface that rendered the library without the console's sheet looked
+ * different, and the rules broke silently whenever markup or classes moved.
+ * Each is now the primitive's own class. Every `find` was written from the
+ * vendored registry bytes (`*.registry.txt` under
+ * `scripts/__tests__/fixtures/shadcn-registry/`).
+ */
+
+/**
+ * The checkbox is a 4px-corner square. Upstream's `rounded-sm` follows the
+ * theme's `--radius-sm` (6px), which on a 16px box reads as a rounded blob
+ * and, at larger theme corners, as a radio button (either/or) rather than an
+ * independent yes/no.
+ *
+ * @type {LocalPatch[]}
+ */
+const checkboxCornerPatches = [
+  {
+    id: 'checkbox-four-pixel-corner',
+    issue: 'objectstack#40006',
+    reason:
+      'The 16px box keeps a fixed 4px corner (`rounded-[4px]`) instead of the theme-driven ' +
+      '`rounded-sm`, so it stays a square in every theme.',
+    find: 'peer h-4 w-4 shrink-0 rounded-sm border',
+    replace: 'peer h-4 w-4 shrink-0 rounded-[4px] border',
+    marker: 'peer h-4 w-4 shrink-0 rounded-[4px] border',
+    occurrences: 1,
+  },
+];
+
+/** The import the drawer and the sheet take for their overlay dim. */
+const DRAWER_OVERLAY_IMPORT = 'import { DRAWER_OVERLAY_SURFACE } from "../lib/dialog-surface"';
+
+/**
+ * The bottom drawer: a plain lighter dim behind it (`DRAWER_OVERLAY_SURFACE`,
+ * no blur) in place of upstream's 80% black, and a 1.25rem top corner on the
+ * sheet that rises from the bottom.
+ *
+ * @type {LocalPatch[]}
+ */
+const drawerSurfacePatches = [
+  {
+    id: 'drawer-overlay-import',
+    issue: 'objectstack#40006',
+    reason: "Imports the shared drawer dim the overlay takes.",
+    find: 'import { Drawer as DrawerPrimitive } from "vaul"',
+    replace: `import { Drawer as DrawerPrimitive } from "vaul"\n${DRAWER_OVERLAY_IMPORT}`,
+    marker: DRAWER_OVERLAY_IMPORT,
+    occurrences: 1,
+  },
+  {
+    id: 'drawer-overlay-surface',
+    issue: 'objectstack#40006',
+    reason:
+      "The overlay takes `DRAWER_OVERLAY_SURFACE` (a 35% black dim, no blur) in place of " +
+      "upstream's `bg-black/80`; a call site's `className` still comes last and wins.",
+    find: 'className={cn("fixed inset-0 z-50 bg-black/80", className)}',
+    replace: 'className={cn("fixed inset-0 z-50", DRAWER_OVERLAY_SURFACE, className)}',
+    marker: 'className={cn("fixed inset-0 z-50", DRAWER_OVERLAY_SURFACE, className)}',
+    occurrences: 1,
+  },
+  {
+    id: 'drawer-content-top-corner',
+    issue: 'objectstack#40006',
+    reason:
+      "The bottom drawer's top corners are 1.25rem (upstream 10px), so the sheet that rises " +
+      'from the bottom reads as a card lifted over the page.',
+    find: 'flex-col rounded-t-[10px] border',
+    replace: 'flex-col rounded-t-[1.25rem] border',
+    marker: 'flex-col rounded-t-[1.25rem] border',
+    occurrences: 1,
+  },
+];
+
+/** Upstream's sheet overlay class string, and the same string patched. */
+const SHEET_OVERLAY_UPSTREAM =
+  '"fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",\n';
+const SHEET_OVERLAY_PATCHED =
+  '"fixed inset-0 z-50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",\n      DRAWER_OVERLAY_SURFACE,\n';
+/**
+ * The side sheet's overlay takes the same drawer dim as the bottom drawer.
+ * Anchored on the overlay's class string, the only one in the file that
+ * carries `bg-black/80`.
+ *
+ * @type {LocalPatch[]}
+ */
+const sheetOverlaySurfacePatches = [
+  {
+    id: 'sheet-overlay-import',
+    issue: 'objectstack#40006',
+    reason: 'Imports the shared drawer dim the overlay takes.',
+    find: 'import { X } from "lucide-react"',
+    replace: `import { X } from "lucide-react"\n${DRAWER_OVERLAY_IMPORT}`,
+    marker: DRAWER_OVERLAY_IMPORT,
+    occurrences: 1,
+  },
+  {
+    id: 'sheet-overlay-surface',
+    issue: 'objectstack#40006',
+    reason:
+      "The overlay takes `DRAWER_OVERLAY_SURFACE` (a 35% black dim, no blur) in place of " +
+      "upstream's `bg-black/80`, placed before `className` so a call site's own classes win.",
+    find: SHEET_OVERLAY_UPSTREAM,
+    replace: SHEET_OVERLAY_PATCHED,
+    marker: SHEET_OVERLAY_PATCHED,
+    occurrences: 1,
+  },
+];
+
+/**
+ * A floating surface's elevation: `shadow-overlay`, the library's two-layer
+ * token (`--shadow-overlay`, `packages/components/src/index.css`), in place of
+ * upstream's `shadow-md` / `shadow-lg`. `cn` knows the token as a shadow
+ * (`src/lib/utils.tsx`), so a call site's own `shadow-*` still replaces it.
+ *
+ * @param {{ id: string, upstream: string, occurrences?: number }} spec
+ *   `upstream` is a class run that ends in upstream's shadow utility.
+ * @returns {LocalPatch}
+ */
+function overlayShadowPatch({ id, upstream, occurrences = 1 }) {
+  const patched = upstream.replace(/shadow-(md|lg)$/, 'shadow-overlay');
+  if (patched === upstream) throw new Error(`${id}: anchor must end in shadow-md or shadow-lg`);
+  return {
+    id,
+    issue: 'objectstack#40006',
+    reason:
+      'The content draws the shared overlay elevation (`shadow-overlay`) in place of ' +
+      "upstream's `shadow-md` / `shadow-lg`.",
+    find: upstream,
+    replace: patched,
+    marker: patched,
+    occurrences,
+  };
+}
+
+/** @type {LocalPatch[]} */
+const popoverShadowPatches = [
+  overlayShadowPatch({
+    id: 'popover-overlay-shadow',
+    upstream: 'w-72 rounded-md border bg-popover p-4 text-popover-foreground shadow-md',
+  }),
+];
+
+/** @type {LocalPatch[]} */
+const hoverCardShadowPatches = [
+  overlayShadowPatch({
+    id: 'hover-card-overlay-shadow',
+    upstream: 'w-64 rounded-md border bg-popover p-4 text-popover-foreground shadow-md',
+  }),
+];
+
+/** @type {LocalPatch[]} */
+const selectShadowPatches = [
+  overlayShadowPatch({
+    id: 'select-overlay-shadow',
+    upstream: 'rounded-md border bg-popover text-popover-foreground shadow-md',
+  }),
+];
+
+/** @type {LocalPatch[]} */
+const contextMenuShadowPatches = [
+  // The sub-menu and the menu share the run, so one anchor covers both.
+  overlayShadowPatch({
+    id: 'context-menu-overlay-shadow',
+    upstream: 'rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
+    occurrences: 2,
+  }),
+];
+
+/** @type {LocalPatch[]} */
+const dropdownMenuShadowPatches = [
+  overlayShadowPatch({
+    id: 'dropdown-menu-sub-content-overlay-shadow',
+    upstream: 'overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-lg',
+  }),
+  overlayShadowPatch({
+    id: 'dropdown-menu-content-overlay-shadow',
+    upstream: 'overflow-x-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
+  }),
+];
+
+/**
  * Component name (as tracked in `shadcn-components.json`) → patches it needs.
  *
  * @type {Record<string, LocalPatch[]>}
  */
 export const LOCAL_PATCHES = {
-  sheet: [...i18nCloseLabelPatches('Sheet'), ...sheetHideOverlayPatches, ...sheetCloseTouchTargetPatches],
+  sheet: [
+    ...i18nCloseLabelPatches('Sheet'),
+    ...sheetHideOverlayPatches,
+    ...sheetCloseTouchTargetPatches,
+    ...sheetOverlaySurfacePatches,
+  ],
   dialog: [
     ...i18nCloseLabelPatches('Dialog'),
     ...phoneCloseTouchTargetPatches('Dialog'),
@@ -1224,9 +1417,19 @@ export const LOCAL_PATCHES = {
   ],
   slider: sliderThumbPassThroughPatches,
   calendar: calendarDisplayLocalePatches,
-  'dropdown-menu': [...dropdownMenuRowTouchTargetPatches, ...dropdownMenuLabelWeightPatches],
+  'dropdown-menu': [
+    ...dropdownMenuRowTouchTargetPatches,
+    ...dropdownMenuLabelWeightPatches,
+    ...dropdownMenuShadowPatches,
+  ],
   tabs: tabsTouchTargetPatches,
   badge: badgeWeightPatches,
+  checkbox: checkboxCornerPatches,
+  drawer: drawerSurfacePatches,
+  popover: popoverShadowPatches,
+  'hover-card': hoverCardShadowPatches,
+  select: selectShadowPatches,
+  'context-menu': contextMenuShadowPatches,
 };
 
 /** Components that carry at least one declared patch. */

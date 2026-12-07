@@ -87,6 +87,12 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 
+  /* Elevation of a floating surface (menus, popovers, select lists, hover
+     cards): two soft, wide layers, so a menu reads as lifted off the page
+     rather than outlined. `shadow-overlay` is the utility; a modal dialog draws
+     its own card (`src/lib/dialog-surface.ts`) and does not take it. */
+  --shadow-overlay: 0 12px 32px -8px hsl(240 40% 20% / 0.18), 0 4px 12px -4px hsl(240 40% 20% / 0.12);
+
   /* Color tokens mapped to CSS variables */
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
@@ -141,6 +147,8 @@
      scrollbars, etc.) in light mode so their built-in icons stay legible. */
   color-scheme: light;
 
+  /* The content area is white; the sidebar is the one grey surface beside it
+     (`--sidebar` below), and cards are told apart by their border. */
   --background: 0 0% 100%;
   --foreground: 222.2 84% 4.9%;
 
@@ -153,13 +161,13 @@
   --primary: 222.2 47.4% 11.2%;
   --primary-foreground: 210 40% 98%;
 
-  --secondary: 210 40% 96.1%;
+  --secondary: 240 18% 94%;
   --secondary-foreground: 222.2 47.4% 11.2%;
 
-  --muted: 210 40% 96.1%;
+  --muted: 240 18% 94%;
   --muted-foreground: 215.4 16.3% 46.9%;
 
-  --accent: 210 40% 96.1%;
+  --accent: 240 18% 94%;
   --accent-foreground: 222.2 47.4% 11.2%;
 
   --destructive: 0 84.2% 60.2%;
@@ -168,11 +176,19 @@
   --destructive-text: var(--destructive-text-light, 0 73.7% 41.8%);
   --destructive-foreground: 210 40% 98%;
 
-  --border: 214.3 31.8% 91.4%;
-  --input: 214.3 31.8% 91.4%;
+  --border: 240 16% 90%;
+  /* An input's border is the same neutral grey as every other border. */
+  --input: var(--border);
   --ring: 222.2 84% 4.9%;
 
-  --radius: 0.5rem;
+  /* Large surfaces (cards, `rounded-lg`) take the larger corner. Controls share
+     one 8px corner (`rounded-md`: buttons, inputs, selects, menus, chips); what
+     sits inside one (a tab trigger in its list, a menu row) is `rounded-sm`,
+     6px, so the corners stay concentric. The two control steps are set here
+     rather than derived from `--radius`, which would move the cards with them. */
+  --radius: 0.875rem;
+  --radius-md: 0.5rem;
+  --radius-sm: 0.375rem;
 
   --config-panel-width: 320px;
 
@@ -187,8 +203,11 @@
   --chart-9: 0 70% 38%;     /* red     */
   --chart-10: 215 14% 55%;  /* slate   */
 
-  /* Sidebar colors */
-  --sidebar: 0 0% 98%;
+  /* Sidebar colors. `--sidebar` is the light grey beside the white content
+     area, opaque: hsl(240 12% 96%) drawn at 70% over white, the colour the
+     sidebar showed while it was a translucent layer, measures
+     rgb(247.0 247.0 248.7) = hsl(240 12% 97.2%). */
+  --sidebar: 240 12% 97.2%;
   --sidebar-foreground: 240 5.3% 26.1%;
   --sidebar-primary: 240 5.9% 10%;
   --sidebar-primary-foreground: 0 0% 98%;
@@ -210,7 +229,6 @@
   --space-8: 2rem;
   --space-10: 2.5rem;
   --space-12: 3rem;
-  --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.12);
@@ -222,8 +240,6 @@
   --brand: hsl(var(--primary));
   --brand-foreground: hsl(var(--primary-foreground));
   --hairline: hsl(var(--border));
-
-  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 .dark {
@@ -232,25 +248,27 @@
      dark input background. */
   color-scheme: dark;
 
-  --background: 222.2 84% 4.9%;
+  /* Near-black, not blue-black: the content area is the darkest step, and
+     cards, popovers and the sidebar sit one step above it. */
+  --background: 240 6% 6%;
   --foreground: 210 40% 98%;
 
-  --card: 222.2 84% 4.9%;
+  --card: 240 6% 10%;
   --card-foreground: 210 40% 98%;
 
-  --popover: 222.2 84% 4.9%;
+  --popover: 240 6% 11%;
   --popover-foreground: 210 40% 98%;
 
   --primary: 210 40% 98%;
   --primary-foreground: 222.2 47.4% 11.2%;
 
-  --secondary: 217.2 32.6% 17.5%;
+  --secondary: 240 5% 16%;
   --secondary-foreground: 210 40% 98%;
 
-  --muted: 217.2 32.6% 17.5%;
+  --muted: 240 5% 16%;
   --muted-foreground: 215 20.2% 65.1%;
 
-  --accent: 217.2 32.6% 17.5%;
+  --accent: 240 5% 16%;
   --accent-foreground: 210 40% 98%;
 
   --destructive: 0 62.8% 30.6%;
@@ -259,8 +277,8 @@
   --destructive-text: var(--destructive-text-dark, 0 91% 71%);
   --destructive-foreground: 210 40% 98%;
 
-  --border: 217.2 32.6% 17.5%;
-  --input: 217.2 32.6% 17.5%;
+  --border: 240 5% 18%;
+  --input: var(--border);
   --ring: 212.7 26.8% 83.9%;
 
   --chart-1: 220 70% 50%;
@@ -274,8 +292,8 @@
   --chart-9: 0 70% 46%;
   --chart-10: 210 12% 60%;
 
-  /* Sidebar colors for dark mode */
-  --sidebar: 240 5.9% 10%;
+  /* Sidebar colors for dark mode. One step lighter than the content area. */
+  --sidebar: 240 6% 11%;
   --sidebar-foreground: 240 4.8% 95.9%;
   --sidebar-primary: 224.3 76.3% 48%;
   --sidebar-primary-foreground: 0 0% 100%;
@@ -292,6 +310,41 @@
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
+  /* The system UI font (SF Pro on Apple platforms), with its own rendering and
+     a slightly tighter tracking. */
+  font-family: -apple-system, "SF Pro Text", "SF Pro Display",
+    BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  letter-spacing: -0.011em;
+}
+
+/* Selected text takes a light wash of the primary colour. */
+::selection {
+  background-color: hsl(var(--primary) / 0.22);
+}
+
+/* Thin scrollbars whose thumb is the muted text colour, translucent, on a
+   clear track. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.45) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--muted-foreground) / 0.45);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / 0.65);
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* Sidebar explicit rules for Tailwind 4 compatibility */

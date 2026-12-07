@@ -7,9 +7,18 @@
  */
 
 import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { extendTailwindMerge } from "tailwind-merge"
 import { SchemaRenderer } from "@object-ui/react"
 import React from "react"
+
+/**
+ * `tailwind-merge` told about the theme's own shadow token (`--shadow-overlay`
+ * in `src/index.css`, objectstack-ai/objectstack#40006). Without it the merger
+ * reads `shadow-overlay` as a shadow COLOUR, so a call site's `shadow-lg` or
+ * `shadow-none` would sit beside a menu's `shadow-overlay` instead of
+ * replacing it, and the stylesheet's rule order would pick the winner.
+ */
+const twMerge = extendTailwindMerge({ extend: { theme: { shadow: ['overlay'] } } })
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

@@ -68,8 +68,11 @@ function setViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
 }
 
-/** The upstream bottom sheet's geometry classes, and the right panel's. */
-const BOTTOM_SHEET = ['inset-x-0', 'bottom-0', 'rounded-t-[10px]'];
+/**
+ * The bottom sheet's geometry classes (its 1.25rem top corner is the drawer's
+ * own since objectstack#40006), and the right panel's.
+ */
+const BOTTOM_SHEET = ['inset-x-0', 'bottom-0', 'rounded-t-[1.25rem]'];
 const RIGHT_PANEL = ['inset-y-0', 'right-0', 'h-full'];
 
 const ROW = { id: 'r1', name: 'Alpha' };
