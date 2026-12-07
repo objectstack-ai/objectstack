@@ -14,9 +14,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection: the source under test reaches a dynamic import of it (check:test-source-alias).
+import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
 
