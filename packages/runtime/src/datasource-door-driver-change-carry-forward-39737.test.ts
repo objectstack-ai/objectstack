@@ -114,7 +114,7 @@ const LEGACY = {
   config: { host: 'db.internal', database: 'ledger', username: 'app', password: PG_SECRET },
 };
 
-async function boot() {
+async function boot(legacy: Row = LEGACY) {
   const engine = makeEngine();
   engine.rows.push({
     id: 'r_seed_ledger',
@@ -123,12 +123,12 @@ async function boot() {
     organization_id: null,
     package_id: null,
     state: 'active',
-    metadata: JSON.stringify(LEGACY),
-    checksum: hashSpec(LEGACY),
+    metadata: JSON.stringify(legacy),
+    checksum: hashSpec(legacy),
     version: 1,
   });
   // The registry slot holds what the row holds, as boot restores it.
-  const registry = new Map<string, unknown>([['ledger', { ...LEGACY, origin: 'runtime' }]]);
+  const registry = new Map<string, unknown>([['ledger', { ...legacy, origin: 'runtime' }]]);
   const metadata = {
     get: async (_t: string, n: string) => registry.get(n),
     list: async () => [...registry.values()],
@@ -184,6 +184,25 @@ describe('[#39737] the Setup door over the real kernel save: a driver change sto
     expect(b.pools.at(-1)).toEqual({ driver: 'mysql', config: stored.config });
     expect((b.registry.get('ledger') as Row).config).toEqual(stored.config);
     expect(answer.droppedWithheldKeys).toEqual(['config.password']);
+  });
+
+  // The served URL echo is not the author's word: the read strips the
+  // password out of the URL in place, so the served form holds a present
+  // value there, and an edit that sends it back with another driver drops the
+  // stored password exactly as one that omits `config.password` does.
+  it('a driver change that keeps the served URL as-is: no old-driver credential anywhere, and the answer names the drop', async () => {
+    const b = await boot({ ...LEGACY, config: { url: `postgres://app:${PG_SECRET}@db.internal/ledger` } });
+    const served = await b.door.getDatasource('ledger');
+    expect(served?.config).toEqual({ url: 'postgres://app@db.internal/ledger' });
+
+    const answer = await b.door.updateDatasource('ledger', { driver: 'mysql', config: served!.config });
+
+    const stored = b.atRest();
+    expect(stored.driver).toBe('mysql');
+    expect(JSON.stringify(stored)).not.toContain(PG_SECRET);
+    expect(b.pools.at(-1)).toEqual({ driver: 'mysql', config: stored.config });
+    expect((b.registry.get('ledger') as Row).config).toEqual(stored.config);
+    expect(answer.droppedWithheldKeys).toEqual(['config.url']);
   });
 
   it('control, the same driver: the row at rest, the registry slot and the live pool all keep the stored credential', async () => {

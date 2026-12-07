@@ -171,6 +171,43 @@ describe('[#39737] the kernel save carries a withheld datasource credential only
         expect(atRest(s.rows).config).toEqual({ url: 'mysql://app@db.internal/ledger' });
     });
 
+    // The served URL echo is not the author's word: a URL whose credential the
+    // read stripped in place is served as a PRESENT value, and sending it back
+    // unchanged drops the stored password exactly as omitting `password` does.
+    it('a driver change that sends the served URL back as-is drops its embedded password and names the drop', async () => {
+        const s = session({ url: `postgres://app:${PG_SECRET}@db.internal/ledger` });
+        const item = await served(s);
+        const res: any = await s.protocol.saveMetaItem({ type: 'datasource', name: 'ledger', item: { ...item, driver: 'mysql' } });
+
+        const stored = atRest(s.rows);
+        expect(stored.driver).toBe('mysql');
+        expect(stored.config).toEqual({ url: 'postgres://app@db.internal/ledger' });
+        expect(JSON.stringify(stored)).not.toContain(PG_SECRET);
+        expect(res.advisories?.map((a: any) => [a.rule, a.path])).toEqual([['withheld-key-dropped', 'datasources[0].config.url']]);
+    });
+
+    it('a driver change that sends a served URL back as-is drops a credential query parameter and names the drop', async () => {
+        const s = session({ url: `postgres://db.internal/ledger?user=app&password=${PG_SECRET}` });
+        const item = await served(s);
+        expect(JSON.stringify(item)).not.toContain(PG_SECRET);
+        const res: any = await s.protocol.saveMetaItem({ type: 'datasource', name: 'ledger', item: { ...item, driver: 'mysql' } });
+
+        const stored = atRest(s.rows);
+        expect(stored.config).toEqual(item.config);
+        expect(JSON.stringify(stored)).not.toContain(PG_SECRET);
+        expect(res.advisories?.map((a: any) => [a.rule, a.path])).toEqual([['withheld-key-dropped', 'datasources[0].config.url']]);
+    });
+
+    it('a driver change with a URL the author rewrote names no drop: the new URL is their word', async () => {
+        const s = session({ url: `postgres://app:${PG_SECRET}@db.internal/ledger` });
+        const item = await served(s);
+        const res: any = await s.protocol.saveMetaItem({
+            type: 'datasource', name: 'ledger', item: { ...item, driver: 'mysql', config: { url: 'mysql://app@db.internal/ledger' } },
+        });
+        expect(atRest(s.rows).config).toEqual({ url: 'mysql://app@db.internal/ledger' });
+        expect(res).not.toHaveProperty('advisories');
+    });
+
     it('an unchanged driver keeps the stored credential on an edit of the served form', async () => {
         const s = session();
         const item = await served(s);

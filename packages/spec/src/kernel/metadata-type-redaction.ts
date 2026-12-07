@@ -248,8 +248,11 @@ export function registerMetadataTypeRedactor(type: string, redactor: MetadataTyp
  * that a save does NOT carry forward because of what the INCOMING body
  * declares, as {@link MetadataRedactionResult.notCarriedForwardKeys} names
  * them from the stored body alone. The positions use the redactor's dotted
- * spelling; a save of the served form drops the stored value at each one the
- * incoming body leaves empty, and names every drop on its answer.
+ * spelling; a save of the served form drops the stored value at each one,
+ * and names the drop on its answer wherever the incoming body leaves the
+ * position empty or sends back exactly what the read served there (a URL the
+ * read rewrote in place, #39737). A value the author changed there is their
+ * word: it is stored as sent and named as no drop.
  *
  * [#39737] `stored` is the body at rest the save replaces, handed over when
  * the save has one, so a rule can name what the incoming body CHANGES against
@@ -300,7 +303,8 @@ function datasourceDriverChanged(incoming: unknown, stored: unknown): boolean {
  * about another's: the Setup door already builds the new driver's pool
  * without them, so re-grafting them would store, for the next restart, a
  * credential the live pool never used. A save of the served form drops each
- * one and names it; an unchanged driver keeps them all.
+ * one and names it, a URL sent back as served included; an unchanged driver
+ * keeps them all.
  */
 function datasourceConfigCredentialsRetiredByDriverChange(
   incoming: Record<string, unknown>,
