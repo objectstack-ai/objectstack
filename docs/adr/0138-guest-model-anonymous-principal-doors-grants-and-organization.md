@@ -390,21 +390,20 @@ through its own route on the unscoped path. Nothing read the twin. It is not mou
 answer. A server that mounts the scoped base alone (`projectResolution: 'required'`) therefore serves no restriction
 profile. The unscoped route is unchanged.
 
-**Amended 2026-12-07 — the branding logo, in the console-bootstrap family.** Ruling D on
-[#39547](https://github.com/objectstack-ai/objectstack/issues/39547)
+**Amended 2026-12-07 — the branding logo, in the console-bootstrap family.** Ruling D on card #39547
 (recorded on the card in [`7427918387`](https://github.com/objectstack-ai/objectstack/issues/39547#issuecomment-7427918387))
 admits one more route into the console-bootstrap family below, beside the runtime-config bootstrap reads
 ([criterion 2](#acceptance-criteria)), not a door class: `GET /api/v1/branding/logo`. What it serves: the logo
 the console shows before anyone signs in, on the sign-in page, the loading screen and a link preview. It reads
-the saved branding logo setting and nothing in the request names what it serves. When the setting names a file in
-this deployment's storage, it serves that one file's image bytes, and only a stored file the person who saved the
-setting had uploaded; no other file is reachable through it, and a replaced logo stops being served. When the
-setting is an external address, it answers a redirect to it and never fetches it. When no logo is set, it answers
-404. The stored file keeps its own access rule: the storage download doors still refuse it to an anonymous caller,
-and no upload is made publicly readable. Why: the console's pre-sign-in branding is already this family's reason,
-and the logo is part of it; nothing the door does needs a class of its own. The door lands in PR
-[#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the anonymous-door sweep's classification
-gains its row in the console-bootstrap family after this note, as criterion 2 orders.
+the saved branding logo setting, and nothing in the request names what it serves. When the setting names a file
+in this deployment's storage, it serves that one file's image bytes, and only a stored file the person who saved
+the setting had uploaded; no other file is reachable through it, and a replaced logo stops being served. When
+the setting is an external address, it answers a redirect to it and never fetches it. When no logo is set, it
+answers 404. The stored file keeps its own access rule: the storage download doors still refuse it to an
+anonymous caller, and no upload is made publicly readable. Why: the console's pre-sign-in branding is already
+this family's reason, and the logo is part of it; nothing the door does needs a class of its own. The door lands
+in PR [#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the anonymous-door sweep's
+classification gains its row in the console-bootstrap family after this note, as criterion 2 orders.
 
 **Outside the guest model by construction**, and not on the list:
 
