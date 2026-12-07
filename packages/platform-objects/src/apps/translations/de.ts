@@ -50,6 +50,7 @@ export const de: TranslationData = {
         // `grp_account_ai_assistant`; the Setup twin's key does not answer for the
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'KI-Assistenten verbinden' },
+        nav_authorized_assistants: { label: 'Autorisierte KI-Assistenten' },
       },
     },
     setup: {
@@ -278,6 +279,10 @@ export const de: TranslationData = {
     connect_agent: {
       label: 'KI-Assistenten verbinden',
       subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
+    },
+    authorized_assistants: {
+      label: 'Autorisierte KI-Assistenten',
+      subtitle: 'Die KI-Assistenten, denen Sie erlaubt haben, als Sie zu handeln. Widerrufen Sie einen, kann er dieses System nicht mehr erreichen.',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

@@ -1616,6 +1616,28 @@ describe('ComponentPropsMap', () => {
       }
     });
   });
+
+  // #39905 — `@objectstack/plugin-auth`'s Account widget, the person's own
+  // authorized AI assistants: the same mechanism a fourth instance over,
+  // declared on the day the type lands. Empty key set, measured from the
+  // renderer (the registration discards the schema node and the component
+  // takes no props).
+  describe('auth account widget', () => {
+    it('accepts the empty bag the shipped page authors', () => {
+      expect(() => ComponentPropsMap['auth:authorized-assistants'].parse({})).not.toThrow();
+      expect(PageComponentSchema.safeParse({ type: 'auth:authorized-assistants', properties: {} }).success).toBe(true);
+    });
+
+    it('refuses any authored key, naming the surface', () => {
+      const widget = ComponentPropsMap['auth:authorized-assistants'].safeParse({ userId: 'usr_1' });
+      expect(widget.success).toBe(false);
+      if (!widget.success) {
+        const message = widget.error.issues.map((i) => i.message).join('\n');
+        expect(message).toContain('auth:authorized-assistants');
+        expect(message).toContain('userId');
+      }
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
