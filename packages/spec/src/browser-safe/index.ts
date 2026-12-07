@@ -60,6 +60,9 @@ export {
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
 export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
 export { resolveFieldScale } from '../data/field-scale';
+// Type only, erased from the JS: `compileListViewGroupQuery` returns a query whose
+// `filter` is one (`check:entry-nameability`).
+export type { FilterCondition } from '../data/filter.zod';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
 export {

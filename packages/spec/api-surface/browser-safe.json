@@ -14,6 +14,7 @@
     "FIELD_GROUP_SYSTEM_FIELDS (const)",
     "FIELD_KEY_GUIDANCE (const)",
     "FieldGroupSection (interface)",
+    "FilterCondition (type)",
     "FlowDecisionEdgeBranch (type)",
     "MEMBERSHIP_ROLE_ADMIN (const)",
     "MEMBERSHIP_ROLE_DELEGATED_ADMIN (const)",
