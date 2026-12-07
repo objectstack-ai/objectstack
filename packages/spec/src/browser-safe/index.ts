@@ -32,9 +32,12 @@
  *   `*.zod.ts` file then re-exports — never by copying it.
  * - **Additive.** Nothing leaves its home subpath; existing imports keep
  *   working.
- * - **Nameable.** A type that appears in one of these functions' signatures is
- *   re-exported beside it (`check:entry-nameability`), so a consumer can name
- *   what it gets back.
+ * - **Nameable.** A type the declaration emitter has to write out for one of
+ *   these names (a function's return type, mostly) is re-exported beside it,
+ *   which is what `check:entry-nameability` holds, so a consumer can name what
+ *   it gets back. A parameter type is not necessarily here (`resolveI18nLabel`'s
+ *   `I18nLabel` is not): name one with a type-only import from its home
+ *   subpath, which costs no bytes.
  *
  * ⛔ Do not add a zod schema, a `z.enum`, or a helper whose module imports one:
  * the gate refuses it, and it would put the schema graph back on every page
@@ -82,6 +85,16 @@ export {
 export { SEARCH_VIRTUAL_TYPES, resolveSearchFieldResolution } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
 
+// ── identity ────────────────────────────────────────────────────────────────
+export {
+  BUILTIN_MEMBERSHIP_ROLES,
+  MEMBERSHIP_ROLE_ADMIN,
+  MEMBERSHIP_ROLE_DELEGATED_ADMIN,
+  MEMBERSHIP_ROLE_EXTERNAL,
+  MEMBERSHIP_ROLE_MEMBER,
+  MEMBERSHIP_ROLE_OWNER,
+} from '../identity/membership-role';
+
 // ── kernel ──────────────────────────────────────────────────────────────────
 export { stripReadDecorations } from '../kernel/metadata-read-decorations';
 
@@ -115,3 +128,12 @@ export {
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';
+export { isViewFilterOrGroup } from '../ui/view-filter-or-group';
+export { thankYouRecordFieldNames } from '../ui/view-submit-record-tokens';
+export { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '../ui/view-console-round-trip-keys';
+export {
+  expandServedViewContainer,
+  type ExpandedViewItem,
+  type ServedViewItem,
+} from '../ui/view-container-expansion';
+export { compileListViewGroupQuery } from '../ui/view-grouping-query';
