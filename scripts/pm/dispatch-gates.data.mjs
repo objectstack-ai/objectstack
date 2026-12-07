@@ -339,8 +339,9 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  *
  * ## The census, re-derived on this tree
  *
- * 330 code-position matches over the tracked JS/TS corpus, 21 of them under
- * `ui/` since the objectui import (objectstack#25803). 294 are the bare
+ * 346 code-position matches over the tracked JS/TS corpus (recounted on
+ * 60d2e0fdf3, objectstack#40122), 22 of them under `ui/` since the objectui
+ * import (objectstack#25803). 309 are the bare
  * `selfTest`; the remaining 37 carry compound names over 30 distinct spellings,
  * and they are the rows below. 26 are genuine self-test batteries — the
  * anchor firing on them is the anchor working. ELEVEN are production code:

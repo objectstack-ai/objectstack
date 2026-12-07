@@ -200,7 +200,10 @@
  * the recognizer does not read (`.cjs`, `.ts`) is not seen, exactly as
  * `check:self-test-wired` does not see it; and a DATA file a guard reads (a
  * baseline) is not a script and is not derived. The self-test pins the first
- * two against the real tree.
+ * two against the real tree. One such data read is pinned on its own: the
+ * skill eval gate's own-answer walk (#40122) reads every catalog bundle's
+ * `evals/*.json`, so the self-test holds its step in Build Core and a real
+ * `skills/objectstack-ui/evals/*.json` file under `core`.
  *
  * ## The fourth subject: Test Core and the generic test tasks' root inputs (#27961)
  *
@@ -357,7 +360,7 @@
  * same dormant shape from the other side.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -400,7 +403,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // (8), the `console` selection and its dist key, retired with its subject
   // (see the header); the numbers below keep their names.
   '(9) Build Core and the build inputs turbo.json declares': 42,
-  '(10) Build Core and the scripts its own steps run': 30,
+  '(10) Build Core and the scripts its own steps run': 32,
   '(11) Test Core and the generic test tasks\' root inputs': 18,
   '(12) Test UI and the files outside ui/ that ui tests read': 48,
   '(13) the ui scheduling pin: the paths-filter input, the ui outputs, the ui rows and every ui job condition': 43,
@@ -2536,6 +2539,30 @@ export async function selfTest() {
     `bound 2: the local composite action(s) Build Core uses (${localActions.join(', ') || 'none found'}) run no repository script -- got ${actionScripts.join(', ') || 'none'}`,
   );
 
+  // #40122: the skill eval gate's own-answer walk reads every catalog bundle's
+  // `evals/*.json`, a DATA read the guard population above does not derive.
+  // An eval-only edit outside `skills/objectui/**` starts no ui job, so Build
+  // Core is where that walk runs on its PR: pinned here on the real tree, the
+  // step (its real leg, run straight through `node`, before the build, so no
+  // ui install and no `dist/`) and a real `skills/objectstack-ui/evals/*.json`
+  // file that `core` schedules.
+  const realSteps = realBuildJob.steps ?? [];
+  const evalGateAt = realSteps.findIndex((s) => typeof s?.run === 'string' && /(?:^|&&\s*)node ui\/scripts\/check-skill-eval-tokens\.mjs\s*$/.test(s.run.trim()));
+  const buildAt = realSteps.findIndex((s) => typeof s?.run === 'string' && isBuildCommand(s.run));
+  assert(
+    evalGateAt >= 0 && buildAt > evalGateAt,
+    `#40122: Build Core runs \`node ui/scripts/check-skill-eval-tokens.mjs\` before its \`${BUILD_COMMAND}\` -- got step ${evalGateAt}, build step ${buildAt}`,
+  );
+  const uiEvalsDir = 'skills/objectstack-ui/evals';
+  const uiEvalFile = existsSync(join(REPO_ROOT, uiEvalsDir))
+    ? readdirSync(join(REPO_ROOT, uiEvalsDir)).filter((f) => f.endsWith('.json')).sort()[0]
+    : undefined;
+  const realCore = readFilterLists(realSource).filters?.[BUILD_FILTER] ?? [];
+  assert(
+    uiEvalFile !== undefined && coverageVerdict(`${uiEvalsDir}/${uiEvalFile}`, realCore).covered,
+    `#40122: an eval-only edit to ${uiEvalsDir}/${uiEvalFile ?? '(no *.json found)'} is scheduled by \`${BUILD_FILTER}\`, so it starts Build Core`,
+  );
+
   // ── (11) Test Core and the generic test tasks' root inputs (#27961) ─────
   battery('(11) Test Core and the generic test tasks\' root inputs');
   const testTurbo = ({ tasks } = {}) =>
@@ -3082,7 +3109,7 @@ export async function selfTest() {
       `row each observed red by path and step, through an alias, an alias chain, a direct path and an import, a ` +
       `commented-out line requiring nothing, a row whose step is gone reported as a leftover, an unresolvable ` +
       `script refused, the five real guards and the imported population-floor covered by their own rows, the ` +
-      `lean-entry row dropped observed red through the report path, and both recognizer bounds pinned to the real job; ` +
+      `lean-entry row dropped observed red through the report path, both recognizer bounds pinned to the real job, and the skill eval gate's step and a real objectstack-ui eval file it reads scheduled by \`core\` (#40122); ` +
       `and Test Core's generic test inputs: a \`test\` and a \`test:repo\` root input each observed red by path and task, ` +
       `one covered only by \`crosspkg\`, package-task and negated inputs left out, five refusals, a test input keeping a ` +
       `\`core\` row beside a build input from reading as a leftover, the checked-in tree green with the five #27961 rows ` +
