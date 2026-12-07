@@ -234,14 +234,14 @@ const resources = { en: { greeting: 'Hello' }, fr: { greeting: 'Bonjour' } };
 
 ## 8b. The UI paints in English first, then switches to the user's language
 
-**Symptom:** a `zh` / `ja` / `de` user sees one frame of English before the real
-strings arrive. The strings are correct in both frames — this is not the missing
--translation symptom above, which shows raw keys like `common.save`.
+**Symptom:** a `zh` / `ja` / `de` user sees one frame of English, or of raw keys
+like `common.save`, before the real strings arrive.
 
-**Cause:** this is the documented behaviour, not a defect. Only the `en`
-catalogue ships resident; the other nine are fetched per locale, so a provider
-that boots into `zh` renders through `fallbackLng: 'en'` until the `zh`
-catalogue lands.
+**Cause:** this is the documented behaviour, not a defect. Every built-in
+catalogue, `en` included, is fetched on demand, so a provider that boots into
+`zh` renders through `fallbackLng: 'en'` until the `zh` catalogue lands, and
+shows raw keys when `en` is not resident either (the first missed lookup
+fetches it).
 
 **Fix:** resolve the catalogue before you mount. If your app already awaits
 anything before `createRoot().render()`, spend that await here:
@@ -266,8 +266,8 @@ createRoot(container).render(
 );
 ```
 
-An app that has no such seam keeps the fallback render, which is correct in both
-frames.
+An app that has no such seam keeps the fallback render until the catalogue
+lands.
 
 ## 9. Performance Issues with Large Datasets
 

@@ -39,8 +39,13 @@ import {
   nonGridRowCeilingQuery,
   type NonGridCeilingResult,
 } from '@object-ui/core';
+import { en } from '@object-ui/i18n';
 import * as entry from '../index';
-import { NonGridRowCeilingNote } from './nonGridRowCeiling.js';
+import {
+  NonGridRowCeilingNote,
+  ROW_CEILING_NOTE_EN,
+  ROW_CEILING_NOTE_UNKNOWN_TOTAL_EN,
+} from './nonGridRowCeiling.js';
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1) }));
 const PROBE_TOP = nonGridRowCeilingQuery().$top;
@@ -124,5 +129,21 @@ describe('objectui#7508 — `@object-ui/react` re-exports core’s names', () =>
   it('no longer publishes `NON_GRID_ROW_CEILING_TOP` — the `+ 1` lives only in core’s query', () => {
     expect('NON_GRID_ROW_CEILING_TOP' in entry).toBe(false);
     expect('NON_GRID_ROW_CEILING_TOP' in core).toBe(false);
+  });
+});
+
+describe('objectstack#39937 — the English defaults are the `en` pack strings, without importing the pack', () => {
+  it('equals the pack, key for key', () => {
+    expect(ROW_CEILING_NOTE_EN).toBe(en.common.rowCeilingNote);
+    expect(ROW_CEILING_NOTE_UNKNOWN_TOTAL_EN).toBe(en.common.rowCeilingNoteUnknownTotal);
+  });
+
+  it('imports no catalogue value from `@object-ui/i18n`', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname, resolve } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'nonGridRowCeiling.tsx'), 'utf8');
+    const imports = source.match(/import\s*\{([^}]*)\}\s*from\s*'@object-ui\/i18n'/g) ?? [];
+    expect(imports.join('\n')).not.toMatch(/\ben\b/);
   });
 });

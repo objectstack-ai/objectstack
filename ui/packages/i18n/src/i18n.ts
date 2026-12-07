@@ -9,6 +9,7 @@ import { PLATFORM_LOCALE_READ_ALIASES } from '@objectstack/spec/system';
 import {
   BUILT_IN_LANGUAGE_CODES,
   getLoadedBuiltInLocales,
+  loadBuiltInLocale,
   resolveBuiltInLanguage,
 } from './locales/registry.js';
 import { isRTL } from './locales/rtl.js';
@@ -68,19 +69,82 @@ function isDevEnv(): boolean {
   return typeof process === 'undefined' || process.env.NODE_ENV !== 'production';
 }
 
-/**
- * Build a dev-only i18next `missingKeyHandler`. Dedupes by language+key so a
- * missing string warns once, not on every re-render, and stays silent for the
- * convention-key probes flagged with {@link I18N_PROBE_FLAG}.
- */
-function createMissingKeyHandler(): (
+/** The arguments i18next hands a `missingKeyHandler`. */
+type MissingKeyHandler = (
   lngs: readonly string[],
   ns: string,
   key: string,
   fallbackValue: string,
   updateMissing: boolean,
   options: Record<string, unknown>,
-) => void {
+) => void;
+
+/** The namespace the built-in catalogues are installed in. */
+const BUILT_IN_NAMESPACE = 'translation';
+
+/**
+ * Fetch, on a missed lookup, the built-in catalogues of the instance's fallback
+ * chain that it does not hold yet (objectstack#39937).
+ *
+ * No catalogue is resident at module evaluation, `en` included, so an
+ * instance can be created before the catalogue its `fallbackLng` names has
+ * been fetched. The first lookup that misses while a built-in language of the
+ * chain (`lngs`, i18next's `saveMissingTo: 'fallback'` list: `en`, or
+ * `zh-Hans` then `en` for a `zh-CN` instance) has not been requested for THIS
+ * instance starts {@link loadBuiltInLocale} for it, and merges the answer into
+ * the instance under the catalogue's table tag, deep and without overwriting,
+ * so `config.resources` keeps its precedence (the rule `I18nProvider` follows
+ * for the active catalogue). The write is an `added` store event, which
+ * re-renders every reader bound to the store.
+ *
+ * Once per instance and catalogue, whatever the answer: a catalogue that was
+ * resident when the instance was created is never asked for again, one that
+ * became resident after it is merged on its first miss, and a fetch
+ * that fails is not retried by later misses (a later instance asks again).
+ * A lookup that hits never reaches this, so a member whose pack holds every
+ * key — every built-in pack holds every `en` key — never fetches `en`.
+ *
+ * Returns whether this miss started a request, so the dev warning can wait
+ * for the answer before calling the key missing.
+ */
+function createFallbackCatalogueFetcher(
+  instanceOf: () => I18nInstance | undefined,
+  mergedAtCreation: Iterable<string>,
+): (lngs: readonly string[], ns: string, options: Record<string, unknown>) => boolean {
+  // A catalogue `createI18n` merged already needs nothing more: a miss
+  // against it is a key it really lacks.
+  const requested = new Set<string>(mergedAtCreation);
+  return (lngs, ns, options) => {
+    if (ns !== BUILT_IN_NAMESPACE) return false;
+    // `useObjectLabel`'s convention-key probes miss by design: a key no pack
+    // holds is no reason to fetch one.
+    if (options && options[I18N_PROBE_FLAG]) return false;
+    const instance = instanceOf();
+    if (!instance) return false;
+    let started = false;
+    for (const lng of Array.isArray(lngs) ? lngs : [lngs]) {
+      const tag = resolveBuiltInLanguage(lng);
+      if (tag === null || requested.has(tag)) continue;
+      requested.add(tag);
+      started = true;
+      void loadBuiltInLocale(tag)
+        .then((catalogue) => {
+          if (catalogue) instance.addResourceBundle(tag, BUILT_IN_NAMESPACE, catalogue, true, false);
+        })
+        .catch((err: unknown) => {
+          console.warn(`[i18n] Failed to load the built-in catalogue for '${tag}':`, err);
+        });
+    }
+    return started;
+  };
+}
+
+/**
+ * Build the dev-only missing-key warning. Dedupes by language+key so a missing
+ * string warns once, not on every re-render, and stays silent for the
+ * convention-key probes flagged with {@link I18N_PROBE_FLAG}.
+ */
+function createMissingKeyWarning(): MissingKeyHandler {
   const seen = new Set<string>();
   return (lngs, _ns, key, fallbackValue, _updateMissing, options) => {
     if (options && options[I18N_PROBE_FLAG]) return;
@@ -92,6 +156,24 @@ function createMissingKeyHandler(): (
     console.warn(
       `[object-ui i18n] Missing translation for "${key}" (language "${lng}") — falling back to ${fb}.`,
     );
+  };
+}
+
+/**
+ * The instance's `missingKeyHandler`: the fallback fetch always, then the dev
+ * warning when it is on — skipped for a miss that just started a fetch, since
+ * the key may be in the catalogue on its way (a later miss still warns).
+ */
+function createMissingKeyHandler(
+  instanceOf: () => I18nInstance | undefined,
+  mergedAtCreation: Iterable<string>,
+  warn: boolean,
+): MissingKeyHandler {
+  const fetchFallback = createFallbackCatalogueFetcher(instanceOf, mergedAtCreation);
+  const warning = warn ? createMissingKeyWarning() : undefined;
+  return (lngs, ns, key, fallbackValue, updateMissing, options) => {
+    const started = fetchFallback(lngs, ns, options);
+    if (warning && !started) warning(lngs, ns, key, fallbackValue, updateMissing, options);
   };
 }
 
@@ -302,7 +384,8 @@ export function createI18n(config: I18nConfig = {}): I18nInstance {
   // own `hasResourceBundle` all read — enumerating every language this package
   // can produce, instead of shrinking to whatever happened to be loaded at
   // instance-creation time. Until the catalogue lands, `fallbackLng` renders
-  // those keys through `en`; `I18nProvider` then deep-merges the real
+  // those keys through `en` (itself fetched on the first miss when it is not
+  // resident, objectstack#39937); `I18nProvider` then deep-merges the real
   // catalogue in WITHOUT overwriting anything `resources` put there, so the
   // precedence below survives the async arrival.
   const mergedResources: Record<string, { translation: Record<string, unknown> }> = {};
@@ -343,10 +426,13 @@ export function createI18n(config: I18nConfig = {}): I18nInstance {
       ...interpolation,
     },
     returnNull: false,
-    // Dev-only: surface un-translated static keys in the console (deduped,
-    // and silent for useObjectLabel's intentional convention-key probes).
-    saveMissing: warnMissingKeys,
-    missingKeyHandler: warnMissingKeys ? createMissingKeyHandler() : undefined,
+    // Always on (objectstack#39937): a missed lookup is what fetches a fallback
+    // catalogue that is not resident yet. The dev-only warning rides on the
+    // same handler (deduped, and silent for useObjectLabel's intentional
+    // convention-key probes). Nothing else reads `saveMissing`: this instance
+    // has no backend to save to.
+    saveMissing: true,
+    missingKeyHandler: createMissingKeyHandler(() => instance, Object.keys(residentCatalogues), warnMissingKeys),
     react: {
       useSuspense: false,
     },

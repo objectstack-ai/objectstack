@@ -324,8 +324,10 @@ type PermissionLinePack = { form?: { noPermissionToSave?: unknown } } | undefine
  * `resolveBuiltInLanguage`, the registry's own resolution (`zh-CN` → `zh-Hans`,
  * `zh-TW` → `zh-Hant`, `fr-CA` → `fr`; the same read `LoadingScreen` makes).
  * The active language's catalogue is resident whenever the console runs in
- * it; anything else answers the resident `en` catalogue, which always is.
- * The literal is the last resort only for a registry that answers neither.
+ * it; anything else answers the `en` catalogue when it is resident (since
+ * objectstack#39937 only for a member who renders in English, or after a
+ * missed lookup fetched it). The literal is the last resort for a registry
+ * that answers neither.
  *
  * Each read is one chain off `getLoadedBuiltInLocales()`, never a local
  * binding of its result, so `scripts/check-i18n-dead-keys.mjs` derives the

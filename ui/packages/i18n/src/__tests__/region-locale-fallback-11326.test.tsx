@@ -201,8 +201,9 @@ describe('the exact-then-base order', () => {
     expect(await loadBuiltInLocale('zh')).toBe(viaRegion);
     expect(await loadBuiltInLocale('zh-Hans')).toBe(viaRegion);
     // `createI18n` and the app-shell splash read this snapshot by table tag;
-    // a `zh-CN` key here would be a catalogue neither of them finds.
-    expect(Object.keys(getLoadedBuiltInLocales()).sort()).toEqual(['en', 'zh-Hans']);
+    // a `zh-CN` key here would be a catalogue neither of them finds. No `en`
+    // beside it: nothing is resident at module evaluation (objectstack#39937).
+    expect(Object.keys(getLoadedBuiltInLocales()).sort()).toEqual(['zh-Hans']);
     expect(isBuiltInLocaleLoaded('zh-CN')).toBe(true);
     expect(isBuiltInLocaleLoaded('zh-TW')).toBe(false);
   });
@@ -213,7 +214,7 @@ describe('the exact-then-base order', () => {
     const viaTaiwan = await loadBuiltInLocale('zh-TW');
 
     expect(await loadBuiltInLocale('zh-HK')).toBe(viaTaiwan);
-    expect(Object.keys(getLoadedBuiltInLocales()).sort()).toEqual(['en', 'zh-Hant']);
+    expect(Object.keys(getLoadedBuiltInLocales()).sort()).toEqual(['zh-Hant']);
   });
 });
 
@@ -294,7 +295,9 @@ describe('a provider bootstrapped with a stored `zh-CN`', () => {
       </I18nProvider>,
     );
 
-    expect(saveText()).toBe(en.common.save);
+    // Not on the first render: this host awaited nothing, and since
+    // objectstack#39937 `en` is fetched like any other catalogue.
+    await waitFor(() => expect(saveText()).toBe(en.common.save));
     expect(langText()).toBe('en');
   });
 });
@@ -309,7 +312,7 @@ describe('switching to `zh-CN` at runtime', () => {
         <Probe />
       </I18nProvider>,
     );
-    expect(saveText()).toBe(en.common.save);
+    await waitFor(() => expect(saveText()).toBe(en.common.save));
     expect(isBuiltInLocaleLoaded('zh-Hans')).toBe(false);
 
     await act(async () => {
@@ -387,7 +390,7 @@ describe('switching to `zh-TW` at runtime', () => {
         <Probe />
       </I18nProvider>,
     );
-    expect(saveText()).toBe(en.common.save);
+    await waitFor(() => expect(saveText()).toBe(en.common.save));
     expect(isBuiltInLocaleLoaded('zh-Hant')).toBe(false);
 
     await act(async () => {

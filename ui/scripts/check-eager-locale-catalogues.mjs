@@ -2,8 +2,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * check-eager-locale-catalogues -- exactly ONE locale catalogue may be in the
- * console's EAGER closure, and it must be the resident one (objectui#7479).
+ * check-eager-locale-catalogues -- NO locale catalogue may be in the console's
+ * EAGER closure (objectui#7479; `en` too since objectstack#39937).
  *
  *   pnpm check:eager-locale-catalogues     # after a full console build
  *
@@ -40,18 +40,21 @@
  * page-load path, a bundler upgrade that stops honouring `import()` boundaries
  * -- is caught even when every source file still reads correctly.
  *
- * ## Why `en` is the one that may be eager
+ * ## Why `en` is not admitted either (objectstack#39937)
  *
- * It is `fallbackLng`, it is the dictionary `@object-ui/app-shell`'s splash
- * renders from before i18n is usable, and it is what a synchronous
- * `createI18n()` call has to be able to answer with. The argument in full is in
- * `packages/i18n/src/locales/registry.ts`. This gate does not re-argue it; it
- * pins it, and {@link ACTIVE_CATALOGUE} is the single place the choice is
- * written down on this side.
+ * objectui#7479 admitted `en` as the one resident catalogue: `fallbackLng`, the
+ * splash's dictionary, and what a synchronous `createI18n()` answered with.
+ * objectstack#39937 fetches it on demand like the others: the console preloads
+ * it before the first render only for a member who boots in English (or in a
+ * language with no pack), `createI18n` fetches it on a missed lookup, and the
+ * splash reads it only when it is resident. The argument in full is in
+ * `packages/i18n/src/locales/registry.ts`. So any catalogue in the static eager
+ * closure, `en` included, is a catalogue every member fetches whatever their
+ * language.
  *
  * ## Exit codes (the same three meanings as the budget gate)
  *
- *   0  every non-resident catalogue is lazy -- a verdict about the bundle
+ *   0  every catalogue is lazy -- a verdict about the bundle
  *   1  at least one is eager -- a verdict about the bundle
  *   2  no trustworthy verdict -- a verdict about the GAUGE
  *
@@ -98,11 +101,13 @@ export const BUILT_IN_LANGUAGE_CODES = Object.freeze([
 ]);
 
 /**
- * The one catalogue that is statically resident, and therefore the one eager
- * catalogue this gate admits. Pinned against
- * `DEFAULT_BUILT_IN_LANGUAGE` by this gate's unit test.
+ * The chunk `apps/console/vite.config.ts` gives the i18n RUNTIME (provider,
+ * hooks, `locales/registry.ts`). It is eager by construction: the console's
+ * root renders `I18nProvider`. The registry spells every catalogue's
+ * `import()`, so a walk that cannot see this chunk cannot see the catalogues
+ * either; see counter-probe 2.
  */
-export const ACTIVE_CATALOGUE = 'en';
+export const I18N_RUNTIME_CHUNK = 'i18n-runtime';
 
 /**
  * The chunk-name prefix `apps/console/vite.config.ts` gives each catalogue's
@@ -209,36 +214,40 @@ export function evaluateEagerCatalogues(report, emittedChunkFiles) {
     report.files.map((f) => catalogueCodeOfChunkName(f?.name)).filter((c) => c !== null),
   );
 
-  // Counter-probe 2 — the RESIDENT catalogue must be eager. It is statically
-  // imported by `locales/registry.ts`, which the package entry reaches, so it
-  // is eager by construction. Its absence means this walk is reading the graph
-  // wrongly, not that the bundle improved — and "no catalogue is eager" is
-  // exactly what a broken walk prints.
-  if (!eagerCodes.has(ACTIVE_CATALOGUE)) {
+  // Counter-probe 2 — the i18n RUNTIME must be eager. The console's root
+  // renders its provider, so it is eager by construction, and it holds the
+  // registry that names every catalogue. Its absence means this walk is
+  // reading the graph wrongly, not that the bundle improved — and "no
+  // catalogue is eager" is this gate's pass condition, exactly what a broken
+  // walk prints. (Until objectstack#39937 the resident `en` catalogue was this
+  // probe's witness; no catalogue is resident any more.)
+  const eagerNames = new Set(report.files.map((f) => f?.name));
+  if (!eagerNames.has(I18N_RUNTIME_CHUNK)) {
     return {
       status: 'error',
       message:
-        `counter-probe failed: the resident catalogue \`${ACTIVE_CATALOGUE}\` is NOT in the eager ` +
-        `closure. \`packages/i18n/src/locales/registry.ts\` imports it statically and the package ` +
-        `entry re-exports it, so it is eager by construction. Fix the walk — or the chunk naming — ` +
-        `before reading the verdict below; a walk that finds no catalogues at all prints the same ` +
-        `green tick as a bundle that has none. (eager catalogue chunks: ` +
-        `${[...eagerCodes].join(', ') || 'NONE'})`,
+        `counter-probe failed: the i18n runtime chunk \`${I18N_RUNTIME_CHUNK}\` is NOT in the eager ` +
+        `closure. The console's root renders \`I18nProvider\`, so it is eager by construction. Fix ` +
+        `the walk — or the chunk naming — before reading the verdict below; a walk that finds no ` +
+        `catalogues at all prints the same green tick as a bundle that has none. (eager catalogue ` +
+        `chunks: ${[...eagerCodes].join(', ') || 'NONE'})`,
       eager: [],
       lazy: [],
     };
   }
 
-  const offenders = [...eagerCodes].filter((code) => code !== ACTIVE_CATALOGUE).sort();
+  const offenders = [...eagerCodes].sort();
   const lazy = BUILT_IN_LANGUAGE_CODES.filter((code) => !eagerCodes.has(code));
 
   if (offenders.length > 0) {
     return {
       status: 'fail',
       message:
-        `${offenders.length} non-resident locale catalogue(s) are in the console's EAGER closure: ` +
+        `${offenders.length} locale catalogue(s) are in the console's EAGER closure: ` +
         `${offenders.join(', ')}. Every page load now fetches them, in every language, for a ` +
         `viewer who reads one. The usual causes, in the order they are worth checking: a static ` +
+        `import of a catalogue in \`packages/i18n/src/locales/registry.ts\` or a page-load module ` +
+        `(\`en\` too: an \`import { en } from '@object-ui/i18n'\` used at runtime is one); a static ` +
         `re-export restored in \`packages/i18n/src/index.ts\`; a page-load module importing ` +
         `\`@object-ui/i18n/locales\` (the all-ten door) instead of \`loadBuiltInLocale\`; or an ` +
         `\`advancedChunks\` group in \`apps/console/vite.config.ts\` that merges catalogues into ` +
@@ -252,8 +261,7 @@ export function evaluateEagerCatalogues(report, emittedChunkFiles) {
   return {
     status: 'pass',
     message:
-      `Exactly one locale catalogue is eager — \`${ACTIVE_CATALOGUE}\`, the resident fallback — ` +
-      `and the other ${lazy.length} are fetched on demand: ${lazy.join(', ')}.`,
+      `No locale catalogue is eager: all ${lazy.length} are fetched on demand: ${lazy.join(', ')}.`,
     eager: [],
     lazy,
   };
@@ -293,7 +301,7 @@ export function main() {
   // can tell apart from a gate that was switched off.
   //
   // ⛔ Each row is labelled from the EAGER SET, never from its code. Labelling
-  // "on demand" by `code !== ACTIVE_CATALOGUE` reads correctly on a healthy
+  // "on demand" by a code it expects to be lazy reads correctly on a healthy
   // build and lies on exactly the build this gate exists to report: an ablation
   // that made `zh` eager printed a red verdict naming `zh` above a table
   // calling it "on demand". The same table then has to stop claiming a saving
@@ -314,11 +322,7 @@ export function main() {
     console.log('');
     console.log('Locale catalogue chunks (gzipped):');
     for (const row of rows) {
-      const mark = row.eager
-        ? row.code === ACTIVE_CATALOGUE
-          ? 'EAGER (resident)'
-          : 'EAGER — ⛔ this is the defect'
-        : 'on demand';
+      const mark = row.eager ? 'EAGER — ⛔ this is the defect' : 'on demand';
       const kb = row.gz === null ? '     ?' : `${(row.gz / 1024).toFixed(1)} KB`;
       console.log(`  ${kb.padStart(9)}  ${row.code.padEnd(3)} ${mark}`);
     }

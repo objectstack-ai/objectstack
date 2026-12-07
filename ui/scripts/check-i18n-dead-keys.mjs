@@ -234,26 +234,6 @@
  *     population grep matches a subpath already (it tests the line for the
  *     package name), so the binding walk had to match one too — see the two
  *     halves warning above.
- *   - `packages/react/src/utils/nonGridRowCeiling.tsx` — the importer this
- *     section was missing when objectui#8752 was filed, and the one worth
- *     reading twice: it is the first instance in this tree of class 4 below.
- *     It dereferences the pack at render to supply the `defaultValue` beside a
- *     `t()` call, and BOTH keys it reads are TWO SEGMENTS. The property-chain
- *     leg returns `null` below three segments by design, and with the key
- *     boundary on (objectui#8701) the full-key probe refuses the property read
- *     too, because a `.` on the left is exactly what marks a longer key.
- *     Measured on a fixture carrying only the property-read line: no hit for
- *     either key under today's boundary, a hit for both under the pre-boundary
- *     substring behaviour. ⇒ BOTH LEGS ARE BLIND to this read.
- *     Nothing is at risk today, and the reason is a property of this FILE
- *     rather than of the leg: the same two keys are also spelled literally as
- *     the first argument of the `t()` call each default sits inside, so the AST
- *     pass reads them directly and neither is ever a candidate (measured: both
- *     absent from CONFIRMED and from NEEDS-REVIEW). ⇒ read this bullet as
- *     covered BY COINCIDENCE. Build either key from a template, or move the
- *     default away from its call site, and both go dark to every leg while a
- *     shipping component still renders them — and that edit would read as a
- *     tidy-up.
  *   - `packages/app-shell/src/utils/flowResponse.ts` — reads ONE key, the
  *     record form's permission line, for a failed flow run whose write node was
  *     refused, through `getLoadedBuiltInLocales()` and never a static pack
@@ -393,10 +373,13 @@
  *      ⚠️ That measurement stands, but it was taken over a list of FOUR that
  *      had already drifted to five (objectui#8752), so read it as "no wrong
  *      verdict was found", never as "the population was complete". The fifth —
- *      `nonGridRowCeiling.tsx`, bulleted above — is this class's first
- *      instance in the tree: two-segment keys read off the pack by property
- *      access, invisible to both legs, kept out of the tiers only by a literal
- *      `t()` argument sitting in the same expression.
+ *      `nonGridRowCeiling.tsx` — was this class's first instance in the tree:
+ *      two-segment keys read off the pack by property access, invisible to both
+ *      legs, kept out of the tiers only by a literal `t()` argument sitting in
+ *      the same expression. objectstack#39937 retired that read: the file now
+ *      writes the two defaults out (its own test pins them equal to the pack),
+ *      because a static `en` import put the English catalogue in its chunk's
+ *      graph, so it left the importer population and its bullet went with it.
  *      ⇒ DERIVED since objectui#9046, and this is the half that changed. The
  *      list's completeness was already mechanical (`derivePackObjectImporters()`
  *      plus its pin); the READING of each importer's shape is mechanical now
@@ -760,7 +743,6 @@ export const ANALYSED_PACK_OBJECT_IMPORTERS = Object.freeze([
   'packages/app-shell/src/chrome/LoadingScreen.tsx',
   'packages/plugin-grid/demo/main.tsx',
   'packages/plugin-grid/demo/bulk-actions.tsx',
-  'packages/react/src/utils/nonGridRowCeiling.tsx',
   'packages/app-shell/src/utils/flowResponse.ts',
 ]);
 

@@ -6,8 +6,10 @@
  * says the mechanism works. These are the three behaviours a host depends on,
  * and each is stated the way the documentation states it:
  *
- *   1. a locale whose catalogue has NOT been fetched renders through `en` —
- *      correct strings, never a raw key, never blank;
+ *   1. a locale whose catalogue has NOT been fetched renders through `en`,
+ *      which the first missed lookup fetches when it is not resident either
+ *      (objectstack#39937; `fallback-catalogue-on-miss-39937.test.ts` pins the
+ *      fetch itself);
  *   2. a host that awaits `preloadBootstrapLocale()` gets the right language on
  *      the FIRST render, with no `en` in between;
  *   3. switching locale at runtime resolves the new catalogue — the lazy path,
@@ -34,8 +36,9 @@ import ru from '../locales/ru.js';
 import ko from '../locales/ko.js';
 
 /**
- * A fresh module graph for the i18n package, so the registry starts with `en`
- * resident and nothing else. ⛔ React must stay out of anything this returns.
+ * A fresh module graph for the i18n package, so the registry starts with
+ * nothing resident (`en` included, objectstack#39937). ⛔ React must stay out
+ * of anything this returns.
  */
 async function freshI18n() {
   vi.resetModules();
@@ -48,17 +51,19 @@ async function freshI18n() {
 }
 
 describe('a catalogue that has not been fetched yet', () => {
-  it('renders through `en` — the documented fallback, not a raw key', async () => {
-    const { createI18n, isBuiltInLocaleLoaded: loaded } = await freshI18n();
+  it('renders through `en` — the documented fallback, fetched by the first miss', async () => {
+    const { createI18n, isBuiltInLocaleLoaded: loaded, loadBuiltInLocale } = await freshI18n();
     expect(loaded('ko')).toBe(false);
+    expect(loaded('en')).toBe(false);
 
     const i18n = createI18n({ defaultLanguage: 'ko', detectBrowserLanguage: false });
     expect(i18n.language).toBe('ko');
 
-    // The failure this asserts against is `'common.save'` — the key itself,
-    // which is what an absent `en` bundle would render in nine languages.
-    expect(i18n.t('common.save')).toBe('Save');
-    expect(i18n.t('common.save')).not.toBe('common.save');
+    // The miss starts the `en` fetch; the answer is merged into the instance.
+    expect(i18n.t('common.save')).toBe('common.save');
+    await loadBuiltInLocale('en');
+    await vi.waitFor(() => expect(i18n.t('common.save')).toBe('Save'));
+    expect(loaded('ko')).toBe(false);
   });
 
   it('still enumerates every language the renderer can produce', async () => {

@@ -1188,6 +1188,12 @@ describe('the pack-object importer enumeration is derived, and pinned to the rea
  * being true — someone templates the key, or moves the default away from its
  * call — the bullet becomes a false statement about a live blind spot. These
  * cases are what turn red first.
+ *
+ * objectstack#39937 took the pack read out of that file (the defaults are
+ * written out, pinned equal to the pack by `nonGridRowCeiling.test.tsx`), so
+ * it is no longer an importer and has no bullet. The fixture cases stay as the
+ * measurement of class 4 in the script's header, and the last case still
+ * holds: the literal `t()` argument is what the AST pass reads these keys by.
  */
 describe('the fifth importer is covered BY COINCIDENCE, not by the leg (objectui#8752)', () => {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

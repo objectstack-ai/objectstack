@@ -264,19 +264,30 @@ function WeekHeader() {
 A tag `Intl` refuses (`en_US`) throws the same `RangeError` that formatting a
 date with it would.
 
-### Built-in locales — one is resident, the rest are fetched on demand
+### Built-in locales — every one is fetched on demand
 
-The package entry re-exports **`en` only**. It is `fallbackLng`, it is the
-source of the `TranslationKeys` type, and it is the synchronous dictionary the
-app-shell splash renders from before i18n is usable, so it has to be there
-without awaiting anything. Every other catalogue is a separate chunk your
-bundler emits once each and the browser fetches only when that locale is
-actually used — roughly 400 KB gzipped that a page load no longer pays
-(objectui#7479).
+The package entry re-exports **`en` only**: it is `fallbackLng` and the source
+of the `TranslationKeys` type. Every catalogue, `en` included, is a separate
+chunk your bundler emits once each and the browser fetches only when it is
+used — roughly 400 KB gzipped that a page load no longer pays (objectui#7479),
+and since objectstack#39937 the English catalogue's 74 KB for a member who
+reads another language. Nothing is resident until it is loaded: the registry
+starts empty. `en` is fetched when the member renders in English (or in a
+language no pack serves), or on the first lookup that misses while it is not
+resident: `createI18n` installs a missing-key handler that fetches the
+instance's fallback catalogue and merges it in, once per instance. Every pack
+carries every `en` key, so a `zh-Hans` member never fetches it.
+
+⚠️ **Behaviour change for a synchronous `createI18n()` caller.** Before
+objectstack#39937 its first `t()` answered in English at once. It now answers
+the key until the `en` catalogue lands (the miss fetches it) and the store write
+re-renders bound readers. To keep a synchronous first `t()`, await the catalogue
+first: `await loadBuiltInLocale('en')` (or `await preloadBootstrapLocale(...)`)
+before `createI18n()`.
 
 ```tsx
 import {
-  en,                        // resident
+  en,                        // the English catalogue object (importing it makes it eager)
   BUILT_IN_LANGUAGE_CODES,   // every platform locale tag, no catalogue payload
   isBuiltInLanguage,
   resolveBuiltInLanguage,    // the tag a stored or browser code reads as
@@ -319,8 +330,8 @@ so a switcher needs no extra wiring.
 #### Resolving before the first render
 
 Without a resolve, a provider booting into `zh` paints once through the `en`
-fallback — correct strings, never a raw key — and re-renders in Chinese when the
-catalogue lands. If your app already awaits something before mounting, spend
+fallback when `en` is resident, and as raw keys when it is not (the miss fetches
+it), and re-renders in Chinese when the catalogue lands. If your app already awaits something before mounting, spend
 that await here instead and the first paint is already right:
 
 ```tsx

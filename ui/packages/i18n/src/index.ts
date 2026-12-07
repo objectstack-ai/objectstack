@@ -103,15 +103,18 @@ export { recordSaveMessage, type RecordSaveMessageInput } from './recordSaveMess
 // ⛔ Do not restore a static re-export of a second catalogue here, and do not
 // re-export `builtInLocales` from this entry. Both put every pack back:
 // `builtInLocales` names every pack in one object literal, so nothing can shake
-// it. `scripts/check-eager-locale-catalogues.mjs` fails the build if a
-// non-active catalogue reappears in the console's eager closure, and
+// it. `scripts/check-eager-locale-catalogues.mjs` fails the build if any
+// catalogue (`en` included) reappears in the console's eager closure, and
 // `src/__tests__/entry-locale-shape-7479.test.ts` fails on the SOURCE shape so
 // the reason is legible without a console build.
 //
 // What replaced them:
-//   - `en` stays — it is `fallbackLng`, the source of `TranslationKeys`, and
-//     the synchronous dictionary the app-shell splash renders from before i18n
-//     is usable. See `./locales/registry.js` for the full argument.
+//   - `en` stays exported — it is `fallbackLng` and the source of
+//     `TranslationKeys` — but nothing on the console's first load imports its
+//     value any more: the registry fetches it on demand like the others
+//     (objectstack#39937), so an import of `en` from this entry in page-load
+//     code is the one way left to make it eager again. See
+//     `./locales/registry.js` for the full argument.
 //   - `loadBuiltInLocale(code)` fetches any pack on demand, and
 //     `resolveBuiltInLanguage(code)` names the pack a stored or browser code
 //     reads as (`zh-CN` → `zh-Hans`, `zh-TW` → `zh-Hant`).

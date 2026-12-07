@@ -8,12 +8,12 @@ import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 // `tsconfig.scripts.json` (`allowJs`) — same arrangement as
 // `check-eager-closure-budget.test.ts` next door.
 import {
-  ACTIVE_CATALOGUE,
   BUILT_IN_LANGUAGE_CODES,
   CATALOGUE_CHUNK_PREFIX,
   catalogueCodeOfChunkName,
   catalogueCodeOfFileName,
   evaluateEagerCatalogues,
+  I18N_RUNTIME_CHUNK,
 } from '../check-eager-locale-catalogues.mjs';
 
 // Rooted on THIS FILE, never on `process.cwd()`: the same assertion reads a
@@ -64,12 +64,8 @@ describe('the population this gate looks for', () => {
     expect(declared).not.toBeNull();
     expect([...BUILT_IN_LANGUAGE_CODES]).toEqual([...PLATFORM_LOCALE_TAGS]);
 
-    // And the catalogues actually written: the resident one as
-    // `DEFAULT_BUILT_IN_LANGUAGE`, every other one as a loader-table entry,
-    // read from the two places they are spelled.
-    const resident = /export const DEFAULT_BUILT_IN_LANGUAGE = '([A-Za-z-]+)';/.exec(registrySource);
-    expect(resident?.[1]).toBe(ACTIVE_CATALOGUE);
-
+    // And the catalogues actually written: every one, `en` included
+    // (objectstack#39937), as a loader-table entry.
     const loaderTable = /const LAZY_LOCALE_LOADERS[\s\S]*?\n\}\);/.exec(registrySource);
     expect(loaderTable).not.toBeNull();
     const lazyCodes = [
@@ -80,11 +76,19 @@ describe('the population this gate looks for', () => {
       expect(m[2]).toBe(m[1]);
       return m[1];
     });
-    // Counter-probe: a regex that stopped matching would make the comparison
-    // below `[resident] === [resident]` and agree with any registry at all.
-    expect(lazyCodes.length).toBeGreaterThan(0);
+    expect(lazyCodes).toEqual([...BUILT_IN_LANGUAGE_CODES]);
+  });
 
-    expect([ACTIVE_CATALOGUE, ...lazyCodes]).toEqual([...BUILT_IN_LANGUAGE_CODES]);
+  it('finds no static import of a catalogue left in the registry (objectstack#39937)', () => {
+    // A static `import … from './<code>.js'` (a type-only import aside) makes
+    // that catalogue eager for every member; the loader table above would not
+    // notice, since it still lists the code.
+    const staticImports = [
+      ...registrySource.matchAll(/^import\s+(?!type\b)[^;]*from\s+'\.\/([A-Za-z-]+)\.js';/gm),
+    ].map((m) => m[1]);
+    expect(staticImports.filter((code) => BUILT_IN_LANGUAGE_CODES.includes(code))).toEqual([]);
+    // Counter-probe: the matcher sees the type-only import that is there.
+    expect(/^import type \{ TranslationKeys \} from '\.\/en\.js';/m.test(registrySource)).toBe(true);
   });
 
   it('reads a chunk name and a file name back to the same code', () => {
@@ -138,20 +142,27 @@ describe('the population this gate looks for', () => {
 });
 
 describe('the verdict', () => {
-  it('passes when only the resident catalogue is eager', () => {
-    const verdict = evaluateEagerCatalogues(
-      reportWith([`${CATALOGUE_CHUNK_PREFIX}${ACTIVE_CATALOGUE}`, 'i18n-runtime', 'framework']),
-      ALL_EMITTED,
-    );
+  it('passes when no catalogue is eager', () => {
+    const verdict = evaluateEagerCatalogues(reportWith([I18N_RUNTIME_CHUNK, 'framework']), ALL_EMITTED);
     expect(verdict.status).toBe('pass');
     expect(verdict.eager).toEqual([]);
-    expect(verdict.lazy).toHaveLength(BUILT_IN_LANGUAGE_CODES.length - 1);
+    expect(verdict.lazy).toHaveLength(BUILT_IN_LANGUAGE_CODES.length);
   });
 
-  it('fails, and names them, when a non-resident catalogue is eager', () => {
+  /** The shape objectstack#39937 removed: `en` resident for every member. */
+  it('fails when `en` is eager — it is no longer admitted', () => {
+    const verdict = evaluateEagerCatalogues(
+      reportWith([I18N_RUNTIME_CHUNK, `${CATALOGUE_CHUNK_PREFIX}en`]),
+      ALL_EMITTED,
+    );
+    expect(verdict.status).toBe('fail');
+    expect(verdict.eager).toEqual(['en']);
+  });
+
+  it('fails, and names them, when a catalogue is eager', () => {
     const verdict = evaluateEagerCatalogues(
       reportWith([
-        `${CATALOGUE_CHUNK_PREFIX}${ACTIVE_CATALOGUE}`,
+        I18N_RUNTIME_CHUNK,
         `${CATALOGUE_CHUNK_PREFIX}zh-Hant`,
         `${CATALOGUE_CHUNK_PREFIX}ru`,
       ]),
@@ -172,11 +183,11 @@ describe('the verdict', () => {
    */
   it('fails on the pre-objectui#7479 shape — all ten eager', () => {
     const verdict = evaluateEagerCatalogues(
-      reportWith(BUILT_IN_LANGUAGE_CODES.map((c: string) => `${CATALOGUE_CHUNK_PREFIX}${c}`)),
+      reportWith([I18N_RUNTIME_CHUNK, ...BUILT_IN_LANGUAGE_CODES.map((c: string) => `${CATALOGUE_CHUNK_PREFIX}${c}`)]),
       ALL_EMITTED,
     );
     expect(verdict.status).toBe('fail');
-    expect(verdict.eager).toHaveLength(BUILT_IN_LANGUAGE_CODES.length - 1);
+    expect(verdict.eager).toHaveLength(BUILT_IN_LANGUAGE_CODES.length);
   });
 });
 
@@ -203,7 +214,7 @@ describe('the counter-probes — a gate that cannot run must be LOUDER than one 
    */
   it('errors when a catalogue was emitted under no chunk of its own', () => {
     const verdict = evaluateEagerCatalogues(
-      reportWith([`${CATALOGUE_CHUNK_PREFIX}${ACTIVE_CATALOGUE}`]),
+      reportWith([I18N_RUNTIME_CHUNK]),
       ALL_EMITTED.filter((f: string) => !f.includes(`${CATALOGUE_CHUNK_PREFIX}zh-Hant-`)),
     );
     expect(verdict.status).toBe('error');
@@ -212,15 +223,15 @@ describe('the counter-probes — a gate that cannot run must be LOUDER than one 
   });
 
   /**
-   * The other direction. `en` is statically imported by the registry and
-   * re-exported by the package entry, so it is eager by construction; a walk
-   * that cannot see it is a broken walk, and a broken walk reports an empty
-   * eager set — which is this gate's pass condition.
+   * The other direction. The i18n runtime holds the registry that names every
+   * catalogue and the console's root renders its provider, so it is eager by
+   * construction; a walk that cannot see it is a broken walk, and a broken
+   * walk reports an empty eager set — which is this gate's pass condition.
    */
-  it('errors when the RESIDENT catalogue is not eager', () => {
-    const verdict = evaluateEagerCatalogues(reportWith(['framework', 'i18n-runtime']), ALL_EMITTED);
+  it('errors when the i18n RUNTIME chunk is not eager', () => {
+    const verdict = evaluateEagerCatalogues(reportWith(['framework']), ALL_EMITTED);
     expect(verdict.status).toBe('error');
     expect(verdict.message).toContain('counter-probe failed');
-    expect(verdict.message).toContain(ACTIVE_CATALOGUE);
+    expect(verdict.message).toContain(I18N_RUNTIME_CHUNK);
   });
 });

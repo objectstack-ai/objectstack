@@ -15,8 +15,8 @@
  *   - the language CODES, which cost nothing — the platform locale table's tags
  *     (`PLATFORM_LOCALE_TAGS` from `@objectstack/spec/system`, ruling F of
  *     objectstack#29349), not a list of this package's own;
- *   - one static `import` — `en`, and only `en` (see below);
- *   - one `() => import(...)` loader per other tag, each its own chunk;
+ *   - one `() => import(...)` loader per tag, `en` included, each its own
+ *     chunk (see below);
  *   - a synchronous registry of what has actually been loaded so far.
  *
  * ## The table decides the set, and old codes keep resolving
@@ -35,29 +35,33 @@
  * `zh-Hans`, `zh-TW` and `zh-Hant-TW` by `zh-Hant`, `pt` and `pt-PT` by
  * `pt-BR`, `de-AT` by `de`. ⛔ No second alias list lives in this package.
  *
- * ## Why `en` is static and the others are not
+ * ## Why `en` is fetched like the others (objectstack#39937)
  *
- * ⛔ This is not a shortcut around the ask; it is what makes the ask safe, and
- * the card admits it in as many words ("no `packages/i18n/src/locales/*` module
- * in any eager chunk EXCEPT THE ACTIVE ONE", and "roughly NINE catalogues'
- * worth" of bytes). Three separate mechanisms need an `en` catalogue to be
- * resident and none of them can await one:
+ * objectui#7479 kept `en` static: it is `fallbackLng`, `@object-ui/app-shell`'s
+ * splash read its error copy from it, and a synchronous `createI18n()` had to
+ * answer with it. That made the English catalogue (about 74 KB gzipped) part of
+ * every console first load, for a `zh-Hans` member as much as an English one.
+ * Each of the three now has an answer that does not need it resident:
  *
- *   1. `createI18n` declares `fallbackLng: 'en'`. Any key a pack does not
- *      define — the four `console.ai.*` outbound messages are exempted from
- *      parity by `all-locales-key-parity.test.ts`, and a plural category no
- *      pack enumerates is resolved the same way — renders through `en`. With no
- *      `en` bundle those render as the RAW KEY, in the UI, in every other language.
- *   2. `@object-ui/app-shell`'s `LoadingScreen` renders BEFORE i18n is usable
- *      and on the server-down path where nothing else loads. It needs a
- *      synchronous dictionary, and leaving it with English literals instead is
- *      the "delete or untranslate the copy" route objectui#7399 rejected.
- *   3. A caller of the synchronous, published `createI18n()` that never awaits
- *      anything must still get a usable instance.
+ *   1. **Fallback.** `createI18n` installs a missing-key handler that fetches a
+ *      built-in catalogue of the instance's fallback chain the first time a
+ *      lookup misses while that catalogue is not resident, and merges it into
+ *      the instance (see `i18n.ts`). Every pack carries every `en` key
+ *      (`all-locales-key-parity.test.ts`), so a member whose language has a
+ *      pack almost never fetches it.
+ *   2. **The splash.** `LoadingScreen` reads the active catalogue, which the
+ *      console awaits before its first render, and the `en` catalogue only when
+ *      it is resident.
+ *   3. **A synchronous `createI18n()`.** It still returns a usable instance: the
+ *      first missed lookup fetches `en` (its fallback), and the store write
+ *      re-renders every reader. A caller that needs English on the first
+ *      synchronous `t()` awaits `loadBuiltInLocale('en')` (or
+ *      `preloadBootstrapLocale`) first, as a non-`en` caller already did.
  *
- * So `en` is the documented resident fallback and every other catalogue is
- * fetched on demand. What a `zh-Hans` viewer pays is `en` + `zh-Hans`, not
- * every pack.
+ * `preloadBootstrapLocale` loads `en` when the member boots in English, or in a
+ * language this package ships no catalogue for (`en` is then the language the
+ * interface renders in). So an English member's first load still carries it,
+ * and nobody else's does.
  *
  * ## The loaders are spelled out, one per line, on purpose
  *
@@ -74,7 +78,6 @@ import {
   platformLocaleTagOf,
   type PlatformLocaleTag,
 } from '@objectstack/spec/system';
-import en from './en.js';
 import type { TranslationKeys } from './en.js';
 
 /**
@@ -88,22 +91,23 @@ import type { TranslationKeys } from './en.js';
 export type LocaleCatalogue = Readonly<Record<string, unknown>>;
 
 /**
- * The catalogue every instance can rely on being present, synchronously.
- * See the header for the three mechanisms that require it.
+ * The catalogue every instance falls back to. Since objectstack#39937 it is
+ * fetched on demand like the others; see the header.
  */
 export const DEFAULT_BUILT_IN_LANGUAGE = 'en';
 
 /**
- * The catalogues fetched on demand — one literal specifier each, so each one is
- * a chunk of its own. ⛔ Read the header before touching the spelling.
+ * The catalogues, fetched on demand — one literal specifier each, so each one
+ * is a chunk of its own. ⛔ Read the header before touching the spelling.
  *
- * Typed on the platform locale table: every table tag but `en` must have a
- * loader here and nothing else may, so the table and the packs cannot drift
- * apart without a compile error.
+ * Typed on the platform locale table: every table tag must have a loader here
+ * and nothing else may, so the table and the packs cannot drift apart without
+ * a compile error.
  */
 const LAZY_LOCALE_LOADERS: Readonly<
-  Record<Exclude<PlatformLocaleTag, typeof DEFAULT_BUILT_IN_LANGUAGE>, () => Promise<{ default: LocaleCatalogue }>>
+  Record<PlatformLocaleTag, () => Promise<{ default: LocaleCatalogue }>>
 > = Object.freeze({
+  en: () => import('./en.js'),
   'zh-Hans': () => import('./zh-Hans.js'),
   'zh-Hant': () => import('./zh-Hant.js'),
   es: () => import('./es.js'),
@@ -146,10 +150,7 @@ export function matchLanguageTag(tag: string, has: (code: string) => boolean): s
 
 /** Whether a built-in catalogue is keyed by exactly `code`. */
 function hasBuiltInCatalogue(code: string): boolean {
-  return (
-    code === DEFAULT_BUILT_IN_LANGUAGE ||
-    Object.prototype.hasOwnProperty.call(LAZY_LOCALE_LOADERS, code)
-  );
+  return Object.prototype.hasOwnProperty.call(LAZY_LOCALE_LOADERS, code);
 }
 
 /**
@@ -190,13 +191,12 @@ export function isBuiltInLanguage(lang: string): boolean {
 }
 
 /**
- * The catalogues loaded so far, keyed by table tag. `en` is in here from module
- * evaluation; each other catalogue appears once {@link loadBuiltInLocale} has
- * resolved for it.
+ * The catalogues loaded so far, keyed by table tag. Empty at module evaluation
+ * (objectstack#39937, `en` included); a catalogue appears once
+ * {@link loadBuiltInLocale} has resolved for it, or a caller that already holds
+ * it registered it.
  */
-const loaded: Record<string, LocaleCatalogue> = {
-  [DEFAULT_BUILT_IN_LANGUAGE]: en as LocaleCatalogue,
-};
+const loaded: Record<string, LocaleCatalogue> = {};
 
 /** In-flight loads, so N callers for one language share one fetch. */
 const inFlight = new Map<string, Promise<LocaleCatalogue | null>>();

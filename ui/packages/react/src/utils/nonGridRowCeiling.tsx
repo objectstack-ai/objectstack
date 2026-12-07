@@ -8,13 +8,22 @@
 
 import React from 'react';
 import type { NonGridCeilingResult } from '@object-ui/core';
-import { useObjectTranslation, en } from '@object-ui/i18n';
+import { useObjectTranslation } from '@object-ui/i18n';
 
 // The non-React half of the non-grid row ceiling — `NON_GRID_ROW_CEILING`,
 // `nonGridRowCeilingQuery`, `applyNonGridRowCeiling` and `NonGridCeilingResult`
 // — lives in `@object-ui/core` beside the `extractRecords` it wraps
 // (objectui#7508, ruling A′). Only the footnote is React, so only the footnote
 // is here.
+
+/**
+ * The `en` pack's `common.rowCeilingNote` and `common.rowCeilingNoteUnknownTotal`,
+ * the note's defaults on a host without an `I18nProvider` (see the component).
+ * Exported for the test that pins them equal to the pack; not re-exported from
+ * the package entry.
+ */
+export const ROW_CEILING_NOTE_EN = 'Showing the first {{shown}} of {{total}} records. Narrow the filter.';
+export const ROW_CEILING_NOTE_UNKNOWN_TOTAL_EN = 'Showing the first {{shown}} records. Narrow the filter.';
 
 /**
  * The loud footnote a non-grid view shows when it drew only the first
@@ -61,16 +70,15 @@ export function NonGridRowCeilingNote({
   // `@object-ui/i18n` with an object literal instead of `importOriginal`,
   // before a single assertion runs. Two such files went red in CI on exactly
   // that, and the population is repo-wide rather than knowable from here, so
-  // the call moved to where it cannot fire at import time. `en` is likewise
-  // dereferenced HERE, at render, not in a module-scope constant.
+  // the call moved to where it cannot fire at import time.
   //
   // `useObjectTranslation` is the one that interpolates on the provider-less
   // path too (objectui#6219), so `{{shown}}` / `{{total}}` are filled whether
-  // or not the host mounted an `I18nProvider`. The `defaultValue` is read from
-  // the `en` pack rather than retyped: both sit in the same eagerly-loaded
-  // chunk, so a hand copy would ship identical bytes twice, and reading the
-  // pack makes an inline default that disagrees with `en` unrepresentable
-  // instead of merely policed.
+  // or not the host mounted an `I18nProvider`. The `defaultValue`s are the
+  // `en` pack's two strings, written out: importing the pack for them would
+  // put the whole English catalogue in the static graph of every chunk that
+  // draws this note, for members of every language (objectstack#39937).
+  // `nonGridRowCeiling.test.tsx` pins them equal to the pack.
   const { t } = useObjectTranslation();
   if (!result.truncated) return null;
   const shown = result.rows.length;
@@ -79,11 +87,11 @@ export function NonGridRowCeilingNote({
       ? t('common.rowCeilingNote', {
           shown,
           total: result.total,
-          defaultValue: en.common.rowCeilingNote,
+          defaultValue: ROW_CEILING_NOTE_EN,
         })
       : t('common.rowCeilingNoteUnknownTotal', {
           shown,
-          defaultValue: en.common.rowCeilingNoteUnknownTotal,
+          defaultValue: ROW_CEILING_NOTE_UNKNOWN_TOTAL_EN,
         });
   // `shrink-0` is the note's own, not a caller's: under a `flex-1` view pane in
   // a fixed-height host a plain sibling can be clipped out of view — the

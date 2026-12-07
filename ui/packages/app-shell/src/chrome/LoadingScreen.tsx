@@ -2,7 +2,8 @@
 import { Spinner, Button } from '@object-ui/components';
 import { Database, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { getProductName, getLogoUrl } from '../runtime-config.js';
-import { en as enLocale, getLoadedBuiltInLocales, resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
+// One line on purpose: `scripts/check-i18n-dead-keys.mjs` derives its pack-object importers line by line.
+import { DEFAULT_BUILT_IN_LANGUAGE, getLoadedBuiltInLocales, resolveBuiltInLanguage, useObjectTranslation, type TranslationKeys } from '@object-ui/i18n';
 
 interface LoadingScreenProps {
   /** Optional message override */
@@ -55,7 +56,13 @@ interface LoadingScreenProps {
 //
 // The error block alone still degrades to `en` field by field: an error must
 // say something, and a pack behind on a `console.*` key must render English
-// there rather than `undefined` (objectui#2872 part (a)).
+// there rather than `undefined` (objectui#2872 part (a)). It reads the `en`
+// catalogue the same way, off the registry, and only when it is resident: a
+// static import of `en` would put the whole English catalogue in every
+// member's first load (objectstack#39937). The console boots with it resident
+// exactly when it is the language the interface renders in
+// (`preloadBootstrapLocale`); every pack carries every `console.*` key, so for
+// any other member the pack alone answers.
 //
 // THE MARKER. The root carries `data-boot-splash` in every state — loading,
 // `message` and error. (The pre-JS splash in `apps/console/index.html` is a
@@ -65,31 +72,36 @@ interface LoadingScreenProps {
 // never for the line, which is language-dependent by design and absent until
 // the active catalogue lands. A wait keyed on the copy passes at once while
 // the splash is still up (objectui#12187, round 2).
-type ConsoleStrings = typeof enLocale.console;
+type ConsoleStrings = TranslationKeys['console'];
+
+/** A group of startup copy, read off whichever catalogues are resident. */
+type StartupCopy<Group> = { readonly [Key in keyof Group]?: string };
 
 interface StartupStrings {
   /** The one status line, or `null` while the active language's pack is not resident. */
   line: string | null;
-  error: ConsoleStrings['error'];
-  actions: ConsoleStrings['actions'];
+  error: StartupCopy<ConsoleStrings['error']>;
+  actions: StartupCopy<ConsoleStrings['actions']>;
 }
+
+/** The one subtree of a resident catalogue this screen reads. */
+type ConsolePack = { console?: Partial<ConsoleStrings> } | undefined;
 
 function getStartupStrings(language: string): StartupStrings {
   // The snapshot is keyed by table tag, so the language is read as the tag it
   // means first — the registry's own resolution (`zh-CN` and `zh` → `zh-Hans`,
   // `zh-TW` → `zh-Hant`, `fr-CA` → `fr`). An empty language has resolved
   // nothing, so it has no catalogue and no line.
-  // `as unknown as` because a catalogue is typed by SHAPE here while
-  // `enLocale` carries `en`'s literal VALUES — the same cast `createI18n` makes.
+  // `as unknown as` because a catalogue is typed by SHAPE in the registry while
+  // `TranslationKeys` carries `en`'s literal VALUES — the cast `createI18n` makes.
   const tag = language ? resolveBuiltInLanguage(language) : null;
-  const catalogue = (tag ? getLoadedBuiltInLocales()[tag] : undefined) as unknown as
-    | { console?: Partial<ConsoleStrings> }
-    | undefined;
-  const pack = catalogue?.console;
+  const resident = getLoadedBuiltInLocales();
+  const pack = ((tag ? resident[tag] : undefined) as unknown as ConsolePack)?.console;
+  const fallback = (resident[DEFAULT_BUILT_IN_LANGUAGE] as unknown as ConsolePack)?.console;
   return {
     line: pack?.initializing ?? null,
-    error: { ...enLocale.console.error, ...pack?.error },
-    actions: { ...enLocale.console.actions, ...pack?.actions },
+    error: { ...fallback?.error, ...pack?.error },
+    actions: { ...fallback?.actions, ...pack?.actions },
   };
 }
 
