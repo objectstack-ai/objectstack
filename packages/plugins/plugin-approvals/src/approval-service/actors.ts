@@ -1,24 +1,11 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-// Who acts: the system context this service reads and writes under, and the
-// helpers that read the acting person off an execution context and test them
-// against a request's submitter or a slate. A leaf module: it imports nothing
-// from `../approval-service.ts`.
+// Who acts: the helpers that read the acting person off an execution context
+// and test them against a request's submitter or a slate. A leaf module: it
+// imports nothing from `../approval-service.ts`.
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { decisionDelegationOf, type ApprovalDecisionDelegation } from './decision-delegation.js';
-
-/**
- * System-elevated context for this service's own metadata reads and writes.
- *
- * [#7135] Typed as the full envelope so it is passed AS ITSELF. It used to be
- * declared `as const` and forced through `as unknown as
- * SharingExecutionContext` at the three sites that handed it to a CONTRACT
- * method — a double cast on an enforcement input, which switches checking off
- * for the whole argument rather than for the readonly-array mismatch that
- * provoked it.
- */
-export const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
 /**
  * Who is acting, for the purpose of a data write made on their behalf (#3783).

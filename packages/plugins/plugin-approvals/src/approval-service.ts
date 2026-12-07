@@ -238,7 +238,6 @@ import {
   overrideApprovesOwnRequest,
   recordedActor,
   slotsName,
-  SYSTEM_CTX,
 } from './approval-service/actors.js';
 import {
   type ApprovalContinuationResult,
@@ -358,6 +357,18 @@ type ApprovalNoticeInput =
     readonly payload?: never;
     readonly keyedText?: never;
   };
+
+/**
+ * System-elevated context for this service's own metadata reads and writes.
+ *
+ * [#7135] Typed as the full envelope so it is passed AS ITSELF. It used to be
+ * declared `as const` and forced through `as unknown as
+ * SharingExecutionContext` at the three sites that handed it to a CONTRACT
+ * method — a double cast on an enforcement input, which switches checking off
+ * for the whole argument rather than for the readonly-array mismatch that
+ * provoked it.
+ */
+const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
 /**
  * [decision 6840464379] The objects whose definition this service serves, as

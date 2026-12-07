@@ -27,7 +27,6 @@ import {
   overrideApprovesOwnRequest,
   recordedActor,
   slotsName,
-  SYSTEM_CTX,
 } from './approval-service/actors.js';
 import { REJECT_REASON_REQUIRED_COPY } from './action-link-pages.js';
 
@@ -93,14 +92,10 @@ describe('action-page.ts', () => {
 });
 
 describe('actors.ts', () => {
-  it('SYSTEM_CTX is a system context with no positions or permissions', () => {
-    expect(SYSTEM_CTX).toEqual({ isSystem: true, positions: [], permissions: [] });
-  });
-
   it('actingUserId and recordedActor read only a non-blank session user id', () => {
     expect(actingUserId(ctx({ userId: 'u1' }))).toBe('u1');
     expect(recordedActor(ctx({ userId: 'u1' }))).toBe('u1');
-    for (const c of [undefined, ctx({}), ctx({ userId: '' }), ctx({ userId: 7 }), SYSTEM_CTX]) {
+    for (const c of [undefined, ctx({}), ctx({ userId: '' }), ctx({ userId: 7 }), ctx({ isSystem: true, positions: [], permissions: [] })]) {
       expect(actingUserId(c)).toBeNull();
       expect(recordedActor(c)).toBeNull();
     }
