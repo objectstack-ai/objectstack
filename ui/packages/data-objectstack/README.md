@@ -1009,6 +1009,10 @@ draft in the package the save writes into. A same-named item in another
 package is not judged by this check. An edit never sends it.
 
 ```ts
+import { MetadataClient } from '@object-ui/data-objectstack';
+
+const client = new MetadataClient({ baseUrl: '/api/v1' });
+
 await client.save('object', 'invoice', { name: 'invoice', label: 'Invoice' }, {
   mode: 'draft',
   packageId: 'com.acme.crm',
