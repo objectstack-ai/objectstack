@@ -32,6 +32,9 @@
  *   `*.zod.ts` file then re-exports — never by copying it.
  * - **Additive.** Nothing leaves its home subpath; existing imports keep
  *   working.
+ * - **Nameable.** A type that appears in one of these functions' signatures is
+ *   re-exported beside it (`check:entry-nameability`), so a consumer can name
+ *   what it gets back.
  *
  * ⛔ Do not add a zod schema, a `z.enum`, or a helper whose module imports one:
  * the gate refuses it, and it would put the schema graph back on every page
@@ -39,7 +42,7 @@
  */
 
 // ── automation ──────────────────────────────────────────────────────────────
-export { flowDecisionEdgeBranch, isFlowTechnicalNodeType } from '../automation/flow-altitude';
+export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
 export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
 
 // ── data ────────────────────────────────────────────────────────────────────
@@ -52,7 +55,7 @@ export {
   isDateRangePresetName,
 } from '../data/date-range-presets';
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
-export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout } from '../data/field-group-layout';
+export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
 export { resolveFieldScale } from '../data/field-scale';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
@@ -61,17 +64,23 @@ export {
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
+  type DerivedInlineGridColumn,
 } from '../data/inline-grid-columns';
-export { percentScaleOf } from '../data/percent-scale';
+export { percentScaleOf, type PercentScale } from '../data/percent-scale';
 export { countAuthorableFields } from '../data/record-surface';
 export {
   fieldGroupsPlaceRelationship,
   isBodyTableRelationship,
   isGroupPlaceableRelationship,
 } from '../data/related-list-body-table';
-export { isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName } from '../data/related-list-entry';
+export {
+  isRecordPageBuiltinTab,
+  readRelatedListsArrangement,
+  relatedListEntryName,
+  type RelatedListsArrangement,
+} from '../data/related-list-entry';
 export { SEARCH_VIRTUAL_TYPES, resolveSearchFieldResolution } from '../data/search-fields';
-export { STANDARD_UNITS, standardUnitName, standardUnitOf } from '../data/standard-units';
+export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
 
 // ── kernel ──────────────────────────────────────────────────────────────────
 export { stripReadDecorations } from '../kernel/metadata-read-decorations';
