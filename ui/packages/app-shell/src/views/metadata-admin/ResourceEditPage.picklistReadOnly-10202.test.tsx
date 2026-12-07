@@ -12,6 +12,12 @@
  * of its own: it registers the detail view (`PicklistPreview`) and pins that
  * the page built from the two offers no create, no edit and no delete — the
  * three things the server refuses for this kind.
+ *
+ * One ruled exception (#39536, ruling 7406020670 term (3)): the Extensions
+ * section offers 「添加选项」/Add option, which writes a `picklist_extension`
+ * item into the customer's `.custom` pair — never the package's own list. So
+ * the detail page offers exactly that one write control, inside Extensions,
+ * and still no edit or delete of the list's own options.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -128,7 +134,7 @@ describe('Studio picklist page — read-only through the generic route (objectui
     expect(offered.map((b) => b.textContent)).toEqual([]);
   });
 
-  it('the detail page shows the list through its preview, and offers no edit or delete', async () => {
+  it('the detail page shows the list through its preview, offers no edit or delete, and Add option as the one ruled exception', async () => {
     render(
       <MemoryRouter initialEntries={['/metadata/picklist/showcase_priority_tier']}>
         <MetadataResourceEditPage type="picklist" name="showcase_priority_tier" />
@@ -138,13 +144,25 @@ describe('Studio picklist page — read-only through the generic route (objectui
     expect(within(options).getByText('Gold')).toBeInTheDocument();
     expect(within(options).getByText('Silver')).toBeInTheDocument();
 
-    // Every enabled control's name, and every write verb among them.
-    const enabledWrites = screen
+    // Every enabled write control on the page.
+    const enabledWriteButtons = screen
       .queryAllByRole('button')
       .filter((b) => !(b as HTMLButtonElement).disabled)
-      .map((b) => (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').trim())
-      .filter((n) => WRITE_VERB.test(n));
-    expect(enabledWrites).toEqual([]);
+      .filter((b) => WRITE_VERB.test((b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').trim()));
+    // Ruling 7406020670 term (3) on #39536: Add option is the one write the
+    // page offers, and it sits in Extensions (it adds to the customer's pair),
+    // never in Options — the package's own values stay without edit or delete.
+    const { t } = await import('./i18n');
+    const addOption = t('engine.picklistPreview.addOption', 'en-US');
+    expect(enabledWriteButtons.map((b) => (b.textContent ?? '').trim())).toEqual([addOption]);
+    const extensions = screen.getByRole('region', { name: t('engine.picklistPreview.extensions', 'en-US') });
+    expect(extensions).toContainElement(enabledWriteButtons[0]);
+    expect(
+      within(options)
+        .queryAllByRole('button')
+        .map((b) => (b.textContent ?? '').trim()),
+    ).toEqual([]);
+    // Rendering offers nothing that writes.
     expect(writes).toEqual([]);
   });
 });
