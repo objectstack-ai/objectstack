@@ -50,7 +50,11 @@
  *     record is a comment, never a card body, so a body QUOTING one is not
  *     judged as a record. The transcript stays local; neither it nor a model identifier
  *     enters the card. A body that is not an analysis, or names another tier,
- *     is untouched.
+ *     is untouched. On a host that keeps no session transcript the analysis
+ *     may instead carry `TIER_DECLARED_LINE` directly under its `Served-tier:`
+ *     line (ruling record 7463159328) and is planned with no evidence; beside
+ *     `--tier-evidence`, or on a host that keeps one, that line is refused —
+ *     the same judge's verdict, never a second one here.
  *
  * ## The transport — `OS_FLEET_TRANSPORT` direct | dispatch | auto
  *
@@ -119,6 +123,7 @@ import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DECISION_FACET_MARKER, EXIT_PREREQUISITE_NOT_MET, PROXY_FLAG, SEAT_SIGNATURE_SHAPE, proxyRearmPlan, resolveSweepRepo, signatureRefusal } from './check-half-states.mjs';
 import { analysisTierEvidenceRefusal, recordTierEvidenceRefusalText } from './post-stamped.mjs';
+import { TIER_DECLARED_LINE } from './record-recognisers.mjs';
 // The self-test's transcript fixtures name the tier by the constants' own values, ⛔ never a spelled model id.
 import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME } from './dispatch-gates.mjs';
 import { EXIT_UNCONFIRMED, exitForResult, matchRunAnnotations, packRequest, parseRelayAnnotation, relayAnnotationMessage, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
@@ -481,7 +486,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay transport: ONE dispatch carrying the create, the card found by title since the dispatch, and an accepted dispatch with no run UNCONFIRMED under auto too — never the direct POST': 9,
   'the retired lane aliases: a domain:engine / services / cli / rest --label is sent as domain:server on either transport, the dry run and the read-back say so, a live domain:* label passes untouched, and nothing is refused': 8,
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
-  'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched': 10,
+  'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes, or on the declared line where the host keeps none — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched':12,
 });
 const SELF_TEST_BATTERY_FLOOR = 9;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -557,7 +562,7 @@ export async function selfTest() {
   }
 
   // ── the analysis tier ─────────────────────────────────────────────────────
-  battery('the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched');
+  battery('the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes, or on the declared line where the host keeps none — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched');
   {
     const tierDir = mkdtempSync(join(tmpdir(), 'issue-create-tier-'));
     try {
@@ -588,6 +593,27 @@ export async function selfTest() {
       t('structural: the judge is post-stamped.mjs\'s analysis half, imported — ⛔ never restated here, and ⛔ never the record half', /import \{[^}]*\banalysisTierEvidenceRefusal\b[^}]*\} from '\.\/post-stamped\.mjs';/u.test(own) && !/function\s+(analysisTierEvidenceRefusal|recordTierEvidenceRefusal|readDecisionAnalysisTier)\b/u.test(own) && !/\brecordTierEvidenceRefusal\(/u.test(own));
       t('⭐ a card body QUOTING a `## Contract review` record with an at-tier line is planned with no evidence — bare or fenced', plan('quoted-record.md').ok && plan('fenced-record.md').ok, true, [...plan('quoted-record.md').errors, ...plan('fenced-record.md').errors].join(' | '));
       t('⛔ …while an analysis body that quotes a fenced record is still judged on its own at-tier line', plan('analysis-quoting.md').ok === false && plan('analysis-quoting.md', `--tier-evidence=${atTier}`).ok === true);
+      // Ruling record 7463159328 on the analysis half: the declared line, on a fake HOME either way (post-stamped's pins, on a new card).
+      const { mkdirSync } = await import('node:fs');
+      tierFiles['declared.md'] = analysis(CONTRACT_REVIEW_TIER_NAME).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
+      const bareHome = join(tierDir, 'home-bare');
+      mkdirSync(join(bareHome, '.claude', 'projects', '-home-user'), { recursive: true });
+      const keptHome = join(tierDir, 'home-kept');
+      mkdirSync(join(keptHome, '.claude', 'projects', '-home-user'), { recursive: true });
+      writeFileSync(join(keptHome, '.claude', 'projects', '-home-user', 'SESSION.jsonl'), '{}\n');
+      const onHome = (home, fn) => {
+        const saved = [process.env.HOME, process.env.CLAUDE_CONFIG_DIR];
+        process.env.HOME = home;
+        delete process.env.CLAUDE_CONFIG_DIR;
+        try {
+          return fn();
+        } finally {
+          if (saved[0] === undefined) delete process.env.HOME; else process.env.HOME = saved[0];
+          if (saved[1] !== undefined) process.env.CLAUDE_CONFIG_DIR = saved[1];
+        }
+      };
+      t('⭐ DECLARED: on a host that keeps no session transcript, an analysis body carrying the line right under `Served-tier:` is planned with NO --tier-evidence', onHome(bareHome, () => plan('declared.md').ok), true, onHome(bareHome, () => plan('declared.md').errors.join(' | ')));
+      t('⛔ …on a host that KEEPS a session transcript it is refused, saying why; beside --tier-evidence it is refused whatever the transcript reads', onHome(keptHome, () => plan('declared.md').errors.some((e) => e.startsWith('issue-create: REFUSED — this decision analysis') && e.includes('keeps a session transcript'))) && onHome(bareHome, () => [atTier, offTier].every((ev) => plan('declared.md', `--tier-evidence=${ev}`).errors.some((e) => e.includes('says no transcript was judged')))));
     } finally {
       rmSync(tierDir, { recursive: true, force: true });
     }
@@ -870,6 +896,8 @@ const USAGE = [
   '  A body that is a decision analysis (the four-facet marker outside code, or an `Analysed-by:` line) declaring',
   '  `Served-tier: CONTRACT_REVIEW_TIER` is REFUSED unless --tier-evidence=PATH names the analysing run\'s transcript and',
   '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local.',
+  `  On a host that keeps no session transcript, \`${TIER_DECLARED_LINE}\` directly under the`,
+  '  analysis\'s `Served-tier:` line stands in for it (ruling 7463159328); beside --tier-evidence, or where a transcript is kept, refused.',
   `  Exits: 0 created and read back · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_READ_BACK_MISMATCH} read-back mismatch · ${EXIT_PLATFORM_REFUSAL} platform refused · ${EXIT_UNCONFIRMED} dispatched but UNCONFIRMED · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
 ].join('\n');
 
