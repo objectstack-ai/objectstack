@@ -122,7 +122,10 @@ export function continuationDelegationOf(
  * parked: a batch a delegated delete wakes is woken only bounded as that
  * delegation.
  */
-export type DeletionWake = ReturnType<typeof continuationDelegationOf> | { unbindable: true };
+export type DeletionWake =
+  | ReturnType<typeof continuationDelegationOf>
+  | ({ resumedBy: string; impersonatedBy?: string } & ApprovalDecisionDelegation)
+  | { unbindable: true };
 
 export function deletionDelegationOf(context: ExecutionContext | undefined): DeletionWake {
   try {
@@ -184,9 +187,10 @@ export const MAX_PARENT_CHAIN_HOPS = 32;
  * The parked runs above the nested run `runId`, nearest first, as the engine
  * reads them (`suspensionOf`, one keyed read per run): each a run that ends
  * of the one below it wakes. At most `limit` parents are read; `complete` is
- * false when the walk stopped on that bound or on a parent it had already
- * read, before reaching a run that wakes no parent. `'unknown'` when the
- * engine cannot be asked. Rejects when the store cannot be read.
+ * false when the walk stopped on that bound, on a parent it had already
+ * read, or on a named parent that is not parked, before reaching a run that
+ * wakes no parent. `'unknown'` when the engine cannot be asked. Rejects when
+ * the store cannot be read.
  */
 async function parentChainOf(
   automation: ApprovalResumeSurface | undefined,
@@ -203,7 +207,10 @@ async function parentChainOf(
     if (seen.has(parentRunId) || parents.length >= limit) return { parents, complete: false };
     seen.add(parentRunId);
     run = await automation.suspensionOf(parentRunId);
-    if (run) parents.push(run);
+    // A named parent that is not parked (still starting, stranded, ended or
+    // cancelled) cannot be read to its person: the walk does not finish.
+    if (!run) return { parents, complete: false };
+    parents.push(run);
   }
   return { parents, complete: true };
 }
@@ -220,8 +227,9 @@ function personOf(run: ParkedRun): string | undefined {
  * any run above it in its parent chain belongs to another person than the
  * one the agent acts for: ending the child wakes its parent, and each parent
  * that ends wakes the one above it. The whole chain is read, up to
- * {@link MAX_PARENT_CHAIN_HOPS} parents; a chain the walk cannot finish is
- * refused. A person's own identity is their delegator, else their user, so
+ * {@link MAX_PARENT_CHAIN_HOPS} parents; a chain the walk cannot finish
+ * (past that bound, looping back on a run already read, or naming a parent
+ * that is not parked) is refused. A person's own identity is their delegator, else their user, so
  * the person's own agent on a chain they started themselves passes. A
  * parent that names no person is not judged. The send-back's 403 envelope
  * ({@link delegatedContinuationRefusal}), thrown before anything is written.
@@ -259,7 +267,8 @@ export async function refuseDelegatedMoveOfAnotherPersonsRun(
  * another person than the one the agent acts for, the batch continues as
  * its own person on an empty ceiling, never as the agent. A batch that runs
  * as its person's delegation keeps its own agent client, as the engine's
- * wake of such a parent does. Read before the item is cancelled, while its
+ * wake of such a parent does, and the batch's own impersonation stamp, as
+ * that wake does too. Read before the item is cancelled, while its
  * suspension still names its parent. Only the batch is read here: each run
  * above it is judged by the engine when the batch ends. A wake made in
  * person, or for the batch's own person, is returned unchanged; one whose
@@ -284,9 +293,11 @@ export async function deletionWakeForRunOwner(
   const owner = personOf(batch);
   if (owner === undefined || owner === wake.onBehalfOf.userId) return wake;
   const clientId = typeof batch.clientId === 'string' && batch.clientId !== '' ? batch.clientId : undefined;
+  const impersonatedBy = typeof batch.impersonatedBy === 'string' && batch.impersonatedBy !== '' ? batch.impersonatedBy : undefined;
   return {
     resumedBy: owner, onBehalfOf: { userId: owner },
     ...(clientId ? { performedBy: { clientId } } : {}),
     permissions: [],
+    ...(impersonatedBy ? { impersonatedBy } : {}),
   };
 }

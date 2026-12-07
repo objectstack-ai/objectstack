@@ -748,7 +748,14 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       expect(top).toMatchObject({ person: 'usr_mia' });
       expect(top?.parentRunId).toBeUndefined();
       expect(top?.clientId, 'a run made in person names no agent client').toBeUndefined();
+      expect(top?.impersonatedBy, 'a run no administrator started names no impersonation stamp').toBeUndefined();
       expect(await automation.suspensionOf('run_unknown')).toBeUndefined();
+    });
+
+    it('a parked run started under an impersonating administrator names that administrator', async () => {
+      const res = await automation.execute('dlg_bubble_sub', { ...person(), impersonatedBy: 'usr_admin' } as never);
+      expect(res.status, JSON.stringify(res)).toBe('paused');
+      expect(await automation.suspensionOf(res.runId!)).toMatchObject({ person: 'usr_mia', impersonatedBy: 'usr_admin' });
     });
   });
 });

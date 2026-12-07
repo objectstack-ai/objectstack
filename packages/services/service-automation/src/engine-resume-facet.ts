@@ -362,20 +362,25 @@ export class ResumeFacet {
     static async suspensionOf(
         this: Pick<ResumeHost, 'loadSuspendedRunStrict'>,
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string; impersonatedBy?: string } | undefined> {
         const run = await this.loadSuspendedRunStrict(runId);
         if (!run) return undefined;
         // Rule: an agent never moves another person's run. The parent a nested run wakes,
         // the person the run belongs to, and the agent client it acts through when it runs as its
-        // person's delegation, for the approvals doors that judge that rule.
+        // person's delegation, for the approvals doors that judge that rule; and the
+        // administrator the run's own context names as impersonating its user, which a
+        // wake as the run's own person keeps.
         const parentRunId = (run.context as Record<string, unknown> | undefined)?.$parentRunId;
         const person = runPersonOf(run.context);
         const clientId = runDelegatedClientOf(run.context);
+        const stamp = (run.context as Record<string, unknown> | undefined)?.impersonatedBy;
+        const impersonatedBy = typeof stamp === 'string' && stamp.trim() !== '' ? stamp.trim() : undefined;
         return {
             runId: run.runId, flowName: run.flowName, nodeId: run.nodeId, correlation: run.correlation,
             ...(typeof parentRunId === 'string' && parentRunId !== '' ? { parentRunId } : {}),
             ...(person ? { person } : {}),
             ...(clientId ? { clientId } : {}),
+            ...(impersonatedBy ? { impersonatedBy } : {}),
         };
     }
 

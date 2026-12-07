@@ -323,12 +323,14 @@ export interface ApprovalResumeSurface {
      * them leaves a delegated agent's act refused where the request's row
      * names a root run other than its own run, and a delegated delete leaves
      * the batch parked. `clientId` is the agent client a run that runs as its
-     * person's delegation acts through, which a batch another person's agent's
-     * delete wakes keeps.
+     * person's delegation acts through, and `impersonatedBy` the administrator
+     * a run's own context names as impersonating its user; a batch another
+     * person's agent's delete wakes keeps both.
      */
     parentRunId?: string;
     person?: string;
     clientId?: string;
+    impersonatedBy?: string;
   } | undefined>;
   /**
    * [#28230] The run parked at a `map` node on the item run `itemRunId`, or

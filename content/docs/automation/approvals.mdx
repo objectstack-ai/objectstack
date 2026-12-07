@@ -1020,7 +1020,8 @@ end the request included) or `recall` an agent asks for on a request in a
 `subflow` child or a `map` item is refused `403 PERMISSION_DENIED`, with
 nothing recorded, when any parent run above it belongs to another person than
 the user the agent acts for (a run belongs to the user it acts for, else to
-its own user); that person acts in person. A record delete such an agent makes
+its own user), or when a parent the child names is not parked; that person
+acts in person. A record delete such an agent makes
 voids the item all the same, and the batch continues as its own person on an
 empty consented scope. A `revise` (send back)
 an agent asks for is refused `403 PERMISSION_DENIED` before anything is
