@@ -1,6 +1,7 @@
 ---
 '@objectstack/cloud-connection': patch
 '@objectstack/spec': patch
+'@objectstack/cli': patch
 ---
 
 fix(cloud-connection): an unmanaged copy stays "installed as a copy" after a redeploy and on every replica — the install-local door keeps its copy record in the environment's database (`sys_unmanaged_copy`)
@@ -29,3 +30,6 @@ Metadata-protocol: none
   that refuses to register the object is logged at `error` with the consequence.
 - `@objectstack/spec`: `PLATFORM_OBJECTS_BY_PACKAGE['cloud-connection']` (and so `PLATFORM_PROVIDED_OBJECT_NAMES`) lists
   `sys_unmanaged_copy`.
+- `@objectstack/cli`: `os migrate plan` / `apply` compose the install-local door that `os serve` mounts (under
+  `serve`'s own wiring rule, `OS_CLOUD_URL=off` included) for its declarations, so `sys_unmanaged_copy` is a table the
+  plan examines and creates, as the serving boot does.
