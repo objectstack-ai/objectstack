@@ -38,7 +38,7 @@ import {
   Strikethrough,
   TextQuote,
 } from 'lucide-react';
-import { Button, cn, Input, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
+import { Button, cn, Input, isImeKey, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/react';
 import { sanitizeHtml } from '../sanitizedHtml.js';
 import { RICH_TEXT_DOCUMENT_CLASS } from '../richTextDisplay.js';
@@ -239,23 +239,26 @@ function LinkButton({ editor, active, disabled }: { editor: Editor; active: bool
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
-        <form
-          className="flex items-center gap-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            apply();
-          }}
-        >
+        {/* No <form> here: the popover portals out of the DOM, but React's
+            synthetic events follow the component tree, so a submit (or an
+            Enter) would reach the record form hosting this field and save it. */}
+        <div className="flex items-center gap-1">
           <Input
             autoFocus
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || isImeKey(event)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              apply();
+            }}
             placeholder="https://"
             aria-label={t('fields.richText.editor.linkAddress', { defaultValue: 'Link address' })}
             className="h-8 text-sm"
             data-testid="richtext-link-input"
           />
-          <Button type="submit" size="sm" className="h-8" disabled={!href} data-testid="richtext-link-apply">
+          <Button type="button" size="sm" className="h-8" disabled={!href} data-testid="richtext-link-apply" onClick={apply}>
             {t('fields.richText.editor.linkApply', { defaultValue: 'Apply' })}
           </Button>
           {active && (
@@ -273,7 +276,7 @@ function LinkButton({ editor, active, disabled }: { editor: Editor; active: bool
               {t('fields.richText.editor.linkRemove', { defaultValue: 'Remove' })}
             </Button>
           )}
-        </form>
+        </div>
       </PopoverContent>
     </Popover>
   );

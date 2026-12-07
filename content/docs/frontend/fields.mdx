@@ -89,7 +89,7 @@ ObjectUI comes with built-in support for the standard [ObjectStack Protocol](htt
 ## Rich text
 
 A `richtext` field stores HTML and is edited as formatted text: one toolbar row, no tags in sight. The editor loads
-on the first open of such a field, never with the page. It writes only what the read face's sanitizer keeps, so a
+when a form first draws such a field, never in the first page load. It writes only what the read face's sanitizer keeps, so a
 saved value renders the same way it was edited. A stored value with markup the editor cannot keep (a table, an
 image, a styled span) opens as HTML source with a one-line notice instead, so opening and saving it removes
 nothing. Pasted text keeps basic formatting; pasted images are dropped. `markdown` and `html` fields keep their

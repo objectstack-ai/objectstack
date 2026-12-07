@@ -83,8 +83,8 @@ Supported types out of the box:
 
 A `richtext` field is edited as formatted text with one toolbar row (bold,
 italic, strikethrough, H2, H3, bulleted and numbered lists, quote, inline code,
-link, clear formatting), built on TipTap and loaded in its own chunk on the
-first open. The editor writes only elements the read sanitizer keeps, and is
+link, clear formatting), built on TipTap and loaded in its own chunk when a
+form first draws such a field. The editor writes only elements the read sanitizer keeps, and is
 seeded with the sanitizer's output. A stored value with markup it cannot keep
 opens in the source editor with a notice, so opening and saving drops nothing;
 opening never writes. Paste keeps basic formatting and drops images.

@@ -122,6 +122,40 @@ describe('RichTextField — richtext is edited as formatted text (objectstack#40
     expect(onChange).toHaveBeenLastCalledWith('<p><a href="https://example.com">hello</a></p>');
   });
 
+  // The link popover portals out of the DOM, but React events follow the
+  // component tree: a submit or an Enter inside it would reach the record form
+  // that hosts the field, whose submit is Save.
+  it.each([
+    ['Apply', (input: HTMLElement) => {
+      void input;
+      fireEvent.click(screen.getByTestId('richtext-link-apply'));
+    }],
+    ['Enter', (input: HTMLElement) => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    }],
+  ])('applying a link with %s writes it and leaves the host form unsubmitted', async (_how, applyLink) => {
+    const onChange = vi.fn();
+    const onHostSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const onHostKeyDown = vi.fn();
+    render(
+      <form onSubmit={onHostSubmit} onKeyDown={onHostKeyDown}>
+        <RichTextField value="<p>hello</p>" onChange={onChange} field={richtext} />
+      </form>,
+    );
+    await screen.findByTestId('richtext-editor');
+    const editor = editorOf(document.querySelector<HTMLElement>('[contenteditable="true"]')!);
+    act(() => {
+      editor.commands.selectAll();
+    });
+    fireEvent.click(screen.getByTestId('richtext-toolbar-link'));
+    const input = await screen.findByTestId('richtext-link-input');
+    fireEvent.change(input, { target: { value: 'example.com' } });
+    applyLink(input);
+    expect(onChange).toHaveBeenLastCalledWith('<p><a href="https://example.com">hello</a></p>');
+    expect(onHostSubmit).not.toHaveBeenCalled();
+    expect(onHostKeyDown).not.toHaveBeenCalled();
+  });
+
   it('clearing the text stores an empty value, not an empty paragraph', async () => {
     const { editor, onChange } = await openEditor('<p>hello</p>');
     act(() => {
