@@ -271,7 +271,7 @@ describe('MetadataResourceEditPage — a served draft is taken as-is, never spre
     renderEditor('report', 'pipeline');
 
     // The REAL inspector's type picker (objectui#10746's producer).
-    const picker = await screen.findByRole('combobox', { name: 'Report type' }, { timeout: 8000 });
+    const picker = await screen.findByRole('combobox', { name: 'Report format' }, { timeout: 8000 });
     await userEvent.click(picker);
     await userEvent.click(await screen.findByRole('option', { name: 'Joined' }));
 

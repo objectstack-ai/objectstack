@@ -80,6 +80,10 @@ const de = {
     collapse: 'Einklappen',
     addToFavorites: "Zu Favoriten hinzufügen",
     removeFromFavorites: "Aus Favoriten entfernen",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favorit in {{app}}",
+    openInApp: "In {{app}} öffnen",
+    unstar: "Aus Favoriten entfernen",
     loading: "Wird geladen…",
     save: "Speichern",
     discard: "Verwerfen",
@@ -3256,6 +3260,15 @@ const de = {
       socialButton: "Mit {provider} registrieren",
       orText: "oder mit E-Mail fortfahren",
       captchaRetry: "Erneut versuchen",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} und der {{privacy}} zu.",
+        termsOnly: "Mit dem Erstellen eines Kontos stimmen Sie den {{terms}} zu.",
+        privacyOnly: "Mit dem Erstellen eines Kontos nehmen Sie die {{privacy}} zur Kenntnis.",
+        terms: "Nutzungsbedingungen",
+        privacy: "Datenschutzerklärung",
+      },
       errors: {
         userExists: "Ein Konto mit dieser E-Mail existiert bereits. Versuchen Sie sich anzumelden.",
         selfRegistrationClosed: "Die Selbstregistrierung ist in diesem System nicht möglich. Bitten Sie einen Administrator um eine Einladung.",
@@ -3545,7 +3558,8 @@ const de = {
     default: "Meine Organisation",
     switch: "Organisation wechseln",
     createTitle: "Organisation erstellen",
-    createDescription: "Eine Organisation ist ein gemeinsamer Raum für Ihr Team zur Zusammenarbeit.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Eine Organisation ist der gemeinsame Bereich Ihres Teams. Beim Erstellen wird auch ihre Umgebung eingerichtet, in der die Apps und Daten Ihres Teams liegen.",
     createButton: "Organisation erstellen",
     nameLabel: "Name der Organisation",
     namePlaceholder: "z.B. Acme Inc",
@@ -3933,7 +3947,7 @@ const de = {
     appOpened: "{{time}}",
     open: "Öffnen",
     recentApps: {
-      title: "Zuletzt geöffnet",
+      title: "Zuletzt",
       itemType: {
         object: "Objekt",
         dashboard: "Dashboard",
@@ -4986,6 +5000,8 @@ const de = {
       stepCount_other: "{{count}} Schritte",
       expand: "Schritte anzeigen",
       collapse: "Schritte ausblenden",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Antwort wird geschrieben…",
     },
     build: {
       issuesSummary: "Einige Teile dieses Builds müssen noch korrigiert werden. Bitte den Assistenten, die Probleme zu beheben, dann repariert er sie.",

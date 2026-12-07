@@ -28,17 +28,22 @@
  * `negotiatedTranslationLocale` in `@objectstack/rest`): a `zh-Hans` or `zh`
  * console on a stack holding `zh-CN` is the `zh-CN` request. Unless that
  * negotiated language is the authored one (the server walks no chain then),
- * it fetches each fallback locale's bundle too, keeping its `flows` group. It lays them beside the app namespace
- * (`withDeclaredFlowsFallback`, `@object-ui/i18n`), where the flow-label
- * readers find them, so a flow label `lang` does not carry reads the fallback
- * locale's text, as the server's own reads do. A server that declares no chain
- * costs nothing more: the locale list is the page load's one shared read
- * (`./localesRead.ts`, cloud#4964), the one `loadLocales` makes for the globe
- * menu, and the answer is exactly what it was. Either extra read failing
- * degrades to that same answer.
+ * it lays the chain beside the app namespace (`withDeclaredFlowsFallback`,
+ * `@object-ui/i18n`), where the flow-label readers find it, so a flow label
+ * `lang` does not carry reads the fallback locale's text, as the server's own
+ * reads do. A server that declares no chain costs nothing more: the locale
+ * list is the page load's one shared read (`./localesRead.ts`, cloud#4964),
+ * the one `loadLocales` makes for the globe menu, and the answer is exactly
+ * what it was. Either extra read failing degrades to that same answer.
+ *
+ * The fallback locales' bundles are NOT fetched here (objectstack#39930): the
+ * chain names them as deferred, and the first flow-label read in `lang`
+ * fetches each one through `fetchFallbackFlows`, once, keeping its `flows`
+ * group. A page that names no flow never asks for them.
  */
 import {
   isSpecTranslationData,
+  setDeclaredFlowsFetcher,
   transformSpecTranslations,
   withDeclaredFlowsFallback,
   type DeclaredFlowsFallback,
@@ -113,38 +118,31 @@ const sameTag = (a: string, b: string) => {
   return tag !== undefined && tag === platformLocaleTagOf(b);
 };
 
+/** One fallback locale's `flows` group, fetched when a flow label is first read. */
+async function fetchFallbackFlows(code: string): Promise<FlowsTranslation | undefined> {
+  const translations = await fetchTranslations(code);
+  const flows = translations?.flows;
+  return flows && typeof flows === 'object' ? (flows as FlowsTranslation) : undefined;
+}
+
 /**
- * The fallback locales' `flows` groups for `lang`, or `undefined` when there
- * is nothing to lay beside its bundle: no declared chain, or `lang`,
- * negotiated against the server's locales, is the authored language (the
- * resolvers walk no chain for it).
+ * The declared chain to lay beside `lang`'s bundle, its fallback locales
+ * deferred to the first flow-label read, or `undefined` when there is nothing
+ * to lay: no declared chain, or `lang`, negotiated against the server's
+ * locales, is the authored language (the resolvers walk no chain for it).
  */
-async function declaredFlowsFallback(
-  lang: string,
-  declared: DeclaredChain | null,
-): Promise<DeclaredFlowsFallback | undefined> {
+function declaredFlowsFallback(lang: string, declared: DeclaredChain | null): DeclaredFlowsFallback | undefined {
   if (!declared) return undefined;
   const locale = resolveLocaleAmong(lang, declared.codes) ?? lang;
   if (declared.sourceLocale && sameTag(locale, declared.sourceLocale)) return undefined;
-  const bundles: DeclaredFlowsFallback['bundles'] = {};
-  await Promise.all(
-    declared.fallbackChain
-      .filter((code) => !sameTag(code, locale))
-      .map(async (code) => {
-        try {
-          const translations = await fetchTranslations(code);
-          const flows = translations?.flows;
-          if (flows && typeof flows === 'object') bundles[code] = { flows: flows as FlowsTranslation };
-        } catch (err) {
-          console.warn(`[i18n] Failed to load fallback translations for '${code}':`, err);
-        }
-      }),
-  );
+  const deferred = declared.fallbackChain.filter((code) => !sameTag(code, locale));
+  if (deferred.length > 0) setDeclaredFlowsFetcher(fetchFallbackFlows);
   return {
     locale,
     fallbackChain: declared.fallbackChain,
     ...(declared.sourceLocale ? { defaultLocale: declared.sourceLocale } : {}),
-    bundles,
+    bundles: {},
+    ...(deferred.length > 0 ? { deferred } : {}),
   };
 }
 
@@ -156,7 +154,7 @@ export async function loadLanguage(lang: string): Promise<Record<string, unknown
     if (!isSpecTranslationData(translations)) return translations;
     return withDeclaredFlowsFallback(
       transformSpecTranslations(translations),
-      await declaredFlowsFallback(lang, declared),
+      declaredFlowsFallback(lang, declared),
     );
   } catch (err) {
     console.warn(`[i18n] Failed to load translations for '${lang}':`, err);

@@ -21,6 +21,8 @@ const en = {
       all: 'All',
       noApprovedYet: 'No apps have been approved for the marketplace yet.',
       noMatchFilters: 'No apps match your filters.',
+      // objectstack#39869 item 5 — the way on under an empty catalog.
+      emptyNextStep: 'You can also start from a blank app and build it yourself.',
       noDescription: 'No description provided.',
       back: 'Back to marketplace',
       browseLink: 'Browse the marketplace →',
@@ -46,6 +48,7 @@ const en = {
       detail: {
         homepage: 'Homepage',
         installedV: 'Installed · v{{version}}',
+        installedAsCopy: 'Installed as a copy · {{base}}',
         upToDate: 'Up to date',
         about: 'About',
         noReadme: 'No readme provided.',
