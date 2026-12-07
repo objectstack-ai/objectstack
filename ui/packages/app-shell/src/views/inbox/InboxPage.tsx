@@ -42,6 +42,7 @@ import { objectHostAppSegment, type ObjectHostApp } from '../../utils/objectHost
 import { groupNotifications, type InboxNotification } from '../../layout/inboxGrouping.js';
 import { approvalRequestTitle } from '../../layout/InboxApprovalItem.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
+import { ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { useShellPageActionsSlot } from '../../layout/shellPageActionsSlot.js';
 import {
@@ -358,7 +359,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
               kind={<ActivityObjectLabel objectName={a.objectName} />}
               time={a.timestamp}
               title={a.user}
-              summary={a.description}
+              summary={<ActivityLineText item={a} />}
               onSelect={pick}
             />
           ))}
@@ -462,7 +463,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
         <>
           <InboxDetailHeader
             meta={<><ActivityObjectLabel objectName={a.objectName} /> · {a.user}</>}
-            title={a.description}
+            title={<ActivityLineText item={a} />}
             onOpenFull={a.recordId ? () => leaveTo(`/apps/${host}/${a.objectName}/record/${encodeURIComponent(a.recordId!)}`) : undefined}
             onBack={back}
           />

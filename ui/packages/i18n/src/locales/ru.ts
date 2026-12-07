@@ -1528,6 +1528,7 @@ const ru = {
     longContentDiscardPrompt: 'Отменить изменения?',
     longContentKeepEditing: 'Продолжить редактирование',
     longContentDiscard: 'Отменить',
+    editInForm: 'Изменить в форме',
     systemActor: "Система",
     impersonatedActor: "{{admin}} от имени {{user}}",
     unknownUser: "Неизвестно",

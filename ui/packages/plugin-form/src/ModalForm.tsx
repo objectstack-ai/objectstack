@@ -205,6 +205,14 @@ export interface ModalFormSchema {
   customFields?: FormField[];
 
   /**
+   * The field the dialog opens at (objectstack#40011): its section is drawn
+   * open (its tab active, in the tabbed layout), and focus goes to its control,
+   * scrolled into view, instead of the first editable field. A name the form
+   * does not draw falls back to the first editable field.
+   */
+  focusField?: string;
+
+  /**
    * Whether the modal is open.
    * @default true
    */
@@ -487,7 +495,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // objectui#13130 — the dialog opens on its first editable field, not on its
   // Close button: the body loads after the content mounts, so Radix's own
   // first-tabbable pick found only Close. See `initialFieldFocus.ts`.
-  const initialFieldFocus = useInitialFieldFocus();
+  const initialFieldFocus = useInitialFieldFocus(schema.focusField);
 
   // `form.sections[].group` (objectui#11542): a section that points `group` at
   // one of the object's `fieldGroups` becomes the section that group declares,
@@ -1057,6 +1065,12 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
     id: formId,        // Link external submit button via form attribute
   };
 
+  // objectstack#40011 — a section holding the field the dialog opens at is
+  // drawn open until the person toggles it; `undefined` leaves the section's
+  // declared state.
+  const opensAtFocusField = (body: readonly { name?: string }[]): false | undefined =>
+    schema.focusField && body.some((f) => f.name === schema.focusField) ? false : undefined;
+
   const renderContent = () => {
     if (error instanceof RecordNotFoundError) {
       return <RecordNotFoundState testId="modal-form-record-not-found" />;
@@ -1133,7 +1147,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             // the tabbed layout never asks, and never reports.
             resolveCollapse: () =>
               resolveSectionCollapse(section, {
-                live: collapsedSections[key],
+                live: collapsedSections[key] ?? opensAtFocusField(body),
                 title,
                 description: section.description,
                 where: `ModalForm section '${key}' of object '${schema.objectName}'`,
@@ -1180,7 +1194,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           // objectstack-ai/objectstack#26843 — the authored opening tab and
           // strip position, which this arm dropped. The renderer opens on
           // `defaultFieldTab` only when it names a tab it drew.
-          defaultFieldTab: schema.defaultTab,
+          // objectstack#40011 — opened at a field, the tab holding it.
+          defaultFieldTab:
+            groups.find((g) => g.fields.some((f) => f.name === schema.focusField))?.key ?? schema.defaultTab,
           fieldTabsPosition: schema.tabPosition,
         };
         return <SchemaRenderer schema={tabbedFormSchema} />;
@@ -1240,7 +1256,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
         // has always handed this route and this route used to drop
         // (objectui#9849 step two — director ruling letter E, item 1).
         const collapse = resolveSectionCollapse(section, {
-          live: collapsedSections[key],
+          live: collapsedSections[key] ?? opensAtFocusField(body),
           title,
           description: section.description,
           where: `ModalForm field group '${key}' of object '${schema.objectName}'`,

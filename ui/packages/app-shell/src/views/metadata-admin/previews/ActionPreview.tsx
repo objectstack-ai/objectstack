@@ -55,6 +55,7 @@ import {
 import type { ActionParam } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
 import { actionCopySource, isActionCopyEnvelope } from '@object-ui/core';
+import type { ResultDialogSpec } from '@object-ui/core';
 import { paramDegradesWithoutTarget, paramToField } from '../../../utils/paramToField.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
@@ -74,19 +75,13 @@ import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShe
  *     branches in `renderFieldMock` survived — see the note there.
  */
 
-interface ResultDialogField {
-  path: string;
-  label?: string | { en?: string };
-  format?: 'qrcode' | 'code-list' | 'secret' | 'text' | 'json';
-}
-
-interface ResultDialog {
-  title?: string | { en?: string };
-  description?: string | { en?: string };
-  acknowledge?: string | { en?: string };
-  format?: 'qrcode' | 'code-list' | 'secret' | 'text' | 'json';
-  fields?: ResultDialogField[];
-}
+/*
+ * No local result-dialog shape either (objectstack#39428). The copy that sat
+ * here listed five answer-field formats by hand and had fallen behind the
+ * spec's set (`table`, then `datetime`). `ResultDialogSpec` is derived from
+ * the spec's `Action.resultDialog` member by member, so the format word this
+ * preview draws is typed by the one closed set the console renders.
+ */
 
 /**
  * The text a copy value shows: a string, an `I18nLabel` map's English (else
@@ -224,7 +219,7 @@ export function ActionPreview({ name, draft, locale }: MetadataPreviewProps) {
   const confirmText = localize(d.confirmText);
   const successMessage = localize(d.successMessage);
   const params: ActionParam[] = Array.isArray(d.params) ? (d.params as ActionParam[]) : [];
-  const resultDialog = d.resultDialog as ResultDialog | undefined;
+  const resultDialog = d.resultDialog as ResultDialogSpec | undefined;
   const body = d.body as { language?: string; source?: string } | undefined;
   const objectName = (d.objectName as string | undefined) || undefined;
   const visible = d.visible as unknown;
@@ -742,7 +737,7 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
   }
 }
 
-function ResultDialogMock({ dialog, locale }: { dialog: ResultDialog; locale?: string }) {
+function ResultDialogMock({ dialog, locale }: { dialog: ResultDialogSpec; locale?: string }) {
   const title = localize(dialog.title) || tr('engine.actionPreview.result.title', locale);
   const description = localize(dialog.description);
   const acknowledge = localize(dialog.acknowledge) || tr('engine.actionPreview.result.acknowledge', locale);

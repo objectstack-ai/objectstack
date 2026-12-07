@@ -34,7 +34,7 @@ import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPrese
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useOpenedOnce } from '../hooks/useOpenedOnce.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
-import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE } from '../utils/recordFormNavigation.js';
+import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE, readRecordFormFocus, RECORD_FORM_FOCUS_STATE, type RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-view/core';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
@@ -914,6 +914,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // that opened the overlay (`handleEdit` below). The object the router keeps
   // for that entry, so its identity holds until the entry changes.
   const overlayCreateValues = editingRecord ? undefined : readRecordFormCreateValues(location.state);
+  // objectstack#40011 — the field an edit opened from a record page row's
+  // "Edit in form" opens at, carried the same way.
+  const overlayFocusField = editingRecord ? readRecordFormFocus(location.state) : undefined;
 
   // Close the record-form overlay by stripping `?form` in place. Reads the
   // LIVE location (not the hook's render-time snapshot) so it stays a no-op
@@ -1241,7 +1244,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     objects: allObjects,
   });
 
-  const handleEdit = (record: any, objectName?: string) => {
+  const handleEdit = (record: any, objectName?: string, options?: RecordFormOpenOptions) => {
     // objectstack#33111 — a record drawer level edits a record of ITS object,
     // which is not always the route's: the level names it, and the form is
     // then that object's child task (`formObject`, the record-form URL
@@ -1264,7 +1267,12 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       record,
     });
     if (target.kind === 'page') {
-      navigate(target.url);
+      // objectstack#40011 — an edit opened at a field rides that field on the
+      // history entry it pushes (`RECORD_FORM_FOCUS_STATE`), here and below.
+      navigate(
+        target.url,
+        options?.focusField ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } } : undefined,
+      );
       return;
     }
     // Open the overlay via the URL (pushes one history entry → Back closes
@@ -1286,7 +1294,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     const createValues = recordFormCreateValues(record);
     setSearchParams(
       sp,
-      createValues ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } } : undefined,
+      createValues
+        ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } }
+        : options?.focusField
+          ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
+          : undefined,
     );
   };
 
@@ -1821,6 +1833,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 objectName: formObjectDef.name,
                 mode: editingRecord ? 'edit' : 'create',
                 recordId: editingRecord?.id,
+                focusField: overlayFocusField,
                 // Child create task (objectstack-ai/objectstack#2604 D3): pre-link the parent from the
                 // `formLink` URL param (refresh-safe — the link survives).
                 // Otherwise a create seeded by its opener (objectui#12291 — the
