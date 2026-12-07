@@ -99,9 +99,15 @@ operation: when any applicable policy declares `check`, only those decide
 (OR-combined); else each applicable `using` stands in. A non-blank `check` on a
 `select`/`delete` policy is refused. Default deny, among the policies that
 apply: a row none admits is denied, an unevaluable policy fails closed; when
-none applies the policies restrict nothing — an
-`update`/`delete` target with no write-class `using` is bounded by the caller's
-`select` policies.
+none applies they restrict nothing — an
+`update`/`delete` with no write-class `using` is bounded by the caller's
+`select` policies. But an `update`/`delete` policy only adds rows to those the
+caller could write without it (on a `controlled_by_parent` detail it bounds
+every row): on `update` the owner, `writeScope` depth, an `edit` share, the
+record's queue and, on `public_read_write`, every internal member, with no
+`using` stand-in. `modifyAllRecords` adds no row beside the policy: its holder
+keeps rows they own or created; an `edit` share or queue gives them nothing.
+To restrict edit, tighten `sharingModel` or declare `check`.
 
 ```typescript
 rowLevelSecurity: [
