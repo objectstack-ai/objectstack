@@ -213,7 +213,7 @@ model: opus
 - 范围按本地验证范围节圈定;`packages/cli` 的卡本地只欠 `unit` 层,`integration` 层声明给 CI。
 - `packages/cli` 卡与 driver/kernel 启动路径的分层跑法住 pm-dispatch `references/dev-traps.md`,碰到才读。
 - diff 改 AI 客户端所见或所为(MCP 工具文本或结果、`skills/**`、问数、文档工具、验收写「agent 会…」)⇒ 报告前欠一次真机核查,照 pm-dispatch `references/dev-live-check.md`。
-- diff 改人在界面上所见 ⇒ PR 正文欠 `## Screenshots` 并对界面质量线自检,照 pm-dispatch `references/dev-ui-quality.md`。
+- diff 触界面 ⇒ 欠不欠 `## Screenshots` 与界面质量自检、欠多少,照 pm-dispatch `references/dev-ui-quality.md`。
 - Draft PR 指向 `main`,正文首行 `Fixes #<n>`;合并不应关卡时用 `Part of #<n>`,并说明留下哪一半。
 - ⛔ 不为压 3,000 行人审线拆卡:超线一个 PR 走人审。
 - 全量 dogfood ⛔ 不在本地跑:标题带 `!` 或 `Clause-②:` 带 `(narrowing)` 臂(yes/no 皆算)⇒ 席位给 PR 挂 `needs:dogfood-battery`,CI 在其 head 跑三段。

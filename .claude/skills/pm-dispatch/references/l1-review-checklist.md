@@ -62,8 +62,8 @@
 
 ## 界面质量
 
-- diff 改人在界面上所见(按 diff 判,⛔ 不按 PR 自述)⇒ 亲自打开 `## Screenshots` 的图,照 `dev-ui-quality.md` 逐条判界面质量线。
-- 缺截图、缺宽度或缺验收点名的状态 ⇒ REWORK;⛔ 不凭测试绿或 dev 自检放行。
+- diff 触界面 ⇒ 欠什么照 `dev-ui-quality.md` 判(按 diff,⛔ 不按 PR 自述);亲自打开 `## Screenshots` 的图,照它逐条判质量线。
+- 所欠截图、宽度或验收点名的状态缺一 ⇒ REWORK;⛔ 不凭测试绿或 dev 自检放行。
 - 客户会说简陋或坏了的界面 ⇒ REWORK,点名不过的那条。
 - ACCEPT 评论点名所读截图与逐条结论。
 
