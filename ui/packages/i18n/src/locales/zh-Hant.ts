@@ -5168,6 +5168,10 @@ const zhHant = {
       left_one: '還可繼續 {{count}} 次',
       left_other: '還可繼續 {{count}} 次',
     },
+    turnStopped: {
+      label: '已停止',
+      note: '已完成的變更不會復原。',
+    },
     questionCard: {
       aiAsks: 'AI 問：',
       progress: '第 {{current}}/{{total}} 題',

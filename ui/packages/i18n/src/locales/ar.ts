@@ -5305,6 +5305,10 @@ const ar = {
       left_many: '{{count}} مرة أخرى',
       left_other: '{{count}} مرة أخرى',
     },
+    turnStopped: {
+      label: 'تم الإيقاف',
+      note: 'لا يتم التراجع عن التغييرات التي تمت بالفعل.',
+    },
     questionCard: {
       aiAsks: 'يسأل الذكاء الاصطناعي:',
       progress: 'السؤال {{current}} من {{total}}',

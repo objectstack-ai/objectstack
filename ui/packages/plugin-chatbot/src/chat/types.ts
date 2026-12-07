@@ -84,6 +84,13 @@ export interface ChatbotEnhancedMessage {
    */
   turnEnd?: TurnEndParsed;
   /**
+   * objectstack#40047 — the person stopped this message's turn, and this is
+   * the turn's last message: a stop the server answered as held stopped in
+   * this session, or a stored turn end with `stopped: true`. Draws the
+   * Stopped note under the message (`TurnStoppedNote`).
+   */
+  stopped?: boolean;
+  /**
    * The turn the message belongs to: the id the server stored it under, which
    * the answer's rating routes address. A live answer takes the id of the user
    * message that started its turn (the `turnId` the chat transport sends); a

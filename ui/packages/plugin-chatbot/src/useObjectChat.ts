@@ -14,6 +14,7 @@ import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
 import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
+import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
@@ -246,6 +247,15 @@ export interface UseObjectChatOptions {
    */
   parentConversationId?: string;
   /**
+   * objectstack#40047 — base of the AI service the turn stop route lives under
+   * (e.g. `/api/v1/ai`). With it, Stop (API mode) first sends
+   * `POST {base}/conversations/:id/turns/:turnId/stop` for the turn in flight,
+   * then closes the stream, and a turn the server answers as stopped is
+   * marked `stopped` on its last message. Without it, or for a request that
+   * names no conversation, Stop only closes the stream.
+   */
+  turnStopApiBase?: string;
+  /**
    * System prompt for the assistant.
    */
   systemPrompt?: string;
@@ -340,7 +350,10 @@ export interface UseObjectChatReturn {
     fileParts?: readonly ChatFilePart[],
     extras?: ChatTurnExtras,
   ) => void;
-  /** Stop the current streaming response */
+  /**
+   * Stop the current streaming response. In API mode with `turnStopApiBase`,
+   * the server is told to stop the turn first (objectstack#40047).
+   */
   stop: () => void;
   /** Reload / retry the last assistant message */
   reload: () => void;
@@ -725,6 +738,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     initialMessages,
     conversationId,
     parentConversationId,
+    turnStopApiBase,
     systemPrompt,
     model,
     streamingEnabled = true,
@@ -887,6 +901,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   bodyRef.current = body;
   const headersRef = useRef(headers);
   headersRef.current = headers;
+  // objectstack#40047 — the turn of the last chat request sent, and the turns
+  // the server said it stopped in this session (see `stopTurn.ts`).
+  const inFlightTurnRef = useRef<InFlightTurn | undefined>(undefined);
+  const [stoppedTurnIds, setStoppedTurnIds] = useState<ReadonlySet<string>>(() => new Set());
 
   // Build a transport for API mode that posts to the configured endpoint and
   // forwards conversation/system/model metadata in the request body.
@@ -950,6 +968,8 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         // exactly as the transport's own `headers` option behaved.
         const sendHeaders = new Headers(headersRef.current ?? {});
         new Headers(reqHeaders ?? {}).forEach((value, key) => sendHeaders.set(key, value));
+        // objectstack#40047 — the turn this request runs is the one Stop stops.
+        inFlightTurnRef.current = inFlightTurnOf(req.body as Record<string, unknown>);
         return { ...req, headers: sendHeaders };
       },
     });
@@ -1072,11 +1092,15 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // Each message is stamped with its turn (`assignTurnIds`): a restored one
   // with the turn id its history carried, a live one from the user message
   // that started its turn.
-  const apiMessages: ObjectChatMessage[] = assignTurnIds(
-    uiMessagesToChatMessages(aiMessages, {
-      isStreaming: isLoading,
-    }),
-    restoredTurnIds,
+  // A turn the person stopped is marked on its last message (`stopTurn.ts`).
+  const apiMessages: ObjectChatMessage[] = markStoppedTurns(
+    assignTurnIds(
+      uiMessagesToChatMessages(aiMessages, {
+        isStreaming: isLoading,
+      }),
+      restoredTurnIds,
+    ),
+    stoppedTurnIds,
   ).map((m, idx) => ({
     ...m,
     metadata: (aiMessages[idx] as any)?.metadata,
@@ -1134,6 +1158,19 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     },
     [],
   );
+
+  // objectstack#40047 — Stop tells the server first, then closes the stream.
+  // The stop is not awaited: the stream closes at once, and the turn is
+  // marked stopped only once the server says it holds it stopped.
+  const stopTurn = useCallback(() => {
+    const turn = inFlightTurnRef.current;
+    if (turnStopApiBase && turn && isLoading) {
+      void requestTurnStop(turnStopUrl(turnStopApiBase, turn), headersRef.current).then((held) => {
+        if (held) setStoppedTurnIds((prev) => (prev.has(turn.turnId) ? prev : new Set(prev).add(turn.turnId)));
+      });
+    }
+    stop();
+  }, [turnStopApiBase, isLoading, stop]);
 
   // ---- Local/legacy mode callbacks ----
   const localStop = useCallback(() => {
@@ -1198,7 +1235,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       isLoading,
       error,
       sendMessage,
-      stop,
+      stop: stopTurn,
       reload: regenerate,
       resumeTurn: resumeAvailable ? resumeTurn : undefined,
       clear,

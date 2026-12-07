@@ -428,6 +428,9 @@ export function ChatPane({
   } = useObjectChat({
     api: chatApi,
     conversationId,
+    // objectstack#40047 — Stop tells the server to stop the turn, on the same
+    // AI service the conversation is read from.
+    turnStopApiBase: apiBase,
     // ADR-0028: the user's picked model (or the env default) rides each request.
     model: effectiveModelId,
     onError: handleChatError,

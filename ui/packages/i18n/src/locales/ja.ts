@@ -4913,6 +4913,10 @@ const ja = {
       left_one: 'あと {{count}} 回',
       left_other: 'あと {{count}} 回',
     },
+    turnStopped: {
+      label: '停止しました',
+      note: 'すでに行われた変更は元に戻りません。',
+    },
     questionCard: {
       aiAsks: 'AI からの質問：',
       progress: '質問 {{current}}/{{total}}',

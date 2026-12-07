@@ -4911,6 +4911,10 @@ const de = {
       left_one: 'noch {{count}} Mal',
       left_other: 'noch {{count}} Mal',
     },
+    turnStopped: {
+      label: 'Angehalten',
+      note: 'Bereits vorgenommene Änderungen werden nicht rückgängig gemacht.',
+    },
     questionCard: {
       aiAsks: 'KI fragt:',
       progress: 'Frage {{current}} von {{total}}',

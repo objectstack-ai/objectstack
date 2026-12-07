@@ -5168,6 +5168,10 @@ const zh = {
       left_one: '还可继续 {{count}} 次',
       left_other: '还可继续 {{count}} 次',
     },
+    turnStopped: {
+      label: '已停止',
+      note: '已完成的更改不会撤销。',
+    },
     questionCard: {
       aiAsks: 'AI 问：',
       progress: '第 {{current}}/{{total}} 题',

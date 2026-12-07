@@ -4910,6 +4910,10 @@ const ko = {
       left_one: '{{count}}회 더 가능',
       left_other: '{{count}}회 더 가능',
     },
+    turnStopped: {
+      label: '중지됨',
+      note: '이미 적용된 변경 사항은 되돌려지지 않습니다.',
+    },
     questionCard: {
       aiAsks: 'AI 질문:',
       progress: '질문 {{current}}/{{total}}',

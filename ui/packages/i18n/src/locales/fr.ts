@@ -5006,6 +5006,10 @@ const fr = {
       left_many: 'encore {{count}} fois',
       left_other: 'encore {{count}} fois',
     },
+    turnStopped: {
+      label: 'Arrêté',
+      note: 'Les modifications déjà effectuées ne sont pas annulées.',
+    },
     questionCard: {
       aiAsks: 'L’IA demande :',
       progress: 'Question {{current}} sur {{total}}',

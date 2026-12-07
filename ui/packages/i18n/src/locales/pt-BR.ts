@@ -5005,6 +5005,10 @@ const pt = {
       left_many: 'mais {{count}} vezes',
       left_other: 'mais {{count}} vezes',
     },
+    turnStopped: {
+      label: 'Interrompido',
+      note: 'As alterações já feitas não são desfeitas.',
+    },
     questionCard: {
       aiAsks: 'A IA pergunta:',
       progress: 'Pergunta {{current}} de {{total}}',

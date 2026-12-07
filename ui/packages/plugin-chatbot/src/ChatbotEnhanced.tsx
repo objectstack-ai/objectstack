@@ -78,6 +78,7 @@ import { RecordCitations } from './RecordCitations';
 import { CitedAnswer } from './CitedAnswer';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
+import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { resumableTurnOf } from './chat/resumableTurn';
 import type {
   ChatbotEnhancedMessage,
@@ -1172,6 +1173,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     {resumableTurn && onResumeTurn && resumableTurn.messageId === message.id ? (
                       <ContinueTurnButton turn={resumableTurn} onResumeTurn={onResumeTurn} />
                     ) : null}
+                    {message.stopped && !message.streaming ? <TurnStoppedNote /> : null}
                       </div>
                     </div>
                   </Message>

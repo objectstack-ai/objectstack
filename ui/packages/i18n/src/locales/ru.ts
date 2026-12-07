@@ -5118,6 +5118,10 @@ const ru = {
       left_many: 'ещё {{count}} раз',
       left_other: 'ещё {{count}} раза',
     },
+    turnStopped: {
+      label: 'Остановлено',
+      note: 'Уже внесённые изменения не отменяются.',
+    },
     questionCard: {
       aiAsks: 'ИИ спрашивает:',
       progress: 'Вопрос {{current}} из {{total}}',
