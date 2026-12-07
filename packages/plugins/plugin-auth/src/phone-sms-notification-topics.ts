@@ -40,7 +40,11 @@ function variable(name: string, id: PhoneSmsTopicMessageId) {
  * The two topics, each with its name, when it fires and the variables it
  * sends: exactly the `data` members `deliverPhoneOtp` and `sendPhoneInviteSms`
  * (`auth-manager-email-sms-delivery.ts`) hand `renderPhoneSmsBody`, which a
- * template row renders as `{{ name }}` or `{{ payload.name }}`.
+ * template row renders as `{{ name }}` or `{{ payload.name }}`. The render also
+ * fills `{{ topic }}`, which the template form names under every topic's list.
+ * Neither topic lists `title` or `body`: those are a notification's own title
+ * and text, an auth SMS carries neither, and the form offers a declared topic
+ * only what its list names (`interpolatePhoneSms`).
  */
 export const PHONE_SMS_NOTIFICATION_TOPICS = [
   {
