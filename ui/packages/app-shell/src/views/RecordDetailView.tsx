@@ -167,14 +167,26 @@ interface RecordDetailViewProps {
 const FALLBACK_USER = { id: 'current-user', name: 'Demo User' };
 
 /**
- * The horizontal inset the `page` renderer gives a page's body
- * (`p-3 md:p-4 lg:p-6` in `@object-ui/components` `renderers/layout/page.tsx`).
- * The appends this host draws after a page it renders whole (the approvals and
- * attachments fallbacks and the provenance footer) sit beside that page, not
- * inside it, so they take the same inset; without it they drew wider than the
- * page's own cards (objectstack#27520 row 14).
+ * The horizontal inset a record page gives its body: the `page` renderer's
+ * `p-3 md:p-4 lg:p-6` (`@object-ui/components` `renderers/layout/page.tsx`)
+ * and the `RecordPageColumns` root's `px-3 md:px-4 lg:px-6`.
+ *
+ * objectstack#39987 — the page pads its own sides, and the scroller it is
+ * drawn in pads none (as it pads no top, objectstack#35745): the two stacked
+ * put the body 48px in at 1024px and wider, against a header row 12px in.
+ * So everything else the scroller hosts beside the page (the print page's
+ * screen-only chrome, the approval band, the approvals and attachments
+ * fallbacks and the provenance footer) takes this inset itself, and lines up
+ * with the page's own cards (objectstack#27520 row 14).
  */
 const RECORD_PAGE_APPEND_INSET = 'px-3 md:px-4 lg:px-6';
+
+/**
+ * {@link RECORD_PAGE_APPEND_INSET} as a margin, for a bar the scroller hosts
+ * that draws its own frame (the inline-edit Save/Cancel bar): its border
+ * lines up with the page's cards instead of running to the scroller's edge.
+ */
+const RECORD_PAGE_BAR_INSET = 'mx-3 md:mx-4 lg:mx-6';
 
 /**
  * The `user` seeded into this view's own `<ActionProvider>` — identity plus, once
@@ -5286,11 +5298,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           handlers={{ api: apiActionHandler, flow: flowHandler, script: serverActionHandler, modal: modalActionHandler }}
         >
           <div className="relative flex-1 overflow-hidden flex flex-row">
-            {/* objectstack#35745 — no top padding here: the record page under
-                it pads its own top (`RecordPageColumns`, the `page` root), so
-                the tab row sits 12px under the header instead of under a 48px
-                band of two paddings stacked. */}
-            <div ref={setPageScrollerEl} className="flex-1 overflow-auto px-3 pb-3 sm:px-4 sm:pb-4 lg:px-6 lg:pb-6 scroll-pb-48">
+            {/* objectstack#35745, objectstack#39987 — no top and no side
+                padding here: the record page under it pads its own
+                (`RecordPageColumns`, the `page` root), so the tab row sits
+                12px under the header and the body one padding in from the
+                main column, instead of inside two paddings stacked. What
+                else this scroller hosts takes `RECORD_PAGE_APPEND_INSET`. */}
+            <div ref={setPageScrollerEl} className="flex-1 overflow-auto pb-3 sm:pb-4 lg:pb-6 scroll-pb-48">
               {/* objectui#12906 — the print page's screen-only chrome. A page
                   that declares `print` holds only the printable component
                   types, and `page:header` is not one of them, so the record's
@@ -5306,7 +5320,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   `print` draws none of it and keeps its own `page:header`. */}
               {pageDeclaresPrint && (
                 <div
-                  className="mb-4 mt-3 flex flex-wrap items-center justify-end gap-2"
+                  className={cn('mb-4 mt-3 flex flex-wrap items-center justify-end gap-2', RECORD_PAGE_APPEND_INSET)}
                   data-record-print-chrome=""
                 >
                   {sharedChrome}
@@ -5342,7 +5356,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   its layout effect, before the page paints. */}
               {approvalBarMounted && approvalGroupHosts === 0 && (
                 <DeclaredActionsBar
-                  className="mb-4 mt-3"
+                  className={cn('mb-4 mt-3', RECORD_PAGE_APPEND_INSET)}
                   objectName={SYS_APPROVAL_REQUEST_OBJECT}
                   record={approvals.pendingRequest}
                   location={RECORD_APPROVAL_ACTION_LOCATION}
@@ -5468,7 +5482,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   nothing when the record has no requests. */}
               {pureRecordId && !hasApprovalsNode && !fallbackTabs.approvals && (
                 <RecordApprovalsPanel
-                  className={cn('mt-6', !pageColumns && RECORD_PAGE_APPEND_INSET)}
+                  className={cn('mt-6', RECORD_PAGE_APPEND_INSET)}
                   approvals={approvals}
                   currentUserId={user?.id}
                 />
@@ -5482,7 +5496,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   authored pages that omit the panel. */}
               {filesEnabled && !hasAttachments && pureRecordId && !fallbackTabs.attachments && (
                 <div
-                  className={cn('mt-6', !pageColumns && RECORD_PAGE_APPEND_INSET)}
+                  className={cn('mt-6', RECORD_PAGE_APPEND_INSET)}
                   ref={setAttachmentsFallbackEl}
                   data-record-attachments-fallback=""
                 >
@@ -5524,6 +5538,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               {/* objectstack#35599 — the edit state saves through the header's
                   Save (`RecordEditStateController`), so the bar stands down. */}
               {!recordEditState && <InlineEditSaveBar
+                className={RECORD_PAGE_BAR_INSET}
                 dataSource={dataSource}
                 objectName={objectName}
                 recordId={pureRecordId}
