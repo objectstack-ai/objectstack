@@ -394,6 +394,27 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(navigate).toHaveBeenCalledWith('/apps/cloud_control/page/organization_switch');
   });
 
+  it('the host flag with one membership: only the host row, and nothing built-in (objectstack#40089, review N4)', async () => {
+    features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: true };
+    served.apps = [
+      servedAccountApp({
+        organization: [
+          { id: 'nav_cloud_organizations', type: 'url', label: 'My Organizations', url: '/apps/cloud_control/page/organization_switch', icon: 'building-2' },
+        ],
+      }),
+    ];
+    render(<AppHeader variant="home" />);
+    await settle();
+
+    expect(orgEntries()).toEqual({
+      myOrganizations: false,
+      switchOrganization: false,
+      createOrganization: false,
+      topBarSwitcher: false,
+    });
+    expect(screen.getByTestId(menuRow('nav_cloud_organizations'))).toBeInTheDocument();
+  });
+
   it("a package's row in the organization group without the host flag is added beside the built-in rows, which stay with the switcher (objectstack#40089, review S1/S2)", async () => {
     features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: false };
     organizations = TWO_ORGS;
