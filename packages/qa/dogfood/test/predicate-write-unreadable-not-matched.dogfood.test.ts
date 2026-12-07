@@ -71,7 +71,10 @@ const buildPwLedger = () => ObjectSchema.create({
   name: 'pw_ledger',
   label: 'Predicate Write Ledger',
   pluralLabel: 'Predicate Write Ledgers',
-  sharingModel: 'public_read_write',
+  // [ruling of record 7403479935 (B)] `public_read`: on `public_read_write` the model's edit
+  // grant stands beside the authored update policy, so a member who reads a row may write it,
+  // and there is no reader who may not write to pin. A restriction lives on an owner-edits model.
+  sharingModel: 'public_read',
   fields: {
     name: Field.text({ label: 'Name', required: true }),
     owner: Field.text({ label: 'Owner' }),
