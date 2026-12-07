@@ -125,6 +125,12 @@ export interface DeclaredRuleReconcilePort {
   reportCriteriaRefused?(rule: SharingRuleRow, err: unknown): void;
   /** Asked between pages and between organizations; `true` ends the pass with {@link DeclaredRuleReconcileStopped}. */
   shouldStop?(): boolean;
+  /**
+   * Rows per keyset page. Absent in production, which reads at
+   * {@link DECLARED_RULE_RECONCILE_PAGE}; a test sets it so a fixture of a few
+   * hundred rows spans many pages ({@link keysetPageSize}).
+   */
+  pageSize?: number;
 }
 
 /** The pass was asked to stop (the kernel is shutting down) before it finished. */
@@ -177,8 +183,22 @@ const rank = (level: unknown): number => ACCESS_LEVELS.indexOf(normalizeStoredAc
 
 const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'];
 
-/** The two seams a keyset read needs: the read itself, and the stop request. */
-export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'shouldStop'>;
+/** The seams a keyset read needs: the read itself, the stop request, and the page size. */
+export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'shouldStop' | 'pageSize'>;
+
+/**
+ * The rows per page `port` reads at: {@link DECLARED_RULE_RECONCILE_PAGE}
+ * unless the port names another. A page size that is not a positive whole
+ * number is refused, never read as "no limit": a keyset read with no page
+ * bound is the one capped read the pager replaced.
+ */
+export function keysetPageSize(port: Pick<KeysetReadPort, 'pageSize'>): number {
+  const size = port.pageSize ?? DECLARED_RULE_RECONCILE_PAGE;
+  if (!Number.isInteger(size) || size < 1) {
+    throw new Error(`[sharing-rule] a keyset page size must be a positive whole number, got ${String(size)}`);
+  }
+  return size;
+}
 
 /**
  * Read `object` page by page, keyset on `id`, until a page comes back EMPTY.
@@ -208,6 +228,7 @@ export async function* keysetPages(
   fields: string[],
   atMost?: number,
 ): AsyncGenerator<Record<string, unknown>[]> {
+  const pageSize = keysetPageSize(port);
   let after: unknown;
   for (;;) {
     stopIfAsked(port);
@@ -215,12 +236,12 @@ export async function* keysetPages(
       filter: after === undefined ? filter : { $and: [filter, { id: { $gt: after } }] },
       fields,
       orderBy: [{ field: 'id', order: 'asc' }],
-      limit: DECLARED_RULE_RECONCILE_PAGE,
+      limit: pageSize,
     });
     const rows = (Array.isArray(page) ? page : []) as Record<string, unknown>[];
     if (rows.length === 0) return;
     yield rows;
-    if (after === undefined && atMost !== undefined && atMost <= DECLARED_RULE_RECONCILE_PAGE) return;
+    if (after === undefined && atMost !== undefined && atMost <= pageSize) return;
     const last = rows[rows.length - 1]?.id;
     if (last === undefined || last === null || last === '') {
       throw new Error(
@@ -240,7 +261,7 @@ export async function* keysetPages(
 
 /**
  * Every row of `object` that `filter` matches, read in keyset pages of
- * {@link DECLARED_RULE_RECONCILE_PAGE} ({@link keysetPages}); `fields` must
+ * {@link keysetPageSize} rows ({@link keysetPages}); `fields` must
  * name `id`. All or nothing: a page that fails to read rejects the whole read
  * with that page's error, and the rows read before it are never answered, so
  * no caller can act on a truncated set as if it were the whole one. This is

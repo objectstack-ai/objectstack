@@ -239,7 +239,7 @@ export function ForgotPasswordForm({
     noDeliveryTitle: labels.noDeliveryTitle ?? "A reset link can't be emailed here",
     noDeliveryDescription:
       labels.noDeliveryDescription ??
-      "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users.",
+      "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

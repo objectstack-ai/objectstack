@@ -180,7 +180,9 @@ describe('InlineFieldInput — structured composite values (objectui#4216)', () 
         />,
       );
       expect(screen.queryByDisplayValue('[Object]')).toBeNull();
-      expect(screen.getByDisplayValue('37.7749, -122.4194')).toBeInTheDocument();
+      // Two boxes since objectstack#40010: latitude, then longitude.
+      expect(screen.getByTestId('location-latitude')).toHaveValue('37.7749');
+      expect(screen.getByTestId('location-longitude')).toHaveValue('-122.4194');
     });
 
     it('emits a STRUCTURED OBJECT on edit', () => {
@@ -192,7 +194,8 @@ describe('InlineFieldInput — structured composite values (objectui#4216)', () 
           onChange={onChange}
         />,
       );
-      fireEvent.change(screen.getByDisplayValue('37.7749, -122.4194'), {
+      // A pair pasted into the latitude box fills both.
+      fireEvent.change(screen.getByTestId('location-latitude'), {
         target: { value: '40.7128, -74.006' },
       });
       expect(onChange).toHaveBeenCalledTimes(1);

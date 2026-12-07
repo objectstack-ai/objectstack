@@ -1,41 +1,42 @@
 import React from 'react';
-import { Textarea, cn, EmptyValue } from '@object-ui/components';
+import { EmptyValue } from '@object-ui/components';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
+import { CodeSurface } from './CodeSurface.js';
 
 /**
- * Code field widget - provides a code editor with syntax highlighting
- * Uses a simple textarea with monospace font
- * For advanced code editing, use the @object-ui/plugin-editor component
+ * Code field widget: the shared {@link CodeSurface} in the field's
+ * `language`, for editing and, read-only, for reading (objectstack#40010).
+ * The box grows with the code from 3 to 16 lines; the language's tokens are
+ * coloured once the highlighter has loaded.
  */
-export function CodeField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<string>) {
+export function CodeField({ value, onChange, field, readonly, error, inCell, ...props }: FieldWidgetComponentProps<string>) {
   const config = field;
-  // Get code-specific configuration from field metadata
-  const language = (config as any)?.language ?? 'javascript';
+  const language: string = (config as any)?.language ?? 'javascript';
+  const text = typeof value === 'string' ? value : value == null ? '' : String(value);
 
   if (readonly) {
-    return (
-      <pre className={cn("text-sm bg-muted p-2 rounded overflow-x-auto border", props.className)}>
-        <code>{value || <EmptyValue />}</code>
-      </pre>
-    );
+    if (!text) return <EmptyValue />;
+    return <CodeSurface value={text} language={language} readOnly className={props.className} />;
   }
 
+  const domProps = toDomProps(props) as Record<string, unknown>;
+  const { className: _className, disabled, ...textareaProps } = domProps;
+
   return (
-    <Textarea
+    <CodeSurface
       // DOM pass-through onto the real focusable control (objectui#3318).
-      {...toDomProps(props)}
-      value={value || ''}
-      onChange={(e) => onChange(e.target.value)}
+      textareaProps={textareaProps}
+      value={text}
+      onChange={(next) => onChange(next)}
+      language={language}
       placeholder={config?.placeholder || `// Write ${language} code here...`}
-      disabled={readonly || props.disabled}
-      className={cn("font-mono text-sm", props.className)}
-      rows={12}
-      spellCheck={false}
-      // AFTER the spread so this widget's own computation wins: `error` is
-      // the published validation slot (#3222), `!!undefined` → explicit
-      // "false".
-      aria-invalid={!!error}
+      disabled={!!disabled}
+      inCell={inCell}
+      className={props.className}
+      // `error` is the published validation slot (#3222), `!!undefined` →
+      // explicit "false".
+      invalid={!!error}
     />
   );
 }

@@ -115,7 +115,7 @@ describe('list 「新建」 lands in the paired .custom package on a read-only b
     expect(save).toHaveBeenCalledTimes(1);
     const [type, name, body, opts] = save.mock.calls[0] as unknown as [string, string, any, any];
     expect([type, name]).toEqual(['object', 'hrx_leave_request']);
-    expect(opts).toMatchObject({ mode: 'draft', packageId: 'com.vendor.hr.custom', ifNoneMatch: '*' });
+    expect(opts).toMatchObject({ mode: 'draft', packageId: 'com.vendor.hr.custom', ifNoneMatch: '*', createOnly: true });
     expect(body).toHaveProperty('sharingModel', 'public_read');
     expect(publish).toHaveBeenCalledWith(expect.anything(), { type: 'object', name: 'hrx_leave_request', packageId: 'com.vendor.hr.custom' }, false, publishCreated);
     expect(onCreated).toHaveBeenCalledWith({ name: 'hrx_leave_request', packageId: 'com.vendor.hr.custom' });
@@ -139,7 +139,7 @@ describe('list 「新建」 lands in the paired .custom package on a read-only b
     expect(ensure).toHaveBeenCalledWith('com.vendor.hr');
     const [type, , body, opts] = save.mock.calls[0] as unknown as [string, string, any, any];
     expect(type).toBe('flow');
-    expect(opts).toMatchObject({ packageId: 'com.vendor.hr.custom' });
+    expect(opts).toMatchObject({ packageId: 'com.vendor.hr.custom', ifNoneMatch: '*', createOnly: true });
     expect(body.status).toBe('obsolete');
     expect(JSON.stringify(body)).toContain('"triggerType":"manual"');
   });

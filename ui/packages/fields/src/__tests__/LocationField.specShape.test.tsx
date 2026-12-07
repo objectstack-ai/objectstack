@@ -43,6 +43,7 @@ import type { LocationValue as SpecLocationValue } from '@objectstack/spec/data'
 
 import { LocationField, type LocationValue } from '../widgets/LocationField';
 import { getCellRenderer, resolveCellRendererType } from '../index';
+import { clearPair, latitudeBox } from './locationPairBoxes';
 
 /* -------------------------------------------------------------------------- */
 /* Compile-time pin: the exported name IS the spec's, not a local re-spelling.  */
@@ -115,7 +116,7 @@ describe('LocationField has NO fallback to the deprecated spelling (ruled A1)', 
 
   it('renders the editable box empty for a { latitude, longitude } record', () => {
     render(<LocationField field={field} value={DEPRECATED as any} onChange={vi.fn()} />);
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(latitudeBox()).toHaveValue('');
   });
 
   it('never invents the missing half of a pair', () => {
@@ -143,7 +144,7 @@ describe('LocationField writes the spec shape (objectui#6272)', () => {
   it('emits a value the spec ACCEPTS', () => {
     const onChange = vi.fn();
     render(<LocationField field={field} value={null} onChange={onChange} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '30.2741, 120.1551' } });
+    fireEvent.change(latitudeBox(), { target: { value: '30.2741, 120.1551' } });
 
     expect(onChange).toHaveBeenCalledTimes(1);
     const emitted = onChange.mock.calls[0][0];
@@ -158,7 +159,7 @@ describe('LocationField writes the spec shape (objectui#6272)', () => {
   it('round-trips: what it emits is what it reads back', () => {
     const onChange = vi.fn();
     render(<LocationField field={field} value={null} onChange={onChange} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '40.7128, -74.006' } });
+    fireEvent.change(latitudeBox(), { target: { value: '40.7128, -74.006' } });
     cleanup();
 
     const { container } = renderReadonly(onChange.mock.calls[0][0]);
@@ -168,14 +169,14 @@ describe('LocationField writes the spec shape (objectui#6272)', () => {
   it('emits null when the box is cleared', () => {
     const onChange = vi.fn();
     render(<LocationField field={field} value={CANONICAL} onChange={onChange} />);
-    fireEvent.change(screen.getByDisplayValue('30.2741, 120.1551'), { target: { value: '  ' } });
+    clearPair('  ');
     expect(onChange).toHaveBeenCalledWith(null);
   });
 
   it('leaves the value alone when the text is not a coordinate pair', () => {
     const onChange = vi.fn();
     render(<LocationField field={field} value={CANONICAL} onChange={onChange} />);
-    fireEvent.change(screen.getByDisplayValue('30.2741, 120.1551'), { target: { value: 'somewhere' } });
+    fireEvent.change(latitudeBox(), { target: { value: 'somewhere' } });
     expect(onChange).not.toHaveBeenCalled();
   });
 });

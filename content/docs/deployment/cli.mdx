@@ -2124,7 +2124,7 @@ is refused after the boot and before any row is read.
 | `rate_missing` | No rate for its currency is in force on its document date (the report names both). | Add the rate. |
 | `code_blank` | An amount with no currency code: stored before the field switched to record mode. | [`os migrate record-currency-codes`](#os-migrate-record-currency-codes) with `--org`, once per organization, each with the code its rows are in; the report's `code_blank` count per organization says which ones owe codes. |
 | `document_date_blank` | A foreign-currency amount with no document date. | Fill the document date. |
-| `home_currency_unset` | Its organization has no `localization.currency`. | Set **Localization → Default currency**. |
+| `home_currency_unset` | Its organization has no `localization.currency`. | Set **Setup → Company Settings → Language & Region → Default currency**. |
 | `unconvertible` | A code, amount or document date the write itself refuses. | Correct the value. |
 
 A skipped row keeps whatever it stored, so a total over the home field leaves it out (a

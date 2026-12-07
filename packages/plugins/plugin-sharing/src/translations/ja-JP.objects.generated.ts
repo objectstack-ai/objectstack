@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "レコード共有",
-    pluralLabel: "レコード共有",
+    label: "共有の明細",
+    pluralLabel: "共有の明細",
     description: "所有者以外にも共有されたレコード。付与ごとに 1 行です。",
     fields: {
       id: {

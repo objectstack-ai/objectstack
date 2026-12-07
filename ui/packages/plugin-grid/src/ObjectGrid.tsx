@@ -4015,6 +4015,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               // objectstack#35688 — the cell editor's face: pickers open at once,
               // and a calendar day or a swatch ends the edit.
               inCell
+              // objectstack#39988 — a typed figure stays on the side the
+              // column draws its cells on, so the value does not jump when
+              // the editor opens.
+              inCellAlign={ctx.column?.align === 'right' ? 'end' : 'start'}
               onCommit={() => ctx.commit()}
             />
             </div>

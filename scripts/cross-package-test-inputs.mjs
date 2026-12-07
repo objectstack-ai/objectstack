@@ -144,6 +144,10 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       //     schema files it inventories, so the ledger IS an input to the ratchet.
       'content/docs/api/error-catalog.mdx',
       'docs/audits/2026-07-unknown-key-strictness-ledger.md',
+      // src/ui/setup-paths-in-runtime-text.pin.test.ts reads the showcase
+      // `.env`'s home-currency comment, outside the trees declared here
+      // (#39381 via the #39768 sweep).
+      'examples/app-showcase/.env',
       // src/shared/retired-key-migrate-sentence.test.ts judges two corpora
       // (#10848, maintainer-ruled): this ONE governed `.claude` markdown
       // file — the retirement playbook that teaches authors the

@@ -157,7 +157,10 @@ function readColumns(selector: (field: string) => string): Record<string, Column
 }
 
 /** Render the inline dropdown, open it, and read its rendered column values. */
-async function readInlineDropdown(stepId: string): Promise<Record<string, ColumnReading>> {
+async function readInlineDropdown(
+  stepId: string,
+  lookupColumns: string[] = LOOKUP_COLUMNS,
+): Promise<Record<string, ColumnReading>> {
   const rows = [makeSchedule(stepId)];
   const dataSource = makeDataSource(rows);
   render(
@@ -170,7 +173,7 @@ async function readInlineDropdown(stepId: string): Promise<Record<string, Column
           reference: 'work_schedules',
           display_field: 'name',
           // The spec's spelling, the only one the widget reads (objectui#12157).
-          lookupColumns: LOOKUP_COLUMNS,
+          lookupColumns,
         } as never}
       />
     </SchemaRendererContext.Provider>,
@@ -183,6 +186,18 @@ async function readInlineDropdown(stepId: string): Promise<Record<string, Column
   const values = readColumns((f) => `[data-lookup-preview="${f}"]`);
   cleanup();
   return values;
+}
+
+/**
+ * A dropdown row shows two values at most (objectstack#40008), so the three
+ * compared columns are read off two opens: the declaration as authored (its
+ * first two), then one that leads with the third. Each value comes from the
+ * row the same declaration draws.
+ */
+async function readInlineDropdownAll(stepId: string): Promise<Record<string, ColumnReading>> {
+  const firstTwo = await readInlineDropdown(stepId);
+  const third = await readInlineDropdown(stepId, ['name', 'status']);
+  return { work_step: firstTwo.work_step, planned_on: firstTwo.planned_on, status: third.status };
 }
 
 /** Render the browse-all picker over the same declaration and read its cells. */
@@ -215,7 +230,7 @@ afterEach(cleanup);
 
 describe('LookupField — inline dropdown agrees with the browse-all picker (objectui#5492)', () => {
   it('renders lookup, date and select columns identically on both surfaces', async () => {
-    const dropdown = await readInlineDropdown(RESOLVABLE_STEP_ID);
+    const dropdown = await readInlineDropdownAll(RESOLVABLE_STEP_ID);
     const picker = await readBrowseAllPicker(RESOLVABLE_STEP_ID);
 
     // The whole card: one declaration must not produce two answers.
@@ -234,7 +249,7 @@ describe('LookupField — inline dropdown agrees with the browse-all picker (obj
   });
 
   it('keeps an unresolved reference visible, and shows what the picker shows', async () => {
-    const dropdown = await readInlineDropdown(UNRESOLVED_STEP_ID);
+    const dropdown = await readInlineDropdownAll(UNRESOLVED_STEP_ID);
     const picker = await readBrowseAllPicker(UNRESOLVED_STEP_ID);
 
     // This backend ignores `$expand` and serves the bare key, so an id that

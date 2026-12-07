@@ -109,20 +109,23 @@ describe('LookupField subtitle skips the field the title reads', () => {
     for (const o of options) expect(o.preview).toEqual(['phone', 'source']);
   });
 
-  it('an explicitly authored descriptionField still leads the subtitle', async () => {
+  // objectstack#40008 (ruling A): the lookup's own descriptionField is the
+  // row's one value, alone.
+  it('an explicitly authored descriptionField is the subtitle, alone', async () => {
     const options = await openPicker({ nameField: 'title' }, { descriptionField: 'source' });
-    for (const o of options) expect(o.preview).toEqual(['source', 'phone']);
+    for (const o of options) expect(o.preview).toEqual(['source']);
   });
 
   it("control: a declared displayField titles the option, so the object's name field stays in the subtitle", async () => {
     const options = await openPicker({ nameField: 'title' }, { displayField: 'code' });
     expect(options.map((o) => o.title)).toEqual(['C-001', 'C-002']);
-    for (const o of options) expect(o.preview).toEqual(['title', 'phone', 'source']);
+    // Two values at most (objectstack#40008).
+    for (const o of options) expect(o.preview).toEqual(['title', 'phone']);
   });
 
   it('control: a titleFormat template titles the record, so the derived field stays in the subtitle', async () => {
     const options = await openPicker({ titleFormat: '{code} / {source}' });
     expect(options.map((o) => o.title)).toEqual(['C-001 / Store', 'C-002 / Web']);
-    for (const o of options) expect(o.preview).toEqual(['title', 'phone', 'source']);
+    for (const o of options) expect(o.preview).toEqual(['title', 'phone']);
   });
 });

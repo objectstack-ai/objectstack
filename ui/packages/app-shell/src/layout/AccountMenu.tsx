@@ -2,8 +2,9 @@
 
 /**
  * AccountMenu — the signed-in person's menu: who they are, the rows the
- * Account app declares for it, the hidden apps, theme, language and inbox
- * announcements, the platform stage, and Log out.
+ * Account app declares for it, the 「Language」 row, the hidden apps and Log
+ * out. Theme and the inbox announcement switches live on the Account app's
+ * Preferences page, and the platform stage in the help menu (objectstack#39902).
  *
  * One menu, two triggers (objectstack#36112): the phone top bar's avatar
  * (`trigger="avatar"`), and from 768 px up the row at the foot of the app
@@ -21,13 +22,13 @@
  * Shell code, which no metadata can add or take away: the identity header,
  * the built-in organization switcher (off on a cloud-managed environment),
  * the host's entries through {@link AccountMenuSlotProvider} (the console's
- * 「Initial setup」, objectstack#39042), the hidden apps, the preferences and
- * Log out.
+ * 「Initial setup」, objectstack#39042), the 「Language」 row that opens
+ * {@link LanguageDialog}, the hidden apps and Log out.
  *
  * @module
  */
 
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -46,7 +47,7 @@ import {
   SidebarMenuButton,
   cn,
 } from '@object-ui/components';
-import { LogOut, ChevronsUpDown, ArrowUpRight } from 'lucide-react';
+import { LogOut, ChevronsUpDown, ArrowUpRight, Globe } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth, getUserInitials } from '@object-ui/auth';
 import { resolveHref, resolveNavItemIcon, resolveNavItemLabel, resolveNavKindIcon } from '@object-ui/layout';
@@ -62,13 +63,9 @@ import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
 import { accountMenuSections, type AccountMenuSections } from './accountMenuNav.js';
 import { postureHasOrgWall } from '../hooks/useTenancyPosture.js';
-import { getPlatformStage, getProductName } from '../runtime-config.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
-import { ModeToggle } from './ModeToggle.js';
 import { WorkspaceSwitcherMenu } from './WorkspaceSwitcher.js';
-import { LocaleSwitcher } from './LocaleSwitcher.js';
-import { NotificationPreferencesMenu } from './NotificationPreferencesMenu.js';
-import { PreviewBadge } from './PreviewBadge.js';
+import { LanguageDialog } from './LanguageDialog.js';
 
 /**
  * Draws the host's entries in the account menu, after Account Settings and
@@ -168,9 +165,10 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
   const basePath = accountApp ? `/apps/${appAddressSegment(metadataApps, accountApp)}` : '/apps/account';
   const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null };
 
-  // The platform stage rides here once the desktop has no top bar to carry it.
-  const stage = getPlatformStage();
-  const showsStage = trigger === 'sidebar' && (stage === 'preview' || stage === 'beta');
+  // The language dialog's open state lives outside the menu content, which
+  // unmounts when the row is chosen; focus returns to the menu's trigger.
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   // On a walled deployment the sidebar row names the active organization
   // under the person's name, read-only, as the top bar's indicator did.
   const walledOrganization =
@@ -216,8 +214,6 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
     (a) => a.active !== false && a.hidden === true && a.name !== 'account',
   );
   const hasOrganizationSection = sections.organization.length > 0 || showsSwitcher;
-  const hasAccountSection =
-    sections.account.length > 0 || sections.assistant.length > 0 || hiddenApps.length > 0 || !!hostEntries;
 
   const avatar = (size: 'sm' | 'md') => (
     <Avatar className={cn(size === 'sm' ? 'h-7 w-7' : 'h-8 w-8', 'rounded-full shrink-0')}>
@@ -233,6 +229,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
       <DropdownMenuTrigger asChild>
         {trigger === 'avatar' ? (
           <Button
+            ref={triggerRef}
             variant="ghost"
             size="icon"
             className="h-8 w-8 max-md:size-11 shrink-0 rounded-full"
@@ -242,6 +239,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
           </Button>
         ) : (
           <SidebarMenuButton
+            ref={triggerRef}
             size="lg"
             aria-label={accountLabel}
             data-testid="sidebar-account-menu"
@@ -264,9 +262,8 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
        * 44 px rows below `md`, as the app switcher's menu (objectstack#29075).
        * Below `md` the menu is also no wider than the screen less a 1 rem
        * gutter each side: it sizes to its longest line, so an unbounded line
-       * (a long label, the desktop notification hint in German or Russian)
-       * would widen it past a phone screen and carry the theme and language
-       * controls off it. Capped, long lines wrap and keep their full text.
+       * (a long label or organization name) would widen it past a phone
+       * screen. Capped, long lines wrap and keep their full text.
        */}
       <DropdownMenuContent
         align={trigger === 'avatar' ? 'end' : 'start'}
@@ -309,54 +306,35 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
           </>
         )}
 
-        {/* Account: the declared rows, Connect an AI Assistant, the host's entries, the hidden apps. */}
-        {hasAccountSection && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup data-testid="account-menu-account">
-              {sections.account.map(navRow)}
-              {sections.assistant.map(navRow)}
-              {hostEntries?.()}
-              {hiddenApps.map((app) => {
-                const AppIcon = getIcon(app.icon);
-                return (
-                  <DropdownMenuItem
-                    key={`hidden_app_${app.name}`}
-                    onClick={() => leaveTo(`/apps/${appAddressSegment(metadataApps, app)}`)}
-                    className="cursor-pointer"
-                  >
-                    <AppIcon className="mr-2 h-4 w-4" />
-                    {appLabel(app)}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuGroup>
-          </>
-        )}
-
-        {/*
-         * Theme, language and the inbox announcement switches: browser-local
-         * preferences a person sets once. The desktop switch is the ONLY path
-         * to `Notification.requestPermission()` in this console, so it stays
-         * behind a deliberate gesture (objectui#7011).
-         */}
+        {/* Account: the declared rows, Connect an AI Assistant, Language, the host's entries, the hidden apps. */}
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground uppercase tracking-wide px-2">
-          {t('user.preferences', { defaultValue: 'Preferences' })}
-        </DropdownMenuLabel>
-        <div className="flex items-center justify-between px-2 py-1.5 text-sm">
-          <span className="text-foreground/80">
-            {t('user.theme', { defaultValue: 'Theme' })}
-          </span>
-          <ModeToggle />
-        </div>
-        <div className="flex items-center justify-between px-2 py-1.5 text-sm">
-          <span className="text-foreground/80">
-            {t('user.language', { defaultValue: 'Language' })}
-          </span>
-          <LocaleSwitcher />
-        </div>
-        <NotificationPreferencesMenu />
+        <DropdownMenuGroup data-testid="account-menu-account">
+          {sections.account.map(navRow)}
+          {sections.assistant.map(navRow)}
+          {/* Icon and label only: the current language shows in the dialog. */}
+          <DropdownMenuItem
+            onClick={() => setLanguageOpen(true)}
+            className="cursor-pointer"
+            data-testid="account-menu-language"
+          >
+            <Globe className="mr-2 h-4 w-4" />
+            <span className="min-w-0 flex-1 truncate">{t('user.language', { defaultValue: 'Language' })}</span>
+          </DropdownMenuItem>
+          {hostEntries?.()}
+          {hiddenApps.map((app) => {
+            const AppIcon = getIcon(app.icon);
+            return (
+              <DropdownMenuItem
+                key={`hidden_app_${app.name}`}
+                onClick={() => leaveTo(`/apps/${appAddressSegment(metadataApps, app)}`)}
+                className="cursor-pointer"
+              >
+                <AppIcon className="mr-2 h-4 w-4" />
+                {appLabel(app)}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuGroup>
 
         {/* Administration: the declared rows (Setup). */}
         {sections.admin.length > 0 && (
@@ -375,23 +353,27 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
             </DropdownMenuItem>
           </>
         )}
-        {showsStage && (
-          <>
-            <DropdownMenuSeparator />
-            <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs text-muted-foreground" data-testid="account-menu-stage">
-              <span className="truncate">{getProductName()}</span>
-              <PreviewBadge />
-            </div>
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 
-  if (trigger === 'avatar') return menu;
+  const languageDialog = (
+    <LanguageDialog open={languageOpen} onOpenChange={setLanguageOpen} returnFocusTo={triggerRef} />
+  );
+  if (trigger === 'avatar') {
+    return (
+      <>
+        {menu}
+        {languageDialog}
+      </>
+    );
+  }
   return (
     <SidebarMenu>
-      <SidebarMenuItem>{menu}</SidebarMenuItem>
+      <SidebarMenuItem>
+        {menu}
+        {languageDialog}
+      </SidebarMenuItem>
     </SidebarMenu>
   );
 }

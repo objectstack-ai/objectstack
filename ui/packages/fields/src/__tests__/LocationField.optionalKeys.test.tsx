@@ -60,11 +60,12 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { valueSchemaFor } from '@objectstack/spec/data';
 
 import { LocationField, type LocationValue } from '../widgets/LocationField';
+import { clearPair, latitudeBox } from './locationPairBoxes';
 
 const LOCATION_SCHEMA = valueSchemaFor({ type: 'location' } as any)!;
 
@@ -90,7 +91,7 @@ function emitAfterEdit(value: unknown, text: string = TYPED): any {
   render(
     <LocationField field={field} value={value as LocationValue | null} onChange={onChange} />,
   );
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+  fireEvent.change(latitudeBox(), { target: { value: text } });
   expect(onChange).toHaveBeenCalledTimes(1);
   return onChange.mock.calls[0][0];
 }
@@ -160,7 +161,7 @@ describe('LocationField invents optional keys it was never given (objectui#6664)
     // preserve. The carry must not resurrect the old value as a partial object.
     const onChange = vi.fn();
     render(<LocationField field={field} value={STORED} onChange={onChange} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '  ' } });
+    clearPair('  ');
     expect(onChange).toHaveBeenCalledWith(null);
   });
 });

@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "Compartición de registro",
-    pluralLabel: "Comparticiones de registro",
+    label: "Detalle de uso compartido",
+    pluralLabel: "Detalle de uso compartido",
     description: "Registros compartidos más allá de su propietario, una fila por concesión.",
     fields: {
       id: {

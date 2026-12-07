@@ -340,7 +340,7 @@ export class ExchangeRateMissingError extends Error {
         + `and is converted into the home currency ${homeCurrency} at the rate in force on its document date `
         + `('${entry.rateDateField}' = ${date}), and no exchange rate for ${currency} has an effective date on or `
         + `before ${date}. The row was not written. Add an exchange rate for ${currency} effective on or before `
-        + `${date} (Setup → Exchange Rates; a rate states how many ${currency} one ${homeCurrency} buys), then write `
+        + `${date} (Setup → Currency & Units → Exchange Rates; a rate states how many ${currency} one ${homeCurrency} buys), then write `
         + `again. A missing rate is never replaced by 1, by a later rate, or by an empty home amount.`,
     );
     this.name = 'ExchangeRateMissingError';
@@ -371,12 +371,12 @@ export class HomeCurrencyUnsetError extends Error {
 
   constructor(object: string, operation: 'insert' | 'update', entry: HomeAmountPlanEntry, held: string | undefined, recordId?: unknown) {
     const state = held === undefined
-      ? 'the organization has no home currency: the setting Localization → Default currency (localization.currency) is not set'
-      : `the organization's home currency setting Localization → Default currency (localization.currency) holds '${held}', which is not an ISO 4217 currency code`;
+      ? 'the organization has no home currency: the setting Setup → Company Settings → Language & Region → Default currency (localization.currency) is not set'
+      : `the organization's home currency setting Setup → Company Settings → Language & Region → Default currency (localization.currency) holds '${held}', which is not an ISO 4217 currency code`;
     super(
       `${verb(operation)} on '${object}'${rowPhrase(recordId)} was REFUSED: '${entry.amountField}' stores its amount `
         + `converted into the home currency in '${entry.homeField}', and ${state}. The row was not written. `
-        + `Set Localization → Default currency to the organization's home currency (for example USD), then write `
+        + `Set Setup → Company Settings → Language & Region → Default currency to the organization's home currency (for example USD), then write `
         + `again. The platform never assumes a home currency.`,
     );
     this.name = 'HomeCurrencyUnsetError';

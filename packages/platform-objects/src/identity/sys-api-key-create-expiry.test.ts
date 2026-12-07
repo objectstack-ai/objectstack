@@ -14,13 +14,18 @@
 //  - its help text names that policy, so the dialog says what an empty field
 //    means and that a later date than the maximum is refused;
 //  - the param resolves to a real datetime column on this object;
-//  - the reveal shows the expiry the key actually got, beside the key.
+//  - the reveal shows the expiry the key actually got, beside the key;
+//  - the AI service account's key door (`sys_user.create_service_account_key`)
+//    reveals its expiry as a `datetime` row, drawn by the console in the
+//    workspace's zone and language (#39428). The `sys_api_key` row's format is
+//    pinned in `setup-list-empty-states.test.ts`.
 //
 // The route half — the default applied when the field is empty, and a date
 // past the maximum refused `400 API_KEY_EXPIRY_TOO_LONG` with the policy
 // named, never clamped — is `packages/runtime/src/api-key-lifecycle.pin.test.ts`.
 import { describe, expect, it } from 'vitest';
 import { SysApiKey } from './sys-api-key.object.js';
+import { SysUser } from './sys-user.object.js';
 import { templateSlotSource } from '@objectstack/spec/automation';
 
 // [#27948] An action's `description`, each param's `helpText` and each
@@ -79,5 +84,15 @@ describe('sys_api_key create_api_key — the expiry is declared on the dialog', 
 
   it('reveals the expiry the key got, beside the key', () => {
     expect(createKey!.resultDialog?.fields?.map((f) => f.path)).toEqual(['key', 'expires_at']);
+  });
+});
+
+describe('sys_user create_service_account_key — the expiry row is a datetime', () => {
+  it('reveals the key, then the expiry it got as a datetime row', () => {
+    const mint = (SysUser.actions ?? []).find((a) => a.name === 'create_service_account_key');
+    expect(mint?.resultDialog?.fields?.map((f) => [f.path, f.format])).toEqual([
+      ['key', 'secret'],
+      ['expires_at', 'datetime'],
+    ]);
   });
 });

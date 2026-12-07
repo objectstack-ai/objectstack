@@ -13,7 +13,10 @@
  * (`isHtmlFormat`: `html` or `mjml`) with a hole outside the two placements the
  * renderer's encoding is right for — element text and a quoted plain-text
  * attribute value (`template-hole-placement.ts` says where those come from and
- * how a placement is read). Every writer is judged, system context included:
+ * how a placement is read). A platform-built inline-image hole
+ * (`sender_avatar`, `platform-inline-image-holes.ts`) is the named exception
+ * recorded there (ruling 7473784420): accepted in element text only, refused
+ * in every other placement. Every writer is judged, system context included:
  * the verdict is about the row's content, not the caller's authority, the same
  * stance the object's `channel_renders_template` rule takes.
  *
@@ -77,7 +80,10 @@ const LISTED_HOLES = 5;
 export function holePlacementMessage(refused: readonly TemplateHtmlHole[]): string {
     const listed = refused
         .slice(0, LISTED_HOLES)
-        .map((hole) => `${hole.text} in ${HOLE_PLACEMENT_LABELS[hole.placement]}`)
+        .map((hole) => hole.platformImage
+            ? `${hole.text}, the platform-built picture, which may sit only in the text of an ordinary element ` +
+                `(not in an attribute, a title or a textarea)`
+            : `${hole.text} in ${HOLE_PLACEMENT_LABELS[hole.placement]}`)
         .join('; ');
     const rest = refused.length > LISTED_HOLES ? `; and ${refused.length - LISTED_HOLES} more` : '';
     const supported = SUPPORTED_HOLE_PLACEMENTS.map((p) => HOLE_PLACEMENT_LABELS[p]).join(' and ');
@@ -169,5 +175,29 @@ export function bindTemplateHolePlacement(engine: PlacementHookEngine | null | u
 export function unbindTemplateHolePlacement(engine: PlacementHookEngine | null | undefined): void {
     if (engine && typeof engine.unregisterHooksByPackage === 'function') {
         engine.unregisterHooksByPackage(TEMPLATE_PLACEMENT_HOOK_PACKAGE);
+    }
+}
+
+/**
+ * A code-declared template (`MessagingService.registerBuiltinTemplates`) is
+ * held to the same judge an organization's row meets when it is saved:
+ * organizations copy built-ins, so a built-in the judge would refuse is a row
+ * nobody could save (ruling 7473784420, Q3's condition). Refused at
+ * registration with a `TypeError` naming the template, like any other
+ * malformed declaration, and nothing from the call is kept.
+ */
+export function assertBuiltinTemplatePlacements(
+    templates: ReadonlyArray<{ topic?: unknown; channel?: unknown; locale?: unknown; body?: unknown; format?: unknown }>,
+): void {
+    if (!Array.isArray(templates)) return;
+    for (const t of templates) {
+        if (!isRecord(t)) continue;
+        const refused = refusedTemplateHoles(t);
+        if (refused.length > 0) {
+            throw new TypeError(
+                `messaging: registerBuiltinTemplates() the template for topic '${String(t.topic)}', channel ` +
+                    `'${String(t.channel)}', locale '${String(t.locale)}' would be refused when saved: ${holePlacementMessage(refused)}`,
+            );
+        }
     }
 }

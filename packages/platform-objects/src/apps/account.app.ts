@@ -73,10 +73,21 @@ export const ACCOUNT_APP: App = {
       componentRef: 'account:profile_card',
       icon: 'user-circle',
     },
+    // Preferences (objectstack#39902): the language this account uses, and
+    // this browser's theme and inbox announcement switches. The account menu
+    // carries no row for it: its 「Language」 row opens the same language
+    // list as a dialog.
+    {
+      id: 'nav_account_preferences',
+      type: 'component',
+      label: 'Preferences',
+      componentRef: 'account:preferences_card',
+      icon: 'sliders-horizontal',
+    },
     // Mobile App (#39903): withdrawn until the ObjectOS mobile app is
     // published. The Console still registers `account:mobile_app` (the QR
     // code and link that connect the app to this server), so re-adding the
-    // entry is this one item after Profile, plus its label in each pack:
+    // entry is this one item after Preferences, plus its label in each pack:
     //   { id: 'nav_account_mobile_app', type: 'component', label: 'Mobile App',
     //     componentRef: 'account:mobile_app', icon: 'smartphone' },
 
@@ -255,8 +266,9 @@ export const ACCOUNT_APP: App = {
     // app's own sidebar, and a package adds a row through the ordinary
     // `navigationContributions` path (objectstack#39901). The lock blocks
     // writes, not contributions, so a package may add rows and never remove
-    // these. Identity, the organization switcher, language and Log out stay
-    // shell code, so no metadata can take Log out away.
+    // these. Identity, the organization switcher, the Language row (which
+    // opens a dialog) and Log out stay shell code, so no metadata can take Log
+    // out away.
     //
     // Three sections, by id, in the menu's order:
     //  - `grp_account_menu_organization`: the organization doors, first. On a
@@ -269,7 +281,7 @@ export const ACCOUNT_APP: App = {
     //  - the group's own leaves: Account Settings, then any row a package
     //    contributes into `grp_account_menu`; the shell follows them with
     //    the Connect an AI Assistant row of `grp_account_ai_assistant`.
-    //  - `grp_account_menu_admin`: Setup, after the preferences.
+    //  - `grp_account_menu_admin`: Setup, after the Language row.
     // Last in the list, so the app's landing never elects it.
     {
       id: 'grp_account_menu',
@@ -339,9 +351,7 @@ export const ACCOUNT_APP: App = {
     // Note: `sys_user_preference` is intentionally NOT exposed in the
     // Account App. It's an internal key-value store the UI uses for state
     // like `ui.recent`, `ui.favorites`, theme, sidebar collapse — not
-    // a user-curatable settings surface. A future
-    // `account:preferences_card` React component should provide the
-    // curated theme / locale / timezone / notifications toggles when we
-    // need them; until then there is no nav entry.
+    // a user-curatable settings surface. The curated preferences are the
+    // `account:preferences_card` page (`nav_account_preferences`).
   ],
 };

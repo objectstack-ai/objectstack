@@ -255,6 +255,8 @@ const CASES: Array<{ path: string; removes: string[] }> = [
             // [#30237] The recycle-bin doors register inside the same switch.
             `DELETE ${DATA}/recycle-bin`, `DELETE ${DATA}/recycle-bin/:entryId`,
             `GET ${DATA}/recycle-bin`, `POST ${DATA}/recycle-bin/:entryId/restore`,
+            // [#39474] The overview across objects, one segment under the data base.
+            'GET /api/v1/data/recycle-bin',
         ],
     },
     {

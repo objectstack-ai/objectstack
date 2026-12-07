@@ -54,7 +54,12 @@ import type { EffectivePreferences, EffectiveTopic } from './preference-resolver
  *    organization's stored topics), then any other topic the person's own rows name. Each topic says
  *    whether it is mandatory and, per channel, whether it is on and where that
  *    comes from: `own` (their row), `default` (the organization's default for
- *    everyone), `builtin` (no row: on), or `mandatory`.
+ *    everyone), `builtin` (no row: on), or `mandatory`. A topic a sending
+ *    feature registered also carries its `label` and `description`, as the
+ *    preference options door serves them: in the caller's language
+ *    (`ExecutionContext.locale`: the request's `Accept-Language`, else the
+ *    `localization` settings). Any other topic, and `*`, carries neither:
+ *    the page names it by its key (and `*` by its own text).
  *  - `channels`: the column order, each known channel and whether the
  *    deployment can send on it now (`configured`).
  *  - `general`: their general on/off, digest and quiet hours, each with its
@@ -85,9 +90,17 @@ export interface MyPreferencesChannel {
     configured: boolean;
 }
 
+/** A row of the effective matrix, with the texts its sending feature registered. */
+export interface MyPreferencesTopic extends EffectiveTopic {
+    /** The name its sending feature registered, in the caller's language; absent on a topic no feature registered, and on `*`. */
+    label?: string;
+    /** When the topic fires, as its sending feature registered it; absent with `label`. */
+    description?: string;
+}
+
 /** The door's success payload. */
 export interface MyPreferences {
-    topics: EffectiveTopic[];
+    topics: MyPreferencesTopic[];
     channels: MyPreferencesChannel[];
     general: EffectivePreferences['general'];
 }
@@ -108,18 +121,24 @@ export function registerMyPreferencesRoutes(http: IHttpServer, deps: MyPreferenc
     http.get(MY_PREFERENCES_ROUTE, (req, res) => handleMyPreferences(req, res, deps));
 }
 
-/** Read the caller's effective preferences over the organization's options list. */
+/** Read the caller's effective preferences over the organization's options list, the registered texts in `locale`. */
 export async function readMyPreferences(
     deps: Pick<MyPreferencesRoutesDeps, 'effectivePreferences'> & PreferenceOptionsSources,
     userId: string,
     organizationId: string | undefined,
+    locale?: string,
 ): Promise<MyPreferences> {
-    const options = await readPreferenceOptions(deps, organizationId);
-    const topics = [PREFERENCE_WILDCARD, ...options.topics.filter((t) => !t.wildcard).map((t) => t.value)];
+    const options = await readPreferenceOptions(deps, organizationId, locale);
+    const listed = options.topics.filter((t) => !t.wildcard);
+    const topics = [PREFERENCE_WILDCARD, ...listed.map((t) => t.value)];
+    const texts = new Map(listed.filter((t) => t.label !== undefined).map((t) => [t.value, t]));
     const known = new Map(options.channels.filter((c) => !c.wildcard).map((c) => [c.value, c.configured]));
     const effective = await deps.effectivePreferences(userId, organizationId, topics, [...known.keys()]);
     return {
-        topics: effective.topics,
+        topics: effective.topics.map((topic): MyPreferencesTopic => {
+            const text = topic.wildcard ? undefined : texts.get(topic.topic);
+            return text ? { ...topic, label: text.label, description: text.description } : topic;
+        }),
         channels: effective.channels.map((channel) => ({ channel, configured: known.get(channel) ?? false })),
         general: effective.general,
     };
@@ -129,7 +148,9 @@ async function handleMyPreferences(req: IHttpRequest, res: IHttpResponse, deps: 
     // ① The caller.
     let context: ExecutionContext | undefined;
     try {
-        context = await resolveMessagingCaller(req, deps);
+        // The topic texts are rendered in the caller's language, so this door
+        // asks for it (`ExecutionContext.locale`), as the options door does.
+        context = await resolveMessagingCaller(req, deps, 'caller');
     } catch (err) {
         if (isAuthzStoreUnavailableError(err) || isApiKeyLifecycleRefusalError(err)) {
             sendError(res, err.status, err.code, err.message);
@@ -169,7 +190,7 @@ async function handleMyPreferences(req: IHttpRequest, res: IHttpResponse, deps: 
     }
 
     try {
-        sendOk(res, await readMyPreferences(deps, context.userId, context.tenantId));
+        sendOk(res, await readMyPreferences(deps, context.userId, context.tenantId, context.locale));
     } catch (err) {
         sendServerFault(res, 500, 'INTERNAL_ERROR', 'Your notification preferences could not be read.', err, {
             method: 'GET',

@@ -488,3 +488,71 @@ describe('every create-package door offers 「同时创建应用」 (objectstack
     expect(wrapper).toMatch(/newAppStep\(client, locale\)/);
   });
 });
+
+/**
+ * objectstack#40125 — the step's app write states it is a create
+ * (`createOnly: true`, beside the first-write pin), and the door's refusal of
+ * a name the package already holds, published or as a draft, is thrown as
+ * the translated taken-name sentence, with nothing published.
+ */
+describe('newAppStep: the app write is a create (objectstack#40125)', () => {
+  function stubClient(save: (...args: unknown[]) => Promise<unknown>, held: Array<{ name: string; label?: string }> = []) {
+    return {
+      list: vi.fn(async () => held),
+      listDrafts: vi.fn(async () => []),
+      save: vi.fn(save),
+      publish: vi.fn(async () => ({ success: true })),
+      reset: vi.fn(async () => ({ success: true })),
+    };
+  }
+
+  it('sends createOnly with the pin; a 409 METADATA_CONFLICT is the taken-name sentence and nothing is published', async () => {
+    const client = stubClient(async () => {
+      throw Object.assign(new Error('app/visits: this save is a create (createOnly), but the name is held'), {
+        status: 409,
+        code: 'METADATA_CONFLICT',
+      });
+    });
+    const step = newAppStep(client as never, 'en-US');
+    const refused = await step.create('com.acme.visits', 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(client.save).toHaveBeenCalledWith(
+      'app',
+      'visits',
+      expect.anything(),
+      expect.objectContaining({ mode: 'draft', packageId: 'com.acme.visits', ifNoneMatch: '*', createOnly: true }),
+    );
+    // The holder (no list row here) has no label to show: the identifier is said once.
+    expect(refused?.message).toBe(
+      'This package already has an item of type Application with the identifier “visits”. Open it, or choose another identifier.',
+    );
+    expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('the sentence names the label of the app that holds the name, read from that package', async () => {
+    const client = stubClient(
+      async () => {
+        throw Object.assign(new Error('held'), { status: 409, code: 'METADATA_CONFLICT' });
+      },
+      [{ name: 'visits', label: 'Field Visits' }],
+    );
+    const refused = await newAppStep(client as never, 'en-US').create('com.acme.visits', 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(client.list).toHaveBeenCalledWith('app', { packageId: 'com.acme.visits' });
+    expect(refused?.message).toBe(
+      'This package already has an item of type Application with the identifier “visits”: Field Visits. Open it, or choose another identifier.',
+    );
+  });
+
+  it('CONTROL: any other refusal of the save is thrown as it came', async () => {
+    const other = Object.assign(new Error('not writable (40125 control)'), { status: 422, code: 'WRITABLE_PACKAGE_REQUIRED' });
+    const client = stubClient(async () => {
+      throw other;
+    });
+    await expect(newAppStep(client as never, 'en-US').create('com.acme.visits', 'visits', 'Visits')).rejects.toBe(other);
+  });
+});

@@ -713,6 +713,73 @@ export function useChatWithStop(
 - A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
   server's per-turn dedup answers from the store when the answer was stored.
 
+### Rate and save an answer: `rateAnswers`, `saveAnswers`
+
+Two switches on `ChatbotEnhanced` add member controls to a finished assistant
+answer. Both are off by default: a host turns one on where its AI service
+serves the routes that control calls.
+
+```tsx
+import { ChatbotEnhanced, toRuntimeMessages, useObjectChat } from '@object-ui/plugin-chatbot';
+
+export function AskChat({ api, conversationId }: { api: string; conversationId: string }) {
+  const chat = useObjectChat({ api, conversationId });
+  return (
+    <ChatbotEnhanced
+      messages={toRuntimeMessages(chat.messages)}
+      isLoading={chat.isLoading}
+      onSendMessage={chat.sendMessage}
+      conversationId={conversationId}   // both controls address this conversation
+      rateAnswers
+      saveAnswers
+    />
+  );
+}
+```
+
+| Prop | Type | Default | What it does |
+|:--|:--|:--|:--|
+| `rateAnswers` | `boolean` | `false` | Draws a thumbs up / thumbs down pair on each finished answer |
+| `answerFeedbackApiBase` | `string` | `/api/v1/ai` | The AI service base the rating routes hang off |
+| `saveAnswers` | `boolean` | `false` | Draws a Save button on each finished answer whose turn ran an object query, and the composer's "Saved questions" panel |
+| `answerSaveApiBase` | `string` | `/api/v1/ai` | The AI service base the save routes hang off |
+
+- `rateAnswers`: a thumb opens a short form with an optional note of up to 500
+  characters, and nothing is sent until the member presses Send. The stored
+  rating draws pressed, and the member can change or remove it. The control
+  calls `GET`, `POST` and `DELETE
+  {answerFeedbackApiBase}/conversations/:id/turns/:turnId/feedback`.
+- `saveAnswers`: the Save button opens a row of four actions under the answer.
+  "Save question" calls `POST {answerSaveApiBase}/saved-questions` with
+  `conversationId`, `turnId` and `toolCallId` (the turn's last object query).
+  "Save as my view", "Save as report draft" and "Add as dashboard widget
+  draft" call `POST
+  {answerSaveApiBase}/conversations/:id/turns/:turnId/artifact` with `kind`
+  `view`, `report` or `widget`. The report and the widget are drafts: nothing
+  is published from the chat.
+- The "Saved questions" panel reads `GET {answerSaveApiBase}/saved-questions`
+  each time it opens. Each question runs again with `POST
+  {answerSaveApiBase}/saved-questions/:id/run`, the fresh result drawn under
+  it, or is deleted with `DELETE {answerSaveApiBase}/saved-questions/:id`.
+- When the server refuses a draft action with 403 and the reason
+  `report_authoring_requires_manage_metadata`, the chat says that saving report and
+  dashboard drafts needs permission to manage metadata, and stops offering the
+  two draft actions on every answer of the mounted chat. "Save question" and "Save as
+  my view" stay. Any other refusal shows the server's message.
+- Neither control is drawn on a `readOnly` transcript, without a
+  `conversationId`, while the answer streams, or on an answer with no
+  `turnId`. A turn stored as several assistant messages draws its controls
+  once, on the last one. The Save button also needs an object-query `source`
+  on the turn: a dataset answer's `provenance` is not one.
+- A live answer takes the `turnId` of the user message that started its turn.
+  A host that passes restored `initialMessages` to `useObjectChat` hands each
+  message's `turnId` in; a restored message without one gets no control.
+- Requests ride the host's authenticated `apiFetch` (`SchemaRendererContext`)
+  when one is mounted, with `credentials: 'include'`; otherwise the global
+  `fetch`.
+- Strings come from the `chatbot.answerFeedback.*`, `chatbot.answerSave.*` and
+  `chatbot.savedQuestions.*` keys of `@object-ui/i18n`.
+
 ### Diagrams in answers
 
 A fenced `mermaid` block in an assistant answer is drawn as a diagram by
