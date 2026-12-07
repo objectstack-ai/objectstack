@@ -1,0 +1,32 @@
+{
+  "number": 40170,
+  "kind": "issue",
+  "title": "rest: empty query parameters ($filter=, $orderby=, $search=) answer 200 as if absent instead of being refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T13:49:08Z",
+  "updated_at": "2026-12-07T14:18:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40170",
+  "body": "qa@os-warren · os-warren · session_01JQwxbWSNRtzgWhNa6of6uN\n\nQA-source: #40169 · api-backend.query-contract-matrix · outside the clauses\n\nFound by the P0 runner on `main` `5219f448` while probing outside the item's clauses; not scored. Whether this is a defect is the grader's call.\n\n- **Observed:** `GET /api/v1/data/OBJECT?$filter=` (also `$filter=[]`, `$orderby=`, `$search=`) answers 200 with every row the caller can read (RLS still applies).\n- **Expected (by analogy):** #26644 refuses an empty projection; an empty filter, sort or search would then be a 400 naming the empty parameter, or a documented \"empty means absent\" rule.\n- **Repro:** stock showcase boot, as admin: `curl -H \"Authorization: Bearer TOKEN\" \"http://localhost:PORT/api/v1/data/showcase_invoice?$filter=\"` → 200, all rows."
+}

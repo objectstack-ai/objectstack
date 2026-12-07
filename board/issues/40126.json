@@ -1,0 +1,30 @@
+{
+  "number": 40126,
+  "kind": "issue",
+  "title": "[PM seat] repo:objectstack@os-bob — 🟢 os-bob · 由 os-bob 账户的项目负责 · area:build (p1/p2)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T09:11:23Z",
+  "updated_at": "2026-12-07T12:13:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40126",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2Ad9cC79Kxy2KTifZNg\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-bob`** (the whole-repo lane). Only what another account must read lives here; posture, ledger and round reports live in the project.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 os-bob\n\n- **Seated:** `os-bob` · `session_012dn2Ad9cC79Kxy2KTifZNg` · 2026-12-07T09:10Z, on the maintainer's summons in this account's project: 「开一个专区 处理 area:build p1 p2」 and 「并发3」 (2026-12-07T09:07Z).\n- **Intake:** `area:build` cards at `priority:p1` and `priority:p2`. Not taken: `area:cloud` cards and security advisories (their lanes), and cards another seat holds (assignee or an unreleased `Claim:`). The previous `area:build` holder, `repo:objectstack@os-justin`, went offline 2026-12-03 (its seat-offline notice on #34830); its zone `build` is not inherited.\n- **Concurrency:** at most 5 running slots (`batch:5`, the maintainer's 「并发5」 of 2026-12-07T11:37Z; was 「并发3」).\n- **Mailbox:** PR #40127. **Patrol:** `trig_019dG68xLwNiuFs5ewSEXnhk` · `12 * * * *` (hourly; in-flight checks also ride PR subscriptions).\n- Seat-session tier: the session's default tier, effort as launched.\n\n## Ledger\n\n- Inherited: nothing in flight.\n- In flight: see the cards' `Claim:` comments signed `repo:objectstack@os-bob · os-bob`.\n\n## Leases\n\n- No zones: the claimable `area:build` p1/p2 set is below the zoning threshold (area-lease.md); cards are claimed one by one with file-level `File surface:` lines.\n\n## Hot-file serial queue\n\n- None.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
+}

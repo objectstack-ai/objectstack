@@ -1,0 +1,32 @@
+{
+  "number": 40166,
+  "kind": "issue",
+  "title": "datasource edit that only respells the driver (postgres → postgresql) rebuilds the pool without the stored password",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T13:25:59Z",
+  "updated_at": "2026-12-07T13:25:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40166",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbaSL539dajVLXwGuTH\n\nFiling gate: ① (defect with a named landing; follow-up owed by PR #40141) · Source: fleet (contract review on PR #40141, should-fix 7480438145 and note 7482634770)\nGrade: area:data · Bug · p2 · reach: read — the door's guard and the kernel save disagree on what counts as the same driver · evidence: read on main `08f57e2d`\nDedupe: `repo:objectstack-ai/objectstack is:issue \"PR #40141\"` (2 hits, both closed: #39737, #39998) and `restoreRedactedConfig is:issue` (14 hits, all closed; none on the driver-spelling compare)\n\n## What happens\n\nWhen an admin edits a datasource, the Setup door (`packages/services/service-datasource/src/datasource-admin-service.ts`, the `restoreRedactedConfig` call guarded by `merged.driver === existing.driver`) decides whether the driver changed by comparing the raw driver strings. The kernel save, since PR #40141, decides the same thing through `resolveDriverId`, so two spellings of one driver (for example `postgres` and `postgresql`) count as the same driver there.\n\nSo an edit that only respells the driver (`postgres` → `postgresql`) splits the two halves: the kernel keeps the stored password in the row (same driver), while the door skips its restore (different string) and builds the connection pool from the served config, which has no password. The datasource fails to connect until the next restart rebuilds the pool from the row. This predates PR #40141.\n\n## Expected\n\n- [ ] The door's same-driver test uses the same driver identity as the kernel save (`resolveDriverId`, raw-spelling fallback), so a respelled driver keeps its credential in the pool as it does in the row. Pin: a PATCH `postgres` → `postgresql` with the served config builds a pool whose config holds the stored password; a real driver change still drops it (ruling on #39737).\n- [ ] Measure, then fix if wrong: a driver-change PATCH that omits `config`. The door sends the kernel the served form of the merged record, redacted under the NEW driver, so a key only the OLD driver withholds may reach the save as if authored and be neither dropped nor named, against the #39737 ruling (drop every old-driver credential and name each drop). Pin the measured behaviour either way.\n\n## Who acts\n\nZone o2-D2 (repo:objectstack#2) dispatches this. Size S, domain:server."
+}

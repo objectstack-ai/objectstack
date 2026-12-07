@@ -14,7 +14,6 @@
     "area:package",
     "domain:server",
     "finding",
-    "pm:dispatched",
     "priority:p0"
   ],
   "assignees": [
@@ -23,7 +22,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T03:15:56Z",
-  "updated_at": "2026-12-07T06:20:14Z",
+  "updated_at": "2026-12-07T08:39:36Z",
   "closed_at": "2026-12-07T06:20:14Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -31,7 +30,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40079",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPB6jBaHzvYizfaKEa\n\n**What happened.** Merge-queue run 47738542884 (PR #40041, ui-only plus `pnpm-lock.yaml`) went red on Dogfood Regression Gate (1/4). The one failure was `packages/qa/dogfood/test/wall-package-refusal.dogfood.test.ts:262`, `CONTROL: the platform operator installs, upgrades and uninstalls a catalog-carrying package, and deletes one at /packages`, with `Test timed out in 5000ms` at 5413 ms. The other 1177 tests passed, and the shard ran 835 s.\n\n**Why it looks like timing, not product.** One case does a local install, an upgrade, a permission-set grant read, an uninstall and a delete, which is several package-install round trips, under vitest's 5 s default. The PR in the queue touched no server or package path.\n\n**Likely fix (for whoever takes it):** give this case (and its siblings that do more than one install) an explicit timeout, as other multi-install dogfood cases do. A refactor that splits the install from the upgrade would also work. The earlier anchor for the sibling file, #32772 (`wall-package-doors-refusal`), is closed.\n\nThe PR was re-queued once (7470531929)."

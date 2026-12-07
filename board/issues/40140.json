@@ -1,0 +1,33 @@
+{
+  "number": 40140,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a flow's New similar copy opens with its landing strip — the Studio area redirect carries the arrival state",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T10:25:59Z",
+  "updated_at": "2026-12-07T11:04:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40140",
+  "body": "Fixes #40005\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在 Studio 里对一个流程点「新建相似」并创建后,打开的副本页顶部重新出现「这是副本、存在哪个包、副本默认关闭」的提示条;之前这条提示丢了。\n- 为什么做:属于 Studio 自动化看板的验收清单一项,替在 Studio 里复制流程的作者解决「不知道自己已经在副本上」的问题。\n- 出错会怎样:最坏是提示条仍不出现或在别的页面误带出旧提示;原流程与副本数据都不受影响,改动可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- `StudioMetadataArea`'s address redirect (`areaLocationRedirect`, which adds the `?package=` the item page binds its saves to) now passes `location.state` through its `Navigate replace`. A flow's New similar opens the copy at `studioItemPath(...)`, an address with no `?package=`; the redirect settled it and dropped the router state, so `readFlowCopiedArrival` read nothing and the strip `auto-new-similar-strip` never drew.\n- The fix is in the area (the seam that dropped the state), not in the producer: any arrival state carried into the area now survives its redirect. The producer `AutomationsPillar#onFlowCopied` is unchanged.\n- Sibling arrival checked: the permission set's New similar (`newSimilarOutcome`) already builds its address with `?package=`, so it never took the redirect and was not affected.\n\n## Tests\n\n- New `StudioMetadataArea.flowCopyArrival-40005.test.tsx`: the real area mounts the real flow designer on `flow/approval?package=…`; New similar → Create; the test pins that the address settled to `flow/approval_copy?package=…` (the redirect ran) and that `auto-new-similar-strip` and the server's notice are shown.\n- Ablation: with `state={state}` removed from the redirect, the same case goes red at `Unable to find an element by: [data-testid=\"auto-new-similar-strip\"]` after the address assertion passed, which measures the card's stated cause.\n- Neighbours green: `StudioMetadataArea.routes-28561`, `AutomationsPillar.newSimilar-28567`.\n- At head `f1a808f3`: `pnpm --filter @object-ui/app-shell run type-check` (both `tsc --noEmit` and `tsconfig.test.json`) exit 0; the three files above 52 passed.\n- Derived gate list (`dispatch-gates --commands`, 38 commands) run at `f1a808f3`: 37 exit 0 on first run; `pnpm --dir ui exec vitest run scripts/` was SIGKILLed on the shared box without a heap cap, rerun under the verify lock with `--maxWorkers=2` and a 4 GB heap: 172 files passed, 2 skipped, exit 0. `--ran` reconciliation: 38 derived, 38 run, 0 UNRUN. `pnpm check:changeset-fixed` exit 0.\n\n## Acceptance notes\n\n- Checklist contract `automation.setup-packaged-automation-board` acceptance[6]: covered by the new test at the component level; not walked on a live stack in this PR.\n\n## Verification\n\nRead first (by risk):\n1. `ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.tsx`, the `redirect` `Navigate` (the one-line change).\n2. The new test file, its single case.\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/views/studio-design/StudioMetadataArea.flowCopyArrival-40005.test.tsx`. Expected: 1 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2Ad9cC79Kxy2KTifZNg\n"
+}

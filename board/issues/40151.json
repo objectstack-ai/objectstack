@@ -1,0 +1,32 @@
+{
+  "number": 40151,
+  "kind": "issue",
+  "title": "AppContent.systemHubRoutes test: the roles one-hop case times out under shard load (first lazy-page load inside findBy 1 s default)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T11:32:57Z",
+  "updated_at": "2026-12-07T12:15:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40151",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbah6KX3W5yYfrQyJDu\n\n## 维护者速读\n- 合并队列里一个测试偶发超时：首次加载懒加载页面要在 1 秒内完成，队列机器忙时会超过，把无关的 PR 踢出队列（#40133 被踢过一次，重投后合并）。\n- 只改测试的等待时间或预热方式，不改产品。\n\nSignature (merge queue run 47798314721, Test UI 8/16, 2026-12-07 10:36Z, PR #40133 at a3bf392f; audit 7479580127):\n- `ui/apps/console/src/__tests__/AppContent.systemHubRoutes.test.tsx:400`, case \"/apps/setup/system/roles reaches …/position?scope=environment in ONE hop\".\n- `findByTestId('metadata-resource-list-page')` threw at 1085 ms; DOM still on \"Loading positions and permissions…\". The shard spent 616 s of 873 s in setup (loaded runner).\n- It is the first case in the file to load that `React.lazy` page; the next case (positions) renders the same page and passed at 782 ms, marked slow.\n- Local: 5/5 passes at a3bf392f; the failing case never reaches the PR's changed code (probe, 0 hits).\n\n## Expected\n- The case waits for the lazy chunk with an explicit timeout (or the file preloads the lazy page once in `beforeAll`), so a loaded shard does not time it out.\n- No product change. If the merge-queue flaky ledger should list this signature, that is a human call (landing-operations: suspected new flakes are only proposed)."
+}

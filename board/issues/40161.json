@@ -1,0 +1,32 @@
+{
+  "number": 40161,
+  "kind": "issue",
+  "title": "i18n: remove the five profile.language keys left unused by #39902 (account Preferences page)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T13:13:50Z",
+  "updated_at": "2026-12-07T13:14:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40161",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbZNh1Wb5cRpHscogkP\n\nFiling gate: ① (owed follow-up of landed work: released keys with no reader) · Source: fleet · Found in L1 of PR #40142 (card #39902), delta REWORK 7481426759 item S8; PR #40142 merged a817739044 and kept the keys on purpose.\n\n## Today (after PR #40142)\n\nThe profile page's language card is gone; language now lives in the language dialog and the Account app's Preferences page. Every ui locale pack in `@object-ui/i18n` (11 packs, zh-Hant generated) still defines five keys nothing reads: `profile.language.title`, `profile.language.description`, `profile.language.label`, `profile.language.save`, `profile.language.saved`. `profile.language.systemDefault` and `profile.language.readOnly` stay — they are still read. All five shipped in released `@object-ui/i18n@19.0.0-next.5`. Re-measure at claim time with a `git grep` of `ui/` (including dynamic key construction).\n\n## Change\n\nRemove the keys proven unused from all eleven packs (zh-Hant via its generator). Removing released keys is a narrowing: follow the precedent `.changeset/pre/39522-shared-view-draft-unused-locale-keys.md` — `Clause-②: no (narrowing)`, a **BREAKING** banner listing each key, the ADR-0087 disposition marker, `patch` bump. Narrowing lands Tier H (human approval).\n\n## Done when\n\nThe five keys are gone from every pack, `check:i18n-dead-keys` / drift / keys checks and `zh-hant-generated.test.ts` stay green, and the changeset carries the narrowing declaration.\n\nBusiness rationale: dead text in the language packs is shipped to every browser and invites translators and AI authors to maintain strings no screen shows; the startup rule retires dead surface immediately.\n\nReader: the next area:ux dispatch (an i18n sweep or a ux zone), one S card.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue \"profile.language\"` → 1 hit (#39902, closed, the source card); no open card owns these keys.\n\nGrading: area:ux · Task · p3 · size S."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 40133,
+  "kind": "pull_request",
+  "title": "fix(react): release a refused element-API read's response body",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T09:50:05Z",
+  "updated_at": "2026-12-07T11:31:16Z",
+  "closed_at": "2026-12-07T11:31:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T11:31:14Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40133",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8KGEaYh1n5yobQsNCq3MC6X)_\nFixes #40113\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:控制台页面上某个导航或元素的数据源被拒(无权限、找不到、服务不可用)时,页面能正常进入\"网络空闲\",菜单与元素的显示不变。\n- 为云端冒烟测试、页面性能测量等\"等网络空闲\"的工具解决卡死超时的问题。\n- 出错时最坏是被拒的回应体没有释放、页面回到原先等不到网络空闲的状态,不影响任何显示,可直接撤回。\n- 无。\n\n## What changes\n\n`requestElementApi` (the element-API reader behind `readElementApi`, used by page elements and the nav-member gate) now cancels the body of a non-2xx answer before it fails the read. The thrown message is unchanged: `GET URL answered STATUS.`\n\nDrain form: `await res.body?.cancel()` inside a `try/catch`, in a new helper `releaseBody`. Chosen over `res.text()` because it stops the transfer instead of downloading a refusal nobody reads, and because the optional chain tolerates a host `ApiFetch` that answers a Response-like without `body` (that shape exists in this tree's hook tests); a locked or already-used body makes `cancel()` reject, which the catch absorbs. The `res.json()` failure path is untouched: its body is already consumed.\n\n## Tests\n\nNew `readElementApi.refusedBodyReleased-40113.test.ts`: for 401/403/404/503, a real `Response` over a still-open `ReadableStream` must have its stream cancelled when the read rejects with the same message; a body-less Response-like still rejects the same way; a 2xx still parses JSON.\n\n- Fixed tree: the whole `element-data-source` folder, 11 files / 132 tests passed.\n- Ablation (the `releaseBody` call commented out on disk, test untouched): the four status cases fail (`expected false to be true`), the other two pass; restored afterwards.\n- `@object-ui/react` `type-check` (both programs) exit 0; the new test is in the `tsconfig.test.json` program (`--listFiles`).\n\n## Acceptance notes\n\n- End-to-end reading in headless Chrome (Playwright `waitUntil: 'networkidle'`, 10 s budget, the reader bundled from source, a bare page whose element-API URL answers 404): a 404 whose body the server is still sending (headers plus a slow trickle) times out unfixed and reaches network idle in about 0.5 s fixed. A 404 with a complete body, small or 8 MB, reached network idle in both builds in this Chrome. So the hold needs a refused body that has not fully arrived; whether the cloud case had that shape is not measured here.\n\n## Verification\n\nRead first: the `releaseBody` helper and its one call site in `useElementApiDataSource.ts` (the only behavioural hunk).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/react/src/element-data-source/__tests__/readElementApi.refusedBodyReleased-40113.test.ts` shows 6 passed.\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --commands` derived 38 commands for this diff; all 38 ran with exit 0 at head a3bf392f, and `--ran` reconciled 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN. Type-check lanes and whole-tree families are CI's.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbXeCrZ7MEpCW5ekpHe\n"
+}

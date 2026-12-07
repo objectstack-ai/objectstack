@@ -1,0 +1,31 @@
+{
+  "number": 40165,
+  "kind": "issue",
+  "title": "sys_business_unit: add an optional location (province + city) field, and return it from get_current_user",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T13:23:22Z",
+  "updated_at": "2026-12-07T14:18:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40165",
+  "body": "triage@os-bob · os-bob · session_012dn2Acd7drLrCjaRNSRibt\n\n## Problem\n\nMany company policies differ by place, for example a travel allowance with an in-province tier and an out-of-province tier. An employee asking the AI only names the destination, never where their own company is. The AI is told who is asking and which business unit they belong to, but not where that unit is, so it guesses.\n\nExample: the company is in Shaoxing, Zhejiang; the policy has in-province and out-of-province tiers. The employee asks \"a 3-day trip to Hangzhou, how much can I claim?\". The AI finds the right policy but applies the out-of-province tier.\n\nMeasured locally on a question of the same kind, same question and same model: without the location 7 of 7 answers were wrong; with the location added to the prompt 6 of 6 were right.\n\nThe maintainer's request, verbatim:\n\n> 业务单元（`sys_business_unit`）增加「所在地」字段。文本，选填，写到省和市，由管理员填写。\n> 提问时，系统自动把所在地告诉 AI，员工不用在问题里写。按这个顺序取：先取提问人自己单位的；没填的，逐级取上级单位的；都没填的，取「公司设置」里已有的省和市；还是没有，就和现在一样，不写这一行。\n> 用的不是本单位自己的所在地时，写明来自哪里，例如「浙江省绍兴市（上级单位：集团总部）」。\n> 提示词和技能里不写死任何公司的地址。\n\n## Scope of this card (platform)\n\n1. **Field.** `sys_business_unit.location` in `packages/platform-objects/src/identity/sys-business-unit.object.ts`: `Field.text`, optional, no format validation, no `defaultValue` (empty means \"take the parent unit's\"). Group `Identity`, not `Hierarchy`. Admin help in the reader's terms, e.g. \"Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place. Leave it empty to use the parent unit's.\" Translations for every bundle (`node scripts/check-i18n-bundles.mjs --write`, zh-CN label 「所在地」), and add the field to the admin-wording test list (`setup-form-admin-wording.test.ts`).\n   - `maxLength`: the cloud asker block cuts a value at 80 characters (cloud `packages/service-ai/src/asker-context.ts`, `MAX_NAME_LENGTH`), while Company Settings `city` / `state` are 120 each (`packages/services/service-settings/src/manifests/company.manifest.ts`). Either cap the field at 80 or let the consumer widen its cut for this line; pick one and state it.\n2. **An open-edition reader.** `resolveCallerIdentity` (`packages/core/src/caller-identity.ts`) already walks the primary unit's parent chain upward; read `location` on that walk and return it from MCP `get_current_user` (`McpBusinessUnitFact` in `packages/mcp/src/mcp-http-tools.ts` carries only id, name, kind today), with the resolved value and its source (own unit / named ancestor unit / Company Settings). Without a reader in this repo the field would be a second `timezone`: declared, documented as inheriting, read by nobody in the open edition (see #30210 for the correction that column needed).\n3. **Company Settings fallback.** When no unit on the chain has a value, use Company Settings `state` + `city`. That namespace's `readPermission` is `setup.access`, so a read as the signed-in employee returns nothing for an ordinary user and the fallback would silently never apply. Read only those two keys through the trusted in-process `settings.get` (no `enforced`), scoped to the caller's tenant — the same way the asking turn already reads the timezone.\n4. **Stale comment.** The `timezone` comment says nothing on the platform walks `parent_business_unit_id` upward; `caller-identity.ts` now does. Correct that sentence. The `timezone` field itself is out of scope here (maintainer ruling #14238).\n5. Tests for the field shape, the resolution order (own unit → nearest ancestor with a value → Company Settings → none), the source label, and the fallback working for a user without `setup.access`. Changeset with the `Clause-②` and `Metadata-protocol` lines.\n\n## Follow-up outside this repo\n\nThe AI chat's per-conversation asker block lives in the cloud repo (`packages/service-ai/src/asker-context.ts`). It will print one line such as 「所在地：浙江省绍兴市（上级单位：集团总部）」 or 「（来自公司设置）」, plus one generic sentence telling the model to use it as the asker's location for in-province / out-of-province / same-city judgments, with no company address written into any prompt or skill. That card is blocked by this one and is filed once its pin includes the field.\n\n## Open questions for the maintainer\n\n- A group with several `kind = company` subsidiaries has one Company Settings address. When the walk passes a company unit with no location, should it still fall back to Company Settings (possibly the wrong province), or stop there and print nothing?\n- The value is read once per conversation and kept for it, so a changed location applies from the next conversation. Say so in the help or docs?\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

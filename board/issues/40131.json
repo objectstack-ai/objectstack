@@ -1,0 +1,36 @@
+{
+  "number": 40131,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the boot frame says when the first connection fails, and Retry connects again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T09:46:36Z",
+  "updated_at": "2026-12-07T11:03:57Z",
+  "closed_at": "2026-12-07T11:03:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T11:03:54Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40131",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ85ySj9HG424sDSa7Z8i11Ee)_\n\nFixes #40028\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 控制台首次连不上服务端时：之前一直停在灰色骨架上不报错；现在重试期间显示「加载较慢，正在重试」，放弃后显示「服务端没有响应」和重试按钮。\n- 属于控制台加载体验收尾（替所有在网络不稳或服务端重启时打开控制台的用户解决）。\n- 只影响首次连接失败这一种情况；已连上后的行为不变；出问题可直接撤回本改动。\n- 无。\n\n## What changes\n- `AdapterProvider` still provides the data adapter only once `connect()` resolves (nothing downstream ever sees an unconnected adapter, and `AppContent` is untouched). While that first connection is out, it now publishes the connecting adapter plus a `retry` on a new app-shell context, `BootConnectionCtx` (`providers/bootConnection.ts`). `retry` bumps an attempt counter that re-runs `init()` with a fresh adapter (a fresh one because the old adapter's retry budget is spent).\n- `RouteSlowLoad` (#39927's component, used by the boot frame's route skeleton) reads the provided adapter, else the connecting one. So during the real discovery retries the boot frame says #39927's 「Loading slowly, retrying…」, and once `connect()` rejects it shows #39927's error state (same wording, same `DataErrorState`, same Retry button). There, Retry calls the context's `retry` (no page reload); a connected adapter keeps its page-reload Retry.\n- No new strings: both texts and the button reuse #39927's keys, so no locale pack changes.\n- No public adapter state shape change: `packages/client` and `@object-ui/data-objectstack` untouched.\n\n## Tests\n- New `ui/packages/app-shell/src/providers/AdapterProvider.bootConnect-40028.test.tsx`: the real `AdapterProvider` + real `ObjectStackAdapter` over a fake server whose discovery is refused. 4 cases: retry wording during the retries; error state after the 6th refused read; Retry re-runs the connection without `location.reload`, and the console comes up when the server answers; a Retry that fails again goes back through the retry window to the error state.\n- Ablation 1 (AdapterProvider reverted to main): 4/4 red. Ablation 2 (Retry wired back to page reload): cases 3 and 4 red. Restored: 4/4 green.\n- `vitest run packages/app-shell/src/providers packages/app-shell/src/skeletons packages/app-shell/src/console/ConsoleBootShell` at de0347ee: 43 files, 410 tests passed.\n- `pnpm --filter @object-ui/app-shell type-check` at de0347ee: exit 0.\n- Derived gates (`dispatch-gates --commands`, 38 families) at de0347ee: 36 exit 0, 2 NOT-MEASURED (`pnpm --dir ui exec vitest run scripts/`: >9 min / 8 GB, left to CI; `check:query-options-erasure`: did not finish within 300 s on the shared container, left to CI). `--ran` reconciles 38/38.\n\n## Screenshots\nReal console (HMR, `ui/apps/console`) against a real local showcase server, light theme. Files are in the project's shared folder `40028/`.\n- Before, desktop 1280: `before-desktop-failed.png`: 45 s in, retries spent, still the skeleton with 「Still loading」.\n- After, desktop 1280: `after-desktop-retrying.png` (25 s, 「Loading slowly, retrying…」 under the skeleton), `after-desktop-failed.png` (45 s, error state + Retry in the route slot, frame kept), `after-desktop-recovered.png` (after Retry, the app's landing page).\n- After, phone (iPhone 13): `after-phone-retrying.png`, `after-phone-failed.png`, `after-phone-recovered.png`.\n- UI quality lines: ① the error state sits in the route slot of the boot frame (#39927's block), ② Retry under its message, ④ n/a, ⑤ the empty area is the route slot of a page that could not load (same as #39927's route error), ⑥ identical to #39927's route error state; recovered screenshot is the neighbour page.\n\n## Acceptance notes\n- How \"server down\" was produced in the browser: after sign-in answered, Playwright refused every `/api/v1/discovery` request (connection refused) and later let them through; the server process itself was not stopped. Readings: before the fix, 45 s in, boot shell still up with 「Still loading」 and no error; after, 25 s 「Loading slowly, retrying…」, 45 s error state, Retry → console up in about 4 s with no page reload (a window marker survived the click), desktop and phone.\n- The error state appears only past #39927's 10 s slow-load threshold; the first connect gives up at about 31 s, so it always shows. A Retry that fails again shows the retry wording then the error again.\n- Unverified: a real backend process killed mid-boot and restarted (simulated at the network layer as above); the boot frame drawn by `RedirectWithSplash` / the full splash (`LoadingScreen`) paths, which do not render `RouteSlowLoad` and so are unchanged.\n\n## Verification\nTwo minutes: run the new test file: `cd ui && pnpm exec vitest run packages/app-shell/src/providers/AdapterProvider.bootConnect-40028.test.tsx` → 4 passed. Files to read first: `providers/AdapterProvider.tsx` (the connecting/attempt state), `skeletons/RouteSlowLoadLine.tsx` (`useAdapterConnectionState` fallback + retry), `providers/bootConnection.ts`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaj4PUJx1dUu62pms2\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 40128,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing): record-sharing page takes its Setup menu name in eight locales",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T09:20:52Z",
+  "updated_at": "2026-12-07T11:31:33Z",
+  "closed_at": "2026-12-07T11:31:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T11:31:31Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40128",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8BBQHSs78MYUg7Rvq69NXaM)_\n\nFixes #39832\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：日、韩、西、法、葡、俄、德、阿拉伯语的管理员在系统设置里点「共享明细」对应的菜单（如日语「共有の明細」），打开的列表标题与菜单同名，不再是另一个名字；单条记录的名称也随之一致。\n- 为什么做：#39695 已修好简繁中文，其余八种语言仍是点一个名字、看到另一个名字。\n- 出错会怎样：只是显示文案，不影响数据与权限；可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`sys_record_share.label` and `pluralLabel` in the eight remaining translated bundles take the Setup menu label `nav_record_shares` (platform app bundle), the shape #39695 used for zh-CN / zh-Hant. Translated values only; no keys added or dropped. English already matched (`Record Shares` both sides) and keeps its singular `Record Share`.\n\nRe-measured on origin/main b88d069f, every locale differed:\n\n| Locale | Menu `nav_record_shares` | Page heading before (`pluralLabel`) | Singular before (`label`) | After (both) |\n|---|---|---|---|---|\n| ja-JP | 共有の明細 | レコード共有 | レコード共有 | 共有の明細 |\n| ko | 공유 내역 | 레코드 공유 | 레코드 공유 | 공유 내역 |\n| es-ES | Detalle de uso compartido | Comparticiones de registro | Compartición de registro | Detalle de uso compartido |\n| fr | Détail des partages | Partages d’enregistrements | Partage d’enregistrement | Détail des partages |\n| pt-BR | Detalhes de compartilhamento | Compartilhamentos de registros | Compartilhamento de registro | Detalhes de compartilhamento |\n| ru | Сведения о доступе | Общий доступ к записям | Общий доступ к записи | Сведения о доступе |\n| de | Freigabedetails | Datensatzfreigaben | Datensatzfreigabe | Freigabedetails |\n| ar | تفاصيل المشاركة | مشاركات السجلات | مشاركة السجل | تفاصيل المشاركة |\n\nNo locale dropped. The `<locale>.source-hashes.generated.ts` tables carry no `sys_record_share.label` / `pluralLabel` entry, so nothing there moves.\n\n**Read first:** `packages/plugins/plugin-sharing/src/translations/queue-pages-zh-cn.test.ts` — the record-shares describe now runs over every locale both bundles serve (heading = menu, English included) and, for every translated locale, singular = menu (English keeps its grammatical singular).\n\n## Tests\n\n- `vitest run src/translations/` (plugin-sharing): 4 files, 58 passed.\n- Ablation: the eight bundles restored to main (test kept) → 16 failed (8 × heading, 8 × singular), 22 passed; restored → green.\n\n## Screenshots\n\nLocal `objectstack dev` (examples/app-starter) built from this branch, Console built from it, admin user locale set per image; list opened at `/_console/apps/com.objectstack.setup/sys_record_share/view/all_shares`.\n\n- ja-JP — 1280 px wide, light theme, empty list (0 shares): menu 共有の明細, heading 共有の明細. `/mnt/project-files/39832-record-shares/ja-JP-record-shares.png` (project files; not uploaded to GitHub)\n- de — 1280 px wide, light theme, empty list (0 shares): menu Freigabedetails, heading Freigabedetails. `/mnt/project-files/39832-record-shares/de-record-shares.png` (project files; not uploaded to GitHub)\n\n## Verification\n\n`cd packages/plugins/plugin-sharing && pnpm exec vitest run src/translations/queue-pages-zh-cn.test.ts`. Or in a ja-JP Console: Setup → 共有の明細 opens a list titled 共有の明細.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbZn7AuiFFdsxNwW1T2\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbZn7AuiFFdsxNwW1T2 -->\n"
+}

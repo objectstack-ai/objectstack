@@ -2,9 +2,9 @@
   "number": 40119,
   "kind": "pull_request",
   "title": "docs(adr-0056): record ruling A — permission sets are designed only in Studio; the built-in platform administrator carries Studio entry",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -12,6 +12,7 @@
   },
   "labels": [
     "documentation",
+    "pm:awaiting-merge",
     "size/s",
     "skip-changeset"
   ],
@@ -21,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-07T08:07:12Z",
-  "updated_at": "2026-12-07T08:08:10Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-07T11:39:06Z",
+  "closed_at": "2026-12-07T11:39:04Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-07T11:39:04Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40119",
   "body": "Fixes #40056\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只在界面设计记录里补一段带日期的说明,产品行为前后不变。\n- 为什么做:落实你对「权限集只在开发工作台设计、设置只做分配」的裁定,接上上一段说明里留着的「待定」,替以后读这份记录的人和智能体讲清谁一定进得了开发工作台。\n- 出错会怎样:只是文档,没人会碰到功能变化;写错了可以直接撤回这次合并。\n- 要你做什么:无。\n\n## What changes\n\nOne add-only dated note in `ui/docs/adr/0056-permission-editing-studio.md`, placed directly under the 2026-12-06 note that sits under Decision 3 (+43/−0, no existing line edited). It records maintainer ruling A on #40056 (ruling record: issue comment 7473772941; analyses 7472525621 and 7473124000) and points at framework ADR-0146 D1 (*Studio owns all metadata; Setup owns the deployment's administration*):\n\n- permission sets are designed only in Studio; Setup only assigns them;\n- the bootstrap concern is answered by the built-in platform administrator, which always carries Studio entry and cannot be edited: single-organization deployment = the first sign-up; multi-organization (walled) deployment = the owner the deployment config names;\n- the 2026-12-06 note's \"that question is open as objectstack-ai/objectstack#40056\" now reads as resolved, by addition only; the TL;DR / Consequences / A2 sentences stay overtaken; the last-admin lockout lead is left to #40107 and not decided here.\n\nEach factual sentence cites a code anchor in the `path#symbol` form (no line numbers).\n\n## Tests\n\nDocs-only; no code changed, nothing to unit-test.\n\n## Acceptance notes\n\nEvery factual sentence of the note was checked against `origin/main` at `349642e6a7`. What was read, not run:\n\n<details><summary>Fact-by-fact verification (reads of the tree)</summary>\n\n- Studio entry is in the built-in administrator's capability list: `packages/spec/src/identity/eval-user.zod.ts` `ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions` lists `manage_metadata`, `setup.access`, `studio.access`; `packages/plugins/plugin-security/src/objects/default-permission-sets.ts` spreads it into `admin_full_access`.\n- Single-org = first sign-up: `packages/plugins/plugin-security/src/bootstrap-platform-admin.ts` header (`single` posture promotes the first human that holds a sign-in account) and its runtime log \"first sign-up will be promoted to platform admin\"; the promotion re-runs on every `kernel:ready` and every sign-up while no holder exists.\n- Multi-org = owner named in config: same header, walled postures write no grant row; `packages/core/src/security/resolve-authz-context.ts` (`resolveUserAuthzGrants`, the `configConfersPlatformAdmin` branch) pushes `ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions` onto a verified `OS_PLATFORM_OWNER_EMAIL` account from the code declaration, not from a stored set.\n- Cannot be edited: the set rides the security plugin's manifest (`packages/plugins/plugin-security/src/security-plugin.ts` registers `permissions: this.bootstrapPermissionSets`, defaulting to `securityDefaultPermissionSets`), so `classifyPackagedPermissionSet` classifies it as code-shipped, and `registerPackagedPermissionSetLockGate` refuses a save onto a code-shipped set at the metadata door with `403 NOT_OVERRIDABLE` (pinned for code-shipped sets in general by `packaged-permission-set-lock.test.ts`).\n- Setup only assigns: Setup's Position Holders and Permission Set Assignment entries (`security-plugin.ts` navigation contribution, ADR-0146 D7); the editor is behind `RequireStudioAccess` (as the 2026-12-06 note already records).\n\n</details>\n\nGaps, stated and not written as fact beyond what the code reads:\n\n- NOT MEASURED: the `403 NOT_OVERRIDABLE` refusal has not been exercised for the name `admin_full_access` itself. The lock test pins it for code-shipped sets in general, and the code comment in `eval-user.zod.ts` states it for this set. No kernel was booted.\n- NOT MEASURED: the walled resolver branch and the single-org re-promotion were read from code and comments, not run.\n- Out of scope, not decided by the note: whether an environment can lose its last platform administrator by removing people (#40107).\n- The note's anchors are under `ui/docs/adr/`, which `check:adr-symbol-anchors` does not sweep (its corpus is `docs/adr/`); each `path#symbol` was checked by hand to have a declaration site in that file.\n\n## Verification\n\nTwo-minute check: open `ui/docs/adr/0056-permission-editing-studio.md` and read the note dated 2026-12-07 directly under the 2026-12-06 note in Decision 3. Expected: it names ruling A, ADR-0146 D1, the two deployment shapes, and says the earlier \"open\" now reads as resolved; `git diff origin/main --numstat` shows `43 0`.\n\nFiles to read first: the one ADR file (the new note only).\n\n<details><summary>Local gates at 37b95613d0 (dispatch-gates --commands, 17 derived + 2 ADR extras)</summary>\n\nAll exit 0, exit code captured before any pipe: `check-closing-keyword-parity` (+ `--self-test`), `check-comment-mask-corpus`, `check:adr-anchors`, `check:adr-index`, `check:driver-memory-census`, `check:gitlink-declared`, `check:nul-bytes`, `check:pm-governed-merges`, `check:published-files`, `check:refd-timer-probe`, `check:registry-log-declared`, `check:rest-log-spy-declared`, `check:tier-file-adoption`, `check:undeclared-dep-imports`, `check:watch-hint-literal`, plus `check:adr-links` (1302 links resolve) and `check:adr-symbol-anchors` (4689 anchors resolve, 0 line anchors).\n\n`pnpm --dir ui exec vitest run scripts/`: exit 1, 2 files / 27 tests red, both environmental in this container and unrelated to a Markdown edit: `unit-registry-absence-collision.test.ts` cannot resolve the unbuilt `@objectstack/formula` entry, and `date-only-zone-pins-10183.test.ts` drives nested forked runs that ran no case. NOT MEASURED locally for this family; CI's run on this head is the reading.\n\nGates were run on `1e2ee570e5`; `37b95613d0` is the same tree with only the commit trailer reworded (model-free pair).\n\n`dispatch-gates --ran`: 17 derived, 17 run, 0 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPC9UyxNHfB2SRvzsr\n"

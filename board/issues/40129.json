@@ -1,0 +1,36 @@
+{
+  "number": 40129,
+  "kind": "pull_request",
+  "title": "fix(console): on a phone, opening the environment lands on the workbench home, not its menu list (#40049)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T09:43:36Z",
+  "updated_at": "2026-12-07T10:21:35Z",
+  "closed_at": "2026-12-07T10:21:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T10:21:33Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40129",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8DESfmAbJRct2MjZnZAgVq7)_\n\nFixes #40049\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在手机上打开环境（新用户第一次登录、或落地到工作台时），直接进工作台首页（问候、待审批、我的任务、通知），不再先落在工作台的菜单列表。首页左上「‹」仍回到菜单列表。\n- 为什么做：工作台专题 #39871 的手机缺口。电脑上一直落在首页，手机上却先看到菜单。\n- 出错会怎样：只改登录落地的那一跳；其他应用在手机上仍按 #35881 先显示菜单页，电脑宽度不变。工作台被管理员去掉首页菜单项时，照旧落在菜单页。可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **Cause (reproduced on main b88d069f).** `/` and `/home` resolve the landing app and redirect to its root `/apps/<segment>`. On a phone, `AppRootLanding` draws an app's root as its menu (`PhoneAppHome`, #35881) instead of redirecting to the landing entry, so the workbench's first screen on a phone was its menu list, while the desktop's app root went on to `component/workbench/home`.\n- **Fix, in the console's landing only** (`RootLandingRedirect.tsx`). On a phone (`usePhoneViewport`, app-shell's 768 px breakpoint), when the resolved landing is the workbench's root, the redirect goes on to the workbench home entry the member is served (`componentRef: 'workbench:home'`, route `component/workbench/home`, the sidebar's own `component/<ns>/<name>` form). New helper `phoneWorkbenchHome(apps, landing)`.\n- **Unchanged.** `resolveLandingPath` (the landing order and its parity with app-shell's `resolveHomePath`); desktop widths; every other landing app on a phone (it still opens its menu page); a workbench served with no home entry (root kept); `AppRootLanding` / `PhoneAppHome` (the app root reached by 「‹」 or a typed URL still draws the menu). Search and hash carry over as before.\n- **Routed outside `AppContent.tsx`** at the zone's request (in-flight #39937 / #40028 hold it). That is why the redirect names the home entry, rather than the app root reading a marker.\n\n## Tests\n\n- `RootLandingRedirect.route.test.tsx`, 4 new cases in the landing-order block: phone first sign-in lands on `/apps/com.objectstack.workbench/component/workbench/home?palette=1` (query kept); CONTROL desktop still lands on the workbench root; phone with a last app keeps `/apps/showcase_app`; phone with a workbench served without a home entry keeps the root.\n- Local: `pnpm exec vitest run apps/console/src/components/RootLandingRedirect` (in `ui/`): 3 files, 71 passed.\n- Ablation: `const target = landing;` (fix removed) → the phone first-sign-in case goes red (1 failed / 40 passed); restored → green.\n\n## Screenshots\n\nLocal stack: `examples/app-starter` (`os dev --seed-admin`, fresh file DB) + the HMR console (`DEV_PROXY_TARGET`), seeded admin, light theme, Playwright. Files in the project share `/mnt/project-files/40049-phone-landing/` (driver `land.cjs`).\n\n- 375×812, BEFORE (main): open `/` → `/apps/com.objectstack.workbench`, menu list (Home / Tasks / Notes) — `before-phone-375-open-root-menu.png`\n- 375×812, AFTER: open `/` → `/apps/com.objectstack.workbench/component/workbench/home`, workbench home — `after-phone-375-open-root-home.png`\n- 375×812, AFTER: 「‹」 on the home → `/apps/com.objectstack.workbench`, menu list — `after-phone-375-back-to-menu.png`\n- 1366×900, AFTER (unchanged from main): open `/` → `component/workbench/home` — `after-desktop-1366-open-root-home.png`\n\nUI quality line: no page's layout or content changes (routing only); the screens are the existing workbench home and menu page.\n\n## Not verified\n\n- Cloud's 「打开工作台」 (`/api/v1/cloud/environments/production/sso-open`) is assumed to enter through `/`; not run against a hosted environment.\n- Real phone browsers (Playwright Chromium with mobile emulation only); dark theme; locales other than en.\n- The vendored console build (`pnpm console:build`); verified on the HMR console only.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbYokMauAWnUkz9QojP\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 40152,
+  "kind": "issue",
+  "title": "Standalone stack: a stale dist/objectstack.json is booted silently and AppPlugin's refusal names no artifact path",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T12:05:55Z",
+  "updated_at": "2026-12-07T12:15:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40152",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiling: L2 follow-up from cloud#5527 / cloud#5525 · Priority: p3\n\n## Problem\n`resolveArtifactPathInput` in `standalone-stack.ts` falls back to `<cwd>/dist/objectstack.json` when no artifact is named. That file is the output of `objectstack dev --compile`. A stale copy that has only `permissions` and `plugins`, with no manifest, is wrapped in `AppPlugin`, which refuses with `bundle has app payload but no manifest.id / manifest.name … bundleKeys=[permissions,plugins]`.\n\nThe message names the bundle's keys but not the file it came from. Cloud read it as its host config refusing (cloud#5525) and filed a p0 main-red card. The real cause was a leftover local dev artifact in the working directory, and `os migrate plan` and every other standalone-stack command pick it up silently.\n\n## Ask (either or both)\n- Name the artifact path in the refusal, and in a boot log line when the fallback is used.\n- Or have `objectstack compile` / `dev --compile` refuse to write an artifact that the runtime will not boot (app-category keys with no manifest).\n\nRelated: cloud#5525, cloud#5527."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 40139,
+  "kind": "issue",
+  "title": "Setup: clicking a menu entry while the System overview dashboard is open leaves an error page 「Ot is not iterable」 until reload",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T10:20:59Z",
+  "updated_at": "2026-12-07T10:58:03Z",
+  "closed_at": "2026-12-07T10:58:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40139",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbZNh1Wb5cRpHscogkP\n\nFiling gate: ① (user-visible defect, reproduced once in the UI) · Source: fleet · Found by the card thread of #39832 (PR #40128) during its browser check, outside that card's scope.\n\n## 维护者速读\n- 问题：管理员在 Setup 打开「系统概要」仪表盘后，点左侧任一菜单项，右侧变成错误页「Ot is not iterable」，且一直停在错误页；直接输入地址进入同一页面正常。\n- 影响：Setup 首页就是这个仪表盘，管理员从首页点任何菜单都可能撞上。\n- 状态：在 #40128 分支（只改了 8 个翻译值，基于 main b88d069f）本地栈复现一次；main 上尚未单独测量，派发时先复现。\n\n## What happens\n- Local app-starter server + console, Setup in ja-JP, signed in as the seeded admin.\n- Open Setup → `system_overview` dashboard (the Setup home). Click a sidebar entry (seen with 共有の明細 / record shares).\n- The content area shows the console error boundary: 「問題が発生しました · Ot is not iterable」 with 再試行 / ホームに戻る; the error stays after the click. Opening the same page by direct URL renders fine.\n- Screenshot: `/mnt/project-files/39832-record-shares/ja-JP-dashboard-click-crash.png` (project files).\n\n## Expected\nNavigating from the dashboard to any Setup page renders that page; no error boundary.\n\n## Reach\nreach: console UI, Setup home → sidebar click, measured once on a translation-only branch of main b88d069f. First dispatch step: reproduce on main (and in zh-CN / en) and name the throwing module from an unminified build before fixing.\n\nBusiness rationale: every administrator lands on the Setup overview first; an error page on the first click makes Setup look broken.\n\nReader: the area:ux zone o2-U3 (seat repo:objectstack#2) dispatches it after a main repro.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue \"is not iterable\" dashboard` → 3 hits (#39832 mention only, #40109 closed unrelated, #22161 closed unrelated); `\"not iterable\"` → 13 hits, none open on this surface.\n\nGrading: area:ux · Bug · p2 · size S (repro first) · domain set at first touch once the throwing module is named."
+}

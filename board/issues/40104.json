@@ -2,8 +2,8 @@
   "number": 40104,
   "kind": "issue",
   "title": "console budget: decide whether the on-demand English catalogue needs a byte gate (N4)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-07T05:46:39Z",
-  "updated_at": "2026-12-07T05:53:39Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T12:18:02Z",
+  "closed_at": "2026-12-07T12:18:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40104",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 英文翻译包改成按需加载后，不再计入首屏体积预算，但英文用户首屏前仍会下载它。\n- 需要定一下：给按需加载的翻译包单独加体积上限，还是写明为什么不管。\n\nParent: objectstack-ai/objectstack#39937 (epic #39925; from l2-review on PR #40076: 7471663361 / 7472805173; drafted by #39937's card thread)\n\n**What happens.** #40076 retired the `i18n-locale-en` rows in `ui/scripts/check-eager-closure-budget.mjs`: the `80_600` ceiling and the `42_415` baseline. The chunk is no longer eager, so that is consistent with the gate's subject, the static eager closure, and with how the other ten catalogues are treated. However, an English member still downloads it before the first render (`preloadBootstrapLocale`), and no gate now weighs it.\n\n**Done when.** The decision is recorded, in one of two forms:\n- a per-catalogue size gate on the on-demand locale chunks, read from `eager-closure.json`'s deferred list or from `check-eager-locale-catalogues.mjs`'s report; or\n- a written note in the budget script saying why on-demand catalogues are not weighed."

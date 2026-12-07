@@ -1,0 +1,32 @@
+{
+  "number": 40172,
+  "kind": "issue",
+  "title": "Account notification settings: the per-cell source note 默认 wraps one character per line in narrow channel columns",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T13:58:25Z",
+  "updated_at": "2026-12-07T14:00:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40172",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## What\n\nOn Account → Notification settings in zh-CN, each cell's source note (默认) breaks one character per line. The channel columns are narrow and the note's span has no `nowrap`, so the two characters stack vertically. Seen at desktop 1440 px and phone 390 px.\n\nIt predates PR #40150 (#40048), which leaves it untouched and says it is filed separately.\n\n## Evidence\n\nZone ost-N's screenshot from the #40048 work, in the project files: `objectstack-seat-os-steve/ost-N/40048-shots/desktop.png`.\n\n## Likely fix\n\nKeep the source note on one line (`whitespace-nowrap` on the note, or move it under the switch), and check it at 390 px for column overflow.\n\n## Done when\n\nAt 1440 px and at 390 px in zh-CN, every source note reads on one line with no horizontal overflow, shown with screenshots.\n\nDedupe words: notification settings source label wrap."
+}

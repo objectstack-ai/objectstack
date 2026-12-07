@@ -2,8 +2,8 @@
   "number": 39987,
   "kind": "issue",
   "title": "Record page: the side gutter is padded twice (48 px each side at ≥1024 px), so the fields and the related column sit far inside the header",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,9 +23,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T19:45:30Z",
-  "updated_at": "2026-12-07T08:23:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T08:46:00Z",
+  "closed_at": "2026-12-07T08:46:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

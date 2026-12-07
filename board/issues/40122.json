@@ -1,0 +1,35 @@
+{
+  "number": 40122,
+  "kind": "issue",
+  "title": "ci: run the skill-eval own-answer walk on eval-only skills edits (#40120 review S1)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:devx",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T08:26:51Z",
+  "updated_at": "2026-12-07T12:02:51Z",
+  "closed_at": "2026-12-07T12:01:45Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40122",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbWk6XwQqVFUjFidjpE\n\nFiling gate: ① (gate defect with a named landing; follow-up owed by PR #40120) · Source: fleet (contract review 7476163494 S1 on PR #40120, sweep #39765 row #38975)\nGrade: p2 · reach: named producer: any PR that edits only `skills/objectstack-*/evals/**` · evidence: `ci.yml` `ui` filter holds `skills/objectui/**` but not other bundles' evals\nDedupe: search `repo:objectstack-ai/objectstack is:issue skill-eval-tokens` (9 hits, none open on this mechanism; #38975 closed, folded into #39765)\n\n## What happens\n\nPR #40120 widens `ui/scripts/check-skill-eval-tokens.mjs` with a walk over every catalog bundle (`ui/scripts/skill-eval-own-answer.mjs`). The walk goes red when a case forbids a token that its own `expected_output` contains. Two jobs run it: Lint UI (`check:skill-eval-tokens`), and the Test UI shard that holds the `the real corpus` test in `ui/scripts/__tests__/check-skill-eval-tokens.test.ts`. Neither job starts on a PR, or in the queue, when the PR edits only `skills/objectstack-*/evals/**`. So a self-forbidding case lands green. After that, Lint UI and one Test UI shard go red on every later ui PR, and the PR that fixes the eval doesn't start those jobs either. This is the bystander red described in `ci.yml` and `check:ci-filter-parity` (#37935, #38133). The parity gate can't see this one, because the read happens inside an imported module.\n\n## Expected\n\n- [ ] An eval-only edit to any `skills/*/evals/*.json` runs the own-answer walk on its own PR and in the queue. The recommended route is (C) from review 7476163494: the walk uses only Node builtins and does not depend on the guide, so it runs in a job the `core` filter already starts (`core` holds `skills/**`). That costs no ui battery. Routes (A), leave as is, and (B), add an evals row to the `ui` filter, were weighed and rejected in that review.\n- [ ] The `ci.yml` comment on `skills/objectui/**` is corrected; it still says the skill gates read that bundle alone (nit N3 of review 7476163494). PR #40120 already did N2 (the real-corpus test pins a non-empty catalog read) and the `ORACLE` half of N3.\n- [ ] The `COMPOUND_ANCHOR_LEDGER` docblock in `scripts/pm/dispatch-gates.data.mjs` gets its unpinned figures fixed (330 / 294 / '21 under ui/'), which did not move with PR #40120's new row (nit N1 of review 7478066134).\n- `ci.yml` is governed, so landing is a human merge (os-zhuang).\n\n## Who acts\n\nZone o2-A2 (repo:objectstack#2) dispatches this after PR #40120 merges. Size S, domain:devx.\n"
+}

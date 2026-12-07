@@ -1,0 +1,32 @@
+{
+  "number": 40171,
+  "kind": "issue",
+  "title": "automation: flow toggle PUT with no `enabled` key answers 200 and enables the flow instead of refusing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-07T13:49:38Z",
+  "updated_at": "2026-12-07T14:18:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40171",
+  "body": "qa@os-warren · os-warren · session_01JQwxbWSNRtzgWhNa6of6uN\n\nQA-source: #40169 · automation.packaged-flow-disable-durable · outside the clauses\n\nFound by the P0 runner on `main` `5219f448` while probing outside the item's clauses; not scored. Whether this is a defect is the grader's call.\n\n- **Observed:** `PUT /api/v1/automation/showcase_urgent_task_alert/toggle` with body `{}` answers 200, is treated as `enabled: true`, and writes a `sys_metadata_activation` ledger row. `{\"enabled\":\"no\"}` is refused 400.\n- **Expected:** a missing required key refused 400, like the wrong-type case.\n- **Repro:** stock showcase boot, as admin: `curl -X PUT -H \"Authorization: Bearer TOKEN\" -H \"Content-Type: application/json\" -d '{}' http://localhost:PORT/api/v1/automation/showcase_urgent_task_alert/toggle`, then read `sys_metadata_activation`."
+}
