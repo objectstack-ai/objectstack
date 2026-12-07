@@ -376,6 +376,25 @@ const es = {
       format: "Formato: {{format}}",
       basicEditorHint: "Editor de texto enriquecido (básico)",
       placeholder: "Escribe algo…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Formato",
+        bold: "Negrita",
+        italic: "Cursiva",
+        strike: "Tachado",
+        heading2: "Título 2",
+        heading3: "Título 3",
+        bulletList: "Lista con viñetas",
+        orderedList: "Lista numerada",
+        quote: "Cita",
+        code: "Código en línea",
+        link: "Enlace",
+        linkAddress: "Dirección del enlace",
+        linkApply: "Aplicar",
+        linkRemove: "Quitar",
+        clearFormatting: "Borrar formato",
+        sourceNotice: "Este texto tiene un formato que el editor no puede mostrar, así que se abre como HTML. Al guardar no se elimina nada.",
+      },
     },
     options: {
       empty: "No hay opciones disponibles",
@@ -506,7 +525,7 @@ const es = {
     },
     tags: {
       placeholder: "Escriba y pulse Intro para añadir…",
-      add: "Añadir «{{value}}»",
+      add: "Añadir {{value}}",
     },
     color: {
       swatches: "Colores",

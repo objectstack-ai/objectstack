@@ -31,6 +31,15 @@
 export const DIALOG_OVERLAY_SURFACE = 'bg-black/10 dark:bg-black/40';
 
 /**
+ * The overlay behind a drawer or a side sheet (objectstack-ai/objectstack#40006):
+ * a plain 35% dim, lighter than upstream's 80% black and with no blur. A drawer
+ * covers part of the page rather than floating over all of it, so the page
+ * beside it stays readable. `Drawer` and `Sheet` take it through one declared
+ * patch each (`scripts/shadcn-local-patches.mjs`).
+ */
+export const DRAWER_OVERLAY_SURFACE = 'bg-black/35';
+
+/**
  * The 40px → 32px step for controls inside a dialog, from `sm` up: anything
  * drawn at the shared 40px control height (`h-10`: the input, the select
  * trigger, the default and icon buttons) draws at 32px. The phone sheet keeps
@@ -50,17 +59,11 @@ export const DIALOG_COMPACT_CONTROLS = 'sm:[&_.h-10]:h-8 sm:[&_.h-10]:py-1 sm:[&
  *   12px corner, the band's outer corner is 15px. Three soft, wide shadows
  *   follow it.
  *
- * Controls inside it take {@link DIALOG_COMPACT_CONTROLS}.
- *
- * `dialog-surface` is a marker, not a utility: the console's shared shadow
- * for floating surfaces (menus, popovers, drawers) skips an element that
- * carries it, because this card draws its own. That makes the class name a
- * contract with `apps/console/src/index.css` (`[role="dialog"]:not(.dialog-surface)`),
- * which no exported name carries: rename it on both sides or the console's
- * shadow lands on the card again.
+ * Controls inside it take {@link DIALOG_COMPACT_CONTROLS}. Menus and popovers
+ * take the theme's `shadow-overlay` instead (objectstack-ai/objectstack#40006);
+ * the card keeps this shadow of its own.
  */
 export const DIALOG_CONTENT_SURFACE = [
-  'dialog-surface',
   'bg-card text-card-foreground',
   'border-black/[0.07] dark:border-white/[0.09]',
   'sm:rounded-[12px]',

@@ -377,6 +377,25 @@ const zhHant = {
       format: '格式: {{format}}',
       basicEditorHint: '富文本編輯器（基礎）',
       placeholder: '請輸入文字…',
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "格式",
+        bold: "粗體",
+        italic: "斜體",
+        strike: "刪除線",
+        heading2: "標題 2",
+        heading3: "標題 3",
+        bulletList: "專案符號列表",
+        orderedList: "編號列表",
+        quote: "引用",
+        code: "行內程式碼",
+        link: "連結",
+        linkAddress: "連結地址",
+        linkApply: "應用",
+        linkRemove: "移除",
+        clearFormatting: "清除格式",
+        sourceNotice: "這段文字含有編輯器無法顯示的格式，因此以 HTML 開啟。儲存時不會刪除任何內容。",
+      },
     },
     options: {
       empty: '暫無可選項',
@@ -507,7 +526,7 @@ const zhHant = {
     },
     tags: {
       placeholder: '輸入後回車新增…',
-      add: '新增“{{value}}”',
+      add: '新增 {{value}}',
     },
     color: {
       swatches: '顏色',

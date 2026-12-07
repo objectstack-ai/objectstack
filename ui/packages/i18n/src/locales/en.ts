@@ -545,6 +545,25 @@ const en = {
       format: 'Format: {{format}}',
       basicEditorHint: 'Rich text editor (basic)',
       placeholder: 'Enter text…',
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: 'Formatting',
+        bold: 'Bold',
+        italic: 'Italic',
+        strike: 'Strikethrough',
+        heading2: 'Heading 2',
+        heading3: 'Heading 3',
+        bulletList: 'Bulleted list',
+        orderedList: 'Numbered list',
+        quote: 'Quote',
+        code: 'Inline code',
+        link: 'Link',
+        linkAddress: 'Link address',
+        linkApply: 'Apply',
+        linkRemove: 'Remove',
+        clearFormatting: 'Clear formatting',
+        sourceNotice: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
+      },
     },
     // objectui#3231 — the "this option list cannot be filled" copy shared by
     // the fixed-option widgets (select / multiselect / radio / checkboxes) AND
@@ -741,7 +760,7 @@ const en = {
     // is empty. The author-declared `field.placeholder` always wins over this.
     tags: {
       placeholder: 'Type and press Enter to add…',
-      add: 'Add "{{value}}"',
+      add: 'Add {{value}}',
     },
     color: {
       swatches: 'Colors',

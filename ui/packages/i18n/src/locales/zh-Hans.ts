@@ -377,6 +377,25 @@ const zh = {
       format: '格式: {{format}}',
       basicEditorHint: '富文本编辑器（基础）',
       placeholder: '请输入文字…',
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "格式",
+        bold: "粗体",
+        italic: "斜体",
+        strike: "删除线",
+        heading2: "标题 2",
+        heading3: "标题 3",
+        bulletList: "项目符号列表",
+        orderedList: "编号列表",
+        quote: "引用",
+        code: "行内代码",
+        link: "链接",
+        linkAddress: "链接地址",
+        linkApply: "应用",
+        linkRemove: "移除",
+        clearFormatting: "清除格式",
+        sourceNotice: "这段文字含有编辑器无法显示的格式，因此以 HTML 打开。保存时不会删除任何内容。",
+      },
     },
     options: {
       empty: '暂无可选项',
@@ -507,7 +526,7 @@ const zh = {
     },
     tags: {
       placeholder: '输入后回车添加…',
-      add: '添加“{{value}}”',
+      add: '添加 {{value}}',
     },
     color: {
       swatches: '颜色',
