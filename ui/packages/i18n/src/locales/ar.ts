@@ -87,6 +87,10 @@ const ar = {
     collapse: 'طي',
     addToFavorites: "إضافة إلى المفضلة",
     removeFromFavorites: "إزالة من المفضلة",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "في المفضلة في {{app}}",
+    openInApp: "فتح في {{app}}",
+    unstar: "إزالة من المفضلة",
     loading: "جارٍ التحميل…",
     save: "حفظ",
     discard: "تجاهل",
@@ -412,6 +416,16 @@ const ar = {
       notConfigured: "{{value}} (غير مُهيّأة)",
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "القيم التي يرسلها هذا الموضوع",
+      none: "لا يرسل هذا الموضوع أي قيم خاصة به.",
+      alwaysToo: "يمكن لكل قالب أيضًا استخدام",
+      generic: "القيم التي يمكن لأي قالب استخدامها",
+      genericTitle: "عنوان الإشعار نفسه",
+      genericBody: "نص الإشعار نفسه",
+      genericTopic: "الموضوع الذي أُرسل تحته",
+      genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
     },
     quietHours: {
       timeZone: "المنطقة الزمنية",
@@ -1552,6 +1566,15 @@ const ar = {
   },
   detail: {
     editInlineHint: "انقر نقرًا مزدوجًا للتحرير",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'وضع المحرر',
+    longContentWrite: 'كتابة',
+    longContentPreview: 'معاينة',
+    longContentExpand: 'توسيع',
+    longContentHint: '{{modifier}}↵ للحفظ · Esc للإلغاء',
+    longContentDiscardPrompt: 'تجاهل التغييرات؟',
+    longContentKeepEditing: 'متابعة التحرير',
+    longContentDiscard: 'تجاهل',
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
     unknownUser: "غير معروف",
@@ -2459,6 +2482,11 @@ const ar = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'لا يزال التحميل جاريًا',
+      retrying: 'التحميل بطيء، تجري إعادة المحاولة…',
+      failed: 'لم يستجب الخادم، لذا تعذّر تحميل هذه الصفحة.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "تحتاج إلى صلاحية الوصول إلى App Studio لفتح App Studio. يمكن للمسؤول منحها بمجموعة أذونات في الإعداد → إسناد مجموعات الأذونات.",
@@ -2746,6 +2774,7 @@ const ar = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'أسئلة مقترحة',
       discussing: "قيد العرض: {{target}}",
+      scopeAllApps: "النطاق: كل التطبيقات",
       focus: {
         pinned: "السؤال عن: {{target}}",
         remove: "التوقف عن السؤال عن هذا السجل",
@@ -3560,6 +3589,15 @@ const ar = {
       socialButton: "التسجيل باستخدام {provider}",
       orText: "أو تابع باستخدام البريد الإلكتروني",
       captchaRetry: "إعادة المحاولة",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "بإنشاء حساب، فإنك توافق على {{terms}} و{{privacy}}.",
+        termsOnly: "بإنشاء حساب، فإنك توافق على {{terms}}.",
+        privacyOnly: "بإنشاء حساب، فإنك تقر بالاطلاع على {{privacy}}.",
+        terms: "شروط الخدمة",
+        privacy: "سياسة الخصوصية",
+      },
       errors: {
         userExists: "يوجد حساب بهذا البريد الإلكتروني بالفعل. حاول تسجيل الدخول.",
         selfRegistrationClosed: "التسجيل الذاتي غير متاح في هذا النظام. اطلب دعوة من المسؤول.",
@@ -3622,7 +3660,7 @@ const ar = {
     },
     verifyEmail: {
       title: "التحقق من عنوان البريد الإلكتروني",
-      description: "أرسلنا رابط التحقق إلى بريدك الإلكتروني. انقر على الرابط للتحقق من حسابك.",
+      description: "أرسلنا رابط تحقق ورمزًا من 6 أرقام إلى بريدك الإلكتروني. انقر على الرابط أو أدخل الرمز أدناه.",
       sentTo: "أُرسل إلى:",
       verifyingTitle: "جارٍ التحقق…",
       verifyingDescription: "نقوم بالتحقق من بريدك الإلكتروني. يرجى الانتظار.",
@@ -3639,7 +3677,12 @@ const ar = {
         "لم يتم التحقق من بريدك الإلكتروني بعد. أرسل رابط التحقق إلى {{email}}، ثم انقر على الرابط للتحقق من حسابك.",
       sendButton: "إرسال بريد التحقق",
       resending: "جارٍ الإرسال…",
-      resent: "تم إرسال البريد! تحقق من صندوق الوارد",
+      codeLabel: "أو أدخل الرمز المكوّن من 6 أرقام الموجود في البريد",
+      codeInvalid: "هذا الرمز غير صحيح. راجع البريد وحاول مرة أخرى.",
+      codeExpired: "انتهت صلاحية هذا الرمز. أرسل بريدًا جديدًا للحصول على رمز جديد.",
+      codeAttemptsExhausted: "محاولات خاطئة كثيرة جدًا. استخدم الرابط في البريد، أو أرسل بريدًا جديدًا لاحقًا.",
+      codeFailed: "تعذّر التحقق من الرمز. حاول مرة أخرى، أو استخدم الرابط في البريد.",
+      resendIn: "إعادة الإرسال خلال {{seconds}} ث",
       resentSuccess: "تم إرسال بريد التحقق!",
       resentDescription: "يرجى التحقق من صندوق الوارد والنقر على رابط التحقق.",
       resendFailed: "تعذر إعادة إرسال بريد التحقق",
@@ -3849,7 +3892,8 @@ const ar = {
     default: "مؤسستي",
     switch: "تبديل المؤسسة",
     createTitle: "إنشاء مؤسسة",
-    createDescription: "المؤسسة مكان مشترك يتعاون فيه فريقك.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "المؤسسة هي المكان المشترك لفريقك. عند إنشائها تُجهَّز أيضًا بيئتها التي تضم تطبيقات فريقك وبياناته.",
     createButton: "إنشاء مؤسسة",
     nameLabel: "اسم المؤسسة",
     namePlaceholder: "مثلاً، Acme Inc",
@@ -4122,16 +4166,32 @@ const ar = {
       empty: 'لا توجد مهام مسندة إليك بعد',
       overdue: 'متأخرة · {{when}}',
       untitled: 'مهمة بلا عنوان',
+      emptyInvite: 'لا يوجد شيء في قائمتك بعد. أضف مهمتك الأولى أدناه.',
+      quickAdd: {
+        open: 'إضافة مهمة',
+        titleLabel: 'عنوان المهمة',
+        titlePlaceholder: 'ما الذي يجب إنجازه؟',
+        due: 'الاستحقاق',
+        assignee: 'المسؤول',
+        submit: 'إضافة المهمة',
+        added: 'تمت إضافة المهمة.',
+        addedElsewhere: 'تمت إضافة المهمة. إنها مسندة إلى شخص آخر، لذا لا تظهر هنا.',
+        failed: 'تعذّرت إضافة المهمة.',
+      },
     },
-    apps: {
-      title: 'تطبيقاتي',
-    },
-    noApps: {
-      member: 'لم يثبّت المسؤول أي تطبيقات بعد.',
+    dock: {
+      label: 'التطبيقات',
+      allApps: 'كل التطبيقات',
+      empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
     ask: {
       placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
       send: 'اسأل',
+      suggestions: {
+        overdueTasks: 'ما المهام المتأخرة لديّ؟',
+        pendingApprovals: 'ما الذي ينتظر موافقتي؟',
+        addField: 'ساعدني في إضافة حقل إلى تطبيق',
+      },
     },
   },
   home: {
@@ -4237,7 +4297,7 @@ const ar = {
     appOpened: "فُتح {{time}}",
     open: "فتح",
     recentApps: {
-      title: "فُتح مؤخراً",
+      title: "الأخيرة",
       itemType: {
         object: "كائن",
         dashboard: "لوحة تحكم",
@@ -5335,6 +5395,13 @@ const ar = {
       update_record: "تغيير السجل",
       validate_expression: "التحقق من صحة التعبير",
       verify_build: "مطابقة نتيجة البناء",
+      start_app_building: "بدء بناء التطبيق",
+      read_skill: "الاطلاع على دليل البناء",
+      list_metadata_items: "سرد عناصر البيانات الوصفية",
+      get_metadata_item: "قراءة عنصر بيانات وصفية",
+      list_drafts: "سرد المسودات المعلقة",
+      save_metadata_draft: "حفظ مسودة",
+      delete_metadata_draft: "تجاهل مسودة",
     },
     toolState: {
       agentActivity: "نشاط الوكيل",
@@ -5357,6 +5424,8 @@ const ar = {
       stepCount_other: "{{count}} خطوة",
       expand: "إظهار الخطوات",
       collapse: "إخفاء الخطوات",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "جارٍ كتابة الإجابة…",
     },
     build: {
       issuesSummary: "تحتاج بعض أجزاء هذا البناء إلى إصلاح قبل أن يصبح جاهزًا. أجب بـ «أصلح المشكلات» وسيقوم المساعد بإصلاحها.",

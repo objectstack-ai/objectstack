@@ -30,6 +30,13 @@ export const zhCN: TranslationData = {
         grp_account_security: { label: '安全' },
         grp_account_developer: { label: '开发者' },
         grp_account_ai_assistant: { label: 'AI 助手' },
+        grp_account_menu: { label: '账户菜单' },
+        grp_account_menu_organization: { label: '组织' },
+        grp_account_menu_admin: { label: '管理' },
+        nav_account_menu_organizations: { label: '我的组织' },
+        nav_account_menu_create_organization: { label: '创建组织' },
+        nav_account_menu_settings: { label: '账户设置' },
+        nav_account_menu_setup: { label: '系统设置' },
         nav_account_profile: { label: '个人资料' },
         nav_account_mobile_app: { label: '移动应用' },
         nav_account_notifications: { label: '通知' },
@@ -263,7 +270,7 @@ export const zhCN: TranslationData = {
     },
     connect_agent: {
       label: '连接 AI 助手',
-      subtitle: '在 Claude、豆包等 AI 助手里使用本系统。助手始终以你的身份操作：只能查看和修改你有权限的内容。',
+      subtitle: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
     },
 
     // Platform record pages (#15743) -- see `en.ts` for the key set.

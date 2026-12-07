@@ -114,6 +114,10 @@ const zh = {
     clearAll: '清除全部',
     addToFavorites: '添加到收藏',
     removeFromFavorites: '从收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏于 {{app}}',
+    openInApp: '在 {{app}} 中打开',
+    unstar: '取消收藏',
     noData: '暂无数据',
     noResults: '未找到结果',
     required: '必填',
@@ -400,6 +404,16 @@ const zh = {
       notConfigured: '{{value}}（未配置）',
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
+    },
+    notificationTopicVariables: {
+      declared: '该主题发送的值',
+      none: '该主题不发送自己的值。',
+      alwaysToo: '每个模板还可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的标题',
+      genericBody: '通知自身的正文',
+      genericTopic: '发送时所用的主题',
+      genericPayload: '该主题发送的其他任意值，按其键名引用',
     },
     quietHours: {
       timeZone: '时区',
@@ -1449,6 +1463,15 @@ const zh = {
     saving: '保存中…',
     editFieldsInline: '编辑字段',
     editInlineHint: '双击编辑',
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '编辑模式',
+    longContentWrite: '编辑',
+    longContentPreview: '预览',
+    longContentExpand: '展开',
+    longContentHint: '{{modifier}}↵ 保存 · Esc 取消',
+    longContentDiscardPrompt: '放弃更改？',
+    longContentKeepEditing: '继续编辑',
+    longContentDiscard: '放弃',
     lockedByApproval: '审批中已锁定',
     lockedTooltip: '该记录有待审批的请求，编辑已被锁定',
     lockedByState: '当前状态下不可编辑',
@@ -2354,6 +2377,11 @@ const zh = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在加载',
+      retrying: '加载较慢，正在重试…',
+      failed: '服务器没有响应，页面未能加载。',
+    },
     studio: {
       title: '应用搭建',
       accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“设置 → 权限集分配”中通过权限集授予。',
@@ -2781,6 +2809,7 @@ const zh = {
       hideChats: '隐藏对话列表',
       showChats: '显示对话列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '范围：全部应用',
       focus: {
         pinned: '正在问：{{target}}',
         remove: '不再问这条记录',
@@ -3368,6 +3397,15 @@ const zh = {
       socialButton: '使用 {provider} 注册',
       orText: '或使用邮箱继续',
       captchaRetry: '重试',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '创建账户即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '创建账户即表示你同意{{terms}}。',
+        privacyOnly: '创建账户即表示你已阅读{{privacy}}。',
+        terms: '《服务条款》',
+        privacy: '《隐私政策》',
+      },
       errors: {
         userExists: '该邮箱已被注册，请直接登录或更换邮箱。',
         selfRegistrationClosed: '本系统未开放自助注册，请联系管理员获取邀请。',
@@ -3444,7 +3482,7 @@ const zh = {
     },
     verifyEmail: {
       title: '验证您的邮箱地址',
-      description: '我们已向您的邮箱发送了一封验证邮件，请点击邮件中的链接以验证您的账户。',
+      description: '我们已向您的邮箱发送了验证链接和 6 位验证码，请点击邮件中的链接，或在下方输入验证码。',
       sentTo: '发送至：',
       verifyingTitle: '验证中…',
       verifyingDescription: '正在确认您的邮箱，请稍候。',
@@ -3461,7 +3499,12 @@ const zh = {
         '您的邮箱地址尚未验证。请向 {{email}} 发送一封验证邮件，然后点击邮件中的链接以验证您的账户。',
       sendButton: '发送验证邮件',
       resending: '发送中…',
-      resent: '邮件已发送！请查看收件箱',
+      codeLabel: '或输入邮件中的 6 位验证码',
+      codeInvalid: '验证码不正确，请核对邮件后重试。',
+      codeExpired: '验证码已过期，请重新发送邮件以获取新的验证码。',
+      codeAttemptsExhausted: '验证码错误次数过多。请使用邮件中的链接，或稍后重新发送邮件。',
+      codeFailed: '暂时无法校验验证码，请重试，或使用邮件中的链接。',
+      resendIn: '{{seconds}} 秒后可重新发送',
       resentSuccess: '验证邮件已发送！',
       resentDescription: '请查看收件箱并点击验证链接。',
       resendFailed: '无法重新发送验证邮件',
@@ -3670,7 +3713,8 @@ const zh = {
     default: '我的组织',
     switch: '切换组织',
     createTitle: '创建组织',
-    createDescription: '组织是团队协作的共享空间。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '组织是团队共用的空间。创建后会同时为它建好环境，团队的应用和数据都在环境里。',
     createButton: '创建组织',
     nameLabel: '组织名称',
     namePlaceholder: '例如：极客科技',
@@ -3936,16 +3980,32 @@ const zh = {
       empty: '暂无分配给我的任务',
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任务',
+      emptyInvite: '还没有任务，在下方添加第一个吧',
+      quickAdd: {
+        open: '添加任务',
+        titleLabel: '任务标题',
+        titlePlaceholder: '要做什么？',
+        due: '截止时间',
+        assignee: '负责人',
+        submit: '添加任务',
+        added: '任务已添加',
+        addedElsewhere: '任务已添加。它分配给了其他人，所以不会出现在这里。',
+        failed: '任务添加失败',
+      },
     },
-    apps: {
-      title: '我的应用',
-    },
-    noApps: {
-      member: '管理员还没有安装应用',
+    dock: {
+      label: '应用',
+      allApps: '全部应用',
+      empty: '管理员还没有为你开通应用',
     },
     ask: {
       placeholder: '问问你的数据，或让 AI 帮你做事…',
       send: '提问',
+      suggestions: {
+        overdueTasks: '我有哪些任务已逾期？',
+        pendingApprovals: '有什么在等我审批？',
+        addField: '帮我给应用加个字段',
+      },
     },
   },
   home: {
@@ -4038,7 +4098,7 @@ const zh = {
       systemSettingsDesc: '配置您的系统',
     },
     recentApps: {
-      title: '最近访问',
+      title: '最近使用',
       itemType: {
         object: '对象',
         dashboard: '仪表盘',
@@ -5198,6 +5258,13 @@ const zh = {
       update_record: '修改记录',
       validate_expression: '检查表达式是否有效',
       verify_build: '核对搭建结果',
+      start_app_building: '开始搭建应用',
+      read_skill: '查阅搭建指南',
+      list_metadata_items: '列出元数据项',
+      get_metadata_item: '读取一项元数据',
+      list_drafts: '查看待发布的草稿',
+      save_metadata_draft: '保存为草稿',
+      delete_metadata_draft: '丢弃一份草稿',
     },
     toolState: {
       agentActivity: '智能体活动',
@@ -5216,6 +5283,8 @@ const zh = {
       stepCount_other: '{{count}} 步',
       expand: '展开步骤',
       collapse: '收起步骤',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰写回答…',
     },
     build: {
       issuesSummary: '这次搭建有部分内容需要修复后才能使用。回复「修复这些问题」，助手会帮你处理。',

@@ -20,6 +20,11 @@
  * - A two-state value (`toggle`) flips and saves on the click itself; its
  *   layer is drawn only to say why a save was refused.
  * - An unchanged value writes nothing.
+ * - A `markdown`, `html` or `richtext` value is edited in the long-content
+ *   panel (`LongContentEditorPanel`, objectstack#40011): its own size, the
+ *   source beside a preview, Save and Cancel in a footer, and an Expand to the
+ *   fullscreen dialog. Esc over a changed value asks "Discard changes?" in the
+ *   footer first.
  *
  * The write is `InlineEditSaveBar`'s (`face="field"`), in a session of this
  * field's own: the same guarded update, the server's refusal shown under the
@@ -46,6 +51,14 @@ import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
 import type { FieldMetadata } from '@object-ui/types';
 import { InlineEditSaveBar, type InlineEditSave } from './InlineEditSaveBar';
 import { InlineFieldInput } from './InlineFieldInput';
+import {
+  LONG_CONTENT_LAYER_CLASS,
+  LongContentEditorPanel,
+  LongContentFullscreen,
+  isLongContentType,
+  longContentText,
+  type LongContentMode,
+} from './LongContentEditorPanel';
 
 /** Where the field's write goes: the record the page shows. */
 export interface FieldInPlaceWriter {
@@ -67,10 +80,23 @@ export interface FieldInPlaceEditorProps {
   toggle?: boolean;
   /** The session ended: saved, discarded, or nothing to save. */
   onClose: () => void;
+  /** The field's label, as the row shows it (the long-content panel's header). */
+  label?: string;
 }
 
 /** Types whose editor is multi-line: Enter is a new line there. */
 const MULTI_LINE_TYPES = new Set(['textarea', 'markdown', 'html', 'richtext']);
+
+/**
+ * How wide the layer is. A face that takes the value's place covers the whole
+ * value box: a typed input, which says so through its face marker
+ * (`data-in-cell-face="input"`), and a multi-line text box. Every other face (a
+ * calendar, an option list, a picker) has a width of its own and is drawn at
+ * that width, so no empty band is left beside it. 12rem is the floor for both.
+ */
+const ANCHOR_WIDE = 'min-w-[max(var(--radix-popper-anchor-width),12rem)]';
+// Written out whole, not composed: Tailwind finds a class only as literal text.
+const CONTENT_WIDE = 'min-w-48 has-[[data-in-cell-face=input]]:min-w-[max(var(--radix-popper-anchor-width),12rem)]';
 
 /** Whether a field type flips between two states on a click. */
 export function isToggleFieldType(type: unknown): boolean {
@@ -104,6 +130,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   writer,
   toggle = false,
   onClose,
+  label,
 }) => {
   const session = useInlineEdit();
   const saveRef = React.useRef<InlineEditSave | null>(null);
@@ -159,7 +186,23 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   const type = typeof field.type === 'string' ? field.type : undefined;
   const discrete = !!type && DISCRETE_EDIT_TYPES.has(type) && !field.multiple;
   const multiLine = !!type && MULTI_LINE_TYPES.has(type);
+  const longContent = isLongContentType(type);
   const reason = session?.fieldErrors?.[name] ?? session?.error ?? undefined;
+  // The long-content panel's own state: its face, its discard question, and
+  // whether the editing moved to the fullscreen dialog.
+  const [mode, setMode] = React.useState<LongContentMode>('write');
+  const [confirmingDiscard, setConfirmingDiscard] = React.useState(false);
+  const [fullscreen, setFullscreen] = React.useState(false);
+  const changed = !sameValue(value, savedValue);
+  const discard = React.useCallback(() => {
+    setConfirmingDiscard(false);
+    if (!session?.saving) session?.cancel();
+  }, [session]);
+  // Esc on the panel: a changed value is asked about first; asked, Esc discards.
+  const escapeLongContent = () => {
+    if (changed && !confirmingDiscard) setConfirmingDiscard(true);
+    else discard();
+  };
 
   const saveBar = (
     <InlineEditSaveBar
@@ -185,12 +228,62 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
 
   if (!layerOpen) return saveBar;
 
+  // Expanded: the panel's text is edited in the fullscreen dialog. Its Save
+  // writes once; its Cancel returns to the page with nothing written.
+  if (longContent && fullscreen) {
+    return (
+      <>
+        <LongContentFullscreen
+          type={type as string}
+          field={field}
+          label={label ?? (typeof field.label === 'string' ? field.label : name)}
+          value={longContentText(value)}
+          mode={mode}
+          onModeChange={setMode}
+          error={reason}
+          onSave={(next) => {
+            setFullscreen(false);
+            stage(next);
+            commit();
+          }}
+          onDiscard={() => {
+            setFullscreen(false);
+            discard();
+          }}
+        />
+        {saveBar}
+      </>
+    );
+  }
+
   const onChange = (next: unknown) => {
     stage(next);
     if (discrete) commit();
   };
-  const editor =
-    type && (hasFieldEditWidget(type) || hasInCellPanelEditWidget(type)) ? (
+  const editor = longContent ? (
+    <LongContentEditorPanel
+      type={type as string}
+      field={field}
+      label={label ?? (typeof field.label === 'string' ? field.label : name)}
+      value={longContentText(value)}
+      onChange={(next) => {
+        setConfirmingDiscard(false);
+        stage(next);
+      }}
+      mode={mode}
+      onModeChange={setMode}
+      confirmingDiscard={confirmingDiscard}
+      onKeepEditing={() => setConfirmingDiscard(false)}
+      onDiscard={discard}
+      onCancel={escapeLongContent}
+      onSave={commit}
+      onExpand={() => {
+        setConfirmingDiscard(false);
+        setFullscreen(true);
+      }}
+      saving={!!session?.saving}
+    />
+  ) : type && (hasFieldEditWidget(type) || hasInCellPanelEditWidget(type)) ? (
       <FieldEditWidget
         field={field as unknown as FieldMetadata}
         value={value}
@@ -227,15 +320,21 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         data-field-in-place-editor={name}
         data-owns-escape=""
         className={cn(
-          'w-max min-w-[max(var(--radix-popper-anchor-width),12rem)] max-w-[min(32rem,var(--radix-popper-available-width))]',
-          'max-h-(--radix-popper-available-height) overflow-auto p-1 shadow-lg',
-          'has-[[data-in-cell-face=input]]:p-0 has-[[data-in-cell-face=input]]:border-2 has-[[data-in-cell-face=input]]:border-primary',
+          longContent
+            ? cn(LONG_CONTENT_LAYER_CLASS, 'max-h-(--radix-popper-available-height) overflow-auto p-0 shadow-lg')
+            : cn(
+                'w-max max-w-[min(32rem,var(--radix-popper-available-width))]',
+                multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
+                'max-h-(--radix-popper-available-height) overflow-auto p-1 shadow-lg',
+                'has-[[data-in-cell-face=input]]:p-0 has-[[data-in-cell-face=input]]:border-2 has-[[data-in-cell-face=input]]:border-primary',
+              ),
         )}
         // Esc discards this edit only: an open panel inside the editor is a
         // layer above this one and closes first.
         onEscapeKeyDown={(e) => {
           e.preventDefault();
-          if (!session?.saving) session?.cancel();
+          if (longContent) escapeLongContent();
+          else if (!session?.saving) session?.cancel();
         }}
         // A click elsewhere saves; a flip's refusal layer discards instead.
         onInteractOutside={(e) => {

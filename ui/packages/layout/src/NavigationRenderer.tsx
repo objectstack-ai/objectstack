@@ -434,6 +434,22 @@ export interface NavigationRendererProps {
    */
   extraFavorites?: React.ReactNode;
 
+  /**
+   * Whether the Favorites section is closed (objectstack#39948): its header
+   * still shows, its rows do not. Read only with
+   * {@link NavigationRendererProps.onFavoritesCollapsedChange}.
+   */
+  favoritesCollapsed?: boolean;
+
+  /**
+   * Makes the Favorites section's header a disclosure button
+   * (objectstack#39948), with `aria-expanded` and a chevron: a click or Enter
+   * calls this with the state the section is to take, and the host keeps it
+   * (the console keeps one choice per person, in every app). Omitted ⇒ the
+   * header is a plain label and the section is always open, as before.
+   */
+  onFavoritesCollapsedChange?: (collapsed: boolean) => void;
+
   // RETIRED (objectui#12059): `enableReorder` / `onReorder`, drag-to-reorder of
   // the app's menu. A menu's order is authored in Studio and every user sees
   // that order (maintainer ruling on objectui#12059, reversing objectui#11626).
@@ -2326,6 +2342,8 @@ export function NavigationRenderer({
   onPinToggle,
   renderItemAction,
   extraFavorites,
+  favoritesCollapsed = false,
+  onFavoritesCollapsedChange,
   pinnedOrder,
   onPinnedReorder,
   resolveTargetLabel,
@@ -2416,13 +2434,39 @@ export function NavigationRenderer({
   // that order, and the section draws when either kind is there.
   const showPinned = !!enablePinning && pinnedItems.length > 0;
   const hasExtraFavorites = React.Children.toArray(extraFavorites).length > 0;
+  // objectstack#39948 — a host that keeps the section's state makes its
+  // header a disclosure button; a closed section draws its header alone.
+  const favoritesToggle = !!onFavoritesCollapsedChange;
+  const favoritesOpen = !(favoritesToggle && favoritesCollapsed);
+  const favoritesListId = React.useId();
+  const favoritesTitle = tProp ? tProp('console.nav.favorites', { defaultValue: 'Favorites' }) : 'Favorites';
   const favoritesSection = showPinned || hasExtraFavorites ? (
-    <SidebarGroup>
-      <SidebarGroupLabel className={cn('flex items-center gap-1.5', HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
-        <Star className="h-3.5 w-3.5" />
-        {tProp ? tProp('console.nav.favorites', { defaultValue: 'Favorites' }) : 'Favorites'}
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
+    <SidebarGroup data-testid="nav-favorites-section">
+      {favoritesToggle ? (
+        <SidebarGroupLabel asChild className={cn(HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+          <button
+            type="button"
+            aria-expanded={favoritesOpen}
+            aria-controls={favoritesOpen ? favoritesListId : undefined}
+            onClick={() => onFavoritesCollapsedChange?.(favoritesOpen)}
+            className="flex w-full items-center gap-1.5"
+          >
+            <Star className="h-3.5 w-3.5" />
+            {favoritesTitle}
+            <ChevronRight
+              aria-hidden="true"
+              className={cn('ml-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
+            />
+          </button>
+        </SidebarGroupLabel>
+      ) : (
+        <SidebarGroupLabel className={cn('flex items-center gap-1.5', HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+          <Star className="h-3.5 w-3.5" />
+          {favoritesTitle}
+        </SidebarGroupLabel>
+      )}
+      {favoritesOpen && (
+      <SidebarGroupContent id={favoritesListId}>
         {showPinned && (onPinnedReorder ? (
           <PinnedNavigationList items={pinnedItems} onReorder={onPinnedReorder} rowProps={itemProps} />
         ) : (
@@ -2442,11 +2486,15 @@ export function NavigationRenderer({
           </SidebarMenu>
         )}
       </SidebarGroupContent>
+      )}
     </SidebarGroup>
   ) : null;
-  const favoritesRows = favoritesSection
-    ? 1 + (showPinned ? pinnedItems.length : 0) + React.Children.toArray(extraFavorites).length
-    : 0;
+  // A closed section's first frame is its header alone.
+  const favoritesRows = !favoritesSection
+    ? 0
+    : favoritesOpen
+      ? 1 + (showPinned ? pinnedItems.length : 0) + React.Children.toArray(extraFavorites).length
+      : 1;
 
   // --- No explicit groups → wrap in a single SidebarGroup ---
   if (!hasGroups) {

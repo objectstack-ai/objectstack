@@ -283,6 +283,21 @@ const SAMPLE_VALUE: Record<string, unknown> = {
 };
 const sampleFor = (type: string) => (type in SAMPLE_VALUE ? SAMPLE_VALUE[type] : 'v-1');
 
+describe('the long-content types are routed on the record page (objectstack#40011)', () => {
+  for (const type of ['markdown', 'html', 'richtext']) {
+    it(`\`${type}\` is exempt, keeps its affordance and routes a multi-line editor`, () => {
+      expect(DETAIL_ROUTED_INLINE_TYPES.has(type)).toBe(true);
+      renderSection({ name: 'f', label: 'F' }, { fields: { f: { type } } }, { f: sampleFor(type) });
+      expect(hasPencil()).toBe(true);
+      const { container } = render(
+        <InlineFieldInput field={{ name: 'f', type }} value={sampleFor(type)} onChange={vi.fn()} />,
+      );
+      expect(container.querySelector('textarea')).not.toBeNull();
+      expect(container.querySelector('input[type="text"]')).toBeNull();
+    });
+  }
+});
+
 describe('blast radius — the detail row honours the shared exclusion, minus what it routes', () => {
   it('the alias spellings really do resolve into the shared exclusion', () => {
     for (const alias of EXCLUDED_ALIASES) {

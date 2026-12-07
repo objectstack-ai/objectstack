@@ -428,9 +428,32 @@ function expectNothingWritten(h: Harness): void {
     expect(mentions).toEqual([]);
 }
 
+/**
+ * The per-case timeout of the two heaviest parity cases below; every other case
+ * keeps vitest's 5 s default.
+ *
+ * Each of them runs both doors on the same fixture, one real kernel apiece:
+ * the save door once per fixture item, then `duplicatePackage`, then a second
+ * kernel for `importUnmanagedPackage`. That work IS the subject, and the kernel
+ * boot is not where the time goes. Measured on one case run alone
+ * (`names in step`, objectql at ef68c6e6b, shared dev box): boot 58 ms + 7 ms,
+ * outside-package seeding 137 + 43 ms, 15 saves 263 ms, the duplicate 176 ms,
+ * the import 167 ms, about 850 ms in all; run a second time in the same file it
+ * takes about 430 ms, so roughly 400 ms is first-case warm-up.
+ *
+ * In the full CI battery (`Test Core (9/12)`, every objectql file at once) the
+ * same cases run 5 to 8 times slower: `a bare object` took 2151 ms and 2027 ms
+ * in scheduled runs 47647141501 and 47670648437, and `names in step`, about 2.2
+ * times its cost on every local run, crossed the 5 s default in both (aborted
+ * at 5096 ms and 5640 ms). 15 s is about three times that estimated CI reading.
+ * Splitting the case would not help: the parity assertion needs both kernels in
+ * the one case, and a cheaper harness would save at most the 65 ms of boot.
+ */
+const TWO_DOOR_PARITY_TIMEOUT_MS = 15_000;
+
 describe('[#30794] the duplicate battery, replayed through the unmanaged import into `targetNamespace`', () => {
     describe('the copy: both doors store the same items', () => {
-        it('names in step: every object, view item, form action and field rule the duplicate copies', async () => {
+        it('names in step: every object, view item, form action and field rule the duplicate copies', { timeout: TWO_DOOR_PARITY_TIMEOUT_MS }, async () => {
             const dup = await viaDuplicate(namesInStep, namesInStepOutside);
             const imp = await viaImport(namesInStep, namesInStepOutside);
 
@@ -471,7 +494,7 @@ describe('[#30794] the duplicate battery, replayed through the unmanaged import 
             expect(imp.h.stores.get('dupdst_customer')?.get('c1')).toMatchObject({ dupsrc_customer: 'C-1' });
         });
 
-        it('a bare object: its copy takes the target prefix, its container follows it, and references follow; prose and a field called `ticket` do not', async () => {
+        it('a bare object: its copy takes the target prefix, its container follows it, and references follow; prose and a field called `ticket` do not', { timeout: TWO_DOOR_PARITY_TIMEOUT_MS }, async () => {
             const dup = await viaDuplicate(unprefixed);
             const imp = await viaImport(unprefixed);
 

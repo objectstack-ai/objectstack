@@ -1,0 +1,188 @@
+{
+  "145687017637": [
+    {
+      "path": ".github",
+      "start_line": 1,
+      "end_line": 1,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "The strategy configuration was canceled because \"test._7\" failed"
+    },
+    {
+      "path": ".github",
+      "start_line": 17,
+      "end_line": 17,
+      "annotation_level": "warning",
+      "title": "Test leftovers: packages/cli",
+      "message": "packages/cli: 1 path(s) added to the working tree by the test run of Test Core (2/12), e.g. packages/cli/oclif.manifest.json. Report only -- this never fails the job; the job summary lists every row."
+    },
+    {
+      "path": ".github",
+      "start_line": 13245,
+      "end_line": 13245,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "The operation was canceled."
+    }
+  ],
+  "145687017663": [
+    {
+      "path": ".github",
+      "start_line": 47310,
+      "end_line": 47310,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "start_line": 47300,
+      "end_line": 47300,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "command (/home/runner/work/objectstack/objectstack/packages/plugins/plugin-dev) /opt/hostedtoolcache/node/22.23.5/x64/bin/pnpm run test exited (1)"
+    }
+  ],
+  "145687017717": [
+    {
+      "path": ".github",
+      "start_line": 1,
+      "end_line": 1,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "The strategy configuration was canceled because \"test._7\" failed"
+    },
+    {
+      "path": ".github",
+      "start_line": 35347,
+      "end_line": 35347,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "The operation was canceled."
+    }
+  ],
+  "145687017749": [
+    {
+      "path": ".github",
+      "start_line": 1,
+      "end_line": 1,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "The strategy configuration was canceled because \"test._7\" failed"
+    },
+    {
+      "path": ".github",
+      "start_line": 50449,
+      "end_line": 50449,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "The operation was canceled."
+    }
+  ],
+  "145692431673": [
+    {
+      "path": ".github",
+      "start_line": 252,
+      "end_line": 252,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/formula: 77.36s, over its 56.95s ceiling. Slowest file: src/expression-refusal-codes.test.ts 2.36s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 251,
+      "end_line": 251,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/driver-sql: 498.10s, over its 450.76s ceiling. Slowest file: src/sql-driver-38236-sqlite-bulk-insert-bound.test.ts 7.20s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 250,
+      "end_line": 250,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/driver-odata: 57.81s, over its 48.33s ceiling. Slowest file: src/odata-driver.conformance.test.ts 6.58s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 249,
+      "end_line": 249,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/driver-memory: 225.34s, over its 171.63s ceiling. Slowest file: src/memory-analytics-echo-operator-coverage.test.ts 1.09s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 248,
+      "end_line": 248,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/downstream-contract: 24.95s, over its 22.71s ceiling. Slowest file: test/consumer-specifier-ledger.test.ts 5.07s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 247,
+      "end_line": 247,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/core: 190.33s, over its 151.42s ceiling. Slowest file: src/document-text.state-key-39023.test.ts 16.03s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 246,
+      "end_line": 246,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/connector-app-stripe: 148.20s, over its 99.09s ceiling. Slowest file: test/boot.test.ts 16.71s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 245,
+      "end_line": 245,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/connector-app-docusign: 163.34s, over its 136.74s ceiling. Slowest file: test/boot.test.ts 22.02s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 244,
+      "end_line": 244,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/cloud-connection: 466.05s, over its 163.89s ceiling. Slowest file: src/connection-credential-ledger.test.ts 51.56s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 10,
+      "end_line": 10,
+      "annotation_level": "warning",
+      "title": "Suite-duration ceiling",
+      "message": "@objectstack/client: 240.48s, over its 179.74s ceiling. Slowest file: src/auth-rotated-session-token.test.ts 10.04s. Report only, on every event (this is a `merge_group` run): a suite's wall on a shared runner measures the run's load as much as the package, so this is a reading, not a failure."
+    },
+    {
+      "path": ".github",
+      "start_line": 43,
+      "end_line": 43,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "start_line": 42,
+      "end_line": 42,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Test Core: leg test reported result 'failure' — a declared negative is never overridden by a full roster."
+    },
+    {
+      "path": ".github",
+      "start_line": 41,
+      "end_line": 41,
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Test Core: 4 of 12 declared shard(s) of test published no positive attestation (test-2-of-12, test-5-of-12, test-7-of-12, test-10-of-12). A shard that never ran cannot be counted as passing — see #6082."
+    }
+  ]
+}

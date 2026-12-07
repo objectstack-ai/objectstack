@@ -26,6 +26,17 @@
  * `record.owner_changed` (holes `{{object}}`, the object's label in the
  * recipient's language, and `{{count}}`, two or more). Russian and Arabic word
  * the plural count-neutrally, as a tally after a colon, for the reason below.
+ * Beside them, the `recordOwnerChangedTopic…` entries: the name, description
+ * and variable descriptions core's `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`
+ * keys for the messaging service's topic registry, which renders them in the
+ * reader's language (`notification-topic-registry.ts`).
+ *
+ * The `slackLinkRemovedTopic…` entries are not sentences of a notification:
+ * they are the name, description and variable descriptions of the topic the
+ * Slack link notice is sent under, as this package registers it with its own
+ * topic registry (`../slack-links.ts`, `SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR`;
+ * ruling 7409753977 on #39412). The English entry is each text's fallback
+ * there, so the two cannot drift.
  *
  * ## Keeping the copy honest
  *
@@ -70,9 +81,14 @@ export const enMessages = {
     slackLinkRemovedTitle: 'Your Slack link was removed',
     slackLinkRemovedBody: 'An administrator removed the link between your account and your Slack user in {{workspace}}. Notifications no longer reach you on Slack; you can connect again from your notification settings.',
     slackLinkProposalOutdated: 'Your email is no longer verified, or is not the email this Slack link was proposed for: ask for a new proposal. Nothing was changed.',
+    slackLinkRemovedTopicLabel: 'Slack link removed',
+    slackLinkRemovedTopicDescription: 'An administrator removed the link between a person\'s account and their Slack user, alone or by removing the Slack install; the person is told by inbox and email.',
+    slackLinkRemovedTopicTitleVariable: 'The notice\'s title, saying the person\'s Slack link was removed',
+    slackLinkRemovedTopicBodyVariable: 'The notice\'s text, naming the Slack workspace and saying how to connect again',
     // [#35402] The Change Owner notice's title, produced by `@objectstack/core`
-    // (`changeRecordOwner` / `changeRecordsOwner`), which loads no bundle of
-    // its own: the English is core's own literal, so the two cannot drift.
+    // (`changeRecordOwner` / `changeRecordsOwner`), and its topic's texts
+    // (#39650): core loads no bundle of its own, and the English is core's own
+    // literal, so the two cannot drift.
     ...CHANGE_OWNER_NOTIFICATION_TEXT,
 } as const satisfies Messages;
 
@@ -86,8 +102,17 @@ export const zhCNMessages: MessagingMessages = {
     slackLinkRemovedTitle: '您的 Slack 关联已被移除',
     slackLinkRemovedBody: '管理员移除了您的账户与 {{workspace}} 中您的 Slack 用户之间的关联。通知将不再通过 Slack 发送给您；您可以在通知设置中重新关联。',
     slackLinkProposalOutdated: '您的邮箱已不再经过验证，或已不是提议此 Slack 关联时使用的邮箱：请重新获取提议。未作任何更改。',
+    slackLinkRemovedTopicLabel: 'Slack 关联已移除',
+    slackLinkRemovedTopicDescription: '管理员移除了某人账户与其 Slack 用户之间的关联（单独移除，或随 Slack 安装一并移除）；该用户会通过站内通知和邮件收到通知。',
+    slackLinkRemovedTopicTitleVariable: '通知标题，说明该用户的 Slack 关联已被移除',
+    slackLinkRemovedTopicBodyVariable: '通知正文，写明 Slack 工作区名称以及如何重新关联',
     recordOwnerChangedTitle: '您现在是这条{{object}}记录的负责人',
     recordsOwnerChangedTitle: '您现在是 {{count}} 条{{object}}记录的负责人',
+    recordOwnerChangedTopicLabel: '记录移交给新负责人',
+    recordOwnerChangedTopicDescription: '有人使用“更改负责人”将一条或多条记录交给某人负责；新负责人会收到通知。',
+    recordOwnerChangedTopicTitleVariable: '通知标题：记录所属的对象，多条记录时还包括数量',
+    recordOwnerChangedTopicObjectVariable: '记录所属对象的 API 名称',
+    recordOwnerChangedTopicRecordIdsVariable: '移交的记录的 ID，以逗号分隔',
 };
 
 export const jaJPMessages: MessagingMessages = {
@@ -95,8 +120,17 @@ export const jaJPMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Slack の連携が解除されました',
     slackLinkRemovedBody: '管理者が、あなたのアカウントと {{workspace}} のあなたの Slack ユーザーとの連携を解除しました。今後、通知は Slack に届きません。通知設定から再度連携できます。',
     slackLinkProposalOutdated: 'メールアドレスが確認済みではなくなったか、この Slack 連携が提案されたときのメールアドレスではありません。新しい提案を取得してください。変更は行われていません。',
+    slackLinkRemovedTopicLabel: 'Slack 連携の解除',
+    slackLinkRemovedTopicDescription: '管理者がユーザーのアカウントと Slack ユーザーとの連携を解除したとき（個別に、または Slack のインストール削除に伴って）、本人にアプリ内通知とメールで通知されます。',
+    slackLinkRemovedTopicTitleVariable: '通知のタイトル（Slack 連携が解除されたことを伝える）',
+    slackLinkRemovedTopicBodyVariable: '通知の本文（Slack ワークスペース名と、再度連携する方法を含む）',
     recordOwnerChangedTitle: 'この{{object}}レコードの所有者になりました',
     recordsOwnerChangedTitle: '{{count}} 件の{{object}}レコードの所有者になりました',
+    recordOwnerChangedTopicLabel: 'レコードの所有者の変更',
+    recordOwnerChangedTopicDescription: '誰かが「所有者の変更」で 1 件以上のレコードの所有者を別の人に変更したとき、新しい所有者に通知されます。',
+    recordOwnerChangedTopicTitleVariable: '通知のタイトル（レコードのオブジェクトと、複数件の場合はその件数）',
+    recordOwnerChangedTopicObjectVariable: 'レコードのオブジェクトの API 名',
+    recordOwnerChangedTopicRecordIdsVariable: '引き渡されたレコードの ID（カンマ区切り）',
 };
 
 export const esESMessages: MessagingMessages = {
@@ -104,8 +138,17 @@ export const esESMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Se ha eliminado su vínculo con Slack',
     slackLinkRemovedBody: 'Un administrador ha eliminado el vínculo entre su cuenta y su usuario de Slack en {{workspace}}. Las notificaciones ya no le llegarán por Slack; puede volver a conectarse desde la configuración de notificaciones.',
     slackLinkProposalOutdated: 'Su correo electrónico ya no está verificado o no es el correo para el que se propuso este vínculo con Slack: solicite una nueva propuesta. No se ha cambiado nada.',
+    slackLinkRemovedTopicLabel: 'Vínculo con Slack eliminado',
+    slackLinkRemovedTopicDescription: 'Un administrador eliminó el vínculo entre la cuenta de una persona y su usuario de Slack, por separado o al eliminar la instalación de Slack; se avisa a la persona en la aplicación y por correo.',
+    slackLinkRemovedTopicTitleVariable: 'El título del aviso, que indica que se eliminó el vínculo con Slack de la persona',
+    slackLinkRemovedTopicBodyVariable: 'El texto del aviso, con el nombre del espacio de trabajo de Slack y cómo volver a conectarse',
     recordOwnerChangedTitle: 'Ahora es el propietario de este registro de {{object}}',
     recordsOwnerChangedTitle: 'Ahora es el propietario de {{count}} registros de {{object}}',
+    recordOwnerChangedTopicLabel: 'Registro entregado a un nuevo propietario',
+    recordOwnerChangedTopicDescription: 'Alguien usó Cambiar propietario para hacer a una persona propietaria de uno o varios registros; se avisa al nuevo propietario.',
+    recordOwnerChangedTopicTitleVariable: 'El título del aviso: el objeto de los registros y, si son varios, cuántos',
+    recordOwnerChangedTopicObjectVariable: 'El nombre de API del objeto de los registros',
+    recordOwnerChangedTopicRecordIdsVariable: 'Los identificadores de los registros entregados, separados por comas',
 };
 
 export const zhHantMessages: MessagingMessages = {
@@ -113,8 +156,17 @@ export const zhHantMessages: MessagingMessages = {
     slackLinkRemovedTitle: '您的 Slack 連結已被移除',
     slackLinkRemovedBody: '管理員移除了您的帳戶與 {{workspace}} 中您的 Slack 使用者之間的連結。通知將不再透過 Slack 傳送給您；您可以在通知設定中重新連結。',
     slackLinkProposalOutdated: '您的電子郵件已不再經過驗證，或已不是提議此 Slack 連結時使用的電子郵件：請重新取得提議。未進行任何變更。',
+    slackLinkRemovedTopicLabel: 'Slack 連結已移除',
+    slackLinkRemovedTopicDescription: '管理員移除了某人帳戶與其 Slack 使用者之間的連結（單獨移除，或隨 Slack 安裝一併移除）；該使用者會透過站內通知和電子郵件收到通知。',
+    slackLinkRemovedTopicTitleVariable: '通知標題，說明該使用者的 Slack 連結已被移除',
+    slackLinkRemovedTopicBodyVariable: '通知內文，寫明 Slack 工作區名稱以及如何重新連結',
     recordOwnerChangedTitle: '您現在是這筆{{object}}記錄的負責人',
     recordsOwnerChangedTitle: '您現在是 {{count}} 筆{{object}}記錄的負責人',
+    recordOwnerChangedTopicLabel: '記錄移交給新負責人',
+    recordOwnerChangedTopicDescription: '有人使用「變更負責人」將一筆或多筆記錄交給某人負責；新負責人會收到通知。',
+    recordOwnerChangedTopicTitleVariable: '通知標題：記錄所屬的物件，多筆記錄時還包括數量',
+    recordOwnerChangedTopicObjectVariable: '記錄所屬物件的 API 名稱',
+    recordOwnerChangedTopicRecordIdsVariable: '移交的記錄的 ID，以逗號分隔',
 };
 
 export const arMessages: MessagingMessages = {
@@ -122,8 +174,17 @@ export const arMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'تمت إزالة ربط Slack الخاص بك',
     slackLinkRemovedBody: 'أزال أحد المسؤولين الربط بين حسابك ومستخدم Slack الخاص بك في {{workspace}}. لن تصلك الإشعارات بعد الآن على Slack؛ ويمكنك الربط مرة أخرى من إعدادات الإشعارات.',
     slackLinkProposalOutdated: 'لم يعد بريدك الإلكتروني موثَّقًا، أو لم يعد البريد الذي اقتُرح له ربط Slack هذا: اطلب اقتراحًا جديدًا. لم يتم تغيير أي شيء.',
+    slackLinkRemovedTopicLabel: 'تمت إزالة ربط Slack',
+    slackLinkRemovedTopicDescription: 'أزال أحد المسؤولين الربط بين حساب شخص ومستخدم Slack الخاص به، منفردًا أو بإزالة تثبيت Slack؛ ويُبلَّغ الشخص عبر صندوق الوارد والبريد الإلكتروني.',
+    slackLinkRemovedTopicTitleVariable: 'عنوان الإشعار، ويفيد بأن ربط Slack الخاص بالشخص قد أُزيل',
+    slackLinkRemovedTopicBodyVariable: 'نص الإشعار، ويذكر اسم مساحة عمل Slack وكيفية الربط مرة أخرى',
     recordOwnerChangedTitle: 'أصبحت الآن مالك هذا السجل ({{object}})',
     recordsOwnerChangedTitle: 'السجلات التي أصبحت مالكها ({{object}}): {{count}}',
+    recordOwnerChangedTopicLabel: 'تسليم سجل إلى مالك جديد',
+    recordOwnerChangedTopicDescription: 'استخدم أحدهم «تغيير المالك» لجعل شخص ما مالكًا لسجل واحد أو أكثر؛ ويتم إشعار المالك الجديد.',
+    recordOwnerChangedTopicTitleVariable: 'عنوان الإشعار: كائن السجلات، وعددها عندما تكون أكثر من سجل',
+    recordOwnerChangedTopicObjectVariable: 'اسم API لكائن السجلات',
+    recordOwnerChangedTopicRecordIdsVariable: 'معرّفات السجلات التي تم تسليمها، مفصولة بفواصل',
 };
 
 export const frMessages: MessagingMessages = {
@@ -131,8 +192,17 @@ export const frMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Votre lien Slack a été supprimé',
     slackLinkRemovedBody: 'Un administrateur a supprimé le lien entre votre compte et votre utilisateur Slack dans {{workspace}}. Les notifications ne vous parviennent plus sur Slack ; vous pouvez vous reconnecter depuis vos paramètres de notification.',
     slackLinkProposalOutdated: 'Votre adresse e-mail n’est plus vérifiée, ou n’est pas celle pour laquelle ce lien Slack a été proposé : demandez une nouvelle proposition. Rien n’a été modifié.',
+    slackLinkRemovedTopicLabel: 'Lien Slack supprimé',
+    slackLinkRemovedTopicDescription: 'Un administrateur a supprimé le lien entre le compte d’une personne et son utilisateur Slack, seul ou en supprimant l’installation Slack ; la personne est prévenue dans l’application et par e-mail.',
+    slackLinkRemovedTopicTitleVariable: 'Le titre de l’avis, indiquant que le lien Slack de la personne a été supprimé',
+    slackLinkRemovedTopicBodyVariable: 'Le texte de l’avis, avec le nom de l’espace de travail Slack et la façon de se reconnecter',
     recordOwnerChangedTitle: 'Vous êtes désormais propriétaire de cet enregistrement {{object}}',
     recordsOwnerChangedTitle: 'Vous êtes désormais propriétaire de {{count}} enregistrements {{object}}',
+    recordOwnerChangedTopicLabel: 'Enregistrement confié à un nouveau propriétaire',
+    recordOwnerChangedTopicDescription: 'Quelqu’un a utilisé Changer de propriétaire pour rendre une personne propriétaire d’un ou plusieurs enregistrements ; le nouveau propriétaire est prévenu.',
+    recordOwnerChangedTopicTitleVariable: 'Le titre de l’avis : l’objet des enregistrements et, s’il y en a plusieurs, leur nombre',
+    recordOwnerChangedTopicObjectVariable: 'Le nom d’API de l’objet des enregistrements',
+    recordOwnerChangedTopicRecordIdsVariable: 'Les identifiants des enregistrements confiés, séparés par des virgules',
 };
 
 export const ptBRMessages: MessagingMessages = {
@@ -140,8 +210,17 @@ export const ptBRMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Seu vínculo com o Slack foi removido',
     slackLinkRemovedBody: 'Um administrador removeu o vínculo entre sua conta e seu usuário do Slack em {{workspace}}. As notificações não chegarão mais a você pelo Slack; você pode se conectar novamente nas configurações de notificação.',
     slackLinkProposalOutdated: 'Seu e-mail não está mais verificado ou não é o e-mail para o qual este vínculo com o Slack foi proposto: solicite uma nova proposta. Nada foi alterado.',
+    slackLinkRemovedTopicLabel: 'Vínculo com o Slack removido',
+    slackLinkRemovedTopicDescription: 'Um administrador removeu o vínculo entre a conta de uma pessoa e seu usuário do Slack, sozinho ou ao remover a instalação do Slack; a pessoa é avisada no aplicativo e por e-mail.',
+    slackLinkRemovedTopicTitleVariable: 'O título do aviso, informando que o vínculo da pessoa com o Slack foi removido',
+    slackLinkRemovedTopicBodyVariable: 'O texto do aviso, com o nome do espaço de trabalho do Slack e como se conectar novamente',
     recordOwnerChangedTitle: 'Agora você é o proprietário deste registro de {{object}}',
     recordsOwnerChangedTitle: 'Agora você é o proprietário de {{count}} registros de {{object}}',
+    recordOwnerChangedTopicLabel: 'Registro entregue a um novo proprietário',
+    recordOwnerChangedTopicDescription: 'Alguém usou Alterar proprietário para tornar uma pessoa proprietária de um ou mais registros; o novo proprietário é avisado.',
+    recordOwnerChangedTopicTitleVariable: 'O título do aviso: o objeto dos registros e, quando são vários, quantos',
+    recordOwnerChangedTopicObjectVariable: 'O nome de API do objeto dos registros',
+    recordOwnerChangedTopicRecordIdsVariable: 'Os IDs dos registros entregues, separados por vírgulas',
 };
 
 export const ruMessages: MessagingMessages = {
@@ -149,8 +228,17 @@ export const ruMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Ваша привязка к Slack удалена',
     slackLinkRemovedBody: 'Администратор удалил привязку вашей учётной записи к вашему пользователю Slack в {{workspace}}. Уведомления больше не приходят вам в Slack; вы можете подключиться снова в настройках уведомлений.',
     slackLinkProposalOutdated: 'Ваш адрес электронной почты больше не подтверждён или это не тот адрес, для которого была предложена эта привязка к Slack: запросите новое предложение. Ничего не изменено.',
+    slackLinkRemovedTopicLabel: 'Привязка к Slack удалена',
+    slackLinkRemovedTopicDescription: 'Администратор удалил привязку учётной записи человека к его пользователю Slack — отдельно или вместе с установкой Slack; человек получает уведомление в приложении и по электронной почте.',
+    slackLinkRemovedTopicTitleVariable: 'Заголовок уведомления о том, что привязка человека к Slack удалена',
+    slackLinkRemovedTopicBodyVariable: 'Текст уведомления с названием рабочего пространства Slack и тем, как подключиться снова',
     recordOwnerChangedTitle: 'Теперь вы владелец этой записи ({{object}})',
     recordsOwnerChangedTitle: 'Записи, владельцем которых вы стали ({{object}}): {{count}}',
+    recordOwnerChangedTopicLabel: 'Запись передана новому владельцу',
+    recordOwnerChangedTopicDescription: 'Кто-то с помощью «Сменить владельца» сделал человека владельцем одной или нескольких записей; новый владелец получает уведомление.',
+    recordOwnerChangedTopicTitleVariable: 'Заголовок уведомления: объект записей и, если записей несколько, их количество',
+    recordOwnerChangedTopicObjectVariable: 'API-имя объекта записей',
+    recordOwnerChangedTopicRecordIdsVariable: 'Идентификаторы переданных записей через запятую',
 };
 
 export const deMessages: MessagingMessages = {
@@ -158,8 +246,17 @@ export const deMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Ihre Slack-Verknüpfung wurde entfernt',
     slackLinkRemovedBody: 'Ein Administrator hat die Verknüpfung zwischen Ihrem Konto und Ihrem Slack-Benutzer in {{workspace}} entfernt. Benachrichtigungen erreichen Sie nicht mehr über Slack; Sie können sich in Ihren Benachrichtigungseinstellungen erneut verbinden.',
     slackLinkProposalOutdated: 'Ihre E-Mail-Adresse ist nicht mehr bestätigt oder nicht die Adresse, für die diese Slack-Verknüpfung vorgeschlagen wurde: Fordern Sie einen neuen Vorschlag an. Es wurde nichts geändert.',
+    slackLinkRemovedTopicLabel: 'Slack-Verknüpfung entfernt',
+    slackLinkRemovedTopicDescription: 'Ein Administrator hat die Verknüpfung zwischen dem Konto einer Person und ihrem Slack-Benutzer entfernt, einzeln oder mit der Slack-Installation; die Person wird in der App und per E-Mail benachrichtigt.',
+    slackLinkRemovedTopicTitleVariable: 'Der Titel der Benachrichtigung, dass die Slack-Verknüpfung der Person entfernt wurde',
+    slackLinkRemovedTopicBodyVariable: 'Der Text der Benachrichtigung mit dem Namen des Slack-Workspace und dem Hinweis, wie man sich erneut verbindet',
     recordOwnerChangedTitle: 'Sie sind jetzt Besitzer dieses Datensatzes vom Typ {{object}}',
     recordsOwnerChangedTitle: 'Sie sind jetzt Besitzer von {{count}} Datensätzen vom Typ {{object}}',
+    recordOwnerChangedTopicLabel: 'Datensatz an neuen Besitzer übergeben',
+    recordOwnerChangedTopicDescription: 'Jemand hat mit „Besitzer ändern“ eine Person zum Besitzer eines oder mehrerer Datensätze gemacht; der neue Besitzer wird benachrichtigt.',
+    recordOwnerChangedTopicTitleVariable: 'Der Titel der Benachrichtigung: das Objekt der Datensätze und bei mehreren deren Anzahl',
+    recordOwnerChangedTopicObjectVariable: 'Der API-Name des Objekts der Datensätze',
+    recordOwnerChangedTopicRecordIdsVariable: 'Die IDs der übergebenen Datensätze, durch Kommas getrennt',
 };
 
 export const koMessages: MessagingMessages = {
@@ -167,8 +264,17 @@ export const koMessages: MessagingMessages = {
     slackLinkRemovedTitle: 'Slack 연결이 해제되었습니다',
     slackLinkRemovedBody: '관리자가 {{workspace}}에서 회원님의 계정과 Slack 사용자 간의 연결을 해제했습니다. 이제 알림이 Slack으로 전송되지 않으며, 알림 설정에서 다시 연결할 수 있습니다.',
     slackLinkProposalOutdated: '이메일이 더 이상 인증된 상태가 아니거나 이 Slack 연결이 제안된 이메일이 아닙니다. 새 제안을 요청하세요. 변경된 내용은 없습니다.',
+    slackLinkRemovedTopicLabel: 'Slack 연결 해제',
+    slackLinkRemovedTopicDescription: '관리자가 사용자의 계정과 Slack 사용자 간의 연결을 개별적으로 또는 Slack 설치 제거와 함께 해제했습니다. 해당 사용자에게 앱 내 알림과 이메일로 알립니다.',
+    slackLinkRemovedTopicTitleVariable: '알림 제목으로, 사용자의 Slack 연결이 해제되었음을 알립니다',
+    slackLinkRemovedTopicBodyVariable: '알림 본문으로, Slack 워크스페이스 이름과 다시 연결하는 방법을 담고 있습니다',
     recordOwnerChangedTitle: '이제 이 {{object}} 레코드의 소유자입니다',
     recordsOwnerChangedTitle: '이제 {{count}}개의 {{object}} 레코드의 소유자입니다',
+    recordOwnerChangedTopicLabel: '새 소유자에게 넘겨진 레코드',
+    recordOwnerChangedTopicDescription: '누군가 소유자 변경으로 한 사람을 하나 이상의 레코드의 소유자로 지정했으며, 새 소유자에게 알림이 전송됩니다.',
+    recordOwnerChangedTopicTitleVariable: '알림 제목: 레코드의 개체와, 여러 개인 경우 그 개수',
+    recordOwnerChangedTopicObjectVariable: '레코드 개체의 API 이름',
+    recordOwnerChangedTopicRecordIdsVariable: '넘겨진 레코드의 ID(쉼표로 구분)',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */

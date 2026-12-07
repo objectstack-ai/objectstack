@@ -26,3 +26,17 @@ export function isReconcilableCompletedTurn(
     (part) => part.type === 'text' && String(part.text ?? '').trim().length > 0,
   );
 }
+
+// objectstack#40046 — after the person's Stop. The server may still store the
+// stopped turn's answer, so the console looks for it, but only for THAT turn:
+// a stored thread that still ends on an earlier turn's answer is not this
+// turn's, and taking it would drop the question just asked (the class of the
+// 429 "message vanished" case `useReconcileOnError` guards on errors). The
+// turn is matched by the `turnId` the server stamped on the stored answer.
+export function isStoredAnswerOfTurn(
+  messages: Array<ReconcileMessageLike & { turnId?: string | null }> | undefined,
+  turnId: string | null | undefined,
+): boolean {
+  if (!turnId || !messages || !isReconcilableCompletedTurn(messages)) return false;
+  return messages[messages.length - 1]?.turnId === turnId;
+}
