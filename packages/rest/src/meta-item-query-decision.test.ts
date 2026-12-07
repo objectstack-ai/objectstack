@@ -60,7 +60,7 @@ describe('[#23072] metaItemQueryRefusal — each door\'s closed set', () => {
         { door: 'item', set: META_ITEM_READ_PARAMS },
         { door: 'layers', set: META_ITEM_LAYERS_PARAMS },
         { door: 'published', set: META_ITEM_PUBLISHED_PARAMS },
-        { door: 'save', set: ['package', 'mode', 'surface'] },
+        { door: 'save', set: ['package', 'mode', 'surface', 'createOnly'] },
     ] as const;
 
     for (const { door, set } of DOORS) {

@@ -165,7 +165,7 @@ describe('[#23072] each by-name /meta door outside the ruling\'s list declares a
         const answer = await drive('PUT', ITEM, { member: 'zh-CN', mode: 'draft' }, EN);
         expect(answer.status).toBe(400);
         expect(answer.body?.error?.message).toMatch(/^The "member" query parameter is not supported by this endpoint\./);
-        expect(answer.body?.error?.message).toContain('Supported parameters: force, mode, package, surface.');
+        expect(answer.body?.error?.message).toContain('Supported parameters: createOnly, force, mode, package, surface.');
         expect(protocol.saveMetaItem).not.toHaveBeenCalled();
     });
 

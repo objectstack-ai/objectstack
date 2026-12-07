@@ -412,7 +412,7 @@ describe('[#23072] PUT /meta/:type/:name on the dispatcher: its closed set is `p
         expect(answer.status).toBe(400);
         expect(answer.body?.error?.code).toBe('VALIDATION_ERROR');
         expect(answer.body?.error?.message).toContain('"member" query parameter is not supported');
-        expect(answer.body?.error?.message).toContain('Supported parameters: mode, package, surface.');
+        expect(answer.body?.error?.message).toContain('Supported parameters: createOnly, mode, package, surface.');
         expect(protocol.saveMetaItem).not.toHaveBeenCalled();
     });
 
