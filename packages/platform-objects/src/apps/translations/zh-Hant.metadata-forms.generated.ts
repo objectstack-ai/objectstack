@@ -124,6 +124,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "描述",
         helpText: "顯示在標題下方的文字，出現在輸入表單和記錄詳細資料頁面上。"
       },
+      "fieldGroups.columns": {
+        label: "欄數",
+        helpText: "該分組在記錄詳細頁上把欄位排成幾欄：1（每列一個欄位）或 2。這是上限：頁面較窄時仍收合成一欄，寬欄位（長文字、富文字、內嵌清單）仍佔滿整列。輸入表單不讀取它。未填：記錄頁照舊自行決定欄數。不能與相關清單同時使用。"
+      },
       "fieldGroups.relatedList": {
         label: "相關清單",
         helpText: "讓該條目代表一個相關清單的表格，而不是一組欄位：填寫子物件（或 object.field），其清單就顯示在記錄詳細資料欄的這個位置。這樣的分組不包含欄位；把它填為自身分組的欄位會被拒絕，不對應任何指向本物件的關係的名稱也會被拒絕。父記錄的新增和編輯表單也會內嵌這張表，在記錄頁點「編輯」時主記錄和這些列一起儲存。"

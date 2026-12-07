@@ -32,6 +32,9 @@
  *   - `collapse` passes through (deprecated `defaultExpanded` /
  *     `collapsible`+`collapsed` aliases are honoured for pre-ADR-0085
  *     metadata that reaches consumers un-normalized, e.g. bare DB rows);
+ *   - `columns` (1 or 2, #39711) passes through when declared, and is absent
+ *     otherwise, so a renderer keeps its own choice for a group that said
+ *     nothing; any other value is dropped, as the parse would refuse it;
  *   - `visibleWhen` passes through verbatim (bare CEL string or Expression
  *     envelope — the ADR-0049 re-introduction with enforcement): EVALUATION
  *     is the renderer's section-gating contract (FALSE hides the whole
@@ -71,6 +74,9 @@ export type FieldGroupCollapse = 'none' | 'expanded' | 'collapsed';
  */
 export type FieldGroupVisibleWhen = string | { readonly [key: string]: unknown };
 
+/** A field group's declared column count (mirrors `ObjectFieldGroupSchema.columns`). */
+export type FieldGroupColumns = 1 | 2;
+
 /** One derived section. `key` is absent on the trailing ungrouped bucket. */
 export interface FieldGroupSection {
   /** Group machine key; i18n anchor (`…objects.{obj}._sections.{key}.label`). Absent = ungrouped bucket. */
@@ -83,6 +89,8 @@ export interface FieldGroupSection {
   description?: string;
   /** Collapse behaviour; 'none' when the group declared nothing. */
   collapse: FieldGroupCollapse;
+  /** The group's declared column count (#39711); absent when it declared none, and on the ungrouped bucket. */
+  columns?: FieldGroupColumns;
   /** Section visibility predicate, passed through verbatim; absent = always visible. Never present on the ungrouped bucket. */
   visibleWhen?: FieldGroupVisibleWhen;
   /** Member field NAMES in display order (the group's `fields` list first, else field-declaration order). Renderers resolve defs themselves. */
@@ -127,7 +135,7 @@ export const FIELD_GROUP_SYSTEM_FIELDS: ReadonlySet<string> = new Set([
 type AnyRec = Record<string, unknown>;
 
 /** Normalize one declared group entry; null for malformed/keyless entries. */
-function readGroup(g: unknown): { key: string; label?: string; icon?: string; description?: string; collapse: FieldGroupCollapse; visibleWhen?: FieldGroupVisibleWhen; members?: string[] } | null {
+function readGroup(g: unknown): { key: string; label?: string; icon?: string; description?: string; collapse: FieldGroupCollapse; columns?: FieldGroupColumns; visibleWhen?: FieldGroupVisibleWhen; members?: string[] } | null {
   if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
   const grp = g as AnyRec;
   if (typeof grp.key !== 'string' || grp.key.length === 0) return null;
@@ -163,6 +171,7 @@ function readGroup(g: unknown): { key: string; label?: string; icon?: string; de
     icon: typeof grp.icon === 'string' ? grp.icon : undefined,
     description: typeof grp.description === 'string' ? grp.description : undefined,
     collapse,
+    ...(grp.columns === 1 || grp.columns === 2 ? { columns: grp.columns } : {}),
     ...(visibleWhen !== undefined ? { visibleWhen } : {}),
   };
 }
@@ -267,6 +276,7 @@ export function deriveFieldGroupLayout(def: unknown): FieldGroupSection[] | null
       ...(g.icon !== undefined ? { icon: g.icon } : {}),
       ...(g.description !== undefined ? { description: g.description } : {}),
       collapse: g.collapse,
+      ...(g.columns !== undefined ? { columns: g.columns } : {}),
       ...(g.visibleWhen !== undefined ? { visibleWhen: g.visibleWhen } : {}),
       fields: names,
     });
