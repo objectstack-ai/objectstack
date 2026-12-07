@@ -2295,6 +2295,11 @@ const es = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Todavía cargando',
+      retrying: 'La carga es lenta, reintentando…',
+      failed: 'El servidor no respondió, así que no se pudo cargar esta página.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Asignación de conjuntos de permisos.",

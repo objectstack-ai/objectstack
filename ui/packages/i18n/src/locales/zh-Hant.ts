@@ -2368,6 +2368,11 @@ const zhHant = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在載入',
+      retrying: '載入較慢，正在重試…',
+      failed: '伺服器沒有響應，頁面未能載入。',
+    },
     studio: {
       title: '應用搭建',
       accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“設定 → 權限集分配”中通過權限集授予。',
