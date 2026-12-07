@@ -19,7 +19,10 @@
  *    with no positions, so the security plugin bounds every data operation of
  *    the run by the ceiling AND the delegator's own grants, as it bounds the
  *    agent's direct request. Run setup never resolves the person's grants in
- *    the ceiling's place (`seedRunGrants`, `@objectstack/service-automation`);
+ *    the ceiling's place (`seedRunGrants`, `@objectstack/service-automation`).
+ *    The agent's OAuth client (`performedBy.clientId`) rides beside the
+ *    delegation, so a resume door admits only that agent acting for that
+ *    person to continue the run (`delegated-resume-admission.ts`);
  *  - a person, the guest and a missing envelope: nothing, as before.
  *
  * Read by `runPrincipalKind` and `runOnBehalfOf`
@@ -32,6 +35,8 @@ import { isAiServiceAccount } from '@objectstack/core';
 export interface FlowRunPrincipal {
     principalKind?: 'agent';
     onBehalfOf?: { userId: string; principalKind: 'human' };
+    /** The delegated agent's OAuth client: the run is that agent's, and only that agent resumes it. */
+    performedBy?: { clientId: string };
     positions?: string[];
     permissions?: string[];
 }
@@ -43,7 +48,12 @@ export interface FlowRunPrincipal {
  */
 export function flowRunPrincipal(ec: unknown): FlowRunPrincipal {
     const caller = ec as
-        | { principalKind?: unknown; onBehalfOf?: { userId?: unknown } | null; permissions?: unknown }
+        | {
+            principalKind?: unknown;
+            onBehalfOf?: { userId?: unknown } | null;
+            performedBy?: { clientId?: unknown } | null;
+            permissions?: unknown;
+        }
         | null
         | undefined;
     if (isAiServiceAccount(caller)) return { principalKind: 'agent' };
@@ -52,9 +62,11 @@ export function flowRunPrincipal(ec: unknown): FlowRunPrincipal {
     const ceiling = Array.isArray(caller?.permissions)
         ? (caller.permissions as unknown[]).filter((p): p is string => typeof p === 'string')
         : [];
+    const clientId = caller?.performedBy?.clientId;
     return {
         principalKind: 'agent',
         onBehalfOf: { userId: delegator, principalKind: 'human' },
+        ...(typeof clientId === 'string' && clientId !== '' ? { performedBy: { clientId } } : {}),
         positions: [],
         permissions: ceiling,
     };

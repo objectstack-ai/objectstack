@@ -449,8 +449,9 @@ const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [
 /**
  * A component that declares no props at all — `app:launcher`, `nav:menu`,
  * `nav:breadcrumb`, `global:search`, `global:notifications`,
- * `element:divider`, the two plugin console widgets
- * `cloud-connection:panel` (#11575) and `mcp:connect-agent` (#12344), and
+ * `element:divider`, the three plugin console widgets
+ * `cloud-connection:panel` (#11575), `mcp:connect-agent` (#12344) and
+ * `auth:authorized-assistants` (#39905), and
  * `record:approval_decision` (#22472) and `record:attachments` (#22537),
  * which read the record context alone.
  * (`record:approvals` declares no props either, but its row is its own
@@ -8859,6 +8860,17 @@ export const ComponentPropsMap = {
   // happens to agree, but the row is the measurement, not the claim
   // (#8691/#8744 record where those diverge). The shipped page authors `{}`.
   'mcp:connect-agent': emptyProps('mcp:connect-agent'),
+  // #39905 — the same mechanism a fourth instance over, on `@objectstack/plugin-auth`'s
+  // plugin-shipped Account page (`AUTHORIZED_ASSISTANTS_PAGE`,
+  // `authorized-assistants-ui.ts`): the person's own authorized AI assistants,
+  // listed and withdrawn, in Account → Security whether or not MCP is on.
+  // Declared on the day the type lands, so no authored key rides the open
+  // string arm in silence. Key set measured from the renderer's ACTUAL read
+  // points: the registration discards the schema node (`() => <OwnAuthorizedAssistants />`)
+  // and the component takes no props — the person is the session, the rows
+  // come from `GET /auth/authorized-clients` — so the accepted key set is
+  // EMPTY: strict, refuses every key. The shipped page authors `{}`.
+  'auth:authorized-assistants': emptyProps('auth:authorized-assistants'),
 
   // AI
   // RETIRED by name (#21504, ADR-0049; triage ruling: the `user:profile`

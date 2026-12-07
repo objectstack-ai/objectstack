@@ -28,9 +28,8 @@
  *                      carries no head sha, no reason and no run (`commit_id` null; GraphQL is not reachable from a
  *                      session), and also fires when the pull merges or a person dequeues it; the queue's check-runs
  *                      sit on the merge-group commit, never on the pull's head. The triage comment names the red run
- *                      and is on the thread both readers already hold. A comment carrying the triage workflow's
- *                      `infra:no-runner` marker is NOT a bounce: the red was runners nobody got, the flake class the
- *                      ruling keeps the label through (「flake/缺批准被踢不摘」).
+ *                      and is on the thread both readers already hold. Two classes of red are NOT a bounce (below,
+ *                      「The queue-red exemptions」): `infra:no-runner`, and `unrelated` at the pull's CURRENT head.
  *   review-record      the NEWEST `## Contract review` record on the thread (trusted author, names a head) reads FAIL,
  *                      or carries an open must-fix or should-fix.
  *   changes-requested  a trusted reviewer's newest deciding review is CHANGES_REQUESTED — trusted by the same
@@ -46,9 +45,39 @@
  * pull's CURRENT head, reads one PASS line with no FAIL spelling and no open or unreadable grade (the queue guard's
  * standard), and is NEWER than that trigger. An undated trigger can never be cleared (fail closed).
  *
- * ⚠️ The queue-red trigger is not narrowed to the current head. A fix pushed after the red moves the head and leaves
- * no PASS on it, so the pull stays bounced until its re-review — the ruling's 「复审过再挂」. Narrowing it to the same
- * head would read the pull as clear between the fix push and the re-review, and H48 would ask for the label back.
+ * ## The queue-red exemptions (ruling record 7465337021, item 2), and why the head binding keeps 「复审过再挂」
+ *
+ * The triage workflow ends every comment whose pull head it read with ONE class marker on a line of its own
+ * (`.github/workflows/merge-queue-triage.yml`, limb ④), `merge-queue-CLASS|pr=N|head=SHA40|run=RUN` inside an HTML
+ * comment, CLASS one of `infra:no-runner`, `unrelated`, `failure`. A triage comment is not a queue-red trigger when
+ * its ONE class marker (`mergeQueueClassOf`) reads:
+ *
+ *   infra:no-runner    any head: the red was runners nobody got, the flake class the ruling keeps the label through
+ *                      (「flake/缺批准被踢不摘」). Unchanged in meaning; it is now read through the same line reading.
+ *   unrelated          ONLY when its `head` equals the `headSha` handed in, the pull's CURRENT head: no changed file of
+ *                      that head lies under any failing job's package directory, so the red asks nothing of the pull.
+ *
+ * `failure`, a comment with no class marker (the workflow writes none when its head read failed), and a marker the
+ * reading refuses all stay a bounce, exactly as every triage comment was before. ⚠️ The head binding is what keeps
+ * the ruling's 「复审过再挂」: an `unrelated` red at an OLDER head is still a bounce, because a fix pushed after it moved
+ * the head, and that push owes a re-review (a PASS on the current head) before the label goes back. Reading an old
+ * `unrelated` as clear would let H48 ask for the label back between the fix push and the re-review. A `headSha` that
+ * is not a 40-hex sha (unread, `undefined`, `''`) exempts nothing through `unrelated` (fail closed).
+ *
+ * ⛔ The line reading is LITERAL, because the comment carries text the record does not own (a turbo DIR, log lines),
+ * and a JS `m`-flag `^`/`$` treats U+2028 and U+2029 as line ends, so a separator inside that text could open a
+ * second, forged marker "line". So:
+ *
+ *   * the body is split on `\n` only (one trailing `\r` per line is dropped); U+2028/U+2029 split nothing;
+ *   * a marker line must match the whole-line grammar with no `m` flag, so a line holding ANY other character, a
+ *     control or separator character included, is no marker;
+ *   * the class-marker spelling (the comment opener, `merge-queue-`, a class, `|`) may occur ONCE in the whole body,
+ *     wherever it sits: a second occurrence, on a line of its own or not, refuses the comment's class;
+ *   * that one occurrence must be a marker line AFTER the comment's one per-run marker line
+ *     (`merge-queue-triage:RUN`, where the workflow writes it) and name the SAME run.
+ *
+ * A refused class is no class: the comment reads as a plain queue-red, a bounce. The direction is the safe one: a
+ * refused exemption costs a re-review, a forged one would hand the label back to a pull nobody re-read.
  *
  * ## Three input states, never two (#4690)
  *
@@ -65,8 +94,26 @@ export const MERGE_QUEUE_TRIAGE_AUTHOR = 'github-actions[bot]';
 /** The workflow's per-run marker line, `merge-queue-triage:RUN` inside an HTML comment, on a line of its own. */
 export const MERGE_QUEUE_TRIAGE_MARKER = /^<!-- merge-queue-triage:(\d+) -->$/m;
 
-/** The workflow's `infra:no-runner` marker: every red job was a runner nobody got — the flake class, no bounce. */
-export const MERGE_QUEUE_NO_RUNNER_MARKER = /^<!-- merge-queue-infra:no-runner\|pr=\d+\|head=[0-9a-f]{40}\|run=\d+ -->$/m;
+/**
+ * The workflow's `infra:no-runner` marker: every red job was a runner nobody got — the flake class, no bounce. A
+ * WHOLE-LINE grammar with no `m` flag: it is applied to one `\n`-split line, never to a body (header).
+ */
+export const MERGE_QUEUE_NO_RUNNER_MARKER = /^<!-- merge-queue-infra:no-runner\|pr=\d+\|head=([0-9a-f]{40})\|run=(\d+) -->$/;
+
+/** The workflow's `unrelated` marker, the same idiom; exempt only at the pull's current head (header). */
+export const MERGE_QUEUE_UNRELATED_MARKER = /^<!-- merge-queue-unrelated\|pr=\d+\|head=([0-9a-f]{40})\|run=(\d+) -->$/;
+
+/** The `failure` marker, the same idiom: a bounce like a comment with no marker, named so the reading can say so. */
+const FAILURE_MARKER_LINE = /^<!-- merge-queue-failure\|pr=\d+\|head=[0-9a-f]{40}\|run=\d+ -->$/;
+
+/** The class-marker spelling wherever it sits, counted over the whole body: more than one refuses the class. */
+const CLASS_MARKER_SPELLING = /<!-- merge-queue-(?:infra:no-runner|unrelated|failure)\|/g;
+
+/** The per-run marker as a whole line, no `m` flag (the class reading's anchor). */
+const TRIAGE_MARKER_LINE = /^<!-- merge-queue-triage:(\d+) -->$/;
+
+/** A full commit sha: the only `headSha` an `unrelated` marker can match. */
+const FULL_SHA = /^[0-9a-f]{40}$/;
 
 /** The review states that decide a reviewer's standing; COMMENTED and PENDING decide nothing. */
 const DECIDING_REVIEW_STATES = Object.freeze(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
@@ -80,14 +127,47 @@ const stampOf = (iso) => {
 const laterOrEqual = (a, b) => (a.stamp === null ? true : b.stamp === null ? false : a.stamp >= b.stamp);
 
 /**
- * Every red merge-queue build the triage workflow recorded on this thread, oldest first in thread order:
- * `{ id, at, stamp, run }`. A comment by any other author, or one carrying the no-runner marker, is not one. Pure.
+ * The ONE class marker of a triage comment body, read literally (header, 「The queue-red exemptions」):
+ * `{ cls, head, run }` for `infra:no-runner` or `unrelated`, `{ cls: 'failure' }` for a `failure` marker, or
+ * `{ cls: null, why }` when the body carries none or the reading refuses it. Pure.
  */
-export function queueRedRemovals(rows) {
+export function mergeQueueClassOf(body) {
+  const text = String(body ?? '');
+  const spellings = (text.match(CLASS_MARKER_SPELLING) ?? []).length;
+  if (spellings === 0) return { cls: null, why: 'no class marker' };
+  if (spellings > 1) return { cls: null, why: `${spellings} class-marker spellings in one comment` };
+  const lines = text.split('\n').map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+  const triageAt = lines.flatMap((line, index) => (TRIAGE_MARKER_LINE.test(line) ? [index] : []));
+  if (triageAt.length !== 1) return { cls: null, why: `${triageAt.length} per-run marker lines` };
+  const run = TRIAGE_MARKER_LINE.exec(lines[triageAt[0]])[1];
+  for (const [cls, grammar] of [['infra:no-runner', MERGE_QUEUE_NO_RUNNER_MARKER], ['unrelated', MERGE_QUEUE_UNRELATED_MARKER]]) {
+    const at = lines.findIndex((line) => grammar.test(line));
+    if (at === -1) continue;
+    if (at < triageAt[0]) return { cls: null, why: 'the class marker sits above the per-run marker' };
+    const [, head, markerRun] = grammar.exec(lines[at]);
+    if (markerRun !== run) return { cls: null, why: `the class marker names run ${markerRun}, not the comment's ${run}` };
+    return { cls, head, run };
+  }
+  return lines.some((line) => FAILURE_MARKER_LINE.test(line)) ? { cls: 'failure' } : { cls: null, why: 'the class marker is not a line of its own' };
+}
+
+/** Is this triage comment one of the two classes that are no bounce, read against the pull's current head? Pure. */
+export function queueRedExempt(body, headSha) {
+  const marker = mergeQueueClassOf(body);
+  if (marker.cls === 'infra:no-runner') return true;
+  return marker.cls === 'unrelated' && typeof headSha === 'string' && FULL_SHA.test(headSha) && marker.head === headSha;
+}
+
+/**
+ * Every red merge-queue build the triage workflow recorded on this thread that counts as a bounce, oldest first in
+ * thread order: `{ id, at, stamp, run }`. A comment by any other author is not one, nor one `queueRedExempt` reads
+ * as `infra:no-runner`, or as `unrelated` at `headSha`, the pull's CURRENT head. Pure.
+ */
+export function queueRedRemovals(rows, headSha) {
   return (Array.isArray(rows) ? rows : [])
     .filter((row) => String(row?.user?.login ?? '') === MERGE_QUEUE_TRIAGE_AUTHOR)
     .map((row) => ({ row, triage: MERGE_QUEUE_TRIAGE_MARKER.exec(String(row?.body ?? '')) }))
-    .filter(({ row, triage }) => triage !== null && !MERGE_QUEUE_NO_RUNNER_MARKER.test(String(row?.body ?? '')))
+    .filter(({ row, triage }) => triage !== null && !queueRedExempt(row?.body, headSha))
     .map(({ row, triage }) => ({ id: row?.id ?? null, at: row?.created_at ?? null, stamp: stampOf(row?.created_at), run: triage[1] }));
 }
 
@@ -136,7 +216,7 @@ export function bouncedSince({ rows, reviews, headSha, authors } = {}, readers =
     .filter(({ standing }) => standing !== null);
 
   const triggers = [];
-  for (const red of queueRedRemovals(thread)) {
+  for (const red of queueRedRemovals(thread, headSha)) {
     triggers.push({ trigger: 'queue-red', id: red.id, at: red.at, stamp: red.stamp, ref: `merge-queue-triage comment ${red.id ?? '(no id)'} on queue run ${red.run}` });
   }
   const newest = readers.newestOf(records.map(({ row }) => row));

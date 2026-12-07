@@ -381,16 +381,24 @@ function resolveRichTextFieldType(field: unknown): string {
  * label inert). Only the inline surface receives it; see `domProps` there for
  * why the dialog's copy must not.
  */
-export function RichTextField(props: FieldWidgetComponentProps<string>) {
+export function RichTextField(props: RichTextFieldProps) {
   return <RichTextFieldBody {...props} formattedEditor />;
 }
+
+/**
+ * The widget's props: the field-widget contract, plus `fill` for a host that
+ * gives the editor a box of its own to fill (the record page's long-content
+ * panel in its fullscreen dialog, objectstack#40012). Inline in a form the
+ * editor is `rows`-sized; filled, it takes its container's height.
+ */
+export type RichTextFieldProps = FieldWidgetComponentProps<string> & { fill?: boolean };
 
 /**
  * The same widget with the SOURCE editor for every type, `richtext`
  * included: the list grid's cell panel edits rich content as its source
  * (objectstack#40012 leaves that surface as it was).
  */
-export function RichTextSourceField(props: FieldWidgetComponentProps<string>) {
+export function RichTextSourceField(props: RichTextFieldProps) {
   return <RichTextFieldBody {...props} formattedEditor={false} />;
 }
 
@@ -401,8 +409,9 @@ function RichTextFieldBody({
   readonly,
   error,
   formattedEditor,
+  fill,
   ...props
-}: FieldWidgetComponentProps<string> & { formattedEditor: boolean }) {
+}: RichTextFieldProps & { formattedEditor: boolean }) {
   const { t } = useObjectTranslation();
 
   /**
@@ -554,6 +563,7 @@ function RichTextFieldBody({
       domProps={domProps}
       formatted={formatted}
       label={richField?.label}
+      fullHeight={fill}
       counter={
         maxLength ? (
           /*

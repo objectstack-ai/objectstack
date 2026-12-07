@@ -35,8 +35,12 @@
  * package. Each group is the exact set that package registers.
  */
 export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly string[]>> = {
-  /** `@objectstack/cloud-connection` — the cloud binding credential every replica reads, registered only when several replicas are declared over the Redis cluster driver. */
-  'cloud-connection': ['sys_cloud_binding_credential'],
+  /**
+   * `@objectstack/cloud-connection` — the cloud binding credential every replica reads, registered only when several
+   * replicas are declared over the Redis cluster driver; and the install-local door's record of the unmanaged copies it
+   * made, registered wherever the door is mounted on a kernel with a `manifest` service.
+   */
+  'cloud-connection': ['sys_cloud_binding_credential', 'sys_unmanaged_copy'],
   /** `@objectstack/metadata-core` — metadata storage & commit history. */
   'metadata-core': [
     'sys_metadata',
