@@ -280,8 +280,11 @@ carries every `en` key, so a `zh-Hans` member never fetches it.
 
 ⚠️ **Behaviour change for a synchronous `createI18n()` caller.** Before
 objectstack#39937 its first `t()` answered in English at once. It now answers
-the key until the `en` catalogue lands (the miss fetches it) and the store write
-re-renders bound readers. To keep a synchronous first `t()`, await the catalogue
+the key until the `en` catalogue lands (the miss fetches it). The store write (an
+`added` event) re-renders readers bound to it, such as `useObjectTranslation`,
+which binds `added` on every call; a plain react-i18next `useTranslation` is not
+bound by default and keeps the key until something else re-renders it. A failed
+fetch is retried by a later miss, up to three times per instance. To keep a synchronous first `t()`, await the catalogue
 first: `await loadBuiltInLocale('en')` (or `await preloadBootstrapLocale(...)`)
 before `createI18n()`.
 
