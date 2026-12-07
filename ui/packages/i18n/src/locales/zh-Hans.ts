@@ -4643,6 +4643,16 @@ const zh = {
     preferences: '偏好设置',
     theme: '主题',
     language: '语言',
+    languageSearch: '搜索语言',
+    languageDialogDescription: '界面以及发给您的消息所使用的语言。',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: '您的语言、主题和通知',
+      accountTitle: '本账户',
+      accountDescription: '界面以及发给您的通知和消息所使用的语言，在任何地方登录都生效。',
+      browserTitle: '本浏览器',
+      browserDescription: '只保存在这个浏览器里，其他浏览器或设备各自保存。',
+    },
   },
   organizations: {
     mine: '我的组织',
