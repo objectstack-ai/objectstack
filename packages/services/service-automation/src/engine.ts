@@ -5395,9 +5395,7 @@ export class AutomationEngine implements IAutomationService {
          * #33019 — this child's drop events (the ones its own terminal answer
          * carries), credited to the parent's awaiting step beside `summary`.
          */
-        droppedFields?: readonly DroppedFieldsEvent[],
-        /** [ADR-0090 D10] The child's ending segment context: see ./run-parent-delegation.ts. */
-        endingContext?: AutomationContext,
+        droppedFields?: readonly DroppedFieldsEvent[], endingContext?: AutomationContext, // [ADR-0090 D10] ./run-parent-delegation.ts
     ): Promise<void> {
         return ResumeFacet.bubbleToParent.call(resumeHost.of(this), run, output, summary, refusal, droppedFields, endingContext);
     }
