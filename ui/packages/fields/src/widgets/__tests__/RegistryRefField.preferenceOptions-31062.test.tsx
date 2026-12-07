@@ -483,7 +483,7 @@ describe("notification-channel — a notification template's channel lists the s
     const apiFetch = door(ok(WITH_TEMPLATE_CHANNELS));
     render(
       <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
-        <NotificationTopicField value="" onChange={vi.fn()} field={withFormObject({ name: 'topic', type: 'text' }, TEMPLATE) as any} />
+        <NotificationTopicField value="" onChange={vi.fn()} field={topicOn(TEMPLATE)} />
         <NotificationChannelField value="" onChange={vi.fn()} field={channelOn(TEMPLATE)} />
       </SchemaRendererProvider>,
     );
