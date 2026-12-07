@@ -486,6 +486,7 @@
     "api/SetAiAnswerFeedbackResponse",
     "api/SetPresenceRequest",
     "api/SetPresenceResponse",
+    "api/SignUpOffer",
     "api/SimpleCursorPosition",
     "api/SimplePresenceState",
     "api/SingleRecordResponse",
