@@ -10,10 +10,11 @@ import * as React from 'react';
 import { useSafeFieldLabel } from '@object-ui/react';
 import type { FieldChangeEntry } from '@object-ui/types';
 import type { ActivityFieldChange } from './renderers/recordActivityFeed';
+import { fieldValuePlainText } from './renderers/fieldValuePlainText';
 import { useDetailTranslation } from './useDetailTranslation';
 
 interface ObjectSchemaFields {
-  fields?: Record<string, { label?: unknown; options?: Array<{ value?: unknown; label?: unknown }> }>;
+  fields?: Record<string, { label?: unknown; type?: unknown; options?: Array<{ value?: unknown; label?: unknown }> }>;
 }
 
 /**
@@ -26,8 +27,13 @@ interface ObjectSchemaFields {
  *   the record's own sections use; the machine name where no schema names it.
  * - A side, `null` when it is empty: an option by the field's option label in
  *   the reader's language (the served text, the label the writer read, when
- *   the field declares none for it), a yes/no by the pack's word, anything
- *   else by its served text.
+ *   the field declares none for it), a yes/no by the pack's word, a
+ *   `markdown` / `html` / `richtext` value by its plain text
+ *   (`fieldValuePlainText`, objectstack#40112), anything else by its served
+ *   text.
+ * - A whole line, `Label: old → new` with an empty side as the pack's word for
+ *   empty: the record page's stream entry and the workbench home feed draw a
+ *   change with this one composition.
  */
 export function useFieldChangeWording(objectName: string | undefined, objectSchema: unknown) {
   const { t } = useDetailTranslation();
@@ -55,14 +61,28 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
         const authored = typeof declared?.label === 'string' && declared.label ? declared.label : (display ?? option);
         return objectName ? fieldOptionLabel(objectName, change.field, option, authored) : authored;
       }
-      if (display !== undefined && display !== '') return display;
+      if (display !== undefined && display !== '') {
+        const text = fieldValuePlainText(display, fields?.[change.field]?.type);
+        return text === '' ? null : text;
+      }
       if (typeof value === 'boolean') {
         return value ? t('common.yes', { defaultValue: 'Yes' }) : t('common.no', { defaultValue: 'No' });
       }
-      return value === null || value === undefined || value === '' ? null : String(value);
+      if (value === null || value === undefined || value === '') return null;
+      const text = fieldValuePlainText(String(value), fields?.[change.field]?.type);
+      return text === '' ? null : text;
     },
     [objectName, fields, fieldOptionLabel, t],
   );
 
-  return { labelOfField, changeSideText };
+  const changeLineText = React.useCallback(
+    (change: FieldChangeEntry): string => {
+      const label = t('detail.fieldChangeLabel', { field: change.fieldLabel || labelOfField(change.field) });
+      const empty = t('detail.fieldChangeEmpty');
+      return `${label} ${changeSideText(change, 'old') ?? empty} → ${changeSideText(change, 'new') ?? empty}`;
+    },
+    [labelOfField, changeSideText, t],
+  );
+
+  return { labelOfField, changeSideText, changeLineText };
 }
