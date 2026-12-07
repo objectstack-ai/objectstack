@@ -434,7 +434,7 @@ describe('the preference options door — the template channels', () => {
                 undefined,
             );
             expect(valuesOf(templateChannels)).toEqual([...TEMPLATE_CHANNELS, 'whatsapp']);
-            expect(templateChannels.at(-1)).toEqual({ value: 'whatsapp', wildcard: false, configured: true });
+            expect(templateChannels[templateChannels.length - 1]).toEqual({ value: 'whatsapp', wildcard: false, configured: true });
         } finally {
             vi.doUnmock('./objects/notification-template.object.js');
             vi.resetModules();
