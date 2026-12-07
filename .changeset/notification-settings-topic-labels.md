@@ -3,7 +3,7 @@
 '@object-ui/app-shell': patch
 ---
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Account › Notification settings names each topic by its registered label instead of its key, and an unconfigured channel's switches can no longer be flipped.
