@@ -1,6 +1,7 @@
 /**
  * objectstack#39928 — the cached last landing kind: one word, read back only
- * when it is one this module writes, and only for the app root's slot.
+ * when it is one this module writes, and only for the app root's slot (and
+ * `/` and `/home`, which land in one).
  *
  * Named `.tsx` so it runs in the DOM project: it reads `localStorage`.
  */
@@ -18,7 +19,8 @@ afterEach(() => {
 });
 
 describe('lastLandingKind (objectstack#39928)', () => {
-  it.each(['grid', 'detail', 'page', 'dashboard'] as const)('keeps and reads back `%s`', (kind) => {
+  // `workbench-home`: the workbench app's root lands on its home page (objectstack#39927).
+  it.each(['grid', 'detail', 'page', 'dashboard', 'workbench-home'] as const)('keeps and reads back `%s`', (kind) => {
     recordLastLandingKind(kind);
     expect(localStorage.getItem(LAST_LANDING_KIND_KEY)).toBe(kind);
     expect(readLastLandingKind()).toBe(kind);

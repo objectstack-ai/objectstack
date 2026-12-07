@@ -8,9 +8,11 @@
  * the grid skeleton until the landing was decided and then the landing's kind
  * (a page, a dashboard): one shape change on every warm load of an app root.
  * The landing redirect records the kind it drew here, and the next load reads
- * it for the app root's `home` slot.
+ * it for the app root's `home` slot, and for `/` and `/home`, which land in
+ * an app root in turn (`ConsoleBootShell`).
  *
- * ⭐ One word, nothing else: `grid`, `detail`, `page` or `dashboard`. No app
+ * ⭐ One word, nothing else: `grid`, `detail`, `page`, `dashboard` or
+ * `workbench-home`. No app
  * name, no route, no user id: the value says what SHAPE the last landing had,
  * which no permission or person can be read from, so a different person
  * signing in on this browser sees nothing of the previous one's apps. The
@@ -24,7 +26,7 @@ import type { SkeletonKind } from './skeletonKindForPath.js';
 export const LAST_LANDING_KIND_KEY = 'os:console:last-landing-kind';
 
 /** The kinds a landing can draw: every kind but the app root's own `home`. */
-const LANDING_KINDS: ReadonlySet<string> = new Set<SkeletonKind>(['grid', 'detail', 'page', 'dashboard']);
+const LANDING_KINDS: ReadonlySet<string> = new Set<SkeletonKind>(['grid', 'detail', 'page', 'dashboard', 'workbench-home']);
 
 function storage(): Storage | null {
   try {

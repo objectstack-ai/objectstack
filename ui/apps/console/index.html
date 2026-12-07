@@ -467,7 +467,8 @@
 
       TWO FRAMES, the one React will draw first:
 
-      - COLD (a first open, `/`, `/home`, any route outside an app): the product
+      - COLD (a first open, any route outside an app, and `/` or `/home` on a
+        phone or with no landing kept): the product
         mark, centred, 40 px, and under it a short progress bar. The mark is the
         deployment's `branding.logoUrl` when the last load's runtime config
         named one (cached under `os:boot:logo-url` by the branding script above,
@@ -488,7 +489,10 @@
         `skeletonKindForPath`'s answer, its route table and react-router's
         ranking spelled again below because a classic script cannot import;
         `app-shell/src/console/__tests__/bootFrame-39928.test.tsx` holds the
-        two equal over every route.
+        two equal over every route. An app root, and `/` and `/home` (which
+        land in one), name no entry: from 768 px up they draw the kind the last
+        landing drew (`lastLandingKind`, one word, `os:console:last-landing-kind`),
+        as React's app-root slot and boot frame do.
         `e2e/console-boot-frame-geometry.spec.ts` holds the frame's sidebar, top
         bar and slot boxes equal to React's first frame in the production build.
 
@@ -734,10 +738,10 @@
       links) the browser painted one frame of the bare canvas, `#boot-splash`
       still empty, a few ms before this ran. From here it runs during the parse
       and draws in the microtask after the parser inserts the element. Everything it reads is local: the URL, the
-      window's width, the theme above, and three browser-kept values (the
-      cached deployment logo, the sidebar state the window starts in, which
-      `primeConsoleSidebarOpen` reads too, and nothing about a person). It
-      fetches nothing.
+      window's width, the base element's href, the theme above, and browser-kept
+      values (the cached deployment logo, the sidebar state the window starts
+      in, which `primeConsoleSidebarOpen` reads too, the last landing's kind,
+      and nothing about a person). It fetches nothing.
     -->
     <script>
       (function drawBootFrame() {
@@ -800,10 +804,31 @@
           var width = window.innerWidth || document.documentElement.clientWidth || 0;
           var phone = typeof matchMedia === 'function' ? matchMedia('(max-width: 767px)').matches : width < 768;
 
-          if (appAt < 0) return drawCold();
+          // The kind the last app-root landing drew (`lastLandingKind`), one
+          // word and nothing about a person; anything else reads as none kept.
+          var landed = read('os:console:last-landing-kind');
+          if (!/^(?:grid|detail|page|dashboard|workbench-home)$/.test(landed || '')) landed = null;
+
+          if (appAt < 0) {
+            // `/` and `/home` land in an app root, so from 768 px up, with a
+            // landing kept, they draw what it will (`RoutedBootFallback`). The
+            // path is read below the router's basename, `App.tsx`'s
+            // `resolveBasename`: the base element's href, else `/`.
+            var base = '/';
+            try {
+              var baseHref = document.querySelector('base') && document.querySelector('base').getAttribute('href');
+              if (baseHref) base = new URL(baseHref, location.origin).pathname.replace(/\/$/, '') || '/';
+            } catch (_) { /* an unreadable base is the default one */ }
+            var routed = base === '/' ? path : path === base || path.indexOf(base + '/') === 0 ? path.slice(base.length) || '/' : null;
+            if (!phone && landed && routed !== null && /^\/(?:home\/?)?$/.test(routed)) return drawWarm(landed);
+            return drawCold();
+          }
           var appPath = path.slice(appAt);
           var appSubPath = appPath.split('/').filter(Boolean).slice(2).join('/');
-          return drawWarm(slotKind(appSubPath, location.search));
+          var kind = slotKind(appSubPath, location.search);
+          // An app root's URL names no entry: from 768 px up it draws the kept
+          // landing's kind (`landingAwareSkeletonKind`); a phone's root is its menu.
+          return drawWarm(kind === 'home' && !phone && landed ? landed : kind);
 
           /**
            * `skeletonKindForPath` (`@object-ui/app-shell`): the route table, ranked
@@ -834,6 +859,7 @@
               ['reports', 'grid'],
               ['reports/new', 'page'],
               ['component/:ns/:name/*', 'page'],
+              ['component/workbench/home', 'workbench-home'],
               ['component/automation/packaged', 'grid'],
               ['component/automation/packaged-actions', 'grid'],
               ['component/metadata/directory', 'grid'],
@@ -880,7 +906,7 @@
                 break;
               }
             }
-            if (kind === 'page' || kind === 'dashboard') return kind;
+            if (kind === 'page' || kind === 'workbench-home' || kind === 'dashboard') return kind;
             var query = new URLSearchParams(search);
             return query.has('form') || query.has('formObject') ? 'detail' : kind;
           }
@@ -1018,34 +1044,81 @@
             frame.appendChild(main);
           }
 
-          /** `RouteMetadataSkeleton`'s shape for `kind`: `page` draws the detail one, `home` the grid one. */
+          /** `RouteMetadataSkeleton`'s shape for `kind`: `home` draws the grid one. */
           function slot(kind) {
             if (kind === 'dashboard') return dashboard();
-            if (kind === 'detail' || kind === 'page') return detail();
+            if (kind === 'detail') return detail();
+            if (kind === 'page') return page();
+            if (kind === 'workbench-home') return home();
             return grid();
           }
           function line(style, children, extraClass) {
             return el(style, children, 'bs-line' + (extraClass ? ' ' + extraClass : ''));
           }
-          // `SkeletonGrid`
+          // `SkeletonGrid`: the page bar, the view bar, the condition row, then
+          // the table's header row and eight 36 px rows, each with its line.
           function grid() {
-            var cells = function () {
-              return times(5, function (i) { return k(null, '16px', i === 0 ? { flex: '1 1 0%', maxWidth: '200px' } : { flex: '1 1 0%' }); });
+            var bar = function (height, gap, children, extra) {
+              return line(Object.assign({ display: 'flex', alignItems: 'center', flex: 'none', height: height, gap: gap, padding: '0 16px' }, extra), children);
             };
-            return col({ gap: '16px', padding: '16px' }, [
-              row({ justifyContent: 'space-between' }, [
-                row({ gap: '8px' }, [k('192px', '36px'), k('96px', '36px')]),
-                row({ gap: '8px' }, [k('36px', '36px'), k('36px', '36px')]),
+            var tableRow = function (header) {
+              return line({ display: 'flex', alignItems: 'center', flex: 'none', height: '36px', gap: '16px', padding: '0 16px', borderBottomWidth: '1px' },
+                times(5, function (i) {
+                  return k(null, header ? '12px' : '16px', !header && i === 0 ? { flex: '1 1 0%', maxWidth: '200px' } : { flex: '1 1 0%' });
+                }), header ? 'bs-thead' : '');
+            };
+            return col({ width: '100%' }, [
+              bar('44px', '12px', [k('128px', '16px'), row({ marginLeft: 'auto', gap: '8px' }, [k('96px', '28px')])], { borderBottomWidth: '1px' }),
+              bar('40px', '8px', [k('144px', '20px'), k('96px', '20px'), row({ marginLeft: 'auto', gap: '8px' }, [k('160px', '28px'), k('64px', '28px')])]),
+              bar('40px', '8px', [k('96px', '24px', { borderRadius: '9999px' }), k('80px', '24px', { borderRadius: '9999px' })]),
+              col({ width: '100%' }, [tableRow(true)].concat(times(8, function () { return tableRow(false); }))),
+            ]);
+          }
+          // `SkeletonPage`: the page header, then one wide column of two cards.
+          function page() {
+            var sm = width >= 640;
+            var card = function (last) {
+              return line({ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', borderWidth: '1px', borderRadius: '14px' }, [
+                k('160px', '20px'),
+                k('100%', '16px'),
+                k('91.666667%', '16px'),
+                k('75%', '16px'),
+                k('100%', last ? '80px' : '128px'),
+              ]);
+            };
+            return col({ width: '100%' }, [
+              line({ display: 'flex', alignItems: 'center', flex: 'none', gap: '12px', padding: sm ? '12px 24px' : '12px 16px', borderBottomWidth: '1px' }, [
+                col({ flex: '1 1 0%', minWidth: '0', gap: '8px' }, [k('224px', '24px'), k('320px', '16px', { maxWidth: '100%' })]),
+                k('96px', '32px'),
               ]),
-              line({ borderWidth: '1px', borderRadius: '8px' }, [
-                line({ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px', borderBottomWidth: '1px' },
-                  times(5, function () { return k(null, '16px', { flex: '1 1 0%' }); }), 'bs-thead'),
-              ].concat(times(8, function (i) {
-                return line({ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px', borderBottomWidth: i === 7 ? '0' : '1px' }, cells());
-              }))),
-              row({ justifyContent: 'space-between' }, [
-                k('160px', '16px'),
-                row({ gap: '8px' }, [k('32px', '32px'), k('32px', '32px'), k('32px', '32px')]),
+              col({ width: '100%', maxWidth: '1024px', margin: '0 auto', gap: '16px', padding: sm ? '24px' : '16px' }, [card(false), card(true)]),
+            ]);
+          }
+          // `SkeletonHome`: the greeting and its line, the app tiles, two list cards.
+          function home() {
+            var tile = function () {
+              return line({ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', borderWidth: '1px', borderRadius: '14px' }, [
+                k('36px', '36px'),
+                k(null, '16px', { flex: '1 1 0%' }),
+              ]);
+            };
+            var list = function () {
+              return line({ overflow: 'hidden', borderWidth: '1px', borderRadius: '14px' }, [
+                row({ height: '40px', padding: '0 12px' }, [k('128px', '16px')]),
+              ].concat(times(3, function () {
+                return line({ display: 'flex', alignItems: 'center', height: '44px', gap: '12px', padding: '0 12px', borderTopWidth: '1px' }, [
+                  k('24px', '24px', { borderRadius: '9999px' }),
+                  k(null, '16px', { flex: '1 1 0%' }),
+                  k('48px', '12px'),
+                ]);
+              })));
+            };
+            var pad = width >= 1024 ? '32px' : width >= 640 ? '24px' : '16px';
+            return el({ width: '100%', padding: '28px ' + pad + ' 64px' }, [
+              col({ maxWidth: '1280px', margin: '0 auto', gap: '24px' }, [
+                col({ gap: '8px' }, [k('288px', '32px', { maxWidth: '100%' }), k('192px', '12px')]),
+                el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 768 ? 4 : 2) + ', minmax(0, 1fr))', gap: '12px' }, times(4, tile)),
+                el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 1280 ? 2 : 1) + ', minmax(0, 1fr))', gap: '12px' }, times(2, list)),
               ]),
             ]);
           }

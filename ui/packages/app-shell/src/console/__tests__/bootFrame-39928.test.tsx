@@ -10,8 +10,10 @@
  *
  * - the warm frame's slot kind equals `skeletonKindForPath` on every route row
  *   of `ROUTE_SKELETON_KINDS` (and the script's table names the same rows);
- * - the frame picks cold or warm, and the sidebar state, the way React's
- *   first frame will (`ConsoleBootShell`, `startingSidebarOpen`);
+ * - the frame picks cold or warm, the sidebar state, and the app root's
+ *   (and `/`'s and `/home`'s) kept landing kind, the way React's first frame
+ *   will (`ConsoleBootShell`, `startingSidebarOpen`, `lastLandingKind`);
+ * - each slot kind draws as many grey bars as `RouteMetadataSkeleton` does;
  * - the cold frame draws the cached deployment logo, else the ObjectOS mark,
  *   and its progress bar reads the slot `LoadingScreen` reads;
  * - no database glyph is left in the document or in `LoadingScreen`.
@@ -25,8 +27,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { ROUTE_SKELETON_KINDS, skeletonKindForPath } from '../skeletonKindForPath';
+import { cleanup, render } from '@testing-library/react';
+import { ROUTE_SKELETON_KINDS, skeletonKindForPath, type SkeletonKind } from '../skeletonKindForPath';
 import { LAST_LANDING_KIND_KEY } from '../lastLandingKind';
+import { RouteMetadataSkeleton } from '../ConsoleBootShell';
 import { BOOT_PROGRESS_SLOT, BOOT_STEP, bootProgressSlot, markBootProgress } from '../../chrome/LoadingScreen';
 
 // Seeded from this file (happy-dom's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
@@ -58,11 +62,21 @@ function setWidth(width: number) {
   }));
 }
 
-/** Run the shipped frame script at `url` (mounted under `/console`, as a host may mount it). */
-function drawAt(url: string, width = 1440): HTMLElement {
+/**
+ * Run the shipped frame script at `url`. `base` is the mount the framework CLI
+ * writes into the document's base element (`/_console/`); none is a console
+ * served at the origin's root, as `vite` serves it.
+ */
+function drawAt(url: string, width = 1440, base?: string): HTMLElement {
   const parsed = new URL(url, 'http://console.test');
-  vi.stubGlobal('location', { pathname: parsed.pathname, search: parsed.search });
+  vi.stubGlobal('location', { pathname: parsed.pathname, search: parsed.search, origin: parsed.origin });
   setWidth(width);
+  document.head.querySelectorAll('base').forEach((node) => node.remove());
+  if (base) {
+    const tag = document.createElement('base');
+    tag.setAttribute('href', base);
+    document.head.appendChild(tag);
+  }
   document.body.innerHTML = '<div id="boot-splash" aria-hidden="true"></div><div id="root"></div>';
   new Function(DRAW)();
   return document.getElementById('boot-splash')!;
@@ -89,7 +103,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
+  document.head.querySelectorAll('base').forEach((node) => node.remove());
   document.body.innerHTML = '';
   localStorage.clear();
   delete (globalThis as Record<symbol, unknown>)[BOOT_PROGRESS_SLOT];
@@ -97,7 +113,7 @@ afterEach(() => {
 
 describe('the static frame draws the slot kind skeletonKindForPath draws (objectstack#39928)', () => {
   it("the script's route table names exactly ROUTE_SKELETON_KINDS, row for row", () => {
-    const rows = [...DRAW.matchAll(/\['([^']+)', '(grid|detail|page|dashboard|home)'\]/g)].map((m) => ({ path: m[1], kind: m[2] }));
+    const rows = [...DRAW.matchAll(/\['([^']+)', '(grid|detail|page|dashboard|home|workbench-home)'\]/g)].map((m) => ({ path: m[1], kind: m[2] }));
     expect(rows).toEqual(ROUTE_SKELETON_KINDS.map(({ path, kind }) => ({ path, kind })));
   });
 
@@ -122,17 +138,85 @@ describe('the static frame draws the slot kind skeletonKindForPath draws (object
     expect(frame.getAttribute('data-kind')).toBe(skeletonKindForPath(sub, search));
   });
 
-  it('draws the app root as `home` (the grid shape), as the React boot frame does today, whatever landing kind is cached', () => {
-    localStorage.setItem(LAST_LANDING_KIND_KEY, 'dashboard');
-    const frame = drawAt('/apps/crm');
-    expect(frame.getAttribute('data-kind')).toBe('home');
-    // The grid skeleton's table: a header row and eight rows.
-    expect(frame.querySelectorAll('.bs-thead')).toHaveLength(1);
+  it('draws the app root as `home` (the grid shape) when no landing kind is kept, or one this console never writes', () => {
+    expect(drawAt('/apps/crm').getAttribute('data-kind')).toBe('home');
+    // The grid skeleton's table: one header row.
+    expect(document.querySelectorAll('#boot-splash .bs-thead')).toHaveLength(1);
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'crm');
+    expect(drawAt('/apps/crm').getAttribute('data-kind')).toBe('home');
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'home');
+    expect(drawAt('/apps/crm').getAttribute('data-kind')).toBe('home');
+  });
+
+  it.each(['grid', 'detail', 'page', 'dashboard', 'workbench-home'] as const)(
+    'draws the app root as the kept landing kind %s from 768 px up, and `home` on a phone, whose root is its menu',
+    (kept) => {
+      localStorage.setItem(LAST_LANDING_KIND_KEY, kept);
+      expect(drawAt('/apps/crm', 1440).getAttribute('data-kind')).toBe(kept);
+      expect(drawAt('/apps/crm/', 768).getAttribute('data-kind')).toBe(kept);
+      expect(drawAt('/apps/crm', 390).getAttribute('data-kind')).toBe('home');
+      // Only the root: a route the URL names keeps its own kind.
+      expect(drawAt('/apps/crm/account', 1440).getAttribute('data-kind')).toBe('grid');
+    },
+  );
+});
+
+describe('`/` and `/home` land in an app root, and draw its kept landing kind (objectstack#39928)', () => {
+  it.each([
+    ['/', undefined],
+    ['/home', undefined],
+    ['/home/', undefined],
+    ['/_console', '/_console/'],
+    ['/_console/', '/_console/'],
+    ['/_console/home', '/_console/'],
+  ] as const)('%s (base %s): the warm frame in the kept kind from 768 px up', (path, base) => {
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'workbench-home');
+    const frame = drawAt(path, 1440, base);
+    expect(frame.getAttribute('data-frame')).toBe('warm');
+    expect(frame.getAttribute('data-kind')).toBe('workbench-home');
+    expect(frame.getAttribute('data-layout')).toBe('open');
+    expect(drawAt(path, 1024, base).getAttribute('data-frame')).toBe('warm');
+  });
+
+  it.each([
+    ['/_console/home', undefined, 'no base: the router reads `/_console/home`, not `/home`'],
+    ['/_console2/home', '/_console/', 'outside the mount'],
+    ['/homes', undefined, 'another route'],
+    ['/docs/manual', undefined, 'another route'],
+    ['/login', undefined, 'another route'],
+  ] as const)('%s (base %s): the cold frame, %s', (path, base) => {
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'grid');
+    expect(drawAt(path, 1440, base).getAttribute('data-frame')).toBe('cold');
+  });
+
+  it('stays cold with no landing kept, and on a phone', () => {
+    expect(drawAt('/home', 1440).getAttribute('data-frame')).toBe('cold');
+    localStorage.setItem(LAST_LANDING_KIND_KEY, 'page');
+    expect(drawAt('/home', 390).getAttribute('data-frame')).toBe('cold');
+  });
+});
+
+describe('each slot kind draws the grey bars RouteMetadataSkeleton draws (objectstack#39928)', () => {
+  // Counts only: happy-dom has no layout. The boxes are compared in Chromium
+  // by `e2e/console-boot-frame-geometry.spec.ts`.
+  const SLOT_PATHS: Record<Exclude<SkeletonKind, 'home'>, string> = {
+    grid: '/apps/crm/account',
+    detail: '/apps/crm/account/record/acc_1',
+    page: '/apps/crm/page/welcome',
+    dashboard: '/apps/crm/dashboard/pipeline',
+    'workbench-home': '/apps/crm/component/workbench/home',
+  };
+  it.each(Object.entries(SLOT_PATHS))('%s', (kind, path) => {
+    const frame = drawAt(path);
+    expect(frame.getAttribute('data-kind')).toBe(kind);
+    const staticBars = frame.querySelectorAll('.bs-main .bs-k').length;
+    const { container } = render(<RouteMetadataSkeleton kind={kind as SkeletonKind} />);
+    expect(staticBars).toBe(container.querySelectorAll('.animate-pulse').length);
   });
 });
 
 describe('cold or warm, and the chrome it draws (objectstack#39928)', () => {
-  it.each(['/', '/home', '/console/home', '/docs/manual', '/login', '/organizations'])('%s: the cold frame', (path) => {
+  it.each(['/', '/home', '/console/home', '/docs/manual', '/login', '/organizations'])('%s, no landing kept: the cold frame', (path) => {
     const frame = drawAt(path);
     expect(frame.getAttribute('data-frame')).toBe('cold');
     expect(frame.querySelector('.bs-side, .bs-bar, .bs-main')).toBeNull();
@@ -246,5 +330,13 @@ describe('no database glyph on any boot or loading screen (objectstack#39928)', 
 
   it("the console's loading fallbacks draw none", () => {
     expect(APP_TSX).not.toMatch(/\bDatabase\b/);
+  });
+});
+
+describe('the document leaves the mount to the server (objectstack#39928)', () => {
+  it('spells no base tag, not even in a comment: the framework CLI writes its own only when none matches', () => {
+    // `packages/cli/src/utils/console.ts` skips its injection when the
+    // document matches this, and the router and the frame read that tag.
+    expect(INDEX_HTML).not.toMatch(/<base\s/i);
   });
 });
