@@ -97,6 +97,14 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // grid borrows the command palette's `Records` key rather than adding a
   // second key for the same name. Same values as the `en` pack.
   'fields.image.cropPreview': 'Image crop preview',
+  // objectstack#39752 — the crop dialog's own words.
+  'fields.image.cropTitle': 'Crop & rotate image',
+  'fields.image.cropDescription': 'Drag the highlighted box to reposition the crop. Use the rotate button to spin the image in 90° increments.',
+  'fields.image.cropLoading': 'Loading image…',
+  'fields.image.cropSize': 'Crop: {{width}} × {{height}} px',
+  'fields.image.cropRotation': 'Rotation: {{degrees}}°',
+  'fields.image.cropRotate': 'Rotate 90°',
+  'fields.image.cropApply': 'Apply crop',
   'fields.percent.slider': 'Percentage',
   // The scan button text and lookup fields show inside the mobile shell.
   'fields.scan.button': 'Scan code',

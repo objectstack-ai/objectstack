@@ -347,6 +347,14 @@ const ar = {
       enlarge: "تكبير {{name}}",
       preview: "معاينة الصورة",
       cropPreview: "معاينة قص الصورة",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "قص الصورة وتدويرها",
+      cropDescription: "اسحب المربع المميز لتحريك منطقة القص. يدير زر التدوير الصورة بخطوات من 90°.",
+      cropLoading: "جارٍ تحميل الصورة…",
+      cropSize: "القص: {{width}} × {{height}} بكسل",
+      cropRotation: "التدوير: {{degrees}}°",
+      cropRotate: "تدوير 90°",
+      cropApply: "تطبيق القص",
       previous: "الصورة السابقة",
       next: "الصورة التالية",
       counter: "{{current}} / {{total}}",
@@ -6847,6 +6855,16 @@ const ar = {
     insecureBody: "عنوان هذا الخادم هو {{address}}. يسجّل تطبيق الهاتف الدخول عبره، لذا يجب أن يستخدم HTTPS، ولا يُعرض أي رمز. قدّم هذا الخادم عبر HTTPS، واضبط {{setting}} على عنوانه https://، مثل {{example}}، ثم أعد تشغيله.",
     unpublishedTitle: "لا ينشر هذا الخادم عنوانه العام",
     unpublishedBody: "لا يُعرض أي رمز: لا يوفّر هذا الخادم عنوانه العام لتطبيق الهاتف بعد. حدّث الخادم إلى إصدار يدعم ذلك.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "داخل التطبيق",
+    email: "البريد الإلكتروني",
+    sms: "الرسائل النصية",
+    push: "الإشعارات الفورية",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "إعدادات الإشعارات",

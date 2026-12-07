@@ -50,7 +50,7 @@ export const de: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: 'Bild des Absenders für externe Empfänger anzeigen',
-          help: 'Eine Benachrichtigungs-E-Mail zeigt das Bild der handelnden Person, eingebettet in die Nachricht. Mitglieder der Organisation sehen es immer; externe Empfänger nur, wenn diese Option aktiviert ist.',
+          help: 'Eine Benachrichtigungs-E-Mail zeigt das Bild der handelnden Person, eingebettet in die Nachricht. Mitglieder der Organisation sehen es, sobald es eines gibt; externe Empfänger nur, wenn diese Option aktiviert ist.',
         },
       },
       actions: {

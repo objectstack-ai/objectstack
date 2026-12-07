@@ -338,6 +338,14 @@ const ru = {
       enlarge: "Увеличить {{name}}",
       preview: "Предпросмотр изображения",
       cropPreview: "Предпросмотр обрезки изображения",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "Обрезка и поворот изображения",
+      cropDescription: "Перетащите выделенную рамку, чтобы сдвинуть область обрезки. Кнопка поворота поворачивает изображение на 90°.",
+      cropLoading: "Загрузка изображения…",
+      cropSize: "Обрезка: {{width}} × {{height}} пикс.",
+      cropRotation: "Поворот: {{degrees}}°",
+      cropRotate: "Повернуть на 90°",
+      cropApply: "Применить обрезку",
       previous: "Предыдущее изображение",
       next: "Следующее изображение",
       counter: "{{current}} / {{total}}",
@@ -6529,6 +6537,16 @@ const ru = {
     insecureBody: "Адрес этого сервера — {{address}}. Мобильное приложение входит через него, поэтому он должен использовать HTTPS, и код не показан. Настройте работу сервера по HTTPS, укажите в {{setting}} его адрес https://, например {{example}}, и перезапустите сервер.",
     unpublishedTitle: "Этот сервер не публикует свой публичный адрес",
     unpublishedBody: "Код не показан: этот сервер пока не сообщает мобильному приложению свой публичный адрес. Обновите сервер до версии, которая это поддерживает.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "В приложении",
+    email: "Эл. почта",
+    sms: "SMS",
+    push: "Push-уведомления",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "Настройки уведомлений",

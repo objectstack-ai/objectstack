@@ -332,6 +332,14 @@ const fr = {
       enlarge: "Agrandir {{name}}",
       preview: "Aperçu de l'image",
       cropPreview: "Aperçu du recadrage de l'image",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "Recadrer et faire pivoter l'image",
+      cropDescription: "Faites glisser le cadre en surbrillance pour déplacer le recadrage. Le bouton de rotation fait pivoter l'image par pas de 90°.",
+      cropLoading: "Chargement de l'image…",
+      cropSize: "Recadrage : {{width}} × {{height}} px",
+      cropRotation: "Rotation : {{degrees}}°",
+      cropRotate: "Pivoter de 90°",
+      cropApply: "Appliquer le recadrage",
       previous: "Image précédente",
       next: "Image suivante",
       counter: "{{current}} / {{total}}",
@@ -6354,6 +6362,16 @@ const fr = {
     insecureBody: "L'adresse de ce serveur est {{address}}. L'application mobile s'y connecte pour l'authentification : elle doit donc utiliser HTTPS, et aucun code n'est affiché. Servez ce serveur en HTTPS, définissez {{setting}} avec son adresse https://, par exemple {{example}}, puis redémarrez-le.",
     unpublishedTitle: "Ce serveur ne publie pas son adresse publique",
     unpublishedBody: "Aucun code n'est affiché : ce serveur ne fournit pas encore son adresse publique à l'application mobile. Mettez le serveur à jour vers une version qui le prend en charge.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "Dans l'application",
+    email: "E-mail",
+    sms: "SMS",
+    push: "Push",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "Paramètres de notification",

@@ -1156,6 +1156,16 @@ export const DYNAMIC_KEY_FAMILIES = [
       'label for every spec value, and none for any other, in every marketplace catalogue.',
   },
   {
+    head: 'notificationChannels.',
+    enumerable: false,
+    why: 'runtime-data',
+    reason:
+      'The channel id comes off the preference door (`GET /api/v1/messaging/me/preferences`), ' +
+      'one per channel the deployment registers; a connector can add one (Slack did). The pack ' +
+      "names the platform's own channels, and the call site's `defaultValue: channel` shows any " +
+      'other by its id (objectstack#40048).',
+  },
+  {
     head: 'organization.invitations.status.',
     vocabulary: { module: 'packages/app-shell/src/console/organizations/manage/InvitationsPage.tsx', name: 'StatusFilter', kind: 'union' },
   },
