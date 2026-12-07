@@ -19,9 +19,10 @@
  * decision's segment that a later system resume carries to its end included)
  * wakes its parent bounded as it; one whose ending segment runs for its own
  * user wakes its parent exactly as before, however it was ended. A child
- * resumed through its parent's id hands that context back on its result, so
- * the parent reads what the child's ending segment ran as, never a
- * re-derivation from the caller's signal.
+ * resumed through its parent's id hands that context back on its result, and
+ * the parent is bounded by what the child's ending segment ran as. A result
+ * that hands back no context wakes the parent as a delegation for the child's
+ * person on an empty ceiling.
  * A parent that already runs as a delegation for the same person keeps its
  * own context, on the narrower of its stored ceiling and the ending act's,
  * whichever agent client ended the child: never wider than its own.
@@ -96,13 +97,29 @@ export function withChildEndingContext<R extends AutomationResult>(result: R, en
  * The same as {@link carryChildEndingDelegation}, for a child resumed through
  * its parent's id: the delegation its ending segment ran as, read off the
  * result its frame handed back ({@link withChildEndingContext}), at any
- * depth. A result that hands back nothing is read off the child's stored
- * context (`childContext`).
+ * depth. A result that hands back nothing carries a delegation for the
+ * person the child's stored context (`childContext`) names, on an empty
+ * ceiling: closed, never that stored context's own reach.
  */
 export function carryResumedChildEnding(signal: ResumeSignal, childResult: AutomationResult, childContext: AutomationContext | undefined): ResumeSignal {
     const handed = (childResult as unknown as Record<symbol, unknown>)[CHILD_ENDING_CONTEXT];
-    const ending = handed === undefined ? childContext : (handed as AutomationContext | null) ?? undefined;
-    return carryChildEndingDelegation(signal, ending);
+    if (handed !== undefined) return carryChildEndingDelegation(signal, (handed as AutomationContext | null) ?? undefined);
+    const act = closedActOf(childContext);
+    if (act) Object.assign(signal, { [CHILD_ENDING_DELEGATION]: act });
+    return signal;
+}
+
+/**
+ * The ending act a child result that hands back no context carries: a
+ * delegation for the person `childContext` names (its delegator, else its
+ * user) on an empty ceiling; `undefined` when it names no person.
+ */
+function closedActOf(childContext: AutomationContext | undefined): EndingAct | undefined {
+    const ctx = childContext as SeededRunContext | undefined;
+    const person = runOnBehalfOf(childContext)?.userId ?? (typeof ctx?.userId === 'string' && ctx.userId !== '' ? ctx.userId : undefined);
+    if (!person) return undefined;
+    const clientId = clientOf(childContext);
+    return { resumedBy: person, onBehalfOf: { userId: person }, ...(clientId ? { performedBy: { clientId } } : {}), permissions: [] };
 }
 
 /**

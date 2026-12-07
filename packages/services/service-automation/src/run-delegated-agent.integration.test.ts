@@ -44,7 +44,7 @@ import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { MCP_AGENT_PERMISSION_SET_READ, MCP_AGENT_PERMISSION_SET_RESTRICTED, MCP_AGENT_PERMISSION_SET_WRITE } from '@objectstack/spec/ai';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { AutomationServicePlugin } from './plugin.js';
-import { carryChildEndingDelegation, decidingSignalOf } from './run-parent-delegation.js';
+import { carryChildEndingDelegation, carryResumedChildEnding, decidingSignalOf } from './run-parent-delegation.js';
 import type { AutomationEngine } from './engine.js';
 
 const SYS = { isSystem: true } as const;
@@ -105,6 +105,11 @@ const FLOWS = [
   line('dlg_wait_child_twice', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }, { id: 'hold2', type: 'dlg_pause', label: 'Hold again' }]),
   line('dlg_bubble_sub', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child' } }, create('after', 'dlg_note')]),
   line('dlg_bubble_map', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_wait_child', collection: [1], iteratorVariable: 'item' } }, create('after', 'dlg_note')]),
+  // A parent that pauses again after its write, so what it then runs as stays readable.
+  line('dlg_bubble_sub_hold', [
+    { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child' } },
+    create('after', 'dlg_note'), { id: 'hold2', type: 'dlg_pause', label: 'Hold again' },
+  ]),
   line('dlg_bubble_sub_twice', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child_twice' } }, create('after', 'dlg_note')]),
   line('dlg_bubble_mid', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child' } }]),
   line('dlg_bubble_nested', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_bubble_mid' } }, create('after', 'dlg_note')]),
@@ -613,16 +618,16 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       principalKind: 'agent', onBehalfOf: { userId: 'usr_mia', principalKind: 'human' },
       performedBy: { clientId: 'client_mia' }, positions: [], permissions: ceiling,
     });
-    async function agentParkedChild(ceiling: string[]) {
-      const res = await automation.execute('dlg_bubble_sub', sameAgent(ceiling) as never);
+    async function agentParkedChild(ceiling: string[], flow = 'dlg_bubble_sub') {
+      const res = await automation.execute(flow, sameAgent(ceiling) as never);
       expect(res.status, JSON.stringify(res)).toBe('paused');
       const child = automation.listSuspendedRuns().filter((r) => r.flowName === 'dlg_wait_child').pop();
       expect(child, 'a dlg_wait_child child is parked').toBeDefined();
-      return child!.runId;
+      return { parentId: res.runId!, childId: child!.runId };
     }
 
     it('the same agent\'s act ending the child, on the same ceiling: the parent keeps its own delegation', async () => {
-      const childId = await agentParkedChild(WRITE);
+      const { childId } = await agentParkedChild(WRITE);
       const out = await parentWrite(() => automation.resume(childId, throughAgent(WRITE) as never));
       expect(out.landed).toBe(1);
       expect(out.context).toMatchObject({
@@ -631,14 +636,14 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
     });
 
     it('the same agent\'s act on a WIDER ceiling: the parent keeps its own, never the wider one', async () => {
-      const childId = await agentParkedChild(WRITE);
+      const { childId } = await agentParkedChild(WRITE);
       const out = await parentWrite(() => automation.resume(childId, throughAgent([...WRITE, 'dlg_note_editor']) as never));
       expect(out.landed).toBe(1);
       expect(out.context?.permissions).toEqual(WRITE);
     });
 
     it('the same agent\'s act on a NARROWER ceiling: the parent runs on the intersection, and its write beyond it is refused', async () => {
-      const childId = await agentParkedChild(WRITE);
+      const { childId } = await agentParkedChild(WRITE);
       const out = await parentWrite(() => automation.resume(childId, throughAgent(READ) as never));
       expect(out.landed).toBe(0);
     });
@@ -647,33 +652,53 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
     const throughOtherAgent = (ceiling: string[]) => ({ ...throughAgent(ceiling), performedBy: { clientId: 'client_other' } });
 
     it('the same person\'s act through another client on a WIDER ceiling: the parent keeps its own, never the wider one', async () => {
-      const childId = await agentParkedChild(READ);
+      const { childId } = await agentParkedChild(READ);
       const out = await parentWrite(() => automation.resume(childId, throughOtherAgent([...READ, ...WRITE, 'dlg_note_editor']) as never));
       expect(out.landed).toBe(0);
     });
 
     it('the same person\'s act through another client on a NARROWER ceiling: the parent runs on the intersection', async () => {
-      const childId = await agentParkedChild(WRITE);
+      const { childId } = await agentParkedChild(WRITE);
       const out = await parentWrite(() => automation.resume(childId, throughOtherAgent(READ) as never));
       expect(out.landed).toBe(0);
     });
 
     it('POSITIVE: the same person\'s act through another client on the same ceiling: the parent keeps its own delegation', async () => {
-      const childId = await agentParkedChild(WRITE);
+      const { childId } = await agentParkedChild(WRITE);
       const out = await parentWrite(() => automation.resume(childId, throughOtherAgent(WRITE) as never));
       expect(out.landed).toBe(1);
       expect(out.context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE });
     });
+
+    for (const [label, parentCeiling] of [['the same ceiling', WRITE], ['a NARROWER ceiling', [...WRITE, MCP_AGENT_PERMISSION_SET_READ]]] as const) {
+      it(`the same person's act through another client on ${label}: the parent, paused again, carries its own agent client`, async () => {
+        const { parentId, childId } = await agentParkedChild([...parentCeiling], 'dlg_bubble_sub_hold');
+        const out = await parentWrite(() => automation.resume(childId, throughOtherAgent(WRITE) as never));
+        expect(out.landed).toBe(1);
+        expect(await automation.suspendedRunDelegation(parentId)).toEqual({
+          onBehalfOf: { userId: 'usr_mia', principalKind: 'human' }, clientId: 'client_mia',
+        });
+        expect((await automation.resume(parentId, {} as never)).success).toBe(true);
+      });
+    }
   });
 });
 
 describe('[ADR-0090 D10] a child\'s ending act whose acting user cannot be read', () => {
-  it('is carried as a delegation for its delegator on an empty ceiling, never as the parent\'s stored context', () => {
+  it('is carried as a delegation for its delegator on an empty ceiling', () => {
     const ending = {
       userId: 7, principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' },
       performedBy: { clientId: 'client_mia' }, permissions: [MCP_AGENT_PERMISSION_SET_WRITE],
     };
     const signal = carryChildEndingDelegation({} as never, ending as never);
+    const decided = decidingSignalOf(signal, { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
+    expect(decided).toMatchObject({ resumedBy: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, permissions: [] });
+  });
+});
+
+describe('[ADR-0090 D10] a child result resumed through its parent\'s id that hands back no ending context', () => {
+  it('is carried as a delegation for the child\'s person on an empty ceiling', () => {
+    const signal = carryResumedChildEnding({} as never, { success: true } as never, { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
     const decided = decidingSignalOf(signal, { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
     expect(decided).toMatchObject({ resumedBy: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, permissions: [] });
   });
