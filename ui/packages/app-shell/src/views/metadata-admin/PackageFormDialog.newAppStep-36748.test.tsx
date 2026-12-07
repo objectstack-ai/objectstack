@@ -72,7 +72,7 @@ import { fileURLToPath } from 'node:url';
 import { PackageFormDialog } from './PackageFormDialog';
 import { CreatePackageDialog } from './PackagesPage';
 import { useMetadataClient } from './useMetadata';
-import { t, useMetadataLocale } from './i18n';
+import { t, translateMetadataType, useMetadataLocale } from './i18n';
 import { newAppStep } from '../studio-design/newAppDoor';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress';
 import { StudioDesignSurface } from '../studio-design/StudioDesignSurface';
@@ -486,5 +486,58 @@ describe('every create-package door offers 「同时创建应用」 (objectstack
     expect(wrapper, 'CreatePackageDialog is read off PackagesPage.tsx').toBeTruthy();
     expect(wrapper).toMatch(/newApp=\{newApp\}/);
     expect(wrapper).toMatch(/newAppStep\(client, locale\)/);
+  });
+});
+
+/**
+ * objectstack#40125 — the step's app write states it is a create
+ * (`createOnly: true`, beside the first-write pin), and the door's refusal of
+ * a name the package already holds, published or as a draft, is thrown as
+ * the translated taken-name sentence, with nothing published.
+ */
+describe('newAppStep: the app write is a create (objectstack#40125)', () => {
+  function stubClient(save: (...args: unknown[]) => Promise<unknown>) {
+    return {
+      list: vi.fn(async () => []),
+      listDrafts: vi.fn(async () => []),
+      save: vi.fn(save),
+      publish: vi.fn(async () => ({ success: true })),
+      reset: vi.fn(async () => ({ success: true })),
+    };
+  }
+
+  it('sends createOnly with the pin; a 409 METADATA_CONFLICT is the taken-name sentence and nothing is published', async () => {
+    const client = stubClient(async () => {
+      throw Object.assign(new Error('app/visits: this save is a create (createOnly), but the name is held'), {
+        status: 409,
+        code: 'METADATA_CONFLICT',
+      });
+    });
+    const step = newAppStep(client as never, 'en-US');
+    const refused = await step.create('com.acme.visits', 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(client.save).toHaveBeenCalledWith(
+      'app',
+      'visits',
+      expect.anything(),
+      expect.objectContaining({ mode: 'draft', packageId: 'com.acme.visits', ifNoneMatch: '*', createOnly: true }),
+    );
+    expect(refused?.message).toBe(
+      t('engine.studio.create.taken', 'en-US')
+        .replace('{type}', translateMetadataType('app', 'en-US', 'App'))
+        .replace('{name}', 'visits')
+        .replace('{label}', 'visits'),
+    );
+    expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: any other refusal of the save is thrown as it came', async () => {
+    const other = Object.assign(new Error('not writable (40125 control)'), { status: 422, code: 'WRITABLE_PACKAGE_REQUIRED' });
+    const client = stubClient(async () => {
+      throw other;
+    });
+    await expect(newAppStep(client as never, 'en-US').create('com.acme.visits', 'visits', 'Visits')).rejects.toBe(other);
   });
 });
