@@ -2467,9 +2467,8 @@ export async function resolveUserAuthzGrants(
   // ({@link readCatalogLedgerRows}): every position / permission row, keyed by
   // no name, judged in §6a for exactly the names the ledger used to be asked
   // about in a round of its own after this one. A failed ledger read is held
-  // here and raised in §6a, for every principal: a switched-off permission set
-  // grants nothing, whoever holds it, so no principal resolves past an
-  // unanswered ledger.
+  // here and raised in §6a: a switched-off permission set grants nothing,
+  // whoever holds it.
   const platformAdminConfig = resolvePlatformAdminEmails();
   const [, members, userPositionRows, orgMembersLeg, upsRowsAll, ledgerLeg] = await Promise.all([
     getUserRow(),
@@ -2693,12 +2692,8 @@ export async function resolveUserAuthzGrants(
   //     ({@link readDisabledCatalogNames}); a name with no ledger row is in
   //     effect, a membership-derived role (`org_owner`) included.
   //
-  //     A switched-off permission set grants nothing, whoever holds it: the
-  //     ledger is judged for a principal holding NO position too (an AI service
-  //     account never holds the `everyone` anchor), since its direct grants'
-  //     sets are asked about here as well — and a failed ledger read fails that
-  //     principal closed, as it fails one holding a position. The rows are
-  //     Leg 1's, so this costs no read and no leg.
+  //     A switched-off permission set grants nothing, whoever holds it. The
+  //     rows are Leg 1's, so judging them costs no read and no leg.
   const readPositionLedger = async (): Promise<{
     namedByPosition: Map<string, string[]>;
     positionEntries: Map<string, SecurityCatalogEntry>;

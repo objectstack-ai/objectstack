@@ -265,15 +265,9 @@ describe('[#39981] the wave-1 ledger read answers what the keyed read answered',
   });
 });
 
-/**
- * A switched-off permission set grants nothing, whoever holds it — a principal
- * holding no position included. Such a principal (an AI service account never
- * holds the `everyone` anchor) asks the ledger about its direct grants' sets
- * all the same, in the same single leg, and a failed ledger read fails it
- * closed exactly as it fails a person.
- */
+/** A switched-off permission set grants nothing, whoever holds it. */
 describe('a switched-off permission set grants nothing, whoever holds it', () => {
-  /** `u` holds one direct grant of `set` in `org_a`, and no position; `kind` is its `principal_kind`. */
+  /** `u` holds one grant of `set` in `org_a`; `kind` is its `principal_kind`. */
   const holder = (kind: string | undefined, set: string, ledger: Array<Record<string, unknown>>) => ({
     sys_user: [{ id: 'u', ...(kind ? { principal_kind: kind } : {}) }],
     sys_user_permission_set: [{ user_id: 'u', permission_set: set, organization_id: 'org_a' }],
@@ -282,7 +276,7 @@ describe('a switched-off permission set grants nothing, whoever holds it', () =>
   });
   const deadSetOff = [{ metadata_type: 'permission', name: 'dead_set', active: false }];
 
-  it('a principal holding no position: its direct grant of a switched-off set confers nothing, in one leg', async () => {
+  it('principal_kind agent: a switched-off set grants nothing, in one leg', async () => {
     const ql = makeRecordingQl(holder('agent', 'dead_set', deadSetOff));
     const grants = await resolveUserAuthzGrants(ql, 'u', { nowMs: NOW, tenantId: 'org_a' });
     expect(grants.positions).toEqual([]);
@@ -291,12 +285,12 @@ describe('a switched-off permission set grants nothing, whoever holds it', () =>
     expect(ql.legs).toBe(1);
   });
 
-  it('CONTROL — the same principal\'s grant of a set still switched on confers it', async () => {
+  it('CONTROL — principal_kind agent: a set switched on grants', async () => {
     const grants = await resolveUserAuthzGrants(makeRecordingQl(holder('agent', 'live_set', deadSetOff)), 'u', { nowMs: NOW, tenantId: 'org_a' });
     expect(grants.permissions).toEqual(['live_set']);
   });
 
-  it('CONTROL — a person holding the same grant of the switched-off set: nothing', async () => {
+  it('no principal_kind: a switched-off set grants nothing', async () => {
     const grants = await resolveUserAuthzGrants(makeRecordingQl(holder(undefined, 'dead_set', deadSetOff)), 'u', { nowMs: NOW, tenantId: 'org_a' });
     expect(grants.positions).toEqual(['everyone']);
     expect(grants.permissions).toEqual([]);
@@ -313,7 +307,7 @@ describe('a switched-off permission set grants nothing, whoever holds it', () =>
     return ql;
   };
 
-  it('a failed ledger read fails a principal holding no position closed, as it fails a person', async () => {
+  it('an unanswered ledger grants nothing, whoever holds the set', async () => {
     for (const kind of ['agent', undefined]) {
       const failure = await resolveUserAuthzGrants(ledgerDown(holder(kind, 'dead_set', [])), 'u', { nowMs: NOW, tenantId: 'org_a' })
         .then(() => undefined, (e: unknown) => e as { code?: unknown; status?: unknown });
