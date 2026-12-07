@@ -48,14 +48,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "everyone"
-            ]
           }
         },
-        "limit": 2,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -130,15 +125,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_owner",
-              "everyone"
-            ]
           }
         },
-        "limit": 4,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -210,14 +199,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "everyone"
-            ]
           }
         },
-        "limit": 2,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -301,22 +285,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_member",
-              "contributor",
-              "auditor",
-              "retired",
-              "everyone",
-              "write_all",
-              "read_all",
-              "admin_full_access",
-              "base_access"
-            ]
           }
         },
-        "limit": 18,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -409,18 +380,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_member",
-              "everyone",
-              "admin_full_access",
-              "org_tools",
-              "dead_set"
-            ]
           }
         },
-        "limit": 10,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -501,17 +463,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_admin",
-              "everyone",
-              "low",
-              "organization_admin"
-            ]
           }
         },
-        "limit": 8,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -594,15 +548,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_member",
-              "everyone"
-            ]
           }
         },
-        "limit": 4,
+        "limit": 500,
         "isSystem": true
       }
     ]
@@ -664,14 +612,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "everyone"
-            ]
           }
         },
-        "limit": 2,
+        "limit": 500,
         "isSystem": true
       }
     ]
@@ -751,16 +694,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_member",
-              "everyone",
-              "extra"
-            ]
           }
         },
-        "limit": 6,
+        "limit": 500,
         "isSystem": true
       }
     ]
@@ -2037,15 +1973,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_member",
-              "everyone"
-            ]
           }
         },
-        "limit": 4,
+        "limit": 500,
         "isSystem": true
       },
       {
@@ -2113,17 +2043,9 @@
               "position",
               "permission"
             ]
-          },
-          "name": {
-            "$in": [
-              "org_owner",
-              "org_member",
-              "org_admin",
-              "everyone"
-            ]
           }
         },
-        "limit": 8,
+        "limit": 500,
         "isSystem": true
       },
       {

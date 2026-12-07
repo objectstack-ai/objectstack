@@ -153,6 +153,16 @@ function routeReadDone(scope: AppObjectScope): boolean {
 }
 
 /**
+ * objectstack#39929 — every name this read asked is in hand while the app's
+ * package list is still on the wire: the provider answered them from the app
+ * bundle (`MetadataProvider`'s `readObjectScope`, a package-local hand-off
+ * beside `settled`). A provider that does not carry it reads as not.
+ */
+function answeredBeforeList(scope: AppObjectScope): boolean {
+  return (scope as AppObjectScope & { answeredBeforeList?: boolean }).answeredBeforeList === true;
+}
+
+/**
  * The routes under `/apps/:appName` whose element, and the chrome around it,
  * read the app's object scope: the app's root (its landing reads only the
  * navigation's gates), an object's list, a page, and a record (objectui#13046:
@@ -807,7 +817,17 @@ export function readAppObjectScope(
   }
   // The package list first: no name is asked until it has answered.
   const own = readObjectScope({ packageId });
-  if (!own.settled) return { candidate, scope: own, ready: false, ...NOT_READ };
+  if (!own.settled) {
+    // objectstack#39929 — an object's list reads its object bundle-first, as a
+    // page and a dashboard route read theirs: when the entered app's bundle
+    // holds the route's object, the route draws it without waiting for the
+    // package list, and its first data page leaves one read sooner. The list
+    // still loads beside it, and joins the scope keeping that definition.
+    if (route.objectName && answeredBeforeList(readObjectScope({ packageId, names: [route.objectName] }))) {
+      return { candidate, ...readObjectRouteNames(readObjectScope, app, route.objectName, search, packageId, [], false, true) };
+    }
+    return { candidate, scope: own, ready: false, ...NOT_READ };
+  }
   // objectui#13046 — a package that holds no objects of its own: an object's
   // route reads its names by name all the same, below, and so does the app's
   // root (objectstack#34211): the objects its entries require, never the whole
@@ -838,6 +858,8 @@ function readObjectRouteNames(
   packageId: string | undefined,
   relatedNames: readonly string[] = [],
   synthesizedRecordPage = false,
+  /** objectstack#39929 — the package list is still on the wire and the route's object came from the bundle. */
+  bundleFirst = false,
 ): Omit<AppObjectScopeRead, 'candidate'> {
   // With no package and no name, nothing: the provider reads an empty
   // names-only ask as the whole registry (objectstack#29552, an app's root).
@@ -845,7 +867,7 @@ function readObjectRouteNames(
     packageId ? readObjectScope({ packageId, names }) : names.length > 0 ? readObjectScope({ names }) : NO_OBJECT_SCOPE;
   const routeRead = read(objectName ? [objectName] : []);
   const ready =
-    routeReadDone(routeRead) &&
+    (routeReadDone(routeRead) || (bundleFirst && answeredBeforeList(routeRead))) &&
     (relatedNames.length === 0 || routeReadDone(read([...(objectName ? [objectName] : []), ...relatedNames])));
   const routeOutcome = {
     failedNames: failedNamesOf(routeRead),

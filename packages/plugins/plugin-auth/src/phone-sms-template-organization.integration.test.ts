@@ -21,6 +21,9 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { NotificationTemplate } from '@objectstack/service-messaging';
@@ -150,7 +153,11 @@ describe("an auth SMS reads its template row in the organization the send resolv
 
       expect(bodies).toHaveLength(2);
       expect(bodies[1]).toBe(
-        interpolatePhoneSms(builtinPhoneSmsBody(PHONE_SMS_TOPICS.otp, 'en'), { code: CODE, appName: 'ObjectStack', minutes: 5 }),
+        interpolatePhoneSms(
+          builtinPhoneSmsBody(PHONE_SMS_TOPICS.otp, 'en'),
+          { code: CODE, appName: 'ObjectStack', minutes: 5 },
+          PHONE_SMS_TOPICS.otp,
+        ),
       );
       expect(bodies[0]).toMatch(builtinShape(PHONE_SMS_TOPICS.invite));
       for (const body of bodies) expect(body).not.toMatch(/org_default|org_other/);

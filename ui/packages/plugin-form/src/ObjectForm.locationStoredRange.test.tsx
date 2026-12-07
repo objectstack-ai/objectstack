@@ -131,7 +131,7 @@ async function submitStored(place: unknown) {
       throw new Error('form has neither written nor refused yet');
     }
   });
-  return { ds, container, input, rowText: input.closest('div')?.parentElement?.textContent ?? '' };
+  return { ds, container, input, rowText: container.querySelector('[data-field="place"]')?.textContent ?? '' };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -176,8 +176,10 @@ describe('a stored out-of-range location blocks the edit (objectui#6744)', () =>
     // record holding an out-of-range pair keeps rendering. Blanking it would
     // hide the dirty data from the person who can correct it, and this rule
     // does not change that — it only stops the value being written back.
-    const { input } = await submitStored({ lat: 999, lng: 999 });
-    expect(input.value).toBe('999, 999');
+    // Two boxes since objectstack#40010: latitude (it carries the name), then longitude.
+    const { input, container } = await submitStored({ lat: 999, lng: 999 });
+    expect(input.value).toBe('999');
+    expect((container.querySelector('[data-testid="location-longitude"]') as HTMLInputElement).value).toBe('999');
   });
 });
 

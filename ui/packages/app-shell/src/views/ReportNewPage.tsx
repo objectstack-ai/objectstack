@@ -54,6 +54,7 @@ import {
   pickRuntimeCreatePackage,
   saveAndPublishInPackage,
 } from './runtime-metadata-persistence.js';
+import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
 import { runtimeCreateRefusalText, usePackageCreateAsk } from './metadata-admin/PackageCreateAsk.js';
 import { useMetadataLocale } from './metadata-admin/i18n.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
@@ -213,13 +214,18 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
           return false;
         }
         const body = { ...draft, label, name };
-        const ctx = { metadataClient, dataSource: dataSource as any };
+        // objectstack#40125 — a new report: a name its package holds is refused, never published over.
+        const ctx = { metadataClient, dataSource: dataSource as any, createOnly: true };
         const outcome = await saveAndPublishInPackage('report', name, body, packageId, ctx);
         if (outcome === 'pending-draft') {
           toast.error(t('form.saveError'), { description: t('report.builder.pendingDraft') });
           return false;
         }
       } catch (err) {
+        if (isRuntimeCreateTaken(err)) {
+          toast.error(t('form.saveError'), { description: await runtimeCreateTakenText(err, metadataClient, metadataLocale) });
+          return false;
+        }
         toast.error(t('form.saveError'), {
           description: formatMetadataError(err),
           classNames: { description: 'whitespace-pre-line' },

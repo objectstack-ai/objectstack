@@ -44,6 +44,7 @@
 
 import type { ElementApiDataSource, I18nLabel } from '@objectstack/spec/ui';
 import type { BaseSchema, SchemaNode } from './base.js';
+import type { ExpressionWire } from './expression.js';
 import type { BreakpointName } from './mobile.js';
 
 /** A whole-string `${…}` hole, evaluated against the block's bound `data`. */
@@ -194,11 +195,36 @@ export interface RowTableColumn {
   enum?: Record<string, I18nLabel>;
 }
 
+/**
+ * One `row-table` row action (objectstack#40180): an entry of the row's
+ * trailing "⋮" menu, run through the page's action runner as the page
+ * button's `url` or `api` action.
+ */
+export interface RowTableRowAction {
+  /** A snake_case id, unique in the block. */
+  name: string;
+  label: I18nLabel;
+  /** CEL over the row as `record` (`record.source == 'marketplace'`); every row offers it when omitted. */
+  visible?: ExpressionWire;
+  /** `url` opens `target`; `api` sends a `POST` to it. */
+  type: 'url' | 'api';
+  /** A URL or an API path; may carry `${ctx.record.FIELD}` tokens from the row. */
+  target: string;
+  /** For `type: 'api'`: the request body, `{ key: dotted row path }`. */
+  values?: Record<string, string>;
+  /** Asked before the action runs. */
+  confirmText?: I18nLabel;
+}
+
 /** `row-table`'s props bag. */
 export interface RowTableBlockProps {
   rows: Array<Record<string, unknown>> | ProductBlockExpressionHole;
   columns: RowTableColumn[];
   emptyLabel?: I18nLabel;
+  /** Actions on each row, in a trailing "⋮" menu (objectstack#40180). */
+  rowActions?: RowTableRowAction[];
+  /** Drawn in place of the menu on a row that offers no action; only beside `rowActions`. */
+  rowActionsFallback?: I18nLabel;
 }
 
 /** `row-table` — the rows a bound list holds, as a table. */

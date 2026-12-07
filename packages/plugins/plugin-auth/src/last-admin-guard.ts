@@ -38,7 +38,11 @@
  *     (re-pointed at another set, scoped to an organization, moved outside its
  *     ADR-0091 validity window). The end state is identical to (2): everyone is
  *     still there, nobody can administer anything, and there is no recovery
- *     path from inside the product.
+ *     path from inside the product. [#40107] A grant write is ALSO refused
+ *     when it ends the last PLATFORM administrator's standing while an
+ *     organization owner remains, as a ledger switch-off is (#33082): the
+ *     owner can sign in, but cannot assign `admin_full_access` back or enter
+ *     Studio.
  *  4. **switching the `admin_full_access` permission set OFF** (#6084, as
  *     ADR-0131 D3 moves it) — the one standing input that is not itself an
  *     identity table. "Who is a platform admin" is resolved by NAME: a grant's
@@ -349,6 +353,15 @@ const USER_PERMISSION_SET = 'sys_user_permission_set';
 
 /** [ADR-0131 D3, ADR-0126 §4] The activation ledger the resolver honours deactivation from. */
 export const METADATA_ACTIVATION = 'sys_metadata_activation';
+
+/**
+ * [#33082, #40107] The standing tables whose writes also answer to the
+ * PLATFORM-admin population (`refuseIfPlatformStandingEnds`): the activation
+ * ledger, which switches `admin_full_access` off, and the grant table, which
+ * holds the grants that set anchors. An organization owner or admin can sign in
+ * but can undo neither, so the `administrators` count alone lets them through.
+ */
+const PLATFORM_STANDING_TABLES: ReadonlySet<string> = new Set([METADATA_ACTIVATION, USER_PERMISSION_SET]);
 
 type LoggerLike = {
   info(msg: string): void;
@@ -1875,6 +1888,16 @@ export function registerLastAdminGuard(
    * every one banned) is not this verdict's case, and the restore exemption
    * {@link enforceStanding} makes when nobody administers the environment is
    * unchanged.
+   *
+   * [#40107] The two GRANT halves ask it too, for the same reason: deleting the
+   * last anchoring `admin_full_access` grant, or editing it until it no longer
+   * counts (re-pointed, re-scoped, moved out of its validity window, re-homed
+   * onto a banned user), leaves an organization owner who can sign in but can
+   * neither assign that set back (the assignment door refuses it by name) nor
+   * enter Studio. Unlike a switch-off, a grant write ends only its own row's
+   * standing, so a second unbanned holder IS a way back and the write lands;
+   * so does it beside a configured platform owner. Only the refusal's words
+   * differ per table.
    */
   const refuseIfPlatformStandingEnds = async (
     op: GuardedOp,
@@ -1896,11 +1919,26 @@ export function registerLastAdminGuard(
       `[LastAdminGuard] refused a ${words.noun} that would have left this system with no ` +
         `unbanned platform administrator (losing: ${losing.join(', ')})`,
     );
+    const who =
+      `${losing.map((id) => `'${id}'`).join(', ')}, ` +
+      `${many ? 'who are the last platform administrators' : 'who is the last platform administrator'} ` +
+      `this system has that ${many ? 'are' : 'is'} not already banned.`;
+    if (words.table === USER_PERMISSION_SET) {
+      // [#40107] The grant halves. A second holder IS a way back here (the
+      // simulation counts them), so the remedy names one.
+      throw refuse(
+        `Refusing this ${words.noun}: it would end the platform-administrator standing of ${who} ` +
+          `Granting '${ADMIN_FULL_ACCESS}' back needs a platform administrator: an organization owner ` +
+          'or admin can still sign in but cannot assign that set or enter Studio, so nobody could ' +
+          `undo it (${BREAK_GLASS_CITATION}). Grant another user the '${ADMIN_FULL_ACCESS}' ` +
+          `permission set, or declare a platform owner in 'OS_PLATFORM_OWNER_EMAIL' (a verified ` +
+          'address), first, then retry.',
+        words.table,
+      );
+    }
     throw refuse(
       `Refusing this ${words.noun}: switching the '${ADMIN_FULL_ACCESS}' permission set off would ` +
-        `end the platform-administrator standing of ${losing.map((id) => `'${id}'`).join(', ')}, ` +
-        `${many ? 'who are the last platform administrators' : 'who is the last platform administrator'} ` +
-        `this system has that ${many ? 'are' : 'is'} not already banned. Switching it back on needs ` +
+        `end the platform-administrator standing of ${who} Switching it back on needs ` +
         `'manage_metadata', which an organization owner or admin does not hold, so nobody could ` +
         `undo it (${BREAK_GLASS_CITATION}). Another '${ADMIN_FULL_ACCESS}' holder would lose it too. ` +
         `Declare a platform owner in 'OS_PLATFORM_OWNER_EMAIL' (a verified address) first, then retry.`,
@@ -1995,7 +2033,9 @@ export function registerLastAdminGuard(
         // [#33082] …but a ledger write also answers to the PLATFORM-admin
         // population, asked only once this verdict would let it through, so a
         // write that empties every administrator keeps this verdict's refusal.
-        if (table === METADATA_ACTIVATION) await refuseIfPlatformStandingEnds(op, pendingOf(ids));
+        // [#40107] So does a grant write: a delete of the last anchoring
+        // `admin_full_access` grant, or an edit that stops it counting.
+        if (PLATFORM_STANDING_TABLES.has(table)) await refuseIfPlatformStandingEnds(op, pendingOf(ids));
         return;
       }
 

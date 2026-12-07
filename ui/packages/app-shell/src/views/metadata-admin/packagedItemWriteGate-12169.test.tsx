@@ -41,6 +41,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/lint';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -244,7 +246,7 @@ describe('a hatch-elevated type: its PACKAGED item is read-only on every gate (o
     expect(screen.queryByRole('button', { name: /^Save$/ })).toBeNull();
     for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
     expect(screen.getByText(ARTIFACT_CAPTION)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /New similar/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /^Save as new$/ }).length).toBeGreaterThan(0);
   });
 
   it('the badge claims no more: its tooltip says the hatch never opens an item a package ships', async () => {

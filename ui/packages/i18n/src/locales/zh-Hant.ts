@@ -494,6 +494,7 @@ const zhHant = {
       refusedRange: '未儲存：{{detail}}',
       latitude: '緯度',
       longitude: '經度',
+      useMyLocation: '使用我的位置',
       refusedResidueOne:
         '未儲存：{{name}}“{{text}}”不是數字。請輸入普通小數（例如 30.2741, 120.1551）。',
       refusedResidue:
@@ -519,6 +520,11 @@ const zhHant = {
       minute: '分鐘',
       invalid:
         '未儲存：“{{value}}”不是有效日期。請按 {{format}} 格式輸入，或從日曆中選擇。',
+    },
+    timePicker: {
+      openClock: '開啟時間選擇',
+      invalid:
+        '未儲存：“{{value}}”不是有效時間。請按 {{format}} 格式輸入，或從時鐘中選擇。',
     },
     number: {
       badInput:
@@ -1492,6 +1498,7 @@ const zhHant = {
     longContentDiscardPrompt: '放棄更改？',
     longContentKeepEditing: '繼續編輯',
     longContentDiscard: '放棄',
+    editInForm: '在表單中編輯',
     lockedByApproval: '審批中已鎖定',
     lockedTooltip: '該記錄有待審批的請求，編輯已被鎖定',
     lockedByState: '當前狀態下不可編輯',
@@ -2404,7 +2411,7 @@ const zhHant = {
     },
     studio: {
       title: '應用搭建',
-      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“設定 → 權限集分配”中通過權限集授予。',
+      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“系統設定 → 權限與共享 → 權限集授權”中通過權限集授予。',
     },
     saveAdvisoryTitle: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
     saveAdvisoryTitle_one: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
@@ -2593,7 +2600,7 @@ const zhHant = {
       },
       connectAssistant: {
         title: '連線外部 AI 助手',
-        todo: '通過 MCP，在 Claude、豆包等助手裡以你自己的身份使用本系統。內建 AI 需另行在「系統設定 → AI 與向量化」中設定。',
+        todo: '通過 MCP，在 Claude、豆包等助手裡以你自己的身份使用本系統。內建 AI 需另行在「系統設定 → 應用與 AI → AI 模型服務」中設定。',
         done: '你已連線了 AI 助手或 API 金鑰。',
         action: '連線',
       },
@@ -3470,7 +3477,7 @@ const zhHant = {
       phoneSuccessTitle: '密碼已重置',
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
-      noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“設定 → 使用者”中為你設定新密碼。',
+      noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
     },
     setPassword: {
       title: '設定一個備用密碼',
@@ -4984,7 +4991,7 @@ const zhHant = {
     remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',
+    seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「系統設定 → 公司設定 → 語言與區域」中修改。',
   },
   deploymentNotice: {
     title: '這臺伺服器把你的資料和金鑰存放在它自己的磁碟上',
@@ -5457,6 +5464,7 @@ const zhHant = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '此審批需要填寫決策資訊，請開啟後再處理。',
     recordUnresolvable: '無法開啟此記錄',
     loadMore: '載入更多',
     loadingMore: '載入中…',
@@ -6136,6 +6144,7 @@ const zhHant = {
     relatedList: {
       sourceUnresolved: '無法解析此相關列表的資料來源',
       parentUnreadable: '無法讀取此相關列表的父記錄',
+      parentAbsent: '沒有與此相關列表的父記錄繫結匹配的“{{object}}”記錄，因此沒有可列出相關記錄的父記錄。',
     },
     form: {
       sourceUnresolved: '無法解析此表單的資料來源',

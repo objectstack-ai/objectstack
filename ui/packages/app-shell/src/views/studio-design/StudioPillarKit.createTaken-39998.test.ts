@@ -48,4 +48,24 @@ describe('createTakenSentence (objectstack#39998)', () => {
       expect(sentence).toContain('walk_app');
     }
   });
+
+  it('an item with no label of its own is named once, by its identifier (objectstack#40125)', () => {
+    for (const label of ['', 'walk_app', '  ']) {
+      expect(createTakenSentence('app', 'App', { name: 'walk_app', label }, 'en')).toBe(
+        'This package already has an item of type App with the identifier “walk_app”. Open it, or choose another identifier.',
+      );
+    }
+    expect(createTakenSentence('permission', 'Permission Set', { name: 'walk_reader', label: 'walk_reader' }, 'en')).toBe(
+      tFormat('engine.studio.access.createTakenNoLabel', 'en', { name: 'walk_reader' }),
+    );
+    for (const [type, key] of [
+      ['object', 'engine.studio.data.createTakenNoLabel'],
+      ['flow', 'engine.studio.auto.createTakenNoLabel'],
+    ] as const) {
+      const sentence = createTakenSentence(type, type, { name: 'walk_x', label: '' }, 'zh');
+      expect(sentence).toBe(tFormat(key, 'zh', { name: 'walk_x' }));
+      expect(sentence.split('walk_x')).toHaveLength(2);
+      expect(sentence).not.toContain('engine.studio');
+    }
+  });
 });

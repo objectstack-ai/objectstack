@@ -484,6 +484,7 @@ const ja = {
       refusedRange: "保存されていません: {{detail}}",
       latitude: "緯度",
       longitude: "経度",
+      useMyLocation: "現在地を使用",
       refusedResidueOne:
         "保存されていません: {{name}}「{{text}}」は数値ではありません。通常の小数で入力してください（例: 30.2741, 120.1551）。",
       refusedResidue:
@@ -509,6 +510,11 @@ const ja = {
       minute: "分",
       invalid:
         "保存されていません：「{{value}}」は日付ではありません。{{format}} の形式で入力するか、カレンダーから選択してください。",
+    },
+    timePicker: {
+      openClock: "時刻の選択を開く",
+      invalid:
+        "保存されていません：「{{value}}」は時刻ではありません。{{format}} の形式で入力するか、時計から選択してください。",
     },
     number: {
       badInput:
@@ -1458,6 +1464,7 @@ const ja = {
     longContentDiscardPrompt: '変更を破棄しますか？',
     longContentKeepEditing: '編集を続ける',
     longContentDiscard: '破棄',
+    editInForm: 'フォームで編集',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
     unknownUser: "不明",
@@ -2269,7 +2276,7 @@ const ja = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
+      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「セットアップ → アクセスと共有 → 権限セットの付与」で権限セットを使って付与できます。",
     },
     saveAdvisoryTitle: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     saveAdvisoryTitle_one: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
@@ -2695,7 +2702,7 @@ const ja = {
       },
       connectAssistant: {
         title: '外部の AI アシスタントを接続',
-        todo: 'MCP 経由で、Claude や Doubao などのアシスタントから、あなた自身としてこのシステムを使えます。内蔵 AI は別途「セットアップ → AI と Embedder」で設定します。',
+        todo: 'MCP 経由で、Claude や Doubao などのアシスタントから、あなた自身としてこのシステムを使えます。内蔵 AI は別途「セットアップ → アプリと AI → AI モデルサービス」で設定します。',
         done: 'あなたの AI アシスタントまたは API キーが接続されています。',
         action: '接続',
       },
@@ -3349,7 +3356,7 @@ const ja = {
       phoneSuccessTitle: "パスワードをリセットしました",
       phoneSuccessDescription: "パスワードをリセットしました。新しいパスワードでサインインできます。",
       noDeliveryTitle: "ここではリセットリンクをメールで送信できません",
-      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「設定 → ユーザー」で新しいパスワードを設定できます。",
+      noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「セットアップ → ユーザーと組織 → ユーザー」で新しいパスワードを設定できます。",
     },
     resetPassword: {
       title: "新しいパスワードを設定",
@@ -4729,7 +4736,7 @@ const ja = {
     remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「設定 → ローカリゼーション」で変更できます。",
+    seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「セットアップ → 会社設定 → 言語と地域」で変更できます。",
   },
   deploymentNotice: {
     title: "このサーバーは、データとシークレットを自身のディスクに保存しています",
@@ -5201,6 +5208,7 @@ const ja = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'この承認では決定内容の入力が必要です。開いてから決定してください。',
     recordUnresolvable: 'このレコードは開けません',
     loadMore: 'さらに読み込む',
     loadingMore: '読み込み中…',
@@ -6091,6 +6099,7 @@ const ja = {
     relatedList: {
       sourceUnresolved: "この関連リストのデータソースを解決できませんでした",
       parentUnreadable: "この関連リストの親レコードを読み込めませんでした",
+      parentAbsent: "この関連リストの親バインディングに一致する「{{object}}」レコードがないため、関連レコードを一覧表示する親レコードがありません。",
     },
     form: {
       sourceUnresolved: "このフォームのデータソースを解決できませんでした",

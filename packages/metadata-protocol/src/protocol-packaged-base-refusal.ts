@@ -1118,7 +1118,7 @@ function excludedTypeRemedy(type: string, base: string | undefined): string {
             + `(ADR-0146 D10): an \`object_extension\` item saved through ${OBJECT_EXTENSION_ITEM_DOOR} adds a field, or changes a base field within the display-property whitelist.`;
     }
     if (admitsRuntimeCreate(type)) {
-        return `Remove \`overrides\` and create your own ${type} under a new name ("new similar").`;
+        return `Remove \`overrides\` and create your own ${type} under a new name ("Save as new").`;
     }
     if (packagedBaseRegimeRow(type)?.regime === 'C') {
         return `Remove \`overrides\`. ${packagedBaseRegimePrescription(type)}`;

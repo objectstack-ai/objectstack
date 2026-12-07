@@ -97,6 +97,12 @@ export async function saveConflict(
  * with it ({@link CreateOnlyTaken}).
  */
 export interface CreateOnlyHeadReader {
+    /**
+     * The store's lock on the name, taken in the open transaction before the
+     * check reads (`SysMetadataRepository.lockName`). Optional: a reader
+     * without it reads unlocked.
+     */
+    lockName?(ref: MetaRef): Promise<void>;
     headAt(
         ref: MetaRef,
         opts: { state?: 'active' | 'draft'; packageId?: string | null; member?: string | null; body?: unknown },
@@ -179,6 +185,10 @@ export async function createOnlyTaken(
     request: { packageId?: string | null; item?: unknown },
     at: { mode: 'draft' | 'publish'; member: string | null | undefined },
 ): Promise<CreateOnlyTaken | undefined> {
+    // Inside the put's transaction the check reads under the name's lock, so
+    // a writer of either lifecycle that is still open is waited for and its
+    // row then seen; outside one this runs nothing.
+    await repo.lockName?.(ref);
     const holder = await createOnlyHolder(repo, ref, {
         mode: at.mode, packageId: request.packageId, member: at.member, body: request.item,
     });
@@ -195,13 +205,15 @@ export async function createOnlyTaken(
  * audit row would be inserted inside this transaction and rolled back with
  * it, so the door's catch builds it after the rollback.
  *
- * The re-read closes the other lifecycle's window only under serializable
- * isolation. Under a weaker level (Postgres READ COMMITTED) a concurrent
- * writer of the other lifecycle that commits between this re-read and the
- * put's insert is not seen, and both rows land; the repository's lock spans
- * one lifecycle, not both. Without a check (`check` undefined: the save is
- * not a create) it is the put alone, unchanged. An engine with no
- * `transaction` runs the check and the put back to back.
+ * Under a level weaker than serializable (Postgres READ COMMITTED) the
+ * re-read alone would miss a writer of the other lifecycle committing between
+ * it and the put's insert, and both rows would land. The check therefore
+ * reads under the store's lock on the name (`sys-metadata-name-lock.ts`),
+ * which every put takes too: that writer either committed before the lock
+ * was granted, and is seen, or waits until this transaction ends. Without a
+ * check (`check` undefined: the save is not a create) it is the put alone,
+ * unchanged. An engine with no `transaction` runs the check and the put back
+ * to back.
  */
 export async function createOnlyGuardedPut<T>(
     engine: unknown,

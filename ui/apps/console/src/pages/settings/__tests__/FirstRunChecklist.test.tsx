@@ -989,7 +989,7 @@ describe('Connect an AI assistant: done from a real record, never from a click',
     expect(within(r).getByText('Connect an external AI assistant')).toBeTruthy();
     expect(
       within(r).getByText(
-        'Work in this system as yourself from Claude, Doubao and similar assistants, over MCP. The built-in AI is set up separately, in Setup → AI & Embedder.',
+        'Work in this system as yourself from Claude, Doubao and similar assistants, over MCP. The built-in AI is set up separately, in Setup → Apps & AI → AI Model Service.',
       ),
     ).toBeTruthy();
     expect(screen.getByTestId('first-run-checklist-link-connect_assistant').getAttribute('href')).toBe(

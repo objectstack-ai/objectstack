@@ -37,6 +37,7 @@ import { withExpectedAdvisory } from '../providers/saveAdvisoryToast.js';
 import { slugify } from '../views/metadata-admin/createDerive.js';
 import { loadHanRomanizer, romanizeHan, romanizerPending } from '../views/metadata-admin/romanizeHan.js';
 import { saveDashboardInPlace } from '../views/runtime-metadata-persistence.js';
+import { isRuntimeCreateTaken } from '../views/runtimeCreateTaken.js';
 import {
   prepareAppMenuSave,
   writeAppMenu,
@@ -66,6 +67,12 @@ export interface NewMenuItemTexts extends AppMenuSaveTexts {
   readonly itemPendingDraft: string;
   /** The menu was refused and the item created for it could not be removed; `{{name}}` is its name. */
   readonly itemLeft: string;
+  /**
+   * objectstack#40125 — the package already holds an item of the new item's
+   * name (published or a pending draft), so nothing was created: the Studio
+   * taken-name sentence for `name` in `packageId`.
+   */
+  readonly itemTaken: (name: string, packageId: string) => Promise<string>;
 }
 
 /** The longest machine name the generator writes, before a numeric suffix. */
@@ -143,16 +150,23 @@ export async function saveAppMenuWithNewItem(
 ): Promise<void> {
   const { item } = input;
   const prepared = await prepareAppMenuSave(input, texts, doors);
-  const outcome = await withExpectedAdvisory(
-    { door: 'publish', type: item.kind, name: item.name, rule: NEW_ITEM_SEED_FINDING },
-    () =>
-      saveDashboardInPlace(
-        item.name,
-        newItemBody(item),
-        { kind: 'package', packageId: prepared.target },
-        { metadataClient: doors.client },
-      ),
-  );
+  let outcome: Awaited<ReturnType<typeof saveDashboardInPlace>>;
+  try {
+    outcome = await withExpectedAdvisory(
+      { door: 'publish', type: item.kind, name: item.name, rule: NEW_ITEM_SEED_FINDING },
+      () =>
+        saveDashboardInPlace(
+          item.name,
+          newItemBody(item),
+          { kind: 'package', packageId: prepared.target },
+          // objectstack#40125 — a create: a name the menu's package holds is refused, never published over.
+          { metadataClient: doors.client, createOnly: true },
+        ),
+    );
+  } catch (err) {
+    if (!isRuntimeCreateTaken(err)) throw err;
+    throw Object.assign(new Error(await texts.itemTaken(item.name, prepared.target)), { cause: err });
+  }
   if (outcome === 'pending-draft') throw new Error(texts.itemPendingDraft);
   try {
     await writeAppMenu(prepared, texts, doors);

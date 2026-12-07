@@ -493,6 +493,7 @@ const es = {
       refusedRange: "No guardado: {{detail}}",
       latitude: "latitud",
       longitude: "longitud",
+      useMyLocation: "Usar mi ubicación",
       refusedResidueOne:
         "No guardado: {{name}} «{{text}}» no es un número. Introduce decimales simples (ejemplo: 30.2741, 120.1551).",
       refusedResidue:
@@ -518,6 +519,11 @@ const es = {
       minute: "Minutos",
       invalid:
         "No guardado: «{{value}}» no es una fecha. Escríbela como {{format}} o elígela en el calendario.",
+    },
+    timePicker: {
+      openClock: "Abrir selector de hora",
+      invalid:
+        "No guardado: «{{value}}» no es una hora. Escríbela como {{format}} o elígela en el reloj.",
     },
     number: {
       badInput:
@@ -1495,6 +1501,7 @@ const es = {
     longContentDiscardPrompt: '¿Descartar los cambios?',
     longContentKeepEditing: 'Seguir editando',
     longContentDiscard: 'Descartar',
+    editInForm: 'Editar en el formulario',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} en nombre de {{user}}",
     unknownUser: "Desconocido",
@@ -2331,7 +2338,7 @@ const es = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Asignación de conjuntos de permisos.",
+      accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Acceso y uso compartido → Concesiones de conjuntos de permisos.",
     },
     saveAdvisoryTitle: "Guardado: la comprobación de creación generó {{count}} recomendación(es)",
     saveAdvisoryTitle_one: "Guardado: la comprobación de creación generó {{count}} recomendación",
@@ -2767,7 +2774,7 @@ const es = {
       },
       connectAssistant: {
         title: 'Conectar un asistente de IA externo',
-        todo: 'Trabaja en este sistema como tú mismo desde Claude, Doubao y asistentes similares, mediante MCP. La IA integrada se configura aparte, en Configuración → IA y Embedder.',
+        todo: 'Trabaja en este sistema como tú mismo desde Claude, Doubao y asistentes similares, mediante MCP. La IA integrada se configura aparte, en Configuración → Aplicaciones e IA → Servicio de modelos de IA.',
         done: 'Tienes conectado un asistente de IA o una clave de API.',
         action: 'Conectar',
       },
@@ -3427,7 +3434,7 @@ const es = {
       phoneSuccessTitle: "Contraseña restablecida",
       phoneSuccessDescription: "Tu contraseña ha sido restablecida. Ahora puedes iniciar sesión con tu nueva contraseña.",
       noDeliveryTitle: "Aquí no se puede enviar un enlace de restablecimiento por correo",
-      noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace para restablecer la contraseña puede llegarle. Pida ayuda a un administrador: puede establecerle una nueva contraseña en Configuración → Usuarios.",
+      noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace para restablecer la contraseña puede llegarle. Pida ayuda a un administrador: puede establecerle una nueva contraseña en Configuración → Usuarios y organización → Usuarios.",
     },
     resetPassword: {
       title: "Establecer nueva contraseña",
@@ -4828,7 +4835,7 @@ const es = {
     remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",
+    seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Configuración de la empresa → Idioma y región.",
   },
   deploymentNotice: {
     title: "Este servidor guarda sus datos y secretos en su propio disco",
@@ -5304,6 +5311,7 @@ const es = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Esta aprobación recopila datos de la decisión: ábrela para decidir.',
     recordUnresolvable: 'Este registro no se puede abrir',
     loadMore: 'Cargar más',
     loadingMore: 'Cargando…',
@@ -6252,6 +6260,7 @@ const es = {
     relatedList: {
       sourceUnresolved: "No se pudo resolver el origen de datos de esta lista relacionada",
       parentUnreadable: "No se pudo leer el registro principal de esta lista relacionada",
+      parentAbsent: "Ningún registro «{{object}}» coincide con el vínculo principal de esta lista relacionada, así que no hay un registro principal del que listar registros relacionados.",
     },
     form: {
       sourceUnresolved: "No se pudo resolver el origen de datos de este formulario",

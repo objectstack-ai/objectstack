@@ -3037,6 +3037,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/sys-metadata-name-lock.live-postgres.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-name-lock.live-postgres.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-name-lock.live-postgres.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/sys-metadata-repository-13997-authored-at-canonicalisation.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5712,6 +5727,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/runtime/src/datasource-door-create-only-40125.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/datasource-door-create-only-40125.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/datasource-door-create-only-40125.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/runtime/src/datasource-door-driver-change-carry-forward-39737.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6449,6 +6479,21 @@
     {
       "file": "packages/services/service-messaging/src/recipient-resolver.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/sender-avatar.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/sender-avatar.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/sender-avatar.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

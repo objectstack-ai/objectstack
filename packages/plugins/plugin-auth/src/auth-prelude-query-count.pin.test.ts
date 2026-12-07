@@ -27,12 +27,12 @@
  *
  *  1. **The shared prelude** — `resolveAuthzContext` with the in-process
  *     session read, exactly as the REST door (`rest-server.ts`) and the runtime
- *     dispatcher call it: 8 reads in 4 round trips. Before #24061 it was 11 in
+ *     dispatcher call it: 8 reads in 3 round trips. Before #24061 it was 11 in
  *     7: the jwt plugin's `/get-session` header hook signed a JWT the caller
  *     discarded (two `sys_jwks` reads), and the session row's `token` was read
  *     back although the session had just been found BY that token.
  *  2. **The `/auth/me/*` faces' resolver** (`makeExecutionContextResolver`,
- *     `@objectstack/plugin-hono-server`) — the same 8 in 4. Before, 17 in 9: it
+ *     `@objectstack/plugin-hono-server`) — the same 8 in 3. Before, 17 in 9: it
  *     resolved the grants a second time, outside any request scope.
  *  3. **The HTTP `/get-session`** still carries `set-auth-jwt`, signed by the
  *     stored key; the keyring is read once and then held.
@@ -42,7 +42,7 @@
  *     header was signed with is retired through the engine, and the next
  *     `/get-session` signs with a new one.
  *  6. **A principal holding a direct grant pays the same prelude** — the
- *     same 8 reads in 4 round trips, whatever display formula
+ *     same 8 reads in 3 round trips, whatever display formula
  *     `sys_user_permission_set` declares. The resolver's grant read projects
  *     the columns it decides on, so a formula it does not name is never
  *     computed there: the case declares a title that reads ONE hop through
@@ -53,23 +53,33 @@
  *     for it** — `sys_member` ships a record title that reads the person
  *     through `user_id`, and its row backs every case above. The resolver's
  *     membership reads project the columns it decides on, so the title is
- *     never computed there: the same 8 reads in 4 round trips.
+ *     never computed there: the same 8 reads in 3 round trips.
  *
  * The counts are exact on purpose: a change that issues a read the prelude did
  * not issue turns 1 or 2 red. A change that REMOVES one turns them red too —
  * lower the number in the same change and say which read went.
+ *
+ * [#39981] The round trips went 4 → 3 with no read added or removed: the
+ * activation ledger read (`sys_metadata_activation`) is issued in the grant
+ * wave, keyed by type alone, where it used to wait on that wave for the names
+ * it was keyed by. The 8 reads are the same 8. The last describe of this file
+ * pins that a warm `/get-session` answers byte for byte what it answered
+ * before that move, on six principals.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { resolveAuthzContext } from '@objectstack/core';
+import { ADMIN_FULL_ACCESS } from '@objectstack/spec';
+import { resolveAuthzContext, resetPlatformAdminEmailMemo } from '@objectstack/core';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { makeExecutionContextResolver } from '@objectstack/plugin-hono-server';
 import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
+import { createMemoryEngine } from './impersonation-bearer-rotation.test';
+import { bootMintFixture, MINT_BASE, type MintFixture } from './principal-session-mint-test-support';
 
 const BASE = 'http://localhost:3000';
 const AUTH = `${BASE}/api/v1/auth`;
@@ -238,7 +248,10 @@ async function signedInRig(options: RigOptions = {}) {
   return { engine, manager, probe, cookie, headers, prelude, userId: session.user.id as string };
 }
 
-/** The 8 reads of the prelude: the session row, the user row, the grant wave, the activation ledger. */
+/**
+ * The 8 reads of the prelude, in 3 round trips: the session row, the user row,
+ * then the grant wave with the activation ledger in it ([#39981]).
+ */
 const PRELUDE_READS = {
   sys_session: 1,
   sys_user: 2,
@@ -249,7 +262,7 @@ const PRELUDE_READS = {
 };
 
 describe('[#24061] one authenticated request\'s prelude, counted on a real engine', () => {
-  it('the shared prelude (REST, dispatcher): 8 reads in 4 round trips, no keyring read', async () => {
+  it('the shared prelude (REST, dispatcher): 8 reads in 3 round trips, no keyring read', async () => {
     const { probe, prelude, userId } = await signedInRig();
 
     const run = await probe.measure(prelude);
@@ -258,10 +271,10 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect((run.result as any).tenantId).toBe('org_prelude');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
     expect(run.objects).toHaveLength(8);
-    expect(run.legs).toBe(4);
+    expect(run.legs).toBe(3);
   }, 60_000);
 
-  it('the /auth/me/* resolver: the same 8 reads in 4 round trips — the grants resolved once', async () => {
+  it('the /auth/me/* resolver: the same 8 reads in 3 round trips — the grants resolved once', async () => {
     const { engine, manager, probe, headers, userId } = await signedInRig();
     const resolveCtx = makeExecutionContextResolver({
       getService: <T,>(name: string) => ({ auth: manager, objectql: engine } as Record<string, unknown>)[name] as T,
@@ -273,14 +286,14 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect(run.result?.tenantId).toBe('org_prelude');
     expect(run.result?.positions).toContain('org_owner');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
-    expect(run.legs).toBe(4);
+    expect(run.legs).toBe(3);
   }, 60_000);
 
   describe.each([
     ['as declared', false],
     ['with a title that reads one hop through user_id', true],
   ])('a principal holding a direct grant, its title %s', (_title, oneHopGrantTitle) => {
-    it('the shared prelude: the same 8 reads in 4 round trips', async () => {
+    it('the shared prelude: the same 8 reads in 3 round trips', async () => {
       const { engine, probe, prelude, userId } = await signedInRig({ directGrant: true, oneHopGrantTitle });
       // The grant is real, and its title formula is computed on a read that does
       // not project it — so the hop, where declared, is live on this engine.
@@ -293,11 +306,11 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
       expect((run.result as any).userId).toBe(userId);
       expect((run.result as any).tenantId).toBe('org_prelude');
       expect(tally(run.objects)).toEqual(PRELUDE_READS);
-      expect(run.legs).toBe(4);
+      expect(run.legs).toBe(3);
     }, 60_000);
   });
 
-  it('[#30454] the shipped sys_member title reads one hop through user_id, and the prelude still pays 8 reads in 4 round trips', async () => {
+  it('[#30454] the shipped sys_member title reads one hop through user_id, and the prelude still pays 8 reads in 3 round trips', async () => {
     const { engine, probe, prelude, userId } = await signedInRig();
     const source = String((authIdentityObjects as any[]).find((o) => o?.name === 'sys_member')?.fields?.display_title?.expression?.source);
     expect(source).toContain('record.user_id.name');
@@ -310,7 +323,23 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
 
     expect((run.result as any).positions).toContain('org_owner');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
-    expect(run.legs).toBe(4);
+    expect(run.legs).toBe(3);
+  }, 60_000);
+
+  it('[#39981] a position the ledger switched off on SQLite (stored 0) is still dropped: the same 8 reads in 3 round trips', async () => {
+    const { engine, probe, prelude } = await signedInRig();
+    // `org_owner` is the membership's role; the ledger row is read in the grant
+    // wave, keyed by type alone, and its `active` is judged as the driver stores it.
+    await engine.insert('sys_metadata_activation', { id: 'act_owner', metadata_type: 'position', name: 'org_owner', active: false }, SYS);
+    const [row] = (await engine.find('sys_metadata_activation', { where: { name: 'org_owner' }, ...SYS })) as any[];
+    expect(row?.active === false || row?.active === 0, 'the row reads switched off').toBe(true);
+
+    const run = await probe.measure(prelude);
+
+    expect((run.result as any).positions).not.toContain('org_owner');
+    expect((run.result as any).positions).toContain('everyone');
+    expect(tally(run.objects)).toEqual(PRELUDE_READS);
+    expect(run.legs).toBe(3);
   }, 60_000);
 
   it('the HTTP /get-session still carries set-auth-jwt, and reads the keyring once', async () => {
@@ -323,11 +352,11 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     // key rows, then the `private_key` readback.
     const first = await probe.measure(getSession);
     expect(tally(first.objects)).toEqual({ ...PRELUDE_READS, sys_jwks: 2 });
-    expect(first.legs).toBe(6);
+    expect(first.legs).toBe(5);
     // …and holds it: the next signature reads no key at all.
     const again = await probe.measure(getSession);
     expect(tally(again.objects)).toEqual(PRELUDE_READS);
-    expect(again.legs).toBe(4);
+    expect(again.legs).toBe(3);
 
     for (const response of [first.result, again.result]) {
       const jwt = response.headers.get('set-auth-jwt');
@@ -363,4 +392,239 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect(after).not.toBe(before);
     expect(((await engine.find('sys_jwks', { ...SYS })) as unknown[]).length).toBe(2);
   }, 60_000);
+});
+
+// ── [#39981] The answer a warm /get-session gives, before and after the ledger
+// read joined the grant wave ─────────────────────────────────────────────────
+//
+// The rig above has no security catalog, so no position binds a set there. The
+// cases below run on the in-memory engine of `impersonation-bearer-rotation.test.ts`
+// through `bootMintFixture` (a real `AuthManager`), whose catalog is derived from
+// its own `sys_position` / `sys_permission_set` rows. Each asserts the
+// get-session BODY in full (volatile ids, tokens and instants replaced by
+// placeholders), recorded from the version before the move (`origin/main`
+// 5219f448, the ledger read in a round of its own) on these exact fixtures — so
+// the body must not move — and the round the ledger read starts in. A read
+// starting while none is in flight opens a round; `sys_jwks` is left out of the
+// count, because that double's keyring cache never holds and the keyring is read
+// on every get-session there.
+
+const MINT_EMAIL = 'mint.23772@example.com';
+const MINT_PASSWORD = 'S3cure!Passw0rd-23772';
+const ENVS = ['OS_TENANCY_POSTURE', 'OS_MULTI_ORG_ENABLED', 'OS_PLATFORM_OWNER_EMAIL'] as const;
+
+interface Recorded { object: string; round: number }
+
+/** Count rounds on the fixture's engine: a read starting while none is in flight opens one. */
+function recordRounds(engine: any): { calls: Recorded[]; arm(): void; disarm(): void } {
+  const calls: Recorded[] = [];
+  let armed = false;
+  let inFlight = 0;
+  let rounds = 0;
+  for (const verb of ['find', 'findOne', 'count', 'insert', 'update', 'delete']) {
+    const original = engine[verb];
+    engine[verb] = async (...args: any[]) => {
+      if (!armed) return original.apply(engine, args);
+      if (args[0] === 'sys_jwks') return original.apply(engine, args);
+      if (inFlight === 0) rounds += 1;
+      inFlight += 1;
+      calls.push({ object: args[0], round: rounds });
+      try {
+        await new Promise((r) => setTimeout(r, 1));
+        return await original.apply(engine, args);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+  }
+  return {
+    calls,
+    arm() { calls.length = 0; rounds = 0; armed = true; },
+    disarm() { armed = false; },
+  };
+}
+
+interface Booted { fx: MintFixture; tables: Map<string, any[]>; bearer: string; session: Record<string, unknown> }
+
+async function bootSignedIn(): Promise<Booted> {
+  const fx = await bootMintFixture(createMemoryEngine as any);
+  const res = await fx.manager.handleRequest(new Request(`${fx.origin}${MINT_BASE}/sign-in/email`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: fx.origin },
+    body: JSON.stringify({ email: MINT_EMAIL, password: MINT_PASSWORD }),
+  }));
+  if (res.status !== 200) throw new Error(`sign-in answered ${res.status}`);
+  const bearer = res.headers.get('set-auth-token');
+  if (!bearer) throw new Error('sign-in handed out no bearer token');
+  const session = fx.row(decodeURIComponent(bearer).split('.')[0]);
+  if (!session) throw new Error('no sys_session row for the bearer token');
+  return { fx, tables: fx.engine.tables as Map<string, any[]>, bearer, session };
+}
+
+const rows = (b: Booted, table: string): any[] => {
+  if (!b.tables.has(table)) b.tables.set(table, []);
+  return b.tables.get(table)!;
+};
+
+/** The body with the values a run mints (ids, token, instants) replaced by placeholders. */
+function normalised(body: unknown, b: Booted): unknown {
+  const swap: Record<string, string> = { [b.fx.userId]: 'USER_ID', [String(b.session.id)]: 'SESSION_ID', [String(b.session.token)]: 'SESSION_TOKEN' };
+  return JSON.parse(JSON.stringify(body ?? null), (_key, value) => {
+    if (typeof value !== 'string') return value;
+    if (value in swap) return swap[value];
+    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value) ? 'INSTANT' : value;
+  });
+}
+
+/** Org `org_default` (the Default Organization), active on the session, the user a member of it. */
+function inDefaultOrganization(b: Booted): void {
+  rows(b, 'sys_organization').push({ id: 'org_default', slug: 'default', name: 'Default' });
+  rows(b, 'sys_member').push({ id: 'mem_1', user_id: b.fx.userId, organization_id: 'org_default', role: 'member' });
+  b.session.active_organization_id = 'org_default';
+}
+
+/** A position `sales_rep` bound to a set `sales_access`, held in the active org, and a direct admin grant. */
+function withPositionsAndSets(b: Booted): void {
+  inDefaultOrganization(b);
+  rows(b, 'sys_permission_set').push(
+    { id: 'pst_sales', name: 'sales_access' },
+    { id: 'pst_admin', name: ADMIN_FULL_ACCESS },
+  );
+  rows(b, 'sys_position').push({ id: 'pos_sales', name: 'sales_rep' });
+  rows(b, 'sys_position_permission_set').push({ id: 'pps_1', position_id: 'pos_sales', permission_set_id: 'pst_sales' });
+  rows(b, 'sys_user_position').push({ id: 'up_1', user_id: b.fx.userId, position: 'sales_rep', organization_id: 'org_default' });
+  rows(b, 'sys_user_permission_set').push({
+    id: 'ups_1', user_id: b.fx.userId, permission_set: ADMIN_FULL_ACCESS, organization_id: 'org_default',
+  });
+}
+
+/**
+ * The answers recorded before this change, one per case. Only `positions`,
+ * `isPlatformAdmin` and the active organization differ between the signed-in
+ * cases; the rest of the body is spelled once.
+ */
+const signedIn = (positions: string[], isPlatformAdmin: boolean, activeOrganizationId?: string) => ({
+  status: 200,
+  body: {
+    user: {
+      name: 'Mint Human',
+      email: MINT_EMAIL,
+      emailVerified: false,
+      createdAt: 'INSTANT',
+      updatedAt: 'INSTANT',
+      role: 'user',
+      banned: false,
+      id: 'USER_ID',
+      positions,
+      isPlatformAdmin,
+    },
+    session: {
+      expiresAt: 'INSTANT',
+      token: 'SESSION_TOKEN',
+      createdAt: 'INSTANT',
+      updatedAt: 'INSTANT',
+      ipAddress: '127.0.0.1',
+      userAgent: '',
+      userId: 'USER_ID',
+      ...(activeOrganizationId ? { activeOrganizationId } : {}),
+      id: 'SESSION_ID',
+    },
+  },
+});
+const SIGNED_OUT = { status: 401, body: { success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in first' } } };
+
+const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; rounds: number; readsTheLedger?: boolean }> = [
+  {
+    name: 'a plain member',
+    arrange: () => {},
+    answer: signedIn(['everyone'], false),
+    // session · user · grants and ledger (was 4: the ledger after the grants)
+    rounds: 3,
+    readsTheLedger: true,
+  },
+  {
+    name: 'a member holding positions and permission sets',
+    arrange: withPositionsAndSets,
+    answer: signedIn(['platform_admin', 'org_member', 'sales_rep', 'everyone'], true, 'org_default'),
+    // session · user · grants and ledger · the Default Organization (the grant is
+    // owned by it). A real engine memoises that read; this double has no registry.
+    rounds: 4,
+    readsTheLedger: true,
+  },
+  {
+    name: 'a switched-off position',
+    arrange: (b) => {
+      withPositionsAndSets(b);
+      rows(b, 'sys_metadata_activation').push({ id: 'act_1', metadata_type: 'position', name: 'sales_rep', active: false });
+    },
+    answer: signedIn(['platform_admin', 'org_member', 'everyone'], true, 'org_default'),
+    // session · user · grants and ledger · the Default Organization (the grant is
+    // owned by it). A real engine memoises that read; this double has no registry.
+    rounds: 4,
+    readsTheLedger: true,
+  },
+  {
+    name: 'a switched-off permission set',
+    arrange: (b) => {
+      withPositionsAndSets(b);
+      rows(b, 'sys_metadata_activation').push({ id: 'act_1', metadata_type: 'permission', name: ADMIN_FULL_ACCESS, active: false });
+    },
+    answer: signedIn(['org_member', 'sales_rep', 'everyone'], false, 'org_default'),
+    // session · user · grants and ledger · the Default Organization (the grant is
+    // owned by it). A real engine memoises that read; this double has no registry.
+    rounds: 4,
+    readsTheLedger: true,
+  },
+  {
+    name: 'an expired session',
+    arrange: (b) => { b.session.expires_at = new Date(Date.now() - 60_000).toISOString(); },
+    answer: SIGNED_OUT,
+    rounds: 1,
+  },
+  {
+    name: 'a session whose user is gone',
+    arrange: (b) => { b.tables.set('sys_user', rows(b, 'sys_user').filter((r) => r.id !== b.fx.userId)); },
+    answer: SIGNED_OUT,
+    rounds: 2,
+  },
+];
+
+describe('[#39981] a warm get-session: the activation ledger read joins the grant reads, the answer does not move', () => {
+  let ambient: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    ambient = Object.fromEntries(ENVS.map((k) => [k, process.env[k]]));
+    for (const k of ENVS) delete process.env[k];
+    resetPlatformAdminEmailMemo();
+  });
+  afterEach(() => {
+    for (const k of ENVS) {
+      if (ambient[k] === undefined) delete process.env[k];
+      else process.env[k] = ambient[k];
+    }
+    resetPlatformAdminEmailMemo();
+  });
+
+  for (const c of CASES) {
+    it(c.name, async () => {
+      const b = await bootSignedIn();
+      const headers = { authorization: `Bearer ${b.bearer}` };
+      c.arrange(b);
+      // Warm: the first get-session after a sign-in also writes (activity, keyring).
+      await b.fx.getSession(headers);
+      const recorder = recordRounds(b.fx.engine);
+      recorder.arm();
+      const res = await b.fx.getSession(headers);
+      recorder.disarm();
+      const answer = { status: res.status, body: normalised(res.body, b) };
+      expect(answer).toEqual(c.answer);
+      // Byte for byte, key order included.
+      expect(JSON.stringify(answer)).toBe(JSON.stringify(c.answer));
+      expect(Math.max(0, ...recorder.calls.map((r) => r.round)), 'serial store rounds').toBe(c.rounds);
+      if (c.readsTheLedger) {
+        const ledger = recorder.calls.filter((r) => r.object === 'sys_metadata_activation');
+        const grants = recorder.calls.find((r) => r.object === 'sys_user_permission_set');
+        expect(ledger.map((r) => r.round), 'the ledger is read once, in the grant reads\' round').toEqual([grants?.round]);
+      }
+    });
+  }
 });

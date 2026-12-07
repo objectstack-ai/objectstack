@@ -632,6 +632,7 @@
     "listViewGroupOrderColumn (function)",
     "misplacedDefaultPageRefusal (function)",
     "navItemVisibleDataNeedsDataSource (function)",
+    "navigationTargetRefusal (function)",
     "normalizeDatasetTerm (function)",
     "normalizeFilterOperator (function)",
     "normalizeInlineAction (function)",

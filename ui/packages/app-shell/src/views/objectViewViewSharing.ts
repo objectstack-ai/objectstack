@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { buildAddViewSpec } from './objectViewTabs.js';
 import { saveAndPublishRuntimeMetadata, unwrapDraftBody, viewEnvelope } from './runtime-metadata-persistence.js';
+import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
 import { designModeItemKey, useDesignModeActive, useDesignModeChange, useDesignModeRefusal } from '../layout/designMode.js';
 import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
@@ -88,7 +89,11 @@ export function useViewSharing({
 
     /** Save and publish a new shared view; `false` when nothing was written. */
     const publishNew = useCallback(async (name: string, env: Record<string, unknown>): Promise<boolean> => {
-        const outcome = await saveAndPublishRuntimeMetadata('view', name, env, { metadataClient, dataSource, objectName, app });
+        const outcome = await saveAndPublishRuntimeMetadata('view', name, env, {
+            metadataClient, dataSource, objectName, app,
+            // objectstack#40125 — a new view: a name its package holds is refused, never published over.
+            createOnly: true,
+        });
         if (outcome === 'pending-draft') {
             toast.error(t('form.saveError'), {
                 description: t('view.switcher.shareNameTaken', {
@@ -112,6 +117,11 @@ export function useViewSharing({
         } catch (err) {
             // objectstack#38149 — no package took it: nothing was written.
             if (reportViewNotSaved(err, language)) return false;
+            // objectstack#40125 — the name is taken in its package: nothing was written.
+            if (isRuntimeCreateTaken(err)) {
+                toast.error(t('form.saveError'), { description: await runtimeCreateTakenText(err, metadataClient, language) });
+                return false;
+            }
             console.error('[ObjectView] Failed to create a shared view:', err);
             toast.error(t('form.saveError'), {
                 description: viewSaveRefusalText(err, t),

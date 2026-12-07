@@ -28,6 +28,7 @@ import { assertActorReferenceResolves } from './actor-reference.js';
 import { USER_OBJECT } from './recipient-locale.js';
 import { DeviceRegistry } from './device-registry.js';
 import { BuiltinNotificationTemplates, type BuiltinNotificationTemplate } from './template-renderer.js';
+import { assertBuiltinTemplatePlacements } from './notification-template-placement.js';
 import { NotificationTopicRegistry, type NotificationTopicDescriptor } from './notification-topic-registry.js';
 import type {
     RegisterDeviceRequest,
@@ -426,6 +427,8 @@ export class MessagingService {
      * `{{ name }}` or `{{ payload.name }}`.
      */
     registerBuiltinTemplates(templates: readonly BuiltinNotificationTemplate[]): void {
+        // The save-time placement judge, applied to code-declared rows too.
+        assertBuiltinTemplatePlacements(templates);
         this.builtinTemplates.register(templates);
     }
 

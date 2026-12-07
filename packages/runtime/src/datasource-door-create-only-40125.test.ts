@@ -1,0 +1,173 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#40125] The Setup datasource door's create is a CREATE, and its save says
+ * so (`createOnly`), on the REAL kernel save.
+ *
+ * The create carried only the first-write pin (`parentVersion: null`), which
+ * asks for no PUBLISHED row of the name. The door's own "already exists" check
+ * reads the registered datasources, which a pending draft is not among. So a
+ * pending DRAFT of the name in the landing package passed both, and the
+ * datasource was published beside it, where the draft's later publish would
+ * replace it. With `createOnly` that draft refuses the create; the door answers
+ * its own already-exists refusal, which names the datasource once, and stores
+ * nothing.
+ *
+ * Composition, as `datasource-door-driver-change-carry-forward-39737.test.ts`:
+ * `DatasourceAdminServicePlugin` with the real `ObjectStackProtocolImplementation`
+ * as its `protocol` service, over one stub engine holding `sys_metadata`. The
+ * landing package is a writable package the engine's registry lists. The draft
+ * is seeded through the real save in draft mode.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  assertEngineDeleteDispatch,
+  assertEngineFindOnePredicate,
+  assertEngineUpdateDispatch,
+} from '@objectstack/metadata-core';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { DatasourceAdminServicePlugin } from '@objectstack/service-datasource';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
+
+type Row = Record<string, any>;
+
+const whereValueMatches = (actual: unknown, want: unknown): boolean =>
+  want !== null && typeof want === 'object' && Array.isArray((want as { $in?: unknown }).$in)
+    ? (want as { $in: unknown[] }).$in.includes(actual)
+    : actual === want;
+
+const matches = (r: Row, where: Row = {}): boolean =>
+  Object.entries(where).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`engine double: no '${k}' combinator`);
+    return v === undefined || whereValueMatches(r[k], v);
+  });
+
+/** One stub engine over `sys_metadata`, serving both the kernel save and the door. */
+function makeEngine() {
+  const rows: Row[] = [];
+  let nextId = 0;
+  const drivers = new Map<string, unknown>();
+  const engine: any = {
+    rows,
+    async findOne(table: string, opts: { where: Row }) {
+      assertEngineFindOnePredicate(table, opts);
+      return rows.find((r) => matches(r, opts.where)) ?? null;
+    },
+    async find(_table: string, opts: { where?: Row; limit?: number }) {
+      const hits = rows.filter((r) => matches(r, opts?.where));
+      return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+    },
+    async insert(table: string, data: Row) {
+      if (table !== 'sys_metadata') return { id: 'side_table' };
+      const row = { id: `r_${++nextId}`, ...data };
+      rows.push(row);
+      return { id: row.id };
+    },
+    async update(table: string, data: Row, opts: { where: Row }) {
+      assertEngineUpdateDispatch(data, opts);
+      if (table !== 'sys_metadata') return { id: null };
+      const row = rows.find((r) => matches(r, opts.where));
+      if (!row) return { id: null };
+      Object.assign(row, data);
+      return { id: row.id };
+    },
+    async delete(_table: string, opts: { where: Row }) {
+      assertEngineDeleteDispatch(opts);
+      const i = rows.findIndex((r) => matches(r, opts.where));
+      if (i >= 0) rows.splice(i, 1);
+      return true;
+    },
+    async transaction<T>(cb: (ctx: any, info: { owned: boolean }) => Promise<T>): Promise<T> {
+      return cb(undefined, { owned: true });
+    },
+    async syncObjectSchema() { /* no DDL in this stub */ },
+    registerDriver: (driver: { name: string }) => void drivers.set(driver.name, driver),
+    unregisterDriver: (name: string) => drivers.delete(name),
+    getDriverByName: (name: string) => drivers.get(name),
+    registerDatasourceDef() {},
+    markDatasourceUnavailable() {},
+    clearDatasourceUnavailable() {},
+    registry: {
+      listItems: () => [],
+      isPackageDisabled: () => false,
+      getItem: () => undefined,
+      registerItem: () => {},
+      registerObject: () => {},
+    },
+  };
+  return engine;
+}
+
+const LANDING = 'com.acme.ops';
+const SQLITE = { driver: 'sqlite', config: { filename: ':memory:' } };
+
+async function boot() {
+  const engine = makeEngine();
+  const packages = new Map<string, unknown>([[LANDING, { manifest: { id: LANDING, version: '1.0.0', type: 'app', namespace: 'ops' } }]]);
+  engine.registry.getPackage = (id: string) => packages.get(id);
+  engine.registry.getAllPackages = () => [...packages.values()];
+  const registry = new Map<string, unknown>();
+  const metadata = {
+    get: async (_t: string, n: string) => registry.get(n),
+    list: async () => [...registry.values()],
+    register: async (_t: string, n: string, d: unknown) => void registry.set(n, d),
+    unregister: async (_t: string, n: string) => void registry.delete(n),
+  };
+  const driverFactory = {
+    supports: (_id: string) => true,
+    create: async (spec: { name: string }) => ({ driver: { name: spec.name } as never, connect: async () => {}, disconnect: async () => {} }),
+  };
+  const protocol = new ObjectStackProtocolImplementation(engine);
+  const services: Record<string, unknown> = { metadata, data: engine, protocol };
+  const ctx: any = {
+    getService: (name: string) => {
+      if (name in services) return services[name];
+      throw new Error(`no service ${name}`);
+    },
+    registerService: (name: string, svc: unknown) => void (services[name] = svc),
+    trigger: async () => {},
+    logger: { warn() {}, info() {}, error() {}, debug() {} },
+  };
+  const plugin = new DatasourceAdminServicePlugin({ driverFactory: driverFactory as never });
+  await plugin.init(ctx);
+  const door = services['datasource-admin'] as {
+    createDatasource(input: Row, secret?: unknown, landing?: { package?: string }): Promise<Row>;
+  };
+  const rows = (name: string) => engine.rows
+    .filter((r: Row) => r.type === 'datasource' && r.name === name)
+    .map((r: Row) => ({ package_id: r.package_id ?? null, state: r.state, metadata: r.metadata }));
+  return { door, protocol, rows, registry };
+}
+
+describe('[#40125] the Setup datasource create over the real kernel save: a pending draft of the name takes it', () => {
+  it('refuses the create with the door\'s own already-exists refusal, and stores nothing beside the draft', async () => {
+    const b = await boot();
+    await b.protocol.saveMetaItem({
+      type: 'datasource', name: 'wh', item: { name: 'wh', label: 'Held draft', ...SQLITE }, mode: 'draft', packageId: LANDING,
+    } as any);
+    const before = b.rows('wh');
+    expect(before.map((r: Row) => [r.package_id, r.state])).toEqual([[LANDING, 'draft']]);
+
+    const err: any = await b.door.createDatasource({ name: 'wh', label: 'Warehouse', ...SQLITE }, undefined, { package: LANDING })
+      .then(() => null, (e: unknown) => e);
+
+    expect(err, 'the create was taken').not.toBeNull();
+    expect({ code: err.code, status: err.status, reason: err.details?.reason })
+      .toEqual({ code: 'DATASOURCE_ADMIN_ERROR', status: 400, reason: 'already_exists' });
+    expect(String(err.message).split('wh').length - 1, 'the sentence names the datasource once').toBe(1);
+    expect(b.rows('wh')).toEqual(before);
+    expect(b.registry.has('wh')).toBe(false);
+  });
+
+  it('CONTROL — a name the landing package holds no row of is created and published there', async () => {
+    const b = await boot();
+    await b.protocol.saveMetaItem({
+      type: 'datasource', name: 'other', item: { name: 'other', label: 'Other draft', ...SQLITE }, mode: 'draft', packageId: LANDING,
+    } as any);
+
+    await b.door.createDatasource({ name: 'wh', label: 'Warehouse', ...SQLITE }, undefined, { package: LANDING });
+
+    expect(b.rows('wh').map((r: Row) => [r.package_id, r.state])).toEqual([[LANDING, 'active']]);
+  });
+});

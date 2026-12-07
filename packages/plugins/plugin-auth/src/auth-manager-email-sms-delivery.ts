@@ -540,5 +540,5 @@ export async function renderPhoneSmsBody(
     organizationId = null;
   }
   const template = await resolvePhoneSmsTemplateBody(this.getDataEngine(), topic, locale, organizationId);
-  return interpolatePhoneSms(template, data);
+  return interpolatePhoneSms(template, data, topic);
 }

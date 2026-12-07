@@ -157,6 +157,7 @@ import {
   checkAiChatNavParams,
   checkAppSingleAiChatEntry,
   checkAppNavGroupRenamedFrom,
+  navigationTargetRefusal,
   VIEW_METADATA_MEMBERS as SpecViewMetadataMembers,
   // objectui#12736 — the form option's spec shape: the form-view option.
   FormSelectOptionSchema as SpecFormSelectOptionSchema,
@@ -774,6 +775,10 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       ['checkAppSingleAiChatEntry', checkAppSingleAiChatEntry],
       // objectstack#39053: a navigation group's `renamedFrom` rules, on `AppComponentSchema`.
       ['checkAppNavGroupRenamedFrom', checkAppNavGroupRenamedFrom],
+      // objectstack#40180: the spec's navigation-target grammar (a refusal sentence or
+      // null), called inside `RowTableRowActionSchema`'s superRefine for a `url` row
+      // action's `target`. A function, not a schema: no default to strip.
+      ['navigationTargetRefusal', navigationTargetRefusal],
     ]);
 
     /**

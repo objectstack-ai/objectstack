@@ -427,7 +427,7 @@ export function StudioMetadataArea({
   onHeldEditChange,
   onReviewChanges,
 }: StudioMetadataAreaProps): React.ReactElement {
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
   const locale = useMetadataLocale();
   // objectstack#37565 — whoever may open Setup has the leg's directory there.
   const toSetup = holdsSetupAccess(useStudioEntryPermissions());
@@ -476,8 +476,11 @@ export function StudioMetadataArea({
   // (ADR-0084, amended 2026-11-26): its addresses land there, once, whether
   // the URL is on the leg or the leg is where its query sends it. A principal
   // who may not open Setup keeps them here, on the leg.
+  // objectstack#40005 — the redirect only settles the address, so a page's
+  // arrival (a "New similar" copy's landing strip, riding the navigation's
+  // state) crosses it: a replace with no state would land the page bare.
   const redirect = areaLocationRedirect(segment, rest, search);
-  if (redirect) return <Navigate to={toSetup ? studioAddressAfterSetupMove(redirect) : redirect} replace />;
+  if (redirect) return <Navigate to={toSetup ? studioAddressAfterSetupMove(redirect) : redirect} replace state={state} />;
   const moved = toSetup && segment === STUDIO_ALL_PACKAGES_SEGMENT ? studioAllLegSetupRedirect(rest, search) : null;
   if (moved) return <Navigate to={moved} replace />;
   // A page must not offer a write before the package's state is known.

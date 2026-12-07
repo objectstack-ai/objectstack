@@ -331,7 +331,7 @@ describe("the app's own New saves into the app's package, as a new view does (ob
       'report',
       'payment_analysis',
       { ...DRAFT, name: 'payment_analysis' },
-      { mode: 'draft', ifNoneMatch: '*', packageId: PKG },
+      { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: PKG },
     );
     expect(client.publish).toHaveBeenCalledWith('report', 'payment_analysis', { packageId: PKG });
     expect(doors.ensure).not.toHaveBeenCalled();
@@ -348,11 +348,26 @@ describe("the app's own New saves into the app's package, as a new view does (ob
       'report',
       'payment_analysis',
       { ...DRAFT, name: 'payment_analysis' },
-      { mode: 'draft', ifNoneMatch: '*', packageId: `${PKG}.custom` },
+      { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: `${PKG}.custom` },
     );
     expect(client.publish).toHaveBeenCalledWith('report', 'payment_analysis', { packageId: `${PKG}.custom` });
     expect(saveAndPublish).not.toHaveBeenCalled();
     expect(toastInfo).not.toHaveBeenCalled();
+  });
+
+  // objectstack#40125 — the report save is a create: a name its package holds
+  // (published, or a pending draft) is refused in the taken-name sentence.
+  it('a name the package already holds: Save is refused with the taken-name sentence, and nothing is published', async () => {
+    client.save.mockRejectedValueOnce(Object.assign(new Error('report/payment_analysis: this save is a create (createOnly)'), { status: 409, code: 'METADATA_CONFLICT' }));
+    mount();
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(client.save).toHaveBeenCalledWith('report', 'payment_analysis', expect.anything(), expect.objectContaining({ createOnly: true, packageId: PKG }));
+    const [, options] = toastError.mock.calls[0] as unknown as [string, { description: string }];
+    expect(options.description).toContain('“payment_analysis”');
+    expect(options.description.split('payment_analysis').length - 1).toBe(1);
+    expect(client.publish).not.toHaveBeenCalled();
+    expect(screen.getByTestId('where')).not.toHaveTextContent('/apps/crm/report/payment_analysis');
   });
 
   // objectstack#38149 (decisions Q-b of topic objectstack#37424, answered C):
@@ -388,7 +403,7 @@ describe("the app's own New saves into the app's package, as a new view does (ob
       'report',
       'payment_analysis',
       { ...DRAFT, name: 'payment_analysis' },
-      { mode: 'draft', ifNoneMatch: '*', packageId: 'app.alpha' },
+      { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: 'app.alpha' },
     );
     expect(saveAndPublish).not.toHaveBeenCalled();
   });
@@ -490,7 +505,7 @@ describe("opened from Studio's report list (objectstack#36906, decision 13)", ()
       'report',
       'payment_analysis',
       { ...DRAFT, name: 'payment_analysis' },
-      { mode: 'draft', ifNoneMatch: '*', packageId: PKG },
+      { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: PKG },
     );
     expect(client.publish).toHaveBeenCalledWith('report', 'payment_analysis', { packageId: PKG });
     expect(doors.ensure).not.toHaveBeenCalled();
@@ -512,7 +527,7 @@ describe("opened from Studio's report list (objectstack#36906, decision 13)", ()
       'report',
       'payment_analysis',
       { ...DRAFT, name: 'payment_analysis' },
-      { mode: 'draft', ifNoneMatch: '*', packageId: `${PKG}.custom` },
+      { mode: 'draft', ifNoneMatch: '*', createOnly: true, packageId: `${PKG}.custom` },
     );
     expect(saveAndPublish).not.toHaveBeenCalled();
     expect(toastInfo).not.toHaveBeenCalled();

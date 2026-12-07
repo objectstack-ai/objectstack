@@ -988,17 +988,17 @@ The first five start expanded and the last five collapsed. The retired
 and a contribution still naming it is appended at the top level with the
 `nav_contribution_group_missing` warning.
 
-**Exchange Rates** (`sys_exchange_rate`, under Localization) holds an organization's dated rates, editable by
-its administrators. One row means 1 unit of the home currency (Localization → Default currency) = `rate` units
-of the row's currency, from its effective date until a later row for that currency. To record a month's rates,
+**Exchange Rates** (`sys_exchange_rate`, under Setup → Currency & Units) holds an organization's dated rates, editable by
+its administrators. One row means 1 unit of the home currency
+(Setup → Company Settings → Language & Region → Default currency) = `rate` units of the row's currency, from its effective date until a later row for that currency. To record a month's rates,
 add one row per currency with the first day of the month as the effective date; a correction is an edit to that
 row, and every change lands in the audit log.
 
 **Working Calendars** (`sys_work_calendar`, after Exchange Rates) holds an organization's working calendars
 (ADR-0157): each one's working periods per weekday, in the calendar's time zone; the span its holidays are
 entered for (Maintained From to Maintained Through); and whether it is the default, which a calculation that
-names no calendar uses. The create form opens with the organization's time zone (Localization → Default
-timezone) in the Time Zone field. The **Needs Maintenance** list shows every calendar whose span ends within 60
+names no calendar uses. The create form opens with the organization's time zone
+(Setup → Company Settings → Language & Region → Default timezone) in the Time Zone field. The **Needs Maintenance** list shows every calendar whose span ends within 60
 days, so next year's holidays are entered before they are needed. **Calendar Exceptions**
 (`sys_work_calendar_exception`) holds a calendar's dated overrides, one row per calendar and date: a Day Off, or
 a Working Day carrying that date's full periods, such as a make-up workday. Its list page imports a year of

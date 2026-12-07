@@ -95,6 +95,11 @@ export async function findTakenIdentifier(
  * its own package already holds (`findTakenIdentifier` with `packageId`). A
  * type with its pillar's own sentence says that one; every other type says the
  * type-neutral one, naming the type by its translated label (`typeLabel`).
+ *
+ * objectstack#40125 — an item with no label of its own (a blank `label`, or
+ * the identifier standing in for one, as `findTakenIdentifier` returns it) is
+ * said in the sentence that names only the identifier: the label slot never
+ * repeats the identifier the sentence already quotes.
  */
 export function createTakenSentence(
   type: string,
@@ -102,16 +107,29 @@ export function createTakenSentence(
   taken: { name: string; label: string },
   locale: string,
 ): string {
-  const key = CREATE_TAKEN_KEYS.get(type);
-  return key
-    ? tFormat(key, locale, { name: taken.name, label: taken.label })
-    : tFormat('engine.studio.create.taken', locale, { type: typeLabel, name: taken.name, label: taken.label });
+  const label = taken.label.trim();
+  const keys = CREATE_TAKEN_KEYS.get(type) ?? CREATE_TAKEN_NEUTRAL_KEYS;
+  return label && label !== taken.name
+    ? tFormat(keys.labelled, locale, { type: typeLabel, name: taken.name, label })
+    : tFormat(keys.bare, locale, { type: typeLabel, name: taken.name });
 }
 
-const CREATE_TAKEN_KEYS: ReadonlyMap<string, string> = new Map([
-  ['permission', 'engine.studio.access.createTaken'],
-  ['object', 'engine.studio.data.createTaken'],
-  ['flow', 'engine.studio.auto.createTaken'],
+interface CreateTakenKeys {
+  /** The sentence naming the holder's label. */
+  labelled: string;
+  /** The sentence for a holder with no label of its own. */
+  bare: string;
+}
+
+const CREATE_TAKEN_NEUTRAL_KEYS: CreateTakenKeys = {
+  labelled: 'engine.studio.create.taken',
+  bare: 'engine.studio.create.takenNoLabel',
+};
+
+const CREATE_TAKEN_KEYS: ReadonlyMap<string, CreateTakenKeys> = new Map([
+  ['permission', { labelled: 'engine.studio.access.createTaken', bare: 'engine.studio.access.createTakenNoLabel' }],
+  ['object', { labelled: 'engine.studio.data.createTaken', bare: 'engine.studio.data.createTakenNoLabel' }],
+  ['flow', { labelled: 'engine.studio.auto.createTaken', bare: 'engine.studio.auto.createTakenNoLabel' }],
 ]);
 
 /**

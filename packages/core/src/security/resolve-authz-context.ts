@@ -1668,15 +1668,42 @@ export async function readDisabledCatalogNames(
   // packages hold may carry a row per holder: a read that comes back full is
   // read again, wider, until it is not — a row it cut off would leave a set
   // granting that its row switches off.
-  let limit = names.length * LEDGER_CATALOG_TYPES.length;
+  const rows = await readLedgerRowsWidening(ql, where, names.length * LEDGER_CATALOG_TYPES.length);
+  return disabledCatalogItemsOf(ql, rows);
+}
+
+/**
+ * Read `where` off the activation ledger with first bound `limit`, read again
+ * four times wider while the answer comes back full: a row a bounded read cut
+ * off would leave a set granting that its row switches off.
+ */
+async function readLedgerRowsWidening(ql: any, where: Record<string, unknown>, limit: number): Promise<any[]> {
   let rows = await tryFind(ql, METADATA_ACTIVATION_TABLE, where, limit);
   while (rows.length >= limit) {
     limit *= 4;
     rows = await tryFind(ql, METADATA_ACTIVATION_TABLE, where, limit);
   }
-  const catalog = rows.length > 0 ? securityCatalogReaderOf(ql) : undefined;
-  for (const row of rows) {
-    if (typeof row?.name !== 'string' || !(row.active === false || row.active === 0)) continue;
+  return rows;
+}
+
+/**
+ * The ledger's answer judged off `rows` — ledger rows of the catalog types as
+ * stored. With `names`, a row whose name is not one of them is not read, so
+ * the answer is the one a read keyed by those names gives
+ * ({@link readDisabledCatalogNames}), whatever else `rows` holds; without, the
+ * rows are that keyed read's own.
+ */
+async function disabledCatalogItemsOf(ql: any, rows: readonly any[], names?: readonly string[]): Promise<DisabledCatalogItems> {
+  const disabled: DisabledCatalogItems = {
+    positions: new Set<string>(),
+    permissionSets: new Set<string>(),
+    permissions: new Set<string>(),
+  };
+  const asked = names ? new Set(names) : undefined;
+  const named = rows.filter((row) => typeof row?.name === 'string' && (!asked || asked.has(row.name)));
+  const catalog = named.length > 0 ? securityCatalogReaderOf(ql) : undefined;
+  for (const row of named) {
+    if (!(row.active === false || row.active === 0)) continue;
     if (row.metadata_type === 'position') disabled.positions.add(row.name);
     else if (row.metadata_type === 'permission') {
       disabled.permissions.add(row.name);
@@ -1686,6 +1713,36 @@ export async function readDisabledCatalogNames(
     }
   }
   return disabled;
+}
+
+/**
+ * [#39981] The first bound of {@link readCatalogLedgerRows}. Over it, the read
+ * is taken again wider ({@link readLedgerRowsWidening}), never cut.
+ */
+const CATALOG_LEDGER_FIRST_READ_ROWS = 500;
+
+/**
+ * [#39981] EVERY catalog-type row of the activation ledger — positions and
+ * permission sets, switched off or not — in one read keyed by no name, so the
+ * read can be issued before the names it will be asked about are known: in
+ * `resolveUserAuthzGrants`'s first wave, beside the grant reads, instead of a
+ * round of its own after them. The rows are judged by
+ * {@link disabledCatalogItemsOf} exactly as {@link readDisabledCatalogNames}
+ * judges the rows its name-keyed read returns. The ledger holds one row per
+ * catalog item a deployment ever switched, so the read is bounded by the
+ * catalog, not by the request.
+ *
+ * `active` is judged in process, never in the `where`: a driver that stores the
+ * column as `0` is read by the same `=== false || === 0` test as before. An
+ * unregistered ledger reads as no row, unread ({@link ledgerUnregistered}).
+ */
+async function readCatalogLedgerRows(ql: any): Promise<any[]> {
+  if (ledgerUnregistered(ql)) return [];
+  return readLedgerRowsWidening(
+    ql,
+    { metadata_type: { $in: [...LEDGER_CATALOG_TYPES] } },
+    CATALOG_LEDGER_FIRST_READ_ROWS,
+  );
 }
 
 /**
@@ -2405,13 +2462,24 @@ export async function resolveUserAuthzGrants(
   // that skipped it, and since key scopes are refused (`keys.ts`) no caller
   // seeds `ai_seat`, so the read was already taken on every live path. The
   // batch-equivalence goldens that seeded both now record the read.
+  //
+  // [#39981] The activation ledger's catalog rows join this wave too
+  // ({@link readCatalogLedgerRows}): every position / permission row, keyed by
+  // no name, judged in §6a for exactly the names the ledger used to be asked
+  // about in a round of its own after this one. A failed ledger read is held
+  // here and raised in §6a: a switched-off permission set grants nothing,
+  // whoever holds it.
   const platformAdminConfig = resolvePlatformAdminEmails();
-  const [, members, userPositionRows, orgMembersLeg, upsRowsAll] = await Promise.all([
+  const [, members, userPositionRows, orgMembersLeg, upsRowsAll, ledgerLeg] = await Promise.all([
     getUserRow(),
     tryFind(ql, 'sys_member', { user_id: userId }, 200, undefined, MEMBER_ROW_COLUMNS),
     tryFind(ql, 'sys_user_position', { user_id: userId }, 200),
     tenantId ? tryFind(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
     tryFind(ql, 'sys_user_permission_set', { user_id: userId }, 100, undefined, GRANT_ROW_COLUMNS),
+    readCatalogLedgerRows(ql).then(
+      (rows): { ok: true; rows: any[] } => ({ ok: true, rows }),
+      (error: unknown): { ok: false; error: unknown } => ({ ok: false, error }),
+    ),
   ]);
 
   // [ADR-0151 D3] An AI service account is the agent principal of its own
@@ -2590,6 +2658,10 @@ export async function resolveUserAuthzGrants(
   // `grantAnchorsPlatformStanding` are called exactly as the envelope-building
   // pass below calls them. Pinned in
   // `resolve-authz-context.request-rounds.test.ts`.
+  //
+  // [#39981] The ledger's rows are read in Leg 1 now, keyed by no name; what
+  // this wave keeps of §6a is the in-process judging of those rows for the
+  // names above. The Default Organization read is the one read left here.
   const mayApply = (r: unknown): boolean =>
     grantAppliesInTenant(grantOrganizationOf(r), tenantId)
     || (anchorReadsDefaultOrganization && grantSetNameOf(r) === ADMIN_FULL_ACCESS && grantOrganizationOf(r) !== null);
@@ -2619,26 +2691,24 @@ export async function resolveUserAuthzGrants(
   //     Only a name the activation ledger switched off is dropped
   //     ({@link readDisabledCatalogNames}); a name with no ledger row is in
   //     effect, a membership-derived role (`org_owner`) included.
+  //
+  //     A switched-off permission set grants nothing, whoever holds it. The
+  //     rows are Leg 1's, so judging them costs no read and no leg.
   const readPositionLedger = async (): Promise<{
     namedByPosition: Map<string, string[]>;
     positionEntries: Map<string, SecurityCatalogEntry>;
     disabled: DisabledCatalogItems;
   }> => {
-    if (grants.positions.length === 0) {
-      return {
-        namedByPosition: new Map(),
-        positionEntries: new Map(),
-        disabled: { positions: new Set(), permissionSets: new Set(), permissions: new Set() },
-      };
-    }
-    // The definitions first (in-process), so the ONE ledger read can ask about
-    // every position and every set this resolution may grant.
+    // The definitions first (in-process), so the ledger's answer covers every
+    // position and every set this resolution may grant. The rows were read in
+    // Leg 1; only the names asked about are judged ({@link disabledCatalogItemsOf}).
     const { named: namedByPosition, entries: positionEntries } = await positionBoundSetNames(catalog, grants.positions);
-    const disabled = await readDisabledCatalogNames(
-      ql,
-      grants.positions,
-      [...ledgerSetNames, ...[...namedByPosition.values()].flat()],
-    );
+    if (!ledgerLeg.ok) throw ledgerLeg.error;
+    const disabled = await disabledCatalogItemsOf(ql, ledgerLeg.rows, [
+      ...grants.positions,
+      ...ledgerSetNames,
+      ...[...namedByPosition.values()].flat(),
+    ]);
     return { namedByPosition, positionEntries, disabled };
   };
   const [defaultOrganizationId, { namedByPosition, positionEntries, disabled }] = await Promise.all([

@@ -124,8 +124,16 @@
  *              body-edit time (`check-half-states.mjs` states the measurement), so `current` is the strongest
  *              reading REST allows, and the premise re-check the rule orders is what covers the rest. An
  *              unstamped `Ruled:` record counts as after (the safe direction).
- *   act        `present as it stands, premise re-check` on an `at-tier` and `current` row; every other row
- *              `re-run at tier before presenting`. The verdict stays the seat's, under the rule text.
+ *   ruled      the row STATE that overrides the tier when the card is still under a ruling: H73's reading through
+ *              the one shared reader (`rulingInBox`, `check-half-states.mjs`) — the newest ruling record, a body
+ *              `Ruled:` line, a `Ruling` first-line comment or a first-line `Ruling-ref:` comment citing a comment id
+ *              (trusted authors only; a `Ruling-ref:` grade citing none is not a ruling), that the body's `Prior rulings on this card:` line does not name (a card that re-entered
+ *              the box with a new question names it there, and reads as before). The row prints the ruling's id,
+ *              age and recorder and the lane intake that owns the exit; the summary counts these rows apart.
+ *   act        `ruled — exit owed, Ruling-ref <id>` on a `ruled` row, ⛔ never a re-run: the card owes its exit
+ *              (`dispatch-runbook.md` 〈出决策箱〉, the lane seat's act); `present as it stands, premise re-check`
+ *              on an `at-tier` and `current` row; every other row `re-run at tier before presenting`. The verdict
+ *              stays the seat's, under the rule text.
  *
  * ## Report-only — the exit is 0 on every completed or incomplete read
  *
@@ -140,8 +148,7 @@
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cardIntakeKeys, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, DECISION_INBOX_LABEL, latestMarkedComment, readSignatureLine, ruledRecords, seatNameId, seatIntakeKeys, signedSeatId, withSeatNumbers } from './check-half-states.mjs';
-import { classifyRulingComment, firstContentLine } from './check-prior-rulings.mjs';
+import { cardIntakeKeys, classifyRulingComment, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, DECISION_INBOX_LABEL, isRulingRefComment, latestMarkedComment, readSignatureLine, ruledRecords, rulingInBox, seatNameId, seatIntakeKeys, signedSeatId, withSeatNumbers } from './check-half-states.mjs';
 import { lastWriteStamp } from './post-stamped.mjs';
 import { repoIdForSlug } from './check-governed-merges.mjs';
 import { GOVERNED_APPROVERS, NARROWING_FACE_LINE, narrowingDeclarationsIn, recordAuthorTrusted, recordTrustedAuthors } from './check-governed-queue-guard.mjs';
@@ -576,14 +583,28 @@ const createdMs = (row) => {
 const byThreadOrder = (a, b) => createdMs(a) - createdMs(b) || Number(a?.id) - Number(b?.id);
 const minuteFloor = (ms) => Math.floor(ms / 60000) * 60000;
 
+// `isRulingRefComment` — a first-line `Ruling-ref:` record — is the shared reader's (`check-half-states.mjs`, beside
+// `classifyRulingComment` and `rulingInBox`), re-exported under the name this reader always gave it.
+export { isRulingRefComment };
+
+/** The act on a `ruled` row: the exit out of the box, by the ruling's id — ⛔ never a re-run. */
+export const DECISION_ACT_RULED_PREFIX = 'ruled — exit owed, Ruling-ref';
+export const decisionActRuled = (id) => `${DECISION_ACT_RULED_PREFIX} ${id ?? '?'}`;
+
 /**
- * A comment that records a maintainer ruling on its first content line, `Ruling-ref: …` (a grade set on a decision
- * card, a ruling quoted where a seat executes it). ⛔ Read on the first content line only, after the signature line
- * (`firstContentLine`): a claim or a triage audit carrying a `Ruling-ref:` line further down cites a ruling, and is
- * not one. Local to this reader: the prior-rulings reader keeps its three shapes.
+ * The ruling a box card is under (`rulingInBox`, the reading H73 takes) with what the `ruled` row prints beside it:
+ * where it was recorded, by whom (the recording comment's seat signature, else its login; a body record names the
+ * comment it points at when that comment is on the trusted thread), and the lane intake that owns the exit
+ * (`cardIntakeKeys`: `area:*` and the epic parent, ⛔ never a `domain:*`). Null when the card is not ruled. Pure.
  */
-export function isRulingRefComment(body) {
-  return /^Ruling-ref\s*[:：]/.test(firstContentLine(body));
+export function decisionRuling(card, comments, repo) {
+  const ruling = rulingInBox(card?.body ?? '', comments);
+  if (ruling === null) return null;
+  const row = ruling.row ?? comments.find((c) => String(c?.id) === ruling.id) ?? null;
+  const signed = row === null ? null : readSignatureLine(String(row.body ?? ''));
+  const recorder = signed !== null ? signedSeatId(signed) : row?.user?.login ?? null;
+  const intake = cardIntakeKeys(card, repo);
+  return { id: ruling.id, at: ruling.at, source: ruling.source, shape: ruling.shape, recorder, intake };
 }
 
 /**
@@ -609,9 +630,9 @@ export function decisionCurrency(card, comments, carrier) {
  * One row for one decision card. Pure. `comments` null means the thread could not be read: `unjudged`, ⛔ never
  * `missing`. Body and comments are read only from `trusted` authors, as records are.
  */
-export function decisionAnalysisRow(card, comments, trusted = RECORD_AUTHORS) {
+export function decisionAnalysisRow(card, comments, trusted = RECORD_AUTHORS, repo = DEFAULT_REPO) {
   const base = { card: card?.number ?? null, title: String(card?.title ?? '') };
-  if (!Array.isArray(comments)) return { ...base, state: 'unjudged', analysis: null, carrier: null, uncarried: null, analysedBy: null, current: null, act: DECISION_ACT_RERUN, ignored: 0, bodyRead: false };
+  if (!Array.isArray(comments)) return { ...base, state: 'unjudged', analysis: null, carrier: null, uncarried: null, analysedBy: null, current: null, ruled: null, act: DECISION_ACT_RERUN, ignored: 0, bodyRead: false };
   const kept = comments.filter((c) => recordAuthorTrusted(c, trusted)).sort(byThreadOrder);
   const bodyRead = recordAuthorTrusted(card, trusted);
   const texts = [
@@ -625,33 +646,50 @@ export function decisionAnalysisRow(card, comments, trusted = RECORD_AUTHORS) {
   const uncarried = carrier === null && newest !== null && older !== null ? { where: newest.where, id: newest.id, supersedes: older.where === 'body' ? 'body' : older.id } : null;
   const state = carrier === null ? 'missing' : carrier.reading.state;
   const current = carrier === null ? null : decisionCurrency(card, kept, carrier);
+  // A ruling the card is still under (H73's reading, one reader) owes the EXIT, whatever the analysis reads.
+  const ruled = decisionRuling(bodyRead ? card : { ...card, body: '' }, kept, repo);
   const by = carrier?.reading.analysedBy;
   return {
     ...base,
-    state,
+    state: ruled === null ? state : 'ruled',
+    tier: state,
     analysis: texts.some((x) => x.reading.analysis),
     carrier: carrier === null ? null : { where: carrier.where, id: carrier.id, at: carrier.row?.created_at ?? null },
     uncarried,
     analysedBy: by === undefined ? null : by.state === 'read' ? by.value : by.state,
     current,
-    act: state === 'at-tier' && current?.state === 'current' ? DECISION_ACT_PRESENT : DECISION_ACT_RERUN,
+    ruled,
+    act: ruled !== null ? decisionActRuled(ruled.id) : state === 'at-tier' && current?.state === 'current' ? DECISION_ACT_PRESENT : DECISION_ACT_RERUN,
     ignored: comments.length - kept.length,
     bodyRead,
   };
 }
 
-/** Every decision row, re-run owed first, then at tier but stale, then present-as-it-stands; by card number. Pure. */
+/** Every decision row — `ruled` (an exit owed) first, then re-run owed, then at tier but stale, then present-as-it-stands; by card number. Pure. */
 export function decisionRows(snapshot) {
-  const rows = (snapshot?.cards ?? []).map((c) => decisionAnalysisRow(c, c.comments));
-  const rank = (r) => DECISION_TIER_ORDER.indexOf(r.state) * 2 + (r.act === DECISION_ACT_PRESENT ? 1 : 0);
+  const rows = (snapshot?.cards ?? []).map((c) => decisionAnalysisRow(c, c.comments, RECORD_AUTHORS, snapshot?.repo ?? DEFAULT_REPO));
+  const rank = (r) => (r.state === 'ruled' ? -2 : DECISION_TIER_ORDER.indexOf(r.state) * 2 + (r.act === DECISION_ACT_PRESENT ? 1 : 0));
   return rows.sort((a, b) => rank(a) - rank(b) || a.card - b.card);
 }
 
-/** One printed line for one decision row. Pure. */
-export function renderDecisionRow(row) {
+/** The `ruled` half of a row: where the ruling was recorded, its age, its recorder, and the seat that owns the exit. Pure. */
+export function renderDecisionRuling(ruled, now) {
+  const where = ruled.source === 'body' ? `body \`Ruled: ${ruled.id}\`` : `ruling comment ${ruled.id}${ruled.shape === 'ruling-ref' ? ' (first-line `Ruling-ref:`)' : ''}`;
+  const age = ruled.at === null || !Number.isFinite(now) ? 'age unreadable (never read as fresh)' : `~${Math.max(0, Math.round((now - ruled.at) / 3_600_000))}h old`;
+  const recorder = ruled.recorder === null ? 'recorder not on the thread read' : `recorded by ${ruled.recorder}`;
+  const areas = ruled.intake.filter((k) => k.startsWith('area:')).map((k) => `\`${k}\``);
+  const epic = ruled.intake.find((k) => k.startsWith('epic:'));
+  const named = [...areas, ...(epic ? [`the epic ${epic.slice('epic:'.length)}`] : [])].join(' / ');
+  const exit = named === '' ? 'exit owed by NO lane seat yet — no `area:*` and no epic parent, triage routes it first' : `exit owed by the lane seat whose post names ${named}`;
+  return `${where}, ${age}, ${recorder} · ${exit}`;
+}
+
+/** One printed line for one decision row. Pure. `now` dates a `ruled` row's ruling. */
+export function renderDecisionRow(row, now = Number.NaN) {
   const where = row.carrier === null ? null : row.carrier.where === 'body' ? 'line in the body' : `line on comment ${row.carrier.id}`;
   const parts = [`#${row.card}  ${row.state}`];
-  if (row.state === 'unjudged') parts.push('thread not read');
+  if (row.state === 'ruled') parts.push(renderDecisionRuling(row.ruled, now));
+  else if (row.state === 'unjudged') parts.push('thread not read');
   else if (row.uncarried) parts.push(`newer analysis ${row.uncarried.where === 'body' ? 'in the body' : `on comment ${row.uncarried.id}`} carries no Served-tier / Analysed-by line (supersedes the line ${row.uncarried.supersedes === 'body' ? 'in the body' : `on comment ${row.uncarried.supersedes}`})`);
   else if (row.carrier === null) parts.push(row.analysis ? 'analysis carries no Served-tier / Analysed-by line' : 'no analysis found on the card');
   else parts.push(`${where} (Analysed-by ${row.analysedBy})`, row.current.state === 'current' ? 'current' : `stale: ${row.current.reasons.join('; ')}`);
@@ -663,16 +701,19 @@ export function renderDecisionRow(row) {
 export function renderDecisionReport(rows, { repo, now, gaps }) {
   const n = (pred) => rows.filter(pred).length;
   const present = n((r) => r.act === DECISION_ACT_PRESENT);
+  const ruled = n((r) => r.state === 'ruled');
   const lines = [
     `check-owed-reviews --decisions — ${repo}, ${new Date(now).toISOString().replace(/:\d\d\.\d{3}Z$/, 'Z')}: ${rows.length} open \`${DECISION_INBOX_LABEL}\` card(s), this repository only (another repository's box: --repo OWNER/NAME); `
-      + `${present} at tier and current (${DECISION_ACT_PRESENT}), ${rows.length - present} to re-run at tier — `
+      + `${ruled} ruled (exit owed, never re-run), `
+      + `${present} at tier and current (${DECISION_ACT_PRESENT}), ${rows.length - present - ruled} to re-run at tier — `
       + `${n((r) => r.state === 'at-tier') - present} at tier but stale, ${n((r) => r.state === 'below-tier')} below tier, ${n((r) => r.state === 'missing')} missing, ${n((r) => r.state === 'unreadable')} unreadable, ${n((r) => r.state === 'unjudged')} unjudged.`,
     '',
-    ...rows.map(renderDecisionRow),
+    ...rows.map((r) => renderDecisionRow(r, now)),
   ];
   if (gaps.length > 0) lines.push('', `⚠️ sweep INCOMPLETE — ${gaps.length} read(s) failed; the rows above are not the whole answer:`, ...gaps.map((g) => `  - ${g}`));
   lines.push(
     '',
+    '`ruled` is H73\'s reading (`rulingInBox`, one reader): the newest ruling record — a body `Ruled:` line, a `Ruling` first line or a first-line `Ruling-ref:` comment citing a comment id (a grade citing none is not one) — that the body\'s `Prior rulings on this card:` line does not name; the exit is the lane seat\'s, with that Ruling-ref.',
     '`current` reads ruling comments (a first-line `Ruling-ref:` too), `Ruled:` records and the body\'s newest stamp; a body edit that writes no stamp is not seen (REST carries no body-edit time) — the premise re-check covers it.',
     'Report-only: exit 0, nothing written. The rule is `references/decision-analysis.md` 〈落卡分析模板〉.',
   );
@@ -767,7 +808,8 @@ const USAGE = [
   '  --now    the clock (default: now); --json prints the rows as JSON',
   '  --decisions  instead: each open needs-user-decision card\'s analysis tier (at-tier / below-tier / unreadable /',
   '           missing), the comment that carries the line, and whether it is still current — at tier and current is',
-  '           presented as it stands with a premise re-check, every other row is re-run at the tier first',
+  '           presented as it stands with a premise re-check, every other row is re-run at the tier first; a card',
+  '           still under a ruling reads `ruled` (exit owed, by its Ruling-ref) whatever its tier',
   '  Report-only: reads through `gh api`, writes nothing, exits 0 on every read; 2 on a usage error.',
 ].join('\n');
 
@@ -785,7 +827,7 @@ export function main(argv, { get = ghApi, log = console.log, error = console.err
   const now = opts.now === null ? Date.now() : Date.parse(opts.now);
   if (opts.decisions) {
     const box = readDecisionSnapshot({ repo: opts.repo, get });
-    const rows = decisionRows(box);
+    const rows = decisionRows({ ...box, repo: opts.repo });
     if (opts.json) log(JSON.stringify({ repo: opts.repo, now: new Date(now).toISOString(), gaps: box.gaps, rows }, null, 2));
     else for (const line of renderDecisionReport(rows, { repo: opts.repo, now, gaps: box.gaps })) log(line);
     return EXIT_OK;
@@ -828,7 +870,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the report: one line per owing PR, TAKE first, exit 0': 5,
   'the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT': 14,
   // The decision box (`--decisions`): the analysis tier read by the record's own parser, its carrier, its currency.
-  'the decision box: each open needs-user-decision card\'s analysis tier on its newest carrier — at tier, below, missing, unjudged — whether it is still current, and what the seat does with it': 22,
+  // 22 → 31: the `ruled` state — a card still under a ruling owes its exit (H73's reading, one shared reader).
+  // 31 → 33: a first-line `Ruling-ref:` citing no comment id (a grade) is no ruling, beside its citing twin.
+  'the decision box: each open needs-user-decision card\'s analysis tier on its newest carrier — at tier, below, missing, unjudged — whether it is still current, and what the seat does with it': 33,
 });
 const SELF_TEST_BATTERY_FLOOR = 10;
 const UNATTRIBUTED_BATTERY = '(no battery open)';
@@ -1084,7 +1128,28 @@ export function selfTest() {
     const r1 = decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z')]);
     t('⭐ AT TIER and CURRENT — a delta re-analysis carrying the pair, nothing after it ⇒ present as it stands, premise re-check; the comment named', r1.state === 'at-tier' && r1.carrier.id === 7301 && r1.current.state === 'current' && r1.act === DECISION_ACT_PRESENT && r1.analysedBy === 'session_01AnalysisFixture9Qx', JSON.stringify(r1));
     const r2 = decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')]);
-    t('⛔ a RULING comment after the carrier makes it stale ⇒ re-run, and the row names the ruling', r2.state === 'at-tier' && r2.current.state === 'stale' && r2.current.reasons[0].includes('7302') && r2.act === DECISION_ACT_RERUN);
+    t('⛔ a RULING comment after the carrier makes the analysis stale, and the row names the ruling', r2.tier === 'at-tier' && r2.current.state === 'stale' && r2.current.reasons[0].includes('7302'));
+    // The `ruled` state: a card still under a ruling owes its EXIT, never a re-run (H73's reading, one reader).
+    const NOWD = Date.parse('2026-11-30T22:05:00Z');
+    const boxCard = (o = {}) => card({ labels: [{ name: DECISION_INBOX_LABEL }, { name: 'area:data' }], ...o });
+    const rr = decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')]);
+    t('⭐ ruled (1): a `Ruling ·` comment after the analysis ⇒ `ruled`, the act names the EXIT and the ruling id — never a re-run', rr.state === 'ruled' && rr.ruled.id === '7302' && rr.act === 'ruled — exit owed, Ruling-ref 7302' && !rr.act.includes('re-run'), JSON.stringify(rr));
+    t('ruled (1): the row prints the ruling\'s age, its recorder and the lane seat that owns the exit', ['ruling comment 7302', '~12h old', 'recorded by repo:objectstack@os-example', 'exit owed by the lane seat whose post names `area:data`', 'ruled — exit owed, Ruling-ref 7302'].every((x) => renderDecisionRow(rr, NOWD).includes(x)), renderDecisionRow(rr, NOWD));
+    const rb = decisionAnalysisRow(boxCard({ body: `Ruled: 7302999 · letter A · 2026-11-30T10:05Z\n${analysisBody(AT)}` }), []);
+    t('⭐ ruled (2): a body `Ruled:` line ⇒ `ruled`, the act names the exit by that id', rb.state === 'ruled' && rb.ruled.source === 'body' && rb.act === 'ruled — exit owed, Ruling-ref 7302999' && renderDecisionRow(rb, NOWD).includes('body `Ruled: 7302999`'), JSON.stringify(rb));
+    const rp = decisionAnalysisRow(boxCard({ body: `${analysisBody(null)}\nPrior rulings on this card: 7302 — letter A ruled the old question; this is a new one.` }), [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')]);
+    t('⛔ ruled (3): a `Prior rulings on this card:` line naming that ruling ⇒ NOT ruled, the row reads as before (stale ⇒ re-run)', rp.state === 'at-tier' && rp.ruled === null && rp.current.state === 'stale' && rp.act === DECISION_ACT_RERUN, JSON.stringify(rp));
+    t('ruled (3) control: …and the body-record form named on that line reads as before too, while a line naming a DIFFERENT ruling stays ruled', decisionAnalysisRow(boxCard({ body: `Ruled: 7302999 · letter A · 2026-11-30T10:05Z\n${analysisBody(AT)}\nPrior rulings on this card: 7302999 — old question.` }), []).act === DECISION_ACT_RERUN && decisionAnalysisRow(boxCard({ body: `${analysisBody(null)}\nPrior rulings on this card: 7200 — another.` }), [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')]).state === 'ruled');
+    const rc = decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7306, '2026-11-30T10:00:00Z', `${DSIG}\n\nClaim: PM loop round 4\nRuling-ref: 7300000001`), cmt(7307, '2026-11-30T10:30:00Z', `${DSIG}\nTriage: lands in area:data · p2\nRuling-ref: 7300000002 · the grade`)]);
+    t('⛔ ruled (4): a claim and an audit citing `Ruling-ref:` BELOW their first content line do not make the card ruled', rc.state === 'at-tier' && rc.ruled === null && rc.act === DECISION_ACT_PRESENT, JSON.stringify(rc));
+    const GRADE = `${DSIG}\nRuling-ref: priority:p2 · 2026-11-30T09:59Z · a grade set by the maintainer.`;
+    const rg = decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7309, '2026-11-30T10:00:00Z', GRADE)]);
+    const rg0 = decisionAnalysisRow(boxCard(), [cmt(7309, '2026-11-30T08:00:00Z', GRADE), delta(7301, '2026-11-30T09:00:00Z')]);
+    t('⛔ ruled: a first-line `Ruling-ref:` citing NO comment id (a maintainer-set grade, `filing-gate.md`) on a box card is no ruling — it keeps its tier reading, after the carrier or before it', rg.state === 'at-tier' && rg.ruled === null && rg.act === DECISION_ACT_RERUN && rg0.state === 'at-tier' && rg0.ruled === null && rg0.act === DECISION_ACT_PRESENT, JSON.stringify([rg.state, rg.act, rg0.state, rg0.act]));
+    t('ruled control: …while the same box card under a first-line `Ruling-ref:` citing a comment id reads ruled', decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7309, '2026-11-30T10:00:00Z', `${DSIG}\nRuling-ref: 7300000003 · maintainer 「不做」`)]).state === 'ruled');
+    t('ruled: a first-line `Ruling-ref:` comment IS a ruling record ⇒ ruled, and a card with no area names triage, never a lane', (() => { const r = decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7308, '2026-11-30T10:00:00Z', `${DSIG}\nRuling-ref: 7300000003 · maintainer 「不做」`)]); return r.state === 'ruled' && r.ruled.shape === 'ruling-ref' && r.act.endsWith('7308') && renderDecisionRow(r, NOWD).includes('triage routes it first'); })());
+    t('⛔ ruled: a ruling comment by an UNTRUSTED author is never read — the binding the carrier is read through', decisionAnalysisRow(boxCard(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7302, '2026-11-30T10:05:00Z', ruling(7302, 'x').body, 'drive-by')]).state === 'at-tier');
+    t('ruled: the report counts `ruled` rows APART and lists them first', (() => { const lines = renderDecisionReport(decisionRows({ cards: [{ ...boxCard({ number: 38001, body: analysisBody(AT) }), comments: [] }, { ...boxCard({ number: 38002 }), comments: [delta(7301, '2026-11-30T09:00:00Z'), ruling(7302, '2026-11-30T10:05:00Z')] }] }), { repo: DEFAULT_REPO, now: NOWD, gaps: [] }); return lines[0].includes('1 ruled (exit owed, never re-run), 1 at tier and current') && lines[0].includes(', 0 to re-run at tier') && lines[2].startsWith('#38002  ruled'); })());
     t('…while a ruling BEFORE it (a card back in the box, re-analysed since) leaves it current', decisionAnalysisRow(card(), [ruling(7300, '2026-11-30T08:00:00Z'), delta(7301, '2026-11-30T09:00:00Z')]).current.state === 'current');
     t('⛔ a body `Ruled:` record stamped after the carrier makes it stale; an unstamped one counts as after (the safe direction)', decisionAnalysisRow(card({ body: `Ruled: 7302999 · letter A · 2026-11-30T10:05Z\n${analysisBody(null)}` }), [delta(7301, '2026-11-30T09:00:00Z')]).current.state === 'stale' && decisionAnalysisRow(card({ body: `Ruled: 7302999 · letter A\n${analysisBody(null)}` }), [delta(7301, '2026-11-30T09:00:00Z')]).current.state === 'stale');
     t('⛔ the body\'s newest stamp at or after a comment carrier\'s minute is a body written since ⇒ stale; an older stamp is not', decisionAnalysisRow(card({ body: analysisBody(null, 'Refreshed 2026-11-30T09:00Z.') }), [delta(7301, '2026-11-30T09:00:30Z')]).current.state === 'stale' && decisionAnalysisRow(card({ body: analysisBody(null, 'Read at 2026-11-29T07:00Z.') }), [delta(7301, '2026-11-30T09:00:30Z')]).current.state === 'current');
@@ -1102,7 +1167,7 @@ export function selfTest() {
     t('…while a newer comment that is no analysis (a plain note) leaves the carrier governing', decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), cmt(7304, '2026-11-30T11:00:00Z', `${DSIG}\nPremise re-checked: holds.`)]).act === DECISION_ACT_PRESENT);
     // A maintainer ruling recorded on its first content line as `Ruling-ref:` (#38874 N-b, e.g. a grade ruling).
     const ref = (id, at, first) => cmt(id, at, `${DSIG}\n\n${first}\nQuestion, verbatim: 「x」`);
-    t('⛔ a comment whose FIRST content line is `Ruling-ref:` after the carrier is a ruling ⇒ stale, and the reason says so', (() => { const r = decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), ref(7305, '2026-11-30T10:00:00Z', 'Ruling-ref: priority:p2 · 2026-11-30T09:59Z · a grade set by the maintainer.')]); return r.current.state === 'stale' && r.current.reasons[0].includes('7305') && r.current.reasons[0].includes('Ruling-ref') && r.act === DECISION_ACT_RERUN; })());
+    t('⛔ a comment whose FIRST content line is `Ruling-ref:` after the carrier is a ruling ⇒ stale, and the reason says so', (() => { const r = decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), ref(7305, '2026-11-30T10:00:00Z', 'Ruling-ref: priority:p2 · 2026-11-30T09:59Z · a grade set by the maintainer.')]); return r.current.state === 'stale' && r.current.reasons[0].includes('7305') && r.current.reasons[0].includes('Ruling-ref'); })());
     t('…while a claim that CITES a ruling on a later line is not one ⇒ still current', decisionAnalysisRow(card(), [delta(7301, '2026-11-30T09:00:00Z'), ref(7306, '2026-11-30T10:00:00Z', 'Claim: PM loop round 4\nRuling-ref: 7300000001')]).current.state === 'current' && isRulingRefComment(`${DSIG}\n**Ruling-ref:** 7303021478`) && !isRulingRefComment('Claim: x\nRuling-ref: 1'));
     // The refresh order the rule states (#38874 N-c): body first, the delta in a LATER minute; the same minute reads stale.
     t('⭐ body refreshed first, delta posted in a later minute ⇒ current; the same minute ⇒ stale (stamps read to the minute, the safe direction)', decisionAnalysisRow(card({ body: analysisBody(null, 'Refreshed 2026-11-30T09:00Z.') }), [delta(7301, '2026-11-30T09:01:10Z')]).current.state === 'current' && decisionAnalysisRow(card({ body: analysisBody(null, 'Refreshed 2026-11-30T09:01Z.') }), [delta(7301, '2026-11-30T09:01:50Z')]).current.state === 'stale');
@@ -1145,7 +1210,7 @@ export function selfTest() {
       + 'the (a) / (b) / (c) triggers and the taker — the seat a hand-off names, an L2 seat on the delta of its own record, else the lane seat, never triage; claims holding and lapsing, the earliest live claim holding; the two live drafts as TAKE; '
       + 'every read through one reader with failures as gaps; the report, exit 0; a lane\'s live hold holding (b) alone, '
       + 'cleared by a new head, an unreadable hold line voiding nothing and printed, listed at 24 hours and still WAIT; '
-      + 'the decision box — each analysis\'s tier on its newest trusted carrier, at tier, below, missing or unjudged, a newer analysis with no line reading missing, stale after a ruling (a first-line `Ruling-ref:` too) or a body written since, and present-as-it-stands only at tier and current).',
+      + 'the decision box — each analysis\'s tier on its newest trusted carrier, at tier, below, missing or unjudged, a newer analysis with no line reading missing, stale after a ruling (a first-line `Ruling-ref:` too) or a body written since, `ruled` while still under a ruling the `Prior rulings on this card:` line does not name — exit owed, never re-run — and present-as-it-stands only at tier and current).',
   );
   selfTestReachedVerdict = true;
   return 0;

@@ -615,6 +615,7 @@
     "listViewGroupOrderColumn": "src/ui/view-grouping-query.ts#listViewGroupOrderColumn (function)",
     "misplacedDefaultPageRefusal": "src/ui/default-record-page.ts#misplacedDefaultPageRefusal (function)",
     "navItemVisibleDataNeedsDataSource": "src/ui/app.zod.ts#navItemVisibleDataNeedsDataSource (function)",
+    "navigationTargetRefusal": "src/ui/navigation-target.ts#navigationTargetRefusal (function)",
     "normalizeDatasetTerm": "src/ui/dataset.zod.ts#normalizeDatasetTerm (function)",
     "normalizeFilterOperator": "src/ui/view-filter-operators.ts#normalizeFilterOperator (function)",
     "normalizeInlineAction": "src/ui/action.zod.ts#normalizeInlineAction (function)",

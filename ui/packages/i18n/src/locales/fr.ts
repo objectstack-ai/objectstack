@@ -488,6 +488,7 @@ const fr = {
       refusedRange: "Non enregistré : {{detail}}",
       latitude: "latitude",
       longitude: "longitude",
+      useMyLocation: "Utiliser ma position",
       refusedResidueOne:
         "Non enregistré : {{name}} « {{text}} » n'est pas un nombre. Saisissez des décimales simples (exemple : 30.2741, 120.1551).",
       refusedResidue:
@@ -513,6 +514,11 @@ const fr = {
       minute: "Minutes",
       invalid:
         "Non enregistré : « {{value}} » n’est pas une date. Saisissez-la au format {{format}} ou choisissez-la dans le calendrier.",
+    },
+    timePicker: {
+      openClock: "Ouvrir le sélecteur d’heure",
+      invalid:
+        "Non enregistré : « {{value}} » n’est pas une heure. Saisissez-la au format {{format}} ou choisissez-la dans l’horloge.",
     },
     number: {
       badInput:
@@ -1490,6 +1496,7 @@ const fr = {
     longContentDiscardPrompt: 'Abandonner les modifications ?',
     longContentKeepEditing: 'Continuer la modification',
     longContentDiscard: 'Abandonner',
+    editInForm: 'Modifier dans le formulaire',
     systemActor: "Système",
     impersonatedActor: "{{admin}} pour le compte de {{user}}",
     unknownUser: "Inconnu",
@@ -2327,7 +2334,7 @@ const fr = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Attribution des ensembles d’autorisations.",
+      accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Accès et partage → Octroi des ensembles d’autorisations.",
     },
     saveAdvisoryTitle: "Enregistré — le contrôle de création a signalé {{count}} recommandation(s)",
     saveAdvisoryTitle_one: "Enregistré — le contrôle de création a signalé {{count}} recommandation",
@@ -2763,7 +2770,7 @@ const fr = {
       },
       connectAssistant: {
         title: 'Connecter un assistant IA externe',
-        todo: 'Travaillez dans ce système en votre nom depuis Claude, Doubao et d’autres assistants, via MCP. L’IA intégrée se configure à part, dans Configuration → IA et Embedder.',
+        todo: 'Travaillez dans ce système en votre nom depuis Claude, Doubao et d’autres assistants, via MCP. L’IA intégrée se configure à part, dans Configuration → Applications et IA → Service de modèles d’IA.',
         done: "Un assistant IA ou une clé d'API à vous est connecté.",
         action: 'Connecter',
       },
@@ -3423,7 +3430,7 @@ const fr = {
       phoneSuccessTitle: "Mot de passe réinitialisé",
       phoneSuccessDescription: "Votre mot de passe a été réinitialisé. Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
       noDeliveryTitle: "Aucun lien de réinitialisation ne peut être envoyé par e-mail ici",
-      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs.",
+      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs et organisation → Utilisateurs.",
     },
     resetPassword: {
       title: "Définir un nouveau mot de passe",
@@ -4824,7 +4831,7 @@ const fr = {
     remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
-    seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Paramètres → Localisation.",
+    seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Configuration → Paramètres de l’entreprise → Langue et région.",
   },
   deploymentNotice: {
     title: "Ce serveur conserve vos données et vos secrets sur son propre disque",
@@ -5300,6 +5307,7 @@ const fr = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Cette approbation demande des informations de décision — ouvrez-la pour décider.',
     recordUnresolvable: 'Cet enregistrement ne peut pas être ouvert',
     loadMore: 'Charger plus',
     loadingMore: 'Chargement…',
@@ -6248,6 +6256,7 @@ const fr = {
     relatedList: {
       sourceUnresolved: "La source de données de cette liste associée n’a pas pu être résolue",
       parentUnreadable: "L’enregistrement parent de cette liste associée n’a pas pu être lu",
+      parentAbsent: "Aucun enregistrement « {{object}} » ne correspond à la liaison parente de cette liste associée : il n’y a donc pas d’enregistrement parent dont lister les enregistrements associés.",
     },
     form: {
       sourceUnresolved: "La source de données de ce formulaire n’a pas pu être résolue",

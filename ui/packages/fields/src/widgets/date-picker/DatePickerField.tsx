@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { CalendarDays, Clock, X } from 'lucide-react';
+import { CalendarDays, X } from 'lucide-react';
 import {
   Button,
   Calendar,
@@ -15,11 +15,6 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   cn,
 } from '@object-ui/components';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from '../touchTarget.js';
@@ -37,14 +32,13 @@ import {
 import {
   formatLocaleDateText,
   localeDatePattern,
-  localeHourLabel,
-  minuteOptions,
   parseLocaleDateText,
   toLocalDay,
   fromLocalDay,
 } from './localeDateText.js';
 import { useFieldTranslation } from '../useFieldTranslation.js';
 import { isImeKey } from '../imeKey.js';
+import { TimeColumns } from './TimeColumns.js';
 
 /**
  * The `date` and date-time controls of the form field widgets
@@ -108,20 +102,11 @@ export function DatePickerField(props: FieldWidgetComponentProps<string>) {
 }
 
 /**
- * The minute grid of the `datetime` face's minute control. Fixed: no field
- * key declares a time step (`step` is the slider's increment), and a value's
- * own off-grid minute is still offered, so nothing stored is rounded.
- */
-const DATE_TIME_MINUTE_STEP = 5;
-
-/**
  * The quick picks under the calendar (today, tomorrow, next week, no date):
  * one quiet style for all of them, text in the muted colour with a background
  * on hover only, 28px high. Below `sm` they keep the phone's touch height.
  */
 const QUICK_PICK = cn('h-7 px-2 font-normal text-muted-foreground hover:text-foreground', PHONE_TOUCH_HEIGHT);
-
-const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 /** The `datetime` face of {@link DatePickerField}. */
 export function DateTimePickerField(props: FieldWidgetComponentProps<string>) {
@@ -337,51 +322,14 @@ function TemporalPicker({
         className="[--cell-size:2.75rem] sm:[--cell-size:2rem]"
       />
       {withTime ? (
-        <div
-          role="group"
-          aria-label={t('fields.datePicker.time', { defaultValue: 'Time' })}
-          className="flex items-center gap-1.5 border-t p-2"
-          data-testid="date-picker-time"
-        >
-          <Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <Select value={hour} onValueChange={(h) => pickTime(h, minute ?? '00')}>
-            <SelectTrigger
-              ref={hourRef}
-              className={cn('h-8 w-[5.75rem]', PHONE_TOUCH_HEIGHT)}
-              aria-label={t('fields.datePicker.hour', { defaultValue: 'Hour' })}
-              data-testid="date-picker-hour"
-            >
-              <SelectValue placeholder="--" />
-            </SelectTrigger>
-            <SelectContent className="max-h-64">
-              {HOURS.map((h) => {
-                const v = String(h).padStart(2, '0');
-                return (
-                  <SelectItem key={v} value={v}>
-                    {localeHourLabel(h, locale)}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-          <span className="text-muted-foreground" aria-hidden="true">:</span>
-          <Select value={minute} onValueChange={(m) => pickTime(hour ?? '00', m)}>
-            <SelectTrigger
-              className={cn('h-8 w-[4.25rem]', PHONE_TOUCH_HEIGHT)}
-              aria-label={t('fields.datePicker.minute', { defaultValue: 'Minute' })}
-              data-testid="date-picker-minute"
-            >
-              <SelectValue placeholder="--" />
-            </SelectTrigger>
-            <SelectContent className="max-h-64">
-              {minuteOptions(DATE_TIME_MINUTE_STEP, minute).map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <TimeColumns
+          hour={hour}
+          minute={minute}
+          onPick={pickTime}
+          locale={locale}
+          hourRef={hourRef}
+          className="border-t"
+        />
       ) : null}
       <div className="flex items-center justify-between gap-1 border-t p-2" data-testid="date-picker-quick-picks">
         <Button type="button" variant="ghost" size="sm" className={QUICK_PICK} onClick={() => shortcut(0)}>

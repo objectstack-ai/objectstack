@@ -390,7 +390,8 @@ describe('DetailSection — what the refusal must NOT move (#8440 non-regression
   const UNCHANGED = [
     { label: 'Name', rendered: CONTROL_VALUE, clipboard: CONTROL_VALUE },
     // The object-valued kind objectui#8395 fixed: JSON of the STORED value.
-    { label: 'Payload', rendered: '{"a":1,"b":["x"]}', clipboard: '{"a":1,"b":["x"]}' },
+    // objectstack#40010: json reads indented in the code box; the copy is unchanged.
+    { label: 'Payload', rendered: JSON.stringify({ a: 1, b: ['x'] }, null, 2), clipboard: '{"a":1,"b":["x"]}' },
     // Rendered and stored differ on purpose — the payload is the stored value.
     { label: 'Amount', rendered: '16.00', clipboard: '16' },
   ];

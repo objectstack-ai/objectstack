@@ -1182,6 +1182,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "Centro de custo"
         }
       },
+      location: {
+        label: "Localização",
+        help: "Estado/província e cidade onde esta unidade fica, por exemplo 浙江省绍兴市. O assistente de IA usa esse valor para responder a políticas que variam conforme o local, como diárias de viagem diferentes dentro e fora do estado. Deixe em branco para usar a da unidade superior. O valor é lido uma vez por conversa, então uma alteração vale a partir da próxima conversa."
+      },
       parent_business_unit_id: {
         label: "Unidade de negócios pai",
         help: "A unidade sob a qual esta fica. Deixe em branco para uma unidade de nível superior. Uma unidade que ainda tem unidades abaixo dela não pode ser excluída até que elas sejam movidas para outra unidade ou excluídas."

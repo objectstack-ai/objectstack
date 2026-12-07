@@ -473,6 +473,7 @@ export {
   TileGridBlockAddTileSchema,
   TileGridBlockSchema,
   RowTableColumnSchema,
+  RowTableRowActionSchema,
   RowTableBlockSchema,
   ProductBlockAvatarSchema,
   AvatarStackBlockSchema,

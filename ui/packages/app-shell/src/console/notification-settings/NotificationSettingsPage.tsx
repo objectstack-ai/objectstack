@@ -27,11 +27,18 @@
  * force with its source. Where the field is not their own answer there is
  * nothing to clear, and the action is not drawn.
  *
+ * Each topic row is named by the label its sending feature registered, in the
+ * reader's language as the door answers it, with the topic's description
+ * beneath; a topic no feature registered is named by its key (a development
+ * build warns once per key), and `*` by the page's own "all topics" text.
+ *
  * Channels are columns as the door lists them, so a channel the deployment
  * adds later (Slack, …) appears without a change here; a channel the
- * deployment cannot send on yet says so in its header. Where the door lists
- * `slack` (connector-slack is composed), the page also draws the person's own
- * Slack link (`SlackLinkSection`): Slack delivers only to a confirmed link.
+ * deployment cannot send on yet says so in its header, and its switches are
+ * disabled, each naming that note as its description: nothing is sent there.
+ * Where the door lists `slack` (connector-slack is composed), the page also
+ * draws the person's own Slack link (`SlackLinkSection`): Slack delivers only
+ * to a confirmed link.
  *
  * A caller who holds neither a create nor an edit grant on
  * `sys_notification_preference` (an external member: `external_default`
@@ -110,6 +117,20 @@ const SOURCE_KEY: Record<PreferenceSource, string> = {
 /** The channel the Slack section belongs to, as the preference door lists it. */
 const SLACK_CHANNEL = 'slack';
 
+/** The topic keys a development build has already warned about, so a re-read does not repeat it. */
+const warnedUnlabelledTopics = new Set<string>();
+
+/** Warn once per key, in a development build, that a topic row has no registered label and shows its key. */
+function warnUnlabelledTopic(topic: PreferenceTopic): void {
+  if (process.env.NODE_ENV === 'production' || topic.wildcard || topic.label !== undefined) return;
+  if (warnedUnlabelledTopics.has(topic.topic)) return;
+  warnedUnlabelledTopics.add(topic.topic);
+  console.warn(
+    `[notification-settings] Topic '${topic.topic}' has no registered label, so its row shows the key. ` +
+      'Register the topic with a label (and a description) where its sending feature declares it.',
+  );
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error && err.message ? err.message : String(err);
 }
@@ -125,6 +146,7 @@ export function NotificationSettingsPage() {
   const writeGranted =
     !perms.isLoaded || perms.can(PREFERENCE_OBJECT, 'create') || perms.can(PREFERENCE_OBJECT, 'update');
   const readOnlyReasonId = useId();
+  const notConfiguredIdBase = useId();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -149,6 +171,10 @@ export function NotificationSettingsPage() {
       cancelled = true;
     };
   }, [read]);
+
+  useEffect(() => {
+    if (load.state === 'read') load.prefs.topics.forEach(warnUnlabelledTopic);
+  }, [load]);
 
   const apply = useCallback(
     async (write: PreferenceWrite | null) => {
@@ -206,7 +232,11 @@ export function NotificationSettingsPage() {
   const followLabel = (setting: string) => t('notificationSettings.followOrganizationFor', { setting });
 
   const topicLabel = (topic: PreferenceTopic) =>
-    topic.topic === PREFERENCE_WILDCARD ? t('notificationSettings.allTopics') : topic.topic;
+    topic.topic === PREFERENCE_WILDCARD ? t('notificationSettings.allTopics') : (topic.label ?? topic.topic);
+
+  // An unconfigured channel's note is the description of every switch in its column.
+  const notConfiguredId = (channel: string) => `${notConfiguredIdBase}-${channel}`;
+  const describedBy = (...ids: Array<string | undefined>) => ids.filter(Boolean).join(' ') || undefined;
 
   const cellFor = (topic: PreferenceTopic, channel: string): PreferenceCell | undefined =>
     topic.channels.find((c) => c.channel === channel);
@@ -329,7 +359,7 @@ export function NotificationSettingsPage() {
                       <TableHead key={c.channel} data-testid={`notification-settings-channel-${c.channel}`}>
                         <span>{c.channel}</span>
                         {!c.configured && (
-                          <Badge variant="outline" className="ml-2">
+                          <Badge id={notConfiguredId(c.channel)} variant="outline" className="ml-2">
                             {t('notificationSettings.notConfigured')}
                           </Badge>
                         )}
@@ -341,11 +371,19 @@ export function NotificationSettingsPage() {
                   {prefs.topics.map((topic) => (
                     <TableRow key={topic.topic} data-testid={`notification-settings-topic-${topic.topic}`}>
                       <TableCell className="font-medium">
-                        {topicLabel(topic)}
+                        <span data-testid={`notification-settings-topic-label-${topic.topic}`}>{topicLabel(topic)}</span>
                         {topic.mandatory && (
                           <Badge variant="secondary" className="ml-2">
                             {t('notificationSettings.alwaysDelivered')}
                           </Badge>
+                        )}
+                        {!topic.wildcard && topic.description && (
+                          <p
+                            className="mt-0.5 text-xs font-normal text-muted-foreground"
+                            data-testid={`notification-settings-topic-description-${topic.topic}`}
+                          >
+                            {topic.description}
+                          </p>
                         )}
                       </TableCell>
                       {prefs.channels.map((c) => {
@@ -359,8 +397,11 @@ export function NotificationSettingsPage() {
                                 aria-label={label}
                                 data-testid={`notification-settings-cell-${topic.topic}-${c.channel}`}
                                 checked={cell.enabled}
-                                disabled={!canWrite || topic.mandatory}
-                                aria-describedby={readOnlyDescribedBy}
+                                disabled={!canWrite || topic.mandatory || !c.configured}
+                                aria-describedby={describedBy(
+                                  readOnlyDescribedBy,
+                                  c.configured ? undefined : notConfiguredId(c.channel),
+                                )}
                                 onCheckedChange={(on: boolean) => void apply(cellWrite(userId!, topic, cell, on))}
                               />
                               <span className="text-xs text-muted-foreground">{t(SOURCE_KEY[cell.source])}</span>

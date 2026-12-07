@@ -257,7 +257,7 @@ const STUDIO_EN: Record<string, string> = {
   // set on it. The hint names the hatch only to say so, as the server's own
   // refusal sentence does.
   'perm.readOnly.artifact.hint':
-    'A code package ships this permission set, so it is locked here: an environment-scope edit would overlay a packaged item, and the metadata-type registry declares allowEnvironmentOverlay false for permission (ADR-0131 D6 forbids an environment overlay of a packaged set: silent privilege drift). The server refuses the write with 403 not_overridable. New similar: the server copies this set under a new name into the package that holds your changes (for a read-only package, its paired .custom package) and says where it went; you edit the copy, and upgrades keep flowing to this base. Other routes: edit the source artifact and redeploy, or create a new runtime set. The OS_METADATA_WRITABLE escape hatch does not open a set a package ships (ADR-0131 D6).',
+    'A code package ships this permission set, so it is locked here: an environment-scope edit would overlay a packaged item, and the metadata-type registry declares allowEnvironmentOverlay false for permission (ADR-0131 D6 forbids an environment overlay of a packaged set: silent privilege drift). The server refuses the write with 403 not_overridable. “Save as new”: the server copies this set under a new name into the package that holds your changes (for a read-only package, its paired .custom package) and says where it went; you edit the copy, and upgrades keep flowing to this base. Other routes: edit the source artifact and redeploy, or create a new runtime set. The OS_METADATA_WRITABLE escape hatch does not open a set a package ships (ADR-0131 D6).',
   // objectui#5987 — the locked editor's primary action. objectstack ADR-0146
   // D6 (#28573) names it "New similar", on Setup's catalog and in Studio's
   // Access pillar alike: the copy is a NEW set beside the base, never an
@@ -266,12 +266,12 @@ const STUDIO_EN: Record<string, string> = {
   // and calls the server's clone door (`permission-set-clone.ts`), which copies
   // the whole definition and decides the package the copy lands in; never a
   // hand-rolled copy.
-  'perm.clone.action': 'New similar',
+  'perm.clone.action': 'Save as new',
   'perm.clone.hint':
     'Copies this set under a new name you choose. The server saves the copy beside this base, in the package that holds your changes, and says where; upgrades keep flowing to the package-provided base.',
   'perm.clone.guidance':
-    'Locked: a code package provides this permission set, so it cannot be edited in place here (upgrades keep flowing to it). New similar — the server saves a copy under a new name, in the package that holds your changes, and you edit the copy.',
-  'perm.clone.dialogTitle': 'New similar permission set',
+    'Locked: a code package provides this permission set, so it cannot be edited in place here (upgrades keep flowing to it). “Save as new” — the server saves a copy under a new name, in the package that holds your changes, and you edit the copy.',
+  'perm.clone.dialogTitle': 'Save as new permission set',
   'perm.clone.dialogBody':
     'Copies {name} under a new machine name and label. The server decides what the copy carries, and says what it left out.',
   'perm.clone.name': 'New machine name',
@@ -306,7 +306,7 @@ const STUDIO_EN: Record<string, string> = {
   // the same guidance as the lock, keyed on the refusal's code (never its
   // prose), instead of the transport's generic message.
   'perm.save.locked':
-    'Save refused (403 not_overridable): a code package provides this permission set, so the server does not accept an in-place edit. Use New similar instead — the server saves a copy under a new name, in the package that holds your changes, and upgrades keep flowing to this base.',
+    'Save refused (403 not_overridable): a code package provides this permission set, so the server does not accept an in-place edit. Use “Save as new” instead — the server saves a copy under a new name, in the package that holds your changes, and upgrades keep flowing to this base.',
   // Designer wrapper
   'designer.unsavedChanges': 'Unsaved changes',
   'designer.editingOverlay': 'Editing overlay',
@@ -412,9 +412,9 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.optionSource': 'Options from',
   'designer.field.optionSourceInline': "This field's own options",
   'designer.field.picklistBound':
-    'Options come from the picklist “{picklist}”. A field bound to a picklist has no options of its own: to offer another value, add it to the picklist in its package.',
+    'Options come from the picklist “{picklist}”. A field bound to a picklist has no options of its own: to offer another value, open the picklist and use Add option under Extensions. The value is saved in your customization package and must end in __c.',
   'designer.field.picklistOwnValues':
-    'These are the picklist’s own values. Values other packages add to it are offered too.',
+    'These are the picklist’s own values. Values added to it by other packages or in your customization package are offered too.',
   'designer.field.optMalformed': 'This option cannot be edited here',
   'designer.field.optMalformed.notAnObject': 'It is not an option object.',
   'designer.field.optMalformed.valueNotText': 'Its `value` is missing or is not text.',
@@ -2860,9 +2860,9 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#28567 (ADR-0146 D4) — "New similar" on a flow: the clone door
   // copies it under a new machine name and label, switched off, into the
   // package that holds the changes; its answer and refusals are shown as sent.
-  'engine.studio.auto.newSimilar.action': 'New similar',
+  'engine.studio.auto.newSimilar.action': 'Save as new',
   'engine.studio.auto.newSimilar.hint': 'Copy this flow under a new name. The copy is switched off until you switch it on.',
-  'engine.studio.auto.newSimilar.title': 'New similar flow',
+  'engine.studio.auto.newSimilar.title': 'Save as new flow',
   'engine.studio.auto.newSimilar.bodyPair':
     'Copies "{item}" under a new machine name and label. This package is read-only, so the server saves the copy in the package that holds your changes to it, switched off, and says where it landed.',
   'engine.studio.auto.newSimilar.bodyHere':
@@ -3112,6 +3112,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.explain.ruleKind.rls_policy': 'RLS policy',
   // Access pillar: a create over a taken identifier, and the draft discard (objectstack#26836).
   'engine.studio.access.createTaken': 'This package already has a permission set with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.access.createTakenNoLabel': 'This package already has a permission set with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.access.createTakenElsewhere': 'A permission set with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.access.createDraftTaken': 'A draft permission set with the identifier “{name}” already exists. Choose another identifier.',
   'engine.studio.access.discardConfirm': 'Discard the pending draft of “{item}”? The published set stays as it is; only its unpublished changes are removed.',
@@ -3121,10 +3122,13 @@ const STUDIO_EN: Record<string, string> = {
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': 'Open “{label}”',
   'engine.studio.create.taken': 'This package already has an item of type {type} with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.create.takenNoLabel': 'This package already has an item of type {type} with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.auto.createTaken': 'This package already has an automation with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.auto.createTakenNoLabel': 'This package already has an automation with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.auto.createTakenElsewhere': 'An automation with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.app.createTaken': 'An app with the identifier “{name}” already exists: {label}. Choose another identifier.',
   'engine.studio.data.createTaken': 'This package already has an object with the identifier “{name}”: {label}. Open it, or choose another identifier.',
+  'engine.studio.data.createTakenNoLabel': 'This package already has an object with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.data.createTakenElsewhere': 'An object with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   // The rest of engine.studio.* (all but engine.studio.inspector) and the
   // metadata preview panes (engine.*Preview, engine.previewShell; the doc, book,
@@ -3397,12 +3401,33 @@ const STUDIO_EN: Record<string, string> = {
   'engine.picklistPreview.colValue': 'Value',
   'engine.picklistPreview.noOptions': 'This picklist declares no options.',
   'engine.picklistPreview.extensions': 'Extensions',
-  'engine.picklistPreview.extensionsHint': 'Options other packages add to this picklist.',
+  'engine.picklistPreview.extensionsHint': 'Options added to this picklist outside its own package: by other packages, and in your customization package.',
   'engine.picklistPreview.addedBy': 'Added by {package}',
   'engine.picklistPreview.noExtensions': 'No package extends this picklist.',
   'engine.picklistPreview.extensionsLoading': 'Loading extensions…',
   'engine.picklistPreview.extensionsFailed':
     'The installed packages could not be read, so the extensions of this picklist are unknown.',
+  // objectstack#39536 (ruling 7406020670, term 3) — 「添加选项」: a customer's value,
+  // stored in the owning package's customization package, its value ending in `__c`.
+  'engine.picklistPreview.readOnlyAddBelow':
+    'The list’s own options belong to the package that declares it and are not edited here. To offer another value, use Add option under Extensions below: it is saved in your customization package, and its value must end in __c.',
+  'engine.picklistPreview.addOption': 'Add option',
+  'engine.picklistPreview.addOptionHint':
+    'The value is saved in your customization package and offered on every field bound to this picklist. Its value must end in __c; its label is free text.',
+  'engine.picklistPreview.addValuePlaceholder': 'e.g. trade_show__c',
+  'engine.picklistPreview.addLabelRequired': 'Enter a label.',
+  'engine.picklistPreview.addValueRequired': 'Enter a value.',
+  'engine.picklistPreview.addValueSuffix': 'The value must end in __c, for example {example}.',
+  'engine.picklistPreview.addSubmit': 'Add',
+  'engine.picklistPreview.addSaving': 'Adding…',
+  'engine.picklistPreview.addCancel': 'Cancel',
+  'engine.picklistPreview.addFailed': 'The value was not added:',
+  'engine.picklistPreview.addNotWritable':
+    'The customization package of this picklist’s package is read-only, so no value can be added here.',
+  'engine.picklistPreview.addPendingDraft':
+    'Your extension of this picklist already has a pending draft. Publish or discard it first, then add the value.',
+  'engine.picklistPreview.added': 'Added “{label}” ({value}). Every field bound to this picklist now offers it.',
+  'engine.picklistPreview.addedByPair': 'Added in your customization package {package}',
   // objectui#10862 (slice 3) — the object / data previews (`ObjectPreview`,
   // `DatasetPreview`, `ViewPreview`, `ReportPreview`, `PagePreview`,
   // `PageBlockCanvas` and its add-block picker, `SourcePageEditor`,
@@ -5152,7 +5177,7 @@ const STUDIO_EN: Record<string, string> = {
   // (The home's four Manage / All packages keys never shipped and are gone.)
   'engine.studio.landingHome': 'App Studio home',
   'engine.studio.landing.title': 'App Builder',
-  'engine.studio.landing.description': 'Design objects, forms, automations and interfaces inside a writable package; edits save as drafts and the whole package publishes in one release. Code and installed packages are read-only: browse them here, and change their items with Customize or New similar, which save into the package’s .custom customization package.',
+  'engine.studio.landing.description': 'Design objects, forms, automations and interfaces inside a writable package; edits save as drafts and the whole package publishes in one release. Code and installed packages are read-only: browse them here, and change their items with “Customize” or “Save as new”, which save into the package’s .custom customization package.',
   'engine.studio.landing.mineHeading': 'My packages (writable)',
   'engine.studio.landing.noneWritable': 'No writable packages yet — create one to start.',
   'engine.studio.landing.dup': 'Duplicate',
@@ -5160,7 +5185,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.dupGo': 'Duplicate and open the builder',
   'engine.studio.landing.dupCreated': 'Duplicated into writable package “{name}”',
   'engine.studio.landing.installedHeading': 'Installed (read-only · browsable)',
-  'engine.studio.landing.readonlyHint': 'Code and installed packages are read-only, so they are not edited or duplicated here. To change one, open an item and choose Customize or New similar: the change is saved in the package’s .custom customization package, and upgrades keep reaching the installed package.',
+  'engine.studio.landing.readonlyHint': 'Code and installed packages are read-only, so they are not edited or duplicated here. To change one, open an item and choose “Customize” or “Save as new”: the change is saved in the package’s .custom customization package, and upgrades keep reaching the installed package.',
   'engine.studio.landing.marketplace': 'Or install a template app from the marketplace',
   'engine.studio.landing.customizations.customized': '{customized} customized',
   'engine.studio.landing.customizations.separator': ', ',

@@ -58,6 +58,26 @@ tree works the same regardless. Reorganizing works the same way: **Edit** a
 unit and change its parent. *(Rough edge today: the tree view is a read-only
 presentation — re-parenting happens through the record form, not drag-and-drop.)*
 
+**Location.** Each unit has an optional **Location** field: the province and
+city where the unit is, such as `浙江省绍兴市`. The AI assistant reads it to
+answer policies that differ by place, such as in-province and
+out-of-province travel allowances, so an employee does not have to say where
+their own company is. Fill it in on the unit where the address changes and
+leave it empty below that. Through MCP, `get_current_user` answers it as
+`location`, with where the value came from, in this order:
+
+1. the employee's own primary unit;
+2. the nearest unit above it that has one (the answer names that unit);
+3. **Setup → Company Settings**' state / province and city, only when no unit
+   of kind `company` sits between the employee and the top of the tree;
+4. nothing.
+
+A unit of kind `company` with an empty Location stops the search: the
+assistant is told no location rather than the group-level address from
+Company Settings, which could name the wrong province for a subsidiary. Give
+each company unit its own Location. The value is read once per conversation,
+so a change applies from the next conversation.
+
 Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |

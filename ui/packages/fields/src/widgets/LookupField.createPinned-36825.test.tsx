@@ -38,7 +38,8 @@
  *   not in the listbox;
  * - CONTROL, a short list with room to spare: the footer is drawn the same
  *   way, so the placement does not depend on the list's length;
- * - no create grant and nothing more to show: no footer at all;
+ * - no create grant and nothing more to show: the footer holds Browse all
+ *   alone (objectstack#40008: Create, Browse all and Clear live there);
  * - no matching option: the empty state keeps its centred create button and
  *   draws no footer;
  * - ↑/↓ still reach the last option and `aria-activedescendant` names an
@@ -132,11 +133,13 @@ describe('LookupField popover pins quick-create and "show all" under the list (o
     expect(within(popover).queryByTestId('show-all-results')).toBeNull();
   });
 
-  it('no create grant and nothing more to show: no footer', async () => {
+  it('no create grant and nothing more to show: the footer holds Browse all alone', async () => {
     const { popover } = await openPicker(3, 3, (node) => (
       <MePermissionsProvider initialPermissions={deniedCreate}>{node}</MePermissionsProvider>
     ));
-    expect(within(popover).queryByTestId('lookup-panel-footer')).toBeNull();
+    const footer = within(popover).getByTestId('lookup-panel-footer');
+    expect(within(footer).getByTestId('lookup-footer-browse-all')).toBeInTheDocument();
+    expect(within(footer).queryByTestId('show-all-results')).toBeNull();
     expect(within(popover).queryByText(/Create new/)).toBeNull();
   });
 

@@ -211,7 +211,9 @@ describe('DetailSection copy payloads — object cells copy JSON, scalars are un
     },
     {
       label: 'Payload',
-      rendered: '{"a":1,"b":["x","y"]}',
+      // objectstack#40010: the record page reads json through the code box,
+      // indented; the clipboard keeps the compact stored value.
+      rendered: JSON.stringify({ a: 1, b: ['x', 'y'] }, null, 2),
       clipboard: '{"a":1,"b":["x","y"]}',
     },
     {

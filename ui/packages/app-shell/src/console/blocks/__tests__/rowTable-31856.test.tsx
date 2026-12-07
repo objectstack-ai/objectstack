@@ -74,7 +74,7 @@ describe('row-table (#31856)', () => {
   it('registers with declared inputs and the API binding input', () => {
     const config = ComponentRegistry.getConfig('row-table');
     const names = (config?.inputs ?? []).map((input) => input.name);
-    expect(names).toEqual(['rows', 'columns', 'emptyLabel', 'dataSource']);
+    expect(names).toEqual(['rows', 'columns', 'emptyLabel', 'rowActions', 'rowActionsFallback', 'dataSource']);
     for (const input of config?.inputs ?? []) expect(input.description, input.name).toBeTruthy();
   });
 

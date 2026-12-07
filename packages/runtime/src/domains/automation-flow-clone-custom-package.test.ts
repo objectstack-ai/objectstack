@@ -779,3 +779,34 @@ describe('an App member\'s flow lands in its App\'s pair — the target rule rea
         expect((await rig.rows('solo_digest_copy')).map((r) => r.package_id)).toEqual([`${SOLO.id}.custom`]);
     }, 60_000);
 });
+
+describe('[#40125] the clone is a create: a name the target package holds as a pending draft is taken', () => {
+    it('a pending draft of the new name in the target package refuses the clone 409, and the draft is left as it was', async () => {
+        const rig = await boot();
+        // Somebody's pending draft of `ext_held` in EXT: no published row of the name anywhere.
+        await rig.protocol.saveMetaItem({
+            type: 'flow', name: 'ext_held', item: flowOf('ext_held', { label: 'Held draft' }), mode: 'draft', packageId: EXT.id,
+        } as any);
+        const before = await rig.rows('ext_held');
+        expect(before.map((r) => [r.package_id, r.state])).toEqual([[EXT.id, 'draft']]);
+
+        const answer = await rig.clone(SOURCE, { name: 'ext_held', label: 'Copy over a draft', package: EXT.id });
+
+        expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+        expect(answer.code).toBe('RESOURCE_CONFLICT');
+        // Nothing was written beside the draft: no published row, and the draft's body is the author's own.
+        expect(await rig.rows('ext_held')).toEqual(before);
+    }, 60_000);
+
+    it('CONTROL — a name no row of the target package holds still clones', async () => {
+        const rig = await boot();
+        await rig.protocol.saveMetaItem({
+            type: 'flow', name: 'other_held', item: flowOf('other_held'), mode: 'draft', packageId: EXT.id,
+        } as any);
+
+        const answer = await rig.clone(SOURCE, { name: 'ext_fresh', label: 'Fresh copy', package: EXT.id });
+
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect((await rig.rows('ext_fresh')).map((r) => [r.package_id, r.state])).toEqual([[EXT.id, 'active']]);
+    }, 60_000);
+});

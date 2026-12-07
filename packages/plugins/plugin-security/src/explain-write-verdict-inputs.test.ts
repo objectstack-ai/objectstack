@@ -62,13 +62,21 @@ const PRIVATE_SCHEMA = {
 const PUBLIC_RW_SCHEMA = { ...PRIVATE_SCHEMA, sharingModel: 'public_read_write' };
 
 /**
+ * [#22550] The lifecycle-verb object: `public_read`, so the model grants no
+ * edit and the steward (no floor, no ownership, no share) is bounded by the
+ * authored class alone. On `public_read_write` the model's own edit grant
+ * admits every internal member beside an authored `update` policy (ruling
+ * 7403479935 B on #39510), so the update class would decide nothing there.
+ */
+const PUBLIC_READ_SCHEMA = { ...PRIVATE_SCHEMA, sharingModel: 'public_read' };
+/**
  * [#22550] The same object with no tenant column, so Layer 0 adds nothing and
  * the object-level `rls` layer's verdict reads business row-level security
  * alone. On the walled object that verdict is `narrows` for every operation
  * (the tenant predicate), whichever class was composed under it.
  */
-const PUBLIC_RW_UNWALLED_SCHEMA = {
-  ...PUBLIC_RW_SCHEMA,
+const PUBLIC_READ_UNWALLED_SCHEMA = {
+  ...PUBLIC_READ_SCHEMA,
   fields: fieldsOf('id', 'name', 'value', 'owner_id', 'created_by'),
 };
 
@@ -532,7 +540,7 @@ describe("[#22550] explain composes a lifecycle verb's row-level security as the
   it.each(cells)('%s (as %s) × %s row: door admits = %s, and explain answers the same', async (verb, _cls, rowKey, admitted) => {
     const lift = liftRetiredLifecycleGrants();
     try {
-      const stack = await makeStack({ schema: PUBLIC_RW_SCHEMA });
+      const stack = await makeStack({ schema: PUBLIC_READ_SCHEMA });
       const decision = await stack.explain(verb, rowKey, STEWARD_CTX);
       const door = await stack.write(verb, rowKey, STEWARD_CTX);
       const cell = `${verb} × ${rowKey}`;
@@ -557,7 +565,7 @@ describe("[#22550] explain composes a lifecycle verb's row-level security as the
   it.each(Object.keys(LIFECYCLE_VERB_CLASS) as LifecycleVerb[])(
     "%s: the object-level rls layer composes the verb's class too, where a read composes nothing",
     async (verb) => {
-      const stack = await makeStack({ schema: PUBLIC_RW_UNWALLED_SCHEMA });
+      const stack = await makeStack({ schema: PUBLIC_READ_UNWALLED_SCHEMA });
       const read = await stack.explain('read', 'shared', STEWARD_CTX);
       expect(rlsLayerOf(read)?.verdict, 'read: no select policy, no tenant wall').toBe('not_applicable');
       const decision = await stack.explain(verb, 'shared', STEWARD_CTX);
@@ -571,7 +579,7 @@ describe("[#22550] explain composes a lifecycle verb's row-level security as the
   ] as Array<[RowKey, boolean]>)(
     'transfer × %s row: the live transfer door, the update that writes owner_id, admits = %s, as explain transfer says',
     async (rowKey, admitted) => {
-      const stack = await makeStack({ schema: PUBLIC_RW_SCHEMA });
+      const stack = await makeStack({ schema: PUBLIC_READ_SCHEMA });
       const decision = await stack.explain('transfer', rowKey, STEWARD_CTX);
       const door = await stack.write('update', rowKey, STEWARD_CTX, { owner_id: U_HR });
       const cell = `transfer × ${rowKey}`;
@@ -591,7 +599,7 @@ describe("[#22550] explain composes a lifecycle verb's row-level security as the
   it.each(['restore', 'purge'] as LifecycleVerb[])(
     '%s with its grant retired: the object gate decides first, and the same composition stands under it',
     async (verb) => {
-      const stack = await makeStack({ schema: PUBLIC_RW_SCHEMA });
+      const stack = await makeStack({ schema: PUBLIC_READ_SCHEMA });
       const cls = LIFECYCLE_VERB_CLASS[verb];
       for (const [rowKey, admitted] of [
         [ROWS_OF_CLASS[cls].excludes, false],

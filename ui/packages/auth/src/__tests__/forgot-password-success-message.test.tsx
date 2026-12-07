@@ -143,7 +143,7 @@ describe('ForgotPasswordForm — success screen on a deployment that sends no ma
     expect(await screen.findByText("A reset link can't be emailed here")).toBeTruthy();
     const description = screen.getByText(/doesn't send email/);
     expect(description.textContent).toMatch(/administrator/);
-    expect(description.textContent).toMatch(/Setup → Users/);
+    expect(description.textContent).toContain('Setup → Users & Organization → Users');
     expect(description.textContent).not.toContain('someone@example.com');
     expect(screen.queryByText('Check your email')).toBeNull();
     expect(screen.queryByText(/We've sent a password reset link/)).toBeNull();

@@ -254,7 +254,7 @@ import { isEntrypoint } from '../invoked-as.mjs';
 // `check-half-states.mjs`, so this reader and the patrol cannot come to
 // disagree about which board is being read or whether this container's fetch
 // reaches it.
-import { DEFAULT_SWEEP_REPO, resolveSweepRepo, proxyRearmPlan, PROXY_FLAG, PROXY_REARM_GUARD, stripSignatureLine } from './check-half-states.mjs';
+import { DEFAULT_SWEEP_REPO, resolveSweepRepo, proxyRearmPlan, PROXY_FLAG, PROXY_REARM_GUARD, RULING_COMMENT_SHAPES, firstContentLine, classifyRulingComment } from './check-half-states.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_SELF_TEST_FAILED = 1;
@@ -353,37 +353,10 @@ export const MAX_THREAD_PAGES = 50;
 /** How many near-miss comment ids the report names before it counts the rest. */
 export const THREAD_NEAR_MISS_CAP = 5;
 
-/**
- * The three measured first-line shapes of a ruling comment (the header has the
- * census). Case-sensitive on purpose: all 54 measured instances and the charter
- * spell the word capitalised, and a lowercase `ruling:` heading a paragraph of
- * prose is not the seat's record.
- */
-export const RULING_COMMENT_SHAPES = Object.freeze([
-  Object.freeze({ shape: 'ruling-line', re: /^Ruling\s*[:：]/, where: 'the charter shape — `Ruling: batch #n item k · letter X · maintainer 「…」 UTC` (director.md)' }),
-  Object.freeze({ shape: 'ruling-addendum', re: /^Ruling addendum\b/, where: 'a director addendum on an already-ruled card' }),
-  Object.freeze({ shape: 'ruling-recorded', re: /^Ruling recorded\b/, where: 'the pre-charter director shape — `## Ruling recorded — X: …` (decision batches up to #131)' }),
-]);
-
-/**
- * The first line of a comment that carries content, with its markdown
- * decoration stripped: blockquote and heading markers, then emphasis. A ruling
- * is recognised on THAT line only — a dev report or a ledger that quotes a
- * ruling mid-body is about a ruling, not one.
- */
-export function firstContentLine(body) {
-  // One leading signature line is not the ruling's line (`stripSignatureLine`, #27113).
-  const line = stripSignatureLine(body).split('\n').find((l) => l.trim() !== '');
-  if (line === undefined) return '';
-  return line.replace(/^[\s>]+/, '').replace(/^#{1,6}\s+/, '').replace(/^[*_`\s]+/, '').trim();
-}
-
-/** The shape a comment's first content line carries, or null when it is not a ruling. */
-export function classifyRulingComment(body) {
-  const line = firstContentLine(body);
-  for (const s of RULING_COMMENT_SHAPES) if (s.re.test(line)) return { shape: s.shape, line };
-  return null;
-}
+// The ruling-comment reader (`RULING_COMMENT_SHAPES`, `firstContentLine`, `classifyRulingComment`) is ONE copy in
+// `check-half-states.mjs`, re-exported here under the names it always had: H73 reads the same shapes there, and that
+// module cannot import this one (this one imports it, and neither direction back runs — its H62 writer-pin note).
+export { RULING_COMMENT_SHAPES, firstContentLine, classifyRulingComment };
 
 /**
  * A comment that opens with the word `Ruling` and matches no shape — listed so
