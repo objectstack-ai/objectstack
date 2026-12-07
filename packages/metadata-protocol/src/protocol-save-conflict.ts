@@ -32,7 +32,7 @@
  * transaction ({@link createOnlyRefusal}, {@link createOnlyGuardedPut}).
  */
 
-import { ConflictError } from '@objectstack/metadata-core';
+import { ConflictError, type MetaRef } from '@objectstack/metadata-core';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -95,7 +95,7 @@ export async function saveConflict(
  */
 export interface CreateOnlyHeadReader {
     headAt(
-        ref: { org: string; type: string; name: string },
+        ref: MetaRef,
         opts: { state?: 'active' | 'draft'; packageId?: string | null; member?: string | null; body?: unknown },
     ): Promise<{ head: { hash: string } | null; packageId: string | null }>;
 }
@@ -109,7 +109,7 @@ interface CreateOnlyHolder {
 
 async function createOnlyHolder(
     repo: CreateOnlyHeadReader,
-    ref: { org: string; type: string; name: string },
+    ref: MetaRef,
     at: { mode: 'draft' | 'publish'; packageId: string | null | undefined; member: string | null | undefined; body: unknown },
 ): Promise<CreateOnlyHolder | undefined> {
     // The draft address first: for a draft save naming no package it is the
@@ -154,7 +154,7 @@ export async function createOnlyConflict(
 export async function createOnlyRefusal(
     host: Pick<ProtocolHost, 'saveConflict'>,
     repo: CreateOnlyHeadReader,
-    ref: { org: string; type: string; name: string },
+    ref: MetaRef,
     request: { type: string; name: string; actor?: string; packageId?: string | null; item?: unknown },
     at: { mode: 'draft' | 'publish'; member: string | null | undefined },
     writeSource: string,
