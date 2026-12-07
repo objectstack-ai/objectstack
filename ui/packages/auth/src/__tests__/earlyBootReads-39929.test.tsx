@@ -125,14 +125,3 @@ describe('the taker keeps its own abort', () => {
     expect(fetchStub).not.toHaveBeenCalled();
   });
 });
-
-describe('a URL the console asks before the script could', () => {
-  it('is recorded while the script waits, and only then', async () => {
-    (globalThis as Record<symbol, unknown>)[EARLY_BOOT_READS_SLOT] = { reads: [], waiting: true, asked: [] };
-    await ask();
-    expect(slot().asked).toEqual([URL_ABS()]);
-    slot().waiting = false;
-    await ask(undefined, '/api/v1/meta/object');
-    expect(slot().asked).toEqual([URL_ABS()]);
-  });
-});

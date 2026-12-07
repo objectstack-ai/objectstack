@@ -68,12 +68,13 @@ const urlOf = (input: RequestInfo | URL) =>
 const pathOf = (input: RequestInfo | URL) => new URL(urlOf(input), window.location.href).pathname;
 
 let sessionAnswer: () => Response | Promise<Response>;
+let metaRoute = '/api/v1/meta';
 let readAnswer: (path: string) => Response | Promise<Response>;
 const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = pathOf(input);
   if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (path.endsWith('/get-session')) return sessionAnswer();
-  if (path.endsWith('/discovery')) return json({ success: true, data: { routes: { metadata: '/api/v1/meta' } } });
+  if (path.endsWith('/discovery')) return json({ success: true, data: { routes: { metadata: metaRoute } } });
   return readAnswer(path);
 });
 
@@ -105,6 +106,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchStub);
   fetchStub.mockClear();
   sessionAnswer = () => json(SESSION_BODY);
+  metaRoute = '/api/v1/meta';
   readAnswer = (path) => json({ path });
   localStorage.clear();
   window.history.replaceState({}, '', '/apps/crm/account');
@@ -140,8 +142,7 @@ describe('a returning, signed-in boot asks each read once', () => {
   it('asks the three reads at parse time, beside get-session, then adopts every one', async () => {
     returningVisit();
     parse();
-    await settle();
-    // On the wire before any bundle code ran.
+    // On the wire in the same parse pass, before any answer or bundle code.
     expect(dataReads()).toHaveLength(3);
 
     await consoleReads();
@@ -161,17 +162,6 @@ describe('a returning, signed-in boot asks each read once', () => {
       'Accept-Language': LANG,
       'X-Tenant-ID': ORG,
     });
-  });
-
-  it('a read the console asks before the script could does not go out a second time', async () => {
-    returningVisit();
-    parse();
-    // No settle: the app list waits on discovery, and the console asks first.
-    const client = new ObjectStackClient({ baseUrl: '', fetch: createAuthenticatedFetch() });
-    document.documentElement.lang = LANG;
-    await client.meta.getItems('app');
-    await settle();
-    expect(calls(APP_LIST)).toHaveLength(1);
   });
 
   it('hands the console the parse-time answer', async () => {
@@ -251,6 +241,18 @@ describe('the parse-time reads cost nothing when they cannot be the same questio
     parse();
     await settle();
     expect(dataReads()).toHaveLength(0);
+  });
+
+  it('a deployment whose discovery routes metadata elsewhere adopts no metadata read', async () => {
+    returningVisit();
+    metaRoute = '/custom/meta';
+    parse();
+    await settle();
+    await consoleReads();
+    // Asked by the client at the conventional route it falls back to, not adopted.
+    expect(calls(APP_LIST)).toHaveLength(2);
+    expect(calls(BUNDLE)).toHaveLength(2);
+    expect(calls(PERMISSIONS)).toHaveLength(1);
   });
 
   it('a language switch since the last load is a different question: the console asks itself', async () => {

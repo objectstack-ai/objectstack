@@ -282,8 +282,9 @@
       for header: the stored Bearer, the language this browser's last load
       booted in (`os:boot:lang`, kept by `src/main.tsx`, which sets the same
       value on `<html lang>` before React renders), the stored active
-      organization as `X-Tenant-ID`, and `credentials: 'include'`. The metadata
-      routes are discovery's, so those two leave once discovery answers.
+      organization as `X-Tenant-ID`, and `credentials: 'include'`. All three
+      leave at once: the metadata reads take the client's conventional route,
+      and are dropped (never adopted) if discovery names another one.
       `@object-ui/auth`'s `earlyBootReads.ts` takes a read once, only when the
       console's own request is the same question, and only within a minute of
       it being asked; any difference costs a request, never a wrong answer.
@@ -341,55 +342,46 @@
         const org = user ? read('auth-active-organization-id:u:' + user) : null;
         if (org) headers['X-Tenant-ID'] = org;
 
-        // `asked`: what the console asked while this script `waiting` on
-        // discovery could not yet; never asked again here.
-        const slot = { reads: [], waiting: true, asked: [] };
+        const slot = { reads: [] };
         globalThis[Symbol.for('objectui.earlyBootReads')] = slot;
         const ctrl = new AbortController();
-        let dropped = false;
         let userId;
         function ask(path) {
           const url = new URL(base + path, location.href).href;
-          if (dropped || slot.asked.indexOf(url) !== -1) return;
-          const response = fetch(url, {
-            credentials: 'include',
-            headers: headers,
-            signal: ctrl.signal,
-          });
+          const response = fetch(url, { credentials: 'include', headers: headers, signal: ctrl.signal });
           // Taken later, or dropped: a failure is never unhandled.
           response.catch(function () {});
-          slot.reads.push({
-            url: url,
-            headers: headers,
-            response: response,
-            userId: userId,
-            startedAt: performance.now(),
-          });
-        }
-        function drop() {
-          dropped = true;
-          slot.waiting = false;
-          slot.reads.length = 0;
-          ctrl.abort();
+          const entry = { url: url, headers: headers, response: response, userId: userId, startedAt: performance.now() };
+          slot.reads.push(entry);
+          return entry;
         }
 
+        // The client's metadata route is discovery's `routes.metadata`, and its
+        // own fallback is this one; asked now, without waiting for discovery.
+        const META = '/api/v1/meta';
         ask('/api/v1/auth/me/permissions');
-        discovery.body.then(function (doc) {
-          // `early-discovery.ts` unwraps the envelope; the client reads `routes.metadata`.
-          if (doc && typeof doc === 'object' && typeof doc.success === 'boolean' && 'data' in doc) doc = doc.data;
-          const meta = doc && doc.routes && typeof doc.routes.metadata === 'string' ? doc.routes.metadata : '/api/v1/meta';
-          ask(meta + '/app');
-          if (app) ask(meta + '/app/' + encodeURIComponent(app) + '/bundle');
-          slot.waiting = false;
-        }, function () {
-          slot.waiting = false; // no discovery: the console connects, then asks, itself
-        });
+        const metaReads = [ask(META + '/app')];
+        if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(app) + '/bundle'));
+
         session.body.then(function (answer) {
           const id = answer && answer.user && typeof answer.user.id === 'string' ? answer.user.id : '';
           if (!id) return drop(); // signed out: nothing may be adopted
           userId = id;
           slot.reads.forEach(function (entry) { entry.userId = id; });
         }, drop);
+        discovery.body.then(function (doc) {
+          // `early-discovery.ts` unwraps the envelope.
+          if (doc && typeof doc === 'object' && typeof doc.success === 'boolean' && 'data' in doc) doc = doc.data;
+          const meta = doc && doc.routes ? doc.routes.metadata : undefined;
+          // A deployment that routes metadata elsewhere asks there: these are not its reads.
+          if (typeof meta === 'string' && meta !== META) {
+            slot.reads = slot.reads.filter(function (entry) { return metaReads.indexOf(entry) === -1; });
+          }
+        }, function () { /* discovery failed: the reads stay; the client then asks the same route */ });
+        function drop() {
+          slot.reads.length = 0;
+          ctrl.abort();
+        }
       })();
     </script>
     <!--
