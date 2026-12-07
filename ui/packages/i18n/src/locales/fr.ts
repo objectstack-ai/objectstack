@@ -5300,6 +5300,7 @@ const fr = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Cette approbation demande des informations de décision — ouvrez-la pour décider.',
     recordUnresolvable: 'Cet enregistrement ne peut pas être ouvert',
     loadMore: 'Charger plus',
     loadingMore: 'Chargement…',

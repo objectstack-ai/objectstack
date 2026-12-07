@@ -6152,6 +6152,10 @@ const en = {
     },
   },
   approvalsInbox: {
+    // The quick-decision buttons' hint on a request whose step declares decision
+    // outputs (#2829). It lived only as the call site's inline English default,
+    // so no pack held it and every language read it in English.
+    needsDecisionInputs: 'This approval collects decision outputs — open it to decide.',
     recordUnresolvable: 'This record cannot be opened',
     loadMore: 'Load more',
     loadingMore: 'Loading…',

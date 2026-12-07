@@ -5199,6 +5199,7 @@ const de = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Diese Genehmigung erfasst Entscheidungsangaben – öffnen Sie sie, um zu entscheiden.',
     recordUnresolvable: 'Dieser Datensatz kann nicht geöffnet werden',
     loadMore: 'Mehr laden',
     loadingMore: 'Wird geladen…',

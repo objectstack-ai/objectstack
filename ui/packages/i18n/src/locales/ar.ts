@@ -5617,6 +5617,7 @@ const ar = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'تتطلب هذه الموافقة إدخال بيانات القرار — افتحها لاتخاذ القرار.',
     recordUnresolvable: 'لا يمكن فتح هذا السجل',
     loadMore: 'تحميل المزيد',
     loadingMore: 'جارٍ التحميل…',
