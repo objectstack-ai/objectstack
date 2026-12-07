@@ -44,7 +44,10 @@ const whereValueMatches = (actual: unknown, want: unknown): boolean =>
     : actual === want;
 
 const matches = (r: Row, where: Row = {}): boolean =>
-  Object.entries(where).every(([k, v]) => v === undefined || whereValueMatches(r[k], v));
+  Object.entries(where).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`engine double: no '${k}' combinator`);
+    return v === undefined || whereValueMatches(r[k], v);
+  });
 
 /** One stub engine over `sys_metadata`, serving both the kernel save and the door. */
 function makeEngine() {
