@@ -117,8 +117,7 @@ export const NotificationTemplate = ObjectSchema.create({
             // [#30208 row 6, ruling E on #30527] The console's pick-or-type
             // input over the served topic list (`preference-options.ts`), the
             // same one the preference's `topic` declares; the field stays
-            // `text`. The template's `channel` keeps its own refusal
-            // (`channel_renders_template`) and declares no widget.
+            // `text`.
             widget: 'notification-topic',
         }),
 
@@ -135,6 +134,13 @@ export const NotificationTemplate = ObjectSchema.create({
             // write that leaves any other value on the row is refused by the
             // `channel_renders_template` rule below. The field stays `text` on
             // purpose — see that rule for why a `select` is not the spelling.
+            // [#39660, ruling E on #30527] The console's dropdown of the
+            // served `templateChannels` (`preference-options.ts`): the
+            // preference channel's widget, which on this object's record
+            // form lists exactly TEMPLATE_CHANNELS. The refusal and the bound
+            // above are unchanged; an unregistered widget degrades to the
+            // text box.
+            widget: 'notification-channel',
             description: 'Which channel uses this template: email or sms; any other value is refused. The in-app inbox never does; for in-app content, write an email template and name it in a notify step\'s template.',
         }),
 

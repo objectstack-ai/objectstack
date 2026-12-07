@@ -395,3 +395,100 @@ describe("notification-topic — the template form lists the chosen topic's vari
     expect(screen.queryByTestId('notification-topic-variables')).toBeNull();
   });
 });
+
+describe("notification-channel — a notification template's channel lists the served template channels (objectstack#39660)", () => {
+  const TEMPLATE = 'sys_notification_template';
+  const WITH_TEMPLATE_CHANNELS = {
+    success: true,
+    data: {
+      ...ANSWER.data,
+      templateChannels: [
+        { value: 'email', wildcard: false, configured: true },
+        { value: 'sms', wildcard: false, configured: false },
+      ],
+    },
+  };
+
+  /** The channel field as the record form hands it on `objectName`'s form (`withFormObject`). */
+  function channelOn(objectName: string | undefined) {
+    return withFormObject({ name: 'channel', type: 'text', label: 'Channel', widget: 'notification-channel' }, objectName) as any;
+  }
+
+  function mountChannel(
+    field: any,
+    { body = WITH_TEMPLATE_CHANNELS as unknown, value = '', readonly = false }: { body?: unknown; value?: string; readonly?: boolean } = {},
+  ) {
+    const apiFetch = door(ok(body));
+    const onChange = vi.fn();
+    render(
+      <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
+        <NotificationChannelField value={value} onChange={onChange} readonly={readonly} field={field} />
+      </SchemaRendererProvider>,
+    );
+    return { apiFetch, onChange };
+  }
+
+  it('on the template form, lists exactly the served template channels, in their order, with no wildcard', async () => {
+    const { apiFetch, onChange } = mountChannel(channelOn(TEMPLATE));
+    fireEvent.click(await screen.findByTestId('preference-option-templateChannels'));
+    expect(String(apiFetch.mock.calls[0][0])).toBe(PREFERENCE_OPTIONS_URL);
+    expect(optionTexts()).toEqual(['email', 'sms (not configured)']);
+
+    fireEvent.click(screen.getByText('sms (not configured)'));
+    expect(onChange).toHaveBeenCalledWith('sms');
+  });
+
+  it('offers no typed value there, while the preference channel still does', async () => {
+    mountChannel(channelOn(TEMPLATE));
+    fireEvent.click(await screen.findByTestId('preference-option-templateChannels'));
+    fireEvent.change(screen.getByTestId('preference-option-templateChannels-search'), { target: { value: 'inbox' } });
+    expect(screen.queryByTestId('preference-option-templateChannels-use-typed')).toBeNull();
+    expect(screen.queryByRole('option')).toBeNull();
+    cleanup();
+
+    mountChannel(channelOn('sys_notification_preference'));
+    fireEvent.click(await screen.findByTestId('preference-option-channels'));
+    expect(optionTexts()).toEqual(['All channels (*)', 'inbox', 'push (not configured)']);
+    fireEvent.change(screen.getByTestId('preference-option-channels-search'), { target: { value: 'whatsapp' } });
+    expect(screen.getByTestId('preference-option-channels-use-typed')).toBeInTheDocument();
+  });
+
+  it('keeps a stored row naming another channel on screen, marked, on the trigger and the read face', async () => {
+    const { onChange } = mountChannel(channelOn(TEMPLATE), { value: 'inbox' });
+    const trigger = await screen.findByTestId('preference-option-templateChannels');
+    expect(trigger).toHaveTextContent('inbox (not in the list)');
+    fireEvent.click(trigger);
+    expect(optionTexts()).toEqual(['inbox (not in the list)', 'email', 'sms (not configured)']);
+    expect(onChange).not.toHaveBeenCalled();
+    cleanup();
+
+    mountChannel(channelOn(TEMPLATE), { value: 'inbox', readonly: true });
+    expect(await screen.findByText('inbox (not in the list)')).toHaveAttribute('data-not-in-list', 'true');
+  });
+
+  it('an answer without the template list gives that field the plain text box, and the topic still lists', async () => {
+    mountChannel(channelOn(TEMPLATE), { body: ANSWER, value: 'email' });
+    const box = await screen.findByRole('textbox');
+    await vi.waitFor(() => expect(box).toBeEnabled());
+    expect(box).toHaveValue('email');
+    expect(screen.queryByTestId('preference-option-templateChannels')).toBeNull();
+    cleanup();
+
+    mount(NotificationTopicField, { apiFetch: door(ok(ANSWER)) });
+    fireEvent.click(await screen.findByTestId('preference-option-topics'));
+    expect(optionTexts()).toEqual(['All topics (*)', 'approval.requested', 'invoice.paid']);
+  });
+
+  it("the template form's topic and channel share one request", async () => {
+    const apiFetch = door(ok(WITH_TEMPLATE_CHANNELS));
+    render(
+      <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
+        <NotificationTopicField value="" onChange={vi.fn()} field={withFormObject({ name: 'topic', type: 'text' }, TEMPLATE) as any} />
+        <NotificationChannelField value="" onChange={vi.fn()} field={channelOn(TEMPLATE)} />
+      </SchemaRendererProvider>,
+    );
+    expect(await screen.findByTestId('preference-option-templateChannels')).toBeInTheDocument();
+    expect(await screen.findByTestId('preference-option-topics')).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+});
