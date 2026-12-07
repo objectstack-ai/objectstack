@@ -67,8 +67,8 @@ async function boot(kind: Kind, dbFile: string, rootDir: string): Promise<any> {
   await kernel.use(new PlatformObjectsPlugin() as any);
   await kernel.use(new AuthPlugin({ secret: 'zero-row-secret-zero-row-secret-zero' }) as any);
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(stack)) as any);
-  // A kernel serving private objects (the platform's tasks and notes) boots only
-  // with an enforcing sharing service, as `os serve` composes it.
+  // A kernel that composes SecurityPlugin boots only with an enforcing sharing
+  // service, as `os serve` composes it.
   await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }) as any);
   await kernel.bootstrap();
   return kernel;

@@ -35,6 +35,7 @@ import {
 // the console's eager path (its data source), so this adds no eager chunk.
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
 import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
+import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
 
 /* -------------------------------------------------------------------------- */
 /* 1) Top-level admin pages — bound to `metadata:directory` + `metadata:resource` */
@@ -339,6 +340,21 @@ registerAppComponent({
   label: 'AI Inquiry',
   source: '@object-ui/app-shell',
   component: AppAskPage,
+});
+
+/**
+ * The workbench's home (`workbench:home`): the page the built-in workbench
+ * app's Home menu entry mounts — greeting, ask-AI slot, today's three columns,
+ * recents and the 「My apps」 rail. It loads the first time it is drawn.
+ */
+const WorkbenchHomePage = lazyPage('workbench home', () =>
+  import('../console/workbench/WorkbenchHomePage.js').then((m) => m.WorkbenchHomePage),
+);
+registerAppComponent({
+  ref: WORKBENCH_HOME_COMPONENT_REF,
+  label: 'Workbench Home',
+  source: '@object-ui/app-shell',
+  component: WorkbenchHomePage,
 });
 
 /* -------------------------------------------------------------------------- */

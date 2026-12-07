@@ -128,6 +128,24 @@ function provisionFailureLine(objectName: string): string {
     );
 }
 
+/**
+ * [cloud#5490] The kernel service through which a host that owns the HTTP
+ * socket for a kernel with no `http-server` of its own (a hosted environment
+ * kernel) mounts this package's HTTP doors: `GET /api/v1/messaging/preference-options`,
+ * the caller's own preferences, the in-app message door, the Slack link doors
+ * and the notification template preview. The routes registered are the ones
+ * {@link MessagingServicePlugin} mounts on its own kernel's HTTP server, bound
+ * to the same kernel's services (auth, data engine, tenancy) and read per
+ * request.
+ */
+export const MESSAGING_HTTP_DOORS_SERVICE = 'messaging-http-doors';
+
+/** What {@link MESSAGING_HTTP_DOORS_SERVICE} carries. */
+export interface MessagingHttpDoors {
+    /** Register every messaging door on `http`, bound to the registering kernel. */
+    mount(http: IHttpServer): void;
+}
+
 export interface MessagingServicePluginOptions {
     /**
      * Register the always-on `inbox` channel during init (default `true`).
@@ -748,6 +766,15 @@ export class MessagingServicePlugin implements Plugin {
         if (typeof ctx.hook === 'function') {
             ctx.hook('kernel:ready', async () => this.mountHttpDoors(ctx, service, getData, slackLinks));
         }
+        // [cloud#5490] The same doors, for a host that owns the socket on this
+        // kernel's behalf: a hosted environment kernel registers no
+        // `http-server` (the host worker owns it), so the mount above finds
+        // none and the doors would be served nowhere. The host mounts them,
+        // bound to THIS kernel's services, through this service.
+        const doors: MessagingHttpDoors = {
+            mount: (http) => this.mountHttpDoorsOn(http, ctx, service, getData, slackLinks),
+        };
+        ctx.registerService(MESSAGING_HTTP_DOORS_SERVICE, doors);
 
         // Reliable delivery (P1): wire the outbox + dispatcher once the engine
         // is resolvable. Until then `emit()` runs inline best-effort.
@@ -852,7 +879,8 @@ export class MessagingServicePlugin implements Plugin {
         const http = optional<IHttpServer>('http-server');
         if (!http) {
             ctx.logger.warn(
-                `[messaging] no HTTP server is registered, so neither the preference options list (GET ${PREFERENCE_OPTIONS_ROUTE}), ` +
+                `[messaging] no HTTP server is registered on this kernel; unless the host mounts them through the ` +
+                    `'${MESSAGING_HTTP_DOORS_SERVICE}' service, neither the preference options list (GET ${PREFERENCE_OPTIONS_ROUTE}), ` +
                     `the caller's own preferences (GET ${MY_PREFERENCES_ROUTE}), the in-app message door (POST ${IN_APP_MESSAGE_ROUTE}), ` +
                     `the Slack link doors (${SLACK_LINK_ROUTE}, ${SLACK_ACCOUNT_ROUTE}) nor the notification template preview ` +
                     `(POST ${NOTIFICATION_TEMPLATE_PREVIEW_ROUTE}) is mounted: the console draws notification ` +
@@ -862,6 +890,29 @@ export class MessagingServicePlugin implements Plugin {
             );
             return;
         }
+        this.mountHttpDoorsOn(http, ctx, service, getData, slackLinks);
+    }
+
+    /**
+     * Register the package's HTTP doors on `http`, every one of them reading
+     * this kernel's services per request: the kernel's own HTTP server
+     * ({@link mountHttpDoors}), or the route table of a host that owns the
+     * socket for this kernel ({@link MESSAGING_HTTP_DOORS_SERVICE}).
+     */
+    private mountHttpDoorsOn(
+        http: IHttpServer,
+        ctx: PluginContext,
+        service: MessagingService,
+        getData: () => IDataEngine | undefined,
+        slackLinks: SlackLinkStore,
+    ): void {
+        const optional = <T>(name: string): T | undefined => {
+            try {
+                return ctx.getService<T>(name) ?? undefined;
+            } catch {
+                return undefined;
+            }
+        };
         const kernel = ctx.getKernel?.() as
             | { getServiceAsync?: <T>(name: string) => Promise<T> }
             | undefined;
@@ -871,6 +922,9 @@ export class MessagingServicePlugin implements Plugin {
             tenancy: kernel && typeof kernel.getServiceAsync === 'function'
                 ? () => kernel.getServiceAsync!<TenancyPostureSource>('tenancy')
                 : undefined,
+            // The door that resolves the caller's language (preference
+            // options) reads the organization's localization through it.
+            getSettings: () => optional<unknown>('settings'),
         };
         const optionSources = {
             knownChannels: () => service.getKnownChannels(),

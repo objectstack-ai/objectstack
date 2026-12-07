@@ -114,6 +114,10 @@ const zh = {
     clearAll: '清除全部',
     addToFavorites: '添加到收藏',
     removeFromFavorites: '从收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏于 {{app}}',
+    openInApp: '在 {{app}} 中打开',
+    unstar: '取消收藏',
     noData: '暂无数据',
     noResults: '未找到结果',
     required: '必填',
@@ -400,6 +404,16 @@ const zh = {
       notConfigured: '{{value}}（未配置）',
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
+    },
+    notificationTopicVariables: {
+      declared: '该主题发送的值',
+      none: '该主题不发送自己的值。',
+      alwaysToo: '每个模板还可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的标题',
+      genericBody: '通知自身的正文',
+      genericTopic: '发送时所用的主题',
+      genericPayload: '该主题发送的其他任意值，按其键名引用',
     },
     quietHours: {
       timeZone: '时区',
@@ -2781,6 +2795,7 @@ const zh = {
       hideChats: '隐藏对话列表',
       showChats: '显示对话列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '范围：全部应用',
       focus: {
         pinned: '正在问：{{target}}',
         remove: '不再问这条记录',
@@ -3368,6 +3383,15 @@ const zh = {
       socialButton: '使用 {provider} 注册',
       orText: '或使用邮箱继续',
       captchaRetry: '重试',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '创建账户即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '创建账户即表示你同意{{terms}}。',
+        privacyOnly: '创建账户即表示你已阅读{{privacy}}。',
+        terms: '《服务条款》',
+        privacy: '《隐私政策》',
+      },
       errors: {
         userExists: '该邮箱已被注册，请直接登录或更换邮箱。',
         selfRegistrationClosed: '本系统未开放自助注册，请联系管理员获取邀请。',
@@ -3670,7 +3694,8 @@ const zh = {
     default: '我的组织',
     switch: '切换组织',
     createTitle: '创建组织',
-    createDescription: '组织是团队协作的共享空间。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '组织是团队共用的空间。创建后会同时为它建好环境，团队的应用和数据都在环境里。',
     createButton: '创建组织',
     nameLabel: '组织名称',
     namePlaceholder: '例如：极客科技',
@@ -3923,6 +3948,47 @@ const zh = {
       tooltip: '本平台处于预览版，功能可能调整。',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: '我的任务',
+      open: '打开分配给我的任务',
+      empty: '暂无分配给我的任务',
+      overdue: '已逾期 · {{when}}',
+      untitled: '未命名任务',
+      emptyInvite: '还没有任务，在下方添加第一个吧',
+      quickAdd: {
+        open: '添加任务',
+        titleLabel: '任务标题',
+        titlePlaceholder: '要做什么？',
+        due: '截止时间',
+        assignee: '负责人',
+        submit: '添加任务',
+        added: '任务已添加',
+        addedElsewhere: '任务已添加。它分配给了其他人，所以不会出现在这里。',
+        failed: '任务添加失败',
+      },
+    },
+    dock: {
+      label: '应用',
+      allApps: '全部应用',
+      empty: '管理员还没有为你开通应用',
+    },
+    ask: {
+      placeholder: '问问你的数据，或让 AI 帮你做事…',
+      send: '提问',
+      suggestions: {
+        overdueTasks: '我有哪些任务已逾期？',
+        pendingApprovals: '有什么在等我审批？',
+        addField: '帮我给应用加个字段',
+      },
+    },
+  },
   home: {
     nav: '首页',
     yourApps: '我的应用',
@@ -4013,7 +4079,7 @@ const zh = {
       systemSettingsDesc: '配置您的系统',
     },
     recentApps: {
-      title: '最近访问',
+      title: '最近使用',
       itemType: {
         object: '对象',
         dashboard: '仪表盘',
@@ -5191,6 +5257,8 @@ const zh = {
       stepCount_other: '{{count}} 步',
       expand: '展开步骤',
       collapse: '收起步骤',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰写回答…',
     },
     build: {
       issuesSummary: '这次搭建有部分内容需要修复后才能使用。回复「修复这些问题」，助手会帮你处理。',

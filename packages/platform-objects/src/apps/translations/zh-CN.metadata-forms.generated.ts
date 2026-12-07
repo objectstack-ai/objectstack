@@ -443,7 +443,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonlyWhen: {
         label: "记录界面只读条件",
-        helpText: "基于记录的 CEL 谓词（例如 record.status in ['confirmed', 'done']）——为 TRUE 时，用户无法在控制台中编辑已有记录的任何字段（编辑对话框、记录页、表格、看板、日历和甘特图拖动、工时表）；新建记录的创建对话框不做判断。自行声明了手动锁定（开启 uiReadonly，或 uiReadonlyWhen）的字段按其自身声明裁决，因此字段上的 uiReadonlyWhen: false 可让它保持可编辑；关闭 uiReadonly 不算，字段仍随此锁定。动作、导入、API 和流程仍可写入每个字段，并由对象的校验规则裁决。读取记录自身的列。代表用户操作的应用内助手暂不遵循此设置。"
+        helpText: "基于记录的 CEL 谓词（例如 record.status in ['confirmed', 'done']）——为 TRUE 时，用户无法在控制台中编辑已有记录的任何字段（编辑对话框、记录页、表格、看板、日历和甘特图拖动、工时表）；新建记录的创建对话框不做判断。自行声明了手动锁定（开启 uiReadonly，或 uiReadonlyWhen）的字段按其自身声明裁决，因此字段上的 uiReadonlyWhen: false 可让它保持可编辑；关闭 uiReadonly 不算，字段仍随此锁定。动作、导入、API 和流程仍可写入每个字段，并由对象的校验规则裁决。读取记录自身的列。代表用户操作的应用内助手同样遵循此设置。"
       },
       closedStates: {
         label: "已关闭状态",
@@ -1097,7 +1097,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonly: {
         label: "界面只读",
-        helpText: "用户无法在控制台中编辑此字段（对话框、记录页、表格、看板、日历和甘特图拖动、工时表），而动作、导入、API 和流程仍可写入，每次写入都由对象的校验规则裁决。已开启“只读”时请保持关闭：只读已经阻止所有客户端写入。代表用户操作的应用内助手暂不遵循此设置。"
+        helpText: "用户无法在控制台中编辑此字段（对话框、记录页、表格、看板、日历和甘特图拖动、工时表），而动作、导入、API 和流程仍可写入，每次写入都由对象的校验规则裁决。已开启“只读”时请保持关闭：只读已经阻止所有客户端写入。代表用户操作的应用内助手同样遵循此设置。"
       },
       hidden: {
         label: "隐藏",
@@ -1125,7 +1125,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonlyWhen: {
         label: "界面只读条件",
-        helpText: "基于记录的 CEL 谓词（例如 record.status != 'draft'）——为 TRUE 时，用户无法在控制台中编辑已有记录的该字段（编辑对话框、记录页、表格、看板、日历和甘特图拖动、工时表）；新建记录的创建对话框不做判断。动作、导入、API 和流程仍可写入，并由对象的校验规则裁决。与“只读条件”一样读取记录自身的列。代表用户操作的应用内助手暂不遵循此设置。"
+        helpText: "基于记录的 CEL 谓词（例如 record.status != 'draft'）——为 TRUE 时，用户无法在控制台中编辑已有记录的该字段（编辑对话框、记录页、表格、看板、日历和甘特图拖动、工时表）；新建记录的创建对话框不做判断。动作、导入、API 和流程仍可写入，并由对象的校验规则裁决。与“只读条件”一样读取记录自身的列。代表用户操作的应用内助手同样遵循此设置。"
       },
       requiredWhen: {
         label: "必填条件",
@@ -2549,8 +2549,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一句话说明这张报表看什么，显示在名称下方"
       },
       type: {
-        label: "类型",
-        helpText: "报表类型：tabular / summary / matrix / joined"
+        label: "报表格式",
+        helpText: "报表格式：表格、汇总、矩阵或联合"
       },
       dataset: {
         label: "数据来源",
@@ -2925,7 +2925,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       requiredPermissions: {
         label: "所需权限",
-        helpText: "调用方启动本流程必须持有的能力（权限集的 systemPermissions），列出的每一项都要具备。每个启动入口（触发路由、经 REST 与 MCP 的流程动作、流程端点）对其他调用方一律返回 403；启动本流程的动作继承这份列表。父流程的子流程或 map 步骤启动本流程时，按该运行所代表的用户检查同一份列表。不带用户的运行按系统身份启动本流程；但若它带有启动入口为调用方转交的授权（含访客），则视为不持有上述任何能力。"
+        helpText: "调用方启动本流程必须持有的能力（权限集的 systemPermissions），列出的每一项都要具备。每个启动入口（触发路由、经 REST 与 MCP 的流程动作、流程端点）对其他调用方一律返回 403；启动本流程的动作继承这份列表。父流程的子流程或 map 步骤启动本流程时，按该运行所代表的用户检查同一份列表。不带用户的运行仅在由定时计划、相对时间扫描或系统自身经启动入口发起时，才按系统身份启动本流程；其他不带用户的运行（包括记录变更触发的运行）视为不持有上述任何能力，该步骤失败。"
       },
       errorHandling: {
         label: "错误处理",

@@ -129,7 +129,8 @@ describe('GET /i18n/locales reports the app\'s declared supportedLocales (#7679)
 
         expect(await getLocales(dispatcher)).toEqual([
             { code: 'en', label: 'en', isDefault: true },
-            { code: 'zh-CN', label: 'zh-CN', isDefault: false },
+            // Reported by the platform table tag (ruling F of #29349).
+            { code: 'zh-Hans', label: 'zh-Hans', isDefault: false },
         ]);
     });
 
@@ -143,6 +144,8 @@ describe('GET /i18n/locales reports the app\'s declared supportedLocales (#7679)
 
         expect(codes).not.toContain('ja-JP');
         expect(codes).not.toContain('es-ES');
+        expect(codes).not.toContain('ja');
+        expect(codes).not.toContain('es');
     });
 
     it('narrowing survives bundles pushed after the app plugin declared', async () => {
@@ -152,7 +155,7 @@ describe('GET /i18n/locales reports the app\'s declared supportedLocales (#7679)
         const { i18n, dispatcher } = await bootStack({ defaultLocale: 'en', supportedLocales: ['en', 'zh-CN'] });
 
         i18n.loadTranslations('ko-KR', { objects: { sys_user: { label: '사용자' } } });
-        expect((await getLocales(dispatcher)).map((l) => l.code)).toEqual(['en', 'zh-CN']);
+        expect((await getLocales(dispatcher)).map((l) => l.code)).toEqual(['en', 'zh-Hans']);
     });
 
     it('DECISION 1 — an app declaring no i18n block still sees every loaded locale', async () => {
@@ -163,16 +166,16 @@ describe('GET /i18n/locales reports the app\'s declared supportedLocales (#7679)
         const { dispatcher } = await bootStack(undefined);
         const codes = (await getLocales(dispatcher)).map((l) => l.code).sort();
 
-        expect(codes).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+        expect(codes).toEqual(['en', 'es', 'ja', 'zh-Hans']);
     });
 
     it('DECISION 1 — an i18n block with a defaultLocale but no supportedLocales does not narrow', async () => {
         const { dispatcher } = await bootStack({ defaultLocale: 'zh-CN' });
         const locales = await getLocales(dispatcher);
 
-        expect(locales.map((l) => l.code).sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
-        // …and the locale it DID declare is still threaded, unchanged.
-        expect(locales.find((l) => l.code === 'zh-CN')?.isDefault).toBe(true);
+        expect(locales.map((l) => l.code).sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
+        // …and the locale it DID declare is still threaded: its language is the default.
+        expect(locales.find((l) => l.code === 'zh-Hans')?.isDefault).toBe(true);
     });
 
     it('DECISION 2 — a declared locale with no bundle is reported, not silently dropped', async () => {
@@ -186,7 +189,7 @@ describe('GET /i18n/locales reports the app\'s declared supportedLocales (#7679)
             supportedLocales: ['en', 'zh-CN', 'fr-FR'],
         });
 
-        expect((await getLocales(dispatcher)).map((l) => l.code)).toEqual(['en', 'zh-CN', 'fr-FR']);
+        expect((await getLocales(dispatcher)).map((l) => l.code)).toEqual(['en', 'zh-Hans', 'fr-FR']);
     });
 
     it('the reported set narrows but the translations stay servable', async () => {
@@ -210,7 +213,7 @@ describe('GET /i18n/locales reports the app\'s declared supportedLocales (#7679)
         });
 
         expect(await getLocales(dispatcher)).toEqual([
-            { code: 'zh-CN', label: 'zh-CN', isDefault: true },
+            { code: 'zh-Hans', label: 'zh-Hans', isDefault: true },
             { code: 'en', label: 'en', isDefault: false },
         ]);
     });
@@ -235,7 +238,7 @@ describe('GET /i18n/locales names the source locale (#36504)', () => {
     it('an app authored in English that defaults its users to zh-CN: the source is en, the default zh-CN', async () => {
         const read = await body({ defaultLocale: 'zh-CN', sourceLocale: 'en', supportedLocales: ['zh-CN', 'en'] });
         expect(read.sourceLocale).toBe('en');
-        expect(read.locales.find((l) => l.isDefault)?.code).toBe('zh-CN');
+        expect(read.locales.find((l) => l.isDefault)?.code).toBe('zh-Hans');
     });
 
     it('an app declaring no sourceLocale is authored in its default locale', async () => {

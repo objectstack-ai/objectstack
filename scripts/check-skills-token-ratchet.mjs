@@ -1195,7 +1195,10 @@ export const CEILINGS = new Map([
   // of 2026-11-27 05:20Z, 「后续遇到这种问题，能适当放宽token 的限制」, as the note of
   // record 7216253348 applies them (a PR's own legitimate change, at most 10 tokens over).
   //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(9000 / 4)
-  ['skills/objectstack-i18n/SKILL.md', 2250],
+  // 2250 -> 2248: the write tag is the platform table's (`zh-Hans`, `ja`; `zh-CN` a read
+  // alias, ruling F of #29349), paid by trims in the same file; the shrink is banked.
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8989 / 4)
+  ['skills/objectstack-i18n/SKILL.md', 2248],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an
   // app IS (metadata under the platform's spec, authored from these skills,
@@ -1388,7 +1391,11 @@ export const CEILINGS = new Map([
   // `sharing`, rewritten in place: 9025 -> 9008 bytes (8998 -> 8981 priced), 8 over the 9 KB
   // target, -> 2246 tokens, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8981 / 4)
-  ['skills/objectstack-platform/SKILL.md', 2246],
+  // 2246 -> 2240 (the sharing floor re-keyed): the same note now says `auth` (it composes the
+  // security plugin) needs `sharing`, whatever the objects, rewritten in place: 9008 -> 8985
+  // bytes (8981 -> 8958 priced), -> 2240 tokens, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8958 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2240],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:

@@ -356,36 +356,24 @@
   }
 }
 
-/* Brand-tinted active state for sidebar nav buttons (P1.1).
- * Layered outside @layer base so it wins over Shadcn's default tokenized classes
- * without modifying any file under packages/components/src/ui (no-touch zone). */
-[data-sidebar="menu-button"][data-active="true"] {
-  background-color: hsl(var(--primary) / 0.10);
-  color: hsl(var(--primary));
-  font-weight: 500;
-  position: relative;
-}
-[data-sidebar="menu-button"][data-active="true"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  height: 1.25rem;
-  width: 2px;
-  border-radius: 0 9999px 9999px 0;
-  background-color: hsl(var(--primary));
-  transform: translateY(-50%);
-}
+/* Selected sidebar nav button: a neutral gray background, nothing else
+ * (objectstack#39915). Layered outside @layer base so it wins over Shadcn's
+ * default tokenized classes without modifying any file under
+ * packages/components/src/ui (no-touch zone). The row keeps the ordinary text
+ * colour and its icon tile keeps its own colour; no brand tint, no leading bar.
+ * The gray is a step deeper than the hover gray (`--sidebar-accent`), so a
+ * hovered row never reads as the selected one, and the selected row does not
+ * change on hover. Focus-visible keeps SidebarMenuButton's ring. The same rule
+ * ships in packages/components/src/index.css. */
+[data-sidebar="menu-button"][data-active="true"],
 [data-sidebar="menu-button"][data-active="true"]:hover {
-  background-color: hsl(var(--primary) / 0.14);
-  color: hsl(var(--primary));
+  background-color: hsl(var(--sidebar-foreground) / 0.08);
+  color: hsl(var(--sidebar-accent-foreground));
+  font-weight: 500;
 }
-.dark [data-sidebar="menu-button"][data-active="true"] {
-  background-color: hsl(var(--primary) / 0.18);
-  color: hsl(var(--primary));
-}
+.dark [data-sidebar="menu-button"][data-active="true"],
 .dark [data-sidebar="menu-button"][data-active="true"]:hover {
-  background-color: hsl(var(--primary) / 0.24);
+  background-color: hsl(var(--sidebar-foreground) / 0.12);
 }
 
 /* ============================================================
@@ -420,6 +408,10 @@
     --muted: 240 18% 94%;
     --accent: 240 18% 94%;
     --border: 240 16% 90%;
+    /* An input's border is the same neutral grey as every other border; the
+       stock palette's blue-grey `--input` read as a second colour beside the
+       popover's own border. */
+    --input: var(--border);
   }
 
   .dark {
@@ -432,6 +424,7 @@
     --muted: 240 5% 16%;
     --accent: 240 5% 16%;
     --border: 240 5% 18%;
+    --input: var(--border);
   }
 
   body {
@@ -526,13 +519,12 @@ header.sticky {
   background-color: hsl(135 59% 49%) !important;
 }
 
-/* iOS popover / bottom drawer: extra-rounded corners on the surfaces that float
-   beside a control or rise from the bottom. Keyed on their own containers —
-   a popover inside the floating layer's wrapper, the bottom drawer by its own
-   attribute — and no longer on every `[role="dialog"]`: a modal dialog carries
-   its own corner (`dialog-surface`), and a full-height edge drawer meets the
-   viewport on three edges, so it keeps square corners. */
-[data-radix-popper-content-wrapper] > [role="dialog"],
+/* iOS bottom drawer: an extra-rounded top on the sheet that rises from the
+   bottom, keyed on its own attribute. Nothing else takes this corner: a popover
+   keeps its own 8px corner (`rounded-md`), like a menu, so the 6px rows inside
+   it stay concentric; a modal dialog carries its own corner (`dialog-surface`);
+   and a full-height edge drawer meets the viewport on three edges, so it keeps
+   square corners. */
 [data-vaul-drawer] {
   border-radius: 1.25rem !important;
 }

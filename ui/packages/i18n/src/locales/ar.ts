@@ -87,6 +87,10 @@ const ar = {
     collapse: 'طي',
     addToFavorites: "إضافة إلى المفضلة",
     removeFromFavorites: "إزالة من المفضلة",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "في المفضلة في {{app}}",
+    openInApp: "فتح في {{app}}",
+    unstar: "إزالة من المفضلة",
     loading: "جارٍ التحميل…",
     save: "حفظ",
     discard: "تجاهل",
@@ -412,6 +416,16 @@ const ar = {
       notConfigured: "{{value}} (غير مُهيّأة)",
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
+    },
+    notificationTopicVariables: {
+      declared: "القيم التي يرسلها هذا الموضوع",
+      none: "لا يرسل هذا الموضوع أي قيم خاصة به.",
+      alwaysToo: "يمكن لكل قالب أيضًا استخدام",
+      generic: "القيم التي يمكن لأي قالب استخدامها",
+      genericTitle: "عنوان الإشعار نفسه",
+      genericBody: "نص الإشعار نفسه",
+      genericTopic: "الموضوع الذي أُرسل تحته",
+      genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
     },
     quietHours: {
       timeZone: "المنطقة الزمنية",
@@ -2746,6 +2760,7 @@ const ar = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'أسئلة مقترحة',
       discussing: "قيد العرض: {{target}}",
+      scopeAllApps: "النطاق: كل التطبيقات",
       focus: {
         pinned: "السؤال عن: {{target}}",
         remove: "التوقف عن السؤال عن هذا السجل",
@@ -3560,6 +3575,15 @@ const ar = {
       socialButton: "التسجيل باستخدام {provider}",
       orText: "أو تابع باستخدام البريد الإلكتروني",
       captchaRetry: "إعادة المحاولة",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "بإنشاء حساب، فإنك توافق على {{terms}} و{{privacy}}.",
+        termsOnly: "بإنشاء حساب، فإنك توافق على {{terms}}.",
+        privacyOnly: "بإنشاء حساب، فإنك تقر بالاطلاع على {{privacy}}.",
+        terms: "شروط الخدمة",
+        privacy: "سياسة الخصوصية",
+      },
       errors: {
         userExists: "يوجد حساب بهذا البريد الإلكتروني بالفعل. حاول تسجيل الدخول.",
         selfRegistrationClosed: "التسجيل الذاتي غير متاح في هذا النظام. اطلب دعوة من المسؤول.",
@@ -3849,7 +3873,8 @@ const ar = {
     default: "مؤسستي",
     switch: "تبديل المؤسسة",
     createTitle: "إنشاء مؤسسة",
-    createDescription: "المؤسسة مكان مشترك يتعاون فيه فريقك.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "المؤسسة هي المكان المشترك لفريقك. عند إنشائها تُجهَّز أيضًا بيئتها التي تضم تطبيقات فريقك وبياناته.",
     createButton: "إنشاء مؤسسة",
     nameLabel: "اسم المؤسسة",
     namePlaceholder: "مثلاً، Acme Inc",
@@ -4109,6 +4134,47 @@ const ar = {
     openAppInStudio: "عرض {{app}} في App Studio",
     viewInStudio: "عرض في App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'اليوم',
+    },
+    tasks: {
+      title: 'مهامي',
+      open: 'افتح المهام المسندة إليك',
+      empty: 'لا توجد مهام مسندة إليك بعد',
+      overdue: 'متأخرة · {{when}}',
+      untitled: 'مهمة بلا عنوان',
+      emptyInvite: 'لا يوجد شيء في قائمتك بعد. أضف مهمتك الأولى أدناه.',
+      quickAdd: {
+        open: 'إضافة مهمة',
+        titleLabel: 'عنوان المهمة',
+        titlePlaceholder: 'ما الذي يجب إنجازه؟',
+        due: 'الاستحقاق',
+        assignee: 'المسؤول',
+        submit: 'إضافة المهمة',
+        added: 'تمت إضافة المهمة.',
+        addedElsewhere: 'تمت إضافة المهمة. إنها مسندة إلى شخص آخر، لذا لا تظهر هنا.',
+        failed: 'تعذّرت إضافة المهمة.',
+      },
+    },
+    dock: {
+      label: 'التطبيقات',
+      allApps: 'كل التطبيقات',
+      empty: 'لم يتم إعداد أي تطبيقات لك بعد',
+    },
+    ask: {
+      placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
+      send: 'اسأل',
+      suggestions: {
+        overdueTasks: 'ما المهام المتأخرة لديّ؟',
+        pendingApprovals: 'ما الذي ينتظر موافقتي؟',
+        addField: 'ساعدني في إضافة حقل إلى تطبيق',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "إنشاء التطبيقات غير متاح في هذا النظام — فهو يتطلب إذن «إدارة البيانات الوصفية» الذي لا يملكه حسابك.",
@@ -4212,7 +4278,7 @@ const ar = {
     appOpened: "فُتح {{time}}",
     open: "فتح",
     recentApps: {
-      title: "فُتح مؤخراً",
+      title: "الأخيرة",
       itemType: {
         object: "كائن",
         dashboard: "لوحة تحكم",
@@ -5332,6 +5398,8 @@ const ar = {
       stepCount_other: "{{count}} خطوة",
       expand: "إظهار الخطوات",
       collapse: "إخفاء الخطوات",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "جارٍ كتابة الإجابة…",
     },
     build: {
       issuesSummary: "تحتاج بعض أجزاء هذا البناء إلى إصلاح قبل أن يصبح جاهزًا. أجب بـ «أصلح المشكلات» وسيقوم المساعد بإصلاحها.",

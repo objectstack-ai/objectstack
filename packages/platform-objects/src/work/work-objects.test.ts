@@ -27,6 +27,11 @@ describe('sys_task / sys_note — declarations', () => {
     expect(PlatformObjects.SysNote).toBe(SysNote);
   });
 
+  it('each draws its icon in its own color, not the gray an omitted color falls back to (#39913)', () => {
+    expect(SysTask).toMatchObject({ icon: 'square-check', color: 'blue' });
+    expect(SysNote).toMatchObject({ icon: 'notebook-pen', color: 'amber' });
+  });
+
   it('sys_task carries exactly the card fields, plus the declared owner anchor', () => {
     expect(SysTask.name).toBe('sys_task');
     expect(Object.keys(SysTask.fields).sort()).toEqual(

@@ -443,7 +443,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonlyWhen: {
         label: "Ui Readonly When",
-        helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person does not honour it yet."
+        helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person honours it too."
       },
       closedStates: {
         label: "Closed States",
@@ -1097,7 +1097,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonly: {
         label: "Ui Readonly",
-        helpText: "People cannot edit this field anywhere in the console (dialogs, the record page, grids, kanban, calendar and Gantt drag, the timesheet), while actions, imports, the API and flows still write it, each write judged by the object's validations. Leave it off when Read-only is on: that one already keeps every client write out. The in-app assistant acting for a person does not honour it yet."
+        helpText: "People cannot edit this field anywhere in the console (dialogs, the record page, grids, kanban, calendar and Gantt drag, the timesheet), while actions, imports, the API and flows still write it, each write judged by the object's validations. Leave it off when Read-only is on: that one already keeps every client write out. The in-app assistant acting for a person honours it too."
       },
       hidden: {
         label: "Hidden",
@@ -1125,7 +1125,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       uiReadonlyWhen: {
         label: "Ui Readonly When",
-        helpText: "CEL predicate over the record (e.g. record.status != 'draft') — while it is TRUE, people cannot edit the field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. Actions, imports, the API and flows still write it, judged by the object's validations. Reads the record's own columns, as Read-only when does. The in-app assistant acting for a person does not honour it yet."
+        helpText: "CEL predicate over the record (e.g. record.status != 'draft') — while it is TRUE, people cannot edit the field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. Actions, imports, the API and flows still write it, judged by the object's validations. Reads the record's own columns, as Read-only when does. The in-app assistant acting for a person honours it too."
       },
       requiredWhen: {
         label: "Required When",
@@ -2549,8 +2549,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "One sentence on what this report shows, displayed under its name."
       },
       type: {
-        label: "Type",
-        helpText: "Report type: tabular, summary, matrix or joined."
+        label: "Report format",
+        helpText: "Report format: tabular, summary, matrix or joined."
       },
       dataset: {
         label: "Data Source",
@@ -2925,7 +2925,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       requiredPermissions: {
         label: "Required Permissions",
-        helpText: "Capabilities (permission-set systemPermissions) a caller must hold — every one listed — to start this flow. Every start door (the trigger route, a flow action over REST and MCP, a flow endpoint) refuses anyone else with 403, and an action that starts this flow inherits the list. A parent flow's subflow or map step that starts this flow checks the same list against the user the run acts for; a run with no user starts it as the system does, unless it carries the grants a door forwarded for its caller (a guest included): such a run is treated as holding none of these capabilities, so the step fails."
+        helpText: "Capabilities (permission-set systemPermissions) a caller must hold — every one listed — to start this flow. Every start door (the trigger route, a flow action over REST and MCP, a flow endpoint) refuses anyone else with 403, and an action that starts this flow inherits the list. A parent flow's subflow or map step that starts this flow checks the same list against the user the run acts for. A run with no user starts it as the system does only when a schedule, a time-relative sweep or the system itself at a start door began it; every other run with no user, a record-change run among them, is treated as holding none of these capabilities, so the step fails."
       },
       errorHandling: {
         label: "Error Handling",

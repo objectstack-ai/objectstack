@@ -319,6 +319,22 @@ function reportOptionalLoadFailure(ctx: PluginContext, err: unknown, spec: Optio
 }
 
 /**
+ * The refusal for a SecurityPlugin that did not come up on a stack whose
+ * AuthPlugin mounted: callers can authenticate, so the stack does not boot
+ * without permission enforcement. Names the plugin and its own error.
+ */
+function securityPluginRefusal(what: string, err: unknown): Error {
+  return new Error(
+    `SecurityPlugin (@objectstack/plugin-security) ${what}, and this dev stack mounts AuthPlugin, `
+    + 'so callers can authenticate with no permission enforcement, row-level security or field '
+    + 'masking. Refusing to initialize. The plugin reported (verbatim — the framework does not '
+    + `interpret it): ${loadFailureDetail(err)}. Fix what it names: a configuration it refuses is `
+    + 'corrected in the stack; a missing or broken install is repaired by reinstalling dependencies '
+    + '(@objectstack/plugin-security is a dependency of @objectstack/plugin-dev).',
+  );
+}
+
+/**
  * Development Assembly Plugin for ObjectStack
  *
  * One plugin that wires the **real** platform stack for local development.
@@ -467,6 +483,15 @@ export class DevPlugin implements Plugin {
   > & DevPluginOptions;
 
   private childPlugins: Plugin[] = [];
+
+  /**
+   * The SecurityPlugin this stack composed while its AuthPlugin was mounted —
+   * the one child whose `init()` or `start()` failing refuses the boot rather
+   * than being logged: callers can authenticate, so permission enforcement is
+   * required. `undefined` when no security plugin was composed, or when auth
+   * did not mount (its failure then stays best-effort, like any other child).
+   */
+  private requiredSecurityPlugin: Plugin | undefined;
 
   /**
    * Set when {@link assertNotProduction} was overridden by
@@ -775,6 +800,7 @@ export class DevPlugin implements Plugin {
     // an absent service), but "the organization wall failed to come up" is the
     // one failure in it that ADR-0093 D5 forbids booting through.
     let organizationsPlugin: Plugin | undefined;
+    this.requiredSecurityPlugin = undefined;
 
     // 5. Security Plugin (RBAC, RLS, field-level masking)
     // OrganizationsPlugin (when multi-org; `@objectstack/organizations`, ADR-0105
@@ -884,11 +910,24 @@ export class DevPlugin implements Plugin {
           ctx.logger.info(`  ✔ Organizations plugin enabled (posture '${tenancyPosture}': organization_id auto-stamp, per-org seed)`);
         }
       }
+      // SecurityPlugin is REQUIRED once AuthPlugin has mounted: callers can
+      // authenticate, so the stack must not boot without the plugin that
+      // enforces what they may read and write. A failure to import or
+      // construct it then refuses the boot, naming the plugin's own error
+      // (`throw`, not `process.exit`, for the reason the organizations stage
+      // above gives). `@objectstack/plugin-security` is a declared dependency
+      // of this package, so an absent install is a broken one. With no auth
+      // mounted the data API is refused anyway (step 7), and the load stays
+      // optional exactly as before — as it does when `services.security` is
+      // `false`, where this branch is never entered.
       try {
         const { SecurityPlugin } = await import('@objectstack/plugin-security') as any;
-        this.childPlugins.push(new SecurityPlugin());
+        const securityPlugin: Plugin = new SecurityPlugin();
+        this.childPlugins.push(securityPlugin);
+        if (authMounted) this.requiredSecurityPlugin = securityPlugin;
         ctx.logger.info(`  ✔ Security plugin enabled (RBAC, RLS, field masking; multiTenant=${multiTenant})`);
       } catch (err) {
+        if (authMounted) throw securityPluginRefusal('could not be imported or constructed', err);
         reportOptionalLoadFailure(ctx, err, {
           packages: ['@objectstack/plugin-security'],
           absent: '  ℹ @objectstack/plugin-security not installed — skipping security',
@@ -897,12 +936,12 @@ export class DevPlugin implements Plugin {
         });
       }
       // The record-sharing service, beside the plugin that admits members: a
-      // kernel serving a private object boots only with it (plugin-security's
-      // sharing floor refuses the boot otherwise).
+      // kernel that composes SecurityPlugin boots only with it
+      // (plugin-security's sharing floor refuses the boot otherwise).
       try {
         const { SharingServicePlugin } = await import('@objectstack/plugin-sharing') as any;
         this.childPlugins.push(new SharingServicePlugin());
-        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing for private objects)');
+        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing)');
       } catch (err) {
         reportOptionalLoadFailure(ctx, err, {
           packages: ['@objectstack/plugin-sharing'],
@@ -1022,6 +1061,9 @@ export class DevPlugin implements Plugin {
             + 'ABSENT multi-org runtime, not a present one that declined.',
           );
         }
+        if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
+          throw securityPluginRefusal('failed to initialize', err);
+        }
         ctx.logger.error(`Failed to init child plugin ${plugin.name}: ${err.message}`);
       }
     }
@@ -1053,6 +1095,12 @@ export class DevPlugin implements Plugin {
         try {
           await plugin.start(ctx);
         } catch (err: any) {
+          // With auth mounted, the security plugin failing to start is not
+          // best-effort: it is started before the HTTP server, so refusing
+          // here stops the boot before the listener opens.
+          if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
+            throw securityPluginRefusal('failed to start', err);
+          }
           ctx.logger.error(`Failed to start child plugin ${plugin.name}: ${err.message}`);
         }
       }

@@ -36,6 +36,10 @@
  * earlier Console stored stays where it is, unread and never written
  * (`os migrate list-preferences` removes it).
  *
+ * objectstack#39948 adds a fifth key, which sidebar sections are open
+ * (`ui.sidebar.sections`): the budget stays ONE read, now asking for five keys
+ * and the record-state prefix. The row is written only on a toggle.
+ *
  * ## The tree
  *
  * The real `ConsoleShell` providers and the real `ConnectedShell`: its
@@ -49,7 +53,7 @@
  * ## The pins
  *
  *   1. One boot puts ONE `sys_user_preference` GET on the wire, and it asks
- *      for the four keys and the record-state prefix, never `ui.list.`.
+ *      for the five keys and the record-state prefix, never `ui.list.`.
  *   2. Every consumer receives its own row from that one answer.
  *   3. Each adapter still writes its own row, and only its own; a list layout
  *      change writes no row at all.
@@ -101,6 +105,7 @@ import { useFavorites } from '../../context/FavoritesProvider';
 import { useRecentItems } from '../../context/RecentItemsProvider';
 import { useFlowPaletteRecents } from '../../context/FlowPaletteRecentsProvider';
 import { useLastApp } from '../../context/LastAppProvider';
+import { useSidebarSections } from '../../context/SidebarSectionsProvider';
 import { useObjectListLayout } from '../../views/listLayoutStore';
 import { useRecordPagePreferences } from '@object-ui/react';
 import { createPreferenceFramework, preferenceRowId as rowId, type PreferenceFramework } from './preferenceFramework';
@@ -110,7 +115,9 @@ const RECENT_KEY = 'ui.recent';
 const FLOW_KEY = 'ui.flow.palette.recents';
 /** objectstack#35881 — the person's last app, a fourth key in the same read. */
 const LAST_APP_KEY = 'ui.app.last';
-const BRIDGE_KEYS = [FAVORITES_KEY, RECENT_KEY, FLOW_KEY, LAST_APP_KEY];
+/** objectstack#39948 — which sidebar sections are open, a fifth key in the same read. */
+const SECTIONS_KEY = 'ui.sidebar.sections';
+const BRIDGE_KEYS = [FAVORITES_KEY, RECENT_KEY, FLOW_KEY, LAST_APP_KEY, SECTIONS_KEY];
 /** objectstack#35955 — a row of the retired list-state family an earlier Console stored. */
 const LIST_PREFIX = 'ui.list.';
 const LIST_KEY = 'ui.list.account';
@@ -125,6 +132,7 @@ const STORE: Record<string, Record<string, unknown>> = {
     [RECENT_KEY]: [{ id: 'object:lead', type: 'object', name: 'lead', href: '/lead', visitedAt: '2026-10-01T00:00:00.000Z' }],
     [FLOW_KEY]: ['flow_step_alpha'],
     [LAST_APP_KEY]: ['sales'],
+    [SECTIONS_KEY]: [{ favorites: false, recent: true }],
     [LIST_KEY]: { viewOrder: ['account.mine', 'account.all'] },
     [RECORD_KEY]: { showEmptyFields: true },
   },
@@ -133,6 +141,7 @@ const STORE: Record<string, Record<string, unknown>> = {
     [RECENT_KEY]: [{ id: 'object:quote', type: 'object', name: 'quote', href: '/quote', visitedAt: '2026-10-02T00:00:00.000Z' }],
     [FLOW_KEY]: ['flow_step_omega'],
     [LAST_APP_KEY]: ['service'],
+    [SECTIONS_KEY]: [{ favorites: true, recent: true }],
     [LIST_KEY]: { viewOrder: ['account.all', 'account.closed'] },
     [RECORD_KEY]: { showEmptyFields: false },
   },
@@ -150,6 +159,8 @@ interface Seen {
   flow: string[];
   /** The person's last app (objectstack#35881). */
   lastApp: string | null;
+  /** Which sidebar sections are open (objectstack#39948). */
+  sections: { favorites: boolean; recent: boolean };
   /** The `account` list's tab order, kept in this browser (objectstack#35955). */
   listOrder: string[];
   /** The `account` record page's "show empty fields" choice (objectstack#25883). */
@@ -161,7 +172,9 @@ interface Seen {
  * — the same shape `MetadataProvider.requestBudget.test.tsx` uses. Not props,
  * because writing through a prop is what the react-compiler rule refuses.
  */
-const EMPTY_SEEN: Seen = { favorites: [], recent: [], flow: [], lastApp: null, listOrder: [], recordShowEmpty: undefined };
+const EMPTY_SEEN: Seen = {
+  favorites: [], recent: [], flow: [], lastApp: null, sections: { favorites: true, recent: false }, listOrder: [], recordShowEmpty: undefined,
+};
 const latest: { current: Seen } = { current: EMPTY_SEEN };
 const actions: {
   current: {
@@ -169,6 +182,7 @@ const actions: {
     addRecentItem?: ReturnType<typeof useRecentItems>['addRecentItem'];
     recordRecent?: ReturnType<typeof useFlowPaletteRecents>['recordRecent'];
     rememberApp?: ReturnType<typeof useLastApp>['rememberApp'];
+    setSectionOpen?: ReturnType<typeof useSidebarSections>['setSectionOpen'];
     patchListView?: ReturnType<typeof useObjectListLayout>['patchView'];
     updateRecordPage?: NonNullable<ReturnType<typeof useRecordPagePreferences>>['update'];
   };
@@ -179,6 +193,7 @@ function Consumers() {
   const { recentItems, addRecentItem } = useRecentItems();
   const { recents, recordRecent } = useFlowPaletteRecents();
   const { lastApp, rememberApp } = useLastApp();
+  const { sections, setSectionOpen } = useSidebarSections();
   const list = useObjectListLayout('account');
   const listOrderKey = JSON.stringify(list.layout.viewOrder ?? []);
   const patchListView = list.patchView;
@@ -191,11 +206,12 @@ function Consumers() {
       recent: recentItems.map((r) => r.id),
       flow: [...recents],
       lastApp,
+      sections: { favorites: sections.favorites, recent: sections.recent },
       listOrder: JSON.parse(listOrderKey),
       recordShowEmpty,
     };
-    actions.current = { addFavorite, addRecentItem, recordRecent, rememberApp, patchListView, updateRecordPage };
-  }, [favorites, recentItems, recents, lastApp, listOrderKey, recordShowEmpty, addFavorite, addRecentItem, recordRecent, rememberApp, patchListView, updateRecordPage]);
+    actions.current = { addFavorite, addRecentItem, recordRecent, rememberApp, setSectionOpen, patchListView, updateRecordPage };
+  }, [favorites, recentItems, recents, lastApp, sections, listOrderKey, recordShowEmpty, addFavorite, addRecentItem, recordRecent, rememberApp, setSectionOpen, patchListView, updateRecordPage]);
   return <main data-testid="content">content</main>;
 }
 
@@ -222,11 +238,13 @@ async function settle(ms = 150) {
 
 const U1_SEEN: Seen = {
   favorites: ['object:contact'], recent: ['object:lead'], flow: ['flow_step_alpha'], lastApp: 'sales',
+  sections: { favorites: false, recent: true },
   // The stored `ui.list.account` row is never read: the list has no order of the reader's.
   listOrder: [], recordShowEmpty: true,
 };
 const U2_SEEN: Seen = {
   favorites: ['object:invoice'], recent: ['object:quote'], flow: ['flow_step_omega'], lastApp: 'service',
+  sections: { favorites: true, recent: true },
   listOrder: [], recordShowEmpty: false,
 };
 
@@ -244,7 +262,7 @@ describe('console sys_user_preference request budget (objectui#12187)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('one boot puts one sys_user_preference read on the wire, asking for the four keys and the record-state prefix', async () => {
+  it('one boot puts one sys_user_preference read on the wire, asking for the five keys and the record-state prefix', async () => {
     boot();
     await waitFor(() => expect(wire().gets.length).toBeGreaterThan(0));
     await settle();
@@ -277,15 +295,16 @@ describe('console sys_user_preference request budget (objectui#12187)', () => {
       actions.current.addRecentItem?.({ id: 'object:deal', type: 'object', name: 'deal', href: '/deal' });
       actions.current.recordRecent?.('flow_step_beta');
       actions.current.rememberApp?.('service');
+      actions.current.setSectionOpen?.('favorites', true);
       actions.current.patchListView?.('account.all', { widths: { name: 240 } });
       actions.current.updateRecordPage?.('account', { showEmptyFields: false });
     });
 
     // Each provider debounces its write (500 ms; the record page writes on the
-    // click); all five land, once each. The list layout is this browser's.
-    await waitFor(() => expect(wire().writes).toHaveLength(5), { timeout: 3000 });
+    // click); all six land, once each. The list layout is this browser's.
+    await waitFor(() => expect(wire().writes).toHaveLength(6), { timeout: 3000 });
     await settle(700);
-    expect(wire().writes).toHaveLength(5);
+    expect(wire().writes).toHaveLength(6);
     expect(JSON.parse(localStorage.getItem('list-layout:u1:account')!)).toEqual({
       perView: { 'account.all': { widths: { name: 240 } } },
     });
@@ -300,6 +319,8 @@ describe('console sys_user_preference request budget (objectui#12187)', () => {
     expect((byId.get(rowId('u1', RECENT_KEY))?.value as { id: string }[])[0].id).toBe('object:deal');
     expect(byId.get(rowId('u1', FLOW_KEY))?.value).toEqual(['flow_step_beta', 'flow_step_alpha']);
     expect(byId.get(rowId('u1', LAST_APP_KEY))?.value).toEqual(['service']);
+    // objectstack#39948 — the toggle writes the whole state, the other section's kept.
+    expect(byId.get(rowId('u1', SECTIONS_KEY))?.value).toEqual([{ favorites: true, recent: true }]);
     // The retired row is never written.
     expect(byId.has(rowId('u1', LIST_KEY))).toBe(false);
     expect(byId.get(rowId('u1', RECORD_KEY))?.value).toEqual({ showEmptyFields: false });
@@ -321,7 +342,7 @@ describe('console sys_user_preference request budget (objectui#12187)', () => {
 
     const afterSwitch = wire().gets.slice(before);
     const forU2 = afterSwitch.filter((g) => g.user === 'u2');
-    // One read for the new user, asking for all four keys and the record-state prefix.
+    // One read for the new user, asking for all five keys and the record-state prefix.
     expect(forU2).toHaveLength(1);
     expect([...forU2[0].keys].sort()).toEqual([...BRIDGE_KEYS].sort());
     expect([...forU2[0].prefixes]).toEqual([RECORD_PREFIX]);

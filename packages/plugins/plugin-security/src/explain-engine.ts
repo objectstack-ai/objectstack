@@ -941,6 +941,25 @@ export async function buildContextForUser(
   const grants = await resolveUserAuthzGrants(ql, userId, { tenantId, nowMs, bypassGrantsCache: true });
   const { droppedGrants, delegatedPositions } = await collectGrantProvenance(ql, userId, nowMs);
   return {
+    ...contextOfUserGrants(userId, grants),
+    droppedGrants,
+    delegatedPositions,
+    // [ADR-0068 D2] Not a second derivation: `derivePosture` returns
+    // PLATFORM_ADMIN if and only if the resolver saw the unscoped
+    // `admin_full_access` USER grant, so this reads that one verdict back.
+    hasPlatformAdminGrant: grants.posture === 'PLATFORM_ADMIN',
+  };
+}
+
+/**
+ * The evaluation context the resolver's envelope (`resolveUserAuthzGrants`)
+ * describes for `userId`: the enforcement half of {@link buildContextForUser},
+ * which adds the explain-only annotations to it. Read by the organization
+ * wall an app-authored elevation meets, which resolves the delegator it acts
+ * for through the resolver's own cache (`app-automation-wall-delegator.ts`).
+ */
+export function contextOfUserGrants(userId: string, grants: Awaited<ReturnType<typeof resolveUserAuthzGrants>>): Record<string, any> {
+  return {
     userId,
     positions: grants.positions,
     permissions: grants.permissions,
@@ -959,12 +978,6 @@ export async function buildContextForUser(
     // [ADR-0151 D3] An AI service account is explained as the agent it is: its
     // own grants under the agent ceiling, with no one it acts for.
     ...(grants.principalKind ? { principalKind: grants.principalKind } : {}),
-    droppedGrants,
-    delegatedPositions,
-    // [ADR-0068 D2] Not a second derivation: `derivePosture` returns
-    // PLATFORM_ADMIN if and only if the resolver saw the unscoped
-    // `admin_full_access` USER grant, so this reads that one verdict back.
-    hasPlatformAdminGrant: grants.posture === 'PLATFORM_ADMIN',
   };
 }
 
@@ -1343,11 +1356,8 @@ function owdForPrincipal(
   };
 }
 
-/**
- * D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel).
- * Also read by the sharing floor (`private-object-sharing-floor.ts`).
- */
-export function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
+/** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
+function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
   const m = schema?.sharingModel ?? schema?.security?.sharingModel;
   if (m === 'private') return { model: 'private', declared: true, effect: 'private' };
   if (m === 'public_read') return { model: 'public_read', declared: true, effect: 'read' };

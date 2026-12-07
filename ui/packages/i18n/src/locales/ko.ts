@@ -80,6 +80,10 @@ const ko = {
     collapse: '접기',
     addToFavorites: "즐겨찾기에 추가",
     removeFromFavorites: "즐겨찾기에서 제거",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}}에서 즐겨찾기됨",
+    openInApp: "{{app}}에서 열기",
+    unstar: "즐겨찾기 해제",
     loading: "로딩 중…",
     save: "저장",
     discard: "버리기",
@@ -390,6 +394,16 @@ const ko = {
       notConfigured: "{{value}} (구성되지 않음)",
       notInList: "{{value}} (목록에 없음)",
       useTyped: '"{{value}}" 사용',
+    },
+    notificationTopicVariables: {
+      declared: '이 주제가 보내는 값',
+      none: '이 주제는 자체 값을 보내지 않습니다.',
+      alwaysToo: '모든 템플릿에서 다음도 사용할 수 있습니다',
+      generic: '모든 템플릿에서 사용할 수 있는 값',
+      genericTitle: '알림 자체의 제목',
+      genericBody: '알림 자체의 본문',
+      genericTopic: '전송에 사용된 주제',
+      genericPayload: '이 주제가 보내는 그 밖의 값(키 이름으로 지정)',
     },
     quietHours: {
       timeZone: "시간대",
@@ -2466,6 +2480,7 @@ const ko = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: '추천 질문',
       discussing: "보는 중: {{target}}",
+      scopeAllApps: "범위: 모든 앱",
       focus: {
         pinned: "질문 대상: {{target}}",
         remove: "이 레코드에 대한 질문 중지",
@@ -3245,6 +3260,15 @@ const ko = {
       socialButton: "{provider} 계정으로 가입",
       orText: "또는 이메일로 계속",
       captchaRetry: "다시 시도",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "계정을 만들면 {{terms}} 및 {{privacy}}에 동의하는 것으로 간주됩니다.",
+        termsOnly: "계정을 만들면 {{terms}}에 동의하는 것으로 간주됩니다.",
+        privacyOnly: "계정을 만들면 {{privacy}}을(를) 확인한 것으로 간주됩니다.",
+        terms: "서비스 약관",
+        privacy: "개인정보 처리방침",
+      },
       errors: {
         userExists: "해당 이메일로 이미 계정이 존재합니다. 로그인해 보세요.",
         selfRegistrationClosed: "이 시스템에서는 직접 가입을 받지 않습니다. 관리자에게 초대를 요청하세요.",
@@ -3534,7 +3558,8 @@ const ko = {
     default: "내 조직",
     switch: "조직 전환",
     createTitle: "조직 만들기",
-    createDescription: "조직은 팀이 협업할 수 있는 공유 공간입니다.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "조직은 팀이 함께 쓰는 공간입니다. 조직을 만들면 팀의 앱과 데이터가 있는 환경도 함께 준비됩니다.",
     createButton: "조직 생성",
     nameLabel: "조직 이름",
     namePlaceholder: "예: Acme Inc",
@@ -3786,6 +3811,47 @@ const ko = {
     openAppInStudio: "App Studio에서 {{app}} 보기",
     viewInStudio: "App Studio에서 보기",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '오늘',
+    },
+    tasks: {
+      title: '내 작업',
+      open: '나에게 할당된 작업 열기',
+      empty: '아직 할당된 작업이 없습니다',
+      overdue: '기한 지남 · {{when}}',
+      untitled: '제목 없는 작업',
+      emptyInvite: '아직 목록이 비어 있습니다. 아래에서 첫 작업을 추가하세요.',
+      quickAdd: {
+        open: '작업 추가',
+        titleLabel: '작업 제목',
+        titlePlaceholder: '무엇을 해야 하나요?',
+        due: '마감',
+        assignee: '담당자',
+        submit: '작업 추가',
+        added: '작업이 추가되었습니다.',
+        addedElsewhere: '작업이 추가되었습니다. 다른 사람에게 할당되어 여기에는 표시되지 않습니다.',
+        failed: '작업을 추가하지 못했습니다.',
+      },
+    },
+    dock: {
+      label: '앱',
+      allApps: '모든 앱',
+      empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
+    },
+    ask: {
+      placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
+      send: '질문하기',
+      suggestions: {
+        overdueTasks: '기한이 지난 내 작업은?',
+        pendingApprovals: '내 승인을 기다리는 항목은?',
+        addField: '앱에 필드 추가 도와줘',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "이 시스템에서는 앱 만들기를 사용할 수 없습니다 — ‘메타데이터 관리’ 권한이 필요하지만 계정에 해당 권한이 없습니다.",
@@ -3880,7 +3946,7 @@ const ko = {
     appOpened: "{{time}}에 열람",
     open: "열기",
     recentApps: {
-      title: "최근 열린 항목",
+      title: "최근",
       itemType: {
         object: "오브젝트",
         dashboard: "대시보드",
@@ -4933,6 +4999,8 @@ const ko = {
       stepCount_other: "{{count}}단계",
       expand: "단계 보기",
       collapse: "단계 숨기기",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "답변을 작성하는 중…",
     },
     build: {
       issuesSummary: "이번 빌드에는 사용하기 전에 수정해야 할 부분이 있습니다. \"문제를 수정해 줘\"라고 답하면 어시스턴트가 수정합니다.",

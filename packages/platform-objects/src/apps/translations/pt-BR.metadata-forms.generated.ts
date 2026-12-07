@@ -443,7 +443,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonlyWhen: {
         label: "Registro inteiro somente leitura na interface quando",
-        helpText: "Predicado CEL sobre o registro (por exemplo, record.status in ['confirmed', 'done']) — enquanto for TRUE, ninguém pode editar nenhum campo de um registro existente no console (o diálogo de edição, a página do registro, grades, kanban, arrastar no calendário e no Gantt, a planilha de horas); o diálogo de criação de um novo registro não é avaliado. Um campo que declara seu próprio bloqueio manual (uiReadonly ativado, ou uiReadonlyWhen) é julgado por ele, então uiReadonlyWhen: false em um campo o mantém editável; uiReadonly desativado não conta, e o campo segue este bloqueio. Ações, importações, a API e fluxos continuam gravando todos os campos, julgados pelas validações do objeto. Lê as colunas do próprio registro. O assistente no aplicativo que age por uma pessoa ainda não respeita isso."
+        helpText: "Predicado CEL sobre o registro (por exemplo, record.status in ['confirmed', 'done']) — enquanto for TRUE, ninguém pode editar nenhum campo de um registro existente no console (o diálogo de edição, a página do registro, grades, kanban, arrastar no calendário e no Gantt, a planilha de horas); o diálogo de criação de um novo registro não é avaliado. Um campo que declara seu próprio bloqueio manual (uiReadonly ativado, ou uiReadonlyWhen) é julgado por ele, então uiReadonlyWhen: false em um campo o mantém editável; uiReadonly desativado não conta, e o campo segue este bloqueio. Ações, importações, a API e fluxos continuam gravando todos os campos, julgados pelas validações do objeto. Lê as colunas do próprio registro. O assistente no aplicativo que age por uma pessoa também respeita isso."
       },
       closedStates: {
         label: "Estados fechados",
@@ -1097,7 +1097,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonly: {
         label: "Somente leitura na interface",
-        helpText: "Ninguém pode editar este campo manualmente no console (diálogos, página do registro, grades, arrastar no kanban, no calendário e no Gantt, a folha de horas), enquanto ações, importações, a API e fluxos continuam gravando-o, cada gravação julgada pelas validações do objeto. Deixe desativado quando Somente leitura estiver ativado: ele já bloqueia toda gravação do cliente. O assistente do aplicativo que age em nome de uma pessoa ainda não o respeita."
+        helpText: "Ninguém pode editar este campo manualmente no console (diálogos, página do registro, grades, arrastar no kanban, no calendário e no Gantt, a folha de horas), enquanto ações, importações, a API e fluxos continuam gravando-o, cada gravação julgada pelas validações do objeto. Deixe desativado quando Somente leitura estiver ativado: ele já bloqueia toda gravação do cliente. O assistente do aplicativo que age em nome de uma pessoa também o respeita."
       },
       hidden: {
         label: "Oculto",
@@ -1125,7 +1125,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       uiReadonlyWhen: {
         label: "Somente leitura na interface quando",
-        helpText: "Predicado CEL sobre o registro (ex.: record.status != 'draft') — enquanto for TRUE, ninguém pode editar o campo de um registro existente no console (a caixa de edição, a página do registro, as grades e o arrastar no kanban, no calendário e no Gantt, a folha de horas); a caixa de criação de um novo registro não o avalia. Ações, importações, a API e os fluxos continuam gravando-o, julgados pelas validações do objeto. Lê as colunas do próprio registro, como Somente leitura quando. O assistente do aplicativo que age em nome de uma pessoa ainda não o respeita."
+        helpText: "Predicado CEL sobre o registro (ex.: record.status != 'draft') — enquanto for TRUE, ninguém pode editar o campo de um registro existente no console (a caixa de edição, a página do registro, as grades e o arrastar no kanban, no calendário e no Gantt, a folha de horas); a caixa de criação de um novo registro não o avalia. Ações, importações, a API e os fluxos continuam gravando-o, julgados pelas validações do objeto. Lê as colunas do próprio registro, como Somente leitura quando. O assistente do aplicativo que age em nome de uma pessoa também o respeita."
       },
       requiredWhen: {
         label: "Obrigatório quando",
@@ -2925,7 +2925,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       requiredPermissions: {
         label: "Permissões exigidas",
-        helpText: "Capacidades (systemPermissions do conjunto de permissões) que um chamador deve ter — todas as listadas — para iniciar este fluxo. Todas as portas de início (a rota do gatilho, uma ação de fluxo por REST e MCP, um endpoint de fluxo) recusam qualquer outra pessoa com 403, e uma ação que inicia este fluxo herda a lista. A etapa de subfluxo ou de map de um fluxo pai que inicia este fluxo verifica a mesma lista para o usuário em nome de quem a execução age. Uma execução sem usuário o inicia como o sistema, a menos que carregue as concessões que uma porta repassou para o chamador (incluindo um convidado): essa execução é tratada como se não tivesse nenhuma dessas capacidades, então a etapa falha."
+        helpText: "Capacidades (systemPermissions do conjunto de permissões) que um chamador deve ter — todas as listadas — para iniciar este fluxo. Todas as portas de início (a rota do gatilho, uma ação de fluxo por REST e MCP, um endpoint de fluxo) recusam qualquer outra pessoa com 403, e uma ação que inicia este fluxo herda a lista. A etapa de subfluxo ou de map de um fluxo pai que inicia este fluxo verifica a mesma lista para o usuário em nome de quem a execução age. Uma execução sem usuário o inicia como o sistema somente quando foi iniciada por um agendamento, uma varredura relativa a datas ou pelo próprio sistema em uma porta de início; qualquer outra execução sem usuário, incluindo uma disparada por alteração de registro, é tratada como se não tivesse nenhuma dessas capacidades, então a etapa falha."
       },
       errorHandling: {
         label: "Tratamento de erros",

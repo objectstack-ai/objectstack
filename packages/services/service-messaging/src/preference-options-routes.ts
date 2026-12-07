@@ -78,7 +78,9 @@ async function handlePreferenceOptions(
     // ① The caller.
     let context: ExecutionContext | undefined;
     try {
-        context = await resolveMessagingCaller(req, deps);
+        // The topic texts are rendered in the caller's language, so this door
+        // asks for it (`ExecutionContext.locale`, the header above).
+        context = await resolveMessagingCaller(req, deps, 'caller');
     } catch (err) {
         if (isAuthzStoreUnavailableError(err) || isApiKeyLifecycleRefusalError(err)) {
             sendError(res, err.status, err.code, err.message);

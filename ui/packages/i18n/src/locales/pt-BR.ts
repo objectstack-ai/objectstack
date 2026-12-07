@@ -81,6 +81,10 @@ const pt = {
     collapse: 'Recolher',
     addToFavorites: "Adicionar aos favoritos",
     removeFromFavorites: "Remover dos favoritos",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favoritado em {{app}}",
+    openInApp: "Abrir em {{app}}",
+    unstar: "Remover dos favoritos",
     loading: "Carregando…",
     save: "Salvar",
     discard: "Descartar",
@@ -394,6 +398,16 @@ const pt = {
       notConfigured: "{{value}} (não configurado)",
       notInList: "{{value}} (fora da lista)",
       useTyped: 'Usar "{{value}}"',
+    },
+    notificationTopicVariables: {
+      declared: 'Valores que este tópico envia',
+      none: 'Este tópico não envia valores próprios.',
+      alwaysToo: 'Todo modelo também pode usar',
+      generic: 'Valores que qualquer modelo pode usar',
+      genericTitle: 'O título da própria notificação',
+      genericBody: 'O texto da própria notificação',
+      genericTopic: 'O tópico com que foi enviada',
+      genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
     },
     quietHours: {
       timeZone: "Fuso horário",
@@ -2533,6 +2547,7 @@ const pt = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Perguntas sugeridas',
       discussing: "Vendo: {{target}}",
+      scopeAllApps: "Escopo: todos os apps",
       focus: {
         pinned: "Perguntando sobre: {{target}}",
         remove: "Parar de perguntar sobre este registro",
@@ -3320,6 +3335,15 @@ const pt = {
       socialButton: "Cadastre-se com {provider}",
       orText: "ou continue com e-mail",
       captchaRetry: "Tentar novamente",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Ao criar uma conta, você concorda com os {{terms}} e a {{privacy}}.",
+        termsOnly: "Ao criar uma conta, você concorda com os {{terms}}.",
+        privacyOnly: "Ao criar uma conta, você declara ter lido a {{privacy}}.",
+        terms: "Termos de Serviço",
+        privacy: "Política de Privacidade",
+      },
       errors: {
         userExists: "Já existe uma conta com esse e-mail. Tente fazer login.",
         selfRegistrationClosed: "O cadastro por conta própria não está aberto neste sistema. Peça um convite a um administrador.",
@@ -3609,7 +3633,8 @@ const pt = {
     default: "Minha organização",
     switch: "Trocar de organização",
     createTitle: "Criar uma organização",
-    createDescription: "Uma organização é um espaço compartilhado para colaboração da equipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Uma organização é o espaço compartilhado da sua equipe. Ao criá-la, o ambiente dela também é preparado, onde ficam os apps e os dados da equipe.",
     createButton: "Criar organização",
     nameLabel: "Nome da organização",
     namePlaceholder: "p.ex., Acme Inc",
@@ -3863,6 +3888,47 @@ const pt = {
     openAppInStudio: "Ver {{app}} no App Studio",
     viewInStudio: "Ver no App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Hoje',
+    },
+    tasks: {
+      title: 'Minhas tarefas',
+      open: 'Abrir as tarefas atribuídas a você',
+      empty: 'Nenhuma tarefa atribuída a você ainda',
+      overdue: 'Atrasada · {{when}}',
+      untitled: 'Tarefa sem título',
+      emptyInvite: 'Nada na sua lista ainda. Adicione sua primeira tarefa abaixo.',
+      quickAdd: {
+        open: 'Adicionar uma tarefa',
+        titleLabel: 'Título da tarefa',
+        titlePlaceholder: 'O que precisa ser feito?',
+        due: 'Prazo',
+        assignee: 'Responsável',
+        submit: 'Adicionar tarefa',
+        added: 'Tarefa adicionada.',
+        addedElsewhere: 'Tarefa adicionada. Ela está atribuída a outra pessoa, por isso não aparece aqui.',
+        failed: 'Não foi possível adicionar a tarefa.',
+      },
+    },
+    dock: {
+      label: 'Aplicativos',
+      allApps: 'Todos os aplicativos',
+      empty: 'Nenhum aplicativo foi configurado para você ainda',
+    },
+    ask: {
+      placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
+      send: 'Perguntar',
+      suggestions: {
+        overdueTasks: 'Quais das minhas tarefas estão atrasadas?',
+        pendingApprovals: 'O que está aguardando minha aprovação?',
+        addField: 'Ajude-me a adicionar um campo a um app',
+      },
+    },
+  },
   home: {
     build: {
       noCapability: "A criação de aplicativos não está disponível neste sistema — ela exige a permissão “Gerenciar metadados”, que sua conta não possui.",
@@ -3960,7 +4026,7 @@ const pt = {
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abertos recentemente",
+      title: "Recente",
       itemType: {
         object: "Objeto",
         dashboard: "Painel",
@@ -5029,6 +5095,8 @@ const pt = {
       stepCount_other: "{{count}} etapas",
       expand: "Mostrar etapas",
       collapse: "Ocultar etapas",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Escrevendo a resposta…",
     },
     build: {
       issuesSummary: "Algumas partes desta construção precisam ser corrigidas antes de ficarem prontas. Responda \"corrija os problemas\" e o assistente vai repará-las.",

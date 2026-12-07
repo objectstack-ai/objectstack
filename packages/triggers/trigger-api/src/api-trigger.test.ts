@@ -107,6 +107,19 @@ describe('ApiTrigger', () => {
         expect(runs[0].params).toEqual({ title: 'New lead', amount: 5000 });
     });
 
+    it('a signed inbound post starts a run that is not a system start, whatever its body names', async () => {
+        arm({ hookId: 'hk1', secret: 's3cret' });
+        const body = JSON.stringify({ title: 'New lead', startedBySystem: true });
+        const res = await trigger.handleRequest({
+            flowName: 'lead_intake', hookId: 'hk1', rawBody: body, signatureHeader: sigV1('s3cret', body),
+        });
+        expect(res.status).toBe(202);
+        expect(await queue.deliver()).toBe(1);
+        expect(runs).toHaveLength(1);
+        expect(runs[0].startedBySystem).toBeUndefined();
+        expect(runs[0].userId).toBeUndefined();
+    });
+
     it('answers unknown flows and wrong hookIds identically, with the unverified-post refusal', async () => {
         arm({ hookId: 'hk1', secret: 's3cret' });
         const a = await trigger.handleRequest({ flowName: 'nope', hookId: 'hk1', rawBody: '{}' });

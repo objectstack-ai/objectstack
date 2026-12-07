@@ -714,10 +714,18 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // the engine builds `ctx.session` and `ctx.user` without either
                 // key. With no `userId` here, `ctx.user` is unset, so a hook sees
                 // this submission as a write with no user, like any other.
+                //
+                // `principalKind: 'guest'` names the submitter as the guest
+                // principal it is (ADR-0138). The submission's own write has
+                // no hook session (above); the kind rides the execution
+                // context, so it reaches every context an app-authored hook
+                // or action body elevates from this one, and the organization
+                // wall judges such an elevated body as the guest entry.
                 const context: any = {
                     publicFormGrant: { object: match.object },
                     permissions: ['guest_portal'],
                     anonymous: true,
+                    principalKind: 'guest',
                 };
 
                 const p = await this.resolveProtocol(environmentId, req);

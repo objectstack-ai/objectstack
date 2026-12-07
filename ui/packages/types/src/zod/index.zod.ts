@@ -474,6 +474,8 @@ export {
   TileGridBlockSchema,
   RowTableColumnSchema,
   RowTableBlockSchema,
+  ProductBlockAvatarSchema,
+  AvatarStackBlockSchema,
   ProductBlockComponentSchema,
 } from './product-blocks.zod.js';
 export type { ProductBlockComponentZodType } from './product-blocks.zod.js';

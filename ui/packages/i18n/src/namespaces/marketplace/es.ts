@@ -57,6 +57,8 @@ const es = {
     all: "Todas",
     noApprovedYet: "Aún no hay aplicaciones aprobadas para el marketplace.",
     noMatchFilters: "Ninguna aplicación coincide con sus filtros.",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "También puedes empezar con una app en blanco y crearla tú mismo.",
     noDescription: "Sin descripción disponible.",
     back: "Volver al marketplace",
     browseLink: "Explorar marketplace →",
@@ -82,6 +84,7 @@ const es = {
     detail: {
       homepage: "Página de inicio",
       installedV: "Instalado · v{{version}}",
+      installedAsCopy: 'Instalado como copia · {{base}}',
       upToDate: "Actualizado",
       about: "Acerca de",
       noReadme: "Sin readme disponible.",

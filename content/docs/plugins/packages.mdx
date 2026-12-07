@@ -553,13 +553,19 @@ await kernel.use(new QueueServicePlugin({ adapter: 'auto' }));
 
 ```typescript
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { AnalyticsServicePlugin } from '@objectstack/service-analytics';
 
 await kernel.use(new SecurityPlugin({ /* … */ }));
+await kernel.use(new SharingServicePlugin());
 await kernel.use(new AuditPlugin());
 await kernel.use(new AnalyticsServicePlugin({ /* … */ }));
 ```
+
+A kernel that composes `SecurityPlugin` boots only with an enforcing record-sharing service, so
+`SharingServicePlugin` goes beside it on the same kernel; without it `bootstrap()` is refused and
+the refusal names the fix.
 
 > The official plugin and service packages above export plugin **classes** you instantiate (`new XPlugin(options)`) — check each package's `README.md` for its option shape. Some infrastructure packages ship a `create*Plugin` factory instead (`createRestApiPlugin`, `createDispatcherPlugin`, `createPlatformObjectsPlugin`, …). Either way the result implements the `Plugin` interface `kernel.use()` accepts.
 

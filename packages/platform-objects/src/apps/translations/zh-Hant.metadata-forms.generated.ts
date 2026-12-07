@@ -443,7 +443,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       uiReadonlyWhen: {
         label: "記錄介面唯讀條件",
-        helpText: "基於記錄的 CEL 述詞（例如 record.status in ['confirmed', 'done']）——為 TRUE 時，使用者無法在主控台中編輯既有記錄的任何欄位（編輯對話框、記錄頁、表格、看板、行事曆與甘特圖拖曳、工時表）；新記錄的建立對話框不做判斷。自行宣告了手動鎖定（開啟 uiReadonly，或 uiReadonlyWhen）的欄位依其自身宣告裁決，因此欄位上的 uiReadonlyWhen: false 可讓它保持可編輯；關閉 uiReadonly 不算，欄位仍隨此鎖定。動作、匯入、API 與流程仍可寫入每個欄位，並由物件的驗證規則裁決。讀取記錄自身的欄。代表使用者操作的應用程式內助理暫不遵循此設定。"
+        helpText: "基於記錄的 CEL 述詞（例如 record.status in ['confirmed', 'done']）——為 TRUE 時，使用者無法在主控台中編輯既有記錄的任何欄位（編輯對話框、記錄頁、表格、看板、行事曆與甘特圖拖曳、工時表）；新記錄的建立對話框不做判斷。自行宣告了手動鎖定（開啟 uiReadonly，或 uiReadonlyWhen）的欄位依其自身宣告裁決，因此欄位上的 uiReadonlyWhen: false 可讓它保持可編輯；關閉 uiReadonly 不算，欄位仍隨此鎖定。動作、匯入、API 與流程仍可寫入每個欄位，並由物件的驗證規則裁決。讀取記錄自身的欄。代表使用者操作的應用程式內助理同樣遵循此設定。"
       },
       closedStates: {
         label: "已關閉狀態",
@@ -1097,7 +1097,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       uiReadonly: {
         label: "介面唯讀",
-        helpText: "使用者無法在主控台中編輯此欄位（對話框、記錄頁、表格、看板、行事曆與甘特圖拖曳、工時表），而動作、匯入、API 與流程仍可寫入，每次寫入都由物件的驗證規則裁決。已開啟「唯讀」時請保持關閉：唯讀已經阻止所有用戶端寫入。代表使用者操作的應用程式內助理暫不遵循此設定。"
+        helpText: "使用者無法在主控台中編輯此欄位（對話框、記錄頁、表格、看板、行事曆與甘特圖拖曳、工時表），而動作、匯入、API 與流程仍可寫入，每次寫入都由物件的驗證規則裁決。已開啟「唯讀」時請保持關閉：唯讀已經阻止所有用戶端寫入。代表使用者操作的應用程式內助理同樣遵循此設定。"
       },
       hidden: {
         label: "隱藏",
@@ -1125,7 +1125,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       uiReadonlyWhen: {
         label: "介面唯讀條件",
-        helpText: "基於記錄的 CEL 謂詞（例如 record.status != 'draft'）——為 TRUE 時，使用者無法在控制台中編輯既有記錄的該欄位（編輯對話框、記錄頁、表格、看板、行事曆和甘特圖拖曳、工時表）；新建記錄的建立對話框不做判斷。動作、匯入、API 和流程仍可寫入，並由物件的驗證規則裁決。與「唯讀條件」一樣讀取記錄自身的欄。代表使用者操作的應用程式內助理暫不遵循此設定。"
+        helpText: "基於記錄的 CEL 謂詞（例如 record.status != 'draft'）——為 TRUE 時，使用者無法在控制台中編輯既有記錄的該欄位（編輯對話框、記錄頁、表格、看板、行事曆和甘特圖拖曳、工時表）；新建記錄的建立對話框不做判斷。動作、匯入、API 和流程仍可寫入，並由物件的驗證規則裁決。與「唯讀條件」一樣讀取記錄自身的欄。代表使用者操作的應用程式內助理同樣遵循此設定。"
       },
       requiredWhen: {
         label: "必填條件",
@@ -2925,7 +2925,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       requiredPermissions: {
         label: "所需權限",
-        helpText: "呼叫方啟動本流程必須持有的能力（權限集的 systemPermissions），列出的每一項都要具備。每個啟動入口（觸發路由、經 REST 與 MCP 的流程動作、流程端點）對其他呼叫方一律傳回 403；啟動本流程的動作繼承這份清單。父流程的子流程步驟不再重複檢查。"
+        helpText: "呼叫方啟動本流程必須持有的能力（權限集的 systemPermissions），列出的每一項都要具備。每個啟動入口（觸發路由、經 REST 與 MCP 的流程動作、流程端點）對其他呼叫方一律傳回 403；啟動本流程的動作繼承這份清單。父流程的子流程或 map 步驟啟動本流程時，按該執行所代表的使用者檢查同一份清單。不帶使用者的執行僅在由排程、相對時間掃描或系統本身經啟動入口發起時，才按系統身分啟動本流程；其他不帶使用者的執行（包括記錄變更觸發的執行）視為不持有上述任何能力，該步驟失敗。"
       },
       errorHandling: {
         label: "錯誤處理",

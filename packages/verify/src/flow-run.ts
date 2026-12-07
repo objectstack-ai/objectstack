@@ -655,7 +655,8 @@ export async function runFlowProof(stack: VerifyStack, config: any, request: Flo
           report.record = { object, operation: 'insert', ...(row.id !== undefined ? { id: String(row.id) } : {}) };
           report.notes.push('the record was seeded first, so the run is handed a row that is in the table, as a swept row is');
         }
-        context = { record: row, ...(object ? { object } : {}), event: 'time_relative', params: row };
+        // The sweep's own context, its system-start mark included.
+        context = { record: row, ...(object ? { object } : {}), event: 'time_relative', startedBySystem: true, params: row };
       } catch (e) {
         startRefusal = { code: (e as { code?: string })?.code, message: (e as Error)?.message ?? String(e) };
       }

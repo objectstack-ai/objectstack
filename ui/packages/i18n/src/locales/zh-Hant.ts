@@ -114,6 +114,10 @@ const zhHant = {
     clearAll: '清除全部',
     addToFavorites: '新增到收藏',
     removeFromFavorites: '從收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏於 {{app}}',
+    openInApp: '在 {{app}} 中開啟',
+    unstar: '取消收藏',
     noData: '暫無資料',
     noResults: '未找到結果',
     required: '必填',
@@ -401,6 +405,16 @@ const zhHant = {
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
     },
+    notificationTopicVariables: {
+      declared: '該主題傳送的值',
+      none: '該主題不傳送自己的值。',
+      alwaysToo: '每個模板還可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的標題',
+      genericBody: '通知自身的正文',
+      genericTopic: '傳送時所用的主題',
+      genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+    },
     quietHours: {
       timeZone: '時區',
       start: '開始',
@@ -436,7 +450,7 @@ const zhHant = {
       selectUser: '請選擇使用者',
       selectTeam: '請選擇團隊',
       selectBusinessUnit: '請選擇業務單元',
-      selectPosition: '請選擇崗位',
+      selectPosition: '請選擇職位',
       selectQueue: '請選擇佇列',
       selectUnitAndSubordinates: '請選擇業務單元',
       selectField: '請選擇使用者欄位',
@@ -1414,9 +1428,9 @@ const zhHant = {
       audienceGrantedBy: '由 {{sets}} 授予',
       audienceRemove: '移除 {{name}}',
       audiencePositions: '{{positions}} 會看到此檢視',
-      audienceNoPosition: '沒有哪個崗位單獨持有所選的全部能力：只有直接或通過多個崗位合計持有全部這些能力的人能看到此檢視',
+      audienceNoPosition: '沒有哪個職位單獨持有所選的全部能力：只有直接或通過多個職位合計持有全部這些能力的人能看到此檢視',
       audienceSelf: '這對你自己同樣生效：如果你沒有持有所選的全部能力，檢視建立後也會從你自己的列表中消失',
-      audiencePositionsUnread: '無法讀取崗位，因此不顯示誰會看到此檢視',
+      audiencePositionsUnread: '無法讀取職位，因此不顯示誰會看到此檢視',
       // objectstack#36409 — a shared view's name already taken, and a view that is gone.
       shareNameTaken: '一個尚未釋出的草稿已經用了這個檢視的名稱，所以沒有共享。請換個名稱再試。',
       viewGone: '你開啟的檢視已不存在，列表顯示的是預設檢視。',
@@ -2781,6 +2795,7 @@ const zhHant = {
       hideChats: '隱藏對話列表',
       showChats: '顯示對話列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '範圍：全部應用',
       focus: {
         pinned: '正在問：{{target}}',
         remove: '不再問這條記錄',
@@ -2926,7 +2941,7 @@ const zhHant = {
       },
       passwordsNote: '臨時密碼——僅顯示一次，不會被儲存。請立即儲存；使用者首次登入時必須修改。',
       passwordsMore: '更多條目已省略——請使用下載。',
-      positionsHint: '崗位：可對映一列崗位機器名，多個用“;”分隔。每個崗位按 Setup 中指派崗位的同樣規則分配；不存在或你無權指派的崗位會在該行報錯，使用者照常建立。',
+      positionsHint: '職位：可對映一列職位機器名，多個用“;”分隔。每個職位按 Setup 中指派職位的同樣規則分配；不存在或你無權指派的職位會在該行報錯，使用者照常建立。',
       managerHint: '上級：可對映一列每位使用者的上級，填上級的郵箱(開啟手機號登入時也可填手機號)。所有行匯入後才關聯上級，所以檔案後面的上級也算數；找不到或無法關聯的上級會在該行報錯，使用者照常建立。',
       passwordsDownload: '下載 CSV',
     },
@@ -2991,9 +3006,9 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管。請在雲端的組織中邀請成員，他們首次登入後會出現在這裡。標記為「未授權」的使用者只擁有每位成員都有的訪問權限：請為其分配權限集或崗位。',
+        inviteLine: '此環境由雲端託管。請在雲端的組織中邀請成員，他們首次登入後會出現在這裡。標記為「未授權」的使用者只擁有每位成員都有的訪問權限：請為其分配權限集或職位。',
         unauthorized: '未授權',
-        unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或崗位。',
+        unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
       },
       systemViewReadonly: '系統檢視由程式碼定義，只讀。',
       cannotEditMetaView: '該檢視為內建檢視，由程式碼定義，無法修改。',
@@ -3368,6 +3383,15 @@ const zhHant = {
       socialButton: '使用 {provider} 註冊',
       orText: '或使用郵箱繼續',
       captchaRetry: '重試',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '建立賬戶即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '建立賬戶即表示你同意{{terms}}。',
+        privacyOnly: '建立賬戶即表示你已閱讀{{privacy}}。',
+        terms: '《服務條款》',
+        privacy: '《隱私政策》',
+      },
       errors: {
         userExists: '該郵箱已被註冊，請直接登入或更換郵箱。',
         selfRegistrationClosed: '本系統未開放自助註冊，請聯絡管理員獲取邀請。',
@@ -3670,7 +3694,8 @@ const zhHant = {
     default: '我的組織',
     switch: '切換組織',
     createTitle: '建立組織',
-    createDescription: '組織是團隊協作的共享空間。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '組織是團隊共用的空間。建立後會同時為它建好環境，團隊的應用和資料都在環境裡。',
     createButton: '建立組織',
     nameLabel: '組織名稱',
     namePlaceholder: '例如：極客科技',
@@ -3923,6 +3948,47 @@ const zhHant = {
       tooltip: '本平台處於預覽版，功能可能調整。',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: '我的任務',
+      open: '開啟分配給我的任務',
+      empty: '暫無分配給我的任務',
+      overdue: '已逾期 · {{when}}',
+      untitled: '未命名任務',
+      emptyInvite: '還沒有任務，在下方新增第一個吧',
+      quickAdd: {
+        open: '新增任務',
+        titleLabel: '任務標題',
+        titlePlaceholder: '要做什麼？',
+        due: '截止時間',
+        assignee: '負責人',
+        submit: '新增任務',
+        added: '任務已新增',
+        addedElsewhere: '任務已新增。它分配給了其他人，所以不會出現在這裡。',
+        failed: '任務新增失敗',
+      },
+    },
+    dock: {
+      label: '應用',
+      allApps: '全部應用',
+      empty: '管理員還沒有為你開通應用',
+    },
+    ask: {
+      placeholder: '問問你的資料，或讓 AI 幫你做事…',
+      send: '提問',
+      suggestions: {
+        overdueTasks: '我有哪些任務已逾期？',
+        pendingApprovals: '有什麼在等我審批？',
+        addField: '幫我給應用加個欄位',
+      },
+    },
+  },
   home: {
     nav: '首頁',
     yourApps: '我的應用',
@@ -4013,7 +4079,7 @@ const zhHant = {
       systemSettingsDesc: '配置您的系統',
     },
     recentApps: {
-      title: '最近訪問',
+      title: '最近使用',
       itemType: {
         object: '物件',
         dashboard: '儀表盤',
@@ -4304,9 +4370,9 @@ const zhHant = {
         book: '文件手冊 {{count}}',
         book_one: '文件手冊 {{count}}',
         book_other: '文件手冊 {{count}}',
-        position: '崗位 {{count}}',
-        position_one: '崗位 {{count}}',
-        position_other: '崗位 {{count}}',
+        position: '職位 {{count}}',
+        position_one: '職位 {{count}}',
+        position_other: '職位 {{count}}',
         capability: '能力 {{count}}',
         capability_one: '能力 {{count}}',
         capability_other: '能力 {{count}}',
@@ -4597,10 +4663,10 @@ const zhHant = {
       emailLabel: '郵箱',
       roleLabel: '角色',
       placementLabel: '任職安排（可選）',
-      placementDescription: '在邀請被接受時生效。僅列出您有權分派的業務單元和崗位。',
+      placementDescription: '在邀請被接受時生效。僅列出您有權分派的業務單元和職位。',
       businessUnitLabel: '業務單元',
       businessUnitPlaceholder: '不指定任職',
-      positionsLabel: '崗位',
+      positionsLabel: '職位',
       sendInvite: '傳送邀請',
       sentTitle: '邀請已建立',
       sentDescription: '請將下方連結傳送給受邀人。對方需要登入後才能接受。',
@@ -4831,7 +4897,7 @@ const zhHant = {
     originsLabel: '來源',
     origin: {
       direct: '直接分配',
-      position: '崗位：{{position}}',
+      position: '職位：{{position}}',
       default: '預設繫結',
       derivedPlatformAdmin: '配置的平台管理員',
       derivedAiAccess: '已開啟 AI 訪問',
@@ -5191,6 +5257,8 @@ const zhHant = {
       stepCount_other: '{{count}} 步',
       expand: '展開步驟',
       collapse: '收起步驟',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰寫回答…',
     },
     build: {
       issuesSummary: '這次搭建有部分內容需要修復後才能使用。回覆「修復這些問題」，助手會幫你處理。',
@@ -5934,16 +6002,16 @@ const zhHant = {
     clientReplace: "替換已儲存的客戶端",
   },
   setupAssignments: {
-    positionsTitle: '崗位成員',
-    positionsSubtitle: '選擇一個崗位，檢視它的成員，並新增或移除成員。崗位授予什麼，在崗位本身中定義。',
-    positionsList: '崗位',
-    positionsFilter: '篩選崗位',
-    positionsEmptyTitle: '沒有崗位',
-    positionsEmptyBody: '此環境尚未定義任何崗位。',
-    positionsPick: '選擇一個崗位以檢視其成員。',
-    positionsLoadFailed: '無法讀取崗位。',
+    positionsTitle: '職位成員',
+    positionsSubtitle: '選擇一個職位，檢視它的成員，並新增或移除成員。職位授予什麼，在職位本身中定義。',
+    positionsList: '職位',
+    positionsFilter: '篩選職位',
+    positionsEmptyTitle: '沒有職位',
+    positionsEmptyBody: '此環境尚未定義任何職位。',
+    positionsPick: '選擇一個職位以檢視其成員。',
+    positionsLoadFailed: '無法讀取職位。',
     setsTitle: '權限集授權',
-    setsSubtitle: '選擇一個權限集，檢視誰直接或通過崗位持有它，並分配或取消分配使用者。權限集授予什麼，在權限集本身中定義。',
+    setsSubtitle: '選擇一個權限集，檢視誰直接或通過職位持有它，並分配或取消分配使用者。權限集授予什麼，在權限集本身中定義。',
     setsList: '權限集',
     setsFilter: '篩選權限集',
     setsEmptyTitle: '沒有權限集',
