@@ -3,6 +3,16 @@
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
+ * The shape of an assignment rule's machine name: a lowercase letter, then
+ * lowercase letters, digits and underscores. The `assignment_rule_name_shape`
+ * rule below judges a row's `name` with it, so the refusal reads in the
+ * caller's language through the bundle's `_validations` entry, as
+ * `sys_queue`'s `queue_name_shape` does. `assignment-rule-hooks.ts` imports
+ * the same binding to step aside for that shape, so the two cannot drift.
+ */
+export const ASSIGNMENT_RULE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
+
+/**
  * sys_assignment_rule — an organization's own assignment rule (ADR-0142 D5,
  * ruling A on organization-authored routing).
  *
@@ -31,7 +41,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *
  * ## Validated on save
  *
- * The save guard refuses, naming the field: a name that is not snake_case or
+ * The `assignment_rule_name_shape` rule refuses a name that is not snake_case,
+ * in the caller's language. The save guard refuses, naming the field: a name
  * that a package rule holds; an object that does not exist or has no
  * ownership queue column; the shape the stack schema refuses for a declared
  * entry (a strategy on a user target, `least_loaded` without `load`, …);
@@ -208,6 +219,23 @@ export const SysAssignmentRule = ObjectSchema.create({
       group: 'Lifecycle',
     }),
   },
+
+  // The name's SHAPE is a declared rule, so the engine words its refusal in
+  // the caller's locale; the one-namespace half (a declared rule's name) and
+  // every other judgement stay in the save guard (`assignment-rule-hooks.ts`),
+  // because only the runtime registry can answer them.
+  validations: [
+    {
+      type: 'format',
+      name: 'assignment_rule_name_shape',
+      field: 'name',
+      regex: ASSIGNMENT_RULE_NAME_PATTERN,
+      severity: 'error',
+      message:
+        'The name must start with a lowercase letter and use only lowercase letters, digits and underscores, ' +
+        'such as route_web_leads. It identifies the rule and cannot be the name of a rule an installed app provides.',
+    },
+  ],
 
   indexes: [
     { fields: ['object_name', 'active'] },

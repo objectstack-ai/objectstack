@@ -367,6 +367,25 @@ const ja = {
       format: "フォーマット: {{format}}",
       basicEditorHint: "リッチテキストエディター（基本）",
       placeholder: "テキストを入力…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "書式",
+        bold: "太字",
+        italic: "斜体",
+        strike: "取り消し線",
+        heading2: "見出し 2",
+        heading3: "見出し 3",
+        bulletList: "箇条書き",
+        orderedList: "番号付きリスト",
+        quote: "引用",
+        code: "インラインコード",
+        link: "リンク",
+        linkAddress: "リンク先",
+        linkApply: "適用",
+        linkRemove: "削除",
+        clearFormatting: "書式をクリア",
+        sourceNotice: "このテキストにはエディターで表示できない書式が含まれているため、HTML として開きます。保存しても何も削除されません。",
+      },
     },
     options: {
       empty: "選択できる項目がありません",
@@ -497,7 +516,7 @@ const ja = {
     },
     tags: {
       placeholder: "入力してEnterキーで追加…",
-      add: "「{{value}}」を追加",
+      add: "{{value}} を追加",
     },
     color: {
       swatches: "色",

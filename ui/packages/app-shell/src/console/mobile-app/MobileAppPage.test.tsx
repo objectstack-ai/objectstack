@@ -162,8 +162,9 @@ describe('the mobileApp pack keys', () => {
 });
 
 describe('the account:mobile_app registration', () => {
-  // The platform-objects half of this pairing pins that the account app's
-  // `nav_account_mobile_app` entry, right after Profile, names this ref.
+  // The account app's `nav_account_mobile_app` entry is withdrawn until the
+  // mobile app is published (#39903); the page stays registered so the entry
+  // comes back as one item. The platform-objects half pins the withdrawal.
   it('the ref the account app navigates to resolves to this page', async () => {
     serving({ publicBaseUrl: 'https://os.acme.example' });
     const entry = getAppComponent('account:mobile_app');

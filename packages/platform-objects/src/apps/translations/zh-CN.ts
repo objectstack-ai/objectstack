@@ -38,7 +38,6 @@ export const zhCN: TranslationData = {
         nav_account_menu_settings: { label: '账户设置' },
         nav_account_menu_setup: { label: '系统设置' },
         nav_account_profile: { label: '个人资料' },
-        nav_account_mobile_app: { label: '移动应用' },
         nav_account_notifications: { label: '通知' },
         nav_account_notification_settings: { label: '通知设置' },
         nav_account_approvals: { label: '待我审批' },

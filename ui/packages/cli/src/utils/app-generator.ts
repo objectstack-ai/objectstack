@@ -393,6 +393,10 @@ const APP_THEME_TOKENS = `@theme {
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 
+  /* Elevation of a floating surface: the library's menus and popovers draw
+     shadow-overlay */
+  --shadow-overlay: 0 12px 32px -8px hsl(240 40% 20% / 0.18), 0 4px 12px -4px hsl(240 40% 20% / 0.12);
+
   /* Color tokens mapped to the CSS variables declared below */
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));

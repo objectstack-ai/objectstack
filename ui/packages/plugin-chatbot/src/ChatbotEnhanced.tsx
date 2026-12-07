@@ -564,20 +564,29 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // ADR-0160 D9 — a turn's citations are drawn once, under its answer: the
     // last assistant message before the next user turn. A stored turn keeps
     // the list on the step that called `cite_records` too.
+    // objectstack#40077 — and only once the turn draws an answer: the list is
+    // verified before the answer is written, so a turn still running (live, or
+    // opened from history) would show every passage ahead of the first word.
     const citationHosts = React.useMemo(() => {
+      const drawsAnswer = (m: ChatbotEnhancedMessage | undefined): boolean =>
+        m !== undefined &&
+        ((m.content.trim().length > 0 && !isToolCallPlaceholder(m.content)) ||
+          questionsByMessage.has(m.id) ||
+          (!m.streaming && (Boolean(m.charts?.length) || Boolean(m.draftReview))));
       const hosts = new Set<string>();
-      let carried: string | undefined;
+      let carried: ChatbotEnhancedMessage | undefined;
       messages.forEach((m, i) => {
         if (m.role === 'user') return;
         if (m.role !== 'assistant') return;
-        if (m.recordCitations?.length) carried = m.id;
+        if (m.recordCitations?.length) carried = m;
         const next = messages.slice(i + 1).find((n) => n.role === 'assistant' || n.role === 'user');
-        if ((!next || next.role === 'user') && m.recordCitations?.length) hosts.add(m.id);
-        else if ((!next || next.role === 'user') && carried) hosts.add(carried);
-        if (!next || next.role === 'user') carried = undefined;
+        if (next && next.role !== 'user') return;
+        // `m` ends its turn; `carried` is `m` itself when it carries the list.
+        if (carried && (drawsAnswer(m) || drawsAnswer(carried))) hosts.add(carried.id);
+        carried = undefined;
       });
       return hosts;
-    }, [messages]);
+    }, [messages, questionsByMessage]);
     const pendingQuestion = React.useMemo(
       () =>
         findPendingQuestion(messages, promptStatus, {
