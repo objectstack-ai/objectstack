@@ -38,9 +38,10 @@
  *      are the sanitized tree, node for node.
  *
  * Deliberately NOT exported from the package barrel. It is the trust boundary
- * of the rich-content display renderers and of nothing else: a second caller
- * rendering stored HTML its own way is how one surface ends up a version
- * behind this one. Consume the RENDERER (`HtmlCellRenderer`).
+ * of the rich-content display renderers and of the `richtext` editor that
+ * writes what they draw ({@link sanitizeHtml}), and of nothing else: a second
+ * caller rendering stored HTML its own way is how one surface ends up a
+ * version behind this one. Consume the RENDERER (`HtmlCellRenderer`).
  */
 
 import React from 'react';
@@ -140,6 +141,62 @@ function childrenOf(parent: ParentNode): HastChild[] {
     if (child) children.push(child);
   }
   return children;
+}
+
+/**
+ * A hast property name as the HTML attribute it was read from.
+ *
+ * Only properties the schema lets through reach this, and every one of them
+ * is in one of three spellings: `className` / `htmlFor` / `acceptCharset`
+ * (named below), an `aria*` / `data*` property (kebab-cased back), or a plain
+ * name whose attribute is its lowercase (`href`, `colSpan`, `start`).
+ */
+function attributeName(property: string): string {
+  if (property === 'className') return 'class';
+  if (property === 'htmlFor') return 'for';
+  if (property === 'acceptCharset') return 'accept-charset';
+  if (/^(aria|data)[A-Z]/.test(property)) {
+    return property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  }
+  return property.toLowerCase();
+}
+
+/** A sanitized hast node, appended to `parent` as DOM. */
+function appendHast(document: Document, parent: Node, node: HastChild): void {
+  if (node.type === 'text') {
+    parent.appendChild(document.createTextNode(node.value));
+    return;
+  }
+  if (node.type !== 'element') return;
+  const element = document.createElement(node.tagName);
+  for (const [property, value] of Object.entries(node.properties ?? {})) {
+    if (value === undefined || value === null || value === false) continue;
+    const text = value === true ? '' : Array.isArray(value) ? value.join(' ') : String(value);
+    element.setAttribute(attributeName(property), text);
+  }
+  for (const child of node.children) appendHast(document, element, child as HastChild);
+  parent.appendChild(element);
+}
+
+/**
+ * Stored HTML after the sanitizer, as HTML again.
+ *
+ * The same parse, the same schema and the same transform as
+ * {@link renderSanitizedHtml}; only the last step differs: the sanitized tree
+ * is written back out as markup instead of being drawn. It is what the rich
+ * text editor (`./rich-text-editor/`) is seeded with and what it lets a paste
+ * through, so the editor never holds anything the read face would not show.
+ *
+ * Returns `''` where there is no DOM parser: the editor that calls it only
+ * mounts in a browser.
+ */
+export function sanitizeHtml(html: string): string {
+  if (typeof DOMParser === 'undefined') return '';
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const tree = sanitizeTree({ type: 'root', children: childrenOf(parsed.body) });
+  const out = parsed.createElement('div');
+  for (const child of tree.children) appendHast(parsed, out, child);
+  return out.innerHTML;
 }
 
 /**

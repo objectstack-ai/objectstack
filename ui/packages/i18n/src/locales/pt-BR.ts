@@ -371,6 +371,25 @@ const pt = {
       format: "Formato: {{format}}",
       basicEditorHint: "Editor de texto rico (básico)",
       placeholder: "Digite algo…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Formatação",
+        bold: "Negrito",
+        italic: "Itálico",
+        strike: "Tachado",
+        heading2: "Título 2",
+        heading3: "Título 3",
+        bulletList: "Lista com marcadores",
+        orderedList: "Lista numerada",
+        quote: "Citação",
+        code: "Código embutido",
+        link: "Link",
+        linkAddress: "Endereço do link",
+        linkApply: "Aplicar",
+        linkRemove: "Remover",
+        clearFormatting: "Limpar formatação",
+        sourceNotice: "Este texto tem uma formatação que o editor não consegue mostrar, por isso ele abre como HTML. Nada é removido ao salvar.",
+      },
     },
     options: {
       empty: "Nenhuma opção disponível",
@@ -501,7 +520,7 @@ const pt = {
     },
     tags: {
       placeholder: "Digite e pressione Enter para adicionar…",
-      add: "Adicionar “{{value}}”",
+      add: "Adicionar {{value}}",
     },
     color: {
       swatches: "Cores",

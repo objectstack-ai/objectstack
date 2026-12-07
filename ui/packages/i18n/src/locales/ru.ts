@@ -378,6 +378,25 @@ const ru = {
       format: "Формат: {{format}}",
       basicEditorHint: "Редактор форматированного текста (базовый)",
       placeholder: "Введите текст…",
+      // The formatted `richtext` editor (objectstack#40012).
+      editor: {
+        toolbar: "Форматирование",
+        bold: "Полужирный",
+        italic: "Курсив",
+        strike: "Зачёркнутый",
+        heading2: "Заголовок 2",
+        heading3: "Заголовок 3",
+        bulletList: "Маркированный список",
+        orderedList: "Нумерованный список",
+        quote: "Цитата",
+        code: "Встроенный код",
+        link: "Ссылка",
+        linkAddress: "Адрес ссылки",
+        linkApply: "Применить",
+        linkRemove: "Удалить",
+        clearFormatting: "Очистить форматирование",
+        sourceNotice: "В этом тексте есть форматирование, которое редактор не может показать, поэтому он открывается как HTML. При сохранении ничего не удаляется.",
+      },
     },
     options: {
       empty: "Нет доступных вариантов",
@@ -508,7 +527,7 @@ const ru = {
     },
     tags: {
       placeholder: "Введите и нажмите Enter, чтобы добавить…",
-      add: "Добавить «{{value}}»",
+      add: "Добавить {{value}}",
     },
     color: {
       swatches: "Цвета",
