@@ -214,8 +214,9 @@ function describedHandLock(f: unknown): { uiReadonly?: true; uiReadonlyWhen?: st
  * reader to apply: a field's own `uiReadonlyWhen`, or `uiReadonly: true`, where
  * listed, wins (`uiReadonly` is listed only when true, so a stored `false` —
  * which follows the object lock — is never mistaken for an opt-out). Like the field key it
- * locks a person at the console only; an agent's write still sets every field,
- * judged by the validations.
+ * locks a person, at the console and through the in-app assistant acting for
+ * one; an agent's write through this server, like a REST, import, action or
+ * flow write, still sets every field, judged by the validations.
  *
  * The twin is `describedHandLockPredicate` in `packages/runtime/src/domains/mcp.ts`.
  */
