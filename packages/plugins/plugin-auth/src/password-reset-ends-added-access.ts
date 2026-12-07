@@ -25,17 +25,18 @@
  *    against linking again: the unlink record `implicit-account-linking.ts`
  *    writes is the user's own `/unlink-account`'s, so a provider may link
  *    again exactly as it could before it was ever linked;
- *  - **every app authorized to it**, where the OAuth provider is mounted: its
+ *  - **every app authorized to it**, whatever plugins are mounted now: its
  *    stored consents, refresh tokens and stored access tokens
  *    (`sys_oauth_consent`, `sys_oauth_refresh_token`,
- *    `sys_oauth_access_token`), deleted through better-auth's storage
- *    adapter, the store the provider reads them from. An access token the
+ *    `sys_oauth_access_token`), deleted through the data engine from the
+ *    project database, the store the provider reads them from whenever it is
+ *    mounted ({@link storedOAuthGrants}). An access token the
  *    provider signs as a JWT is stored nowhere; the MCP door reads its
  *    consent on every request and refuses it once the consent is gone
  *    (`mcp-token-revocation.ts`);
  *  - **every device sign-in approved for it and not yet collected**
- *    (`sys_device_code` rows that name it), where device authorization is
- *    mounted: the device's next poll finds no code;
+ *    (`sys_device_code` rows that name it), whatever plugins are mounted
+ *    now: the device's next poll finds no code;
  *  - **every OAuth application it registered** (`sys_oauth_application` rows
  *    whose `user_id` is the account) that is not disabled — a `disabled`
  *    flag false, or null, which the provider reads as enabled — is written
@@ -62,8 +63,12 @@
  *    `USER_KEYED_STORES`). A passkey store mounted later belongs in this list.
  *
  * The OAuth and device stores are named by {@link OAUTH_GRANT_STORES}, each
- * one of the stores `USER_KEYED_STORES` keys by the account. A deployment that
- * mounts neither plugin reads none of them. The registered apps and the
+ * one of the stores `USER_KEYED_STORES` keys by the account, and every reset
+ * reads them through the data engine by their object and user column
+ * ({@link storedOAuthGrants}): a grant row is the account's whether or not
+ * its plugin is mounted now, and one a reset left behind would serve again
+ * the moment that plugin is mounted. A table the database never created
+ * holds none. The registered apps and the
  * minted credentials are read and written through the data engine, the store
  * the Disable action and the credential door write them through, by their
  * object and its `user_id` column ({@link endWhatTheAccountRegistered}): a
@@ -127,8 +132,9 @@
  * no notice is sent, and the next completed reset ends what remains. Without a data engine the
  * deployment holds no `sys_api_key`, `sys_oauth_application` or
  * `sys_scim_connection_credential` store, so there is no key, registered app
- * or minted credential to end; the sign-in accounts and the OAuth grants are
- * read through the vendor's adapter either way.
+ * or minted credential to end; the sign-in accounts are read through the
+ * vendor's adapter either way, and so are the OAuth grants, which live in
+ * better-auth's own in-memory store then, where their plugins are mounted.
  */
 
 import { isExpired } from '@objectstack/core';
@@ -288,8 +294,7 @@ export interface WhatAResetKeeps {
  * The OAuth grants a completed reset ends, in the order it ends them: each
  * one of the stores `USER_KEYED_STORES` keys by the account
  * (`invitation-mailbox-proof.ts`), read and deleted as the model better-auth
- * stores it under (field `userId`), and only where the plugin that mounts it
- * is mounted. The consent goes first: it is the record the MCP door reads on
+ * stores it under (field `userId`). The consent goes first: it is the record the MCP door reads on
  * every request.
  */
 export const OAUTH_GRANT_STORES = [
@@ -401,7 +406,10 @@ async function endGrantRows(store: OAuthGrantRows, model: string, userId: string
  * End every OAuth grant and approved device sign-in of `userId`, in
  * {@link OAUTH_GRANT_STORES} order, in each store whose plugin `oauth` says is
  * mounted; no `oauth`, nothing. The arm a completed self-service reset and the
- * forced resets (`forced-reset-revocation.ts`) share. Counts each row into
+ * forced resets (`forced-reset-revocation.ts`) share; each hands the project
+ * database's stores ({@link storedOAuthGrants}), which count every plugin as
+ * mounted, so a reset ends every grant whatever plugins are mounted now (only
+ * a manager with no data engine hands the vendor's own adapter). Counts each row into
  * `ended` as it is deleted, so a caller that hands its own tally still holds
  * what was ended when a later store fails. Throws when a read or a delete
  * fails, a mounted plugin's store cannot be reached, or a row survives its
@@ -430,13 +438,13 @@ export interface OAuthGrantEngine {
 }
 
 /**
- * The account's OAuth grants as the project database holds them, for a reset
- * run with no auth server in reach (the operator's `os user set-password`):
- * each {@link OAUTH_GRANT_STORES} store read and deleted through the data
- * engine, by its object and its user column (the `store` key). With no
- * plugin registry to ask, every store counts as mounted: a grant row is the
- * account's whether or not its plugin is mounted now, and a store whose table
- * the database does not hold has no row to end.
+ * The account's OAuth grants as the project database holds them, the store
+ * every reset ends them through (the self-service doors, the administrator's
+ * forced reset, the operator's `os user set-password`): each
+ * {@link OAUTH_GRANT_STORES} store read and deleted through the data engine,
+ * by its object and its user column (the `store` key). Every store counts as
+ * mounted: a grant row is the account's whether or not its plugin is mounted
+ * now, and a store whose table the database does not hold has no row to end.
  */
 export function storedOAuthGrants(engine: OAuthGrantEngine): MountedOAuthGrants {
   const placeOf = (model: string): { object: string; column: string } => {
@@ -710,8 +718,9 @@ export async function whatAResetKeeps(engine: Pick<RegistrationStore, 'find'> | 
 
 /**
  * End what a completed self-service reset ends for `userId` (module header):
- * every linked sign-in account other than the password, where their plugins
- * are mounted every OAuth grant and approved device sign-in, every OAuth
+ * every linked sign-in account other than the password, every OAuth grant
+ * and approved device sign-in the store `stores.oauth` holds (every reset
+ * door hands {@link storedOAuthGrants}), every OAuth
  * application it registered and every SCIM credential it minted (each revoke
  * recorded against the account, {@link CredentialRevokeTrail}), and every
  * API key. Each arm runs whether or not another failed, so a failure ends no

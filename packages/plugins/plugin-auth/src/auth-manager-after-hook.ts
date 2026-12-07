@@ -55,6 +55,7 @@ import { narrowDirectoryForExternalCaller } from './external-directory-door.js';
 import {
   accessAPasswordChangeKeeps,
   endWhatTheAccountAddedBeforeAReset,
+  storedOAuthGrants,
   whatAResetKeeps,
   type MountedOAuthGrants,
   type ResetEndedAccess,
@@ -248,6 +249,19 @@ function mountedOAuthGrantsOf(ctx: any): MountedOAuthGrants {
 }
 
 /**
+ * Where a completed reset ends the account's OAuth grants: the project
+ * database, every grant store read and deleted through the data engine
+ * ({@link storedOAuthGrants}), whatever plugins are mounted now. A grant row
+ * is the account's whether or not the plugin that wrote it is mounted, and
+ * one left behind would serve again the moment that plugin is mounted. Only a
+ * manager with no data engine, whose grants live in better-auth's own
+ * in-memory store, ends them through the vendor's adapter.
+ */
+function resetOAuthGrantsOf(engine: Parameters<typeof storedOAuthGrants>[0] | undefined, ctx: any): MountedOAuthGrants {
+  return engine && typeof engine.find === 'function' ? storedOAuthGrants(engine) : mountedOAuthGrantsOf(ctx);
+}
+
+/**
  * Mail the account a completed self-service reset just ended for what it
  * ended and what it kept (`auth.password_reset_notice`). Best-effort: a
  * notice whose account or kept setup cannot be read, or that cannot be sent,
@@ -310,7 +324,7 @@ async function endOrRemindWhatTheAccountAdded(
       {
         accounts: internal,
         apiKeys: engine,
-        oauth: mountedOAuthGrantsOf(ctx),
+        oauth: resetOAuthGrantsOf(engine, ctx),
         registrations: engine,
         warn: (message) => ctx?.context?.logger?.warn?.(message),
       },

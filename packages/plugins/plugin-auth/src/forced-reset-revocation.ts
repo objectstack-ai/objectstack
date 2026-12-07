@@ -42,14 +42,13 @@
  * - Every app authorized to the user and every device sign-in approved for it
  *   and not yet collected is ended, as a completed self-service reset ends
  *   them, through the same arm (`password-reset-ends-added-access.ts`
- *   {@link endOAuthGrants}): the user's stored consents, refresh tokens and
- *   stored access tokens where the OAuth provider is mounted, and its device
- *   codes where device authorization is mounted. The caller says where the
- *   grants are kept and which plugins are mounted (`opts.oauth`): the
- *   administrator's route hands better-auth's own storage adapter and plugin
- *   registry; the operator's reset, which runs with no auth server, hands the
- *   project database's stores ({@link storedOAuthGrants}). No `opts.oauth`,
- *   no grant is read.
+ *   {@link endOAuthGrants}): the user's stored consents, refresh tokens,
+ *   stored access tokens and device codes, read and deleted through this
+ *   engine as the project database holds them ({@link storedOAuthGrants}),
+ *   whatever plugins are mounted now. A grant row is the user's whether or
+ *   not the plugin that wrote it is mounted, and one left behind would serve
+ *   again the moment that plugin is mounted; a store whose table the database
+ *   does not hold has no row to end.
  * - Every OAuth application the user registered is disabled and every SCIM
  *   connection credential the user minted is revoked, as a completed
  *   self-service reset does, through the same arm
@@ -88,7 +87,9 @@ import {
   type EndedOAuthGrants,
   type EndedRegistrations,
   type MountedOAuthGrants,
+  type OAuthGrantEngine,
   type RegistrationStore,
+  storedOAuthGrants,
 } from './password-reset-ends-added-access.js';
 
 /**
@@ -244,7 +245,6 @@ export async function revokeSessionsAndApiKeys(
   opts: {
     logger?: { warn(msg: string): void };
     maxRowScan?: number;
-    oauth?: MountedOAuthGrants;
     /** Who each revoked SCIM credential's audit row names: the administrator who forced the reset. Absent ⇒ none written. */
     auditActorId?: string;
   } = {},
@@ -261,14 +261,11 @@ export async function revokeSessionsAndApiKeys(
   };
   if (!engine || typeof engine.find !== 'function' || !userId) {
     opts.logger?.warn(
-      '[AuthPlugin] forced reset: the user\'s sessions, API keys, linked sign-in accounts, registered OAuth '
-        + 'applications and minted SCIM credentials were NOT revoked — the data '
+      '[AuthPlugin] forced reset: the user\'s sessions, API keys, linked sign-in accounts, authorized apps, '
+        + 'registered OAuth applications and minted SCIM credentials were NOT revoked — the data '
         + 'engine offers no read surface, so they could not be found. The password reset itself landed. '
         + 'Remedy: wire the ObjectQL engine into the auth plugin.',
     );
-    // The grants live in their own store, which the caller handed: they are
-    // ended all the same, and the outcome stays incomplete.
-    if (userId) await endAuthorizedApps(outcome, opts.oauth, userId);
     return outcome;
   }
   const maxScan = opts.maxRowScan ?? DEFAULT_MAX_ROW_SCAN;
@@ -364,7 +361,7 @@ export async function revokeSessionsAndApiKeys(
   }
 
   // ── Authorized apps and device sign-ins ────────────────────────────────
-  await endAuthorizedApps(outcome, opts.oauth, userId);
+  await endAuthorizedApps(outcome, storedOAuthGrants(engine as OAuthGrantEngine), userId);
 
   // ── Registered OAuth applications and minted SCIM credentials ──────────
   await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
