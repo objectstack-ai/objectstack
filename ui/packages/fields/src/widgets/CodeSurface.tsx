@@ -175,7 +175,7 @@ export interface CodeSurfaceProps {
   className?: string;
   /** DOM props for the text area (id, name, aria-*, handlers). */
   textareaProps?: React.TextareaHTMLAttributes<HTMLTextAreaElement> & Record<string, unknown>;
-  textareaRef?: React.Ref<HTMLTextAreaElement>;
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
 export function CodeSurface({
@@ -192,7 +192,8 @@ export function CodeSurface({
   textareaRef,
 }: CodeSurfaceProps) {
   const highlight = useHighlighter();
-  const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const innerRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const ownRef = textareaRef ?? innerRef;
   const pendingSelection = React.useRef<[number, number] | null>(null);
 
   React.useLayoutEffect(() => {
@@ -201,15 +202,6 @@ export function CodeSurface({
     pendingSelection.current = null;
     ownRef.current.setSelectionRange(sel[0], sel[1]);
   });
-
-  const setRefs = React.useCallback(
-    (el: HTMLTextAreaElement | null) => {
-      ownRef.current = el;
-      if (typeof textareaRef === 'function') textareaRef(el);
-      else if (textareaRef) (textareaRef as React.MutableRefObject<HTMLTextAreaElement | null>).current = el;
-    },
-    [textareaRef],
-  );
 
   const tokens = React.useMemo(
     () => (highlight && value ? highlight(value, language) : null),
@@ -263,7 +255,7 @@ export function CodeSurface({
         {readOnly ? null : (
           <textarea
             {...textareaProps}
-            ref={setRefs}
+            ref={ownRef}
             value={value}
             onChange={(e) => onChange?.(e.target.value)}
             onKeyDown={onKeyDown}

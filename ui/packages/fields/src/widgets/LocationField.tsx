@@ -466,6 +466,8 @@ export function LocationField({
    * reason.
    */
   const [draft, setDraft] = useState(() => coordinateText(value));
+  // The longitude box, which a comma typed after the latitude moves to.
+  const longitudeRef = useRef<HTMLInputElement>(null);
 
   /**
    * This widget's OWN refusal state (objectui#6716).
@@ -616,7 +618,6 @@ export function LocationField({
   };
 
   const [latText, lngText] = draftHalves(draft);
-  const longitudeRef = useRef<HTMLInputElement>(null);
   const domProps = toDomProps(props) as Record<string, unknown> & { id?: string; disabled?: boolean };
   const { className: _className, id, disabled: domDisabled, ...rest } = domProps;
   const disabled = !!(readonly || props.disabled || domDisabled);
