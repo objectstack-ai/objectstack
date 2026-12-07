@@ -40,6 +40,10 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The CEL field the editor draws loads these lazily: pay that load at
+// collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula';
+import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
