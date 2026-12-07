@@ -18,9 +18,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { stripComments as strip } from '../../../scripts/js-comment-mask.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const CONSOLE = strip(fs.readFileSync(path.resolve(HERE, 'index.css'), 'utf8'));
 const LIBRARY = strip(
   fs.readFileSync(path.resolve(HERE, '../../../packages/components/src/index.css'), 'utf8'),

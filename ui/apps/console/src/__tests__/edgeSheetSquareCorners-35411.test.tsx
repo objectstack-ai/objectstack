@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { stripComments } from '../../../../scripts/js-comment-mask.mjs';
 import { render, screen } from '@testing-library/react';
 import {
   Dialog,
@@ -38,7 +39,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CSS = fs.readFileSync(path.resolve(HERE, '../index.css'), 'utf8');
 
 /** The sheet with its comments taken out, so prose naming a selector is not read as a rule. */
-const RULES = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+const RULES = stripComments(CSS);
 
 function renderSheet(side: 'left' | 'right' | 'bottom' | 'top'): HTMLElement {
   render(

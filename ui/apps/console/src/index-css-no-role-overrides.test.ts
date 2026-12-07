@@ -19,11 +19,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { stripComments } from '../../../scripts/js-comment-mask.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const RULES = fs
-  .readFileSync(path.resolve(HERE, 'index.css'), 'utf8')
-  .replace(/\/\*[\s\S]*?\*\//g, '');
+const RULES = stripComments(fs.readFileSync(path.resolve(HERE, 'index.css'), 'utf8'));
 
 describe('apps/console/src/index.css overrides no component (#40006)', () => {
   it('has no !important', () => {
