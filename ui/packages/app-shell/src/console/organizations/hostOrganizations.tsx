@@ -43,6 +43,7 @@ import { useAuth, type AuthPublicConfig } from '@object-ui/auth';
 import { accountMenuSections } from '../../layout/accountMenuNav.js';
 import { appAddressSegment } from '../../utils/appRoute.js';
 import { ConsoleBootFallback } from '../ConsoleBootShell.js';
+import { resolveRootUrl } from './resolveHomeUrl.js';
 
 /** The Account app's own organization rows (`account.app.ts`): they open the legacy pages. */
 export const BUILT_IN_ORGANIZATION_ROW_IDS: readonly string[] = [
@@ -67,10 +68,44 @@ export interface HostOrganizationsTarget {
 
 type ServedApp = Record<string, unknown> & { name?: unknown; active?: unknown; navigation?: unknown };
 
-/** Under `/organizations`, the legacy pages themselves: never a target. */
+/**
+ * Under `/organizations`, the legacy pages themselves: never a target. Case is
+ * ignored, as the router matches routes regardless of it.
+ */
 function isLegacyOrganizationsPath(href: string): boolean {
-  const path = href.split(/[?#]/, 1)[0] ?? '';
+  const path = (href.split(/[?#]/, 1)[0] ?? '').toLowerCase();
   return path === '/organizations' || path.startsWith('/organizations/');
+}
+
+/**
+ * An absolute address on this console's own origin and under its mount, as a
+ * console path (`https://host/_console/organizations` → `/organizations`), or
+ * `null` when it is elsewhere. A same-origin address back to the legacy pages
+ * would reload them forever.
+ */
+function consolePathOf(href: string, consoleRoot: string): string | null {
+  let url: URL;
+  let root: URL;
+  try {
+    url = new URL(href);
+    root = new URL(consoleRoot);
+  } catch {
+    return null;
+  }
+  if (url.origin !== root.origin) return null;
+  const mount = root.pathname.endsWith('/') ? root.pathname : `${root.pathname}/`;
+  const path = url.pathname.toLowerCase();
+  if (!path.startsWith(mount.toLowerCase()) && path !== mount.slice(0, -1).toLowerCase()) return null;
+  return `/${url.pathname.slice(mount.length)}${url.search}${url.hash}`;
+}
+
+/** This console's mount (`resolveRootUrl`), or `''` where it cannot be read. */
+function currentConsoleRoot(): string {
+  try {
+    return resolveRootUrl();
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -78,7 +113,10 @@ function isLegacyOrganizationsPath(href: string): boolean {
  * `null` when it declares none this console can open. Pure: the hook below
  * decides when the inputs are conclusive.
  */
-export function hostOrganizationsTargetFrom(apps: readonly unknown[] | null | undefined): HostOrganizationsTarget | null {
+export function hostOrganizationsTargetFrom(
+  apps: readonly unknown[] | null | undefined,
+  consoleRoot: string = currentConsoleRoot(),
+): HostOrganizationsTarget | null {
   const served = (apps ?? []) as ServedApp[];
   const accountApp = served.find((a) => a?.name === 'account' && a.active !== false);
   if (!accountApp || !Array.isArray(accountApp.navigation)) return null;
@@ -90,7 +128,13 @@ export function hostOrganizationsTargetFrom(apps: readonly unknown[] | null | un
     const { href, server } = resolveHref(item, basePath);
     const kind = classifyNavigationTarget(href);
     if (kind !== 'web' && kind !== 'path') continue;
+    // A relative `./` row resolves against the legacy route it would leave from.
+    if (kind === 'path' && href.startsWith('./')) continue;
     if (kind === 'path' && isLegacyOrganizationsPath(href)) continue;
+    if (kind === 'web') {
+      const consolePath = consolePathOf(href, consoleRoot);
+      if (consolePath !== null && isLegacyOrganizationsPath(consolePath)) continue;
+    }
     return { href, leaves: kind === 'web' || Boolean(server) };
   }
   return null;
@@ -188,7 +232,7 @@ export function isAtHostOrganizations(
 ): boolean {
   if (!target || target.leaves) return false;
   const path = target.href.split(/[?#]/, 1)[0] ?? '';
-  const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
+  const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase();
   return trim(path) === trim(pathname);
 }
 

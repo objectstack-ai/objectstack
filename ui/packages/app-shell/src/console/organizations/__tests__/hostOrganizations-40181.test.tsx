@@ -98,6 +98,29 @@ describe('hostOrganizationsTargetFrom — the target is what the host declares',
     expect(hostOrganizationsTargetFrom([accountApp([hostRow('/organizations?create=1')])])).toBeNull();
   });
 
+  it('a same-origin absolute address back to the legacy pages is never taken (it would reload forever)', () => {
+    const root = 'https://env.example.test/_console/';
+    for (const url of [
+      'https://env.example.test/_console/organizations',
+      'https://env.example.test/_console/organizations?create=1',
+      'https://env.example.test/_console/Organizations/acme/members',
+    ]) {
+      expect(hostOrganizationsTargetFrom([accountApp([hostRow(url)])], root)).toBeNull();
+    }
+    // Under the same origin but outside the console's mount, and on another origin, it is a target.
+    expect(hostOrganizationsTargetFrom([accountApp([hostRow('https://env.example.test/organizations')])], root)?.href).toBe(
+      'https://env.example.test/organizations',
+    );
+    expect(hostOrganizationsTargetFrom([accountApp([hostRow('https://cloud.example.test/_console/organizations')])], root)?.leaves).toBe(true);
+    // Mounted at the origin root too.
+    expect(hostOrganizationsTargetFrom([accountApp([hostRow('https://env.example.test/organizations')])], 'https://env.example.test/')).toBeNull();
+  });
+
+  it('ignores case on the legacy path and skips relative ./ rows', () => {
+    expect(hostOrganizationsTargetFrom([accountApp([hostRow('/ORGANIZATIONS/acme')])])).toBeNull();
+    expect(hostOrganizationsTargetFrom([accountApp([hostRow('./my-organizations')])])).toBeNull();
+  });
+
   it('refuses a target the navigation rule does not admit', () => {
     expect(hostOrganizationsTargetFrom([accountApp([hostRow('javascript:alert(1)')])])).toBeNull();
     expect(hostOrganizationsTargetFrom([accountApp([hostRow('//evil.test/x')])])).toBeNull();
@@ -125,6 +148,7 @@ describe('isAtHostOrganizations', () => {
     expect(isAtHostOrganizations(target, CONTROL_PLANE_PAGE)).toBe(true);
     expect(isAtHostOrganizations(target, `${CONTROL_PLANE_PAGE}/`)).toBe(true);
     expect(isAtHostOrganizations(target, '/apps/cloud_control')).toBe(false);
+    expect(isAtHostOrganizations(target, '/APPS/cloud_control/page/organization_switch')).toBe(true);
     expect(isAtHostOrganizations({ href: CLOUD_PAGE, leaves: true }, '/_console/apps/cloud_control/page/organization_switch')).toBe(false);
     expect(isAtHostOrganizations(null, CONTROL_PLANE_PAGE)).toBe(false);
   });
@@ -138,7 +162,7 @@ describe('HostOrganizationsGate', () => {
     replace.mockReset();
     Object.defineProperty(window, 'location', {
       configurable: true,
-      value: { ...originalLocation, replace },
+      value: { origin: originalLocation.origin, href: originalLocation.href, pathname: originalLocation.pathname, replace },
     });
     metadata = { apps: [accountApp([...BUILT_IN_ROWS, hostRow(CLOUD_PAGE)])], loading: false, getTypeStatus: () => 'ready' };
   });
