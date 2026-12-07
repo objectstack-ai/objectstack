@@ -50,6 +50,7 @@ import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
 import { continuationDelegationOf } from './approval-service/decision-delegation.js';
+import { bindRecordDeleteCancelHook } from './lifecycle-hooks.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 const noopLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1632,6 +1633,54 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       const req = await returnedItem(automation);
       const out = await service.recall(req.id, { actorId: 'submitter' }, SUBMITTER_CTX);
       expect(out.resumeError, JSON.stringify(out)).toBeUndefined();
+      expect(seen.after_child).toEqual(IN_PERSON);
+    });
+  });
+
+  describe('a pending map item whose record is deleted', () => {
+    /** The approvals' own afterDelete hook, bound on a stub that hands it back. */
+    function deleteHook() {
+      let hook: ((ctx: any) => Promise<void>) | undefined;
+      bindRecordDeleteCancelHook({ registerHook: (_event: string, handler: any) => { hook = handler; } } as any, service, noopLogger as any);
+      return (context: unknown) => hook!({
+        object: 'crm_deal', event: 'afterDelete', previous: { id: 'd1' },
+        input: { id: 'd1', options: context === undefined ? {} : { context } },
+      });
+    }
+    const statusOf = async (id: string) => (await data.find('sys_approval_request', { where: { id } }))[0].status;
+
+    it('a delete the submitter\'s agent makes voids the item: the batch parent\'s next segment runs on the agent\'s ceiling', async () => {
+      const automation = boot();
+      const req = await parked(automation, 'map_parent');
+      await deleteHook()(delegated(SUBMITTER_CTX));
+      expect(await statusOf(req.id)).toBe('cancelled');
+      expect(seen.after_child).toEqual({ userId: 'submitter', permissions: ['mcp_agent_data_write'] });
+    });
+
+    it('a delete another person\'s agent makes: the batch parent runs as that delegation, never on the trigger person\'s grants', async () => {
+      const automation = boot();
+      await parked(automation, 'map_parent');
+      await deleteHook()(delegated(APPROVER_CTX));
+      expect(seen.after_child).toEqual({ userId: 'u1', permissions: ['mcp_agent_data_write'] });
+    });
+
+    it('a delete whose delegation link names no person voids the item and leaves the batch parked, never woken on full grants', async () => {
+      const automation = boot();
+      const req = await parked(automation, 'map_parent');
+      await deleteHook()({ ...delegated(SUBMITTER_CTX), onBehalfOf: { userId: '' } });
+      expect(await statusOf(req.id)).toBe('cancelled');
+      expect(seen.after_child, 'the batch is not woken').toBeUndefined();
+    });
+
+    it.each([
+      ['in person', SUBMITTER_CTX],
+      ['by the system', { isSystem: true, positions: [], permissions: [] }],
+      ['with no context', undefined],
+    ])('CONTROL: a delete made %s wakes the batch parent on its own identity, as before', async (_label, context) => {
+      const automation = boot();
+      const req = await parked(automation, 'map_parent');
+      await deleteHook()(context);
+      expect(await statusOf(req.id)).toBe('cancelled');
       expect(seen.after_child).toEqual(IN_PERSON);
     });
   });

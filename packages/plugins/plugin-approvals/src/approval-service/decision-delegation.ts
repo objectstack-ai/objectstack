@@ -103,6 +103,28 @@ export function continuationDelegationOf(
 }
 
 /**
+ * [ADR-0090 D10] What a record delete that voided a pending `map` item carries
+ * to the batch it wakes: the deleter's delegation, read off the delete's own
+ * execution context, as a recall's is ({@link continuationDelegationOf}). An
+ * OAuth-delegated agent's delete wakes the batch bounded as that delegation;
+ * an in-person, system or context-less delete carries `{}` and wakes it on
+ * the identity it paused with, unchanged.
+ *
+ * Never throws (the delete has already landed): a delegation that cannot be
+ * bound to anyone answers `{ unbindable: true }`, and the batch is left
+ * parked rather than woken on its trigger person's whole reach.
+ */
+export type DeletionWake = ReturnType<typeof continuationDelegationOf> | { unbindable: true };
+
+export function deletionDelegationOf(context: ExecutionContext | undefined): DeletionWake {
+  try {
+    return continuationDelegationOf(context, 'delete the record an approval request is about');
+  } catch {
+    return { unbindable: true };
+  }
+}
+
+/**
  * [ADR-0090 D10] The refusal of a continuation a delegated agent asks for
  * where the segment it starts cannot run as that delegation: an approver's
  * send-back, whose run continues as its submitter, and a delegated request

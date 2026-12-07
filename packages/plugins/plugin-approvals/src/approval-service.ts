@@ -66,9 +66,11 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   continuationDelegationOf,
   decisionDelegationOf,
+  deletionDelegationOf,
   refuseDelegatedSendBack,
   requestDelegationOf,
   type ApprovalDecisionDelegation,
+  type DeletionWake,
 } from './approval-service/decision-delegation.js';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
@@ -9032,17 +9034,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * through this same call; `cause` only names, in what this tells, which of
    * the two cancelled the item.
    *
-   * [ADR-0090 D10] A recall an OAuth-delegated agent asked for wakes the
-   * batch bounded as that delegation: `delegated` is the recall's own
-   * continuation members ({@link continuationDelegationOf}), `{}` for a
-   * recall made in person and for the record-delete void.
+   * [ADR-0090 D10] A recall or a record delete an OAuth-delegated agent
+   * asked for wakes the batch bounded as that delegation: `delegated` is the
+   * act's own continuation members ({@link continuationDelegationOf},
+   * {@link deletionDelegationOf}), `{}` for one made in person or by the
+   * system. A delete whose delegation cannot be bound (`unbindable`) leaves
+   * the batch parked, told at `warn`, never woken on its stored reach.
    */
   private async resumeBatchOfRecalledItem(
     itemRunId: string,
     requestId: string,
     batch: BatchLookup,
     cause: 'recall' | 'record-delete' = 'recall',
-    delegated: ReturnType<typeof continuationDelegationOf> = {},
+    delegated: DeletionWake = {},
   ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const recorded = cause === 'recall'
       ? `the recall was recorded on request ${requestId}`
@@ -9060,6 +9064,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const node = Array.isArray(flow?.nodes) ? flow.nodes.find((n: any) => n?.id === parent.nodeId) : undefined;
       if (node?.type !== 'map') return {};
       batchRunId = parent.runId;
+      if ('unbindable' in delegated) {
+        this.logger?.warn?.(
+          '[approvals] the batch above a voided item was not resumed: the act that voided it came through an '
+          + 'agent whose delegation names no person, so its next steps cannot be bounded — the batch stays parked',
+          { request: requestId, run: itemRunId, batchRun: batchRunId },
+        );
+        return {};
+      }
       const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
       if (!bubbleStrand) return {};
       // The batch advanced; a run above it (a subflow parent) did not.
@@ -9154,6 +9166,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * history is kept; only the presentation of its dead record reference is
    * someone else's card.
    *
+   * [ADR-0090 D10] `context` is the delete's own execution context. A batch a
+   * voided `map` item wakes is woken as the deleter's delegation when an
+   * OAuth-delegated agent made the delete ({@link deletionDelegationOf}), and
+   * on its own identity when the delete was in person, the system's, or came
+   * with no context.
+   *
    * @returns the request ids cancelled, the run ids cancelled with them
    *   (`cancelledRuns`), and the run ids that could not be and stay suspended
    *   (`suspendedRuns`).
@@ -9161,6 +9179,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   async cancelForDeletedRecord(
     objectName: string,
     recordId: string,
+    context?: ExecutionContext,
   ): Promise<{ cancelled: string[]; cancelledRuns: string[]; suspendedRuns: string[] }> {
     const empty = { cancelled: [] as string[], cancelledRuns: [] as string[], suspendedRuns: [] as string[] };
     const object = String(objectName ?? '').trim();
@@ -9252,8 +9271,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // cancelled never keeps a later request in the inbox.
     const cancelledRuns: string[] = [];
     const suspendedRuns: string[] = [];
+    // [ADR-0090 D10] The deleter's delegation, carried to the batch a voided
+    // item wakes: read once, never thrown.
+    const wake = deletionDelegationOf(context);
     for (const v of voided) {
-      const ended = await this.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId);
+      const ended = await this.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
       cancelledRuns.push(...ended.cancelled);
       suspendedRuns.push(...ended.left);
     }
@@ -9319,6 +9341,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     runId: string,
     recordRunId: string | undefined,
+    wake: DeletionWake = {},
   ): Promise<{ cancelled: string[]; left: string[] }> {
     if (typeof this.automation?.cancelRun !== 'function') {
       // Not `missingRunCapability`: its words (a recorded outcome to advance,
@@ -9357,7 +9380,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // Its answer is not read: a failed wake is logged there, and a strand
     // above the batch by the engine. Nothing THIS door cancels stays parked.
-    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete');
+    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete', wake);
     return { cancelled, left: [] };
   }
 
