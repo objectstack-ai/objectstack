@@ -4440,7 +4440,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "환율",
-        help: "조직 기준 통화(현지화 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다."
+        help: "조직 기준 통화(설정 → 회사 설정 → 언어 및 지역 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다."
       },
       effective_date: {
         label: "적용일",
@@ -4459,7 +4459,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "전체",
-        description: "조직 기준 통화(현지화 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다.",
+        description: "조직 기준 통화(설정 → 회사 설정 → 언어 및 지역 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다.",
         emptyState: {
           title: "아직 환율 없음",
           message: "환율이 바뀌는 날짜마다 통화당 한 행을 추가하세요. 예를 들어 매월 초에 통화당 한 행씩 추가합니다."
