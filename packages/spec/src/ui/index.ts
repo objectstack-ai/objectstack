@@ -37,6 +37,11 @@ export { defaultRecordPageObject, misplacedDefaultPageRefusal } from './default-
 // own vocabulary — the checkable half of the contract `GroupingConfigSchema`
 // states in prose.
 export * from './view-grouping-query';
+// [#40180] The ONE grammar of an authored navigation target (what the
+// console's action runner opens on a click), for a door outside this package
+// that judges a target by reference: `@object-ui/types`' `row-table` row
+// action. The scheme table and the sentences stay module-internal.
+export { navigationTargetRefusal } from './navigation-target';
 // [#5320] The assembled-manifest channel for non-container view artifacts —
 // the `viewItems:` vocabulary and its producer-side partition helper.
 export * from './assembled-views.zod';

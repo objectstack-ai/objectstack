@@ -343,5 +343,9 @@ The console's product-page blocks — `hero`, `stat`, `usage-bar`, `checklist`,
 `@object-ui/app-shell` README. `row-table` draws every row of a list in the
 answer as a table: `rows: '${data.actors}'` names the list, and each column
 declares a `path` into one row, a `label`, and a `format` of `text`, `datetime`
-or `enum`. `tile-grid` and `avatar-stack` take a list the same way
+or `enum`. It may also declare `rowActions`: each row draws a trailing
+"⋮" menu of the actions whose `visible` predicate (CEL over the row as
+`record`) admits it, each a `url` or `api` action run through the page's action
+runner with an optional `confirmText`, after which the page's bound lists read
+again. `tile-grid` and `avatar-stack` take a list the same way
 (`items: '${data.apps}'`): one tile or one avatar per item.
