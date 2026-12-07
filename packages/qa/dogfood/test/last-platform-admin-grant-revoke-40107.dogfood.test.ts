@@ -169,13 +169,20 @@ describe('single posture: the last platform administrator who also owns the Defa
       body: JSON.stringify({ email: SECOND, password: 'Second-Pass-123', name: 'second', invitationId: String(invite.body?.id) }),
     });
     expect(signUp.status, await signUp.clone().text()).toBe(200);
+    // Setup, not the subject: the invitation door asks for a verified address,
+    // and this harness sends no mail to verify it through.
+    const [secondRow] = (await ql.find('sys_user', { where: { email: SECOND }, context: SYS })) as any[];
+    await ql.update('sys_user', { id: secondRow.id, email_verified: true }, { context: SYS });
+    const second = await stack!.signIn(SECOND, 'Second-Pass-123');
+    const accept = await call(second, 'POST', '/auth/organization/accept-invitation', { invitationId: String(invite.body?.id) });
+    expect(accept.status, JSON.stringify(accept.body)).toBe(200);
     const secondId = String(((await ql.find('sys_user', { where: { email: SECOND }, context: SYS })) as any[])[0]?.id ?? '');
     expect(secondId).toBeTruthy();
 
     const grantSecond = await call(admin, 'POST', '/data/sys_user_permission_set', {
       user_id: secondId, permission_set: ADMIN_SET, organization_id: orgId,
     });
-    expect(grantSecond.status, JSON.stringify(grantSecond.body)).toBe(200);
+    expect(grantSecond.status, JSON.stringify(grantSecond.body)).toBe(201);
     expect((await adminSetHolders()).map((g) => g.user_id).sort()).toEqual([adminId, secondId].sort());
 
     const own = (await adminSetHolders()).find((g) => g.user_id === adminId)!;
