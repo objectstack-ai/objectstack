@@ -169,6 +169,66 @@ describe('a miss fetches the fallback catalogue', () => {
   });
 });
 
+describe('a fallback fetch that fails is retried by a later miss, a bounded number of times', () => {
+  let warn: ReturnType<typeof vi.spyOn> | undefined;
+  afterEach(() => {
+    warn?.mockRestore();
+    vi.doUnmock('../locales/registry.js');
+  });
+
+  /** A fresh graph whose `en` fetch rejects the first `failures` times. */
+  async function freshI18nWithFlakyEn(failures: number) {
+    vi.resetModules();
+    const calls: string[] = [];
+    vi.doMock('../locales/registry.js', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../locales/registry.js')>();
+      return {
+        ...actual,
+        loadBuiltInLocale: (lang: string) => {
+          calls.push(lang);
+          if (lang === 'en' && calls.filter((code) => code === 'en').length <= failures) {
+            return Promise.reject(new Error('chunk failed to download'));
+          }
+          return actual.loadBuiltInLocale(lang);
+        },
+      };
+    });
+    const i18n = await import('../i18n.js');
+    return { ...i18n, calls };
+  }
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('one rejected fetch leaves the key, warns, and the next miss fetches again and renders English', async () => {
+    const { createI18n, calls } = await freshI18nWithFlakyEn(1);
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false, warnMissingKeys: false });
+
+    expect(i18n.t('common.save')).toBe('common.save');
+    await flush();
+    expect(i18n.t('common.save')).toBe('common.save');
+    expect(String(warn.mock.calls[0]?.[0])).toContain("Failed to load the built-in catalogue for 'en'");
+
+    await flush();
+    await flush();
+    expect(i18n.t('common.save')).toBe(en.common.save);
+    expect(calls).toEqual(['en', 'en']);
+  });
+
+  it('a fetch that keeps failing is asked for at most FALLBACK_FETCH_ATTEMPTS times per instance', async () => {
+    const { createI18n, calls, FALLBACK_FETCH_ATTEMPTS } = await freshI18nWithFlakyEn(Number.POSITIVE_INFINITY);
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false, warnMissingKeys: false });
+
+    for (let render = 0; render < FALLBACK_FETCH_ATTEMPTS + 3; render += 1) {
+      expect(i18n.t('common.save')).toBe('common.save');
+      await flush();
+    }
+
+    expect(calls).toHaveLength(FALLBACK_FETCH_ATTEMPTS);
+  });
+});
+
 describe('the dev warning waits for the fetch a miss started', () => {
   let warn: ReturnType<typeof vi.spyOn> | undefined;
   afterEach(() => warn?.mockRestore());

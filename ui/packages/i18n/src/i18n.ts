@@ -97,16 +97,26 @@ const BUILT_IN_NAMESPACE = 'translation';
  * for the active catalogue). The write is an `added` store event, which
  * re-renders every reader bound to the store.
  *
- * Once per instance and catalogue, whatever the answer: a catalogue that was
- * resident when the instance was created is never asked for again, one that
- * became resident after it is merged on its first miss, and a fetch
- * that fails is not retried by later misses (a later instance asks again).
+ * Once per instance and catalogue when it arrives: a catalogue that was
+ * resident when the instance was created is never asked for again, and one
+ * that became resident after it is merged on its first miss. A fetch that
+ * FAILS (offline, a chunk a redeploy removed) frees the catalogue again, so a
+ * later miss asks once more — the rule {@link loadBuiltInLocale} keeps for
+ * itself — up to {@link FALLBACK_FETCH_ATTEMPTS} attempts per instance, so a
+ * page that stays offline does not re-request on every render. Until one
+ * succeeds the reader keeps the key or its default.
  * A lookup that hits never reaches this, so a member whose pack holds every
  * key — every built-in pack holds every `en` key — never fetches `en`.
  *
  * Returns whether this miss started a request, so the dev warning can wait
  * for the answer before calling the key missing.
  */
+/**
+ * How many times one instance asks for a fallback catalogue whose fetch keeps
+ * failing; see {@link createFallbackCatalogueFetcher}.
+ */
+export const FALLBACK_FETCH_ATTEMPTS = 3;
+
 function createFallbackCatalogueFetcher(
   instanceOf: () => I18nInstance | undefined,
   mergedAtCreation: Iterable<string>,
@@ -114,6 +124,7 @@ function createFallbackCatalogueFetcher(
   // A catalogue `createI18n` merged already needs nothing more: a miss
   // against it is a key it really lacks.
   const requested = new Set<string>(mergedAtCreation);
+  const attempts = new Map<string, number>();
   return (lngs, ns, options) => {
     if (ns !== BUILT_IN_NAMESPACE) return false;
     // `useObjectLabel`'s convention-key probes miss by design: a key no pack
@@ -126,13 +137,20 @@ function createFallbackCatalogueFetcher(
       const tag = resolveBuiltInLanguage(lng);
       if (tag === null || requested.has(tag)) continue;
       requested.add(tag);
+      const attempt = (attempts.get(tag) ?? 0) + 1;
+      attempts.set(tag, attempt);
       started = true;
       void loadBuiltInLocale(tag)
         .then((catalogue) => {
           if (catalogue) instance.addResourceBundle(tag, BUILT_IN_NAMESPACE, catalogue, true, false);
         })
         .catch((err: unknown) => {
-          console.warn(`[i18n] Failed to load the built-in catalogue for '${tag}':`, err);
+          // Free the tag so a later miss retries, until the cap is spent.
+          if (attempt < FALLBACK_FETCH_ATTEMPTS) requested.delete(tag);
+          console.warn(
+            `[i18n] Failed to load the built-in catalogue for '${tag}' (attempt ${attempt} of ${FALLBACK_FETCH_ATTEMPTS}):`,
+            err,
+          );
         });
     }
     return started;
