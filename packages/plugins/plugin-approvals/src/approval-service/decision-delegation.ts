@@ -49,6 +49,34 @@ export function decisionDelegationOf(context: ExecutionContext | undefined): App
 }
 
 /**
+ * [ADR-0090 D10] The delegation a flow-moving request (a decision, a recall, a
+ * resubmit, a send-back) arrives through, failing closed on one that cannot be
+ * read. A context that carries a delegation link (`onBehalfOf` present, or an
+ * agent principal whose context holds the `onBehalfOf` key at all) but names no
+ * person in it is still a delegated request: reading it as in person would move
+ * the run on the requester's whole reach. It is refused
+ * ({@link delegatedContinuationRefusal}) before anything is written.
+ * `undefined` for a request made in person.
+ */
+export function requestDelegationOf(
+  context: ExecutionContext | undefined,
+  what: string,
+): ApprovalDecisionDelegation | undefined {
+  const delegation = decisionDelegationOf(context);
+  if (delegation) return delegation;
+  if (carriesDelegationLink(context)) throw delegatedContinuationRefusal(what);
+  return undefined;
+}
+
+/** Whether `context` carries a delegation link, readable or not. */
+function carriesDelegationLink(context: ExecutionContext | undefined): boolean {
+  if (!context || typeof context !== 'object') return false;
+  const caller = context as { onBehalfOf?: unknown; principalKind?: unknown };
+  if (caller.onBehalfOf !== undefined && caller.onBehalfOf !== null) return true;
+  return caller.principalKind === 'agent' && Object.prototype.hasOwnProperty.call(caller, 'onBehalfOf');
+}
+
+/**
  * [ADR-0090 D10] The `ResumeSignal` members a submitter's continuation (a
  * `recall` of a pending request, a `resubmit`) carries when an OAuth-delegated
  * agent asked for it: the person it acts for as `resumedBy`, beside the
@@ -58,15 +86,16 @@ export function decisionDelegationOf(context: ExecutionContext | undefined): App
  * when the requester acts for themselves: an in-person continuation keeps the
  * identity the run paused with, unchanged.
  *
- * Fails closed: a delegation whose requester names no user cannot be bound to
- * anyone, so it is refused (`delegatedContinuationRefusal`), never let through
- * on the run's stored identity.
+ * Fails closed: a delegation whose requester names no user, or that names no
+ * person it acts for ({@link requestDelegationOf}), cannot be bound to anyone,
+ * so it is refused (`delegatedContinuationRefusal`), never let through on the
+ * run's stored identity.
  */
 export function continuationDelegationOf(
   context: ExecutionContext | undefined,
   what: string,
 ): ({ resumedBy: string } & ApprovalDecisionDelegation) | Record<string, never> {
-  const delegation = decisionDelegationOf(context);
+  const delegation = requestDelegationOf(context, what);
   if (!delegation) return {};
   const requester = (context as { userId?: unknown } | undefined)?.userId;
   if (typeof requester !== 'string' || requester === '') throw delegatedContinuationRefusal(what);
@@ -98,9 +127,11 @@ export function delegatedContinuationRefusal(what: string): Error & { code: 'PER
  * for. The segment a send-back starts (the revise window, or past the revision
  * budget the rejection's steps) runs as the run's submitter, never as the
  * approver the agent acts for, so it cannot be bounded as that delegation: the
- * door refuses it instead. A send-back the approver makes herself, an AI
+ * door refuses it instead, and one whose delegation cannot be read the same
+ * way. A send-back the approver makes herself, an AI
  * service account's and a system context's are not judged here.
  */
 export function refuseDelegatedSendBack(context: ExecutionContext | undefined): void {
-  if (decisionDelegationOf(context)) throw delegatedContinuationRefusal('send an approval request back for revision');
+  const what = 'send an approval request back for revision';
+  if (requestDelegationOf(context, what)) throw delegatedContinuationRefusal(what);
 }

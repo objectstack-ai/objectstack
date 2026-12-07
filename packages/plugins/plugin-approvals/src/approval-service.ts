@@ -67,6 +67,7 @@ import {
   continuationDelegationOf,
   decisionDelegationOf,
   refuseDelegatedSendBack,
+  requestDelegationOf,
   type ApprovalDecisionDelegation,
 } from './approval-service/decision-delegation.js';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
@@ -7720,6 +7721,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown> }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
+    // [ADR-0090 D10] A decision whose delegation link names no person cannot
+    // be bounded as that delegation, and is never read as in person: refused
+    // before anything is read or written.
+    requestDelegationOf(context, 'decide an approval request');
     const actorId = await this.resolveActor(input?.actorId, context);
     if (input.decision !== 'approve' && input.decision !== 'reject') {
       throw new Error('VALIDATION_FAILED: decision must be approve|reject');
