@@ -4671,6 +4671,16 @@ const ar = {
     preferences: "التفضيلات",
     theme: "السمة",
     language: "اللغة",
+    languageSearch: 'البحث عن لغة',
+    languageDialogDescription: 'لغة الواجهة والرسائل المرسلة إليك.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'لغتك وسمتك وإشعاراتك',
+      accountTitle: 'هذا الحساب',
+      accountDescription: 'لغة الواجهة والإشعارات والرسائل المرسلة إليك، أينما سجّلت الدخول.',
+      browserTitle: 'هذا المتصفح',
+      browserDescription: 'محفوظة في هذا المتصفح فقط. يحتفظ كل متصفح أو جهاز آخر بإعداداته الخاصة.',
+    },
   },
   report: {
     total: "الإجمالي",

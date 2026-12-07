@@ -4388,6 +4388,16 @@ const es = {
     preferences: "Preferencias",
     theme: "Tema",
     language: "Idioma",
+    languageSearch: 'Buscar idiomas',
+    languageDialogDescription: 'El idioma de la interfaz y de los mensajes que se le envían.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Su idioma, tema y notificaciones',
+      accountTitle: 'Esta cuenta',
+      accountDescription: 'El idioma de la interfaz y de las notificaciones y mensajes que se le envían, dondequiera que inicie sesión.',
+      browserTitle: 'Este navegador',
+      browserDescription: 'Se guarda solo en este navegador. Otro navegador o dispositivo guarda su propia configuración.',
+    },
   },
   report: {
     total: "Total",

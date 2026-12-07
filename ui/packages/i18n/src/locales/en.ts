@@ -5287,6 +5287,16 @@ const en = {
     preferences: 'Preferences',
     theme: 'Theme',
     language: 'Language',
+    languageSearch: 'Search languages',
+    languageDialogDescription: 'The language of the interface and of the messages sent to you.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Your language, theme and notifications',
+      accountTitle: 'This account',
+      accountDescription: 'The language of the interface and of the notifications and messages sent to you, wherever you sign in.',
+      browserTitle: 'This browser',
+      browserDescription: 'Kept in this browser only. Another browser or device keeps its own.',
+    },
   },
   organizations: {
     mine: 'My Organizations',
