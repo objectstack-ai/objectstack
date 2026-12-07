@@ -16,7 +16,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
 
@@ -63,11 +63,31 @@ const PACKAGES: Row[] = [
 ];
 
 const packages = vi.hoisted(() => ({ answer: null as null | (() => Promise<unknown[]>) }));
+/** objectstack#39536 — the pair's `picklist_extension` doors and the ensure door, recorded. */
+const pairDoors = vi.hoisted(() => ({
+  stored: null as unknown,
+  get: null as unknown as ReturnType<typeof vi.fn>,
+  save: null as unknown as ReturnType<typeof vi.fn>,
+  publish: null as unknown as ReturnType<typeof vi.fn>,
+  reset: null as unknown as ReturnType<typeof vi.fn>,
+  ensure: null as unknown as ReturnType<typeof vi.fn>,
+}));
 
 vi.mock('../useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../useMetadata')>();
-  const client = { list: async (type: string) => (type === 'package' && packages.answer ? packages.answer() : []) };
+  const client = {
+    list: async (type: string) => (type === 'package' && packages.answer ? packages.answer() : []),
+    get: (...args: unknown[]) => pairDoors.get(...args),
+    save: (...args: unknown[]) => pairDoors.save(...args),
+    publish: (...args: unknown[]) => pairDoors.publish(...args),
+    reset: (...args: unknown[]) => pairDoors.reset(...args),
+  };
   return { ...mod, useMetadataClient: () => client };
+});
+
+vi.mock('../../studio-design/packages-io.js', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../studio-design/packages-io.js')>();
+  return { ...mod, ensureCustomizationPackage: (...args: unknown[]) => pairDoors.ensure(...args) };
 });
 
 import { PicklistPreview } from './PicklistPreview';
@@ -77,6 +97,18 @@ import { getMetadataPreview } from '../preview-registry';
 
 beforeEach(() => {
   packages.answer = async () => PACKAGES.map((p) => JSON.parse(JSON.stringify(p)) as Row);
+  pairDoors.stored = null;
+  pairDoors.get = vi.fn(async () => pairDoors.stored);
+  pairDoors.save = vi.fn(async () => ({ success: true, version: 'd1' }));
+  pairDoors.publish = vi.fn(async () => ({ success: true }));
+  pairDoors.reset = vi.fn(async () => ({ success: true }));
+  pairDoors.ensure = vi.fn(async () => ({
+    basePackageId: 'com.example.showcase',
+    packageId: 'com.example.showcase.custom',
+    namespace: 'showcase_custom',
+    created: false,
+    writable: true,
+  }));
 });
 afterEach(cleanup);
 
@@ -114,8 +146,17 @@ describe('PicklistPreview — the read-only picklist page (objectui#10202)', () 
     expect(screen.queryByText('Elsewhere')).toBeNull();
   });
 
-  it('offers no create, edit or delete: no button, input or link anywhere on the page', async () => {
+  it('offers no create, edit or delete of the list\'s own options: the one control is Add option', async () => {
     const { container } = renderPreview();
+    await screen.findAllByTestId('picklist-extension');
+    const controls = container.querySelectorAll('button, input, textarea, select, a, [role="button"]');
+    expect([...controls].map((c) => c.textContent?.trim())).toEqual(['Add option']);
+    const options = screen.getByRole('region', { name: 'Options' });
+    expect(options.querySelectorAll('button, input, textarea, select, a')).toHaveLength(0);
+  });
+
+  it('a list with no owning package offers no add, and says it is read-only', async () => {
+    const { container } = renderPreview({ ...SERVED_LIST, _packageId: undefined });
     await screen.findAllByTestId('picklist-extension');
     expect(container.querySelectorAll('button, input, textarea, select, a, [role="button"]')).toHaveLength(0);
     expect(screen.getByText(/Read-only: a picklist is owned by the package that declares it/)).toBeInTheDocument();
@@ -148,5 +189,102 @@ describe('PicklistPreview — the read-only picklist page (objectui#10202)', () 
     expect(rows).toEqual([
       { packageId: 'com.acme.addon', packageName: 'Acme Add-on', options: [{ label: 'Platinum', value: 'platinum' }] },
     ]);
+  });
+});
+
+/**
+ * objectstack#39536 (ruling 7406020670, term 3) — 「添加选项」 on the list's
+ * extensions section, and the notices that point at it.
+ */
+describe('PicklistPreview — 添加选项 (objectstack#39536)', () => {
+  const PAIR_ROW: Row = { enabled: true, status: 'installed', manifest: { id: 'com.example.showcase.custom', name: 'showcase-custom' } };
+
+  async function openForm() {
+    renderPreview();
+    await screen.findAllByTestId('picklist-extension');
+    fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
+    const form = screen.getByRole('form', { name: 'Add option' });
+    return {
+      form,
+      label: within(form).getByLabelText('Label'),
+      value: within(form).getByLabelText('Value'),
+      submit: within(form).getByRole('button', { name: 'Add' }),
+    };
+  }
+
+  it('the page notice says a value is added under Extensions and must end in __c', async () => {
+    renderPreview();
+    await screen.findAllByTestId('picklist-extension');
+    const { t } = await import('../i18n');
+    const notice = screen.getByText(t('engine.picklistPreview.readOnlyAddBelow', 'en-US'));
+    expect(notice.textContent).toContain(t('engine.picklistPreview.addOption', 'en-US'));
+    expect(notice.textContent).toContain('__c');
+  });
+
+  it('a value without __c is refused in the form: said at once, and nothing is sent', async () => {
+    const f = await openForm();
+    fireEvent.change(f.label, { target: { value: 'Trade show' } });
+    fireEvent.change(f.value, { target: { value: 'trade_show' } });
+    expect(screen.getByTestId('picklist-add-option-problem')).toHaveTextContent('trade_show__c');
+    expect(f.submit).toBeDisabled();
+    fireEvent.submit(f.form);
+    expect(pairDoors.ensure).not.toHaveBeenCalled();
+    expect(pairDoors.save).not.toHaveBeenCalled();
+  });
+
+  it('a valid value is saved into the pair as its picklist_extension item, published, and shown under the pair', async () => {
+    const f = await openForm();
+    fireEvent.change(f.label, { target: { value: 'Trade show' } });
+    fireEvent.change(f.value, { target: { value: 'trade_show__c' } });
+    fireEvent.click(f.submit);
+
+    const pair = await screen.findByTestId('picklist-extension-pair');
+    expect(pairDoors.ensure).toHaveBeenCalledWith('com.example.showcase');
+    expect(pairDoors.save).toHaveBeenCalledWith(
+      'picklist_extension',
+      'showcase_priority_tier',
+      { extend: 'showcase_priority_tier', options: [{ label: 'Trade show', value: 'trade_show__c' }] },
+      { mode: 'draft', packageId: 'com.example.showcase.custom', ifNoneMatch: '*' },
+    );
+    expect(pairDoors.publish).toHaveBeenCalledWith('picklist_extension', 'showcase_priority_tier', {
+      packageId: 'com.example.showcase.custom',
+      draftVersion: 'd1',
+    });
+    expect(pair).toHaveTextContent('com.example.showcase.custom');
+    expect(within(pair).getByText('Trade show').closest('tr')).toHaveTextContent('trade_show__c');
+    expect(screen.queryByRole('form', { name: 'Add option' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('trade_show__c');
+  });
+
+  it('a refusal the server sends is shown as it was sent, and the form stays open with its input', async () => {
+    const sentence = "Picklist extension 'showcase_priority_tier': the value 'gold__c' is already offered by the list.";
+    pairDoors.save = vi.fn(async () => {
+      throw Object.assign(new Error(sentence), { status: 400, code: 'VALIDATION_ERROR' });
+    });
+    const f = await openForm();
+    fireEvent.change(f.label, { target: { value: 'Gold' } });
+    fireEvent.change(f.value, { target: { value: 'gold__c' } });
+    fireEvent.click(f.submit);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(sentence);
+    expect(pairDoors.publish).not.toHaveBeenCalled();
+    expect(within(screen.getByRole('form', { name: 'Add option' })).getByLabelText('Value')).toHaveValue('gold__c');
+    expect(screen.queryByTestId('picklist-extension-pair')).toBeNull();
+  });
+
+  it('the values the customer\'s pair already stores are read from its item and shown under the pair', async () => {
+    packages.answer = async () => [...PACKAGES, PAIR_ROW].map((p) => JSON.parse(JSON.stringify(p)) as Row);
+    pairDoors.stored = {
+      extend: 'showcase_priority_tier',
+      options: [{ label: 'Webinar', value: 'webinar__c' }],
+      _packageId: 'com.example.showcase.custom',
+    };
+    renderPreview();
+    const pair = await screen.findByTestId('picklist-extension-pair');
+    expect(pairDoors.get).toHaveBeenCalledWith('picklist_extension', 'showcase_priority_tier', {
+      packageId: 'com.example.showcase.custom',
+    });
+    expect(within(pair).getByText('Webinar').closest('tr')).toHaveTextContent('webinar__c');
   });
 });

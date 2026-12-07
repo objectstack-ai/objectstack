@@ -65,6 +65,7 @@ vi.mock('../previews/useObjectFields', async (importOriginal) => {
 });
 
 import { ObjectFieldInspector } from './ObjectFieldInspector';
+import { t } from '../i18n';
 
 beforeEach(() => {
   roster.answer = async () => SERVED_PICKLISTS.map((p) => ({ ...p }));
@@ -151,7 +152,10 @@ describe('ObjectFieldInspector — use picklist (objectui#10202)', () => {
     expect(bound).toHaveTextContent('Silver');
     expect(bound).toHaveTextContent(/Options come from the picklist “Tier”/);
     // The roster carries the list's OWN options only, so the list says it is not the whole offer.
-    expect(bound).toHaveTextContent('These are the picklist’s own values. Values other packages add to it are offered too.');
+    expect(bound).toHaveTextContent(t('designer.field.picklistOwnValues', 'en-US'));
+    // objectstack#39536 — the notice sends the author to the list's own Add option, and names the suffix.
+    expect(bound).toHaveTextContent(t('engine.picklistPreview.addOption', 'en-US'));
+    expect(bound).toHaveTextContent('__c');
     expect(addValueButton(), 'no inline options editor on a bound field').toBeNull();
     expect(bound.querySelector('input, textarea, button')).toBeNull();
   });
