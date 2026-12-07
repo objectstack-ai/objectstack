@@ -295,7 +295,7 @@ describe('a value that carries an instant keeps converting (objectui#10110)', ()
 
   it('keeps the compact cell face converting too', () => {
     expect(readIn(WEST).datetimeCompact).toEqual({ date: 'Jul 31, 2026', time: '8:00 pm' });
-    expect(readIn(EAST).datetimeCompact).toEqual({ date: '8/1/2026', time: '11:00 am' });
+    expect(readIn(EAST).datetimeCompact).toEqual({ date: 'Aug 1, 2026', time: '11:00 am' });
   });
 
   it('treats a date-TIME spelling of midnight as the instant it is, not as a calendar day', () => {
