@@ -28,6 +28,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, act, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { I18nProvider } from '@object-ui/i18n';
 import { LookupField } from './LookupField';
 // Installs the cell-renderer resolver the row draws its values with.
 import '../index';
@@ -81,22 +82,41 @@ function makeDataSource(schema: Record<string, unknown>, rows: Record<string, un
   };
 }
 
+/** The field, holding its own value as a form would, so a pick re-renders it. */
+function Controlled({ initial, onChange, ...rest }: { initial: unknown; onChange?: (v: unknown) => void; [k: string]: unknown }) {
+  const [value, setValue] = React.useState<unknown>(initial);
+  return (
+    <LookupField
+      {...(rest as object)}
+      value={value as never}
+      onChange={(v: unknown) => {
+        setValue(v);
+        onChange?.(v);
+      }}
+    />
+  );
+}
+
 async function openPicker(opts: {
   schema: Record<string, unknown>;
   rows: Record<string, unknown>[];
   field?: Record<string, unknown>;
   value?: unknown;
   waitFor: string;
+  onChange?: (v: unknown) => void;
+  multiple?: boolean;
+  wrap?: (node: React.ReactElement) => React.ReactElement;
 }): Promise<void> {
   const dataSource = makeDataSource(opts.schema, opts.rows);
-  render(
-    <LookupField
-      value={opts.value as never}
-      onChange={() => {}}
+  const node = (
+    <Controlled
+      initial={opts.value}
+      onChange={opts.onChange}
       dataSource={dataSource as never}
-      field={{ reference: opts.schema.name, ...(opts.field ?? {}) } as never}
-    />,
+      field={{ reference: opts.schema.name, ...(opts.multiple ? { multiple: true } : {}), ...(opts.field ?? {}) } as never}
+    />
   );
+  render(opts.wrap ? opts.wrap(node) : node);
   // The rows read the referenced object's schema; let it land first.
   await waitFor(() => expect(dataSource.getObjectSchema).toHaveBeenCalled());
   await act(async () => {
@@ -239,6 +259,83 @@ describe('LookupField candidate row: name + the object\'s own highlight fields (
     const footer = screen.getByTestId('lookup-panel-footer');
     expect(within(footer).getByTestId('lookup-footer-browse-all')).toBeInTheDocument();
     expect(within(footer).getByTestId('lookup-footer-clear')).toBeInTheDocument();
+  });
+
+  it('Clear empties a single-value field', async () => {
+    const onChange = vi.fn();
+    await openPicker({ schema: ACCOUNT, rows: [{ id: 'a9', name: 'Delta' }], value: 'a9', waitFor: 'Delta', onChange });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('lookup-footer-clear'));
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it('Clear empties a multi-value field to an empty list', async () => {
+    const onChange = vi.fn();
+    await openPicker({
+      schema: ACCOUNT,
+      rows: [{ id: 'a9', name: 'Delta' }, { id: 'a10', name: 'Echo' }],
+      value: ['a9', 'a10'],
+      multiple: true,
+      waitFor: 'Delta',
+      onChange,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('lookup-footer-clear'));
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it('Browse all opens the full record picker', async () => {
+    await openPicker({ schema: ACCOUNT, rows: [{ id: 'a9', name: 'Delta' }], value: 'a9', waitFor: 'Delta' });
+    expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('lookup-footer-browse-all'));
+    });
+    await waitFor(() => expect(screen.getByTestId('record-picker-dialog')).toBeInTheDocument());
+  });
+
+  it('keeps the order pinned at open while multi-select rows are toggled', async () => {
+    const rows = [
+      { id: 'm1', name: 'Alpha' },
+      { id: 'm2', name: 'Bravo' },
+      { id: 'm3', name: 'Charlie' },
+    ];
+    await openPicker({ schema: ACCOUNT, rows, value: ['m3'], multiple: true, waitFor: 'Charlie' });
+    const order = () =>
+      screen.getAllByRole('option').map((o) => o.querySelector('[data-lookup-option-name]')!.textContent);
+    await waitFor(() => expect(order()).toEqual(['Charlie', 'Alpha', 'Bravo']));
+    // Pick Bravo: it is checked where it stands; nothing moves until the list is reopened.
+    await act(async () => {
+      fireEvent.click(rowOf('Bravo')!);
+    });
+    await waitFor(() => expect(rowOf('Bravo')).toHaveAttribute('aria-selected', 'true'));
+    expect(order()).toEqual(['Charlie', 'Alpha', 'Bravo']);
+    // Unpick the pinned one: it stays first, now unchecked.
+    await act(async () => {
+      fireEvent.click(rowOf('Charlie')!);
+    });
+    await waitFor(() => expect(rowOf('Charlie')).toHaveAttribute('aria-selected', 'false'));
+    expect(order()).toEqual(['Charlie', 'Alpha', 'Bravo']);
+  });
+
+  it('reads a true boolean as its translated field label', async () => {
+    const bundle = { 'zh-Hans': { testapp: { fields: { sys_user: { email_verified: '邮箱已验证' } } } } };
+    await openPicker({
+      schema: USER,
+      rows: [{ id: 'u1', name: 'Zhang San', email: 'zhang@example.com', email_verified: true }],
+      waitFor: 'Zhang San',
+      wrap: (node) => (
+        <I18nProvider config={{ defaultLanguage: 'zh-Hans', detectBrowserLanguage: false, resources: bundle }}>
+          {node}
+        </I18nProvider>
+      ),
+    });
+    await waitFor(() =>
+      expect(rowOf('Zhang San')!.querySelector('[data-lookup-preview="email_verified"]')!.textContent).toBe('邮箱已验证'),
+    );
   });
 });
 
