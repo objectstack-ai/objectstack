@@ -96,12 +96,12 @@ describe('approval timeline times follow the declared session locale (objectui#9
   it('says the de-DE face under a de-DE session', async () => {
     const text = await timelineUnder('de-DE');
     // The compact datetime face every `datetime` cell draws (objectstack#35415).
-    expect(text, `got: ${text}`).toMatch(/4\.3\.2020 3:30\spm/);
+    expect(text, `got: ${text}`).toMatch(/4\. März 2020 3:30\spm/);
   });
 
   it('keeps its en face under an en session', async () => {
     const text = await timelineUnder('en');
-    expect(text, `got: ${text}`).toMatch(/3\/4\/2020 3:30\spm/);
+    expect(text, `got: ${text}`).toMatch(/Mar 4, 2020 3:30\spm/);
   });
 
   /** ⭐ THE PIN: the runner's own locale cannot satisfy it. */
