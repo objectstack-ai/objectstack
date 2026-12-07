@@ -1,6 +1,6 @@
 # @object-ui/plugin-report
 
-Report components for Object UI — render, view and export reports, with scheduling support. Report *authoring* is not part of this package.
+Report components for Object UI — render, view and export reports, with scheduling support, plus `ReportBuilder`, the network-free page a report is built on.
 
 ## Features
 
@@ -12,6 +12,7 @@ Report components for Object UI — render, view and export reports, with schedu
 - 🧱 **Joined reports** — vertically stacked sub-reports; each block names its own `dataset`, filter and ordering
 - 🎨 **Type-aware cells** — the presentation-layer `ReportViewer` renders `select` → Badge, `lookup` → link, `boolean` → ✓/✗, `email`/`url`/`phone` → links, `image` → thumbnail
 - 🖨️ **Multi-format export** — CSV, JSON, HTML, PDF, Excel; live-data and Excel-formula variants
+- 🛠️ **Report builder** — `ReportBuilder` draws the report live beside five settings (type, data source, measure, grouping, chart); the host owns the document, the dataset catalog and Save
 - 📦 **Auto-registered** — components register with `ComponentRegistry` on import; embed via `{ "type": "report", "report": {...} }`
 
 ## Installation
@@ -417,18 +418,80 @@ The query-form renderers that used to draw these documents inline
 cutover and have no replacement export — the bridge above is what renders a
 stored old-shape document now.
 
+## Report builder
+
+`ReportBuilder` is the one page a report is built on, new or existing: the
+report drawn live on the left, five settings on the right (report type, data
+source with 「+ Filter」 under it, measure, grouping, chart). There is no
+"Generate" button — every pick rewrites the report document and the preview
+draws it again; while a required piece is missing, the preview names it and
+that section's picker opens by itself.
+
+The builder is **network-free** and holds no state beyond which picker is
+open. The host owns the report document (a dataset-bound spec report, typed
+`ReportDraft`), reads the dataset catalog and the bound dataset's members, and
+owns Save / Discard / Close. The name and description boxes are
+host-controlled too, because what they show depends on the served translation
+of the report's text.
+
+```tsx
+import {
+  ReportBuilder,
+  type ReportDraft,
+  type ReportBuilderDataset,
+  type ReportBuilderMembers,
+} from '@object-ui/plugin-report';
+
+// Host-provided: the buffer, the catalog and the bound dataset's members.
+declare const report: ReportDraft;
+declare const setReport: (next: ReportDraft) => void;
+declare const datasets: ReportBuilderDataset[];
+declare const members: ReportBuilderMembers | undefined;
+declare const save: () => Promise<unknown>;
+
+<ReportBuilder
+  report={report}
+  onChange={setReport}
+  name={{ value: String(report.label ?? ''), onChange: (label) => setReport({ ...report, label }) }}
+  description={{ value: String(report.description ?? ''), onChange: (description) => setReport({ ...report, description }) }}
+  datasets={datasets}
+  members={members}
+  onSave={save}
+  emptySource={(pickSource) => (
+    <p>
+      No dataset yet. <button onClick={() => pickSource('opportunity_pipeline')}>Use the pipeline dataset</button>
+    </p>
+  )}
+/>
+```
+
+| Prop | Meaning |
+| ---- | ------- |
+| `report` / `onChange` | The report document the host buffers, and every edit as the next document. |
+| `name` / `description` | Host-controlled text boxes: `{ value, onChange, note? }` (`ReportBuilderTextBox`). |
+| `datasets` / `datasetsLoading` | The data sources the catalog offers (`ReportBuilderDataset`: `name`, `label?`, `description?`). |
+| `members` / `membersLoading` | The bound dataset's `measures` and `dimensions`; `undefined` while not read or nothing is bound. |
+| `catalogError` | A line the host could not read the catalog or the members with. |
+| `filter` | The host's report-filter control under the data source, drawn only while a source is bound. |
+| `emptySource` | `(pickSource) => ReactNode`: a block drawn under the data source picker whenever the prop is passed. The host passes it while the catalog offers no source it can recommend (the console explains datasets there and offers to create one), and leaves it out otherwise. Calling `pickSource(datasetName)` binds a source as a pick in the picker does, onto the report as it stands then. While the block is drawn, a missing source does not open the picker by itself over it. |
+| `onSave` / `onDiscard` / `onClose` | Header buttons; each one absent draws no button (a host that saves elsewhere passes none of the three). `dirty` and `saving` drive their state. |
+| `banner` / `headerEnd` | A host notice above the preview, and host controls at the header's end. |
+| `dataSource` / `onDrill` | The preview's data source and its drill sink (「View details」). |
+
 ## Legacy presentation layer
 
 `ReportViewer`, `LegacyReportRenderer` and the export functions below remain
 available for pre-spec presentation reports (`{ report, data, columns, chart }`)
 and are not affected by the dataset-bound pipeline above.
 
-The authoring components that used to sit alongside them — `ReportBuilder`,
+The pre-9.0 authoring components that used to sit alongside them —
 `ScheduleConfig`, `ChartConfig`, the columns/groupings editors — and the
 `registerDrillHandler`-style drill helpers were **removed** in the 9.0 cutover
-(see `CHANGELOG.md`). They have no replacement export in this package: report
-authoring lives in the console designer, and drill-down is the `onDrill`
-callback above.
+(see `CHANGELOG.md`). They have no replacement export: a report is built with
+the dataset-bound [`ReportBuilder`](#report-builder) above, and drill-down is
+the `onDrill` callback. The pre-9.0 component that carried the same
+`ReportBuilder` name is gone with them; today's export is the new builder, not
+a return of the old one.
 
 ### Export
 

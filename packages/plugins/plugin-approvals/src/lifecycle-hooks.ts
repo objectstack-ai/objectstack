@@ -718,7 +718,7 @@ function snapshotAbandoned(row: any): boolean {
  * lock makes for bookkeeping it cannot read: this guard is global over every
  * object.
  */
-function declaresClosedStates(engine: Pick<MinimalEngine, 'getSchema'>, objectName: string): boolean {
+export function declaresClosedStates(engine: Pick<MinimalEngine, 'getSchema'>, objectName: string): boolean {
   let closed: unknown;
   try {
     closed = engine.getSchema?.(objectName)?.closedStates;
