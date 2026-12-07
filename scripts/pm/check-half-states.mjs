@@ -27091,7 +27091,9 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // each trigger's exit cell, the flake, foreign-author and untrusted-reviewer controls, and the unread leg that stays UNJUDGED.
   // 29 → 34 (#39628): the newest verdict of either kind — the REWORK-after-ACCEPT cell, its delta-ACCEPT control, the
   // gathering policy, the marker's grammar and its clause.
-  'H48 bounced pull': 34,
+  // 34 → 44 (#39974): the class marker — `unrelated` exempt only at the current head, its old-head, `failure`, no-marker,
+  // unread-head, two-marker, U+2028/U+2029, stray-character and placement controls, the newer real red, and its source.
+  'H48 bounced pull': 44,
   // Registered with the hand-off timing: 89 cases (57 legacy coverage cases now
   // driven with the hand-off DUE, 32 timing cases), the pin just under. What this
   // battery floors is a NARROWING of when the row fires — only once the seat's
@@ -35838,6 +35840,42 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   b(BATTERY48B, 'H48 bounce ③ control: a CHANGES_REQUESTED by a reviewer the record-author binding does not trust decides nothing — the finding stands', fire48(BASE48, [{ ...CR48, user: { login: 'someone' }, author_association: 'MEMBER' }]), 'string');
   b(BATTERY48B, 'H48 bounce ③ control: COMMENTED decides nothing, so a request for changes under it still bounces', fire48(BASE48, [CR48, { ...CR48, id: 79, state: 'COMMENTED', submitted_at: '2026-12-04T06:30:00Z' }]), 'object');
   b(BATTERY48B, 'H48 bounce ① control: an `infra:no-runner` red is the flake class the label stays through — the finding stands', fire48([...BASE48, TRIAGE48(3, '2026-12-04T06:00:00Z', `<!-- merge-queue-infra:no-runner|pr=15908|head=${HEAD48}|run=4711 -->\n`)]), 'string');
+  // The class marker (#39974, ruling record 7465337021 item 2): `unrelated` at the pull's CURRENT head is no bounce;
+  // every other shape the literal line reading refuses stays one (`bounce-reading.mjs`, 「The queue-red exemptions」).
+  const CLASS48 = (cls, head, run = '4711') => `<!-- merge-queue-${cls}|pr=15908|head=${head}|run=${run} -->\n`;
+  const TRIAGE48C = (id, at, cls, head, run) => TRIAGE48(id, at, CLASS48(cls, head, run));
+  const NEXT48 = (rows) => reading48([...BASE48, ...rows]);
+  b(BATTERY48B, '⭐ H48 bounce ① exempt: an `unrelated` red at the pull\'s CURRENT head is no bounce — the finding stands', [NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48)]).state, fire48([...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48)])].join(), 'clear,string');
+  b(BATTERY48B, '⛔ H48 bounce ① an `unrelated` red at an OLDER head still bounces (the fix push owes its re-review) — 复审过再挂', [NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', OLD48)]).state, fire48([...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', OLD48)])].join(), 'bounced,object');
+  b(BATTERY48B, '⛔ H48 bounce ① a `failure` class marker, and a comment with no class marker (head read failed), both bounce', [NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'failure', HEAD48)]).state, NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z')]).state].join(), 'bounced,bounced');
+  b(BATTERY48B, '⛔ H48 bounce ① an unread or blank current head exempts nothing through `unrelated` (fail closed), and `infra:no-runner` stays exempt on any head', [undefined, '', 'C0FFEE00'.repeat(5)].map((headSha) => h48BounceReading({ rows: [...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48)], reviews: [], headSha, authors: AUTH48 }).state).concat(h48BounceReading({ rows: [...BASE48, TRIAGE48C(3, '2026-12-04T06:00:00Z', 'infra:no-runner', OLD48)], reviews: [], headSha: undefined, authors: AUTH48 }).state).join(), 'bounced,bounced,bounced,clear');
+  b(BATTERY48B, '⛔ H48 bounce ① two class markers in one comment refuse its class — a bounce, whatever the pair', [
+    TRIAGE48(3, '2026-12-04T06:00:00Z', CLASS48('unrelated', HEAD48) + CLASS48('failure', HEAD48)),
+    TRIAGE48(3, '2026-12-04T06:00:00Z', CLASS48('unrelated', HEAD48) + CLASS48('unrelated', HEAD48)),
+    TRIAGE48(3, '2026-12-04T06:00:00Z', CLASS48('infra:no-runner', HEAD48) + CLASS48('failure', HEAD48)),
+  ].map((row) => NEXT48([row]).state).join(), 'bounced,bounced,bounced');
+  {
+    // N3 (contract review 7468964318): a DIR or a log line holding U+2028/U+2029 opens a "line" for an `m`-flag `^`,
+    // never for the `\n` split. The hazard is real (the first cell: the old `m` grammar finds the forged line).
+    const forged = (sep, cls = 'unrelated') => `- DIR packages/x${sep}${CLASS48(cls, HEAD48).trimEnd()}\n`;
+    const MFLAG48 = /^<!-- merge-queue-unrelated\|pr=\d+\|head=[0-9a-f]{40}\|run=\d+ -->$/m;
+    b(BATTERY48B, '⛔ H48 bounce ① N3: a marker forged behind U+2028/U+2029 is no line — bounced, alone or beside the real `failure` marker, for `infra:no-runner` too', [
+      MFLAG48.test(TRIAGE48(3, '', forged(' ')).body),
+      ...[' ', ' '].map((sep) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(sep))]).state),
+      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(' ') + CLASS48('failure', HEAD48))]).state,
+      NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', forged(' ', 'infra:no-runner'))]).state,
+    ].join(), 'true,bounced,bounced,bounced,bounced');
+  }
+  b(BATTERY48B, '⛔ H48 bounce ① a marker line holding any other character (a control, a separator, a space) is no marker — bounced; a CRLF line end is still one', [
+    ...['\u0007', ' ', ' ', ' '].map((c) => NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}${c}\n`)]).state),
+    NEXT48([TRIAGE48(3, '2026-12-04T06:00:00Z', `${CLASS48('unrelated', HEAD48).trimEnd()}\r\n`)]).state,
+  ].join(), 'bounced,bounced,bounced,bounced,clear');
+  b(BATTERY48B, '⛔ H48 bounce ① the class marker must sit below the one per-run marker and name its run — above it, another run, or two per-run lines: bounced', [
+    { ...TRIAGE48(3, '2026-12-04T06:00:00Z'), body: TRIAGE48(3, '').body.replace('<!-- merge-queue-triage:4711 -->\n', `${CLASS48('unrelated', HEAD48)}<!-- merge-queue-triage:4711 -->\n`) },
+    TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48, '4712'),
+    TRIAGE48(3, '2026-12-04T06:00:00Z', `<!-- merge-queue-triage:4711 -->\n${CLASS48('unrelated', HEAD48)}`),
+  ].map((row) => NEXT48([row]).state).join(), 'bounced,bounced,bounced');
+  b(BATTERY48B, '⛔ H48 bounce ① a NEWER real red after an exempt one still bounces, dated from the newer one', (() => { const r = NEXT48([TRIAGE48C(3, '2026-12-04T06:00:00Z', 'unrelated', HEAD48), TRIAGE48C(4, '2026-12-04T06:30:00Z', 'failure', HEAD48)]); return [r.state, r.since?.trigger, r.since?.id].join(); })(), 'bounced,queue-red,4');
   b(BATTERY48B, 'H48 bounce ① control: the triage comment from any other author is no bounce — the finding stands', fire48([...BASE48, { ...TRIAGE48(3, '2026-12-04T06:00:00Z'), user: { login: 'someone' } }]), 'string');
   b(BATTERY48B, '⛔ H48 bounce exit: a newer PASS on an OLDER head clears nothing — still quiet', fire48([...RED48, fleet48(9, REC48(OLD48), '2026-12-04T07:00:00Z')]), 'object');
   b(BATTERY48B, '⛔ H48 bounce exit: a newer PASS by an author the queue guard does not trust clears nothing — still quiet', fire48([...RED48, { ...RE48, user: { login: 'someone' } }]), 'object');
@@ -35854,6 +35892,7 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   {
     const triage = readFileSync(new URL('../../.github/workflows/merge-queue-triage.yml', import.meta.url), 'utf8');
     b(BATTERY48B, 'H48 bounce source: the triage workflow still prints the per-run marker and the no-runner marker this reading greps', [triage.includes('const marker = `<!-- merge-queue-triage:${run.id} -->`;'), triage.includes('`<!-- merge-queue-infra:no-runner|pr=${prNumber}|head=${prHead}|run=${run.id} -->`'), triage.includes('issues.createComment({ owner, repo, issue_number: prNumber, body })')].join(), 'true,true,true');
+    b(BATTERY48B, 'H48 bounce source: the triage workflow still prints the class marker this reading greps, below the per-run marker', [triage.includes('`<!-- merge-queue-${triageClass}|pr=${prNumber}|head=${prHead}|run=${run.id} -->`'), /\n\s+marker,\n\s+\.\.\.sightingMarkers,\n\s+\.\.\.\(noRunnerMarker \? \[noRunnerMarker\] : \[\]\),\n\s+\.\.\.\(classMarker \? \[classMarker\] : \[\]\),\n/.test(triage)].join(), 'true,true');
   }
   {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
