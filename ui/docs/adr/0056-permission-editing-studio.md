@@ -229,6 +229,49 @@ permission-set surface.
 > (Decisions 1 and 3), no facet is editable as JSON in Setup (Decision 4),
 > and Setup assigns and summarizes (Decision 2).
 
+> **Note (2026-12-07, objectstack-ai/objectstack#40056) — ruling A: the
+> bootstrap question the note above left open is answered.** The maintainer
+> ruled option A on objectstack-ai/objectstack#40056 (ruling record: comment
+> 7473772941 on that issue, 2026-12-07; the analyses it adopts are comments
+> 7472525621 and 7473124000). The ruling keeps framework ADR-0146 D1 (*Studio
+> owns all metadata; Setup owns the deployment's administration*) as it
+> stands: **permission sets are designed only in Studio, and Setup only
+> assigns them** (Setup's Position Holders and Permission Set Assignment
+> pages). No entry into the structured editor returns to Setup; Decision 3's
+> Setup-side entry is retired, not replaced by a second door.
+>
+> What answers the bootstrap concern instead is the built-in platform
+> administrator. **It always carries Studio entry, and it cannot be edited:**
+>
+> - its capabilities come from one code declaration,
+>   `packages/spec/src/identity/eval-user.zod.ts#ADMIN_FULL_ACCESS_CAPABILITIES`,
+>   whose capability list holds `studio.access` beside `setup.access` and
+>   `manage_metadata`; the shipped `admin_full_access` set spreads it
+>   (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts#defaultPermissionSets`);
+> - in a single-organization deployment the platform administrator is the
+>   first sign-up: the first human who can sign in is granted
+>   `admin_full_access`, at boot or at that sign-up
+>   (`packages/plugins/plugin-security/src/bootstrap-platform-admin.ts#bootstrapPlatformAdmin`);
+> - in a multi-organization (walled) deployment no grant is written; the
+>   platform administrator is the owner the deployment config names
+>   (`OS_PLATFORM_OWNER_EMAIL`, on a verified address), and the request-time
+>   resolver hands that person the same code list
+>   (`packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants`),
+>   without reading any stored copy of the set;
+> - the set ships on the security plugin's manifest
+>   (`packages/plugins/plugin-security/src/manifest.ts#securityDefaultPermissionSets`),
+>   so it is a code-shipped set, and a save onto a code-shipped set is refused
+>   with `403 NOT_OVERRIDABLE` at the metadata door
+>   (`packages/plugins/plugin-security/src/packaged-permission-set-lock-gate.ts#registerPackagedPermissionSetLockGate`,
+>   classifying by `packages/plugins/plugin-security/src/packaged-permission-set-lock.ts#classifyPackagedPermissionSet`).
+>
+> So the note above's "that question is open as
+> objectstack-ai/objectstack#40056" now reads as resolved by this ruling. The
+> TL;DR, Consequences and A2 sentences that note names stay overtaken; this
+> note does not restore them. Whether an environment can lose its last
+> platform administrator by removing people, rather than by editing the set,
+> is not decided here; that lead is objectstack-ai/objectstack#40107.
+
 ### Phased rollout
 
 All phases shipped in **objectstack-ai/objectui#2403** (browser-verified against
