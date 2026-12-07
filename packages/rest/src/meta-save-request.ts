@@ -71,7 +71,17 @@
  * dropped to `api` would record the person's edit as some other caller's.
  * Both refusals are `400`, as the precondition's are; neither door mints a code.
  *
- * `query.mode` and `query.surface` are read as the strings a door has already judged for
+ * ## The create intent (#39998)
+ *
+ * `?createOnly=` is the save's `createOnly` (`SaveMetaItemRequestSchema`): a
+ * create, refused `409 METADATA_CONFLICT` by the protocol when the name already
+ * has a row, published or draft, in the package the save writes into. A query
+ * parameter for the reasons `?surface=` is one. Its value set is CLOSED:
+ * `true` or `false`, exactly; every other value is refused `400`, never read as
+ * either — a misspelt opt-in dropped to "absent" would save over the item the
+ * caller asked not to replace. `false` is the absent save and sends nothing on.
+ *
+ * `query.mode`, `query.surface` and `query.createOnly` are read as the strings a door has already judged for
  * multiplicity. `RestServer` calls this AFTER `refuseRepeatedQueryParams`,
  * which refuses a repeated `mode` and unwraps one occurrence encoded as an
  * array; the `@objectstack/hono` catch-all flattens its query from the URL, one
@@ -89,7 +99,7 @@ export interface MetaSaveRequestHttp {
 }
 
 /** The `saveMetaItem` members {@link metaSaveRequestOptions} answers, each present only when the request asked for it. */
-export type MetaSaveRequestMembers = Pick<SaveMetaItemRequest, 'parentVersion' | 'mode' | 'surface'>;
+export type MetaSaveRequestMembers = Pick<SaveMetaItemRequest, 'parentVersion' | 'mode' | 'surface' | 'createOnly'>;
 
 /** [#24395] The `?surface=` values an HTTP save may state — the schema's set less `copilot` and `mcp` (#27176). */
 const HTTP_SAVE_SURFACES: ReadonlySet<string> = new Set(['studio', 'api']);
@@ -170,12 +180,23 @@ export function metaSaveRequestOptions(http: MetaSaveRequestHttp): MetaSaveReque
             };
         }
     }
+    // [#39998] The create intent, `true` or `false` exactly.
+    const createOnly = http.query?.createOnly;
+    if (createOnly !== undefined && createOnly !== 'true' && createOnly !== 'false') {
+        return {
+            ok: false,
+            message: `?createOnly= takes true or false, exactly; got ${JSON.stringify(createOnly)}. `
+                + 'Send ?createOnly=true to save only if no item of this name exists in the target package '
+                + '(published or draft), or omit it.',
+        };
+    }
     return {
         ok: true,
         request: {
             ...(parentVersion !== undefined ? { parentVersion } : {}),
             ...(draft ? { mode: 'draft' as const } : {}),
             ...(surface !== undefined ? { surface: surface as 'studio' | 'api' } : {}),
+            ...(createOnly === 'true' ? { createOnly: true } : {}),
         },
     };
 }

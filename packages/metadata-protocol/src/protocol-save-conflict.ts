@@ -25,10 +25,17 @@
  * What the body reads from elsewhere, it imports from where `protocol.ts`
  * imported it. Nothing re-exports this module, so the published surface does
  * not move.
+ *
+ * [#39998] The save's create intent (`createOnly`) lives here beside it: the
+ * check the door asks before a create writes, the refusal it answers in this
+ * door's conflict envelope, and the put that asks it again inside the write's
+ * transaction ({@link createOnlyTaken}, {@link createOnlyGuardedPut}).
  */
 
-import type { ConflictError } from '@objectstack/metadata-core';
+import { ConflictError, type MetaRef } from '@objectstack/metadata-core';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
+import type { ProtocolHost } from './protocol-host.js';
+import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the function below reads —
@@ -65,4 +72,150 @@ export async function saveConflict(
         actualHead: err.actualHead,
     });
     return conflict;
+}
+
+/**
+ * [#39998, seat ruling D] The create intent of a save
+ * (`SaveMetaItemRequestSchema.createOnly`). The first-write pin
+ * (`parentVersion: null`, `If-None-Match: *`) asserts "no row of THIS
+ * lifecycle", so a first draft over a published item with no pending draft
+ * passes it — the meaning the edit flows rely on, and it does not move. A
+ * create asks more: no row of this name in the target package, in ANY
+ * lifecycle. That question is this function's alone, asked only when the
+ * caller states `createOnly: true`.
+ *
+ * Scope is the package the save writes into: the named `packageId`, or, for a
+ * draft save naming none, the package its draft address resolves to (the
+ * repository's `headAt`, the same resolution the put locks against). A row of
+ * the same name in another package is never read here (ADR-0150 D2/D9).
+ *
+ * The refusal is the door's conflict envelope (`METADATA_CONFLICT`, 409, the
+ * existing row's served `currentVersion`, and the optimistic-conflict audit
+ * row), built by {@link saveConflict} and re-worded for a create. It is built
+ * only OUTSIDE the put's transaction: the audit row is an engine insert, and
+ * one made inside a transaction that is then rolled back by the refusal goes
+ * with it ({@link CreateOnlyTaken}).
+ */
+export interface CreateOnlyHeadReader {
+    headAt(
+        ref: MetaRef,
+        opts: { state?: 'active' | 'draft'; packageId?: string | null; member?: string | null; body?: unknown },
+    ): Promise<{ head: { hash: string } | null; packageId: string | null }>;
+}
+
+/** What the create-only check reads: the row found and where. */
+export interface CreateOnlyHolder {
+    readonly lifecycle: 'active' | 'draft';
+    readonly hash: string;
+    readonly packageId: string | null;
+}
+
+async function createOnlyHolder(
+    repo: CreateOnlyHeadReader,
+    ref: MetaRef,
+    at: { mode: 'draft' | 'publish'; packageId: string | null | undefined; member: string | null | undefined; body: unknown },
+): Promise<CreateOnlyHolder | undefined> {
+    // The draft address first: for a draft save naming no package it is the
+    // resolution that says which package the save writes into.
+    const draft = await repo.headAt(ref, { state: 'draft', packageId: at.packageId ?? null, member: at.member, body: at.body });
+    const target = at.mode === 'draft' ? draft.packageId : at.packageId ?? null;
+    const active = await repo.headAt(ref, { state: 'active', packageId: target, member: at.member, body: at.body });
+    if (active.head) return { lifecycle: 'active', hash: active.head.hash, packageId: active.packageId };
+    if (draft.head && draft.packageId === target) return { lifecycle: 'draft', hash: draft.head.hash, packageId: draft.packageId };
+    return undefined;
+}
+
+/**
+ * The create-only check's finding, as a plain marker: the store's
+ * `ConflictError` and the row that holds the name. It carries no envelope and
+ * wrote nothing. Inside the put's transaction ({@link createOnlyGuardedPut})
+ * it is what is thrown, so the rollback takes nothing of the refusal with it;
+ * the door's catch, after the rollback, turns it into the refusal with
+ * {@link createOnlyConflict}, audit row included, the way it does the store
+ * lock's `ConflictError`. ⛔ Never build the envelope inside that transaction.
+ */
+export class CreateOnlyTaken extends Error {
+    constructor(readonly conflict: ConflictError, readonly holder: CreateOnlyHolder) {
+        super(`createOnly: the name already has a row (${holder.lifecycle}) at the save's address`);
+        this.name = 'CreateOnlyTaken';
+    }
+}
+
+/**
+ * The create-only refusal built from a `ConflictError` — the pre-write check's
+ * own, or the store lock's when a row landed at the address after the check.
+ * It writes the optimistic-conflict audit row, so it is called only outside
+ * the put's transaction.
+ */
+export async function createOnlyConflict(
+    host: Pick<ProtocolHost, 'saveConflict'>,
+    err: ConflictError,
+    request: { type: string; name: string; actor?: string },
+    holder: { lifecycle: 'active' | 'draft'; packageId: string | null },
+    writeSource: string,
+): Promise<Error> {
+    const conflict = await host.saveConflict(
+        err,
+        { ...request, parentVersion: null, mode: holder.lifecycle === 'draft' ? 'draft' : 'publish' },
+        writeSource,
+    ) as Error & { currentVersion?: string | null };
+    const where = holder.packageId ? `in package "${holder.packageId}"` : 'in this environment (no package)';
+    const what = holder.lifecycle === 'draft' ? 'a pending draft' : 'a published item';
+    const current = conflict.currentVersion === undefined ? '(withheld)' : conflict.currentVersion ?? 'null';
+    conflict.message = `${request.type}/${request.name}: this save is a create (createOnly), but "${request.name}" `
+        + `already exists ${where} as ${what} (current is ${current}). Nothing was written. Pick another name, `
+        + 'or open the existing item to edit it.';
+    return conflict;
+}
+
+/**
+ * The create-only check: the marker naming the row of the save's name in the
+ * target package, in either lifecycle; `undefined` when there is none. It
+ * reads and never writes, so it is safe inside the put's transaction.
+ */
+export async function createOnlyTaken(
+    repo: CreateOnlyHeadReader,
+    ref: MetaRef,
+    request: { packageId?: string | null; item?: unknown },
+    at: { mode: 'draft' | 'publish'; member: string | null | undefined },
+): Promise<CreateOnlyTaken | undefined> {
+    const holder = await createOnlyHolder(repo, ref, {
+        mode: at.mode, packageId: request.packageId, member: at.member, body: request.item,
+    });
+    return holder ? new CreateOnlyTaken(new ConflictError(ref, null, holder.hash), holder) : undefined;
+}
+
+/**
+ * [#39998] The put of a `createOnly` save, with its check asked again inside
+ * the put's transaction. The repository's lock already refuses a row of the
+ * written lifecycle stored since the check (the write is pinned as a first
+ * write); this re-read covers the other lifecycle, from inside the same
+ * transaction the put commits in. A finding is thrown as the plain
+ * {@link CreateOnlyTaken} marker, never as the built refusal: the refusal's
+ * audit row would be inserted inside this transaction and rolled back with
+ * it, so the door's catch builds it after the rollback.
+ *
+ * The re-read closes the other lifecycle's window only under serializable
+ * isolation. Under a weaker level (Postgres READ COMMITTED) a concurrent
+ * writer of the other lifecycle that commits between this re-read and the
+ * put's insert is not seen, and both rows land; the repository's lock spans
+ * one lifecycle, not both. Without a check (`check` undefined: the save is
+ * not a create) it is the put alone, unchanged. An engine with no
+ * `transaction` runs the check and the put back to back.
+ */
+export async function createOnlyGuardedPut<T>(
+    engine: unknown,
+    check: (() => Promise<CreateOnlyTaken | undefined>) | undefined,
+    put: () => Promise<T>,
+): Promise<T> {
+    if (!check) return put();
+    const run = async (): Promise<T> => {
+        const taken = await check();
+        if (taken) throw taken;
+        return put();
+    };
+    const transaction = (engine as { transaction?: (cb: () => Promise<T>) => Promise<T> } | null | undefined)?.transaction;
+    return typeof transaction === 'function'
+        ? retireOverlayCacheOnRollback(engine, () => transaction.call(engine, run))
+        : run();
 }
