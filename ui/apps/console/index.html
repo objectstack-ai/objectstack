@@ -275,10 +275,12 @@
       (objectstack#39929): `GET /api/v1/auth/me/permissions`, the launcher's
       apps `GET /api/v1/me/apps`, the app list `GET /api/v1/meta/app`, and on
       an `/apps/APP/...` route that app's metadata bundle
-      `GET /api/v1/meta/app/APP/bundle`. The shell waits on each of them, and
-      asked from the bundle they left only once the session had answered and
-      the console had rendered far enough to ask (`/me/apps` only once the
-      permissions answer had rendered its provider).
+      `GET /api/v1/meta/app/APP/bundle`. On every route it also asks the app's
+      translations in the boot language, `GET /api/v1/i18n/translations/LANG`,
+      and the locale list `GET /api/v1/i18n/locales`. The console waits on each
+      of them, and asked from the bundle they left only once the session had
+      answered and the console had rendered far enough to ask (`/me/apps` only
+      once the permissions answer had rendered its provider).
 
       Each is the request the console's authenticated fetch would send, header
       for header: the stored Bearer, the language this browser's last load
@@ -291,8 +293,8 @@
       console's own request is the same question, and only within a minute of
       it being asked; any difference costs a request, never a wrong answer.
 
-      It asks only on the routes that read them (an app route, `/` and `/home`),
-      only with a stored Bearer and a kept boot language, and never across a
+      It asks the shell's reads only on the routes that read them (an app
+      route, `/` and `/home`), and everything only with a stored Bearer and a kept boot language, and never across a
       session: when `get-session` answers signed out or fails, every read is
       aborted and dropped, so nothing is adopted. Blocked storage asks nothing.
 
@@ -317,15 +319,16 @@
 
         // The route below the console's mount, as the boot frame reads it: the
         // leftmost `/apps/APP` names the app; `/` and `/home` land in one.
+        // The translation reads below go out on every route.
         const path = location.pathname;
         const appMatch = /\/apps\/([^/]+)(?:\/|$)/.exec(path);
         let app = null;
+        let shell = false;
         if (appMatch) {
           try {
             app = decodeURIComponent(appMatch[1]);
-          } catch (_) {
-            return;
-          }
+            shell = true;
+          } catch (_) { /* an unreadable app id: the shell asks its own reads */ }
         } else {
           let mount = '/';
           try {
@@ -334,7 +337,7 @@
             if (href) mount = new URL(href, location.origin).pathname.replace(/\/$/, '') || '/';
           } catch (_) { /* an unreadable base is the default one */ }
           const routed = mount === '/' ? path : path === mount || path.indexOf(mount + '/') === 0 ? path.slice(mount.length) || '/' : null;
-          if (routed === null || !/^\/(?:home\/?)?$/.test(routed)) return;
+          shell = routed !== null && /^\/(?:home\/?)?$/.test(routed);
         }
 
         const injected = '%VITE_SERVER_URL%';
@@ -361,10 +364,18 @@
         // The client's metadata route is discovery's `routes.metadata`, and its
         // own fallback is this one; asked now, without waiting for discovery.
         const META = '/api/v1/meta';
-        ask('/api/v1/auth/me/permissions');
-        ask('/api/v1/me/apps');
-        const metaReads = [ask(META + '/app')];
-        if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(app) + '/bundle'));
+        const metaReads = [];
+        if (shell) {
+          ask('/api/v1/auth/me/permissions');
+          ask('/api/v1/me/apps');
+          metaReads.push(ask(META + '/app'));
+          if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(app) + '/bundle'));
+        }
+        // The app's translations in the language the console boots in (the
+        // value `I18nProvider` hands `loadLanguage`), and the deployment's
+        // locale list that `loadLanguage` and the globe menu share.
+        ask('/api/v1/i18n/translations/' + lang);
+        ask('/api/v1/i18n/locales');
 
         session.body.then(function (answer) {
           const id = answer && answer.user && typeof answer.user.id === 'string' ? answer.user.id : '';

@@ -38,7 +38,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation, Link } from 'react-router-dom';
-import { ObjectForm } from '@object-ui/plugin-form';
+import { ObjectForm, watchNamedFieldFocus } from '@object-ui/plugin-form';
 import { ConsoleFormOwnerLine } from './consoleFormOwnerLine.js';
 import {
   Button,
@@ -58,7 +58,7 @@ import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
 import { SkeletonDetail } from '../skeletons/index.js';
 import { ManagedByBadge } from '../components/ManagedByBadge.js';
-import { recordFormSubforms, resolveRecordFormChrome } from '../utils/recordFormNavigation.js';
+import { readRecordFormFocus, recordFormSubforms, resolveRecordFormChrome } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { readRecordFormAiChanges, readRecordFormAiDraft } from '../utils/recordFormAiDraft.js';
@@ -295,6 +295,16 @@ export function RecordFormPage({ mode }: RecordFormPageProps) {
   // objectstack-ai/objectstack#36425), as the modal does; an edit lists it.
   const fields = useMemo(() => recordFormFieldNames(objectDef?.fields, mode), [objectDef, mode]);
 
+  // objectstack#40011 — an edit opened from a record page row's "Edit in form"
+  // names the field it opens at (`RECORD_FORM_FOCUS_STATE`): focus goes to that
+  // field's control once the form draws it, scrolled into view.
+  const focusField = mode === 'edit' ? readRecordFormFocus(location.state) : undefined;
+  const [formArea, setFormArea] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!formArea || !focusField) return;
+    return watchNamedFieldFocus(formArea, focusField);
+  }, [formArea, focusField, recordId]);
+
   // Show skeleton while metadata is still loading rather than the
   // "Object Not Found" empty state — otherwise direct/refreshed loads of
   // the URL flash an error before the metadata resolves.
@@ -394,7 +404,7 @@ export function RecordFormPage({ mode }: RecordFormPageProps) {
         </header>
 
         <div className="flex-1 overflow-auto p-4 sm:p-6">
-          <div className="mx-auto max-w-4xl">
+          <div className="mx-auto max-w-4xl" ref={setFormArea}>
             {/* objectstack#28104 — the form opened on an AI chat draft: say so
                 once, above it, and that nothing is saved until the person
                 saves. Each field it filled carries its own mark below. The

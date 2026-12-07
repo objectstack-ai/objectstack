@@ -17,6 +17,9 @@ import mainSource from '../main.tsx?raw';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { startMePermissionsRequest, releaseMePermissionsRequest } from '@object-ui/permissions';
 import { ObjectStackClient } from '@objectstack/client';
+import { loadLanguage } from '../loadLanguage';
+import { publishAuthState } from '../i18nSession';
+import { __resetLocalesRead, readLocales } from '../localesRead';
 
 const TOKEN = 'tok_valid';
 const USER = 'u_1';
@@ -38,6 +41,8 @@ const PERMISSIONS = '/api/v1/auth/me/permissions';
 const APP_LIST = '/api/v1/meta/app';
 const LAUNCHER = '/api/v1/me/apps';
 const BUNDLE = '/api/v1/meta/app/crm/bundle';
+const TRANSLATIONS = `/api/v1/i18n/translations/${LANG}`;
+const LOCALES = '/api/v1/i18n/locales';
 
 /** Every inline classic script body in document order, comments removed. */
 function inlineScripts(html: string): string[] {
@@ -82,6 +87,7 @@ const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 
 const calls = (path: string) => fetchStub.mock.calls.filter(([input]) => pathOf(input) === path);
 const dataReads = () => [PERMISSIONS, LAUNCHER, APP_LIST, BUNDLE].flatMap(calls);
+const i18nReads = () => [TRANSLATIONS, LOCALES].flatMap(calls);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** What the console holds on a returning visit: the Bearer, the scope, the org and the booted language. */
@@ -106,6 +112,16 @@ async function consoleReads(app: string | null = 'crm'): Promise<void> {
   await settle();
 }
 
+/** The console's two `/i18n` reads, as `I18nProvider`'s loaders ask them once the session has answered. */
+async function consoleI18nReads(): Promise<Record<string, unknown>> {
+  document.documentElement.lang = LANG; // `main.tsx` sets it before render
+  publishAuthState({ isAuthenticated: true, isLoading: false });
+  const translations = await loadLanguage(LANG);
+  await readLocales(); // the globe menu's read, shared with `loadLanguage`'s
+  await settle();
+  return translations;
+}
+
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchStub);
   fetchStub.mockClear();
@@ -115,6 +131,8 @@ beforeEach(() => {
   localStorage.clear();
   window.history.replaceState({}, '', '/apps/crm/account');
   for (const slot of SLOTS) delete (globalThis as Record<symbol, unknown>)[slot];
+  __resetLocalesRead();
+  publishAuthState({ isAuthenticated: false, isLoading: true });
 });
 
 afterEach(() => {
@@ -212,6 +230,7 @@ describe('a signed-out load makes no data reads', () => {
     await settle();
     await settle();
     expect(dataReads()).toHaveLength(0);
+    expect(i18nReads()).toHaveLength(0);
   });
 
   it('with a stale Bearer: the reads are aborted and never adopted', async () => {
@@ -226,8 +245,9 @@ describe('a signed-out load makes no data reads', () => {
     parse();
     await settle();
     await settle();
-    const signals = dataReads().map(([, init]) => init?.signal);
-    expect(signals.length).toBeGreaterThan(0);
+    const signals = [...dataReads(), ...i18nReads()].map(([, init]) => init?.signal);
+    expect(i18nReads()).toHaveLength(2);
+    expect(signals.length).toBeGreaterThan(2);
     expect(signals.every((signal) => signal?.aborted)).toBe(true);
     release();
 
@@ -247,6 +267,7 @@ describe('the parse-time reads cost nothing when they cannot be the same questio
     parse();
     await settle();
     expect(dataReads()).toHaveLength(0);
+    expect(i18nReads()).toHaveLength(0);
   });
 
   it('a deployment whose discovery routes metadata elsewhere adopts no metadata read', async () => {
@@ -270,5 +291,45 @@ describe('the parse-time reads cost nothing when they cannot be the same questio
     await client.meta.getItems('app');
     expect(calls(APP_LIST)).toHaveLength(2);
     expect(new Headers(calls(APP_LIST)[1]![1]?.headers).get('Accept-Language')).toBe('en');
+  });
+});
+
+describe('the first route\'s translations are asked at parse time and adopted', () => {
+  it('asks the boot language\'s translations and the locale list beside get-session, then adopts both', async () => {
+    returningVisit();
+    readAnswer = (path) => json({ from: 'parse', path });
+    parse();
+    expect(calls(TRANSLATIONS)).toHaveLength(1);
+    expect(calls(LOCALES)).toHaveLength(1);
+    const [, init] = calls(TRANSLATIONS)[0]!;
+    expect(init?.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}`, 'Accept-Language': LANG, 'X-Tenant-ID': ORG });
+
+    const translations = await consoleI18nReads();
+    expect(translations).toMatchObject({ from: 'parse', path: TRANSLATIONS });
+    expect(calls(TRANSLATIONS)).toHaveLength(1);
+    expect(calls(LOCALES)).toHaveLength(1);
+  });
+
+  it('asks them on a route with no shell reads too', async () => {
+    returningVisit();
+    window.history.replaceState({}, '', '/studio');
+    parse();
+    await settle();
+    expect(dataReads()).toHaveLength(0);
+    await consoleI18nReads();
+    expect(calls(TRANSLATIONS)).toHaveLength(1);
+    expect(calls(LOCALES)).toHaveLength(1);
+  });
+
+  it('a language switch since the last load asks the new language itself, and the parse-time read is not adopted', async () => {
+    returningVisit();
+    parse();
+    await settle();
+    document.documentElement.lang = 'en';
+    publishAuthState({ isAuthenticated: true, isLoading: false });
+    await loadLanguage('en');
+    expect(calls('/api/v1/i18n/translations/en')).toHaveLength(1);
+    // The locale list is asked with `en` now: a different question, so asked again.
+    expect(calls(LOCALES)).toHaveLength(2);
   });
 });

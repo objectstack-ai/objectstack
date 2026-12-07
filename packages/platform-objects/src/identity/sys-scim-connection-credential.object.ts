@@ -142,7 +142,7 @@ export const SysScimConnectionCredential = ObjectSchema.create({
           // into the identity provider. Not a secret on its own.
           { path: 'tokenHint', label: 'Token Hint', format: 'text' },
           { path: 'connectionId', label: 'Connection ID', format: 'text' },
-          { path: 'expiresAt', label: 'Expires At', format: 'text' },
+          { path: 'expiresAt', label: 'Expires At', format: 'datetime' },
         ],
       },
     },
