@@ -254,7 +254,8 @@ each door only writes what it owns.
 > [ADR-0146 D1](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md#d1) gives every metadata item one editor, in Studio. So the door D7's first row
 > calls the "**Package** Access pillar (`/studio/:packageId/access`)" is, today, the package's Permission
 > Set list under the menu's Access group, `/studio/:packageId/metadata/permission`, and each set's own
-> page, `/studio/:packageId/metadata/permission/:name`; the old address redirects to that list. What D6
+> page, `/studio/:packageId/metadata/permission/:name`. The bare old address redirects to that list; with
+> a `?surface=` deep link it lands on the set, or on the sharing overview, that the link named. What D6
 > decides is unchanged: the package door writes a draft stamped with its package, and never saves the
 > active item directly. How that draft goes live is ADR-0146 D1's *One save model*: a person's Save takes
 > effect at once, as it has in the designers since epic
