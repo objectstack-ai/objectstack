@@ -251,8 +251,10 @@ export function registerMetadataTypeRedactor(type: string, redactor: MetadataTyp
  * spelling; a save of the served form drops the stored value at each one,
  * and names the drop on its answer wherever the incoming body leaves the
  * position empty or sends back exactly what the read served there (a URL the
- * read rewrote in place, #39737). A value the author changed there is their
- * word: it is stored as sent and named as no drop.
+ * read rewrote in place, #39737). Either way the row keeps what the body held
+ * there: no key, or the served value (the URL without its password). A value
+ * the author changed there is their word: it is stored as sent and named as
+ * no drop.
  *
  * [#39737] `stored` is the body at rest the save replaces, handed over when
  * the save has one, so a rule can name what the incoming body CHANGES against

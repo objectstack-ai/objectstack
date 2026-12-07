@@ -199,7 +199,10 @@ describe('[#39737] the Setup door over the real kernel save: a driver change sto
 
     const stored = b.atRest();
     expect(stored.driver).toBe('mysql');
+    // The row keeps the URL as served, the old driver's password gone from it.
+    expect(stored.config).toEqual({ url: 'postgres://app@db.internal/ledger' });
     expect(JSON.stringify(stored)).not.toContain(PG_SECRET);
+    expect(JSON.stringify(b.registry.get('ledger'))).not.toContain(PG_SECRET);
     expect(b.pools.at(-1)).toEqual({ driver: 'mysql', config: stored.config });
     expect((b.registry.get('ledger') as Row).config).toEqual(stored.config);
     expect(answer.droppedWithheldKeys).toEqual(['config.url']);

@@ -549,8 +549,11 @@ export function redactedPathsCarriedForward(type: string, incoming: unknown, sto
  * its password stripped, serves a present value, and sending it back is the
  * served form round-tripped, not the author's word). Such a position is never
  * re-grafted, so a save of the served form persists the row without the stored
- * value; the dotted paths (the redactor's spelling, sorted) are what the save
- * names on its answer, so the drop is loud rather than silent.
+ * value: the row keeps what the incoming body held there, no key or the
+ * served value. The dotted paths (the redactor's spelling, sorted) are what
+ * the save names on its answer, so the drop is loud rather than silent, and a
+ * door that registers the body itself (the Setup datasource door) writes the
+ * same served value at each named position.
  *
  * A position the incoming body holds ANOTHER value at is not named: that
  * value is the author's word and is judged at the door like any other (an
