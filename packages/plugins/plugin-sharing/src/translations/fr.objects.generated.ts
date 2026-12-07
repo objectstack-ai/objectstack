@@ -417,6 +417,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "Par objet"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "Le nom doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des tirets bas, par exemple route_web_leads. Il identifie la règle et ne peut pas être le nom d’une règle fournie par une application installée."
+      }
     }
   }
 };
