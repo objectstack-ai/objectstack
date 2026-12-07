@@ -1,33 +1,31 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// #40107 — a READING PIN, not a fix. On the stock `single` showcase, over
-// HTTP: the last platform administrator, who is also the Default
-// Organization's owner, revokes their own `admin_full_access` grant.
+// #40107 — on the stock `single` showcase, over HTTP: the last platform
+// administrator, who is also the Default Organization's owner, tries to
+// revoke their own `admin_full_access` grant.
 //
-// What it measures, in order:
+// Before the fix the revoke landed (200): the last-admin guard counted the
+// remaining organization owner as an administrator who can sign in, and the
+// PLATFORM-admin verdict (`refuseIfPlatformStandingEnds`, #33082) applied to
+// the activation-ledger halves only. Afterwards nobody held `studio.access`,
+// the owner could not grant it back (403 PERMISSION_DENIED, the assignment
+// door refuses that set by name), and the state lasted until the next sign-up
+// or restart replayed the `single` bootstrap and silently re-promoted the
+// oldest authenticable human.
 //
-//   1. the revoke LANDS (200). The last-admin guard counts an organization
-//      owner as an administrator who can still sign in, and the grant halves
-//      judge only that population. The PLATFORM-admin verdict
-//      (`refuseIfPlatformStandingEnds`, #33082) applies to the activation
-//      ledger halves alone, not to a grant delete;
-//   2. afterwards nobody holds `studio.access`. The one set in the catalog
-//      that carries it is `admin_full_access`, no position distributes it, no
-//      grant of it is left, and no platform owner is configured. The owner's
-//      `/auth/me/permissions`, which is the Console's Studio entry gate
-//      input (`holdsStudioAccess`), lacks `studio.access` and
-//      `manage_metadata`. The authoring-trail door answers 403 FORBIDDEN;
-//   3. the owner cannot grant it back: the assignment door refuses
-//      `admin_full_access` by name, 403 PERMISSION_DENIED (ADR-0090 D12);
-//   4. the state does not last, and nobody has to restart to leave it. Any
-//      later `sys_user` insert replays the `single` bootstrap, which
-//      re-promotes the OLDEST authenticable human. Here the owner invites
-//      someone and the invitee signs up. Restarting the boot does the same.
-//      So the revoke the guard let through is silently undone by the next
-//      sign-up or restart.
+// The ruling on the card (A): refuse the revoke. The grant halves now ask the
+// same platform-admin verdict, so what this pins is:
 //
-// Which guard (if any) should change is the maintainer's decision on the card.
-// When it is made, this pin flips with it.
+//   1. the revoke answers 403 PERMISSION_DENIED and the grant stays, with
+//      Studio entry intact;
+//   2. an edit that stops the grant counting (its validity window closed)
+//      answers the same 403;
+//   3. the ban door cannot reach the last platform admin either: an
+//      administrator cannot ban themselves, and the ban door is a
+//      platform-admin door;
+//   4. controls: beside a second `admin_full_access` holder the revoke lands,
+//      and on a deployment with a configured platform owner
+//      (`OS_PLATFORM_OWNER_EMAIL`) it lands too.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -40,7 +38,7 @@ import { bootShowcase } from './showcase-boot.js';
 const ENV = 'OS_PLATFORM_OWNER_EMAIL';
 const SYS = { isSystem: true } as const;
 const ADMIN_SET = 'admin_full_access';
-const INVITEE = 'last-grant-invitee@verify.test';
+const SECOND = 'last-grant-second@verify.test';
 
 interface Answer { status: number; body: any }
 
@@ -50,21 +48,23 @@ const itemsOf = (a: Answer): any[] => {
   return (Array.isArray(b) ? b : b?.items) ?? [];
 };
 
-describe('single posture: the last platform administrator who also owns the Default Organization revokes their own admin_full_access grant', () => {
+describe('single posture: the last platform administrator who also owns the Default Organization cannot revoke their own admin_full_access grant', () => {
   const previous = process.env[ENV];
   let dir: string;
   let stack: VerifyStack | undefined;
   let ql: any;
   let admin = '';
   let adminId = '';
+  let adminEmail = '';
   let orgId = '';
 
-  const boot = async (): Promise<VerifyStack> => {
+  const boot = async (db: string, owner?: string): Promise<VerifyStack> => {
     await stack?.stop();
     stack = undefined;
-    delete process.env[ENV];
+    if (owner === undefined) delete process.env[ENV];
+    else process.env[ENV] = owner;
     resetPlatformAdminEmailMemo();
-    stack = await bootShowcase({ databaseFile: join(dir, 'last-grant-revoke.db') });
+    stack = await bootShowcase({ databaseFile: join(dir, db) });
     ql = await stack.kernel.getServiceAsync('objectql');
     return stack;
   };
@@ -80,19 +80,22 @@ describe('single posture: the last platform administrator who also owns the Defa
     expect(res.status, 'me/permissions answers').toBe(200);
     return ((res.body?.data ?? res.body)?.systemPermissions ?? []) as string[];
   };
-  const adminSetHolders = async (): Promise<Array<{ id: string; user_id: string }>> =>
+  const adminSetHolders = async (): Promise<Array<{ id: string; user_id: string; valid_until: unknown }>> =>
     ((await ql.find('sys_user_permission_set', { where: { permission_set: ADMIN_SET }, context: SYS })) as any[])
-      .map((r) => ({ id: String(r.id), user_id: String(r.user_id) }));
-
-  beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'dogfood-last-grant-revoke-'));
-    const s = await boot();
+      .map((r) => ({ id: String(r.id), user_id: String(r.user_id), valid_until: r.valid_until ?? null }));
+  const nameAdmin = async (s: VerifyStack): Promise<void> => {
     admin = await s.signIn();
     const session = (await call(admin, 'GET', '/auth/get-session')).body;
     adminId = String(session?.user?.id ?? '');
+    adminEmail = String(session?.user?.email ?? '');
     const orgs = (await ql.find('sys_organization', { where: { slug: 'default' }, context: SYS })) as any[];
     orgId = String(orgs[0]?.id ?? '');
-    expect(adminId && orgId, 'the admin and the Default Organization are named').toBeTruthy();
+    expect(adminId && adminEmail && orgId, 'the admin and the Default Organization are named').toBeTruthy();
+  };
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'dogfood-last-grant-revoke-'));
+    await nameAdmin(await boot('last-grant-revoke.db'));
   }, 240_000);
 
   afterAll(async () => {
@@ -122,56 +125,74 @@ describe('single posture: the last platform administrator who also owns the Defa
     const positions = await call(admin, 'GET', '/meta/position');
     expect(positions.status).toBe(200);
     expect(itemsOf(positions).filter((p) => JSON.stringify(p).includes(ADMIN_SET)).map((p) => p.name)).toEqual([]);
-    expect((await call(admin, 'GET', `/meta/permission/${ADMIN_SET}/history`)).status, 'control: the trail admits the admin').toBe(200);
   });
 
-  it('the revoke lands (200), and afterwards nobody holds studio.access: no Studio entry, no authoring trail', async () => {
+  it('the revoke is refused (403 PERMISSION_DENIED) and the grant stays: Studio entry and the authoring trail are intact', async () => {
     const [grant] = await adminSetHolders();
     const revoke = await call(admin, 'DELETE', `/data/sys_user_permission_set/${grant.id}`);
-    expect(revoke.status, JSON.stringify(revoke.body)).toBe(200);
-    expect(await adminSetHolders(), 'no admin_full_access grant is left').toEqual([]);
+    expect({ status: revoke.status, code: codeOf(revoke) }, JSON.stringify(revoke.body))
+      .toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+    expect((await adminSetHolders()).map((g) => g.user_id), 'the grant is still there').toEqual([adminId]);
 
     const perms = await systemPermissionsOf(admin);
-    expect(perms, 'the Studio entry gate input').not.toContain('studio.access');
-    expect(perms).not.toContain('manage_metadata');
-    expect(perms, 'the owner keeps Setup').toContain('setup.access');
-
-    const trail = await call(admin, 'GET', `/meta/permission/${ADMIN_SET}/history`);
-    expect({ status: trail.status, code: codeOf(trail) }).toEqual({ status: 403, code: 'FORBIDDEN' });
+    expect(perms, 'the Studio entry gate input').toContain('studio.access');
+    expect(perms).toContain('manage_metadata');
+    expect((await call(admin, 'GET', `/meta/permission/${ADMIN_SET}/history`)).status).toBe(200);
   });
 
-  it('the owner cannot grant admin_full_access back: 403 PERMISSION_DENIED, no row', async () => {
-    const regrant = await call(admin, 'POST', '/data/sys_user_permission_set', {
-      user_id: adminId, permission_set: ADMIN_SET, organization_id: orgId,
-    });
-    expect({ status: regrant.status, code: codeOf(regrant) }, JSON.stringify(regrant.body))
+  it('an edit that stops the grant counting (its validity window closed) is refused the same way', async () => {
+    const [grant] = await adminSetHolders();
+    const past = new Date(Date.now() - 86_400_000).toISOString();
+    const expire = await call(admin, 'PATCH', `/data/sys_user_permission_set/${grant.id}`, { valid_until: past });
+    expect({ status: expire.status, code: codeOf(expire) }, JSON.stringify(expire.body))
       .toEqual({ status: 403, code: 'PERMISSION_DENIED' });
-    expect(await adminSetHolders()).toEqual([]);
+    const [after] = await adminSetHolders();
+    expect(after.valid_until, 'the window is unchanged').toBe(grant.valid_until);
+    expect(await systemPermissionsOf(admin)).toContain('studio.access');
   });
 
-  it('no restart is needed to leave the state: the owner invites someone, the sign-up replays the bootstrap, and the oldest authenticable human (the admin) is re-promoted', async () => {
+  it('the ban door does not reach the last platform admin: an administrator cannot ban themselves', async () => {
+    const ban = await call(admin, 'POST', '/auth/admin/ban-user', { userId: adminId });
+    expect(ban.status, JSON.stringify(ban.body)).toBe(400);
+    const row = (await ql.find('sys_user', { where: { id: adminId }, context: SYS })) as any[];
+    expect(row[0]?.banned ? true : false, 'the admin is not banned').toBe(false);
+  });
+
+  it('CONTROL: beside a second admin_full_access holder the revoke lands', async () => {
     const invite = await call(admin, 'POST', '/auth/organization/invite-member', {
-      email: INVITEE, role: 'member', organizationId: orgId,
+      email: SECOND, role: 'member', organizationId: orgId,
     });
     expect(invite.status, JSON.stringify(invite.body)).toBe(200);
     const signUp = await stack!.api('/auth/sign-up/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: INVITEE, password: 'Invitee-Pass-123', name: 'invitee', invitationId: String(invite.body?.id) }),
+      body: JSON.stringify({ email: SECOND, password: 'Second-Pass-123', name: 'second', invitationId: String(invite.body?.id) }),
     });
     expect(signUp.status, await signUp.clone().text()).toBe(200);
+    const secondId = String(((await ql.find('sys_user', { where: { email: SECOND }, context: SYS })) as any[])[0]?.id ?? '');
+    expect(secondId).toBeTruthy();
 
-    expect((await adminSetHolders()).map((g) => g.user_id), 'the grant is back, on the oldest human').toEqual([adminId]);
-    expect(await systemPermissionsOf(admin)).toContain('studio.access');
+    const grantSecond = await call(admin, 'POST', '/data/sys_user_permission_set', {
+      user_id: secondId, permission_set: ADMIN_SET, organization_id: orgId,
+    });
+    expect(grantSecond.status, JSON.stringify(grantSecond.body)).toBe(200);
+    expect((await adminSetHolders()).map((g) => g.user_id).sort()).toEqual([adminId, secondId].sort());
+
+    const own = (await adminSetHolders()).find((g) => g.user_id === adminId)!;
+    const revoke = await call(admin, 'DELETE', `/data/sys_user_permission_set/${own.id}`);
+    expect(revoke.status, JSON.stringify(revoke.body)).toBe(200);
+    expect((await adminSetHolders()).map((g) => g.user_id)).toEqual([secondId]);
   });
 
-  it('a restart does the same: revoked again, then booted again on the same database, the admin holds the grant', async () => {
+  it('CONTROL: with a configured platform owner (OS_PLATFORM_OWNER_EMAIL) the revoke lands', async () => {
+    await nameAdmin(await boot('last-grant-revoke-owner.db', adminEmail));
+    expect(process.env[ENV]).toBe(adminEmail);
     const [grant] = await adminSetHolders();
-    expect((await call(admin, 'DELETE', `/data/sys_user_permission_set/${grant.id}`)).status).toBe(200);
-    expect(await adminSetHolders()).toEqual([]);
+    expect(grant?.user_id).toBe(adminId);
 
-    const s = await boot();
-    expect((await adminSetHolders()).map((g) => g.user_id)).toEqual([adminId]);
-    expect(await systemPermissionsOf(await s.signIn())).toContain('studio.access');
+    const revoke = await call(admin, 'DELETE', `/data/sys_user_permission_set/${grant.id}`);
+    expect(revoke.status, JSON.stringify(revoke.body)).toBe(200);
+    expect(await adminSetHolders()).toEqual([]);
+    expect(await systemPermissionsOf(admin), 'the configured owner keeps Studio entry').toContain('studio.access');
   }, 240_000);
 });
