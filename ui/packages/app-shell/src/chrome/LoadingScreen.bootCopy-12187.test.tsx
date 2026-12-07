@@ -35,7 +35,7 @@ import '@object-ui/components';
 
 import { I18nProvider, createI18n, en } from '@object-ui/i18n';
 import { zh, ja } from '@object-ui/i18n/locales';
-import { LoadingScreen } from './LoadingScreen.js';
+import { LoadingScreen, STARTUP_ERROR_COPY_EN } from './LoadingScreen.js';
 
 const residency = vi.hoisted(() => ({ hidden: new Set<string>() }));
 
@@ -197,5 +197,36 @@ describe('LoadingScreen boot copy (objectui#12187)', () => {
     expect(screen.getByText(zh.console.error.checkServer)).toBeTruthy();
     expect(screen.getByRole('button', { name: zh.console.actions.retry })).toBeTruthy();
     expect(screen.getByText('boom')).toBeTruthy();
+  });
+
+  it('says something in the error state when NO catalogue is resident (objectstack#39937)', () => {
+    // `en` is fetched on demand now, and the error screen is the path where
+    // fetches fail, so neither the active pack nor `en` may be there.
+    browserLanguage('zh-CN');
+    for (const code of ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko']) {
+      residency.hidden.add(code);
+    }
+
+    render(
+      <I18nProvider persistLanguage={false}>
+        <LoadingScreen error="boom" onRetry={() => {}} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText(STARTUP_ERROR_COPY_EN.error.connectionFailed)).toBeTruthy();
+    expect(screen.getByText(STARTUP_ERROR_COPY_EN.error.checkServer)).toBeTruthy();
+    expect(screen.getByRole('button', { name: STARTUP_ERROR_COPY_EN.actions.retry })).toBeTruthy();
+    expect(screen.getByText('boom')).toBeTruthy();
+  });
+
+  it('the written-out English copy is the `en` pack, key for key', () => {
+    expect(STARTUP_ERROR_COPY_EN.error).toEqual({
+      connectionFailed: en.console.error.connectionFailed,
+      checkServer: en.console.error.checkServer,
+    });
+    expect(STARTUP_ERROR_COPY_EN.actions).toEqual({
+      retry: en.console.actions.retry,
+      retrying: en.console.actions.retrying,
+    });
   });
 });

@@ -62,7 +62,11 @@ interface LoadingScreenProps {
 // member's first load (objectstack#39937). The console boots with it resident
 // exactly when it is the language the interface renders in
 // (`preloadBootstrapLocale`); every pack carries every `console.*` key, so for
-// any other member the pack alone answers.
+// any other member the pack alone answers. And when NEITHER is resident (the
+// error screen is the path where fetches fail: `preloadBootstrapLocale` never
+// rejects, so a catalogue chunk that did not download boots on without it), the
+// four lines read {@link STARTUP_ERROR_COPY_EN}, the `en` pack's strings written
+// out, so an error never renders an empty title or an unlabelled button.
 //
 // THE MARKER. The root carries `data-boot-splash` in every state — loading,
 // `message` and error. (The pre-JS splash in `apps/console/index.html` is a
@@ -84,6 +88,23 @@ interface StartupStrings {
   actions: StartupCopy<ConsoleStrings['actions']>;
 }
 
+/**
+ * The `en` pack's error and action copy, written out: the last resort when no
+ * catalogue is resident (see "NO ENGLISH BEFORE THE LOCALE" above). Exported
+ * for `LoadingScreen.bootCopy-12187.test.tsx`, which pins it equal to the pack;
+ * not re-exported from the package entry.
+ */
+export const STARTUP_ERROR_COPY_EN = {
+  error: {
+    connectionFailed: 'Cannot connect to server',
+    checkServer: 'Please check your network connection or that the backend is running.',
+  },
+  actions: {
+    retry: 'Retry',
+    retrying: 'Retrying…',
+  },
+} as const;
+
 /** The one subtree of a resident catalogue this screen reads. */
 type ConsolePack = { console?: Partial<ConsoleStrings> } | undefined;
 
@@ -100,8 +121,8 @@ function getStartupStrings(language: string): StartupStrings {
   const fallback = (resident[DEFAULT_BUILT_IN_LANGUAGE] as unknown as ConsolePack)?.console;
   return {
     line: pack?.initializing ?? null,
-    error: { ...fallback?.error, ...pack?.error },
-    actions: { ...fallback?.actions, ...pack?.actions },
+    error: { ...STARTUP_ERROR_COPY_EN.error, ...fallback?.error, ...pack?.error },
+    actions: { ...STARTUP_ERROR_COPY_EN.actions, ...fallback?.actions, ...pack?.actions },
   };
 }
 
