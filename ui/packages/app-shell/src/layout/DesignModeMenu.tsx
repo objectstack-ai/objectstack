@@ -167,6 +167,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
 import { getIcon } from '../utils/getIcon.js';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
+import { createTakenText } from '../views/runtimeCreateTaken.js';
 import {
   fetchListedPackageManifests,
   listedCustomizationPairOf,
@@ -571,6 +572,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         defaultValue: 'The new dashboard "{{name}}" could not be removed again; remove it in App Studio.',
         name: label,
       }),
+      itemTaken: (taken: string, target: string) => createTakenText(client as never, kind, taken, language, target),
     };
     const withNew = insertEntry(menu, addAt.parentId, addAt.index, entry);
     const saved = await saveWith(

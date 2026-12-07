@@ -7,6 +7,7 @@
  * @module
  */
 
+import { errorCodeIs } from '@object-ui/types';
 import { useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppCreationWizard } from '../AppCreationWizard';
@@ -73,7 +74,15 @@ export function CreateAppPage({ saveApp }: CreateAppPageProps = {}) {
         } else {
           const client = adapter?.getClient();
           if (client) {
-            await client.meta.saveItem('app', draft.name, appSchema);
+            // objectstack#40125 — a create says so (`createOnly`): an app of this
+            // name already stored is refused 409 and nothing is written over it.
+            try {
+              await client.meta.saveItem('app', draft.name, appSchema, { createOnly: true });
+            } catch (err) {
+              if (!isCreateConflict(err)) throw err;
+              toast.error(appTakenSentence(draft.name));
+              return;
+            }
           }
         }
         // Clear draft from localStorage on successful creation
@@ -119,4 +128,16 @@ export function CreateAppPage({ saveApp }: CreateAppPageProps = {}) {
       />
     </div>
   );
+}
+
+/** The save door's `409 METADATA_CONFLICT`, read from the envelope, never the sentence. */
+function isCreateConflict(err: unknown): boolean {
+  // `status` on the console's metadata client, `httpStatus` on `@objectstack/client`.
+  const e = err as { status?: unknown; statusCode?: unknown; httpStatus?: unknown } | null | undefined;
+  return (e?.status ?? e?.statusCode ?? e?.httpStatus) === 409 && errorCodeIs(err, 'METADATA_CONFLICT');
+}
+
+/** objectstack#40125 — the taken-name refusal of this page's create, naming the identifier once. */
+function appTakenSentence(name: string): string {
+  return `An application with the identifier “${name}” already exists. Open it, or choose another identifier.`;
 }

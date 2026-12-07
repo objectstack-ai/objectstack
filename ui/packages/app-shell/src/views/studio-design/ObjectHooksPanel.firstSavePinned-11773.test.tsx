@@ -32,11 +32,15 @@ interface Sent {
   name: string;
   ifMatch: string | undefined;
   ifNoneMatch: string | undefined;
+  /** objectstack#40125 — the save's create intent. */
+  createOnly?: boolean;
 }
 
 const door = {
   drafts: new Map<string, { body: Record<string, unknown>; version: string }>(),
   ledgerFails: false,
+  /** objectstack#40125 — the door refuses every create (`createOnly`) 409: the name is taken. */
+  createTaken: false,
   sent: [] as Sent[],
   seq: 0,
 };
@@ -56,8 +60,11 @@ const mockClient = {
     return this;
   },
   save: vi.fn(
-    async (_type: string, name: string, body: Record<string, unknown>, options?: { ifMatch?: string; ifNoneMatch?: string }) => {
-      door.sent.push({ name, ifMatch: options?.ifMatch, ifNoneMatch: options?.ifNoneMatch });
+    async (_type: string, name: string, body: Record<string, unknown>, options?: { ifMatch?: string; ifNoneMatch?: string; createOnly?: boolean }) => {
+      door.sent.push({ name, ifMatch: options?.ifMatch, ifNoneMatch: options?.ifNoneMatch, createOnly: options?.createOnly });
+      if (options?.createOnly && door.createTaken) {
+        throw Object.assign(new Error(`hook/${name}: this save is a create (createOnly)`), { status: 409, code: 'METADATA_CONFLICT' });
+      }
       door.seq += 1;
       const version = `hmac-sha256:v${door.seq}`;
       door.drafts.set(name, { body: JSON.parse(JSON.stringify(body)), version });
@@ -89,6 +96,7 @@ registerBuiltinInspectors();
 beforeEach(() => {
   door.drafts.clear();
   door.ledgerFails = false;
+  door.createTaken = false;
   door.sent.length = 0;
   door.seq = 0;
   for (const fn of [mockClient.list, mockClient.listDrafts, mockClient.getDraft, mockClient.save, mockClient.publish]) fn.mockClear();
@@ -170,6 +178,26 @@ describe('ObjectHooksPanel — the first save after the list load is pinned (obj
     expect(door.sent, 'nothing is written before Save').toHaveLength(0);
     await pressStudioSave();
     await waitFor(() => expect(door.sent).toHaveLength(1));
-    expect(door.sent[0]).toMatchObject({ ifMatch: undefined, ifNoneMatch: '*' });
+    expect(door.sent[0]).toMatchObject({ ifMatch: undefined, ifNoneMatch: '*', createOnly: true });
+  });
+
+  it('objectstack#40125 — a new hook says it is a create: a name the package holds is refused in the taken-name sentence, and nothing is published', async () => {
+    door.createTaken = true;
+    openPanel();
+    await screen.findByText('Guard');
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    await pressStudioSave();
+    await waitFor(() => expect(door.sent).toHaveLength(1));
+    expect(door.sent[0]).toMatchObject({ ifNoneMatch: '*', createOnly: true });
+    const name = door.sent[0]!.name;
+    const said = await screen.findAllByText((text) => text.includes(`“${name}”`) && text.includes('Open it, or choose another identifier.'));
+    expect(said.length).toBeGreaterThan(0);
+    expect(mockClient.publish).not.toHaveBeenCalled();
+  });
+
+  it('objectstack#40125 CONTROL — an edit of a listed hook sends no create intent', async () => {
+    openPanel();
+    const first = await editAndSave('Guard', "record.status == 'open'");
+    expect(first.createOnly).toBeUndefined();
   });
 });

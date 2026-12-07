@@ -40,6 +40,9 @@ function rig() {
         save: vi.fn(async () => ({})),
         publish: vi.fn(async () => ({})),
         reset: vi.fn(async () => ({})),
+        // objectstack#40125 — read to name a taken name's holder.
+        list: vi.fn(async () => [] as unknown[]),
+        listDrafts: vi.fn(async () => [] as unknown[]),
     };
     const navigate = vi.fn();
     const refresh = vi.fn();
@@ -82,7 +85,8 @@ describe('objectstack#36409 — Create, shared', () => {
         expect(r.metadataClient.save).toHaveBeenCalledTimes(1);
         const [type, name, , options] = r.metadataClient.save.mock.calls[0] as unknown as [string, string, unknown, Record<string, unknown>];
         expect([type, name]).toEqual(['view', `${OBJECT}.hot_leads`]);
-        expect(options).toEqual({ mode: 'draft', packageId: 'app.chosen', ifNoneMatch: '*' });
+        // objectstack#40125 — a new view says it is a create.
+        expect(options).toEqual({ mode: 'draft', packageId: 'app.chosen', ifNoneMatch: '*', createOnly: true });
         expect(r.metadataClient.publish).toHaveBeenCalledWith('view', `${OBJECT}.hot_leads`);
         expect(r.navigate).toHaveBeenCalledWith(`view/${OBJECT}.hot_leads`);
     });
@@ -111,7 +115,24 @@ describe('objectstack#36409 — Create, shared', () => {
         expect(r.refresh).not.toHaveBeenCalled();
         expect(r.navigate).not.toHaveBeenCalled();
         const [, options] = toast.error.mock.calls[0] as unknown as [string, { description: string }];
-        expect(options.description).toContain('An unpublished draft already uses this view’s name');
+        // objectstack#40125 — said as the taken name, the identifier named once.
+        expect(options.description).toContain(`“${OBJECT}.hot_leads”`);
+        expect(options.description.split(`${OBJECT}.hot_leads`).length - 1).toBe(1);
+    });
+
+    it('objectstack#40125 — a name the package holds PUBLISHED: the taken-name sentence names its label; nothing is published', async () => {
+        const r = rig();
+        r.metadataClient.list.mockResolvedValueOnce([{ name: `${OBJECT}.hot_leads`, label: 'Hot leads (live)' }]);
+        r.metadataClient.save.mockRejectedValueOnce(Object.assign(new Error('createOnly'), { status: 409, code: 'METADATA_CONFLICT' }));
+        let created = true;
+        await act(async () => {
+            created = await r.result.current.createShared({ type: 'grid', label: 'Hot leads', name: 'hot_leads' });
+        });
+        expect(created).toBe(false);
+        expect(r.metadataClient.publish).not.toHaveBeenCalled();
+        expect(r.metadataClient.list).toHaveBeenCalledWith('view', { packageId: 'app.chosen' });
+        const [, options] = toast.error.mock.calls[0] as unknown as [string, { description: string }];
+        expect(options.description).toContain('Hot leads (live)');
     });
 
     it('objectstack#38149: a cancelled package ask writes nothing, says nothing, and reports unsaved', async () => {
