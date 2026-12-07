@@ -83,8 +83,8 @@ export function newAppStep(
       } catch (err) {
         const e = err as { status?: unknown } | null;
         if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
-          throw new Error(
-            createTakenSentence('app', translateMetadataType('app', locale, 'App'), { name, label: name }, locale),
+          throw Object.assign(
+            new Error(createTakenSentence('app', translateMetadataType('app', locale, 'App'), { name, label: name }, locale)),
             { cause: err },
           );
         }
