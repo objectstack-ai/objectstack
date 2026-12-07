@@ -30,6 +30,13 @@ export const ru: TranslationData = {
         grp_account_security: { label: 'Безопасность' },
         grp_account_developer: { label: 'Разработчик' },
         grp_account_ai_assistant: { label: 'ИИ-ассистент' },
+        grp_account_menu: { label: 'Меню аккаунта' },
+        grp_account_menu_organization: { label: 'Организация' },
+        grp_account_menu_admin: { label: 'Администрирование' },
+        nav_account_menu_organizations: { label: 'Мои организации' },
+        nav_account_menu_create_organization: { label: 'Создать организацию' },
+        nav_account_menu_settings: { label: 'Настройки аккаунта' },
+        nav_account_menu_setup: { label: 'Настройка' },
         nav_account_profile: { label: 'Профиль' },
         nav_account_mobile_app: { label: 'Мобильное приложение' },
         nav_account_notifications: { label: 'Уведомления' },
@@ -272,9 +279,7 @@ export const ru: TranslationData = {
     },
     connect_agent: {
       label: 'Подключить ИИ-ассистента',
-      subtitle:
-        'Работайте с этой системой из Claude, Doubao и других ИИ-ассистентов. '
-        + 'Каждый действует от вашего имени: он видит и изменяет только то, что разрешают ваши собственные разрешения.',
+      subtitle: 'Находите данные и выполняйте задачи в этой системе прямо из Claude, Doubao и других ИИ-ассистентов.',
     },
     authorized_assistants: {
       label: 'Разрешённые ИИ-ассистенты',

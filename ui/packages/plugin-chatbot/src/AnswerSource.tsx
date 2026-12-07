@@ -17,6 +17,12 @@
  * The block receives only the lifted copies (`detectAnswerSource`), never a
  * tool's `result` or `args`, so nothing else of a tool payload can reach this
  * face in any visibility mode.
+ *
+ * A filter on a reference field (a lookup, a master-detail, a user) compares
+ * record ids, which the source block serves as the engine accepted them. The
+ * block names each such record the way a lookup cell does: read as the viewer
+ * through the host's adapter, with the id kept on the name's tooltip. A record the viewer cannot read, or a host with no
+ * adapter, keeps the id.
  */
 import * as React from 'react';
 import {
@@ -26,6 +32,9 @@ import {
   cn,
 } from '@object-ui/components';
 import { builtinAggregateLabels, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { referencedRecordTitle } from '@object-ui/core';
+import { useAdapter } from '@object-ui/react';
+import { referenceTargetOf } from '@objectstack/spec/data';
 import { CalculatorIcon, ChevronDownIcon } from 'lucide-react';
 import type { DatasetProvenance, ObjectQuerySource } from '@objectstack/spec/ai';
 import type { AnswerSource } from './mapMessages';
@@ -195,6 +204,148 @@ function lowerSourceFilter(
   return rows ? { logic: 'and', rows } : null;
 }
 
+/** The operators whose comparands name records when the field is a lookup. */
+const RECORD_COMPARAND_OPERATORS: ReadonlySet<string> = new Set(['equals', 'not_equals', 'in', 'not_in']);
+
+/** The most records one filter names per referenced object; the rest keep their ids. */
+const MAX_NAMED_RECORDS = 50;
+
+/** The adapter reads naming a record takes; any may be absent on a host. */
+interface RecordNameReader {
+  getObjectSchema?: (objectName: string) => Promise<unknown>;
+  find?: (objectName: string, params?: Record<string, unknown>) => Promise<unknown>;
+}
+
+/** A schema's field definitions by name, whether it serves them as a map or a list. */
+function fieldDefsOf(schema: unknown): Record<string, unknown> {
+  const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
+  if (Array.isArray(fields)) {
+    const byName: Record<string, unknown> = {};
+    for (const f of fields as Array<{ name?: unknown } | null>) {
+      if (f && typeof f.name === 'string') byName[f.name] = f;
+    }
+    return byName;
+  }
+  return isPlainObject(fields) ? fields : {};
+}
+
+/** The object a field definition references (the spec's one arbiter), or `undefined`. */
+function fieldTargetOf(def: unknown): string | undefined {
+  try {
+    return referenceTargetOf(def);
+  } catch {
+    // A carrier no reader can read names no record: the comparand keeps its id.
+    return undefined;
+  }
+}
+
+/**
+ * The object a filter field's comparands name records of, with the reference
+ * field's own display field, walking a dotted path (`project.client`) one
+ * reference at a time; `undefined` when any step is not a reference field.
+ */
+async function comparandTargetOf(
+  reader: RecordNameReader,
+  object: string,
+  path: string,
+): Promise<{ target: string; displayField?: string } | undefined> {
+  let current = object;
+  const segments = path.split('.');
+  for (let i = 0; i < segments.length; i++) {
+    const schema = await reader.getObjectSchema!(current).catch(() => null);
+    const def = fieldDefsOf(schema)[segments[i]];
+    const target = fieldTargetOf(def);
+    if (!target) return undefined;
+    if (i === segments.length - 1) {
+      const displayField = (def as { displayField?: unknown }).displayField;
+      return { target, displayField: typeof displayField === 'string' ? displayField : undefined };
+    }
+    current = target;
+  }
+  return undefined;
+}
+
+/** The key a comparand's record name is kept under: its field and its id. */
+const comparandKey = (field: string, value: FilterScalar): string => JSON.stringify([field, value]);
+
+/** The records `find` answered, by id. */
+function recordsById(answer: unknown): Map<string, Record<string, unknown>> {
+  const rows = (answer as { data?: unknown } | null | undefined)?.data ?? answer;
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const record of Array.isArray(rows) ? rows : []) {
+    const id = (record as Record<string, unknown> | null)?.id;
+    if (id !== undefined && id !== null) byId.set(String(id), record as Record<string, unknown>);
+  }
+  return byId;
+}
+
+/**
+ * The names of the records a filter's reference comparands point at, read as
+ * the viewer through the host's adapter, by {@link comparandKey}: one `find`
+ * per referenced object (`id $in` the ids), the objects read in parallel. An
+ * id the read does not answer (refused, missing, over the cap) or that no
+ * title rung names is left out, so its row keeps the id. With no adapter, or
+ * no `object` (a dataset's filter names dataset fields, not object fields),
+ * nothing is read.
+ */
+function useComparandRecordNames(object: string | undefined, rows: readonly FilterRow[]): ReadonlyMap<string, string> {
+  const reader = useAdapter() as RecordNameReader | null;
+  const [names, setNames] = React.useState<ReadonlyMap<string, string>>(() => new Map());
+  // Keyed on the comparands themselves, never on the rows' identity.
+  const wanted = JSON.stringify(
+    rows
+      .filter((row) => RECORD_COMPARAND_OPERATORS.has(row.operator))
+      .map((row) => [row.field, row.values.filter((v) => typeof v === 'string' || typeof v === 'number')] as const)
+      .filter(([, values]) => values.length > 0),
+  );
+  const canRead = Boolean(object && reader?.getObjectSchema && reader?.find);
+
+  React.useEffect(() => {
+    if (!canRead || !object || !reader) return;
+    let cancelled = false;
+    const requests = JSON.parse(wanted) as Array<[string, FilterScalar[]]>;
+    void (async () => {
+      // Each field's referenced object, then its ids grouped by that object.
+      const resolved = await Promise.all(
+        requests.map(async ([field, values]) => ({ field, values, ref: await comparandTargetOf(reader, object, field) })),
+      );
+      const idsByTarget = new Map<string, Set<string>>();
+      for (const { values, ref } of resolved) {
+        if (!ref) continue;
+        const ids = idsByTarget.get(ref.target) ?? new Set<string>();
+        for (const v of values) if (ids.size < MAX_NAMED_RECORDS) ids.add(String(v));
+        idsByTarget.set(ref.target, ids);
+      }
+      const answers = new Map(
+        await Promise.all(
+          [...idsByTarget].map(async ([target, ids]) => {
+            const [schema, answer] = await Promise.all([
+              reader.getObjectSchema!(target).catch(() => null),
+              reader.find!(target, { $top: ids.size, $filter: { id: { $in: [...ids] } } }).catch(() => null),
+            ]);
+            return [target, { schema, records: recordsById(answer) }] as const;
+          }),
+        ),
+      );
+      const found = new Map<string, string>();
+      for (const { field, values, ref } of resolved) {
+        const answer = ref ? answers.get(ref.target) : undefined;
+        if (!ref || !answer) continue;
+        for (const v of values) {
+          const name = referencedRecordTitle(answer.schema, answer.records.get(String(v)), ref.displayField);
+          if (name) found.set(comparandKey(field, v), name);
+        }
+      }
+      if (!cancelled && found.size > 0) setNames(found);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead, object, reader, wanted]);
+
+  return names;
+}
+
 /** The filter as served, on one line, for a filter the block could not lower. */
 function servedFilterText(filter: unknown): string {
   try {
@@ -218,7 +369,7 @@ function AnswerSourceRow({ label, children }: { label: string; children: React.R
  * comparands), or as served when it does not lower. Shared by the object-query
  * `filter` and the dataset `runtimeFilter`.
  */
-function AnswerSourceFilter({ filter }: { filter: Record<string, unknown> }) {
+function AnswerSourceFilter({ filter, object }: { filter: Record<string, unknown>; object?: string }) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
   const word = (v: FilterScalar): string =>
@@ -229,6 +380,24 @@ function AnswerSourceFilter({ filter }: { filter: Record<string, unknown> }) {
       : String(v);
 
   const lowered = lowerSourceFilter(filter);
+  const recordNames = useComparandRecordNames(object, lowered?.rows ?? []);
+  // A lookup comparand reads as its record's name, the id on its tooltip.
+  const comparand = (field: string, v: FilterScalar, i: number): React.ReactNode => {
+    const name = typeof v === 'boolean' ? undefined : recordNames.get(comparandKey(field, v));
+    const node = name ? (
+      <span title={String(v)} data-testid="answer-source-filter-record">
+        {name}
+      </span>
+    ) : (
+      word(v)
+    );
+    return (
+      <React.Fragment key={`${String(v)}-${i}`}>
+        {i > 0 ? ', ' : null}
+        {node}
+      </React.Fragment>
+    );
+  };
   const joiner = lowered?.logic === 'or'
     ? t('filterBuilder.or', { defaultValue: 'OR' })
     : t('filterBuilder.and', { defaultValue: 'AND' });
@@ -247,7 +416,7 @@ function AnswerSourceFilter({ filter }: { filter: Record<string, unknown> }) {
               {' '}
               {row.range
                 ? `${word(row.values[0])} – ${word(row.values[1])}`
-                : row.values.map(word).join(', ')}
+                : row.values.map((v, j) => comparand(row.field, v, j))}
             </>
           ) : null}
         </li>
@@ -274,7 +443,7 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
         {source.filter === undefined ? (
           t('chatbot.answerSource.allRecords', { defaultValue: 'All records' })
         ) : (
-          <AnswerSourceFilter filter={source.filter} />
+          <AnswerSourceFilter filter={source.filter} object={source.object} />
         )}
       </AnswerSourceRow>
       {source.groupBy?.length ? (

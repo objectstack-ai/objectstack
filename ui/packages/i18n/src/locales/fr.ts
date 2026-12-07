@@ -81,6 +81,10 @@ const fr = {
     collapse: 'Réduire',
     addToFavorites: "Ajouter aux favoris",
     removeFromFavorites: "Retirer des favoris",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favori dans {{app}}",
+    openInApp: "Ouvrir dans {{app}}",
+    unstar: "Retirer des favoris",
     loading: "Chargement…",
     save: "Enregistrer",
     discard: "Abandonner",
@@ -1457,6 +1461,15 @@ const fr = {
   },
   detail: {
     editInlineHint: "Double-cliquez pour modifier",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: 'Mode d\'édition',
+    longContentWrite: 'Écrire',
+    longContentPreview: 'Aperçu',
+    longContentExpand: 'Agrandir',
+    longContentHint: '{{modifier}}↵ pour enregistrer · Échap pour annuler',
+    longContentDiscardPrompt: 'Abandonner les modifications ?',
+    longContentKeepEditing: 'Continuer la modification',
+    longContentDiscard: 'Abandonner',
     systemActor: "Système",
     impersonatedActor: "{{admin}} pour le compte de {{user}}",
     unknownUser: "Inconnu",
@@ -2287,6 +2300,11 @@ const fr = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'Toujours en cours de chargement',
+      retrying: 'Le chargement est lent, nouvelle tentative…',
+      failed: 'Le serveur n’a pas répondu : cette page n’a pas pu être chargée.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "Vous avez besoin de l'accès à App Studio pour ouvrir App Studio. Un administrateur peut vous l'accorder avec un ensemble d'autorisations dans Configuration → Attribution des ensembles d’autorisations.",
@@ -3332,6 +3350,15 @@ const fr = {
       socialButton: "S'inscrire avec {provider}",
       orText: "ou continuer avec l'e-mail",
       captchaRetry: "Réessayer",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "En créant un compte, vous acceptez les {{terms}} et la {{privacy}}.",
+        termsOnly: "En créant un compte, vous acceptez les {{terms}}.",
+        privacyOnly: "En créant un compte, vous reconnaissez avoir lu la {{privacy}}.",
+        terms: "Conditions d'utilisation",
+        privacy: "Politique de confidentialité",
+      },
       errors: {
         userExists: "Un compte avec cet e-mail existe déjà. Essayez de vous connecter.",
         selfRegistrationClosed: "L'inscription libre n'est pas ouverte sur ce système. Demandez une invitation à un administrateur.",
@@ -3394,7 +3421,7 @@ const fr = {
     },
     verifyEmail: {
       title: "Vérifier l'adresse e-mail",
-      description: "Nous avons envoyé un lien de vérification à votre adresse e-mail. Cliquez sur le lien pour vérifier votre compte.",
+      description: "Nous avons envoyé un lien de vérification et un code à 6 chiffres à votre adresse e-mail. Cliquez sur le lien ou saisissez le code ci-dessous.",
       sentTo: "Envoyé à :",
       verifyingTitle: "Vérification…",
       verifyingDescription: "Nous vérifions votre e-mail. Veuillez patienter.",
@@ -3411,7 +3438,12 @@ const fr = {
         "Votre adresse e-mail n'est pas encore vérifiée. Envoyez un lien de vérification à {{email}}, puis cliquez sur le lien pour vérifier votre compte.",
       sendButton: "Envoyer l'e-mail de vérification",
       resending: "Envoi…",
-      resent: "E-mail envoyé ! Vérifiez votre boîte de réception",
+      codeLabel: "Ou saisissez le code à 6 chiffres reçu par e-mail",
+      codeInvalid: "Ce code est incorrect. Vérifiez l'e-mail et réessayez.",
+      codeExpired: "Ce code a expiré. Envoyez un nouvel e-mail pour obtenir un nouveau code.",
+      codeAttemptsExhausted: "Trop de codes erronés. Utilisez le lien de l'e-mail ou renvoyez un e-mail plus tard.",
+      codeFailed: "Le code n'a pas pu être vérifié. Réessayez ou utilisez le lien de l'e-mail.",
+      resendIn: "Renvoyer dans {{seconds}} s",
       resentSuccess: "E-mail de vérification envoyé !",
       resentDescription: "Veuillez vérifier votre boîte de réception et cliquer sur le lien de vérification.",
       resendFailed: "Impossible de renvoyer l'e-mail de vérification",
@@ -3621,7 +3653,8 @@ const fr = {
     default: "Mon organisation",
     switch: "Changer d'organisation",
     createTitle: "Créer une organisation",
-    createDescription: "Une organisation est un lieu partagé pour la collaboration de votre équipe.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "Une organisation est l'espace partagé de votre équipe. Sa création prépare aussi son environnement, où se trouvent les apps et les données de votre équipe.",
     createButton: "Créer une organisation",
     nameLabel: "Nom de l'organisation",
     namePlaceholder: "p.ex., Acme Inc",
@@ -4013,7 +4046,7 @@ const fr = {
     appOpened: "{{time}}",
     open: "Ouvrir",
     recentApps: {
-      title: "Récemment ouverts",
+      title: "Récent",
       itemType: {
         object: "Objet",
         dashboard: "Tableau de bord",
@@ -5063,6 +5096,13 @@ const fr = {
       update_record: "Modifier la fiche",
       validate_expression: "Vérifier l’expression",
       verify_build: "Vérifier le résultat de la construction",
+      start_app_building: "Commencer à construire l’application",
+      read_skill: "Consulter un guide de construction",
+      list_metadata_items: "Lister les éléments de métadonnées",
+      get_metadata_item: "Lire un élément de métadonnées",
+      list_drafts: "Lister les brouillons en attente",
+      save_metadata_draft: "Enregistrer un brouillon",
+      delete_metadata_draft: "Supprimer un brouillon",
     },
     toolState: {
       agentActivity: "Activité de l’agent",
@@ -5082,6 +5122,8 @@ const fr = {
       stepCount_other: "{{count}} étapes",
       expand: "Afficher les étapes",
       collapse: "Masquer les étapes",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Rédaction de la réponse…",
     },
     build: {
       issuesSummary: "Certaines parties de cette construction doivent être corrigées avant d’être utilisables. Répondez « corrige les problèmes » et l’assistant s’en chargera.",

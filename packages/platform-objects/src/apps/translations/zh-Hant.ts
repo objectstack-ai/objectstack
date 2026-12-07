@@ -30,6 +30,13 @@ export const zhHant: TranslationData = {
         grp_account_security: { label: '安全' },
         grp_account_developer: { label: '開發者' },
         grp_account_ai_assistant: { label: 'AI 助理' },
+        grp_account_menu: { label: '帳戶選單' },
+        grp_account_menu_organization: { label: '組織' },
+        grp_account_menu_admin: { label: '管理' },
+        nav_account_menu_organizations: { label: '我的組織' },
+        nav_account_menu_create_organization: { label: '建立組織' },
+        nav_account_menu_settings: { label: '帳戶設定' },
+        nav_account_menu_setup: { label: '系統設定' },
         nav_account_profile: { label: '個人資料' },
         nav_account_mobile_app: { label: '移動應用' },
         nav_account_notifications: { label: '通知' },
@@ -270,7 +277,7 @@ export const zhHant: TranslationData = {
     },
     connect_agent: {
       label: '連接 AI 助理',
-      subtitle: '在 Claude、豆包等 AI 助理中使用本系統。助理始終以你的身分操作：只能檢視和修改你有權限的內容。',
+      subtitle: '在 Claude、豆包等 AI 助理裡直接查資料、辦事情。',
     },
     authorized_assistants: {
       label: '已授權的 AI 助理',

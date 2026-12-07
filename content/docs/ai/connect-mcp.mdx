@@ -148,12 +148,16 @@ doors — which one you have depends on your permissions:
   Setup sidebar. The Setup app requires the `setup.access` permission, so this
   door alone is not enough for an ordinary member; the Account one needs none.
 
-On the page, the **Create key** button sits at the bottom under *API keys*. The
-new key is shown **once**, together with a ready-to-paste `x-api-key: osk_...`
-header line and its `Authorization: Bearer osk_...` form — copy it before you
-dismiss the panel. The same page carries copy-paste connect snippets for
-claude.ai and Claude Desktop, Claude Code, Codex, Cursor, WorkBuddy, Doubao Work
-and QwenWork, and a download link for the app's `SKILL.md`.
+On the page, **New API key** sits at the bottom of the **Connected** panel (under
+the steps on a phone; the *Scripts or CI* link below the steps opens it too). The
+key must be named, and is shown **once** with a copy button; **Show request
+headers** reveals the ready-to-paste `Authorization: Bearer osk_...` and
+`x-api-key: osk_...` lines — copy the key before you dismiss it. The same panel
+lists the AI assistants you authorized and the keys that still work, each with
+a **Revoke** that asks in the row and takes effect at once. The page's steps
+carry the connect instructions for claude.ai and Claude Desktop, Claude Code,
+Codex, Cursor, WorkBuddy, Doubao Work and QwenWork, one assistant at a time, and
+a download link for the app's `SKILL.md` sits below them.
 
 Your own keys are listed (prefix only) and revoked under **Account → Developer
 → API Keys**. Platform admins get the tenant-wide list at **Setup →

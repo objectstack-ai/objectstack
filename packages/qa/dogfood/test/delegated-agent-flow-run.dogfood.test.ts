@@ -1,0 +1,250 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [ADR-0090 D10] A flow run an OAuth-delegated agent starts at a launch door
+// runs as that delegation: the delegator's grants and the agent's scope
+// ceiling both bound every data operation inside a `runAs: 'user'` run, as
+// they bound the agent's own request.
+//
+// Against a booted stack with REAL OAuth access tokens (DCR → authorize with
+// the MCP resource → consent → token) for a plain member, through both doors
+// an agent starts a flow by:
+//
+//   - MCP `run_action` on an AI-exposed `type: 'flow'` action;
+//   - MCP `run_action` on an AI-exposed `type: 'api'` action whose target is
+//     the flow trigger route, served with the per-forward credential.
+//
+// Directions decided before running:
+//   - CONTROL first: the member's own request is refused on the vault (no
+//     grant) and on a ledger update (read only), and admitted on a note;
+//   - the agent's run is refused where the member is (vault create, vault
+//     read, ledger update), at both doors, and nothing is written;
+//   - a read-only agent's run is refused a note create the member may make
+//     (flow action door); at the api action door the forward's scope gate
+//     refuses it before any run starts;
+//   - POSITIVE: a write agent's run creates a note and edits the member's own
+//     note, at both doors.
+
+import { createHash, randomBytes } from 'node:crypto';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { MCPServerPlugin } from '@objectstack/mcp';
+import { defineStack } from '@objectstack/spec';
+import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+
+const SYS = { isSystem: true } as const;
+const rowsOf = (r: any): any[] => (Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : []);
+const REDIRECT_URI = 'http://127.0.0.1:33419/callback';
+const MEMBER = { email: 'dlgf-member@verify.test', password: 'Member-Pass-123' };
+const WRITE_SCOPE = 'openid profile email offline_access data:read data:write actions:execute';
+const READ_SCOPE = 'openid profile email offline_access data:read actions:execute';
+const ai = (description: string) => ({ exposed: true, description });
+
+/** start → one data node → end, run as the starting user. */
+const flow = (name: string, node: Record<string, unknown>) => ({
+  name, label: name, type: 'autolaunched', status: 'active', runAs: 'user',
+  nodes: [{ id: 'start', type: 'start', label: 'Start' }, node, { id: 'end', type: 'end', label: 'End' }],
+  edges: [{ id: 'e1', source: 'start', target: node.id }, { id: 'e2', source: node.id, target: 'end' }],
+});
+const FLOWS = [
+  flow('dlgf_make_vault', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_vault', fields: { title: 'by flow' } } }),
+  flow('dlgf_edit_ledger', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_ledger', filter: { title: 'ledger' }, fields: { title: 'changed' } } }),
+  flow('dlgf_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_note', fields: { title: 'by flow' } } }),
+  flow('dlgf_read_vault', { id: 'rd', type: 'get_record', label: 'rd', config: { objectName: 'dlgf_vault', filter: { title: 'any' }, outputVariable: 'found' } }),
+  flow('dlgf_edit_own_note', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_note', filter: { id: 'dlgf_own_note' }, fields: { status: 'edited' } } }),
+];
+
+const flowAction = (target: string) => ({
+  name: `run_${target}`, label: target, type: 'flow', target, locations: ['record_page'],
+  ai: ai(`Run the ${target} flow for this note.`),
+});
+const triggerAction = (target: string) => ({
+  name: `fwd_${target}`, label: target, type: 'api', method: 'POST', target: `/api/v1/automation/${target}/trigger`,
+  locations: ['record_page'], ai: ai(`Start the ${target} flow through its trigger route.`),
+});
+
+const text = () => Field.text({ label: 'Title' });
+const note = ObjectSchema.create({
+  name: 'dlgf_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text(), status: Field.text({ label: 'Status' }) },
+  actions: FLOWS.flatMap((f) => [flowAction(f.name), triggerAction(f.name)]),
+} as never);
+const vault = ObjectSchema.create({ name: 'dlgf_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { title: text() } } as never);
+const ledger = ObjectSchema.create({ name: 'dlgf_ledger', label: 'Ledger', sharingModel: 'public_read_write', fields: { title: text() } } as never);
+
+const stackConfig = defineStack({
+  manifest: {
+    id: 'com.dogfood.delegated-agent-flow-run', namespace: 'dlgf', version: '0.0.0', type: 'app',
+    name: 'Delegated agent flow run', description: 'A member, three objects, flows an agent starts on the member\'s behalf.',
+  },
+  requires: ['automation'],
+  objects: [note, vault, ledger],
+  flows: FLOWS,
+} as never);
+
+/** Every member: notes in full, the ledger read-only, the vault not at all. */
+const baselineSet: PermissionSet = PermissionSetSchema.parse({
+  name: 'dlgf_baseline', label: 'Delegated agent flow run baseline',
+  objects: {
+    dlgf_note: { allowRead: true, allowCreate: true, allowEdit: true },
+    dlgf_ledger: { allowRead: true },
+  },
+});
+
+describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its ceiling and its delegator, at both doors', () => {
+  let stack: VerifyStack;
+  let ql: any;
+  let memberSession: string;
+  let writeAgent: string;
+  let readAgent: string;
+  let noteId: string;
+  let priorOidc: string | undefined;
+
+  const count = async (object: string) => rowsOf(await ql.find(object, { context: SYS })).length;
+  const ledgerTitle = async () => rowsOf(await ql.find('dlgf_ledger', { context: SYS }))[0]?.title;
+  const runAction = async (token: string, actionName: string) => {
+    const res = await stack.api('/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_action', arguments: { actionName, objectName: 'dlgf_note', recordId: noteId } } }),
+    });
+    const parsed: any = JSON.parse(await res.text());
+    const content = parsed?.result?.content?.[0]?.text;
+    let body: any;
+    try { body = content ? JSON.parse(content) : parsed; } catch { body = { text: content }; }
+    return { isError: parsed?.result?.isError === true, body, raw: JSON.stringify(parsed) };
+  };
+
+  /** A run the security plugin refused inside: the run fails, and its inner refusal is the permission refusal. */
+  const RUN_REFUSED = { code: 'FLOW_FAILED', status: 400, details: { innerRefusal: { code: 'PERMISSION_DENIED' } } };
+
+  const mintAgentToken = async (scope: string): Promise<string> => {
+    const authSvc: any = await stack.kernel.getServiceAsync('auth');
+    const resource = authSvc.getMcpResourceUrl();
+    const reg = await stack.api('/auth/oauth2/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'dlgf probe', redirect_uris: [REDIRECT_URI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope }),
+    });
+    const regBody: any = await reg.json();
+    expect(reg.status, JSON.stringify(regBody)).toBe(201);
+    const signin = await stack.api('/auth/sign-in/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(MEMBER) });
+    const cookie = ((signin.headers as any).getSetCookie() as string[]).map((c) => c.split(';')[0]).join('; ');
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const qs = new URLSearchParams({ client_id: regBody.client_id, redirect_uri: REDIRECT_URI, response_type: 'code', scope, state: 'st', code_challenge: challenge, code_challenge_method: 'S256', resource });
+    const az = await stack.api(`/auth/oauth2/authorize?${qs}`, { headers: { cookie }, redirect: 'manual' });
+    const loc = az.headers.get('location') ?? '';
+    let code = new URL(loc, 'http://localhost:3000').searchParams.get('code');
+    if (!code) {
+      const consent = await stack.api('/auth/oauth2/consent', { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' }, body: JSON.stringify({ accept: true, oauth_query: loc.slice(loc.indexOf('?')) }) });
+      const cb: any = await consent.json().catch(() => null);
+      code = new URL(cb?.redirect_uri ?? cb?.url).searchParams.get('code');
+    }
+    const tok = await stack.api('/auth/oauth2/token', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: code!, redirect_uri: REDIRECT_URI, client_id: regBody.client_id, code_verifier: verifier, resource }).toString(),
+    });
+    const tj: any = await tok.json();
+    expect(tok.status, JSON.stringify(tj)).toBe(200);
+    return tj.access_token;
+  };
+
+  beforeAll(async () => {
+    priorOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
+    process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    stack = await bootStack(stackConfig as unknown as Parameters<typeof bootStack>[0], {
+      security: new SecurityPlugin({
+        defaultPermissionSets: [...securityDefaultPermissionSets, baselineSet],
+        fallbackPermissionSet: baselineSet.name,
+      }),
+      extraPlugins: [new MCPServerPlugin()],
+    });
+    ql = await stack.kernel.getServiceAsync('objectql');
+    await stack.signIn();
+    memberSession = await stack.signUp(MEMBER.email, MEMBER.password);
+    const created = await stack.apiAs(memberSession, 'POST', '/data/dlgf_note', { title: 'anchor' });
+    const cj: any = await created.json();
+    noteId = String(cj?.data?.id ?? cj?.id ?? cj?.record?.id);
+    const org = rowsOf(await ql.find('sys_organization', { context: SYS }))[0]?.id;
+    await ql.insert('dlgf_ledger', { title: 'ledger' }, { context: { ...SYS, tenantId: org } });
+    const anchor = rowsOf(await ql.find('dlgf_note', { where: { id: noteId }, context: SYS }))[0];
+    await ql.insert('dlgf_note', { id: 'dlgf_own_note', title: 'own', owner_id: anchor?.owner_id }, { context: { ...SYS, tenantId: org } });
+    writeAgent = await mintAgentToken(WRITE_SCOPE);
+    readAgent = await mintAgentToken(READ_SCOPE);
+  }, 300_000);
+
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (priorOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED; else process.env.OS_OIDC_PROVIDER_ENABLED = priorOidc;
+  });
+
+  it('CONTROL: the member\'s own request is refused on the vault and a ledger update, and admitted on a note', async () => {
+    expect(noteId).toMatch(/\S/);
+    expect(noteId).not.toBe('undefined');
+    expect(await ledgerTitle()).toBe('ledger');
+    expect((await stack.apiAs(memberSession, 'POST', '/data/dlgf_vault', { title: 'direct' })).status).toBe(403);
+    expect(await count('dlgf_vault')).toBe(0);
+    const ledgerId = rowsOf(await ql.find('dlgf_ledger', { context: SYS }))[0].id;
+    expect((await stack.apiAs(memberSession, 'PATCH', `/data/dlgf_ledger/${ledgerId}`, { title: 'direct' })).status).toBe(403);
+    expect(await ledgerTitle()).toBe('ledger');
+  });
+
+  for (const [door, prefix] of [['the flow action door', 'run_'], ['the api action door forwarding to the trigger route', 'fwd_']] as const) {
+    describe(door, () => {
+      it('a write agent\'s run is refused a create on an object the member holds no grant on, and writes nothing', async () => {
+        const r = await runAction(writeAgent, `${prefix}dlgf_make_vault`);
+        expect(r.isError, r.raw).toBe(true);
+        expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
+        expect(await count('dlgf_vault')).toBe(0);
+      });
+
+      it('a write agent\'s run is refused an update of an object the member may only read', async () => {
+        const r = await runAction(writeAgent, `${prefix}dlgf_edit_ledger`);
+        expect(r.isError, r.raw).toBe(true);
+        expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
+        expect(await ledgerTitle()).toBe('ledger');
+      });
+
+      if (prefix === 'run_') {
+        it('a read-only agent\'s run is refused a note create the member may make', async () => {
+          const before = await count('dlgf_note');
+          const r = await runAction(readAgent, `${prefix}dlgf_make_note`);
+          expect(r.isError, r.raw).toBe(true);
+          expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
+          expect(await count('dlgf_note')).toBe(before);
+        });
+      } else {
+        it('a read-only agent\'s forward to the trigger route is refused by the scope gate before any run, and writes nothing', async () => {
+          const before = await count('dlgf_note');
+          const r = await runAction(readAgent, `${prefix}dlgf_make_note`);
+          expect(r.isError, r.raw).toBe(true);
+          expect(r.body.error, r.raw).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+          expect(await count('dlgf_note')).toBe(before);
+        });
+      }
+
+      it('a write agent\'s run is refused a read of an object the member holds no grant on', async () => {
+        const r = await runAction(writeAgent, `${prefix}dlgf_read_vault`);
+        expect(r.isError, r.raw).toBe(true);
+        expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
+      });
+
+      it('POSITIVE: a write agent\'s run edits the member\'s own note', async () => {
+        await ql.update('dlgf_note', { id: 'dlgf_own_note', status: null }, { context: SYS });
+        const r = await runAction(writeAgent, `${prefix}dlgf_edit_own_note`);
+        expect(r.isError, r.raw).toBe(false);
+        const own = rowsOf(await ql.find('dlgf_note', { where: { id: 'dlgf_own_note' }, context: SYS }))[0];
+        expect(own?.status).toBe('edited');
+        expect(own?.owner_id, 'the row is the member\'s own').toBe(rowsOf(await ql.find('dlgf_note', { where: { id: noteId }, context: SYS }))[0]?.owner_id);
+        expect(own?.owner_id).toMatch(/\S/);
+      });
+
+      it('POSITIVE: a write agent\'s run creates a note the member may create', async () => {
+        const before = await count('dlgf_note');
+        const r = await runAction(writeAgent, `${prefix}dlgf_make_note`);
+        expect(r.isError, r.raw).toBe(false);
+        expect(await count('dlgf_note')).toBe(before + 1);
+      });
+    });
+  }
+});

@@ -247,6 +247,22 @@ version-controlled authoring view; the env-admin door is the cross-cutting, live
 view. The same underlying `sys_permission_set` / assignment records are reached from both, but
 each door only writes what it owns.
 
+> **Note (2026-12-06, [#36910](https://github.com/objectstack-ai/objectstack/issues/36910)) — the package door is no longer a pillar; D6 and D7 stand.**
+> [ADR-0084](./0084-application-builder-information-architecture.md) was amended in place: the four pillars are groups of one left menu
+> ([Amendment (2026-11-24)](./0084-application-builder-information-architecture.md#amendment-2026-11-24)) and Studio has no top bar
+> ([Amendment (2026-11-26)](./0084-application-builder-information-architecture.md#amendment-2026-11-26)).
+> [ADR-0146 D1](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md#d1) gives every metadata item one editor, in Studio. So the door D7's first row
+> calls the "**Package** Access pillar (`/studio/:packageId/access`)" is, today, the package's Permission
+> Set list under the menu's Access group, `/studio/:packageId/metadata/permission`, and each set's own
+> page, `/studio/:packageId/metadata/permission/:name`. The bare old address redirects to that list; with
+> a `?surface=` deep link it lands on the set, or on the sharing overview, that the link named. What D6
+> decides is unchanged: the package door writes a draft stamped with its package, and never saves the
+> active item directly. How that draft goes live is ADR-0146 D1's *One save model*: a person's Save takes
+> effect at once, as it has in the designers since epic
+> [#36510](https://github.com/objectstack-ai/objectstack/issues/36510). The environment-admin door of
+> D7's second row is where the Re-evaluation (2026-07-16) below and ADR-0146 D1 leave it; this note does
+> not move it.
+
 ---
 
 ## Change list (phased — each phase independently shippable)

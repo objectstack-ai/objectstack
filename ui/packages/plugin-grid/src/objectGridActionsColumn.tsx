@@ -14,6 +14,9 @@ import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
 import type { RowApprovalLocks } from './hooks/useRowApprovalLocks';
 import { resolveLegacyRowActions } from './resolveLegacyRowActions';
 import { RowActionMenu, planRowActionMenu, type RowActionMenuProps } from './components/RowActionMenu';
+import {
+  RowActionsOverlay, ROW_ACTIONS_OVERLAY_CELL_CLASSES, ROW_ACTIONS_OVERLAY_HEADER_CLASSES,
+} from './objectGridRowActionsOverlay';
 import { rowRecordId } from './objectGridLinkCell';
 import { useGridTranslation } from './objectGridTranslations';
 import type { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
@@ -178,6 +181,7 @@ export function resolveObjectGridActionsColumn({
   wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
   recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
   deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions = false, drawRowControls = true,
+  rowActionsPlacement = 'column',
 }: RowActionOfferInputs & {
   persistedColumns: ReturnType<typeof resolveObjectGridPersistedColumns>['persistedColumns'];
   /**
@@ -198,6 +202,14 @@ export function resolveObjectGridActionsColumn({
    * actions there, so the row keeps its own.
    */
   drawRowControls?: boolean;
+  /**
+   * objectstack#40009 — where the row's actions are drawn: `'column'`, the
+   * right-pinned Actions column; `'overlay'`, a column of no width whose cells
+   * hold the actions at the row's right edge, shown on hover, on focus and
+   * while the row's menu is open (`./objectGridRowActionsOverlay`). `ObjectGrid`
+   * passes `'overlay'` when its host asks for it and while the table overflows.
+   */
+  rowActionsPlacement?: 'column' | 'overlay';
 }) {
   const {
     hasActions, hasRowActions, maxInlineRowActions, rowCrudVerdicts, rowOffersAction, anyRowOffersAction,
@@ -296,25 +308,39 @@ export function resolveObjectGridActionsColumn({
     };
   };
 
-  const columnsWithActions = drawActionsColumn ? [
-    ...persistedColumns,
-    {
-      header: t('grid.actions'),
-      accessorKey: '_actions',
-      // Size to the buttons it holds (never the 80px char-estimate floor) and
-      // don't clip — otherwise multiple inline actions (e.g. Open + Upgrade)
-      // overflow the fixed-width cell and the leftmost button gets cut off.
-      fitContent: true,
-      align: 'right',
-      // Stick to the right edge so the actions stay reachable when a wide table
-      // scrolls horizontally (otherwise the last column sits past the scroll
-      // extent and is hidden). Excluded from the frozen-column decision below so
-      // this auto-pin doesn't cancel the default left-freeze of the first column.
-      pinned: 'right',
-      cell: (_value: any, row: any) => <RowActionMenu {...rowActionMenuProps(row)} />,
-      sortable: false,
-    },
-  ] : persistedColumns;
+  const actionsColumn = !drawActionsColumn
+    ? undefined
+    : rowActionsPlacement === 'overlay'
+      ? {
+          // The label stays for assistive technology; the header cell hides it
+          // from view (`ROW_ACTIONS_OVERLAY_HEADER_CLASSES`).
+          header: t('grid.actions'),
+          accessorKey: '_actions',
+          // Sized to its content, which is positioned out of flow: no width.
+          fitContent: true,
+          pinned: 'right',
+          className: ROW_ACTIONS_OVERLAY_HEADER_CLASSES,
+          cellClassName: ROW_ACTIONS_OVERLAY_CELL_CLASSES,
+          cell: (_value: any, row: any) => <RowActionsOverlay {...rowActionMenuProps(row)} />,
+          sortable: false,
+        }
+      : {
+          header: t('grid.actions'),
+          accessorKey: '_actions',
+          // Size to the buttons it holds (never the 80px char-estimate floor) and
+          // don't clip — otherwise multiple inline actions (e.g. Open + Upgrade)
+          // overflow the fixed-width cell and the leftmost button gets cut off.
+          fitContent: true,
+          align: 'right',
+          // Stick to the right edge so the actions stay reachable when a wide table
+          // scrolls horizontally (otherwise the last column sits past the scroll
+          // extent and is hidden). Excluded from the frozen-column decision below so
+          // this auto-pin doesn't cancel the default left-freeze of the first column.
+          pinned: 'right',
+          cell: (_value: any, row: any) => <RowActionMenu {...rowActionMenuProps(row)} />,
+          sortable: false,
+        };
+  const columnsWithActions = actionsColumn ? [...persistedColumns, actionsColumn] : persistedColumns;
 
   // --- Pinned column reordering ---
   // Reorder: pinned:'left' first, unpinned middle, pinned:'right' last
@@ -352,5 +378,11 @@ export function resolveObjectGridActionsColumn({
     rowOffersAction: (row: any): boolean => (hasActions || hasRowActions) && rowOffersAction(row),
     columnsWithActions, hasActions, hasPinnedColumns, hasUserPinnedColumns, pinnedLeftCols,
     pinnedRightCols, unpinnedCols, rightPinnedClasses, rightPinnedCellClasses, userLeftPinnedCount,
+    /**
+     * objectstack#40009 — the overlay placement's column, which carries its
+     * own classes: `ObjectGrid` draws it as it is, without the right-pinned
+     * column's padding, edge rule and seam shadow.
+     */
+    overlayActionsColumn: rowActionsPlacement === 'overlay' ? actionsColumn : undefined,
   };
 }

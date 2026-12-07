@@ -4,7 +4,8 @@
  * The workbench home (`workbench:home`): the component the built-in workbench
  * app's Home menu entry mounts. Pins the section order the design fixes —
  * greeting, ask-AI slot, the app Dock, today's three columns (approvals, tasks,
- * notifications), recents, the empty environment's 「Add app」 doors — the
+ * notifications), recents on a phone only (from 768 px up the sidebar lists
+ * them, objectstack#39948), the empty environment's 「Add app」 doors — the
  * Dock itself (product apps only, in the switcher's order, as many as fit, then
  * 「All apps」), that no right rail is drawn, and what an administrator and a
  * member read on an environment with no product app.
@@ -122,8 +123,8 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
-import { WorkbenchAskSlot, WORKBENCH_ASK_ACCEPTED_FILE_TYPES } from '../WorkbenchAskSlot';
-import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES } from '@object-ui/plugin-chatbot';
+import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
@@ -166,7 +167,16 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  setViewportWidth(1024);
 });
+
+/** The window's width; the test DOM starts at 1024 px, a desktop. */
+function setViewportWidth(width: number) {
+  (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM.setViewport({
+    width,
+    height: 900,
+  });
+}
 
 /** The `data-testid`s of the page's sections, in document order. */
 function sectionOrder(): string[] {
@@ -189,7 +199,20 @@ describe('WorkbenchHomePage', () => {
     expect(getAppComponent('workbench:home')).toBeTruthy();
   });
 
-  it('draws greeting, ask-AI slot, the app Dock, today, then recents', () => {
+  it('draws greeting, ask-AI slot, the app Dock, then today; from 768 px up no recents block (objectstack#39948)', () => {
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual([
+      'home-work-summary',
+      'workbench-ask-slot',
+      'workbench-app-dock',
+      'workbench-today',
+    ]);
+    // The ask slot holds the ask-AI box (objectstack#39878).
+    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
+  });
+
+  it('a phone keeps the recents block, after today (objectstack#39948)', () => {
+    setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
@@ -198,8 +221,13 @@ describe('WorkbenchHomePage', () => {
       'workbench-today',
       'home-recent',
     ]);
-    // The ask slot holds the ask-AI box (objectstack#39878).
-    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
+    expect(within(screen.getByTestId('home-recent')).getAllByTestId('home-recent-row')).toHaveLength(1);
+  });
+
+  it('the breakpoint is 768 px: at exactly 768 px the block is gone (objectstack#39948)', () => {
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
   });
 
   it("draws today's three columns: approvals, tasks, notifications", () => {
@@ -233,8 +261,9 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
   });
 
-  it('draws no 「Recently accessed」 strip until there is a recent item', () => {
+  it('draws no 「Recent」 strip on a phone until there is a recent item', () => {
     recentFixture = [];
+    setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
     expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock', 'workbench-today']);
@@ -259,7 +288,7 @@ describe('WorkbenchHomePage', () => {
     );
     expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
-    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('home-recent') + 1);
+    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('workbench-today') + 1);
     const dock = screen.getByTestId('workbench-app-dock');
     expect(within(dock).queryAllByRole('link')).toHaveLength(0);
     expect(within(dock).queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
@@ -590,7 +619,6 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
 
   it("offers the drawer composer's files: its accept list, several at a time, behind a named attach button", () => {
     renderInDrawerHost();
-    expect(WORKBENCH_ASK_ACCEPTED_FILE_TYPES).toBe(CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
     const picker = screen.getByTestId('workbench-ask-file-input');
     expect(picker).toHaveAttribute('accept', CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
     expect(picker).toHaveAttribute('multiple');
@@ -616,6 +644,33 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
     // They left with the question: the box is empty again.
     expect(attached()).toEqual([]);
     expect(input().value).toBe('');
+  });
+
+  it("refuses a picked file the composer refuses, in the composer's band, and attaches the rest", () => {
+    renderInDrawerHost();
+    const pdf = new File(['%PDF'], 'contract.pdf', { type: 'application/pdf' });
+    const huge = new File(['x'], 'scan.png', { type: 'image/png' });
+    Object.defineProperty(huge, 'size', { value: CHAT_COMPOSER_MAX_FILE_SIZE + 1 });
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+    attach(pdf, huge, sheet);
+    expect(attached()).toEqual(['deals.csv']);
+    const notice = screen.getByTestId('chat-attachment-refused');
+    expect(notice).toHaveTextContent('«fields.file.typeNotAccepted»');
+    expect(notice).toHaveTextContent('«chatbot.composer.fileTooLarge»');
+    // Closed by its own button; the attached file stays.
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+    expect(attached()).toEqual(['deals.csv']);
+  });
+
+  it('a send clears the refusal band', () => {
+    renderInDrawerHost();
+    attach(new File(['%PDF'], 'contract.pdf', { type: 'application/pdf' }));
+    expect(screen.getByTestId('chat-attachment-refused')).toBeInTheDocument();
+    expect(attached()).toEqual([]);
+    fireEvent.change(input(), { target: { value: 'What changed this week?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
   });
 
   it('files alone send nothing: the box asks a question', () => {

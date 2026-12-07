@@ -80,6 +80,10 @@ const ja = {
     collapse: '折りたたむ',
     addToFavorites: "お気に入りに追加",
     removeFromFavorites: "お気に入りから削除",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}} でお気に入り登録済み",
+    openInApp: "{{app}} で開く",
+    unstar: "お気に入りを解除",
     loading: "読み込み中…",
     save: "保存",
     discard: "破棄",
@@ -1425,6 +1429,15 @@ const ja = {
   },
   detail: {
     editInlineHint: "ダブルクリックで編集",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '編集モード',
+    longContentWrite: '編集',
+    longContentPreview: 'プレビュー',
+    longContentExpand: '展開',
+    longContentHint: '{{modifier}}↵ で保存 · Esc でキャンセル',
+    longContentDiscardPrompt: '変更を破棄しますか？',
+    longContentKeepEditing: '編集を続ける',
+    longContentDiscard: '破棄',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
     unknownUser: "不明",
@@ -2229,6 +2242,11 @@ const ja = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'まだ読み込んでいます',
+      retrying: '読み込みに時間がかかっています。再試行しています…',
+      failed: 'サーバーが応答しないため、このページを読み込めませんでした。',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
@@ -3258,6 +3276,15 @@ const ja = {
       socialButton: "{provider} で新規登録",
       orText: "またはメールアドレスで続行",
       captchaRetry: "再試行",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "アカウントを作成すると、{{terms}}と{{privacy}}に同意したことになります。",
+        termsOnly: "アカウントを作成すると、{{terms}}に同意したことになります。",
+        privacyOnly: "アカウントを作成すると、{{privacy}}を確認したことになります。",
+        terms: "利用規約",
+        privacy: "プライバシーポリシー",
+      },
       errors: {
         userExists: "このメールアドレスのアカウントはすでに存在します。代わりにサインインしてください。",
         selfRegistrationClosed: "このシステムではセルフ登録を受け付けていません。管理者に招待を依頼してください。",
@@ -3320,7 +3347,7 @@ const ja = {
     },
     verifyEmail: {
       title: "メールアドレスを確認してください",
-      description: "メールアドレスに確認リンクを送信しました。リンクをクリックしてアカウントを確認してください。",
+      description: "メールアドレスに確認リンクと 6 桁のコードを送信しました。リンクをクリックするか、下にコードを入力してください。",
       sentTo: "送信先：",
       verifyingTitle: "確認中…",
       verifyingDescription: "メールを確認中です。少々お待ちください。",
@@ -3337,7 +3364,12 @@ const ja = {
         "メールアドレスはまだ確認されていません。{{email}} に確認リンクを送信し、リンクをクリックしてアカウントを確認してください。",
       sendButton: "確認メールを送信",
       resending: "送信中…",
-      resent: "メールが送信されました！受信箱を確認してください",
+      codeLabel: "または、メールに記載された 6 桁のコードを入力",
+      codeInvalid: "コードが正しくありません。メールを確認してもう一度お試しください。",
+      codeExpired: "コードの有効期限が切れています。新しいメールを送信して新しいコードを受け取ってください。",
+      codeAttemptsExhausted: "誤ったコードの入力が多すぎます。メールのリンクを使用するか、しばらくしてから新しいメールを送信してください。",
+      codeFailed: "コードを確認できませんでした。もう一度お試しいただくか、メールのリンクを使用してください。",
+      resendIn: "{{seconds}} 秒後に再送信できます",
       resentSuccess: "確認メールが送信されました！",
       resentDescription: "受信箱を確認して確認リンクをクリックしてください。",
       resendFailed: "確認メールを再送信できません",
@@ -3547,7 +3579,8 @@ const ja = {
     default: "マイ組織",
     switch: "組織を切り替え",
     createTitle: "組織の作成",
-    createDescription: "組織はチームで協力するための共有スペースです。",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "組織はチームの共有スペースです。作成すると、チームのアプリとデータを置く環境も同時に用意されます。",
     createButton: "組織を作成",
     nameLabel: "組織名",
     namePlaceholder: "例: Acme Inc",
@@ -3935,7 +3968,7 @@ const ja = {
     appOpened: "{{time}}に起動",
     open: "開く",
     recentApps: {
-      title: "最近アクセスしたもの",
+      title: "最近",
       itemType: {
         object: "オブジェクト",
         dashboard: "ダッシュボード",
@@ -4970,6 +5003,13 @@ const ja = {
       update_record: "レコードを変更する",
       validate_expression: "式が正しいか確認する",
       verify_build: "構築結果を照合する",
+      start_app_building: "アプリの構築を始める",
+      read_skill: "構築ガイドを読む",
+      list_metadata_items: "メタデータ項目を一覧表示する",
+      get_metadata_item: "メタデータ項目を読む",
+      list_drafts: "未公開の下書きを一覧表示する",
+      save_metadata_draft: "下書きとして保存する",
+      delete_metadata_draft: "下書きを破棄する",
     },
     toolState: {
       agentActivity: "エージェントの動作",
@@ -4988,6 +5028,8 @@ const ja = {
       stepCount_other: "{{count}} ステップ",
       expand: "ステップを表示",
       collapse: "ステップを隠す",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "回答を作成しています…",
     },
     build: {
       issuesSummary: "この構築には、使えるようになる前に修正が必要な部分があります。「問題を修正して」と返信すると、アシスタントが修正します。",

@@ -30,6 +30,13 @@ export const ar: TranslationData = {
         grp_account_security: { label: 'الأمان' },
         grp_account_developer: { label: 'المطوّر' },
         grp_account_ai_assistant: { label: 'مساعد الذكاء الاصطناعي' },
+        grp_account_menu: { label: 'قائمة الحساب' },
+        grp_account_menu_organization: { label: 'المؤسسة' },
+        grp_account_menu_admin: { label: 'الإدارة' },
+        nav_account_menu_organizations: { label: 'مؤسساتي' },
+        nav_account_menu_create_organization: { label: 'إنشاء مؤسسة' },
+        nav_account_menu_settings: { label: 'إعدادات الحساب' },
+        nav_account_menu_setup: { label: 'الإعداد' },
         nav_account_profile: { label: 'الملف الشخصي' },
         nav_account_mobile_app: { label: 'تطبيق الجوال' },
         nav_account_notifications: { label: 'الإشعارات' },
@@ -270,7 +277,7 @@ export const ar: TranslationData = {
     },
     connect_agent: {
       label: 'ربط مساعد ذكاء اصطناعي',
-      subtitle: 'امنح أي عميل ذكاء اصطناعي يدعم MCP وصولًا محكومًا إلى هذا النظام — كل استدعاء يُنفَّذ بأذونات المستدعي نفسه وأمانه على مستوى الصف.',
+      subtitle: 'ابحث عن البيانات وأنجز المهام في هذا النظام مباشرةً من Claude وDoubao ومساعدي الذكاء الاصطناعي الآخرين.',
     },
     authorized_assistants: {
       label: 'مساعدو الذكاء الاصطناعي المصرّح لهم',

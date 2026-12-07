@@ -80,6 +80,10 @@ const ko = {
     collapse: '접기',
     addToFavorites: "즐겨찾기에 추가",
     removeFromFavorites: "즐겨찾기에서 제거",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}}에서 즐겨찾기됨",
+    openInApp: "{{app}}에서 열기",
+    unstar: "즐겨찾기 해제",
     loading: "로딩 중…",
     save: "저장",
     discard: "버리기",
@@ -1425,6 +1429,15 @@ const ko = {
   },
   detail: {
     editInlineHint: "더블클릭하여 편집",
+    // The record page's long-content panel (objectstack#40011).
+    longContentMode: '편집 모드',
+    longContentWrite: '작성',
+    longContentPreview: '미리 보기',
+    longContentExpand: '펼치기',
+    longContentHint: '{{modifier}}↵ 저장 · Esc 취소',
+    longContentDiscardPrompt: '변경 사항을 버릴까요?',
+    longContentKeepEditing: '계속 편집',
+    longContentDiscard: '버리기',
     systemActor: "시스템",
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
     unknownUser: "알 수 없음",
@@ -2229,6 +2242,11 @@ const ko = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '아직 불러오는 중',
+      retrying: '불러오기가 느립니다. 다시 시도하는 중…',
+      failed: '서버가 응답하지 않아 이 페이지를 불러오지 못했습니다.',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio를 열려면 App Studio 접근 권한이 필요합니다. 관리자가 '설정 → 권한 집합 할당'에서 권한 세트로 부여할 수 있습니다.",
@@ -3256,6 +3274,15 @@ const ko = {
       socialButton: "{provider} 계정으로 가입",
       orText: "또는 이메일로 계속",
       captchaRetry: "다시 시도",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "계정을 만들면 {{terms}} 및 {{privacy}}에 동의하는 것으로 간주됩니다.",
+        termsOnly: "계정을 만들면 {{terms}}에 동의하는 것으로 간주됩니다.",
+        privacyOnly: "계정을 만들면 {{privacy}}을(를) 확인한 것으로 간주됩니다.",
+        terms: "서비스 약관",
+        privacy: "개인정보 처리방침",
+      },
       errors: {
         userExists: "해당 이메일로 이미 계정이 존재합니다. 로그인해 보세요.",
         selfRegistrationClosed: "이 시스템에서는 직접 가입을 받지 않습니다. 관리자에게 초대를 요청하세요.",
@@ -3318,7 +3345,7 @@ const ko = {
     },
     verifyEmail: {
       title: "이메일 주소 확인",
-      description: "이메일 주소로 확인 링크를 보냈습니다. 링크를 클릭하여 계정을 확인하세요.",
+      description: "이메일 주소로 확인 링크와 6자리 코드를 보냈습니다. 링크를 클릭하거나 아래에 코드를 입력하세요.",
       sentTo: "전송 대상:",
       verifyingTitle: "확인 중…",
       verifyingDescription: "이메일을 확인하고 있습니다. 잠시 기다리세요.",
@@ -3335,7 +3362,12 @@ const ko = {
         "이메일 주소가 아직 확인되지 않았습니다. {{email}}(으)로 확인 링크를 보낸 후 링크를 클릭하여 계정을 확인하세요.",
       sendButton: "확인 이메일 보내기",
       resending: "전송 중…",
-      resent: "이메일이 전송되었습니다! 받은 편지함을 확인하세요",
+      codeLabel: "또는 이메일의 6자리 코드를 입력하세요",
+      codeInvalid: "코드가 올바르지 않습니다. 이메일을 확인하고 다시 시도하세요.",
+      codeExpired: "코드가 만료되었습니다. 새 이메일을 보내 새 코드를 받으세요.",
+      codeAttemptsExhausted: "잘못된 코드를 너무 많이 입력했습니다. 이메일의 링크를 사용하거나 나중에 새 이메일을 보내세요.",
+      codeFailed: "코드를 확인할 수 없습니다. 다시 시도하거나 이메일의 링크를 사용하세요.",
+      resendIn: "{{seconds}}초 후 다시 보내기",
       resentSuccess: "확인 이메일이 전송되었습니다!",
       resentDescription: "받은 편지함을 확인하고 확인 링크를 클릭하세요.",
       resendFailed: "확인 이메일을 다시 보낼 수 없습니다",
@@ -3545,7 +3577,8 @@ const ko = {
     default: "내 조직",
     switch: "조직 전환",
     createTitle: "조직 만들기",
-    createDescription: "조직은 팀이 협업할 수 있는 공유 공간입니다.",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "조직은 팀이 함께 쓰는 공간입니다. 조직을 만들면 팀의 앱과 데이터가 있는 환경도 함께 준비됩니다.",
     createButton: "조직 생성",
     nameLabel: "조직 이름",
     namePlaceholder: "예: Acme Inc",
@@ -3932,7 +3965,7 @@ const ko = {
     appOpened: "{{time}}에 열람",
     open: "열기",
     recentApps: {
-      title: "최근 열린 항목",
+      title: "최근",
       itemType: {
         object: "오브젝트",
         dashboard: "대시보드",
@@ -4967,6 +5000,13 @@ const ko = {
       update_record: "레코드 변경하기",
       validate_expression: "표현식이 맞는지 확인하기",
       verify_build: "빌드 결과 대조하기",
+      start_app_building: "앱 구축 시작하기",
+      read_skill: "구축 가이드 읽기",
+      list_metadata_items: "메타데이터 항목 나열하기",
+      get_metadata_item: "메타데이터 항목 읽기",
+      list_drafts: "게시 대기 중인 초안 나열하기",
+      save_metadata_draft: "초안으로 저장하기",
+      delete_metadata_draft: "초안 삭제하기",
     },
     toolState: {
       agentActivity: "에이전트 활동",
@@ -4985,6 +5025,8 @@ const ko = {
       stepCount_other: "{{count}}단계",
       expand: "단계 보기",
       collapse: "단계 숨기기",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "답변을 작성하는 중…",
     },
     build: {
       issuesSummary: "이번 빌드에는 사용하기 전에 수정해야 할 부분이 있습니다. \"문제를 수정해 줘\"라고 답하면 어시스턴트가 수정합니다.",

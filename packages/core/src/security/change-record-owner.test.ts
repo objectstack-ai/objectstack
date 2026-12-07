@@ -7,7 +7,9 @@ import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { OWNER_FIELD_DEF, QUEUE_FIELD_DEF } from '@objectstack/spec/data';
 import {
   CHANGE_OWNER_DISABLED,
+  CHANGE_OWNER_NOTIFICATION_TEXT,
   CHANGE_OWNER_NOTIFICATION_TOPIC,
+  CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR,
   changeOwnerOffReason,
   changeRecordOwner,
   changeRecordsOwner,
@@ -819,5 +821,43 @@ describe('[#35315 phase 2] the Change Owner cascade', () => {
     expect('cascade' in result).toBe(false);
     expect(engine.calls.some((c) => c.op === 'find' && c.object === 'lead')).toBe(false);
     expect(ownersOf(engine, 'lead_task')).toMatchObject({ t1: 'u_a' });
+  });
+});
+
+/**
+ * [#39650] The topic as the messaging service's topic registry describes it
+ * (ruling 7409753977 on #39412): every text a key of this package's catalog
+ * entries with the English entry as its fallback, and the declared variables
+ * exactly the payload members the notice is sent with. The rendering of each
+ * member through the template grammar, and the texts in every shipped
+ * language, are pinned where the catalog and the grammar live
+ * (`@objectstack/service-messaging`, `change-owner-notification-topic.test.ts`).
+ */
+describe('[#39650] the Change Owner topic descriptor', () => {
+  const texts = [
+    CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR.label,
+    CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR.description,
+    ...CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR.variables.map((v) => v.description),
+  ];
+
+  it('keys every text to a catalog entry, its fallback the English entry', () => {
+    expect(CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR.topic).toBe(CHANGE_OWNER_NOTIFICATION_TOPIC);
+    for (const text of texts) {
+      const id = text.key.replace(/^messages\./, '') as keyof typeof CHANGE_OWNER_NOTIFICATION_TEXT;
+      expect(text.key).toBe(`messages.${id}`);
+      expect(text.fallback).toBe(CHANGE_OWNER_NOTIFICATION_TEXT[id]);
+    }
+    expect(new Set(texts.map((t) => t.key)).size).toBe(texts.length);
+  });
+
+  it('declares exactly the payload members the single and the bulk notice send', async () => {
+    const declared = CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR.variables.map((v) => v.name).sort();
+    const messaging = { emit: vi.fn(async () => SENT) };
+    await changeRecordOwner(fakeEngine(), 'lead', 'l1', { ownerId: 'u_next' }, CALLER, { notify: true, messaging });
+    await changeRecordsOwner(fakeEngine(), 'lead', ['l1', 'l3'], { ownerId: 'u_next' }, CALLER, { notify: true, messaging });
+    expect(messaging.emit).toHaveBeenCalledTimes(2);
+    for (const [input] of messaging.emit.mock.calls as unknown as Array<[{ payload: Record<string, unknown> }]>) {
+      expect(Object.keys(input.payload).sort()).toEqual(declared);
+    }
   });
 });

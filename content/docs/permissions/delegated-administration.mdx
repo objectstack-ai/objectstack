@@ -50,16 +50,22 @@ companion grants do that, and the example carries all of them: the
 `setup.access` capability, without which the delegate is turned away at the
 Setup app ("You don't have access to this app"); read on `sys_user`,
 `sys_business_unit` and `sys_business_unit_member`, so the lookups can pick
-people and units; and CRUD on `sys_user_position`, the assignment rows
-themselves. They may sit on the scope's own set or on any other set the
+people and units (the `sys_business_unit` read is already in the platform
+baseline for every internal member, see below); and CRUD on
+`sys_user_position`, the assignment rows themselves. They may sit on the scope's own set or on any other set the
 delegate holds. In the permission set editor (Studio's **All metadata** area), the Delegated Admin Scope
 block lists the five, marks which ones the set already grants, and adds the
 missing ones to the set in one click.
 
-The scope itself grants read on the business units inside its subtree, and on
-no unit outside it, so a delegate can pick the units it administers without a
-`sys_business_unit` grant. A `sys_business_unit` read grant the delegate holds
-reads as that grant says, as before.
+Every internal member of an organization reads all of its business units
+through the platform baseline (`member_default`, read only), so an internal
+delegate can pick any unit of its organization, the units above and beside its
+scope included. Reading a unit is not administering it: the gate below still
+refuses an assignment outside the scope. Where the baseline does not answer (a
+deployment that composes no platform baseline, or an external delegate), the
+scope itself grants read on the business units inside its subtree, and on no
+unit outside it. A `sys_business_unit` read grant the delegate holds reads as
+that grant says, as before.
 
 ## What the runtime gate enforces
 

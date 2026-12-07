@@ -8866,7 +8866,7 @@ export const ComponentPropsMap = {
   // listed and withdrawn, in Account → Security whether or not MCP is on.
   // Declared on the day the type lands, so no authored key rides the open
   // string arm in silence. Key set measured from the renderer's ACTUAL read
-  // points: the registration discards the schema node (`() => <AuthorizedAssistants />`)
+  // points: the registration discards the schema node (`() => <OwnAuthorizedAssistants />`)
   // and the component takes no props — the person is the session, the rows
   // come from `GET /auth/authorized-clients` — so the accepted key set is
   // EMPTY: strict, refuses every key. The shipped page authors `{}`.

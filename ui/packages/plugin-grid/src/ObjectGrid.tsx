@@ -279,6 +279,15 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   cardFace?: boolean;
   /**
+   * [objectstack#40009] Where the row's actions are drawn. `'column'` (the
+   * default): the right-pinned Actions column while the table fits its box,
+   * the row-edge overlay while it overflows. `'overlay'`: always the overlay —
+   * a column of no width whose cells show the row's actions at its right edge
+   * on hover, on focus and while its menu is open (a related list's enlarged
+   * face asks for it). A HOST prop, never authored metadata.
+   */
+  rowActionsPlacement?: 'column' | 'overlay';
+  /**
    * [objectstack#38895] The fields the phone card's BODY reads, in priority
    * order, in place of the object's `highlightFields`: its amount is the first
    * that draws as money and its subtitle the next three, as for
@@ -1010,6 +1019,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   residentSummaryRow,
   cardFace: hostCardFace,
   cardFields: hostCardFields,
+  rowActionsPlacement: hostRowActionsPlacement,
   summaryRowLead,
   onColumnSummaryPick,
   summaryPickFields,
@@ -2561,12 +2571,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     rowActionMenuProps, rowOffersAction, tableOffersRowActions,
     columnsWithActions, hasActions, hasPinnedColumns, hasUserPinnedColumns, pinnedLeftCols,
     pinnedRightCols, unpinnedCols, rightPinnedClasses, rightPinnedCellClasses, userLeftPinnedCount,
+    overlayActionsColumn,
   } = resolveObjectGridActionsColumn({
     schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
     wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
     recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
     deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions: inlineActionFold.folded,
     drawRowControls: !listPageGrid || selectionAuthoredOff,
+    rowActionsPlacement: hostRowActionsPlacement === 'overlay' || inlineActionFold.actionsOverlay ? 'overlay' : 'column',
   });
 
   // Density-driven cell padding/font (applied to every column so it actually reaches <td>).
@@ -2755,42 +2767,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ? userLeftPinnedCount
     : (schema.frozenColumns ?? 1);
 
-  // objectstack#35446 — while the table overflows its box, the Actions column
-  // is drawn right after the frozen columns and frozen with them, instead of
-  // pinned to the right edge, where it sat over the data column reaching that
-  // edge at rest (`./objectGridInlineActionFold`). Every data column then
-  // scrolls and none is ever covered at rest. An author's own right pin is
-  // the author's layout and stays where it is.
-  const actionsColumn = pinnedRightCols.find((col: any) => col.accessorKey === '_actions');
-  const actionsInFrozenZone = inlineActionFold.actionsFrozen && !!actionsColumn;
-  const scrollingColumns = [...pinnedLeftCols, ...unpinnedCols].map(applyColumnChrome);
-  const actionsFrozenAt = Math.min(declaredFrozenColumns, scrollingColumns.length);
-  const rightPinned = (col: any) => ({
+  // objectstack#40009 — the overlay placement's Actions column carries its own
+  // classes and is drawn as it is (`./objectGridRowActionsOverlay`).
+  const rightPinned = (col: any) => (col === overlayActionsColumn ? col : {
     ...applyColumnChrome(col),
     className: ['px-3', col.className, rightPinnedClasses].filter(Boolean).join(' '),
     cellClassName: [rowHeightCellClass, col.cellClassName, rightPinnedCellClasses].filter(Boolean).join(' '),
   });
-  // The same cell padding as at the right edge; the frozen zone's own sticky
-  // classes, offset and edge rule come from `data-table`.
-  const inFrozenZone = (col: any) => ({
-    ...applyColumnChrome(col),
-    pinned: undefined,
-    className: ['px-3', col.className].filter(Boolean).join(' '),
-    cellClassName: [rowHeightCellClass, col.cellClassName].filter(Boolean).join(' '),
-  });
 
-  const orderedColumns = actionsInFrozenZone
-    ? [
-        ...scrollingColumns.slice(0, actionsFrozenAt),
-        inFrozenZone(actionsColumn),
-        ...scrollingColumns.slice(actionsFrozenAt),
-        ...pinnedRightCols.filter((col: any) => col !== actionsColumn).map(rightPinned),
-      ]
-    : hasPinnedColumns
-      ? [...scrollingColumns, ...pinnedRightCols.map(rightPinned)]
-      : columnsWithActions.map(applyColumnChrome);
-
-  const effectiveFrozenColumns = actionsInFrozenZone ? actionsFrozenAt + 1 : declaredFrozenColumns;
+  const orderedColumns = hasPinnedColumns
+    ? [...pinnedLeftCols, ...unpinnedCols].map(applyColumnChrome).concat(pinnedRightCols.map(rightPinned))
+    : columnsWithActions.map(applyColumnChrome);
 
   // The floor. With no query to replay there is no honest "all N matching", so
   // the escalation is not offered — the same answer as a match set that does not
@@ -4095,7 +4082,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       ? (row: any, _idx: number) => rowTintClass(rowTint?.(row)) ?? getRowClassName(row)
       : undefined,
     rowStyle: schema.conditionalFormatting?.length ? (row: any, _idx: number) => getRowStyle(row) : undefined,
-    frozenColumns: effectiveFrozenColumns,
+    frozenColumns: declaredFrozenColumns,
     onSelectionChange: (rows: any[]) => {
       setSelectedRows(rows);
       onRowSelect?.(rows);
@@ -5301,7 +5288,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         ref={inlineActionFold.hostRef}
         className="flex flex-col flex-1 min-h-0"
         data-row-actions-inline={inlineActionFold.folded ? 'folded' : undefined}
-        data-row-actions-column={inlineActionFold.actionsFrozen ? 'frozen' : undefined}
+        data-row-actions-column={overlayActionsColumn ? 'overlay' : undefined}
       >
         <SchemaRenderer schema={dataTableSchema} />
       </div>

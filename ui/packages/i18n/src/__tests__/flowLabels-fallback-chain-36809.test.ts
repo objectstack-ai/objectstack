@@ -28,7 +28,7 @@
  *    (`flowsLocaleChain`) visits the locales the resolvers visit.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   resolveFlowApprovalStepLabel,
   translateFlow,
@@ -42,6 +42,7 @@ import {
   DECLARED_FLOWS_FALLBACK_KEY,
   flowsLocaleChain,
   flowsResolveOptions,
+  setDeclaredFlowsFetcher,
   withDeclaredFlowsFallback,
   type FlowsTranslation,
   type TranslationResourceReader,
@@ -173,5 +174,76 @@ describe('flowsLocaleChain visits the locales the spec resolvers visit (objectst
     const resolved = resolveFlowApprovalStepLabel(bundle, FLOW, approval.id, undefined, options);
     const walked = flowsLocaleChain(options).find((code) => rows.includes(code));
     expect(walked).toBe(resolved);
+  });
+});
+
+describe('a deferred fallback locale is fetched on the first read (objectstack#39930)', () => {
+  const deferredTree = withDeclaredFlowsFallback(
+    { app: { flows: FR_FLOWS } },
+    { fallbackChain: ['en'], defaultLocale: 'zh-CN', bundles: {}, deferred: ['en'] },
+  );
+
+  function storeWith(tree: Record<string, unknown>) {
+    const instance = createI18n({ defaultLanguage: 'fr', detectBrowserLanguage: false });
+    instance.addResourceBundle('fr', 'translation', tree, true, true);
+    return instance;
+  }
+
+  const nextWrite = (instance: ReturnType<typeof createI18n>) =>
+    new Promise<void>((resolve) => instance.store.on('added', () => resolve()));
+
+  afterEach(() => {
+    setDeclaredFlowsFetcher(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it('the first read answers from the tree, fetches once, and one store write brings the server answer', async () => {
+    const fetcher = vi.fn(async () => EN_FLOWS);
+    setDeclaredFlowsFetcher(fetcher);
+    const instance = storeWith(deferredTree);
+    const written = nextWrite(instance);
+
+    expect(activeFlowsBundle(instance, 'fr', FLOW)).toEqual({ fr: { flows: FR_FLOWS } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith('en');
+    // A second read before the answer lands asks for nothing more.
+    activeFlowsBundle(instance, 'fr', FLOW);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await written;
+    // The chain content equals the eager load's: the same answer as the declared tree above.
+    expect(flowsResolveOptions(instance, 'fr')).toEqual(SERVER_OPTIONS);
+    expect(consoleLabels(instance, 'fr')?.flowLabel).toBe('Deal review');
+    expect(consoleLabels(instance, 'fr')?.stepLabel(approval)).toBe('Manager approval');
+    expect(consoleLabels(instance, 'fr')?.stepLabel(plainNode)).toBe('Noter');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed fetch writes nothing and is not retried', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetcher = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    setDeclaredFlowsFetcher(fetcher);
+    const instance = storeWith(deferredTree);
+    const onAdded = vi.fn();
+    instance.store.on('added', onAdded);
+
+    activeFlowsBundle(instance, 'fr', FLOW);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    activeFlowsBundle(instance, 'fr', FLOW);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(onAdded).not.toHaveBeenCalled();
+    expect(consoleLabels(instance, 'fr')?.flowLabel).toBeUndefined();
+  });
+
+  it('a reader that cannot write, or no registered fetcher, fetches nothing', () => {
+    const fetcher = vi.fn(async () => EN_FLOWS);
+    setDeclaredFlowsFetcher(fetcher);
+    expect(activeFlowsBundle(reader({ fr: deferredTree }), 'fr', FLOW)).toEqual({ fr: { flows: FR_FLOWS } });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    setDeclaredFlowsFetcher(undefined);
+    expect(activeFlowsBundle(storeWith(deferredTree), 'fr', FLOW)).toEqual({ fr: { flows: FR_FLOWS } });
   });
 });

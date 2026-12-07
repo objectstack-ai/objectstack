@@ -1,24 +1,25 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The list under the Connect an Agent setup steps: the AI assistants the
- * signed-in person authorized, and their API keys.
+ * The Connected rail beside the Connect an AI Assistant steps: the AI
+ * assistants the signed-in person authorized, and their API keys that still
+ * work, with the count of both in the title (objectstack#39906).
  *
  *  - §1 assistants come from `oauth.authorizedClients.list()`: name (or the
  *    client id when the client declares none), the granted scopes in the
- *    consent page's own words, when authorized, and "in the hour from" the
- *    recorded last use or "not recorded"; the organization only when it is
- *    not the active one;
- *  - §1b Revoke on an assistant row asks first, naming the assistant; Cancel
- *    withdraws nothing; confirming calls `withdraw(id)` and reads the list
- *    again, and a refused withdraw (the grant already gone) names the refusal
- *    and reads the list again too;
+ *    consent page's own words, and "in the hour from" the recorded last use or
+ *    "not recorded"; the organization only when it is not the active one;
+ *  - §1b Revoke on an assistant row asks first, in the row itself, naming the
+ *    assistant; Cancel withdraws nothing; confirming calls `withdraw(id)` and
+ *    reads the list again, and a refused withdraw (the grant already gone)
+ *    names the refusal and reads the list again too;
  *  - §2 keys are the person's OWN `sys_api_key` rows: the read filters on the
  *    signed-in user (a platform administrator's unfiltered read answers every
- *    person's keys) and never selects the secret; revoked and expired keys
- *    carry their state and no Revoke;
- *  - §3 Revoke on an active key asks first, naming the key; Cancel writes
- *    nothing; confirming writes `revoked: true` and the list re-reads in place;
+ *    person's keys) and never selects the secret; only a key that still works
+ *    is listed — a revoked or expired key is not connected;
+ *  - §3 Revoke on a key asks first, in the row, naming the key; Cancel writes
+ *    nothing; confirming writes `revoked: true`, the list re-reads in place and
+ *    the key leaves it;
  *  - §4 empty, failed and signed-out states;
  *  - §5 the administrator's widget `mcp:authorized-assistants` on a `sys_user`
  *    record page: it reads the person from the bound record, lists through
@@ -174,6 +175,16 @@ function assistantRow(name: string): HTMLElement {
   return row;
 }
 
+/** Presses Revoke on a row and answers the question that takes the row's place. */
+function askRevoke(row: HTMLElement, testId: 'authorized-assistant' | 'api-key-row'): HTMLElement {
+  fireEvent.click(within(row).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+  const asking = screen.getAllByTestId(testId).filter((el) => el.dataset.confirming === 'true');
+  expect(asking).toHaveLength(1);
+  // The question is the row's own: no modal opens.
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  return asking[0];
+}
+
 function keyRow(name: string): HTMLElement {
   const row = screen.getAllByTestId('api-key-row').find((el) => el.textContent?.includes(name));
   if (!row) throw new Error(`no key row for ${name}`);
@@ -181,23 +192,26 @@ function keyRow(name: string): HTMLElement {
 }
 
 describe('§1 authorized assistants', () => {
-  it('lists each grant with its name, scopes in consent words, when authorized and last used', async () => {
+  it('lists each grant with its name, scopes in consent words and last use; the title counts every row', async () => {
     await renderSettled();
     expect(listMock).toHaveBeenCalledTimes(1);
     expect(screen.getAllByTestId('authorized-assistant')).toHaveLength(3);
+    // Three assistants and the two keys that still work.
+    expect(screen.getByTestId('connected-count')).toHaveTextContent('5');
+    // The acts-as-you line sits under the title.
+    expect(screen.getByText('«connectAgent.access.body»')).toBeInTheDocument();
 
     const desktop = assistantRow('Claude Desktop');
     expect(within(desktop).getByText(/«oauth\.consent\.scope\.dataRead»/)).toBeInTheDocument();
     expect(within(desktop).getByText(/«oauth\.consent\.scope\.dataWrite»/)).toBeInTheDocument();
     // A scope the page cannot name is shown as unrecognised, never dropped.
-    expect(within(desktop).getByText('«oauth.consent.scope.unrecognised|made:up»')).toBeInTheDocument();
-    expect(within(desktop).getByText(/^«connectAgent\.access\.authorized\|/)).toBeInTheDocument();
+    expect(within(desktop).getByText(/«oauth\.consent\.scope\.unrecognised\|made:up»/)).toBeInTheDocument();
     // An hour-coarse use reads as "in the hour from", never as a moment.
     expect(within(desktop).getByText(/^«connectAgent\.access\.lastUsedHour\|/)).toBeInTheDocument();
 
     const cursor = assistantRow('Cursor');
     expect(within(cursor).getByText('«connectAgent.access.notRecorded»')).toBeInTheDocument();
-    expect(within(cursor).getByText('«oauth.consent.scope.offlineAccess»')).toBeInTheDocument();
+    expect(within(cursor).getByText(/«oauth\.consent\.scope\.offlineAccess»/)).toBeInTheDocument();
   });
 
   it('names the organization only when it is not the active one', async () => {
@@ -230,27 +244,24 @@ describe('§1 authorized assistants', () => {
 describe('§1b revoking an assistant', () => {
   it('asks first, naming the assistant; Cancel withdraws nothing', async () => {
     await renderSettled();
-    fireEvent.click(within(assistantRow('Claude Desktop')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('«connectAgent.access.withdrawTitle|Claude Desktop»')).toBeInTheDocument();
-    expect(within(dialog).getByText('«connectAgent.access.withdrawBody»')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '«common.cancel»' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    const asking = askRevoke(assistantRow('Claude Desktop'), 'authorized-assistant');
+    expect(within(asking).getByText('«connectAgent.access.withdrawTitle|Claude Desktop»')).toBeInTheDocument();
+    expect(within(asking).getByText('«connectAgent.access.withdrawBody»')).toBeInTheDocument();
+    fireEvent.click(within(asking).getByRole('button', { name: '«common.cancel»' }));
+    expect(screen.getAllByTestId('authorized-assistant').some((el) => el.dataset.confirming)).toBe(false);
     expect(withdrawMock).not.toHaveBeenCalled();
   });
 
   it('names a nameless assistant by the fallback in the confirm', async () => {
     await renderSettled();
-    fireEvent.click(within(assistantRow('client_nameless')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('«connectAgent.access.withdrawTitle|«connectAgent.access.unnamed»»')).toBeInTheDocument();
+    const asking = askRevoke(assistantRow('client_nameless'), 'authorized-assistant');
+    expect(within(asking).getByText('«connectAgent.access.withdrawTitle|«connectAgent.access.unnamed»»')).toBeInTheDocument();
   });
 
   it('confirming withdraws the grant by its id and reads the list again', async () => {
     await renderSettled();
-    fireEvent.click(within(assistantRow('Claude Desktop')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+    const asking = askRevoke(assistantRow('Claude Desktop'), 'authorized-assistant');
+    fireEvent.click(within(asking).getByRole('button', { name: '«connectAgent.access.revoke»' }));
 
     await waitFor(() => expect(withdrawMock).toHaveBeenCalledWith('consent_2'));
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
@@ -265,9 +276,8 @@ describe('§1b revoking an assistant', () => {
     await renderSettled();
     // Withdrawn elsewhere after this page read the list: the server answers 404.
     granted = granted.filter((c) => c.id !== 'consent_1');
-    fireEvent.click(within(assistantRow('Cursor')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+    const asking = askRevoke(assistantRow('Cursor'), 'authorized-assistant');
+    fireEvent.click(within(asking).getByRole('button', { name: '«connectAgent.access.revoke»' }));
 
     expect(await screen.findByText(/No authorized assistant you may withdraw/)).toBeInTheDocument();
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
@@ -287,44 +297,40 @@ describe('§2 API keys', () => {
     expect(params.$select).not.toContain('key_hash');
   });
 
-  it('shows created, last used or never used, and the revoked and expired states', async () => {
+  it('lists only keys that still work, each with its scope, last use or never used, and a Revoke', async () => {
     await renderSettled();
+    expect(screen.getAllByTestId('api-key-row')).toHaveLength(2);
+    expect(screen.queryByText('old key')).toBeNull();
+    expect(screen.queryByText('stale key')).toBeNull();
     expect(within(keyRow('ci key')).getByText(/^«connectAgent\.access\.keyLastUsed\|/)).toBeInTheDocument();
-    expect(within(keyRow('ci key')).getByText(/^«connectAgent\.access\.created\|/)).toBeInTheDocument();
+    expect(within(keyRow('ci key')).getByText('«connectAgent.access.keyScope»')).toBeInTheDocument();
     expect(within(keyRow('spare key')).getByText('«connectAgent.access.neverUsed»')).toBeInTheDocument();
-    expect(within(keyRow('old key')).getByText('«connectAgent.access.revoked»')).toBeInTheDocument();
-    expect(within(keyRow('stale key')).getByText('«connectAgent.access.expired»')).toBeInTheDocument();
 
     expect(within(keyRow('ci key')).getByRole('button', { name: '«connectAgent.access.revoke»' })).toBeInTheDocument();
     expect(within(keyRow('spare key')).getByRole('button', { name: '«connectAgent.access.revoke»' })).toBeInTheDocument();
-    expect(within(keyRow('old key')).queryByRole('button')).toBeNull();
-    expect(within(keyRow('stale key')).queryByRole('button')).toBeNull();
   });
 });
 
 describe('§3 revoking a key', () => {
   it('asks first, naming the key; Cancel writes nothing', async () => {
     await renderSettled();
-    fireEvent.click(within(keyRow('ci key')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('«connectAgent.access.revokeTitle|ci key»')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '«common.cancel»' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    const asking = askRevoke(keyRow('ci key'), 'api-key-row');
+    expect(within(asking).getByText('«connectAgent.access.revokeTitle|ci key»')).toBeInTheDocument();
+    expect(within(asking).getByText('«connectAgent.access.revokeBody»')).toBeInTheDocument();
+    fireEvent.click(within(asking).getByRole('button', { name: '«common.cancel»' }));
+    expect(screen.getAllByTestId('api-key-row').some((el) => el.dataset.confirming)).toBe(false);
     expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it('confirming writes revoked: true and re-reads the list in place', async () => {
+  it('confirming writes revoked: true, re-reads the list in place, and the key leaves it', async () => {
     await renderSettled();
-    fireEvent.click(within(keyRow('ci key')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+    const asking = askRevoke(keyRow('ci key'), 'api-key-row');
+    fireEvent.click(within(asking).getByRole('button', { name: '«connectAgent.access.revoke»' }));
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith('sys_api_key', 'k_active', { revoked: true }));
     await waitFor(() => expect(findMock).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(within(keyRow('ci key')).getByText('«connectAgent.access.revoked»')).toBeInTheDocument(),
-    );
-    expect(within(keyRow('ci key')).queryByRole('button')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('ci key')).toBeNull());
+    expect(screen.getByTestId('connected-count')).toHaveTextContent('4');
     // The assistants are not re-read by a key write.
     expect(listMock).toHaveBeenCalledTimes(1);
   });
@@ -381,10 +387,9 @@ describe('§5 the administrator widget on a person\'s record page', () => {
     expect(listMock).not.toHaveBeenCalled();
     expect(screen.getByText('«connectAgent.access.managedBody»')).toBeInTheDocument();
 
-    fireEvent.click(within(assistantRow('Cursor')).getByRole('button', { name: '«connectAgent.access.revoke»' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('«connectAgent.access.withdrawTitle|Cursor»')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '«connectAgent.access.revoke»' }));
+    const asking = askRevoke(assistantRow('Cursor'), 'authorized-assistant');
+    expect(within(asking).getByText('«connectAgent.access.withdrawTitle|Cursor»')).toBeInTheDocument();
+    fireEvent.click(within(asking).getByRole('button', { name: '«connectAgent.access.revoke»' }));
 
     await waitFor(() => expect(withdrawForUserMock).toHaveBeenCalledWith('user_mia', 'consent_1'));
     await waitFor(() => expect(listForUserMock).toHaveBeenCalledTimes(2));

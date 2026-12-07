@@ -1,0 +1,163 @@
+{
+  "pull_number": 39796,
+  "head_sha": "f17ce11712981c0148b33a42617c70a3c2cca658",
+  "changed_files": 39,
+  "files": [
+    {
+      "filename": ".changeset/38710-search-term-preview.md",
+      "status": "added"
+    },
+    {
+      "filename": "content/docs/permissions/system-context.mdx",
+      "status": "modified"
+    },
+    {
+      "filename": "content/docs/protocol/knowledge.mdx",
+      "status": "modified"
+    },
+    {
+      "filename": "docs/adr/0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/ar.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/de.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/en.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/es-ES.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/fr.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/fr.source-hashes.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/ja-JP.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/ko.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/pt-BR.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/ru.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/zh-CN.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/apps/translations/zh-Hant.objects.generated.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/system/sys-search-term.object.test.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/platform-objects/src/system/sys-search-term.object.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/plugins/knowledge-pgvector/src/__tests__/contract.live-postgres.test.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/plugins/knowledge-pgvector/src/keyword-counts.ts",
+      "status": "added"
+    },
+    {
+      "filename": "packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/plugins/knowledge-turso/src/__tests__/contract.test.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/plugins/knowledge-turso/src/keyword-counts.ts",
+      "status": "added"
+    },
+    {
+      "filename": "packages/plugins/knowledge-turso/src/turso-adapter.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/rest/src/import-search-term-csv.test.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/__tests__/search-terms-38710.test.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/index.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/knowledge-search-terms.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/knowledge-service-plugin.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/knowledge-service.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/knowledge-term-preview.ts",
+      "status": "added"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/testing-keyword-counts.ts",
+      "status": "added"
+    },
+    {
+      "filename": "packages/services/service-knowledge/src/testing.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-segmenter/src/segmenter-service.test.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/services/service-segmenter/src/segmenter-service.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/spec/api-surface/contracts.json",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/spec/export-origins/contracts.json",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/spec/src/contracts/knowledge-adapter.ts",
+      "status": "modified"
+    },
+    {
+      "filename": "packages/spec/src/contracts/segmenter-service.ts",
+      "status": "modified"
+    }
+  ]
+}

@@ -30,6 +30,13 @@ export const esES: TranslationData = {
         grp_account_security: { label: 'Seguridad' },
         grp_account_developer: { label: 'Desarrollador' },
         grp_account_ai_assistant: { label: 'Asistente de IA' },
+        grp_account_menu: { label: 'Menú de la cuenta' },
+        grp_account_menu_organization: { label: 'Organización' },
+        grp_account_menu_admin: { label: 'Administración' },
+        nav_account_menu_organizations: { label: 'Mis organizaciones' },
+        nav_account_menu_create_organization: { label: 'Crear organización' },
+        nav_account_menu_settings: { label: 'Configuración de la cuenta' },
+        nav_account_menu_setup: { label: 'Configuración' },
         nav_account_profile: { label: 'Perfil' },
         nav_account_mobile_app: { label: 'Aplicación móvil' },
         nav_account_notifications: { label: 'Notificaciones' },
@@ -259,9 +266,7 @@ export const esES: TranslationData = {
     },
     connect_agent: {
       label: 'Conectar un asistente de IA',
-      subtitle:
-        'Trabaja en este sistema desde Claude, Doubao y otros asistentes de IA. '
-        + 'Cada uno actúa como tú: solo ve y cambia lo que tus propios permisos permiten.',
+      subtitle: 'Consulta datos y resuelve tareas en este sistema desde Claude, Doubao y otros asistentes de IA.',
     },
     authorized_assistants: {
       label: 'Asistentes de IA autorizados',
