@@ -114,6 +114,10 @@ const zhHant = {
     clearAll: '清除全部',
     addToFavorites: '新增到收藏',
     removeFromFavorites: '從收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏於 {{app}}',
+    openInApp: '在 {{app}} 中開啟',
+    unstar: '取消收藏',
     noData: '暫無資料',
     noResults: '未找到結果',
     required: '必填',
@@ -400,6 +404,16 @@ const zhHant = {
       notConfigured: '{{value}}（未配置）',
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
+    },
+    notificationTopicVariables: {
+      declared: '該主題傳送的值',
+      none: '該主題不傳送自己的值。',
+      alwaysToo: '每個模板還可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的標題',
+      genericBody: '通知自身的正文',
+      genericTopic: '傳送時所用的主題',
+      genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
     },
     quietHours: {
       timeZone: '時區',
@@ -2354,6 +2368,11 @@ const zhHant = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: '仍在載入',
+      retrying: '載入較慢，正在重試…',
+      failed: '伺服器沒有響應，頁面未能載入。',
+    },
     studio: {
       title: '應用搭建',
       accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“設定 → 權限集分配”中通過權限集授予。',
@@ -2781,6 +2800,7 @@ const zhHant = {
       hideChats: '隱藏對話列表',
       showChats: '顯示對話列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '範圍：全部應用',
       focus: {
         pinned: '正在問：{{target}}',
         remove: '不再問這條記錄',
@@ -3368,6 +3388,15 @@ const zhHant = {
       socialButton: '使用 {provider} 註冊',
       orText: '或使用郵箱繼續',
       captchaRetry: '重試',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '建立賬戶即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '建立賬戶即表示你同意{{terms}}。',
+        privacyOnly: '建立賬戶即表示你已閱讀{{privacy}}。',
+        terms: '《服務條款》',
+        privacy: '《隱私政策》',
+      },
       errors: {
         userExists: '該郵箱已被註冊，請直接登入或更換郵箱。',
         selfRegistrationClosed: '本系統未開放自助註冊，請聯絡管理員獲取邀請。',
@@ -3670,7 +3699,8 @@ const zhHant = {
     default: '我的組織',
     switch: '切換組織',
     createTitle: '建立組織',
-    createDescription: '組織是團隊協作的共享空間。',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: '組織是團隊共用的空間。建立後會同時為它建好環境，團隊的應用和資料都在環境裡。',
     createButton: '建立組織',
     nameLabel: '組織名稱',
     namePlaceholder: '例如：極客科技',
@@ -3936,12 +3966,23 @@ const zhHant = {
       empty: '暫無分配給我的任務',
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任務',
+      emptyInvite: '還沒有任務，在下方新增第一個吧',
+      quickAdd: {
+        open: '新增任務',
+        titleLabel: '任務標題',
+        titlePlaceholder: '要做什麼？',
+        due: '截止時間',
+        assignee: '負責人',
+        submit: '新增任務',
+        added: '任務已新增',
+        addedElsewhere: '任務已新增。它分配給了其他人，所以不會出現在這裡。',
+        failed: '任務新增失敗',
+      },
     },
-    apps: {
-      title: '我的應用',
-    },
-    noApps: {
-      member: '管理員還沒有安裝應用',
+    dock: {
+      label: '應用',
+      allApps: '全部應用',
+      empty: '管理員還沒有為你開通應用',
     },
     ask: {
       placeholder: '問問你的資料，或讓 AI 幫你做事…',
@@ -4043,7 +4084,7 @@ const zhHant = {
       systemSettingsDesc: '配置您的系統',
     },
     recentApps: {
-      title: '最近訪問',
+      title: '最近使用',
       itemType: {
         object: '物件',
         dashboard: '儀表盤',
@@ -5203,6 +5244,13 @@ const zhHant = {
       update_record: '修改記錄',
       validate_expression: '檢查表達式是否有效',
       verify_build: '核對搭建結果',
+      start_app_building: '開始搭建應用',
+      read_skill: '查閱搭建指南',
+      list_metadata_items: '列出中繼資料項',
+      get_metadata_item: '讀取一項中繼資料',
+      list_drafts: '檢視待發布的草稿',
+      save_metadata_draft: '儲存為草稿',
+      delete_metadata_draft: '丟棄一份草稿',
     },
     toolState: {
       agentActivity: '智慧體活動',
@@ -5221,6 +5269,8 @@ const zhHant = {
       stepCount_other: '{{count}} 步',
       expand: '展開步驟',
       collapse: '收起步驟',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰寫回答…',
     },
     build: {
       issuesSummary: '這次搭建有部分內容需要修復後才能使用。回覆「修復這些問題」，助手會幫你處理。',

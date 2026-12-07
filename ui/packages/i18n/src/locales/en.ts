@@ -122,6 +122,10 @@ const en = {
     clearAll: 'Clear All',
     addToFavorites: 'Add to favorites',
     removeFromFavorites: 'Remove from favorites',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: 'Starred in {{app}}',
+    openInApp: 'Open in {{app}}',
+    unstar: 'Remove from favorites',
     noData: 'No data',
     noResults: 'No results found',
     required: 'Required',
@@ -572,6 +576,16 @@ const en = {
       notConfigured: '{{value}} (not configured)',
       notInList: '{{value}} (not in the list)',
       useTyped: 'Use "{{value}}"',
+    },
+    notificationTopicVariables: {
+      declared: 'Values this topic sends',
+      none: 'This topic sends no values of its own.',
+      alwaysToo: 'Every template can also use',
+      generic: 'Values any template can use',
+      genericTitle: "The notification's own title",
+      genericBody: "The notification's own text",
+      genericTopic: 'The topic it was sent under',
+      genericPayload: 'Any other value its topic sends, by its key',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -2725,6 +2739,14 @@ const en = {
     },
   },
   console: {
+    // objectstack#39927 — the quiet line under a route skeleton still up after
+    // about 10 s, and the error state that replaces it when the server stops
+    // answering. The retry wording only while the data adapter reports a retry.
+    routeLoad: {
+      stillLoading: 'Still loading',
+      retrying: 'Loading slowly, retrying…',
+      failed: 'The server did not answer, so this page could not be loaded.',
+    },
     // The fixed crumb `AppHeader`'s `studio` variant draws on the Studio front
     // door (objectui#11863), as `organizations.title` is the `orgs` variant's.
     // A product name (ADR-0084): App Studio, which a Chinese pack writes as
@@ -3263,6 +3285,7 @@ const en = {
       hideChats: 'Hide chats',
       showChats: 'Show chats',
       discussing: 'Viewing: {{target}}',
+      scopeAllApps: 'Scope: all apps',
       // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
         pinned: 'Asking about: {{target}}',
@@ -3911,6 +3934,15 @@ const en = {
       socialButton: 'Sign up with {provider}',
       orText: 'or continue with email',
       captchaRetry: 'Retry',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+        termsOnly: 'By creating an account, you agree to the {{terms}}.',
+        privacyOnly: 'By creating an account, you acknowledge the {{privacy}}.',
+        terms: 'Terms of Service',
+        privacy: 'Privacy Policy',
+      },
       errors: {
         userExists: 'An account with this email already exists. Try signing in instead.',
         selfRegistrationClosed: 'Self-registration is not open on this system. Ask an administrator for an invitation.',
@@ -4256,7 +4288,8 @@ const en = {
     default: 'My Organization',
     switch: 'Switch organization',
     createTitle: 'Create an organization',
-    createDescription: 'An organization is a shared space for your team to collaborate.',
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its environment, where your team\'s apps and data live.',
     createButton: 'Create organization',
     nameLabel: 'Organization name',
     namePlaceholder: 'e.g., Acme Inc',
@@ -4522,12 +4555,23 @@ const en = {
       empty: 'No tasks assigned to you yet',
       overdue: 'Overdue · {{when}}',
       untitled: 'Untitled task',
+      emptyInvite: 'Nothing on your list yet. Add your first task below.',
+      quickAdd: {
+        open: 'Add a task',
+        titleLabel: 'Task title',
+        titlePlaceholder: 'What needs doing?',
+        due: 'Due',
+        assignee: 'Assignee',
+        submit: 'Add task',
+        added: 'Task added.',
+        addedElsewhere: 'Task added. It is assigned to someone else, so it is not listed here.',
+        failed: 'The task could not be added.',
+      },
     },
-    apps: {
-      title: 'My apps',
-    },
-    noApps: {
-      member: 'Your administrator hasn\'t installed any apps yet.',
+    dock: {
+      label: 'Apps',
+      allApps: 'All apps',
+      empty: 'No apps have been set up for you yet',
     },
     ask: {
       placeholder: 'Ask about your data, or have AI do something for you…',
@@ -4646,7 +4690,7 @@ const en = {
       systemSettingsDesc: 'Configure your system',
     },
     recentApps: {
-      title: 'Recently Accessed',
+      title: 'Recent',
       itemType: {
         object: 'Object',
         dashboard: 'Dashboard',
@@ -5891,6 +5935,13 @@ const en = {
       update_record: 'Change the record',
       validate_expression: 'Check the expression',
       verify_build: 'Check the build',
+      start_app_building: 'Start building the app',
+      read_skill: 'Read a building guide',
+      list_metadata_items: 'List the metadata items',
+      get_metadata_item: 'Read a metadata item',
+      list_drafts: 'List the pending drafts',
+      save_metadata_draft: 'Save a draft',
+      delete_metadata_draft: 'Discard a draft',
     },
     toolState: {
       agentActivity: 'Agent activity',
@@ -5909,6 +5960,8 @@ const en = {
       stepCount_other: '{{count}} steps',
       expand: 'Show steps',
       collapse: 'Hide steps',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: 'Writing the answer…',
     },
     build: {
       issuesSummary: 'Some parts of this build need fixing before it is ready. Reply "fix the problems" and the assistant will repair them.',

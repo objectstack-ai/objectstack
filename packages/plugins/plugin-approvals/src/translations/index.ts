@@ -9,7 +9,8 @@
  * Regenerate the `objects` bundles with `os i18n extract` against
  * `scripts/i18n-extract.config.ts`; the `pages` entry is hand-authored in
  * `./pages.ts`, and the `messages` entries — the approval notifications'
- * sentences (#24978) — in `./messages.ts`.
+ * sentences (#24978) — in `./messages.ts`, beside the texts of the topics
+ * they are sent under in `./topic-messages.ts`.
  */
 
 import type { TranslationBundle, TranslationData } from '@objectstack/spec/system';
@@ -37,6 +38,7 @@ import { deGeneratedSourceHashes } from './de.source-hashes.generated.js';
 import { koGeneratedSourceHashes } from './ko.source-hashes.generated.js';
 import { approvalsPageTranslations, pageSourceHashes } from './pages.js';
 import { approvalMessages } from './messages.js';
+import { approvalTopicMessages } from './topic-messages.js';
 
 /**
  * ## The provenance companions are READ here, not merely recorded
@@ -71,50 +73,52 @@ const enSource: TranslationData = {
   objects: enObjects,
   pages: approvalsPageTranslations.en,
   // [#24978] The approval notifications' sentences (`./messages.ts`), read by
-  // the messaging service at delivery in each recipient's language.
-  messages: approvalMessages.en,
+  // the messaging service at delivery in each recipient's language, and the
+  // texts of the topics they are sent under (`./topic-messages.ts`), read by
+  // the messaging service's topic registry in the administrator's language.
+  messages: { ...approvalMessages.en, ...approvalTopicMessages.en },
 };
 
 export const ApprovalsTranslations: TranslationBundle = {
   en: enSource,
   'zh-CN': withSourceFallback(
-    { objects: zhCNObjects, pages: approvalsPageTranslations['zh-CN'], messages: approvalMessages['zh-CN'] },
+    { objects: zhCNObjects, pages: approvalsPageTranslations['zh-CN'], messages: { ...approvalMessages['zh-CN'], ...approvalTopicMessages['zh-CN'] } },
     enSource, pageSourceHashes['zh-CN'], zhCNGeneratedSourceHashes,
   ),
   'ja-JP': withSourceFallback(
-    { objects: jaJPObjects, pages: approvalsPageTranslations['ja-JP'], messages: approvalMessages['ja-JP'] },
+    { objects: jaJPObjects, pages: approvalsPageTranslations['ja-JP'], messages: { ...approvalMessages['ja-JP'], ...approvalTopicMessages['ja-JP'] } },
     enSource, pageSourceHashes['ja-JP'], jaJPGeneratedSourceHashes,
   ),
   'es-ES': withSourceFallback(
-    { objects: esESObjects, pages: approvalsPageTranslations['es-ES'], messages: approvalMessages['es-ES'] },
+    { objects: esESObjects, pages: approvalsPageTranslations['es-ES'], messages: { ...approvalMessages['es-ES'], ...approvalTopicMessages['es-ES'] } },
     enSource, pageSourceHashes['es-ES'], esESGeneratedSourceHashes,
   ),
   'zh-Hant': withSourceFallback(
-    { objects: zhHantObjects, pages: approvalsPageTranslations['zh-Hant'], messages: approvalMessages['zh-Hant'] },
+    { objects: zhHantObjects, pages: approvalsPageTranslations['zh-Hant'], messages: { ...approvalMessages['zh-Hant'], ...approvalTopicMessages['zh-Hant'] } },
     enSource, pageSourceHashes['zh-Hant'], zhHantGeneratedSourceHashes,
   ),
   ar: withSourceFallback(
-    { objects: arObjects, pages: approvalsPageTranslations['ar'], messages: approvalMessages['ar'] },
+    { objects: arObjects, pages: approvalsPageTranslations['ar'], messages: { ...approvalMessages['ar'], ...approvalTopicMessages['ar'] } },
     enSource, pageSourceHashes['ar'], arGeneratedSourceHashes,
   ),
   fr: withSourceFallback(
-    { objects: frObjects, pages: approvalsPageTranslations['fr'], messages: approvalMessages['fr'] },
+    { objects: frObjects, pages: approvalsPageTranslations['fr'], messages: { ...approvalMessages['fr'], ...approvalTopicMessages['fr'] } },
     enSource, pageSourceHashes['fr'], frGeneratedSourceHashes,
   ),
   'pt-BR': withSourceFallback(
-    { objects: ptBRObjects, pages: approvalsPageTranslations['pt-BR'], messages: approvalMessages['pt-BR'] },
+    { objects: ptBRObjects, pages: approvalsPageTranslations['pt-BR'], messages: { ...approvalMessages['pt-BR'], ...approvalTopicMessages['pt-BR'] } },
     enSource, pageSourceHashes['pt-BR'], ptBRGeneratedSourceHashes,
   ),
   ru: withSourceFallback(
-    { objects: ruObjects, pages: approvalsPageTranslations['ru'], messages: approvalMessages['ru'] },
+    { objects: ruObjects, pages: approvalsPageTranslations['ru'], messages: { ...approvalMessages['ru'], ...approvalTopicMessages['ru'] } },
     enSource, pageSourceHashes['ru'], ruGeneratedSourceHashes,
   ),
   de: withSourceFallback(
-    { objects: deObjects, pages: approvalsPageTranslations['de'], messages: approvalMessages['de'] },
+    { objects: deObjects, pages: approvalsPageTranslations['de'], messages: { ...approvalMessages['de'], ...approvalTopicMessages['de'] } },
     enSource, pageSourceHashes['de'], deGeneratedSourceHashes,
   ),
   ko: withSourceFallback(
-    { objects: koObjects, pages: approvalsPageTranslations['ko'], messages: approvalMessages['ko'] },
+    { objects: koObjects, pages: approvalsPageTranslations['ko'], messages: { ...approvalMessages['ko'], ...approvalTopicMessages['ko'] } },
     enSource, pageSourceHashes['ko'], koGeneratedSourceHashes,
   ),
 };

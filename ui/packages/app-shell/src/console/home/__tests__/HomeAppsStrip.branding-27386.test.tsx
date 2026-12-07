@@ -21,13 +21,12 @@ import { OBJECT_COLOR_TILE_CLASS } from '@object-ui/components';
 import { appTileColors, autoTileColor } from '../../../layout/appTileColors';
 import { AppMark } from '../../../layout/AppMark';
 
-function renderStrip(apps: Record<string, unknown>[], favorites: { id: string }[] = []) {
+function renderStrip(apps: Record<string, unknown>[]) {
   return render(
     <MemoryRouter initialEntries={['/home']}>
       <HomeAppsStrip
         apps={apps}
         routeApps={apps}
-        favorites={favorites as any}
         onBrowseMarketplace={() => {}}
         isAdmin={false}
       />
@@ -88,21 +87,17 @@ describe('HomeAppsStrip — tile branding (objectstack#27386 row 4)', () => {
   });
 
   it('draws a declared logo, and falls back to the coloured tile when it fails to load', () => {
-    renderStrip(
-      [{ name: 'hotcrm', label: 'HotCRM', icon: 'Flame', branding: { logo: '/logo.png', primaryColor: '#ea580c' } }],
-      [{ id: 'app:hotcrm' }],
-    );
+    renderStrip([
+      { name: 'hotcrm', label: 'HotCRM', icon: 'Flame', branding: { logo: '/logo.png', primaryColor: '#ea580c' } },
+    ]);
     const logoBox = screen.getByTestId('app-tile-logo-hotcrm');
     const img = logoBox.querySelector('img');
     expect(img).toHaveAttribute('src', '/logo.png');
     expect(screen.queryByTestId('app-tile-icon-hotcrm')).toBeNull();
-    // The favourite badge rides on the logo face too.
-    expect(logoBox.querySelector('.bg-amber-400')).not.toBeNull();
 
     fireEvent.error(img!);
     expect(screen.queryByTestId('app-tile-logo-hotcrm')).toBeNull();
     const icon = screen.getByTestId('app-tile-icon-hotcrm');
     expect(icon).toHaveAttribute('data-branded', 'true');
-    expect(icon.querySelector('.bg-amber-400')).not.toBeNull();
   });
 });

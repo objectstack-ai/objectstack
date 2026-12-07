@@ -408,6 +408,10 @@
     --muted: 240 18% 94%;
     --accent: 240 18% 94%;
     --border: 240 16% 90%;
+    /* An input's border is the same neutral grey as every other border; the
+       stock palette's blue-grey `--input` read as a second colour beside the
+       popover's own border. */
+    --input: var(--border);
   }
 
   .dark {
@@ -420,6 +424,7 @@
     --muted: 240 5% 16%;
     --accent: 240 5% 16%;
     --border: 240 5% 18%;
+    --input: var(--border);
   }
 
   body {
@@ -514,13 +519,12 @@ header.sticky {
   background-color: hsl(135 59% 49%) !important;
 }
 
-/* iOS popover / bottom drawer: extra-rounded corners on the surfaces that float
-   beside a control or rise from the bottom. Keyed on their own containers —
-   a popover inside the floating layer's wrapper, the bottom drawer by its own
-   attribute — and no longer on every `[role="dialog"]`: a modal dialog carries
-   its own corner (`dialog-surface`), and a full-height edge drawer meets the
-   viewport on three edges, so it keeps square corners. */
-[data-radix-popper-content-wrapper] > [role="dialog"],
+/* iOS bottom drawer: an extra-rounded top on the sheet that rises from the
+   bottom, keyed on its own attribute. Nothing else takes this corner: a popover
+   keeps its own 8px corner (`rounded-md`), like a menu, so the 6px rows inside
+   it stay concentric; a modal dialog carries its own corner (`dialog-surface`);
+   and a full-height edge drawer meets the viewport on three edges, so it keeps
+   square corners. */
 [data-vaul-drawer] {
   border-radius: 1.25rem !important;
 }

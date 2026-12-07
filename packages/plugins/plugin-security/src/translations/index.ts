@@ -56,6 +56,19 @@ import {
   deBuiltinPositions,
   koBuiltinPositions,
 } from './builtin-positions.js';
+import {
+  enUpgradeReportTopicMessages,
+  zhCNUpgradeReportTopicMessages,
+  jaJPUpgradeReportTopicMessages,
+  esESUpgradeReportTopicMessages,
+  zhHantUpgradeReportTopicMessages,
+  arUpgradeReportTopicMessages,
+  frUpgradeReportTopicMessages,
+  ptBRUpgradeReportTopicMessages,
+  ruUpgradeReportTopicMessages,
+  deUpgradeReportTopicMessages,
+  koUpgradeReportTopicMessages,
+} from './upgrade-report-topics.js';
 
 /**
  * ## The provenance companions are READ here, not merely recorded
@@ -91,58 +104,70 @@ const enSource: TranslationData = { objects: enObjects };
  * positions' (`positions`) are hand-authored beside the generated objects
  * (`permission-sets.ts` says why). They sit outside `withSourceFallback`'s
  * inputs: `enSource` carries neither group, so no leaf of theirs is judged
- * stale.
+ * stale. The upgrade reports' topic texts (`messages`,
+ * `upgrade-report-topics.ts`) are hand-authored the same way, in every locale
+ * including `en`, whose entries are the descriptors' own fallbacks.
  */
 export const SecurityTranslations: TranslationBundle = {
-  en: enSource,
+  en: { ...enSource, messages: enUpgradeReportTopicMessages },
   'zh-CN': {
     ...withSourceFallback({ objects: zhCNObjects }, enSource, undefined, zhCNGeneratedSourceHashes),
     permissions: zhCNPermissionSets,
     positions: zhCNBuiltinPositions,
+    messages: zhCNUpgradeReportTopicMessages,
   },
   'ja-JP': {
     ...withSourceFallback({ objects: jaJPObjects }, enSource, undefined, jaJPGeneratedSourceHashes),
     permissions: jaJPPermissionSets,
     positions: jaJPBuiltinPositions,
+    messages: jaJPUpgradeReportTopicMessages,
   },
   'es-ES': {
     ...withSourceFallback({ objects: esESObjects }, enSource, undefined, esESGeneratedSourceHashes),
     permissions: esESPermissionSets,
     positions: esESBuiltinPositions,
+    messages: esESUpgradeReportTopicMessages,
   },
   'zh-Hant': {
     ...withSourceFallback({ objects: zhHantObjects }, enSource, undefined, zhHantGeneratedSourceHashes),
     permissions: zhHantPermissionSets,
     positions: zhHantBuiltinPositions,
+    messages: zhHantUpgradeReportTopicMessages,
   },
   'ar': {
     ...withSourceFallback({ objects: arObjects }, enSource, undefined, arGeneratedSourceHashes),
     permissions: arPermissionSets,
     positions: arBuiltinPositions,
+    messages: arUpgradeReportTopicMessages,
   },
   'fr': {
     ...withSourceFallback({ objects: frObjects }, enSource, undefined, frGeneratedSourceHashes),
     permissions: frPermissionSets,
     positions: frBuiltinPositions,
+    messages: frUpgradeReportTopicMessages,
   },
   'pt-BR': {
     ...withSourceFallback({ objects: ptBRObjects }, enSource, undefined, ptBRGeneratedSourceHashes),
     permissions: ptBRPermissionSets,
     positions: ptBRBuiltinPositions,
+    messages: ptBRUpgradeReportTopicMessages,
   },
   'ru': {
     ...withSourceFallback({ objects: ruObjects }, enSource, undefined, ruGeneratedSourceHashes),
     permissions: ruPermissionSets,
     positions: ruBuiltinPositions,
+    messages: ruUpgradeReportTopicMessages,
   },
   'de': {
     ...withSourceFallback({ objects: deObjects }, enSource, undefined, deGeneratedSourceHashes),
     permissions: dePermissionSets,
     positions: deBuiltinPositions,
+    messages: deUpgradeReportTopicMessages,
   },
   'ko': {
     ...withSourceFallback({ objects: koObjects }, enSource, undefined, koGeneratedSourceHashes),
     permissions: koPermissionSets,
     positions: koBuiltinPositions,
+    messages: koUpgradeReportTopicMessages,
   },
 };

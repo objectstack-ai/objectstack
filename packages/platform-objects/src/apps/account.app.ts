@@ -253,6 +253,90 @@ export const ACCOUNT_APP: App = {
       ],
     },
 
+    // --- Account menu ---------------------------------------------------
+    // The rows of the signed-in person's account menu (the avatar menu at the
+    // foot of the sidebar, and the phone's top bar), declared here so the menu
+    // is metadata: the shell draws this group in the menu, never in this
+    // app's own sidebar, and a package adds a row through the ordinary
+    // `navigationContributions` path (objectstack#39901). The lock blocks
+    // writes, not contributions, so a package may add rows and never remove
+    // these. Identity, the organization switcher, language and Log out stay
+    // shell code, so no metadata can take Log out away.
+    //
+    // Three sections, by id, in the menu's order:
+    //  - `grp_account_menu_organization`: the organization doors, first. On a
+    //    cloud-managed environment the built-in rows yield and the cloud
+    //    contributes its own My Organizations into this sub-group.
+    //  - the group's own leaves: Account Settings, then any row a package
+    //    contributes into `grp_account_menu`; the shell follows them with
+    //    the Connect an AI Assistant row of `grp_account_ai_assistant`.
+    //  - `grp_account_menu_admin`: Setup, after the preferences.
+    // Last in the list, so the app's landing never elects it.
+    {
+      id: 'grp_account_menu',
+      type: 'group',
+      label: 'Account Menu',
+      icon: 'user-circle',
+      expanded: true,
+      children: [
+        {
+          id: 'grp_account_menu_organization',
+          type: 'group',
+          label: 'Organization',
+          icon: 'building-2',
+          expanded: true,
+          children: [
+            {
+              // `?manage=1` is what the organizations page reads as "came here
+              // to manage": a member of one organization lands on its members
+              // page, since the picker skips itself at one organization.
+              id: 'nav_account_menu_organizations',
+              type: 'url',
+              label: 'My Organizations',
+              url: '/organizations?manage=1',
+              icon: 'building-2',
+              visible: 'features.multiOrgEnabled != false && features.cloudManaged != true',
+            },
+            {
+              id: 'nav_account_menu_create_organization',
+              type: 'url',
+              label: 'Create Organization',
+              url: '/organizations?create=1',
+              icon: 'plus',
+              visible: 'features.multiOrgEnabled != false && features.cloudManaged != true',
+            },
+          ],
+        },
+        {
+          id: 'nav_account_menu_settings',
+          type: 'component',
+          label: 'Account Settings',
+          componentRef: 'account:profile_card',
+          icon: 'user',
+        },
+        {
+          id: 'grp_account_menu_admin',
+          type: 'group',
+          label: 'Administration',
+          icon: 'settings',
+          expanded: true,
+          children: [
+            {
+              // `setup.access` is the Setup app's entry capability; the server
+              // drops the row for a member without it, and the shell's guard
+              // reads the same capability set.
+              id: 'nav_account_menu_setup',
+              type: 'url',
+              label: 'Setup',
+              url: '/apps/setup',
+              icon: 'settings',
+              requiredPermissions: ['setup.access'],
+            },
+          ],
+        },
+      ],
+    },
+
     // Note: `sys_user_preference` is intentionally NOT exposed in the
     // Account App. It's an internal key-value store the UI uses for state
     // like `ui.recent`, `ui.favorites`, theme, sidebar collapse — not

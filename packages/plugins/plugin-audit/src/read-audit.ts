@@ -453,7 +453,8 @@ export function installReadAuditWriter(
     if (excluded.has(name)) {
       logger?.warn?.(
         `Read audit: '${name}' is on the audit exclusion list (recursion / auth-session noise / ADR-0057 ` +
-          'telemetry plumbing) and will NOT have its record views recorded. Remove it from the read-audit ' +
+          "telemetry plumbing / the AI assistant's own record of its turns) and will NOT have its record " +
+          'views recorded. Remove it from the read-audit ' +
           'opt-in so the configuration stops claiming coverage this writer does not provide.',
         { object: name },
       );

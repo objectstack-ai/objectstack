@@ -144,7 +144,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('@object-ui/auth', async (importOriginal) => {
   // One stable function identity for the file: the header and the switcher
   // read it in an effect keyed on it (see `AppHeader.myOrganizations`).
-  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled: true } });
+  const getAuthConfig = () => Promise.resolve({ features: { multiOrgEnabled: true, cloudManaged: false } });
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     useAuth: () => ({
@@ -162,14 +162,19 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   };
 });
 
-/** CRM, and an app the user reaches from the avatar menu (`hidden: true`). */
-const APPS = [
-  { name: 'crm', label: 'CRM', active: true },
-  { name: 'personal_settings', label: 'Personal Settings', active: true, hidden: true },
-];
-vi.mock('../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: APPS, dashboards: [], pages: [], reports: [] }),
-}));
+/**
+ * CRM, an app the user reaches from the avatar menu (`hidden: true`), and the
+ * Account app, whose declared rows the avatar menu draws (objectstack#39901).
+ */
+vi.mock('../../providers/MetadataProvider', async () => {
+  const { servedAccountApp } = await import('./accountMenu.harness');
+  const APPS = [
+    { name: 'crm', label: 'CRM', active: true },
+    { name: 'personal_settings', label: 'Personal Settings', active: true, hidden: true },
+    servedAccountApp(),
+  ];
+  return { useMetadata: () => ({ apps: APPS, dashboards: [], pages: [], reports: [] }) };
+});
 
 const ADAPTER = vi.hoisted(() => ({ find: () => Promise.resolve({ data: [] }), getClient: () => undefined }));
 vi.mock('../../providers/AdapterProvider', () => ({
@@ -177,6 +182,7 @@ vi.mock('../../providers/AdapterProvider', () => ({
 }));
 
 import { AppHeader } from '../AppHeader';
+import { menuRow } from './accountMenu.harness';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
 import { useGoHomeShortcut } from '../../chrome/goHomeShortcut';
 
@@ -221,9 +227,10 @@ async function renderHeader() {
 /** The header's own departures from a menu button: entry → where it leads. */
 const MENU_DEPARTURES: Array<{ entry: string; click: () => void; to: string }> = [
   { entry: 'Help › All documentation', click: () => fireEvent.click(screen.getByRole('button', { name: 'All documentation' })), to: '/docs' },
-  { entry: 'avatar › Profile', click: () => fireEvent.click(screen.getByRole('button', { name: 'Profile' })), to: '/apps/account/component/account/profile_card' },
-  { entry: 'avatar › My Organizations', click: () => fireEvent.click(screen.getByTestId('header-my-organizations')), to: '/organizations?manage=1' },
-  { entry: 'avatar › Create organization', click: () => fireEvent.click(screen.getByTestId('header-create-workspace')), to: '/organizations?create=1' },
+  { entry: 'avatar › Account Settings', click: () => fireEvent.click(screen.getByTestId(menuRow('nav_account_menu_settings'))), to: '/apps/account/component/account/profile_card' },
+  { entry: 'avatar › My Organizations', click: () => fireEvent.click(screen.getByTestId(menuRow('nav_account_menu_organizations'))), to: '/organizations?manage=1' },
+  { entry: 'avatar › Create organization', click: () => fireEvent.click(screen.getByTestId(menuRow('nav_account_menu_create_organization'))), to: '/organizations?create=1' },
+  { entry: 'avatar › Connect an AI Assistant', click: () => fireEvent.click(screen.getByTestId(menuRow('nav_connect_agent'))), to: '/apps/account/page/connect_agent' },
   { entry: 'avatar › a hidden app', click: () => fireEvent.click(screen.getByRole('button', { name: 'Personal Settings' })), to: '/apps/personal_settings' },
 ];
 

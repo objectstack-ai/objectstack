@@ -26,7 +26,10 @@
  *   (`afterApps`, which starts folded to one line, objectstack#34596). Both
  *   stand aside once the required rows are done or the checklist was hidden.
  *   Above the page (`top`), with two rows left or fewer, the card folds to one
- *   line: its title, its progress, each row left by its title and a Set button.
+ *   line: its title, its progress, each row left by its title and a Set button,
+ *   and, when rows are done, 「Show completed (n)」, which opens the whole card
+ *   with them drawn, so the progress never counts rows the line hides
+ *   (objectstack#39869 item 4).
  *
  * Nothing is drawn for a session the checklist is not for: a member, or one
  * whose answers have not arrived (`useFirstRunChecklist` answers `null`).
@@ -448,7 +451,8 @@ export function FirstRunChecklist({
   // Whether the rows that are done are drawn: folded on every visit, except in
   // the dialog, which is opened to look back at them.
   const [showDone, setShowDone] = useState(placement === 'dialog');
-  // A phone's card starts folded to one line.
+  // A phone's card starts folded to one line; above the page, the one line
+  // (`drawsOneLine`) opens to the whole card from its 「Show completed」 button.
   const [unfolded, setUnfolded] = useState(false);
 
   // One Home card per item (app-shell's `homeItemClaims`): this checklist's
@@ -669,8 +673,11 @@ export function FirstRunChecklist({
 
   // Above Home's page, with few rows left and none open for editing: one line,
   // each row left by its title and its Set. The basics row's Set opens the
-  // full card with its form; the others open their page.
-  if (placement === 'top' && !editing && drawsOneLine(rows)) {
+  // full card with its form; the others open their page. The progress counts
+  // the done rows too, so the line also offers them (objectstack#39869 item 4):
+  // 「Show completed (n)」 opens the whole card with them drawn, and hiding
+  // them there folds it back to the line.
+  if (placement === 'top' && !editing && !unfolded && drawsOneLine(rows)) {
     return (
       <div className="px-4 pt-4 sm:px-6 lg:px-8">
         <section
@@ -721,6 +728,21 @@ export function FirstRunChecklist({
                 </li>
               ))}
           </ul>
+          {doneCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowDone(true);
+                setUnfolded(true);
+              }}
+              aria-expanded={false}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              data-testid="first-run-checklist-toggle-done"
+            >
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              {t('console.firstRunChecklist.showDone', { done: doneCount })}
+            </button>
+          ) : null}
           {dismissButton}
         </section>
       </div>
@@ -803,7 +825,12 @@ export function FirstRunChecklist({
           {doneCount > 0 ? (
           <button
             type="button"
-            onClick={() => setShowDone((shown) => !shown)}
+            onClick={() => {
+              // Above the page, hiding the done rows again folds the card
+              // back to its one line, where the line still fits.
+              if (showDone && placement === 'top') setUnfolded(false);
+              setShowDone((shown) => !shown);
+            }}
             aria-expanded={showDone}
             aria-controls="first-run-checklist-rows"
             className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"

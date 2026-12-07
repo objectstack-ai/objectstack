@@ -80,6 +80,10 @@ const ja = {
     collapse: '折りたたむ',
     addToFavorites: "お気に入りに追加",
     removeFromFavorites: "お気に入りから削除",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}} でお気に入り登録済み",
+    openInApp: "{{app}} で開く",
+    unstar: "お気に入りを解除",
     loading: "読み込み中…",
     save: "保存",
     discard: "破棄",
@@ -390,6 +394,16 @@ const ja = {
       notConfigured: "{{value}}（未設定）",
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
+    },
+    notificationTopicVariables: {
+      declared: "このトピックが送る値",
+      none: "このトピックは独自の値を送りません。",
+      alwaysToo: "どのテンプレートでも次も使えます",
+      generic: "どのテンプレートでも使える値",
+      genericTitle: "通知自体のタイトル",
+      genericBody: "通知自体の本文",
+      genericTopic: "送信に使われたトピック",
+      genericPayload: "このトピックが送るその他の値（キー名で指定）",
     },
     quietHours: {
       timeZone: "タイムゾーン",
@@ -2219,6 +2233,11 @@ const ja = {
     },
   },
   console: {
+    routeLoad: {
+      stillLoading: 'まだ読み込んでいます',
+      retrying: '読み込みに時間がかかっています。再試行しています…',
+      failed: 'サーバーが応答しないため、このページを読み込めませんでした。',
+    },
     studio: {
       title: "App Studio",
       accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「設定 → 権限セットの割り当て」で権限セットを使って付与できます。",
@@ -2468,6 +2487,7 @@ const ja = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'おすすめの質問',
       discussing: "表示中: {{target}}",
+      scopeAllApps: "範囲: すべてのアプリ",
       focus: {
         pinned: "質問対象: {{target}}",
         remove: "このレコードについての質問をやめる",
@@ -3247,6 +3267,15 @@ const ja = {
       socialButton: "{provider} で新規登録",
       orText: "またはメールアドレスで続行",
       captchaRetry: "再試行",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "アカウントを作成すると、{{terms}}と{{privacy}}に同意したことになります。",
+        termsOnly: "アカウントを作成すると、{{terms}}に同意したことになります。",
+        privacyOnly: "アカウントを作成すると、{{privacy}}を確認したことになります。",
+        terms: "利用規約",
+        privacy: "プライバシーポリシー",
+      },
       errors: {
         userExists: "このメールアドレスのアカウントはすでに存在します。代わりにサインインしてください。",
         selfRegistrationClosed: "このシステムではセルフ登録を受け付けていません。管理者に招待を依頼してください。",
@@ -3536,7 +3565,8 @@ const ja = {
     default: "マイ組織",
     switch: "組織を切り替え",
     createTitle: "組織の作成",
-    createDescription: "組織はチームで協力するための共有スペースです。",
+    // objectstack#39869 item 2: say that creating it also sets up its environment.
+    createDescription: "組織はチームの共有スペースです。作成すると、チームのアプリとデータを置く環境も同時に用意されます。",
     createButton: "組織を作成",
     nameLabel: "組織名",
     namePlaceholder: "例: Acme Inc",
@@ -3801,12 +3831,23 @@ const ja = {
       empty: '割り当てられたタスクはまだありません',
       overdue: '期限切れ · {{when}}',
       untitled: '無題のタスク',
+      emptyInvite: 'まだタスクはありません。下から最初のタスクを追加しましょう。',
+      quickAdd: {
+        open: 'タスクを追加',
+        titleLabel: 'タスクのタイトル',
+        titlePlaceholder: '何をしますか？',
+        due: '期限',
+        assignee: '担当者',
+        submit: 'タスクを追加',
+        added: 'タスクを追加しました。',
+        addedElsewhere: 'タスクを追加しました。他のユーザーに割り当てられているため、ここには表示されません。',
+        failed: 'タスクを追加できませんでした。',
+      },
     },
-    apps: {
-      title: 'マイアプリ',
-    },
-    noApps: {
-      member: '管理者はまだアプリをインストールしていません',
+    dock: {
+      label: 'アプリ',
+      allApps: 'すべてのアプリ',
+      empty: '利用できるアプリはまだ設定されていません',
     },
     ask: {
       placeholder: 'データについて質問したり、AI に作業を頼んだり…',
@@ -3913,7 +3954,7 @@ const ja = {
     appOpened: "{{time}}に起動",
     open: "開く",
     recentApps: {
-      title: "最近アクセスしたもの",
+      title: "最近",
       itemType: {
         object: "オブジェクト",
         dashboard: "ダッシュボード",
@@ -4948,6 +4989,13 @@ const ja = {
       update_record: "レコードを変更する",
       validate_expression: "式が正しいか確認する",
       verify_build: "構築結果を照合する",
+      start_app_building: "アプリの構築を始める",
+      read_skill: "構築ガイドを読む",
+      list_metadata_items: "メタデータ項目を一覧表示する",
+      get_metadata_item: "メタデータ項目を読む",
+      list_drafts: "未公開の下書きを一覧表示する",
+      save_metadata_draft: "下書きとして保存する",
+      delete_metadata_draft: "下書きを破棄する",
     },
     toolState: {
       agentActivity: "エージェントの動作",
@@ -4966,6 +5014,8 @@ const ja = {
       stepCount_other: "{{count}} ステップ",
       expand: "ステップを表示",
       collapse: "ステップを隠す",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "回答を作成しています…",
     },
     build: {
       issuesSummary: "この構築には、使えるようになる前に修正が必要な部分があります。「問題を修正して」と返信すると、アシスタントが修正します。",
