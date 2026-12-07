@@ -78,6 +78,11 @@ export const CATEGORY_TITLES: Readonly<Record<string, string>> = {
   // never as a protocol namespace; its schemas are documented under `api`.
   'api-assembled': 'API Assembled-Stage Entry',
   automation: 'Automation Protocol',
+  // [#40029] The zod-free entry a browser's first load imports helpers and
+  // constants from. Re-exports only, no schema of its own: titled "Entry", not
+  // "Protocol", so `check-docs-spec-enumerations.mjs` counts it as a subpath
+  // and never as a protocol namespace — the `migrations` precedent below.
+  'browser-safe': 'Browser-Safe Entry',
   contracts: 'Contracts Protocol',
   conversions: 'Conversions Protocol',
   data: 'Data Protocol',
