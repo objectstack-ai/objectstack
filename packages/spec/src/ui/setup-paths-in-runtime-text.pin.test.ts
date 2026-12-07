@@ -169,9 +169,6 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
     ...(pack === 'zh-Hant' ? [] : [{ file: UI_PACK(pack), entries: ['nav_permission_set_assignment'], locale, only: 'accessRequired:' }]),
     { file: UI_PACK(pack), entries: ['nav_users'], locale, only: 'noDeliveryDescription:' },
   ]),
-  { file: 'ui/apps/console/src/components/StudioRoute.tsx', entries: ['nav_permission_set_assignment'], only: 'You need App Studio access' },
-  { file: 'ui/apps/console/src/pages/auth/ForgotPasswordPage.tsx', entries: ['nav_users'], only: 'no password reset link can reach you' },
-  { file: 'ui/packages/auth/src/ForgotPasswordForm.tsx', entries: ['nav_users'], only: 'no password reset link can reach you' },
 ];
 
 /**
