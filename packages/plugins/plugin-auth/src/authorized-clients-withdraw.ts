@@ -22,11 +22,14 @@
  * consent on every request (`mcpConsentAdmits`), so the assistant's token is
  * refused on its very next call; deleting the refresh family keeps a token the
  * client still holds from coming back if the person later authorizes the same
- * assistant again. Every write goes through better-auth's own storage adapter,
- * so the model names and field mapping are the provider's, and is attributed
- * to the person who withdrew it, with the impersonating administrator beside
- * them when the session is an impersonation (`runAttributedToUser`;
- * attribution only).
+ * assistant again. The rows are read and deleted through the data engine in
+ * the provider's own dialect (`oauth-grant-engine-store.ts`: the model and
+ * column names of the schema the provider is configured with), so a withdraw
+ * answers whether or not the OAuth provider is mounted: turning MCP off stops
+ * assistants connecting, never a person taking a grant back (#39905). Every
+ * write is attributed to the person who withdrew it, with the impersonating
+ * administrator beside them when the session is an impersonation
+ * (`runAttributedToUser`; attribution only).
  *
  * ## Why not better-auth's `POST /oauth2/delete-consent`
  *
@@ -70,11 +73,12 @@
  */
 
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
-import type { AuthSessionApi } from '@objectstack/spec/contracts';
+import type { AuthSessionApi, IDataEngine } from '@objectstack/spec/contracts';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { runAttributedToUser } from './auth-actor-attribution.js';
 import { ADMIN_AUTHORIZED_CLIENTS_USER_NOT_FOUND_MESSAGE } from './authorized-clients-read.js';
-import { revokeMcpGrant, type McpGrantKey, type OAuthGrantStore } from './mcp-token-revocation.js';
+import { revokeMcpGrant, type McpGrantKey } from './mcp-token-revocation.js';
+import { oauthGrantEngineStore } from './oauth-grant-engine-store.js';
 import type { PlatformAdminActor } from './platform-admin-gate.js';
 import { judgeHeldSession, PLATFORM_ADMIN_REFUSAL_MESSAGES } from './platform-admin-gate.js';
 import { readJsonRequestBody } from './request-json-body.js';
@@ -133,7 +137,6 @@ export interface AuthorizedClientWithdrawDeps {
 /** The slice of `AuthManager` the real seams are built from. */
 export interface AuthorizedClientWithdrawManager {
   getApi(): Promise<unknown>;
-  getAuthContext(): Promise<unknown>;
   getDataEngine(): unknown;
 }
 
@@ -144,23 +147,26 @@ const NO_STORE = Object.freeze({ 'Cache-Control': 'no-store' });
 const nonEmpty = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 /**
- * The real seams. The consent is read and the grant revoked through
- * better-auth's own storage adapter (`$context.adapter`), the store the
- * provider writes these rows through and the MCP door reads them from.
+ * The real seams. The consent is read and the grant revoked through the data
+ * engine, in the provider's own model and field names
+ * (`oauth-grant-engine-store.ts`): the rows the provider writes and the MCP
+ * door reads, reached whether or not the provider is mounted, as the reads in
+ * `authorized-clients-read.ts` reach them.
  */
 export function authorizedClientWithdrawDepsFor(manager: AuthorizedClientWithdrawManager): AuthorizedClientWithdrawDeps {
-  const store = async (): Promise<OAuthGrantStore> => {
-    const found = ((await manager.getAuthContext()) as { adapter?: OAuthGrantStore } | null | undefined)?.adapter;
-    if (!found) throw new Error('The authorization store is not available.');
+  const engine = () => {
+    const found = manager.getDataEngine() as IDataEngine | undefined;
+    if (!found) throw new Error('The data engine is not available.');
     return found;
   };
+  const store = () => oauthGrantEngineStore(engine());
   return {
     async readCallerSession(headers) {
       const api = (await manager.getApi()) as { getSession(input: unknown): Promise<SessionRead | null> };
       return api.getSession(inProcessSessionReadInput(headers));
     },
     async findConsentOf(userId, id) {
-      const row = (await (await store()).findOne({
+      const row = (await store().findOne({
         model: 'oauthConsent',
         where: [
           { field: 'id', value: id },
@@ -174,14 +180,10 @@ export function authorizedClientWithdrawDepsFor(manager: AuthorizedClientWithdra
       return { clientId: String(row.clientId), userId, ...(referenceId ? { organizationId: referenceId } : {}) };
     },
     async revokeGrant(grant) {
-      await revokeMcpGrant(await store(), grant);
+      await revokeMcpGrant(store(), grant);
     },
     async userExists(userId) {
-      const engine = manager.getDataEngine() as
-        | { find(object: string, query: Record<string, unknown>, options?: unknown): Promise<unknown> }
-        | undefined;
-      if (!engine) throw new Error('The data engine is not available.');
-      const rows = await engine.find('sys_user', { where: { id: userId }, fields: ['id'], limit: 1 }, SYSTEM_READ);
+      const rows = await engine().find('sys_user', { where: { id: userId }, fields: ['id'], limit: 1 }, SYSTEM_READ as never);
       return Array.isArray(rows) && rows.length > 0;
     },
   };

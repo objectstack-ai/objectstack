@@ -22,8 +22,9 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { RECORD_CITATIONS_MAX, RECORD_CITATIONS_PART_TYPE } from '@objectstack/spec/ai';
+import { DRAFT_REVIEW_PART_TYPE, RECORD_CITATIONS_MAX, RECORD_CITATIONS_PART_TYPE } from '@objectstack/spec/ai';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
+import { findQuestions } from '../chat/pendingQuestion';
 import { extractRecordCitations, uiMessageToChatMessage } from '../mapMessages';
 import { parseRecordLink } from '../recordLink';
 
@@ -94,6 +95,96 @@ describe('objectstack#37365 — extractRecordCitations reads the part through th
   it('an empty list, or no part at all, is no list', () => {
     expect(extractRecordCitations([citationsPart([])] as never)).toBeUndefined();
     expect(extractRecordCitations([{ type: 'text', text: 'hi' }] as never)).toBeUndefined();
+  });
+});
+
+describe('objectstack#40077 — no citation is listed before the turn draws an answer', () => {
+  const cite = { type: 'tool-cite_records', toolCallId: 'c1', state: 'output-available', input: {}, output: { ok: true } };
+  const search = { type: 'tool-search_knowledge', toolCallId: 's1', state: 'output-available', input: {}, output: { ok: true } };
+  const chart = {
+    type: 'data-chart',
+    id: 'ch1',
+    data: { type: 'chart', chartType: 'bar', xAxisKey: 'k', series: [{ dataKey: 'n' }], data: [{ k: 'a', n: 1 }] },
+  };
+  const turn = (id: string, parts: unknown[], streaming = false) =>
+    uiMessageToChatMessage({ id, role: 'assistant', parts } as never, { streaming });
+  const draw = (...messages: ReturnType<typeof turn>[]) =>
+    render(<ChatbotEnhanced messages={[question, ...messages]} onOpenRecord={vi.fn()} />);
+  const list = citationsPart([SECTION_CITATION]);
+  const prose = { type: 'text', text: 'It covers contractors.' };
+
+  it('live: none while the answer has not begun; CONTROL: listed once the answer, which does not quote it, has ended', () => {
+    const { rerender } = draw(turn('a1', [cite, list], true));
+    expect(chips()).toHaveLength(0);
+    rerender(<ChatbotEnhanced messages={[question, turn('a1', [cite, list, prose])]} onOpenRecord={vi.fn()} />);
+    expect(chips()).toHaveLength(1);
+  });
+
+  it('live: a chart drawn before the first word does not bring the list ahead of it; CONTROL: a turn that ends on the chart lists it', () => {
+    const { rerender } = draw(turn('a1', [cite, list, chart], true));
+    expect(chips()).toHaveLength(0);
+    rerender(<ChatbotEnhanced messages={[question, turn('a1', [cite, list, chart])]} onOpenRecord={vi.fn()} />);
+    expect(chips()).toHaveLength(1);
+  });
+
+  it('a turn that ends on a question card lists them', () => {
+    // A question turn ends on the envelope's `reply` as its text; without that
+    // text `findQuestions` reads no question and no card is drawn.
+    const reply = 'Which policy did you mean?';
+    const asked = {
+      type: 'tool-ask_which',
+      toolCallId: 'q1',
+      state: 'output-available',
+      input: {},
+      output: {
+        type: 'text',
+        value: JSON.stringify({
+          success: true,
+          status: 'asked_which',
+          question: reply,
+          readings: ['Site access', 'Travel'],
+          reply,
+        }),
+      },
+    };
+    const ended = turn('a1', [cite, list, asked, { type: 'text', text: reply }]);
+    expect(findQuestions([question, ended])).toHaveLength(1);
+    draw(ended);
+    expect(chips()).toHaveLength(1);
+  });
+
+  it('a draft review lists them once the turn has ended, not while it streams', () => {
+    const drafts = {
+      drafts: [
+        {
+          type: 'object',
+          name: 'acme_invoice',
+          package: 'acme',
+          label: 'Invoice',
+          verdict: { publishable: true, refusals: [], advisories: [] },
+          verdictRead: 'turn-end',
+          review: { changes: '/studio/acme/data?changes=review', item: '/studio/acme/metadata/object/acme_invoice?review=1' },
+        },
+      ],
+    };
+    const review = { type: DRAFT_REVIEW_PART_TYPE, id: 'draft-review', data: drafts };
+    expect(turn('a1', [review]).draftReview).toBeDefined();
+    const { rerender } = draw(turn('a1', [cite, list, review], true));
+    expect(chips()).toHaveLength(0);
+    rerender(<ChatbotEnhanced messages={[question, turn('a1', [cite, list, review])]} onOpenRecord={vi.fn()} />);
+    expect(chips()).toHaveLength(1);
+  });
+
+  it('opened from history while the turn still runs: none, whichever step is the last one stored', () => {
+    const stored = (id: string, part: unknown) => turn(id, [{ type: 'text', text: '(called a tool)' }, part]);
+    const citing = { ...stored('s1', cite), recordCitations: [SECTION_CITATION] } as never;
+    const { rerender } = draw(citing);
+    expect(chips()).toHaveLength(0);
+    rerender(<ChatbotEnhanced messages={[question, citing, stored('s2', search)]} onOpenRecord={vi.fn()} />);
+    expect(chips()).toHaveLength(0);
+    // CONTROL: the stored answer arrives.
+    rerender(<ChatbotEnhanced messages={[question, citing, turn('a1', [prose])]} onOpenRecord={vi.fn()} />);
+    expect(chips()).toHaveLength(1);
   });
 });
 

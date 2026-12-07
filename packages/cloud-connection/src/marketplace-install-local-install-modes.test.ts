@@ -27,7 +27,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 // The runtime binder the door's step 1d loads lazily — paid here, at module
@@ -668,6 +668,11 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
         faultAfterImport?: 'ordinary' | 'seam';
         /** [#31530] The import's write names no stored row (a package service that states no stamp). */
         noBaseInstance?: boolean;
+        /**
+         * [#40004] The `manifest` service registers the door's `sys_unmanaged_copy` on this engine, so the copy record
+         * is the world's table: every plugin booted over this world (a restart, another replica) reads the same rows.
+         */
+        copyTable?: boolean;
     } = {}) {
         const tables: Record<string, Row[]> = {};
         const objects = new Map<string, any>();
@@ -743,8 +748,10 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
             async update(object: string, data: Record<string, unknown>, options: any) {
                 assertEngineUpdateDispatch(data, options);
                 let n = 0;
+                // [#40004] An id in the payload names the one row, as the real engine reads it.
+                const where = options?.where ?? (data.id !== undefined ? { id: data.id } : {});
                 for (const row of known(object)) {
-                    if (!matches(row, options?.where ?? {})) continue;
+                    if (!matches(row, where)) continue;
                     Object.assign(row, data);
                     n += 1;
                 }
@@ -814,7 +821,7 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
             return objectql;
         }
 
-        async function boot() {
+        async function boot(storageDir: string = dir) {
             const routes = new Map<string, Handler>();
             const rawApp = {
                 get: (p: string, h: Handler) => routes.set(`GET ${p}`, h),
@@ -822,7 +829,10 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
                 delete: (p: string, h: Handler) => routes.set(`DELETE ${p}`, h),
             };
             const hooks = new Map<string, any>();
-            const register = vi.fn(async () => undefined);
+            const register = vi.fn(async (registered?: { objects?: Array<{ name: string }> }) => {
+                // [#40004] The door's own object, on a world that keeps it; nothing else is registered here.
+                for (const o of registered?.objects ?? []) if (opts.copyTable && o.name === 'sys_unmanaged_copy') objects.set(o.name, o);
+            });
             const services: Record<string, any> = {
                 manifest: { register },
                 auth: installerAuthService(INSTALLER),
@@ -847,7 +857,7 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
                 registerService: (name: string, svc: unknown) => { services[name] = svc; },
                 logger,
             };
-            const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: dir });
+            const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir });
             await plugin.init(ctx as any);
             await plugin.start(ctx as any);
             await hooks.get('kernel:ready')?.();
@@ -861,7 +871,10 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
                 register,
                 logger,
                 /** [#30964] The in-process door init() registered. */
-                door: services['marketplace-install-local'] as { install(r: Request): Promise<Response> } | undefined,
+                door: services['marketplace-install-local'] as {
+                    install(r: Request): Promise<Response>;
+                    heldUnmanagedCopyOf?(sourcePackageId: string): Promise<{ baseId: string } | null>;
+                } | undefined,
             };
         }
         return { tables, writes, seedRows, packages, packageRows, packageGet, storeFault, auditEvents, importUnmanagedPackage, getMetaItem, metadataGetObject, cleanups, boot };
@@ -1047,6 +1060,195 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
         expect(res.status, JSON.stringify(res.payload)).toBe(404);
         expect(res.payload.error.code).toBe('RESOURCE_NOT_FOUND');
         expect(w.writes.length).toBe(before);
+    });
+
+    // ── [#40004] The record lives in the environment's database: a redeploy or another replica reads the same one ──
+
+    /** A ledger directory of its own: a new container, or a replica that did not make the copy. */
+    const freshDir = () => {
+        const fresh = mkdtempSync(join(tmpdir(), 'mil-install-modes-replica-'));
+        replicaDirs.push(fresh);
+        return fresh;
+    };
+    const replicaDirs: string[] = [];
+    afterEach(() => { for (const d of replicaDirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+
+    it('[#40004] a new container or another replica, with an empty ledger directory, still holds the copy and its purge reaches that base alone', async () => {
+        const w = world({ copyTable: true });
+        const made = await w.boot();
+        const res = await made.install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('copyRecord');
+        // The record is the database row, written in the act of the copy; nothing on this container's disk.
+        expect(existsSync(join(dir, 'unmanaged-copies'))).toBe(false);
+        expect(w.tables.sys_unmanaged_copy).toEqual([expect.objectContaining({
+            base_id: 'com.example.crm-copy', source_package_id: 'com.example.crm', seeded: true, copied_by: INSTALLER,
+            instance_version: '1.0.0', instance_created_at: w.packageRows.get('com.example.crm-copy')!.created_at,
+        })]);
+
+        const replica = await w.boot(freshDir());
+        // The listing's read: installed as a copy.
+        expect(await replica.door?.heldUnmanagedCopyOf?.('com.example.crm')).toMatchObject({ baseId: 'com.example.crm-copy' });
+        // The count reaches the copy's rows.
+        expect((await replica.count('com.example.crm-copy')).status).toBe(200);
+        // A Studio base with seed items is still no copy of this door's.
+        w.packages.set('com.example.studio', { manifest: { id: 'com.example.studio', namespace: 'studio' } });
+        const before = w.writes.length;
+        expect((await replica.purge('com.example.studio')).status).toBe(404);
+        expect(w.writes.length).toBe(before);
+        // The purge of the copy deletes its sample rows.
+        const rows = w.tables.crm_account!.length;
+        expect(rows).toBeGreaterThan(0);
+        const purged = await replica.purge('com.example.crm-copy');
+        expect(purged.status, JSON.stringify(purged.payload)).toBe(200);
+        expect(w.tables.crm_account!.length).toBeLessThan(rows);
+    });
+
+    it('[#40004] CONTROL: on the new replica a later base under the copy\'s id is not the copy (instance tie): 404, listing shows none', async () => {
+        const w = world({ copyTable: true });
+        await (await w.boot()).install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        w.packageRows.set('com.example.crm-copy', { version: '1.0.0', created_at: '2026-11-08 09:59:59' });
+        const replica = await w.boot(freshDir());
+        expect(await replica.door?.heldUnmanagedCopyOf?.('com.example.crm')).toBeNull();
+        const before = w.writes.length;
+        expect((await replica.purge('com.example.crm-copy')).status).toBe(404);
+        expect(w.writes.length).toBe(before);
+    });
+
+    it('[#40004] the uninstall cleanup removes the row, so no replica reads the copy afterwards', async () => {
+        const w = world({ copyTable: true });
+        await (await w.boot()).install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        const cleanup = w.cleanups.get('install-local:unmanaged-copy-record')!;
+        expect(await cleanup({ packageId: 'com.example.crm-copy' })).toEqual({ success: true, removed: 1 });
+        expect(w.tables.sys_unmanaged_copy).toEqual([]);
+        const replica = await w.boot(freshDir());
+        expect(await replica.door?.heldUnmanagedCopyOf?.('com.example.crm')).toBeNull();
+        expect((await replica.purge('com.example.crm-copy')).status).toBe(404);
+    });
+
+    it('[#40004] a record a container wrote to disk before the table is moved into the table the first time it is read, then its file is removed', async () => {
+        const w = world({ copyTable: true });
+        await (await w.boot()).install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        const row = w.tables.sys_unmanaged_copy![0]!;
+        // As the door before the table kept it: one JSON file under the ledger directory, no row.
+        const legacy = {
+            baseId: 'com.example.crm-copy', sourcePackageId: 'com.example.crm', seeded: true, copiedAt: String(row.copied_at),
+            copiedBy: INSTALLER, instance: { version: '1.0.0', createdAt: w.packageRows.get('com.example.crm-copy')!.created_at },
+        };
+        w.tables.sys_unmanaged_copy!.splice(0);
+        const old = freshDir();
+        const file = join(old, 'unmanaged-copies', 'com.example.crm-copy.json');
+        mkdirSync(join(old, 'unmanaged-copies'), { recursive: true });
+        writeFileSync(file, JSON.stringify(legacy, null, 2) + '\n');
+
+        // The listing's scan reads it, moves it, and removes the file.
+        const upgraded = await w.boot(old);
+        expect(await upgraded.door?.heldUnmanagedCopyOf?.('com.example.crm')).toMatchObject({ baseId: 'com.example.crm-copy' });
+        expect(existsSync(file)).toBe(false);
+        expect(w.tables.sys_unmanaged_copy).toEqual([expect.objectContaining({
+            base_id: 'com.example.crm-copy', source_package_id: 'com.example.crm', seeded: true, copied_by: INSTALLER,
+            instance_created_at: legacy.instance.createdAt,
+        })]);
+        // Another replica, with no file at all, reads the moved record.
+        expect(await (await w.boot(freshDir())).door?.heldUnmanagedCopyOf?.('com.example.crm')).toMatchObject({ baseId: 'com.example.crm-copy' });
+
+        // The purge's named read moves a file the same way.
+        w.tables.sys_unmanaged_copy!.splice(0);
+        writeFileSync(file, JSON.stringify(legacy, null, 2) + '\n');
+        const purged = await (await w.boot(old)).purge('com.example.crm-copy');
+        expect(purged.status, JSON.stringify(purged.payload)).toBe(200);
+        expect(existsSync(file)).toBe(false);
+        expect(w.tables.sys_unmanaged_copy).toHaveLength(1);
+    });
+
+    it('[#40004] a record file that does not read as one is not moved: it stays, and the purge still answers 503 naming it', async () => {
+        const w = world({ copyTable: true });
+        await (await w.boot()).install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        w.tables.sys_unmanaged_copy!.splice(0);
+        const old = freshDir();
+        const file = join(old, 'unmanaged-copies', 'com.example.crm-copy.json');
+        mkdirSync(join(old, 'unmanaged-copies'), { recursive: true });
+        writeFileSync(file, '{ not json');
+        const before = w.writes.length;
+        const res = await (await w.boot(old)).purge('com.example.crm-copy');
+        expect(res.status, JSON.stringify(res.payload)).toBe(503);
+        expect(res.payload.error.message).toContain(`Repair ${file}`);
+        expect(existsSync(file)).toBe(true);
+        expect(w.tables.sys_unmanaged_copy).toEqual([]);
+        expect(w.writes.length).toBe(before);
+    });
+
+    it('[#40004] a table that cannot be read is a 503 that deletes nothing, never a 404 or a purge', async () => {
+        const w = world({ copyTable: true });
+        const h = await w.boot();
+        await h.install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        const replica = await w.boot(freshDir());
+        // Break the next read of the record table only.
+        const tables = w.tables as Record<string, unknown>;
+        const held = tables.sys_unmanaged_copy;
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, get: () => { throw new Error('database is locked'); } });
+        const before = w.writes.length;
+        const res = await replica.purge('com.example.crm-copy');
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, writable: true, value: held });
+        expect(res.status, JSON.stringify(res.payload)).toBe(503);
+        expect(res.payload.error.code).toBe('SERVICE_UNAVAILABLE');
+        expect(res.payload.error.message).toContain('Retry');
+        expect(w.writes.length).toBe(before);
+    });
+
+    it('[#40004] a copy whose record could not be written to the table is installed, and says the record was not kept: copyRecord.written false', async () => {
+        const w = world({ copyTable: true });
+        const h = await w.boot();
+        const tables = w.tables as Record<string, unknown>;
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, get: () => { throw new Error('database is locked'); } });
+        const res = await h.install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, writable: true, value: [] });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data.targetPackageId).toBe('com.example.crm-copy');
+        expect(res.payload.data.copyRecord).toMatchObject({ written: false });
+        expect(res.payload.data.copyRecord.message).toContain('the environment database (sys_unmanaged_copy)');
+        expect(h.logger.warn).toHaveBeenCalledWith(expect.stringContaining("the record of the unmanaged copy 'com.example.crm-copy' was not kept"));
+        // Nothing was written to the disk in its place, and no replica reads a copy.
+        expect(existsSync(join(dir, 'unmanaged-copies'))).toBe(false);
+        expect(await (await w.boot(freshDir())).door?.heldUnmanagedCopyOf?.('com.example.crm')).toBeNull();
+    });
+
+    it('[#40004] the listing\'s read of a table that fails shows no copy and says so at warn', async () => {
+        const w = world({ copyTable: true });
+        await (await w.boot()).install({ manifest: seededCrm(), installMode: 'unmanaged', seedSampleData: true });
+        const replica = await w.boot(freshDir());
+        const tables = w.tables as Record<string, unknown>;
+        const held = tables.sys_unmanaged_copy;
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, get: () => { throw new Error('database is locked'); } });
+        const copy = await replica.door?.heldUnmanagedCopyOf?.('com.example.crm');
+        Object.defineProperty(tables, 'sys_unmanaged_copy', { configurable: true, writable: true, value: held });
+        expect(copy).toBeNull();
+        expect(replica.logger.warn).toHaveBeenCalledWith(
+            expect.stringContaining("the unmanaged-copy records of 'com.example.crm' could not be read from sys_unmanaged_copy"),
+        );
+        // CONTROL: the next read, with the table answering, shows it.
+        expect(await replica.door?.heldUnmanagedCopyOf?.('com.example.crm')).toMatchObject({ baseId: 'com.example.crm-copy' });
+    });
+
+    it('[#40004] a data engine that refuses to register the object is said at error; no manifest service is said at info', async () => {
+        const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: freshDir() });
+        const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+        const services: Record<string, unknown> = { manifest: { register: () => { throw new Error('object refused'); } } };
+        await plugin.init({
+            getService: (name: string) => { if (!(name in services)) throw new Error(`no ${name}`); return services[name]; },
+            registerService: (name: string, svc: unknown) => { services[name] = svc; },
+            logger,
+        } as never);
+        expect(logger.error).toHaveBeenCalledTimes(1);
+        expect(logger.error.mock.calls[0]![0]).toContain('refused to register sys_unmanaged_copy');
+        expect(logger.error.mock.calls[0]![0]).not.toContain('object refused');
+        // CONTROL: no manifest service at all is the runtime's own choice, said at info.
+        const bare = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+        await new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: freshDir() }).init({
+            getService: (name: string) => { throw new Error(`no ${name}`); }, registerService: () => {}, logger: bare,
+        } as never);
+        expect(bare.error).not.toHaveBeenCalled();
+        expect(bare.info).toHaveBeenCalledWith(expect.stringContaining('no manifest service to register sys_unmanaged_copy'));
     });
 
     // ── [#30808] The record is tied to the base instance, not only to its id ──

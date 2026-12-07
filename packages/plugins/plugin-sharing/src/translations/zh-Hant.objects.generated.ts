@@ -417,6 +417,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       by_object: {
         label: "依物件"
       }
+    },
+    _validations: {
+      assignment_rule_name_shape: {
+        message: "名稱須以小寫字母開頭，且只能包含小寫字母、數字和底線，如 route_web_leads。它用於識別此規則，不能與已安裝應用程式提供的規則同名。"
+      }
     }
   }
 };

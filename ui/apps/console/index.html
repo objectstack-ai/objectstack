@@ -82,6 +82,10 @@
       reaches both callers.
 
       Falls back gracefully on any error (non-blocking).
+
+      It also keeps `branding.logoUrl` under `os:boot:logo-url` for the boot
+      frame below (objectstack#39928), so the next load's first frame draws the
+      deployment's logo instead of waiting for this request.
     -->
     <script>
       (async function applyEarlyBranding() {
@@ -108,6 +112,14 @@
 
         try {
           const body = await pending;
+          // objectstack#39928 — the deployment's logo, kept for the NEXT load's
+          // first frame (`drawBootFrame` below): a deployment value, never a
+          // person's, and dropped once the deployment stops naming one.
+          try {
+            const logoUrl = typeof body?.branding?.logoUrl === 'string' ? body.branding.logoUrl.trim() : '';
+            if (logoUrl) localStorage.setItem('os:boot:logo-url', logoUrl);
+            else localStorage.removeItem('os:boot:logo-url');
+          } catch (_) { /* storage blocked: the next first frame draws the ObjectOS mark */ }
           if (body?.branding) {
             if (body.branding.productName) {
               document.title = body.branding.productName;
@@ -443,169 +455,225 @@
       })();
     </script>
     <!--
-      BOOT SPLASH — the console's FIRST PAINT (objectui#2628).
+      BOOT FRAME — the console's FIRST PAINT (objectui#2628, objectstack#39928).
 
-      Everything above this point is invisible: `<body>` held `<div id="root">`
-      and nothing else, so the browser had nothing to paint until the module
-      graph had downloaded, evaluated, and resolved the two network round trips
-      `src/main.tsx` awaits before `createRoot().render()`. Measured on this
-      repository's own production build (Playwright + CDP `Page.startScreencast`,
-      frames classified pixel-by-pixel, corroborated by the Paint Timing API):
+      Everything above this point is invisible: without this frame the browser
+      had nothing to paint until the module graph had downloaded, evaluated and
+      resolved the round trips `src/main.tsx` awaits before
+      `createRoot().render()` (measured 1.2-6 s of pure white on objectui#2628).
+      The frame is in the HTML document because the gap being filled IS the load
+      of the JavaScript: an indicator shipped inside that JavaScript becomes
+      visible at exactly the moment it is no longer needed.
 
-        localhost, no throttling      1224-2016 ms of PURE WHITE
-        20 Mbps / 80 ms RTT           2289-2297 ms
-        Fast 4G (4 Mbps / 70 ms)      5808-6167 ms
+      TWO FRAMES, the one React will draw first:
 
-      — 2.21 MB over 64 requests before one pixel of content. The card reported
-      3-6 s from staging; the Fast-4G column is that band.
+      - COLD (a first open, any route outside an app, and `/` or `/home` on a
+        phone or with no landing kept): the product
+        mark, centred, 40 px, and under it a short progress bar. The mark is the
+        deployment's `branding.logoUrl` when the last load's runtime config
+        named one (cached under `os:boot:logo-url` by the branding script above,
+        a deployment value, never a person's), else the ObjectOS mark. No text.
+        The bar shows only once the frame has been up 300 ms (the CSS delay runs
+        from the frame's first render; `shownAt` hands that clock to React) and
+        moves only on real
+        boot steps, through the progress slot `LoadingScreen` reads
+        (`Symbol.for('objectui.bootProgress')`): here, the session read
+        answering. `LoadingScreen` (`@object-ui/app-shell`) draws the same
+        pixels from the same slot, so React taking over changes nothing.
+      - WARM (an `/apps/APP/...` route): the console chrome's empty frame
+        (`ConsoleBootShell`): the sidebar from 768 px up, in the state the
+        window starts in, or the 48 px top bar on a phone, grey bars only, and
+        the route slot's skeleton for the URL. It draws no app name, icon or
+        colour: the URL can name an app the session may not open, and the next
+        person on this browser must not see the last one's. The slot's kind is
+        `skeletonKindForPath`'s answer, its route table and react-router's
+        ranking spelled again below because a classic script cannot import;
+        `app-shell/src/console/__tests__/bootFrame-39928.test.tsx` holds the
+        two equal over every route. An app root, and `/` and `/home` (which
+        land in one), name no entry: from 768 px up they draw the kind the last
+        landing drew (`lastLandingKind`, one word, `os:console:last-landing-kind`),
+        as React's app-root slot and boot frame do.
+        `e2e/console-boot-frame-geometry.spec.ts` holds the frame's sidebar, top
+        bar and slot boxes equal to React's first frame in the production build.
 
-      WHY IT IS HERE AND NOT IN A COMPONENT. The gap being filled IS the load of
-      the JavaScript, so an indicator that ships inside that JavaScript cannot
-      paint during it — it becomes visible at exactly the moment it is no longer
-      needed. This markup is in the HTML document, so it paints from the parser,
-      before the first chunk is even requested. `LoadingScreen`
-      (`@object-ui/app-shell`) is NOT a second copy of this and must not be
-      confused with it: it renders AFTER React mounts and owns the init screen's
-      ten-language step copy. This one covers the window before that.
+      NO TEXT in either: the i18n packs live in the bundle this is waiting for,
+      so a string here would be untranslatable. `aria-hidden` for the same
+      reason; `LoadingScreen` brings the accessible copy a moment later.
 
-      NO TEXT, deliberately. A string here could not be translated — the i18n
-      packs live in the bundle this is waiting for — so shipping copy would mean
-      shipping English into a ten-language product, and shipping the product
-      name would mean waiting for `GET /api/v1/runtime/config`. The mark is the
-      same gradient tile + pulsing halo `LoadingScreen` opens with, so the
-      handoff reads as the same screen filling in rather than two loaders. It is
-      `aria-hidden` for the same reason there is no text: it carries nothing a
-      screen reader could use, and `LoadingScreen` brings the accessible copy
-      with it a moment later.
-
-      The colours are the app's OWN canvas and accent tokens
-      (`apps/console/src/index.css`: `--background`, `--primary`), inlined
-      because that stylesheet is also in the bundle. That is what makes the
-      window non-white rather than merely non-empty: the first frame is already
-      the surface `LoadingScreen` then draws on.
+      The colours are the console's own computed tokens (`src/index.css`:
+      `--background`, `--muted`, `--border`, `--sidebar`, `--primary`), inlined
+      because that stylesheet is also in the bundle.
     -->
     <style>
+      :root[data-boot-theme='light'] {
+        background: #fff;
+      }
+      :root[data-boot-theme='dark'] {
+        background: rgb(14 14 16);
+      }
       #boot-splash {
         position: fixed;
         inset: 0;
         z-index: 2147483000;
         display: flex;
-        align-items: center;
-        justify-content: center;
-        /* `--background`, light. */
-        background: hsl(240 24% 97%);
+        overflow: hidden;
+        background: #fff;
       }
       :root[data-boot-theme='dark'] #boot-splash {
-        /* `--background`, dark. */
-        background: hsl(240 6% 6%);
+        background: rgb(14 14 16);
       }
-      #boot-splash .boot-splash-mark {
-        position: relative;
-        width: 72px;
-        height: 72px;
-      }
-      /* `bg-primary/20 rounded-2xl blur-xl animate-pulse` */
-      #boot-splash .boot-splash-halo {
-        position: absolute;
-        inset: 0;
-        border-radius: 1rem;
-        background: hsl(211 100% 50% / 0.2);
-        filter: blur(24px);
-        animation: boot-splash-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-      }
-      /* `bg-linear-to-br from-primary to-primary/80 p-4 rounded-2xl shadow-lg` */
-      #boot-splash .boot-splash-tile {
-        position: relative;
-        width: 72px;
-        height: 72px;
+      #boot-splash,
+      #boot-splash * {
         box-sizing: border-box;
-        padding: 16px;
-        border-radius: 1rem;
-        background-image: linear-gradient(
-          to bottom right,
-          hsl(211 100% 50%),
-          hsl(211 100% 50% / 0.8)
-        );
-        box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-        color: #fff;
       }
-      :root[data-boot-theme='dark'] #boot-splash .boot-splash-halo {
-        background: hsl(211 100% 60% / 0.2);
+      #boot-splash[data-layout='phone'] {
+        flex-direction: column;
       }
-      :root[data-boot-theme='dark'] #boot-splash .boot-splash-tile {
-        background-image: linear-gradient(
-          to bottom right,
-          hsl(211 100% 60%),
-          hsl(211 100% 60% / 0.8)
-        );
+      /* The cold frame: the mark, and the bar 18 px under it. */
+      #boot-splash .bs-cold {
+        margin: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
       }
-      #boot-splash svg {
+      #boot-splash .bs-mark {
         display: block;
         width: 40px;
         height: 40px;
+        object-fit: contain;
       }
-      @keyframes boot-splash-pulse {
-        0%,
-        100% {
+      #boot-splash .bs-progress {
+        margin-top: 18px;
+        width: 100px;
+        height: 3px;
+        overflow: hidden;
+        border-radius: 9999px;
+        background: rgb(237 237 242);
+        opacity: 0;
+        animation: bs-reveal 0s linear 300ms forwards;
+      }
+      #boot-splash .bs-fill {
+        width: 12%;
+        height: 100%;
+        border-radius: 9999px;
+        background: hsl(211 100% 50%);
+        transition: width 300ms cubic-bezier(0, 0, 0.2, 1);
+      }
+      #boot-splash .bs-progress[data-step='1'] .bs-fill {
+        width: 40%;
+      }
+      #boot-splash .bs-progress[data-step='2'] .bs-fill {
+        width: 72%;
+      }
+      #boot-splash .bs-progress[data-step='3'] .bs-fill {
+        width: 100%;
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-progress {
+        background: rgb(39 39 43);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-fill {
+        background: hsl(211 100% 60%);
+      }
+      @keyframes bs-reveal {
+        to {
           opacity: 1;
         }
+      }
+      /* The warm frame: grey bars (the skeleton's `animate-pulse bg-muted`),
+         with a flex item's default sizing, as the skeleton's blocks have: a
+         row narrower than its bars (a phone's view bar) shrinks them alike. */
+      #boot-splash .bs-k {
+        flex: 0 1 auto;
+        border-radius: 8px;
+        background: rgb(237 237 242);
+        animation: bs-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-k {
+        background: rgb(39 39 43);
+      }
+      @keyframes bs-pulse {
         50% {
-          opacity: 0.4;
+          opacity: 0.5;
         }
       }
-      /* Motion is the only moving part; without it the tile still paints, so
-         the window stays non-white for readers who ask for no animation. */
-      @media (prefers-reduced-motion: reduce) {
-        #boot-splash .boot-splash-halo {
-          animation: none;
-        }
+      #boot-splash .bs-side {
+        background: rgb(244 244 246 / 0.7);
+        border-right: 1px solid rgb(225 225 234);
+      }
+      #boot-splash .bs-foot {
+        border-top: 1px solid rgb(229 231 235);
+      }
+      #boot-splash .bs-bar {
+        background: #fff;
+        border-bottom: 1px solid rgb(225 225 234 / 0.7);
+      }
+      #boot-splash .bs-main {
+        background: rgb(237 237 242 / 0.05);
+      }
+      #boot-splash .bs-line {
+        border: 0 solid rgb(225 225 234);
+      }
+      #boot-splash .bs-thead {
+        background: rgb(237 237 242 / 0.3);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-side {
+        background: rgb(26 26 30 / 0.7);
+        border-right-color: rgb(44 44 48);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-foot {
+        border-top-color: rgb(39 39 42);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-bar {
+        background: rgb(14 14 16);
+        border-bottom-color: rgb(44 44 48 / 0.7);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-main {
+        background: rgb(39 39 43 / 0.05);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-line {
+        border-color: rgb(44 44 48);
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-thead {
+        background: rgb(39 39 43 / 0.3);
       }
     </style>
     <!--
-      Theme + handoff for the splash above. A CLASSIC inline script for the same
-      reason the shim above is one: it must have run before the parser reaches
-      `<div id="boot-splash">`, so the very first painted frame already carries
-      the right canvas colour instead of flashing light and then correcting.
+      Theme + handoff for the frame above. A CLASSIC inline script for the same
+      reason the shim above is one: it must have run before the body is parsed,
+      so the very first painted frame already carries the right canvas colour.
 
-      THEME. `ThemeProvider` (@object-ui/app-shell) stores the user's choice
-      under `vite-ui-theme` and defaults to following the OS; this reads the same
-      key and the same `prefers-color-scheme` so a dark-theme user never sees a
-      light frame. It writes `data-boot-theme` rather than the `light`/`dark`
-      CLASS that provider toggles, because those two must not collide: the
-      provider does `classList.remove('light','dark')` on mount and would be
-      undoing a decision it did not make. The attribute is removed with the
-      splash, so it exists only inside the boot window.
+      THEME. `ThemeProvider` (@object-ui/app-shell), as the console mounts it,
+      stores the user's choice under `object-ui-theme` and defaults to
+      following the OS; this reads the same key and the same
+      `prefers-color-scheme`, so a dark-theme user never sees a light frame. It
+      writes `data-boot-theme` rather than the `light`/`dark` CLASS that
+      provider toggles, because the provider does `classList.remove('light',
+      'dark')` on mount and would be undoing a decision it did not make. The
+      attribute is removed with the frame, so it exists only inside the boot
+      window.
 
-      HANDOFF. The splash goes the moment React's first commit puts anything in
-      `#root` — not on a timer, and not after some fixed delay. A timer would
-      either uncover the white page again or sit on top of a rendered app. The
-      observer watches the document rather than `#root` because it runs from
-      `<head>`, before `#root` has been parsed. The mutation callback is a
-      microtask checkpoint on React's commit task, so removal lands in the same
-      frame the app first paints: no gap, and never two indicators at once.
+      HANDOFF. The frame goes the moment React's first commit puts anything in
+      `#root`: not on a timer. The observer watches the document rather than
+      `#root` because it runs from `<head>`, before `#root` has been parsed. The
+      mutation callback is a microtask checkpoint on React's commit task, so
+      removal lands in the same frame the app first paints.
 
-      If the bundle never evaluates at all, the splash stays up rather than
-      reverting to white. That is a deliberately unchanged failure MODE — a
-      boot that never mounts was a permanently blank page before this and is a
-      permanently pending one now — and it stays detectable: the
-      `#root`-content assertion in `e2e/console-rendering.spec.ts` reads the
-      React root, which this does not touch.
+      If the bundle never evaluates, the frame stays up rather than reverting to
+      white, and the `#root`-content assertion in `e2e/console-rendering.spec.ts`
+      still reads the React root, which this does not touch.
 
-      RETRY. One cause of a bundle that never evaluates is passing: the server
-      went away between serving this page and serving its entry module, as it
-      does while `os dev` restarts. So when a module script fails to load before
-      anything has mounted, the page reloads itself, backing off (1, 2, 4, 8 and
-      16 seconds), at most five times per tab; the count lives in
+      RETRY. When a module script fails to load before anything has mounted
+      (the server went away between serving this page and serving its entry,
+      as during an `os dev` restart), the page reloads itself, backing off (1,
+      2, 4, 8 and 16 seconds), at most five times per tab; the count lives in
       sessionStorage and is cleared on the first mount. Where that storage
-      cannot be read the count cannot be bounded, so nothing retries. After the
-      last attempt the splash stays, as above. No copy is drawn: there is no
-      locale pack to translate it with before the bundle loads.
+      cannot be read nothing retries. After the last attempt the frame stays.
     -->
     <script>
       (function installBootSplash() {
         var stored = null;
         try {
-          stored = localStorage.getItem('vite-ui-theme');
+          stored = localStorage.getItem('object-ui-theme');
         } catch (_) {
           /* storage blocked — fall through to the OS preference */
         }
@@ -665,27 +733,443 @@
         observer.observe(document.documentElement, { childList: true, subtree: true });
       })();
     </script>
+    <!--
+      Draws the frame into `#boot-splash` before any frame can paint it empty.
+      It sits in the head, ahead of the stylesheet links: an inline script after
+      a pending stylesheet waits for it, and measured in the body (after the
+      links) the browser painted one frame of the bare canvas, `#boot-splash`
+      still empty, a few ms before this ran. From here it runs during the parse
+      and draws in the microtask after the parser inserts the element. Everything it reads is local: the URL, the
+      window's width, the base element's href, the theme above, and browser-kept
+      values (the cached deployment logo, the sidebar state the window starts
+      in, which `primeConsoleSidebarOpen` reads too, the last landing's kind,
+      and nothing about a person). It fetches nothing.
+    -->
+    <script>
+      (function drawBootFrame() {
+        var found = document.getElementById('boot-splash');
+        if (found) {
+          draw(found);
+        } else if (!document.body) {
+          // Here in the head, before the stylesheet links: the parser inserts
+          // the element later, and this draws into it in the microtask after
+          // that insertion, so no frame is ever painted with it empty.
+          var observer = new MutationObserver(function () {
+            var inserted = document.getElementById('boot-splash');
+            if (inserted) {
+              observer.disconnect();
+              draw(inserted);
+            } else if (document.getElementById('root')) {
+              observer.disconnect(); // parsed past where it would be: no frame
+            }
+          });
+          observer.observe(document.documentElement, { childList: true, subtree: true });
+        }
+
+        function draw(frame) {
+          function read(key) {
+            try {
+              return localStorage.getItem(key);
+            } catch (_) {
+              return null; // storage blocked: every choice reads as "none kept"
+            }
+          }
+          function el(style, children, className) {
+            var node = document.createElement('div');
+            if (className) node.className = className;
+            if (style) Object.keys(style).forEach(function (name) { node.style[name] = style[name]; });
+            (children || []).forEach(function (child) { node.appendChild(child); });
+            return node;
+          }
+          /** One grey bar: the skeleton's `animate-pulse rounded-md bg-muted`. */
+          function k(width, height, extra) {
+            var style = { height: height };
+            if (width) style.width = width;
+            if (extra) Object.keys(extra).forEach(function (name) { style[name] = extra[name]; });
+            return el(style, null, 'bs-k');
+          }
+          function row(style, children) {
+            return el(Object.assign({ display: 'flex', alignItems: 'center' }, style), children);
+          }
+          function col(style, children, className) {
+            return el(Object.assign({ display: 'flex', flexDirection: 'column' }, style), children, className);
+          }
+          function times(n, make) {
+            var out = [];
+            for (var i = 0; i < n; i++) out.push(make(i));
+            return out;
+          }
+
+          // The path below the console's mount: the leftmost `/apps/APP` names the app route.
+          var path = location.pathname;
+          var appAt = path.search(/\/apps\/[^/]+(?:\/|$)/);
+          var width = window.innerWidth || document.documentElement.clientWidth || 0;
+          var phone = typeof matchMedia === 'function' ? matchMedia('(max-width: 767px)').matches : width < 768;
+
+          // The kind the last app-root landing drew (`lastLandingKind`), one
+          // word and nothing about a person; anything else reads as none kept.
+          var landed = read('os:console:last-landing-kind');
+          if (!/^(?:grid|detail|page|dashboard|workbench-home)$/.test(landed || '')) landed = null;
+
+          if (appAt < 0) {
+            // `/` and `/home` land in an app root, so from 768 px up, with a
+            // landing kept, they draw what it will (`RoutedBootFallback`). The
+            // path is read below the router's basename, `App.tsx`'s
+            // `resolveBasename`: the base element's href, else `/`.
+            var base = '/';
+            try {
+              var baseHref = document.querySelector('base') && document.querySelector('base').getAttribute('href');
+              if (baseHref) base = new URL(baseHref, location.origin).pathname.replace(/\/$/, '') || '/';
+            } catch (_) { /* an unreadable base is the default one */ }
+            var routed = base === '/' ? path : path === base || path.indexOf(base + '/') === 0 ? path.slice(base.length) || '/' : null;
+            if (!phone && landed && routed !== null && /^\/(?:home\/?)?$/.test(routed)) return drawWarm(landed);
+            return drawCold();
+          }
+          var appPath = path.slice(appAt);
+          var appSubPath = appPath.split('/').filter(Boolean).slice(2).join('/');
+          var kind = slotKind(appSubPath, location.search);
+          // An app root's URL names no entry: from 768 px up it draws the kept
+          // landing's kind (`landingAwareSkeletonKind`); a phone's root is its menu.
+          return drawWarm(kind === 'home' && !phone && landed ? landed : kind);
+
+          /**
+           * `skeletonKindForPath` (`@object-ui/app-shell`): the route table, ranked
+           * as react-router's `matchRoutes` ranks it (static 10, dynamic 3, empty
+           * 1, a splat -2, ties to the earlier row), then the record-form query.
+           */
+          function slotKind(subPath, search) {
+            var ROUTES = [
+              ['/', 'home'],
+              ['metadata', 'grid'],
+              ['metadata/_diagnostics', 'grid'],
+              ['metadata/:type', 'grid'],
+              ['metadata/:type/new', 'detail'],
+              ['metadata/:type/:name', 'detail'],
+              ['metadata/:type/:name/history', 'grid'],
+              ['metadata/package/*', 'grid'],
+              [':objectName', 'grid'],
+              [':objectName/view/:viewId', 'grid'],
+              [':objectName/data', 'grid'],
+              [':objectName/new', 'detail'],
+              [':objectName/record/:recordId', 'detail'],
+              [':objectName/record/:recordId/page/:pageName', 'detail'],
+              [':objectName/record/:recordId/edit', 'detail'],
+              [':objectName/:maybeRecordId', 'detail'],
+              ['dashboard/:dashboardName', 'dashboard'],
+              ['page/:pageName', 'page'],
+              ['report/:reportName', 'grid'],
+              ['reports', 'grid'],
+              ['reports/new', 'page'],
+              ['component/:ns/:name/*', 'page'],
+              ['component/workbench/home', 'workbench-home'],
+              ['component/automation/packaged', 'grid'],
+              ['component/automation/packaged-actions', 'grid'],
+              ['component/metadata/directory', 'grid'],
+              ['component/metadata/resource/*', 'grid'],
+              ['search', 'grid'],
+              ['inbox', 'detail'],
+              ['inbox/:inboxTab', 'detail'],
+              ['create-app', 'page'],
+              ['edit-app/:editAppName', 'page'],
+              ['system/marketplace', 'page'],
+              ['system/marketplace/:packageId', 'page'],
+              ['docs/*', 'page'],
+              ['*', 'grid'],
+            ];
+            var segments = subPath.split('/').filter(Boolean);
+            function score(route) {
+              var parts = (route === '/' ? '/' : '/' + route).split('/');
+              var total = parts.length + (parts.indexOf('*') >= 0 ? -2 : 0);
+              parts.forEach(function (part) {
+                if (part === '*') return;
+                total += /^:[\w-]+$/.test(part) ? 3 : part === '' ? 1 : 10;
+              });
+              return total;
+            }
+            function matches(route) {
+              var parts = route.split('/').filter(Boolean);
+              for (var i = 0; i < parts.length; i++) {
+                if (parts[i] === '*') return true;
+                if (i >= segments.length) return false;
+                if (parts[i].charAt(0) === ':') continue;
+                if (parts[i].toLowerCase() !== segments[i].toLowerCase()) return false;
+              }
+              return parts.length === segments.length;
+            }
+            var ranked = ROUTES.map(function (entry, index) {
+              return { route: entry[0], kind: entry[1], score: score(entry[0]), index: index };
+            }).sort(function (a, b) {
+              return b.score - a.score || a.index - b.index;
+            });
+            var kind = 'grid';
+            for (var r = 0; r < ranked.length; r++) {
+              if (matches(ranked[r].route)) {
+                kind = ranked[r].kind;
+                break;
+              }
+            }
+            if (kind === 'page' || kind === 'workbench-home' || kind === 'dashboard') return kind;
+            var query = new URLSearchParams(search);
+            return query.has('form') || query.has('formObject') ? 'detail' : kind;
+          }
+
+          function drawCold() {
+            frame.setAttribute('data-frame', 'cold');
+            var mark;
+            var logoUrl = read('os:boot:logo-url');
+            if (logoUrl) {
+              mark = document.createElement('img');
+              mark.setAttribute('alt', '');
+              mark.src = logoUrl;
+            } else {
+              // The ObjectOS mark (`public/favicon.svg`, the sign-in page's mark).
+              mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+              mark.setAttribute('viewBox', '0 0 44 44');
+              mark.setAttribute('fill', 'none');
+              mark.innerHTML =
+                '<rect width="44" height="44" rx="12" fill="#4F46E5"></rect>' +
+                '<g transform="translate(10 10)" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                '<path d="M12 2 2 7l10 5 10-5-10-5Z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></g>';
+            }
+            mark.setAttribute('class', 'bs-mark');
+            var progress = el(null, [el(null, null, 'bs-fill')], 'bs-progress');
+            frame.appendChild(el(null, [mark, progress], 'bs-cold'));
+
+            // The progress slot `LoadingScreen` reads (`BOOT_PROGRESS_SLOT`), in
+            // the shape it creates when this script has not run.
+            var SLOT = Symbol.for('objectui.bootProgress');
+            var slot = globalThis[SLOT];
+            if (!slot) {
+              var listeners = [];
+              slot = {
+                step: 0,
+                mark: function (step) {
+                  if (!(step > slot.step)) return;
+                  slot.step = step;
+                  listeners.slice().forEach(function (listener) { listener(); });
+                },
+                subscribe: function (listener) {
+                  listeners.push(listener);
+                  return function () {
+                    var at = listeners.indexOf(listener);
+                    if (at >= 0) listeners.splice(at, 1);
+                  };
+                },
+              };
+              globalThis[SLOT] = slot;
+            }
+            // When this frame first paints: `LoadingScreen` reveals its bar 300 ms
+            // after it, as the CSS delay above does here.
+            requestAnimationFrame(function () {
+              if (slot.shownAt === undefined) slot.shownAt = performance.now();
+            });
+            var show = function () { progress.setAttribute('data-step', String(slot.step)); };
+            show();
+            slot.subscribe(show);
+            // The session read is this page load's first boot step; it is
+            // answered (signed in or not) when the early check settles.
+            var session = globalThis[Symbol.for('objectui.earlySessionCheck')];
+            if (session && session.body && typeof session.body.then === 'function') {
+              session.body.then(
+                function () { slot.mark(1); },
+                function () { slot.mark(1); },
+              );
+            }
+          }
+
+          function drawWarm(kind) {
+            frame.setAttribute('data-frame', 'warm');
+            frame.setAttribute('data-kind', kind);
+            // `ConsoleBootShell`: a phone draws the 48 px bar (a record page draws
+            // its own, so none), the desktop the sidebar in the state the window
+            // starts in (`startingSidebarOpen`): wide (1280 px and up) expanded
+            // unless the reader collapsed it, narrow collapsed unless they kept
+            // it open.
+            var layout;
+            if (phone) {
+              layout = /^\/apps\/[^/]+\/[^/]+\/record\/[^/]+(?:\/page\/[^/]+)?\/?$/.test(appPath) ? 'phone-bare' : 'phone';
+            } else if (width >= 1280) {
+              layout = read('os:console-sidebar:wide-open') === 'false' ? 'closed' : 'open';
+            } else {
+              var keepOpen = null;
+              try {
+                keepOpen = JSON.parse(read('os:pref:console.sidebar.keepOpen') || 'null');
+              } catch (_) { /* an unreadable choice is no choice */ }
+              layout = keepOpen && keepOpen.v === 1 && keepOpen.value === 'on' ? 'open' : 'closed';
+            }
+            frame.setAttribute('data-layout', layout === 'phone-bare' ? 'phone' : layout);
+
+            if (layout === 'phone') {
+              var sm = width >= 640;
+              frame.appendChild(
+                el({ height: '48px', flex: 'none', display: 'flex', alignItems: 'center', padding: sm ? '0 16px' : '0 8px' }, [
+                  row({ width: '100%', gap: '12px' }, [
+                    k('112px', '28px'),
+                    k('256px', '32px', { marginLeft: 'auto', display: sm ? 'block' : 'none' }),
+                    k('32px', '32px', { marginLeft: sm ? '0' : 'auto', borderRadius: '9999px' }),
+                  ]),
+                ], 'bs-bar'),
+              );
+            } else if (layout === 'open') {
+              frame.appendChild(
+                col({ width: '256px', height: '100%', flex: 'none' }, [
+                  col({ gap: '4px', padding: '8px 8px 4px' }, [
+                    row({ height: '32px', gap: '8px', padding: '0 6px' }, [
+                      k('20px', '20px'),
+                      k('96px', '16px'),
+                      k('28px', '28px', { marginLeft: 'auto' }),
+                    ]),
+                    row({ gap: '4px' }, [k(null, '32px', { flex: '1 1 0%' }), k('32px', '32px')]),
+                  ]),
+                  col({ flex: '1 1 0%', minHeight: '0', overflow: 'hidden', gap: '8px', paddingTop: '8px' }, [
+                    col({ padding: '8px' }, [
+                      col({ gap: '4px' }, ['72%', '58%', '80%', '64%', '50%', '68%'].map(function (w) {
+                        return row({ height: '32px', gap: '8px', padding: '0 8px' }, [k('16px', '16px'), k(w, '16px')]);
+                      })),
+                    ]),
+                  ]),
+                  col({ gap: '4px', padding: '8px', flex: 'none' }, [
+                    row({ height: '48px', gap: '8px', padding: '0 8px' }, [
+                      k('32px', '32px', { borderRadius: '14px' }),
+                      k('112px', '16px'),
+                    ]),
+                  ], 'bs-foot'),
+                ], 'bs-side'),
+              );
+            }
+
+            var main = el(
+              { flex: '1 1 0%', minWidth: '0', minHeight: '0', overflowX: 'hidden', overflowY: 'auto' },
+              [slot(kind)],
+              'bs-main',
+            );
+            frame.appendChild(main);
+          }
+
+          /** `RouteMetadataSkeleton`'s shape for `kind`: `home` draws the grid one. */
+          function slot(kind) {
+            if (kind === 'dashboard') return dashboard();
+            if (kind === 'detail') return detail();
+            if (kind === 'page') return page();
+            if (kind === 'workbench-home') return home();
+            return grid();
+          }
+          function line(style, children, extraClass) {
+            return el(style, children, 'bs-line' + (extraClass ? ' ' + extraClass : ''));
+          }
+          // `SkeletonGrid`: the page bar, the view bar, the condition row, then
+          // the table's header row and eight 36 px rows, each with its line.
+          function grid() {
+            var bar = function (height, gap, children, extra) {
+              return line(Object.assign({ display: 'flex', alignItems: 'center', flex: 'none', height: height, gap: gap, padding: '0 16px' }, extra), children);
+            };
+            var tableRow = function (header) {
+              return line({ display: 'flex', alignItems: 'center', flex: 'none', height: '36px', gap: '16px', padding: '0 16px', borderBottomWidth: '1px' },
+                times(5, function (i) {
+                  return k(null, header ? '12px' : '16px', !header && i === 0 ? { flex: '1 1 0%', maxWidth: '200px' } : { flex: '1 1 0%' });
+                }), header ? 'bs-thead' : '');
+            };
+            return col({ width: '100%' }, [
+              bar('44px', '12px', [k('128px', '16px'), row({ marginLeft: 'auto', gap: '8px' }, [k('96px', '28px')])], { borderBottomWidth: '1px' }),
+              bar('40px', '8px', [k('144px', '20px'), k('96px', '20px'), row({ marginLeft: 'auto', gap: '8px' }, [k('160px', '28px'), k('64px', '28px')])]),
+              bar('40px', '8px', [k('96px', '24px', { borderRadius: '9999px' }), k('80px', '24px', { borderRadius: '9999px' })]),
+              col({ width: '100%' }, [tableRow(true)].concat(times(8, function () { return tableRow(false); }))),
+            ]);
+          }
+          // `SkeletonPage`: the page header, then one wide column of two cards.
+          function page() {
+            var sm = width >= 640;
+            var card = function (last) {
+              return line({ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', borderWidth: '1px', borderRadius: '14px' }, [
+                k('160px', '20px'),
+                k('100%', '16px'),
+                k('91.666667%', '16px'),
+                k('75%', '16px'),
+                k('100%', last ? '80px' : '128px'),
+              ]);
+            };
+            return col({ width: '100%' }, [
+              line({ display: 'flex', alignItems: 'center', flex: 'none', gap: '12px', padding: sm ? '12px 24px' : '12px 16px', borderBottomWidth: '1px' }, [
+                col({ flex: '1 1 0%', minWidth: '0', gap: '8px' }, [k('224px', '24px'), k('320px', '16px', { maxWidth: '100%' })]),
+                k('96px', '32px'),
+              ]),
+              col({ width: '100%', maxWidth: '1024px', margin: '0 auto', gap: '16px', padding: sm ? '24px' : '16px' }, [card(false), card(true)]),
+            ]);
+          }
+          // `SkeletonHome`: the greeting and its line, the app tiles, two list cards.
+          function home() {
+            var tile = function () {
+              return line({ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', borderWidth: '1px', borderRadius: '14px' }, [
+                k('36px', '36px'),
+                k(null, '16px', { flex: '1 1 0%' }),
+              ]);
+            };
+            var list = function () {
+              return line({ overflow: 'hidden', borderWidth: '1px', borderRadius: '14px' }, [
+                row({ height: '40px', padding: '0 12px' }, [k('128px', '16px')]),
+              ].concat(times(3, function () {
+                return line({ display: 'flex', alignItems: 'center', height: '44px', gap: '12px', padding: '0 12px', borderTopWidth: '1px' }, [
+                  k('24px', '24px', { borderRadius: '9999px' }),
+                  k(null, '16px', { flex: '1 1 0%' }),
+                  k('48px', '12px'),
+                ]);
+              })));
+            };
+            var pad = width >= 1024 ? '32px' : width >= 640 ? '24px' : '16px';
+            return el({ width: '100%', padding: '28px ' + pad + ' 64px' }, [
+              col({ maxWidth: '1280px', margin: '0 auto', gap: '24px' }, [
+                col({ gap: '8px' }, [k('288px', '32px', { maxWidth: '100%' }), k('192px', '12px')]),
+                el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 768 ? 4 : 2) + ', minmax(0, 1fr))', gap: '12px' }, times(4, tile)),
+                el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 1280 ? 2 : 1) + ', minmax(0, 1fr))', gap: '12px' }, times(2, list)),
+              ]),
+            ]);
+          }
+          // `SkeletonDetail`
+          function detail() {
+            return col({ gap: '24px', padding: width >= 640 ? '24px' : '16px' }, [
+              row({ justifyContent: 'space-between' }, [
+                row({ gap: '12px' }, [k('32px', '32px', { borderRadius: '4px' }), col({ gap: '8px' }, [k('192px', '24px'), k('128px', '16px')])]),
+                row({ gap: '8px' }, [k('80px', '36px'), k('80px', '36px')]),
+              ]),
+              k('96px', '20px'),
+              el({ display: 'grid', gridTemplateColumns: width >= 768 ? 'repeat(2, minmax(0, 1fr))' : 'repeat(1, minmax(0, 1fr))', gap: '16px' },
+                times(8, function () { return col({ gap: '8px' }, [k('96px', '16px'), k(null, '36px', { width: '100%' })]); })),
+              line({ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '16px', borderTopWidth: '1px' }, [
+                k('128px', '20px'),
+                col({ gap: '8px' }, times(3, function () {
+                  return row({ gap: '12px', padding: '8px 0' }, [
+                    k('32px', '32px', { borderRadius: '9999px' }),
+                    col({ flex: '1 1 0%', gap: '4px' }, [k('160px', '16px'), k('96px', '12px')]),
+                  ]);
+                })),
+              ]),
+            ]);
+          }
+          // `SkeletonDashboard`
+          function dashboard() {
+            var card = function (gap, children) {
+              return line({ display: 'flex', flexDirection: 'column', gap: gap, padding: '16px', borderWidth: '1px', borderRadius: '14px' }, children);
+            };
+            return col({ gap: '24px', padding: width >= 640 ? '24px' : '16px' }, [
+              col({ gap: '8px' }, [k('224px', '28px'), k('320px', '16px')]),
+              el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 768 ? 4 : 2) + ', minmax(0, 1fr))', gap: '16px' },
+                times(4, function () { return card('8px', [k('80px', '16px'), k('96px', '32px'), k('64px', '12px')]); })),
+              el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 1024 ? 3 : width >= 768 ? 2 : 1) + ', minmax(0, 1fr))', gap: '16px' },
+                times(6, function () {
+                  return card('12px', [
+                    row({ justifyContent: 'space-between' }, [k('128px', '20px'), k('20px', '20px', { borderRadius: '9999px' })]),
+                    k(null, '160px', { width: '100%' }),
+                    row({ gap: '8px' }, [k('64px', '12px'), k('48px', '12px')]),
+                  ]);
+                })),
+            ]);
+          }
+        }
+      })();
+    </script>
   </head>
   <body>
-    <div id="boot-splash" aria-hidden="true">
-      <div class="boot-splash-mark">
-        <div class="boot-splash-halo"></div>
-        <div class="boot-splash-tile">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-            <path d="M3 5V19A9 3 0 0 0 21 19V5"></path>
-            <path d="M3 12A9 3 0 0 0 21 12"></path>
-          </svg>
-        </div>
-      </div>
-    </div>
+    <div id="boot-splash" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
