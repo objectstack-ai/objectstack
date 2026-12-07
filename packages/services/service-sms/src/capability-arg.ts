@@ -87,7 +87,7 @@ export function resolveSmsCapabilityArg(
     throw new Error(
       `provider='${provider}' is not a transport this server can deliver through, so every OTP and `
       + "notification SMS would be answered status: 'sent' and nothing would leave the box — "
-      + `pick one of ${SMS_TRANSPORT_PROVIDERS.join(' / ')} (Settings → SMS Delivery → Provider). `
+      + `pick one of ${SMS_TRANSPORT_PROVIDERS.join(' / ')} (Setup → Notifications → SMS Channel → Provider). `
       + 'On this boot path the provider is OS_SMS_PROVIDER or config.sms.provider; set '
       + 'OS_SMS_PROVIDER=log if this environment is not meant to send SMS.',
     );

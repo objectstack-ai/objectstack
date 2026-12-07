@@ -3751,6 +3751,9 @@ const es = {
     conversationUnavailable: "Esta conversación ya no está disponible",
     appUnavailable: "Aplicación no disponible",
     starredWhen: "Añadido a favoritos {{time}}",
+    allFavorites: "Todos los favoritos",
+    favoritesUnowned: "Otros",
+    favoriteEvicted: "Se alcanzó el límite de {{max}} favoritos: «{{name}}» se quitó de favoritos",
     allReports: "Todos los informes",
     collapse: 'Contraer la barra lateral',
     expand: 'Expandir la barra lateral',
@@ -4385,6 +4388,16 @@ const es = {
     preferences: "Preferencias",
     theme: "Tema",
     language: "Idioma",
+    languageSearch: 'Buscar idiomas',
+    languageDialogDescription: 'El idioma de la interfaz y de los mensajes que se le envían.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Su idioma, tema y notificaciones',
+      accountTitle: 'Esta cuenta',
+      accountDescription: 'El idioma de la interfaz y de las notificaciones y mensajes que se le envían, dondequiera que inicie sesión.',
+      browserTitle: 'Este navegador',
+      browserDescription: 'Se guarda solo en este navegador. Otro navegador o dispositivo guarda su propia configuración.',
+    },
   },
   report: {
     total: "Total",
@@ -5291,6 +5304,7 @@ const es = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Esta aprobación recopila datos de la decisión: ábrela para decidir.',
     recordUnresolvable: 'Este registro no se puede abrir',
     loadMore: 'Cargar más',
     loadingMore: 'Cargando…',

@@ -23,8 +23,22 @@
  *
  * Every other placement needs an encoding the renderer does not apply, so a
  * hole there is refused — context-strict, by the placement the hole occupies
- * in the parsed template. There is no unencoded hole form on this face (the
- * renderer has none), so there is no exception to the two.
+ * in the parsed template. There is no unencoded hole form on this face for
+ * a value a payload carries, so a payload hole has no exception to the two.
+ *
+ * ## The one named exception: platform-built inline images
+ *
+ * A hole on the closed list `PLATFORM_INLINE_IMAGE_HOLES`
+ * (`platform-inline-image-holes.ts`, today `sender_avatar`) is the exception
+ * to this ruling's two placements, decided by ruling 7473784420 (Q2 = A,
+ * tightened) and recorded beside ruling `6335348115` and ruling 3C
+ * (`6308462370`): the renderer writes the platform's own markup there (an
+ * `img` element), never a payload value. It is accepted in ELEMENT TEXT ONLY
+ * — the text of an ordinary element, read as markup by every reading — and
+ * refused everywhere else, loudly: a quoted attribute value (supported for
+ * every other hole) included, because a tag with quotes inside an attribute
+ * breaks the markup silently, and the text of `title` / `textarea`, where a
+ * tag is shown as text.
  *
  * ## Every reading a parser can give the template
  *
@@ -70,6 +84,7 @@
  */
 
 import { templateHoles } from './template-renderer.js';
+import { isPlatformInlineImageHole } from './platform-inline-image-holes.js';
 
 // ─── Placement classes ──────────────────────────────────────────────
 
@@ -124,6 +139,11 @@ export interface TemplateHtmlHole {
     placement: TemplateHolePlacement;
     /** Whether the renderer's encoding is right for the hole under every reading. */
     supported: boolean;
+    /**
+     * Set on a platform-built inline-image hole (`platform-inline-image-holes.ts`),
+     * which is supported only in the text of an ordinary element.
+     */
+    platformImage?: true;
 }
 
 /**
@@ -136,7 +156,13 @@ export function judgeTemplateHtmlHoles(html: string): TemplateHtmlHole[] {
     const holes = templateHoles(html);
     if (holes.length === 0) return [];
     const verdicts = classifyHoles(html, holes);
-    return holes.map((hole, i) => ({ ...hole, ...verdicts[i] }));
+    return holes.map((hole, i) => {
+        const { placement, supported, markup } = verdicts[i];
+        if (!isPlatformInlineImageHole(hole.path)) return { ...hole, placement, supported };
+        // The named exception (module note): element text, read as markup
+        // under every reading — never an attribute, never escapable text.
+        return { ...hole, placement, supported: supported && placement === 'element-text' && markup, platformImage: true };
+    });
 }
 
 // ─── The placement tables ───────────────────────────────────────────
@@ -270,8 +296,10 @@ function readingKey(r: Reading): string {
 function classifyHoles(
     html: string,
     holes: ReadonlyArray<{ start: number; end: number }>,
-): Array<{ placement: TemplateHolePlacement; supported: boolean }> {
-    const verdicts: Array<{ placement: TemplateHolePlacement; supported: boolean }> = [];
+): Array<{ placement: TemplateHolePlacement; supported: boolean; markup: boolean }> {
+    // `markup`: every reading is in the data state outside foreign content —
+    // the hole's value would be parsed as markup, as a platform image needs.
+    const verdicts: Array<{ placement: TemplateHolePlacement; supported: boolean; markup: boolean }> = [];
     let readings: Reading[] = [dataReading()];
     let untracked = false;
 
@@ -280,11 +308,12 @@ function classifyHoles(
     while (i < html.length) {
         if (h < holes.length && i === holes[h].start) {
             if (untracked) {
-                verdicts.push({ placement: 'tag', supported: false });
+                verdicts.push({ placement: 'tag', supported: false, markup: false });
             } else {
                 const placements = readings.map(placementOf);
                 const refused = placements.find((p) => !SUPPORTED_HOLE_PLACEMENTS.includes(p));
-                verdicts.push(refused ? { placement: refused, supported: false } : { placement: placements[0], supported: true });
+                const markup = readings.every((r) => r.state === 'data' && !r.foreign);
+                verdicts.push(refused ? { placement: refused, supported: false, markup } : { placement: placements[0], supported: true, markup });
             }
             readings = advance(readings, 'x');
             i = holes[h].end;

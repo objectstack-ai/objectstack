@@ -2171,9 +2171,7 @@ const actionObject = () => strictObject({
    *   cell it draws the formatted instant alone with no copy control, and a
    *   value that does not fit draws as compact JSON text, as every cell does.
    *   It is a scalar format: a field, the dialog-level `format`, a cell and a
-   *   `preflight.fields` row all take it. Interim: until the console half
-   *   (#39428) lands, the console draws every `datetime` value as `json`, as
-   *   answered.
+   *   `preflight.fields` row all take it.
    * - `table` (#34391) — value must be an array; each element is one row and
    *   each entry of the field's `columns` one cell, in `columns` order. The
    *   header of a column is its `label`, falling back to its `path`. A cell

@@ -3838,6 +3838,9 @@ const ru = {
     conversationUnavailable: "Этот диалог больше недоступен",
     appUnavailable: "Приложение недоступно",
     starredWhen: "Добавлено в избранное {{time}}",
+    allFavorites: "Всё избранное",
+    favoritesUnowned: "Другое",
+    favoriteEvicted: "Достигнут предел в {{max}} избранных: «{{name}}» удалено из избранного",
     allReports: "Все отчёты",
     collapse: 'Свернуть боковую панель',
     expand: 'Развернуть боковую панель',
@@ -4489,6 +4492,16 @@ const ru = {
     preferences: "Настройки",
     theme: "Тема",
     language: "Язык",
+    languageSearch: 'Поиск языка',
+    languageDialogDescription: 'Язык интерфейса и сообщений, которые вам отправляются.',
+    // objectstack#39902 — the Account app's Preferences page.
+    preferencesPage: {
+      subtitle: 'Язык, тема и уведомления',
+      accountTitle: 'Этот аккаунт',
+      accountDescription: 'Язык интерфейса, а также уведомлений и сообщений, которые вам отправляются, где бы вы ни вошли.',
+      browserTitle: 'Этот браузер',
+      browserDescription: 'Хранится только в этом браузере. Другой браузер или устройство хранит свои настройки.',
+    },
   },
   report: {
     total: "Итого",
@@ -5405,6 +5418,7 @@ const ru = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'Это согласование требует данных решения — откройте его, чтобы принять решение.',
     recordUnresolvable: 'Эту запись невозможно открыть',
     loadMore: 'Загрузить ещё',
     loadingMore: 'Загрузка…',

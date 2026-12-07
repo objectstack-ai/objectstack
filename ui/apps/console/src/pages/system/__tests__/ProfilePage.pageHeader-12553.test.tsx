@@ -67,10 +67,10 @@ const { ProfilePage } = await import('../ProfilePage');
 
 afterEach(cleanup);
 
-/** Render, and let the language card's row read settle. */
+/** Render, and let the page's first paint settle. */
 async function renderPage() {
   const utils = render(<ProfilePage />);
-  await waitFor(() => expect(screen.getByTestId('profile-language-select')).toBeInTheDocument());
+  await waitFor(() => expect(document.getElementById('profile-name')).toBeInTheDocument());
   return utils;
 }
 
@@ -99,6 +99,6 @@ describe('Profile — the console page header (objectui#12553)', () => {
     expect(body).not.toBeNull();
     expect(body!.className.split(' ')).toEqual(expect.arrayContaining(['p-4', 'sm:p-6', 'max-w-2xl']));
     expect(header.closest('.max-w-2xl')).toBeNull();
-    expect(body!.contains(screen.getByTestId('profile-language-select'))).toBe(true);
+    expect(body!.contains(document.getElementById('profile-name'))).toBe(true);
   });
 });

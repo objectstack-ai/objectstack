@@ -26,6 +26,7 @@ export const esES: PlatformTranslationData = {
         api_key: { title: 'Clave de API' },
         from_address: { title: 'Dirección de remitente' },
         delivery: { title: 'Entrega', description: 'Cómo se entrega el correo saliente al proveedor.' },
+        notifications: { title: 'Correo de notificaciones', description: 'Lo que el correo de notificaciones muestra a sus destinatarios.' },
       },
       keys: {
         provider: {
@@ -55,6 +56,10 @@ export const esES: PlatformTranslationData = {
           help: 'Entrega cada mensaje a la cola de trabajos en lugar de enviarlo en línea, de modo que una '
             + 'entrega fallida se reintenta con retroceso y sobrevive a un reinicio. Requiere la capacidad de '
             + 'cola con un adaptador duradero. "Enviar correo de prueba" siempre envía en línea.',
+        },
+        sender_avatar_outside_recipients: {
+          label: 'Mostrar la foto del remitente a destinatarios externos',
+          help: 'Un correo de notificación muestra la foto de la persona que actuó, incluida en el propio mensaje. Los miembros de la organización siempre la ven; los destinatarios externos solo la ven si esta opción está activada.',
         },
       },
       actions: {

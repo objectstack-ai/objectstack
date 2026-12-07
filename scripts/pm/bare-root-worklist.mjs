@@ -558,6 +558,18 @@ const SPELLINGS = new Map([
   // ── Multi-hint entries (#14233) — a gate whose declared population is more
   // than one glob at the same root. `holds` accepts whatever any member hint
   // covers; see `hintsOf` and the pin loop below for how the union is asked.
+  ['skill eval gate population', {
+    // The scored bundle whole, plus every catalog bundle's top-level eval
+    // files: the two reads of the skill eval gate (#40122).
+    segments: [
+      ['skills', 'objectui', '**'],
+      ['skills', '*', 'evals', '*.json'],
+    ],
+    claim: 'every file at any depth under the objectui skill bundle, or a `.json` file directly in '
+      + "any skill's evals folder",
+    holds: (s) => s[0] === 'skills'
+      && ((s[1] === 'objectui' && s.length >= 3) || (s.length === 4 && s[2] === 'evals' && s[3].endsWith('.json'))),
+  }],
   ['packages TypeScript source', {
     segments: [
       ['packages', '**', '*.ts'],
@@ -779,6 +791,20 @@ const TRIAGE = new Map([
       + 'HERE, by the liveness and precision pins this record now carries — a declaration that '
       + 'can drift from the scan is worse than none. The row stays in the sweep: the bare root is '
       + 'still not covered',
+  }],
+  ['ui/scripts/check-skill-eval-tokens.mjs SCAN_ROOTS skills', {
+    verdict: 'DECLARED-NARROWER',
+    spelling: 'skill eval gate population',
+    why: 'FRESH on 2026-12-07, when #40122 had Build Core run this gate by path so an eval-only '
+      + 'edit outside the objectui bundle runs its own-answer walk, and the derivation began '
+      + 'discovering it. Measured at 60d2e0fdf3 from the gate own walks: it reads the objectui '
+      + 'bundle whole (16 markdown guides and 11 eval files, 27 of 27 tracked there) and the '
+      + 'top-level eval files of every other bundle (28), 55 of the 115 tracked under the root, '
+      + '47.8%, and the recorded spelling reaches exactly those 55, SET-EQUAL in both directions. '
+      + 'The other 60 are the other bundles guides and rules, which the gate never opens, so '
+      + 'declaring the bare root wholesale would name it for files it does not read. Declared '
+      + 'beside SCAN_ROOTS under the ROOT_DIR_WATCH_HINTS idiom. The row STAYS in the sweep '
+      + 'because the bare root is still not covered',
   }],
   ['scripts/pm/check-skill-id-lint.mjs PUBLISHED_SCAN_ROOT skills', {
     verdict: 'DECLARED-NARROWER',

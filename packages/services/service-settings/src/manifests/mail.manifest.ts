@@ -129,6 +129,18 @@ const manifest = {
         + 'is still sent inline and the server logs why. "Send test email" below always sends inline, so it '
         + 'can still report the provider\'s own answer.' },
 
+    // The sender's picture in notification mail (maintainer ruling on the
+    // card's Q1 A; 「对外默认不显示」). Read per mail by service-messaging's
+    // email channel (`sender-avatar.ts`, `SENDER_AVATAR_OUTSIDE_SETTING`):
+    // off, a recipient outside the notification's organization — a literal
+    // address, or a user who is not a member — gets the mail without it.
+    { type: 'group', id: 'notifications', label: 'Notification mail', required: false,
+      description: 'What notification mail shows its recipients.' },
+    { type: 'toggle', key: 'sender_avatar_outside_recipients', label: 'Show the sender\'s picture to outside recipients',
+      required: false, default: false,
+      description: 'A notification mail shows the picture of the person who acted, attached inside the message. '
+        + 'Members of the organization always see it; recipients outside the organization see it only when this is on.' },
+
     { type: 'action_button', id: 'test', label: 'Send test email', required: false, icon: 'Send',
       handler: { kind: 'http', method: 'POST', url: '/api/settings/mail/test' } },
   ],

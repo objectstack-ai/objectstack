@@ -229,8 +229,10 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         // 13 until the Notification Settings entry,
         // `nav_account_notification_settings`, joined the Inbox group
         // (#34728); 15 served until `grp_account_menu` joined; 20 until the
-        // Mobile App entry was withdrawn until the app is published (#39903).)
-        expect(navIds(account.body?.item)).toHaveLength(19);
+        // Mobile App entry was withdrawn until the app is published (#39903);
+        // 19 until the Preferences page, `nav_account_preferences`, joined
+        // after Profile (#39902).)
+        expect(navIds(account.body?.item)).toHaveLength(20);
         expect(navIds(account.body?.item)).not.toContain('nav_account_mobile_app');
         // The menu group's Setup row carries `requiredPermissions:
         // ['setup.access']`, so a permissionless principal is served neither

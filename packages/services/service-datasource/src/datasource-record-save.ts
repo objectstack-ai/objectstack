@@ -95,17 +95,41 @@ function droppedPositionsOf(answer: unknown): string[] {
     .sort();
 }
 
-/** Remove each dotted position (`config.password`) from a copy of `record`. */
+/** The value at a dotted position of `body`, `undefined` where it holds none. */
+function valueAt(body: unknown, segments: readonly string[]): unknown {
+  let node: unknown = body;
+  for (const segment of segments) {
+    if (!node || typeof node !== 'object') return undefined;
+    node = (node as Record<string, unknown>)[segment];
+  }
+  return node;
+}
+
+/**
+ * [#39737, maintainer ruling A 2026-12-07T11:25Z] A copy of `record` holding,
+ * at each position the save dropped (dotted, `config.password`), what the row
+ * at rest holds there: the value a read serves for `record` at that position
+ * ({@link servedFormOf}), or no key where the served form holds none.
+ *
+ * A dropped position keeps what the save's body held there, and the body this
+ * door sends is the served form: a withheld slot the read removes
+ * (`config.password`) is stored without it, while a value the read rewrites in
+ * place (a URL with its password stripped) is stored as served. Deleting the
+ * position outright would leave the registry slot without a URL the row still
+ * holds. The other positions keep `record`'s value, which the save restored.
+ */
 export function withoutPositions(record: StoredDatasource, positions: readonly string[]): StoredDatasource {
   if (positions.length === 0) return record;
   const copy: Record<string, unknown> = structuredClone(record as unknown as Record<string, unknown>);
+  const served: unknown = servedFormOf(record);
   for (const position of positions) {
     const segments = position.split('.');
-    let node: unknown = copy;
-    for (const segment of segments.slice(0, -1)) {
-      node = node && typeof node === 'object' ? (node as Record<string, unknown>)[segment] : undefined;
-    }
-    if (node && typeof node === 'object') delete (node as Record<string, unknown>)[segments[segments.length - 1]];
+    const node = valueAt(copy, segments.slice(0, -1));
+    if (!node || typeof node !== 'object') continue;
+    const key = segments[segments.length - 1];
+    const servedValue = valueAt(served, segments);
+    if (servedValue === undefined) delete (node as Record<string, unknown>)[key];
+    else (node as Record<string, unknown>)[key] = structuredClone(servedValue);
   }
   return copy as unknown as StoredDatasource;
 }
