@@ -40,6 +40,10 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The CEL field the editor draws loads these lazily: pay that load at
+// collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula';
+import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -251,10 +255,10 @@ async function renderPlain(props?: { packageId?: string; readOnly?: boolean; emb
   await screen.findByText('Account');
 }
 
-// objectstack#28573 (ADR-0146 D6) — the action reads "New similar" on Setup's
-// catalog as in Studio's Access pillar.
-const CLONE_EN = /^New similar$/;
-const CLONE_ZH = /^新建类似$/;
+// objectstack#28573 (ADR-0146 D6) — the action reads "Save as new" on Setup's
+// catalog as in Studio (objectstack#40186: the common name, not "New similar").
+const CLONE_EN = /^Save as new$/;
+const CLONE_ZH = /^另存为新权限集$/;
 const cloneButtons = () => screen.queryAllByRole('button', { name: CLONE_EN });
 const saveButton = () => screen.queryByRole('button', { name: /^Save$/ });
 const createCopy = () => screen.getByRole('button', { name: /^Create copy$/ });
@@ -304,8 +308,8 @@ function expectPackageReadOnly(): void {
   expect(screen.getAllByText('Read-only', { exact: true })).toEqual(packageReadOnlyMarks());
 }
 
-describe('PermissionMatrixEditPage — the locked editor offers New similar (objectui#5987)', () => {
-  it('renders "New similar" as the primary action where Save would be, and no Save', async () => {
+describe('PermissionMatrixEditPage — the locked editor offers Save as new (objectui#5987)', () => {
+  it('renders "Save as new" as the primary action where Save would be, and no Save', async () => {
     await renderRouted();
 
     expect(saveButton()).toBeNull();
@@ -313,7 +317,7 @@ describe('PermissionMatrixEditPage — the locked editor offers New similar (obj
     expect(clone).toBeInTheDocument();
     expect(clone).toBeEnabled();
     // The visible locked-state guidance names cloning.
-    expect(screen.getByRole('note')).toHaveTextContent(/New similar/);
+    expect(screen.getByRole('note')).toHaveTextContent(/Save as new/);
   });
 
   it('the artifact badge hint names cloning FIRST; the former remedies follow as secondary routes', async () => {
@@ -321,7 +325,7 @@ describe('PermissionMatrixEditPage — the locked editor offers New similar (obj
 
     const badge = screen.getByText(/provided by a code package/);
     const hint = badge.getAttribute('title') ?? '';
-    const clone = hint.indexOf('New similar');
+    const clone = hint.indexOf('Save as new');
     expect(clone).toBeGreaterThan(-1);
     for (const secondary of ['redeploy', 'new runtime set']) {
       const at = hint.indexOf(secondary);
@@ -345,12 +349,12 @@ describe('PermissionMatrixEditPage — the locked editor offers New similar (obj
 
     expect(screen.getByRole('button', { name: CLONE_ZH })).toBeInTheDocument();
     expect(cloneButtons()).toHaveLength(0);
-    expect(screen.getByRole('note')).toHaveTextContent(/新建类似/);
+    expect(screen.getByRole('note')).toHaveTextContent(/另存为新权限集/);
     // Exact: the guidance note above also says 由代码包提供.
     const badge = screen.getByText('只读（该权限集由代码包提供）', { exact: true });
     const hint = badge.getAttribute('title') ?? '';
-    expect(hint.indexOf('新建类似')).toBeGreaterThan(-1);
-    expect(hint.indexOf('新建类似')).toBeLessThan(hint.indexOf('重新部署'));
+    expect(hint.indexOf('另存为新权限集')).toBeGreaterThan(-1);
+    expect(hint.indexOf('另存为新权限集')).toBeLessThan(hint.indexOf('重新部署'));
   });
 });
 
@@ -524,7 +528,7 @@ describe('PermissionMatrixEditPage — a save the server refuses as a packaged s
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/Save refused \(403 not_overridable\)/);
-    expect(alert).toHaveTextContent(/New similar instead/);
+    expect(alert).toHaveTextContent(/Use “Save as new” instead/);
     expect(within(alert).getByRole('button', { name: CLONE_EN })).toBeEnabled();
     // The server's own sentence is kept for diagnosis, not shown alone.
     expect(within(alert).getByText(SERVER_TEXT)).toBeInTheDocument();

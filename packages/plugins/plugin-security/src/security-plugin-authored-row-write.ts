@@ -176,11 +176,15 @@ async function authoredRowWriteLayers(
   // leave: the floor's alternates are materialized only beside a floor
   // ({@link withOwnershipFloorAlternates}), and the authored `using`
   // pre-checked above keeps the derive-from-select branch off.
+  // [ruling of record 7403479935, B] `authoredTermsOnly`: on `public_read_write`
+  // the model's edit grant stands beside an authored update term, and it is
+  // record access, never an authored admission.
   const { layer0, layer1 } = await this.computeLayeredRlsFilter(
     permissionSets.map(withoutPlatformOwnershipFloor),
     object,
     operation,
     context,
+    { authoredTermsOnly: true },
   );
   // A null Layer 1 means no authored predicate is gating this write: an
   // abstention, never an admission (see `SecurityPlugin#checkAuthoredRowWrite`).

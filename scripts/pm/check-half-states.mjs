@@ -16359,7 +16359,9 @@ export function h62DecisionCardWithoutFacetBlock(issue) {
 //
 // The runbook declares this as 「旗一」 (dispatch-runbook.md, 巡查常设项): 「open
 // 卡标题带决策标记或线程含裁决记录,却仍挂 `needs-user-decision`」, report-only,
-// owned by this patrol. This row wires its body-record half.
+// owned by this patrol. This row wires its record half: the body's `Ruled:`
+// records and the thread's ruling comments, through the one shared reader
+// (`rulingInBox`) that `check-owed-reviews.mjs --decisions` reads too.
 //
 // The shape. The director records a ruling as a `Ruling:` comment plus a
 // `Ruled: <comment id> · letter <X> · <UTC>` line on the card body, and by
@@ -16371,9 +16373,16 @@ export function h62DecisionCardWithoutFacetBlock(issue) {
 // zero bells and all twelve still carried the label at 12:08Z, the oldest
 // 10 h 54 min after its ruling.
 //
-// The reading. BODY ONLY, and free: `needs-user-decision` is not a label the
+// The reading. The body is free: `needs-user-decision` is not a label the
 // label loop pages, so the carriers are first visible on the unscoped open
-// listing (H62's reason), whose rows already hold the body. Fenced blocks are
+// listing (H62's reason), whose rows already hold the body. The THREAD is one
+// purchase per decision card (the box holds a handful): a ruling recorded as a
+// comment — a `Ruling` first line (`classifyRulingComment`) or a first-line
+// `Ruling-ref:` — and never mirrored into a `Ruled:` body line is the measured
+// miss this purchase ends. Comments are read only from the authors the queue
+// guard's record binding admits (`h43RecordAuthors`), as the hourly list reads
+// them; a thread that cannot be read leaves the card judged on its body alone,
+// counted in the summary, never read as clean. Fenced blocks are
 // stripped before the line is read (`stripMarkdownCode`, inline spans kept so a
 // backticked line still reads) — a card quoting another card's `Ruled:` line in
 // a fence is citing it, not carrying it. The line must lead (the directive
@@ -16469,6 +16478,127 @@ export function priorRulingNamesId(body, id) {
   return false;
 }
 
+// ---------------------------------------------------------------------------
+// The ruling-comment reader — ONE copy, read by H73 and H81 here, by
+// `check-owed-reviews.mjs --decisions` and by `check-prior-rulings.mjs`, which
+// re-exports it under the names it always had. It lives in THIS file and not
+// in the prior-rulings module because that module imports this one and
+// neither import direction back runs (the H62 writer-pin note above), while
+// every one of its readers can import from here.
+// ---------------------------------------------------------------------------
+
+/**
+ * The three measured first-line shapes of a ruling comment (the census lives in
+ * `check-prior-rulings.mjs`'s header). Case-sensitive on purpose: all 54
+ * measured instances and the charter spell the word capitalised, and a
+ * lowercase `ruling:` heading a paragraph of prose is not the seat's record.
+ */
+export const RULING_COMMENT_SHAPES = Object.freeze([
+  Object.freeze({ shape: 'ruling-line', re: /^Ruling\s*[:：]/, where: 'the charter shape — `Ruling: batch #n item k · letter X · maintainer 「…」 UTC` (director.md)' }),
+  Object.freeze({ shape: 'ruling-addendum', re: /^Ruling addendum\b/, where: 'a director addendum on an already-ruled card' }),
+  Object.freeze({ shape: 'ruling-recorded', re: /^Ruling recorded\b/, where: 'the pre-charter director shape — `## Ruling recorded — X: …` (decision batches up to #131)' }),
+]);
+
+/**
+ * The first line of a comment that carries content, with its markdown
+ * decoration stripped: blockquote and heading markers, then emphasis. A ruling
+ * is recognised on THAT line only — a dev report or a ledger that quotes a
+ * ruling mid-body is about a ruling, not one. One leading signature line is
+ * not the ruling's line (`stripSignatureLine`).
+ */
+export function firstContentLine(body) {
+  const line = stripSignatureLine(body).split('\n').find((l) => l.trim() !== '');
+  if (line === undefined) return '';
+  return line.replace(/^[\s>]+/, '').replace(/^#{1,6}\s+/, '').replace(/^[*_`\s]+/, '').trim();
+}
+
+/** The shape a comment's first content line carries, or null when it is not a ruling. */
+export function classifyRulingComment(body) {
+  const line = firstContentLine(body);
+  for (const s of RULING_COMMENT_SHAPES) if (s.re.test(line)) return { shape: s.shape, line };
+  return null;
+}
+
+/**
+ * A comment that records a maintainer ruling on its first content line, `Ruling-ref: …` (a grade set on a decision
+ * card, a ruling quoted where a seat executes it). ⛔ Read on the first content line only, after the signature line:
+ * a claim or a triage audit carrying a `Ruling-ref:` line further down cites a ruling, and is not one.
+ */
+export function isRulingRefComment(body) {
+  return /^Ruling-ref\s*[:：]/.test(firstContentLine(body));
+}
+
+const RULING_CITED_ID = /(?<!\d)(\d{6,})(?!\d)/gu;
+
+/**
+ * The ruling RECORD one comment row is, or null: a `classifyRulingComment` shape or a first-line `Ruling-ref:` that
+ * CITES a comment id. ⛔ A first-line `Ruling-ref:` citing none (`Ruling-ref: priority:p2 · … a grade set by the
+ * maintainer`, `filing-gate.md`) is a grade or a citation, not a ruling the card is under: null, so neither H73/H81
+ * nor the `--decisions` row reads the card ruled on it.
+ * `names` are the ids a `Prior rulings on this card:` line may name it by — its own comment id, and for a
+ * `Ruling-ref:` record the ids its first line cites. `at` is the row's `created_at` in epoch-ms, null unreadable.
+ */
+export function rulingCommentRecord(row) {
+  const hit = classifyRulingComment(row?.body);
+  const ref = hit === null && isRulingRefComment(row?.body);
+  if (hit === null && !ref) return null;
+  const id = row?.id === undefined || row?.id === null ? null : String(row.id);
+  const cited = ref ? [...firstContentLine(row.body).matchAll(RULING_CITED_ID)].map((m) => m[1]) : [];
+  if (ref && cited.length === 0) return null;
+  const at = Date.parse(String(row?.created_at ?? ''));
+  return {
+    id,
+    at: Number.isFinite(at) ? at : null,
+    source: 'comment',
+    shape: ref ? 'ruling-ref' : hit.shape,
+    names: [...new Set([id, ...cited].filter((x) => x !== null))],
+    row,
+  };
+}
+
+/**
+ * Every ruling record a decision card carries, in its two channels: the body's `Ruled:` records (`ruledRecords`,
+ * `source: 'body'`) and the thread's ruling comments (`rulingCommentRecord`). `comments` null or undefined is the
+ * body alone — the reading H73 took before it read threads. The caller hands in only the rows it trusts.
+ */
+export function cardRulingRecords(body, comments) {
+  const fromBody = ruledRecords(body).map((r) => ({ ...r, source: 'body', shape: 'ruled-line', names: [r.id], row: null }));
+  const fromThread = (Array.isArray(comments) ? comments : []).map(rulingCommentRecord).filter((r) => r !== null);
+  return [...fromBody, ...fromThread];
+}
+
+/**
+ * The ruling record that GOVERNS a card across both channels: the newest readable stamp, else the first record
+ * written; null when there is none. With no thread this is `governingRuledRecord` exactly.
+ */
+export function governingCardRuling(body, comments) {
+  const records = cardRulingRecords(body, comments);
+  if (records.length === 0) return null;
+  const stamped = records.filter((r) => r.at !== null);
+  return stamped.length > 0 ? stamped.reduce((a, r) => (r.at > a.at ? r : a)) : records[0];
+}
+
+/**
+ * The ruling a card in the decision box is UNDER — the governing record, unless the card re-entered the box with a
+ * new question after it (its `Prior rulings on this card:` line names it), in which case null. ONE reading for H73
+ * (the exit is owed) and `check-owed-reviews.mjs --decisions` (the `ruled` row), so the patrol and the hourly list
+ * cannot disagree. Pure.
+ */
+export function rulingInBox(body, comments) {
+  const governing = governingCardRuling(body, comments);
+  if (governing === null) return null;
+  return governing.names.some((id) => priorRulingNamesId(body, id)) ? null : governing;
+}
+
+/**
+ * The decision-box thread H73 and H81 judge: the walked rows kept to the authors `authors` admits (the record
+ * binding, `h43RecordAuthors`). A `Ruling:` first line from anyone else is dropped, so the card is judged on its
+ * body. Pure; the sweep's `boxThreadFor` calls it, and the battery pins it.
+ */
+export function admittedBoxThread(rows, authors) {
+  return (Array.isArray(rows) ? rows : []).filter((row) => authors.admits(row));
+}
+
 /**
  * Does H73 speak about this card at all? ISSUES only, never a PR (a ruled
  * governed PR is H48/H52's subject); a CLOSED card is out (the label on it is
@@ -16492,17 +16622,20 @@ export function h73SpeaksAbout(issue) {
  * rendered into a GitHub issue body, and the card it is about is the row's own
  * link.
  */
-export function h73RuledCardStillInBox(issue, nowMs = Date.now()) {
+export function h73RuledCardStillInBox(issue, nowMs = Date.now(), comments = null) {
   if (!h73SpeaksAbout(issue)) return null;
-  const governing = governingRuledRecord(issue.body);
+  const governing = rulingInBox(issue.body, comments);
   if (!governing) return null;
-  if (priorRulingNamesId(issue.body, governing.id)) return null;
   const ageHours = governing.at === null ? null : (nowMs - governing.at) / 3_600_000;
   if (ageHours !== null && ageHours <= RULED_IN_BOX_STALE_HOURS) return null;
   const age =
     ageHours === null
       ? 'its `Ruled:` line carries no readable UTC stamp (an unreadable age must not read as fresh)'
       : `recorded ~${Math.round(ageHours)}h ago (threshold ${RULED_IN_BOX_STALE_HOURS}h)`;
+  const where =
+    governing.source === 'body'
+      ? `BODY carries a ruling record: \`${RULED_LINE_KEY}:\` ruling comment ${governing.id}`
+      : `THREAD carries a ruling record: ruling comment ${governing.id} (${governing.shape === 'ruling-ref' ? 'a first-line `Ruling-ref:`' : 'a `Ruling` first line'})`;
   // The epic parent is said, never numbered: the sentence carries no tracker number.
   const intake = cardIntakeKeys(issue);
   const areas = intake.filter((k) => k.startsWith('area:')).map((d) => `\`${d}\``);
@@ -16513,8 +16646,7 @@ export function h73RuledCardStillInBox(issue, nowMs = Date.now()) {
       ? `owed by the seat whose post names ${named}`
       : 'owed by NO seat yet — the card carries no `area:*` label and no epic parent, so the TRIAGE seat routes it first';
   return (
-    `\`${DECISION_INBOX_LABEL}\` still on a card whose BODY carries a ruling record: ` +
-    `\`${RULED_LINE_KEY}:\` ruling comment ${governing.id}, ${age}. The ruling is recorded and the exit ` +
+    `\`${DECISION_INBOX_LABEL}\` still on a card whose ${where}, ${age}. The ruling is recorded and the exit ` +
     `out of the decision box is not: ${owes}, which moves the card in one write as the ruled letter ` +
     'says (`pm:queue`, `pm:blocked` or close) — nothing else will, because the director writes no label. ' +
     'The likely cause is a skipped bell: the ruling, the `Ruled:` line and the `Notify: ruling` knock to ' +
@@ -16578,11 +16710,11 @@ export const DECISION_UNANSWERED_STALE_DAYS = 3;
  *
  * @param {object} issue — a row of the unscoped open listing.
  */
-export function h81DecisionUnanswered(issue, nowMs = Date.now()) {
+export function h81DecisionUnanswered(issue, nowMs = Date.now(), comments = null) {
   if (!h73SpeaksAbout(issue)) return null;
-  const governing = governingRuledRecord(issue.body);
-  // A governing ruling is an ANSWER: what the card owes then is its exit, H73's row.
-  const reentered = governing !== null && priorRulingNamesId(issue.body, governing.id);
+  const governing = governingCardRuling(issue.body, comments);
+  // A governing ruling is an ANSWER: what the card owes then is its exit, H73's row (`rulingInBox`, one reading).
+  const reentered = governing !== null && rulingInBox(issue.body, comments) === null;
   if (governing !== null && !reentered) return null;
 
   const created = Date.parse(issue.created_at ?? '');
@@ -19671,6 +19803,10 @@ export const SWEEP_COUNT_KEYS = [
   'governedHandoffBounced',
   'governedRegisterReason',
   'governedRecordAuthorsReason',
+  // H73/H81's thread purchase: open decision cards, threads read, and why any went unread.
+  'rulingBoxCandidates',
+  'rulingBoxThreadRead',
+  'rulingBoxUnreadReason',
   'liveFolds',
   'memberReadCandidates',
   'memberReadProbed',
@@ -20479,6 +20615,14 @@ export function summaryLine(counts, findingCount) {
     'its own, so a shortfall is a thread no other row bought, or one still full at its first page, and such a ' +
     'card is UNJUDGED rather than clean. A CLOSED card is out of this population entirely, and the ' +
     'residual-question rule is what carries a question past its own card. ' +
+    // H73/H81's thread purchase: how many decision cards had their thread read,
+    // and why the rest were judged on the body alone (a LOWER bound, never clean).
+    `Decision-box threads (H73 + H81): ${counts.rulingBoxThreadRead ?? 0} of ${counts.rulingBoxCandidates ?? 0} ` +
+    'open decision card(s) had a complete thread read through the record binding for ruling comments ' +
+    '(a `Ruling` first line or a first-line `Ruling-ref:`); ' +
+    (counts.rulingBoxUnreadReason
+      ? `the rest were judged on the body alone — NOT MEASURED on the thread: ${counts.rulingBoxUnreadReason}. `
+      : 'none was judged on the body alone. ') +
     // H57's population reading (#17132). UNCONDITIONAL like every other
     // window's, and it carries every narrowing this row makes: how many of the
     // swept repo's workflows declare a schedule, how many of those were judged,
@@ -20694,6 +20838,7 @@ export const SUMMARY_CLAUSE_ANCHORS = [
   ['h49Partial', 'Partial landings (H49): '],
   ['h50ThreadRead', 'Thread-read fields (H50): '],
   ['h52OpenQuestions', 'Open questions (H52): '],
+  ['h73RulingThreads', 'Decision-box threads (H73 + H81): '],
   ['h57Scheduled', 'Scheduled non-blocking workflows (H57): '],
   ['h58RulingMarkers', 'Queued ruling markers (H58): '],
   ['h59Linkage', 'Merged-PR closing linkage (H59): '],
@@ -25784,6 +25929,31 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
   // the overlap with the label listings costs nothing (the predicate is
   // label-gated and pure).
   const unscoped = await listAllOpenIssues(stats);
+  // H73/H81's thread purchase: one complete thread per open decision card, kept
+  // to the authors the queue guard's record binding admits (loaded once, here,
+  // at sweep time — `h43RecordAuthors`' reason). Null = unread, body alone.
+  let boxAuthors = null;
+  const boxThreadFor = async (issue) => {
+    stats.rulingBoxCandidates = (stats.rulingBoxCandidates ?? 0) + 1;
+    if (boxAuthors === null) boxAuthors = await h43RecordAuthors();
+    if (!boxAuthors.available) {
+      stats.rulingBoxUnreadReason = boxAuthors.reason;
+      return null;
+    }
+    let walk;
+    try {
+      walk = await completeCardThread(issue);
+    } catch (err) {
+      stats.rulingBoxUnreadReason = `a thread read failed (${String(err?.message ?? err).split('\n')[0]})`;
+      return null;
+    }
+    if (!walk.complete) {
+      stats.rulingBoxUnreadReason = 'a thread was still full at the page ceiling';
+      return null;
+    }
+    stats.rulingBoxThreadRead = (stats.rulingBoxThreadRead ?? 0) + 1;
+    return admittedBoxThread(walk.rows, boxAuthors);
+  };
   for (const issue of unscoped) {
     seenUnscoped.set(issue.number, issue);
     const halfState = h13AreaWithoutPmState(issue);
@@ -25803,15 +25973,17 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
     if (facelessDecision) findings.push([issue, 'H62', facelessDecision]);
     // H73 (#29386) — the same decision card's EXIT, on this listing for H62's
     // reason: `needs-user-decision` is not a label page, so a ruled card holding
-    // no `pm:*` state is first visible here. One label read and one body read on
-    // a row this listing already holds — no request, no thread.
-    const ruledInBox = h73RuledCardStillInBox(issue);
+    // no `pm:*` state is first visible here. The body rides on this row; the
+    // thread is ONE purchase per decision card (`boxThreadFor`), read through
+    // the record binding, because a ruling recorded as a comment is invisible
+    // to the body. An unread thread judges the body alone and is counted.
+    const boxThread = h73SpeaksAbout(issue) ? await boxThreadFor(issue) : null;
+    const ruledInBox = h73RuledCardStillInBox(issue, Date.now(), boxThread);
     if (ruledInBox) findings.push([issue, 'H73', ruledInBox]);
     // H81 — the same decision card with NO answer yet, on this listing for
-    // H62's reason. One label read, one body read and two timestamps on a row
-    // this listing already holds — no request, no thread. A card is H73's or
-    // this row's, never both: one reader decides which ruling governs.
-    const unanswered = h81DecisionUnanswered(issue);
+    // H62's reason, on the same thread H73 bought. A card is H73's or this
+    // row's, never both: one reader decides which ruling governs.
+    const unanswered = h81DecisionUnanswered(issue, Date.now(), boxThread);
     if (unanswered) findings.push([issue, 'H81', unanswered]);
     // H63 (#16904) — the same listing for the same reason: `finding` is not one
     // of the labels the label loop pages, so a carrier holding no `pm:*` state
@@ -27146,7 +27318,9 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // beside its positive twin, the threshold boundary, the governing stamp, the
   // re-entry line, the owing seat (read off the card's intake, a `domain:*` alone
   // owing nothing), the live record shapes, the text, the band.
-  'H73 ruled card in the decision box': 26,
+  // 26 → 34: the thread channel — a comment-recorded ruling, read through the one shared reader (`rulingInBox`).
+  // 34 → 36: a first-line `Ruling-ref:` citing no comment id (a grade) is no ruling, beside its citing twin.
+  'H73 ruled card in the decision box': 36,
   // Registered with the blocking-relation rows, pin AT the count: for
   // each of H77–H81 the firing case beside the control that silences it, the
   // stand-down for the neighbouring row (H4/H19 for H77, H73 for H81), the
@@ -30498,6 +30672,26 @@ async function selfTest() {
   b(BATTERY29386, 'H73 constants: a six-hour threshold, one standing patrol cycle', `${RULED_IN_BOX_STALE_HOURS}/${PATROL_CADENCE_HOURS}`, '6/6');
   b(BATTERY29386, 'H73 band: registered as `stall`, and the sweep really pushes it', `${familyBand('H73')}/${familyRegistryCoverage().emitted.includes('H73')}`, 'stall/true');
   b(BATTERY29386, 'H73: not a loud finding — it never escalates a sweep', isLoudFinding(row73()), false);
+  // The THREAD channel: a ruling recorded as a comment, read through the one shared reader (`rulingInBox`) that
+  // `check-owed-reviews.mjs --decisions` reads — so the patrol and the hourly list cannot disagree.
+  const NOBODY73 = 'director#1 · os-support-ai · session_x\n## 维护者速读\n\n- 问题:…';
+  const thread73 = (first, at = '2026-11-02T01:15:00Z', id = 6566731599) => [{ id, created_at: at, user: { login: 'objectstack-fleet[bot]' }, body: `triage@hotlong · hotlong · session_01RulingFixture73Qx9\n${first}` }];
+  const h73t = (rows, extra = {}, nowMs = NOW73) => h73RuledCardStillInBox(card73({ body: NOBODY73, ...extra }), nowMs, rows);
+  b(BATTERY29386, '⭐ H73 fires on a COMMENT-recorded ruling (a `Ruling` first line) older than the threshold, naming the comment and the thread', ['THREAD carries a ruling record: ruling comment 6566731599', 'a `Ruling` first line', `threshold ${RULED_IN_BOX_STALE_HOURS}h`].every((x) => String(h73t(thread73('Ruling: batch #9 item 2 · letter A · maintainer 「远程事务目前没有计划」'))).includes(x)), true);
+  b(BATTERY29386, 'H73 control: …the same card with no thread handed in (the body alone) is silent — the ruling lived only in the comment', h73t(null), null);
+  const authors73 = { available: true, admits: (row) => row?.user?.login === 'objectstack-fleet[bot]' };
+  const stranger73 = thread73('Ruling: batch #9 item 2 · letter A').map((row) => ({ ...row, user: { login: 'drive-by-commenter' } }));
+  b(BATTERY29386, '⛔ H73: a `Ruling` first line from an author the record binding refuses is dropped (`admittedBoxThread`), so a body with no `Ruled:` is not ruled; the same row from a trusted author is', `${h73t(admittedBoxThread(stranger73, authors73))}/${typeof h73t(admittedBoxThread(thread73('Ruling: batch #9 item 2 · letter A'), authors73))}`, 'null/string');
+  b(BATTERY29386, '⭐ H73: a first-line `Ruling-ref:` comment is a ruling record too, and the boundary holds — 5h59m silent, 6h01m fires', [h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'), {}, at73('2026-11-02T07:14:00Z')), String(h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'), {}, at73('2026-11-02T07:16:00Z'))).includes('a first-line `Ruling-ref:`')].join(), ',true');
+  const GRADE73 = 'Ruling-ref: priority:p2 · 2026-11-02T01:15Z · a grade set by the maintainer.';
+  const old81 = (rows) => h81DecisionUnanswered(card73({ body: NOBODY73, created_at: '2026-10-01T00:00:00Z' }), NOW73, rows);
+  b(BATTERY29386, '⛔ H73/H81: a first-line `Ruling-ref:` citing NO comment id (a maintainer-set grade, `filing-gate.md`) is no ruling the card is under — H73 silent, H81 still reads it unanswered', `${h73t(thread73(GRADE73))}/${typeof old81(thread73(GRADE73))}`, 'null/string');
+  b(BATTERY29386, 'H73/H81 control: …while a first-line `Ruling-ref:` citing a comment id still is — H73 fires, H81 stands down', `${typeof h73t(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'))}/${old81(thread73('Ruling-ref: 6566700000 · maintainer 「不做」'))}`, 'string/null');
+  b(BATTERY29386, '⛔ H73: a claim citing `Ruling-ref:` BELOW its first content line is no ruling record', h73t([{ ...thread73('Claim: PM loop round 4\nRuling-ref: 6566700000')[0] }]), null);
+  b(BATTERY29386, '⛔ H73: a comment ruling named on the `Prior rulings on this card:` line is the re-entry — clean, by its own id or the id its `Ruling-ref:` cites', [h73t(thread73('Ruling: letter A'), { body: `${NOBODY73}\nPrior rulings on this card: 6566731599 — old question.` }), h73t(thread73('Ruling-ref: 6566700000'), { body: `${NOBODY73}\nPrior rulings on this card: 6566700000 — old question.` })].join(), ',');
+  b(BATTERY29386, 'H73: the NEWEST record governs across both channels — a fresh comment ruling silences an old body record', h73t(thread73('Ruling: letter B', '2026-11-02T11:00:00Z'), { body: `${RULED73}\n${NOBODY73}` }), null);
+  b(BATTERY29386, 'H73 ↔ H81: a card under a comment ruling is H73\'s and never H81\'s — one reader decides', `${typeof h73t(thread73('Ruling: letter A'))}/${h81DecisionUnanswered(card73({ body: NOBODY73, created_at: '2026-10-01T00:00:00Z' }), NOW73, thread73('Ruling: letter A'))}/${typeof h81DecisionUnanswered(card73({ body: NOBODY73, created_at: '2026-10-01T00:00:00Z' }), NOW73, [])}`, 'string/null/string');
+  b(BATTERY29386, 'H73 summary: the thread purchase speaks on a zero run, names an unread reason, and its keys ride the forwarding contract', [saidBy('h73RulingThreads', summaryLine({}, 0)).includes('0 of 0 open decision card(s)'), saidBy('h73RulingThreads', summaryLine({ rulingBoxCandidates: 2, rulingBoxThreadRead: 1, rulingBoxUnreadReason: 'x' }, 0)).includes('NOT MEASURED on the thread: x'), ['rulingBoxCandidates', 'rulingBoxThreadRead', 'rulingBoxUnreadReason'].every((k) => SWEEP_COUNT_KEYS.includes(k))].join(), 'true,true,true');
   b(BATTERY29386, 'floor: this battery is DECLARED on the roster, with a positive pin', Object.prototype.hasOwnProperty.call(SELF_TEST_BATTERIES, BATTERY29386) && SELF_TEST_BATTERIES[BATTERY29386] > 0, true);
 
   // -- H77–H81: the blocking relation, read from the `Blocked-by:` lines.

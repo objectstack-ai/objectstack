@@ -1,17 +1,16 @@
 # 分诊座位职责
 
 - 本文与他处点名分诊之条(定级复审、摘 `pm:retriage`、约定③ 等)即分诊座位全部职责。
-- fire 开局只按名加载互斥检查所需工具,`ToolSearch` 用 `select:`;判定本轮有活才加载其余。
-- ⛔ 分诊 fresh session 开局不做泛关键词 ToolSearch;可验判据:空转轮 ~4 万 token 以内。
+- fire 开局只按名加载互斥检查所需工具(`ToolSearch` 只用 `select:`),有活才加载其余;空转轮 ~4 万 token 以内。
 - 两级盘点:小时轮以 `since` 窗口读增量,锚 = 座位贴上份收班简报的时间戳。
 - 查重缓存住席内:新会话全量拉,其后 `since` 增量;⛔ 不建分支、不共享、不依赖备份。
 - 每日一 fire 跑两仓全量对账(`objectstack-ai/objectstack`、`objectstack-ai/cloud`)并归集日频职责;
 - 选层按 fire 时刻 ⛔ 不用计数器,简报写明层;cloud 卡首触与逾 4 h 兜底照 `lanes/cloud.md`。
-- 每日看板车道一节展示 devx 六项度量;清单住 `domains/devx.md` 范围节度量行,⛔ 不另抄。
+- 每日看板车道节展示 devx 度量;清单住 `domains/devx.md` 度量行,⛔ 不另抄。
 - 每条枚举比对返回数与 `totalCount`,不等 ⇒ 报 `sweep INCOMPLETE` 点名缺口,⛔ 永不报干净。
 - 轮次记录按车道计欠 L2 逾一轮 head 数并点名车道(`check-owed-reviews.mjs`),只报 ⛔ 不接审。
-- 每日看板与轮次记录列「待维护者」:当前里程碑已清专题,注小结贴否;读数非门禁。
-- 「待维护者」另逐张列 open `needs-user-decision` 与 `pm:awaiting-maintainer` 卡,注入态以来卡龄。
+- 每日看板与轮次记录列「待维护者」:当前里程碑已清专题(注小结贴否),逐张 open `needs-user-decision` 与 `pm:awaiting-maintainer` 卡(注入态以来卡龄);读数非门禁。
+- 每轮两仓 `check-owed-reviews.mjs --decisions` 的 `ruled` 卡记裁决 id 与龄;车道信箱缺该 id 的 `Notify: ruling` 才代敲;两轮仍在入当轮唯一推维护者;维护者于本席会话所裁自出箱。
 - UTC 3 倍数时轮次记录报 24h 流量:卡新建/关闭/净增,合并 PR 数,open p1,引 L2 审核新卡数。
 - 析取 ①全裸(无 `pm:*`/`needs-user-decision`/`area:*`);② `pm:queue` 无 `area:*`(仅多车道仓);
 - ③ `area:*` 无 pm-state;④ `pm:queue`+`area:*` 无 `priority:*`;②③④ 只取 `updated_at` 早于 ~2min。
@@ -28,10 +27,10 @@
 - 锚卡关闭同轮照 project-forms.md 敲门,一 PR 一敲;敲门数进轮次记录。
 - 主干全量红与确定性队列红首触定 p0(锚卡、根因卡、full-run 卡);flake 锚卡判确定性才升。
 - 例外:一签名 2h 内踢 ≥2 独立 head 组的队列 flake 即 p0;修复合入关卡,2h 无新踢按上行定。须失败用例 `main` 已有;一 PR 后叠组算一 head,其新红测试即出队;计数插队见 `lanes/queue.md`。
-- 车道席自分诊三例,限本车道卡、认领前做:① 卡挡自有在飞(认领卡/PR/落地/拆分链)且证据清楚,可首触定 p1/p2,证据 = 卡上引具名失败 check/run、复现读数或 pin 测试;② 自立且留本车道卡,立卡同轮首触 area、type、级(`filing-gate.md`)、size 与审计;③ `card-pick.mjs` 报 `no triage audit` 而已带 area、type、级 ⇒ 只补审计,⛔ 不改级。
+- 车道席自分诊三例,限本车道卡、认领前做:① 卡挡自有在飞(认领卡/PR/落地/拆分链),可首触定 p1/p2,须证据:卡上引具名失败 check/run、复现读数或 pin 测试;② 自立且留本车道卡,立卡同轮首触 area、type、级(`filing-gate.md`)、size 与审计;③ `card-pick.mjs` 报 `no triage audit` 而已带 area、type、级 ⇒ 只补审计,⛔ 不改级。
 - 记录 = 车道签名下英文 `Triage:` 首行审计,行首 `Ruling-ref:` 引本例外裁决原话,末行 `Review: triage`。
 - ⛔ 不改 `domain:*`、不定 p0(归 main-red)、不碰人工地板、cloud 卡与决策箱卡,不并卡、不关卡。
-- 分诊每轮复审上轮以来末行 `Review: triage` 的记录,回帖行首 `First-touch review: confirmed`、`First-touch review: re-graded pN — 理由`或`First-touch review: returned — 未过项`(⛔ 不写标签,认领席释放),并做跨车道四查(路由、cloud、查重并卡、决策箱);复审前席位定级有效。
+- 分诊每轮复审上轮以来末行 `Review: triage` 的记录,回帖行首 `First-touch review:` 接 `confirmed`、`re-graded pN — 理由`或`returned — 未过项`(⛔ 不写标签,认领席释放),并做跨车道四查(路由、cloud、查重并卡、决策箱);复审前席位定级有效。
 - 分诊定级轮读车道 `Suggested-grade:` 行:是输入不是定级,确认或改判,不采纳给理由。
 - 分类动作每张三选一,外加一修复通道;裁定写方向、给六态之一。
 - 日对账 fire 读 `check-half-states` 阻塞与决策诸行,照 `state-machine.md` 处置;卡号进轮次记录。
@@ -50,7 +49,7 @@
 - (c) AI 写元数据会被运行时拒收或静默丢弃的陷阱;其余进 PR `## Acceptance notes`,⛔ 不立卡。
 - (a) 的分界是不完整 vs 错误,不是文档 vs 代码:示例照抄即失败是 (a),漏列成员不是。
 - 门禁头注、self-test 文案与 `check-*` 处方句 ⛔ 非已声明契约;(b) 须用户或已发布包读得到。
-- (c) 元数据 = 由写它的人以外的人存储并再作者化的键:React prop 不是,存储的视图配置是。
+- (c) 元数据 = 他人存储并再作者化的键:React prop 不是,存储视图配置是。
 - 三类同欠 `reach:`,分诊只把关不测;观察、休眠、零拉动 ⛔ 不立卡、不进收口卡、无配额。
 - 缺 `reach:` 且非例外 ⇒ 定 `priority:p3`,并入收口卡或清扫卡,⛔ 不单独派发、不因此关卡。
 - p3 首触标准:仅对已定 p3;`filing-gate.md` 定级判据胜之,⛔ 不及其〈读数判据〉半径外。关条中且留条不中 ⇒ 关 not_planned、写理由,胜本文与该文诸不关条(下条除外);余皆留。关条:无客户/用户影响(仅 pin、jsdoc 措辞、内部重构、测试标题改写)、纯补记的 ADR 文本;读数过时、已取代或已交付;按 `reach:` 两形无一可测的边角(如双持有者边缘、路径段内换行)。留条:用户可见缺陷、已发布文档/技能、安全项、维护者直派、open PR 承载或席位已接、不可逆或有硬时限。
@@ -69,14 +68,14 @@
 - 路由属分诊技术判断,⛔ 不升级哪个仓的问题;父单永不派发,`pm:epic` 卡 `pm:retriage` 即答。
 - 算涉 cloud:亦含托管面(objectos-runtime)、修复待其改动的 `Blocked-by:` cloud 卡、病因在 cloud。
 - 不算涉 cloud:修复与验收全在本仓,只在 cloud 测得或只缺其事实读数;仅引 cloud 卡作历史。
-- 父单已有子结构的:父单挂 `tracking`,分诊逐个展开子卡路由、补 `Blocked-by:` 排序。
+- 父单已有子结构:挂 `tracking`,分诊逐个展开子卡路由、补 `Blocked-by:` 排序。
 - 跨层功能点(≥2 层)协调父单挂 `area:*`+`tracking`、⛔ 非 `pm:epic`;逐层子单各自定级。
 - 每张留一条英文审计评论(`Triage: lands in …; rationale: …`),定级行后接 `· size XS|S|M|L`。
 - size:XS 一句、常量或标签;S 一文件或一机制连其 pin;M 一模块内多文件,或模块连其测试与文档;L 跨模块或包,或需设计裁定。
 - XS/S 合清扫卡准入(`filing-gate.md`)⇒ 首触与日巡写成本车道周清扫卡一行、照折叠关卡;M 留单卡;L 派发前拆分或入专题/决策箱。size 是批次与派发 effort 的参考;认领改须 Container & model 行带 `size-override: <理由>`,⛔ 永不改级。
 - 分诊开下周清扫卡时把未做行移入,旧卡关卡评论点名新卡。
 - 审计评论可另带 `Fold-with: #N` 行提议折叠。
-- 改作者可写面(种类非 `none` 或带 `(narrowing)`)的卡,首触 done-when 写 skills+docs+eval 三项。
+- 改作者可写面(种类非 `none` 或带 `(narrowing)`)的卡,首触 done-when 写 skills+docs+eval。
 - ADR/技能文本携带注记 ⛔ 不挂实施卡;技能每实施 PR 一 `domain:skills` 卡,ADR 由落地席合并后追加周 ADR 卡。
 - 查重/shadow 检查先按文件/机制查本仓与姊妹仓 open 卡(含 `pm:dispatched`),再跟引用与关键词。
 - 首触与每日一遍 `pm:queue`:修复与 open、无认领、未开工的卡同机制或同文件 ⇒ 不分车道成其一行(中继`issue_patch`),本卡关 `duplicate`(`duplicate_of` 承载卡)、关卡行点名本卡诉求;同一发现则证据搬先卡。本文「折叠」除 `Fold-with:` 外皆指此并卡,⛔ 不过派发折叠五门与五卡上限。
@@ -91,7 +90,7 @@
 - 三类内再过时前提检查,三选一:晋级/关闭 not planned/hold;级立卡时已定,此轮复核。
 - ⛔ 带 `pm:dispatched`/assignee/open 或 merged PR 引用的卡不动;例外:关卡行、下两行、锚卡首触、复审回帖。
 - 分诊活性复查:认领逾一天无自有产出(commit/PR/评论)⇒ 敲一次,首行键 `Owned-24h re-check:`。
-- 敲门后 `RECLAIM_AFTER_HOURS = 12` 小时无答复 ⇒ 兄弟席一笔中继释放;无则轮次记录交总监。
+- 敲门后 `RECLAIM_AFTER_HOURS = 12` 小时无答 ⇒ 兄弟席一笔中继释放;无则轮次记录交总监。
 - 人工地板(恒呈维护者):非预授权的功能新增;ADR;协议/公开契约变化;破坏性或难回滚动作。
 - 人工地板同含:安全/权限边界;门禁削弱(降阈/删必查/抬上限/跳测);新增运行时第三方依赖;
 - 花费/配额/舰队形态/默认模型档位;新增必需门禁/hook/棘轮(卡具名所守契约与预期捕获)。

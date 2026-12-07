@@ -112,7 +112,11 @@ async function boot(opts: BootOptions = {}): Promise<Rig> {
       {
         name: CHILD,
         label: 'Child',
-        sharingModel: 'public_read_write',
+        // `public_read`: on `public_read_write` the model's edit grant admits
+        // every member beside the `update` policy (ruling 7403479935 B on
+        // #39510), so the readable-but-not-writable row this file needs exists
+        // only where the model grants no edit.
+        sharingModel: 'public_read',
         ...(opts.childRequiredPermissions ? { requiredPermissions: opts.childRequiredPermissions } : {}),
         fields: {
           id: { name: 'id', type: 'text', primaryKey: true },

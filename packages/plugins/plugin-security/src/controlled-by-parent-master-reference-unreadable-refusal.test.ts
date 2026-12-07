@@ -78,7 +78,10 @@ const READABLE = callerOf(READABLE_SET);
 const text = (name: string) => ({ name, type: 'text' });
 const OBJECTS = [
   SysUser,
-  { name: 'mrr_account', label: 'Account', sharingModel: 'public_read_write', fields: { name: text('name'), region: text('region') } },
+  // `public_read`: on `public_read_write` the model's edit grant admits every
+  // member beside the account's `update` policy (ruling 7403479935 B on
+  // #39510), so the row-level security leg could refuse no one there.
+  { name: 'mrr_account', label: 'Account', sharingModel: 'public_read', fields: { name: text('name'), region: text('region') } },
   { name: 'mrr_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { name: text('name') } },
   { name: 'mrr_ledger', label: 'Ledger', sharingModel: 'public_read_write', fields: { name: text('name') } },
   { name: 'mrr_program', label: 'Program', sharingModel: 'public_read_write', fields: { name: text('name') } },
