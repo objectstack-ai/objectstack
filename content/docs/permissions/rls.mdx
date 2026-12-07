@@ -88,12 +88,16 @@ share, the record's queue, and on an object whose org-wide default is
 `public_read_write` every row, for an internal member, because that sharing
 model grants edit to all of them (an external principal stays bounded by the
 policy). `modifyAllRecords` adds no row beside the policy: its holder keeps
-the rows they created and the rows they own, and on an `update` an `edit`
-share or a queue gives that holder nothing here. The policy's `using`,
-standing in for a missing `check`, does not judge the stored image of a row
-record access admitted; a declared `check` does. For a `modifyAllRecords`
-holder the stand-in still judges it, with the rows they own or created beside
-the policy. To restrict edit itself, choose a tighter sharing model. One
+the rows they created and the rows they own, and on an `update` of a
+`private` or `public_read` object an `edit` share or the record's queue admits
+that holder as it admits any member (on `public_read_write` the model's own
+grant already admits every internal member). The policy's `using`, standing
+in for a missing `check`, does not judge the stored image of a row record
+access admitted, a `modifyAllRecords` holder's share or queue row included; a
+declared `check` does. For any other `update` by a `modifyAllRecords` holder
+on a `private` or `public_read` object (a row they own, or one the policy
+admits) the stand-in still judges the stored image, with the rows they own or
+created beside the policy. To restrict edit itself, choose a tighter sharing model. One
 exception: on a
 `controlled_by_parent` detail, a write is
 judged by its master gate instead of the floor, so a detail policy bounds every
@@ -361,10 +365,11 @@ Five ways a policy denies rather than leaks:
    policy: when any of them declares a `check`, only the declared checks
    decide, and a USING-only sibling's `using` is not part of the check. An
    `update` that record access admitted (the owner, write depth, an `edit`
-   share, the record's queue, a `public_read_write` model) gets no stand-in.
-   On a `private` or `public_read` object a `modifyAllRecords` holder's
-   update still gets one: with no declared `check`, its stored image must
-   match a policy's `using` or remain a row the holder owns or created. A
+   share, the record's queue, a `public_read_write` model) gets no stand-in,
+   a `modifyAllRecords` holder's `edit` share or queue row included. On a
+   `private` or `public_read` object a `modifyAllRecords` holder's update of
+   any other row still gets one: with no declared `check`, its stored image
+   must match a policy's `using` or remain a row the holder owns or created. A
    single-record update and an update by filter hold each row to the same
    check.
 

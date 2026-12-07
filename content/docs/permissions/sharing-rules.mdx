@@ -88,8 +88,8 @@ Two things the bits do **not** override, regardless of the OWD:
   over the owner; for an update also an `edit` share and the record's queue,
   and on a `public_read_write` object every row, for an internal member. A
   `modifyAllRecords` holder keeps the rows they own beside the policy, and on
-  an update an `edit` share or a queue gives that holder nothing there. The
-  policy bounds every other row. The master check of a `controlled_by_parent`
+  an update an `edit` share or a queue admits that holder as it admits any
+  member: the bypass itself is not a term. The policy bounds every other row. The master check of a `controlled_by_parent`
   detail write composes its master row the same way, so a master's creator
   can write its details beside the master's authored update policy. To hold
   the caller's own rows to a limit as well: a `check` on the

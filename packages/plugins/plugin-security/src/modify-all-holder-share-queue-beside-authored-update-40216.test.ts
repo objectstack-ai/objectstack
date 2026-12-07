@@ -1,0 +1,399 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#40216] A Modify All holder beside an app-authored UPDATE row policy gets
+ * exactly the record access a member without the bit gets: an `edit` share or
+ * the record's queue admits the update, by id, by filter and in
+ * `security/explain`, and nothing the bit adds does (ADR-0066 ①). Delete has
+ * no share or queue basis for anyone (ADR-0111 D3, ADR-0142 D3), holder or
+ * not, and stays so.
+ *
+ * Measured on main e090bdd9 before the fix: every holder share/queue update
+ * case below was refused (403 by id, row unchanged by filter) while the plain
+ * member with the same share or queue was admitted; the delete cases already
+ * held. The fix asks the declared write authority again with the bypass
+ * withheld (`modify-all-holder-record-access.ts`).
+ *
+ * One real stack, as `record-access-beside-authored-update-policy-39467.test.ts`
+ * builds it: `ObjectQLPlugin` over better-sqlite3, the real `SecurityPlugin`
+ * and the real `SharingServicePlugin` (shares, ownership queues). The
+ * authored update policy admits a `closed` row to every member; every probed
+ * row is `open`.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+import type { ISecurityService } from '@objectstack/spec/contracts';
+import { SecurityPlugin } from './security-plugin.js';
+import { defaultPermissionSets } from './objects/default-permission-sets.js';
+import { withWriteBypassWithheld } from './modify-all-holder-record-access.js';
+
+const ORG = 'org_mah';
+/** Owns rows it did not create. */
+const OWNER = 'usr_mah_owner';
+/** Created rows it no longer owns. */
+const CREATOR = 'usr_mah_creator';
+/** Neither owns nor created the probed rows, holds no share and sits in no queue. */
+const STRANGER = 'usr_mah_stranger';
+/** Above {@link OWNER} by write depth (`own_and_reports`). */
+const MANAGER = 'usr_mah_manager';
+/** Write depth `org`, declared, without Modify All. */
+const ORG_DEPTH = 'usr_mah_org_depth';
+/** Holds an `edit` share on the row it is probed on. */
+const EDITOR = 'usr_mah_editor';
+/** Holds a `read` share on the row it is probed on: no write basis. */
+const READER = 'usr_mah_reader';
+/** A member of {@link QUEUE}, without Modify All. */
+const QUEUER = 'usr_mah_queuer';
+/** Holds Modify All on the probed objects, and is a member of {@link QUEUE}. */
+const MODIFY_ALL = 'usr_mah_modify_all';
+const USERS = [OWNER, CREATOR, STRANGER, MANAGER, ORG_DEPTH, EDITOR, READER, QUEUER, MODIFY_ALL];
+const QUEUE = 'mah_support';
+
+/** `private`, owner column. */
+const SECRET = 'qa_mah_secret';
+/** `public_read`, otherwise identical. */
+const NOTICE = 'qa_mah_notice';
+/** `private` with NO owner column: the creator floor stays its row-level update gate. */
+const MEMO = 'qa_mah_memo';
+/** `private`, and the authored policy declares a `check` beside its `using`. */
+const GUARDED = 'qa_mah_guarded';
+const OWNED = [SECRET, NOTICE] as const;
+
+const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } as const;
+/** The authored widener: any member updates a `closed` row, on each probed object. */
+const CLOSED_EDITABLE = [SECRET, NOTICE, MEMO].map((object) => ({
+  name: `${object}_closed_editable`,
+  object,
+  operation: 'update' as const,
+  using: "stage == 'closed'",
+}));
+/** The same widener on {@link GUARDED}, with a declared post-image `check`. */
+const GUARDED_POLICY = {
+  name: `${GUARDED}_closed_editable`,
+  object: GUARDED,
+  operation: 'update' as const,
+  using: "stage == 'closed'",
+  check: "name != 'forbidden'",
+};
+/** The delete widener on {@link SECRET}: any member deletes a `closed` row. */
+const CLOSED_DELETABLE = { name: `${SECRET}_closed_deletable`, object: SECRET, operation: 'delete' as const, using: "stage == 'closed'" };
+const setWith = (name: string, extra: Record<string, unknown> = {}) =>
+  PermissionSetSchema.parse({
+    name,
+    objects: Object.fromEntries([SECRET, NOTICE, MEMO, GUARDED].map((o) => [o, { ...CRUD, ...extra }])),
+    rowLevelSecurity: [...CLOSED_EDITABLE, GUARDED_POLICY, CLOSED_DELETABLE],
+  });
+/** Ordinary CRUD: every refusal below is row-level, never the object bit. */
+const REP = setWith('qa_mah_rep');
+/** Depth `own_and_reports`, read too, so the `private` row is visible to the manager. */
+const LEAD = setWith('qa_mah_lead', { readScope: 'own_and_reports', writeScope: 'own_and_reports' });
+/** Depth `org`, read too, and no Modify All. */
+const WIDE = setWith('qa_mah_wide', { readScope: 'org', writeScope: 'org' });
+/** Modify All Data on the probed objects. */
+const ADMIN = setWith('qa_mah_admin', { viewAllRecords: true, modifyAllRecords: true });
+
+const SYSTEM = { isSystem: true, tenantId: ORG } as const;
+const SYS = { context: SYSTEM } as never;
+const member = (userId: string, set: string) => ({ userId, tenantId: ORG, positions: ['org_member'], permissions: [set] });
+
+type Outcome = { kind: 'landed' } | { kind: 'refused'; code?: string; status?: number };
+const outcomeOf = (p: Promise<unknown>): Promise<Outcome> =>
+  p.then(
+    () => ({ kind: 'landed' as const }),
+    (e: { code?: unknown; status?: unknown; statusCode?: unknown } | null) => {
+      const status = e?.statusCode ?? e?.status;
+      return {
+        kind: 'refused' as const,
+        code: e?.code == null ? undefined : String(e.code),
+        status: status == null ? undefined : Number(status),
+      };
+    },
+  );
+
+function sqliteDriverPlugin(): Plugin {
+  return {
+    name: 'test.driver.sqlite',
+    type: 'standard',
+    version: '1.0.0',
+    async init(ctx: PluginContext) {
+      ctx.registerService(
+        'driver.default',
+        new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
+      );
+    },
+  };
+}
+
+const fields = () => ({
+  name: { type: 'text', label: 'Name' },
+  stage: { type: 'text', label: 'Stage' },
+});
+
+function fixturePlugin(): Plugin {
+  return {
+    name: 'test.mah.fixture',
+    type: 'standard',
+    version: '1.0.0',
+    dependencies: ['com.objectstack.engine.objectql'],
+    async init(ctx: PluginContext) {
+      ctx.getService<{ register(m: unknown): unknown }>('manifest').register({
+        id: 'test.modify-all-holder-share-queue',
+        namespace: 'qa_mah',
+        version: '1.0.0',
+        type: 'plugin',
+        name: 'record access beside an authored update policy',
+        objects: [
+          SysUser, SysMember, SysOrganization,
+          { name: SECRET, label: 'Secret', sharingModel: 'private', fields: fields() },
+          { name: NOTICE, label: 'Notice', sharingModel: 'public_read', fields: fields() },
+          { name: GUARDED, label: 'Guarded', sharingModel: 'private', fields: fields() },
+          { name: MEMO, label: 'Memo', sharingModel: 'private', ownership: 'none', fields: fields() },
+        ],
+      });
+      // [ADR-0057] The manager's `own_and_reports` reaches the owner; nobody
+      // else reports to anyone.
+      ctx.registerService('hierarchy-scope-resolver', {
+        async resolveOwnerIds(scope: { userId: string }, depth: string) {
+          if (scope.userId === MANAGER && depth === 'own_and_reports') return [MANAGER, OWNER];
+          return [scope.userId];
+        },
+      });
+    },
+  };
+}
+
+describe('[#40216] a Modify All holder beside an authored update policy: an edit share or the record queue admits it as it admits a plain user', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let security: Required<Pick<ISecurityService, 'explain'>>;
+  let seq = 0;
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
+    await kernel.use(sqliteDriverPlugin());
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(fixturePlugin());
+    await kernel.use(new SecurityPlugin({
+      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, WIDE, ADMIN],
+      fallbackPermissionSet: 'member_default',
+    }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    security = kernel.getService<Required<Pick<ISecurityService, 'explain'>>>('security');
+
+    await ql.insert('sys_organization', { id: ORG, name: 'Acme', slug: 'acme' }, SYS);
+    for (const userId of USERS) {
+      await ql.insert('sys_user', { id: userId, name: userId, email: `${userId}@acme.test`, email_verified: true }, SYS);
+      await ql.insert('sys_member', { user_id: userId, organization_id: ORG, role: 'member' }, SYS);
+    }
+    await ql.insert('sys_queue', { name: QUEUE, label: 'Support', organization_id: ORG }, SYS);
+    for (const recipient of [QUEUER, MODIFY_ALL]) {
+      await ql.insert('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: recipient, organization_id: ORG }, SYS);
+    }
+  }, 120_000);
+
+  afterAll(async () => {
+    if (kernel) await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
+  }, 30_000);
+
+  /** One fresh row, `owner_id` and `created_by` set apart; `queue` parks it. */
+  const seed = async (
+    object: string,
+    owner: string | null,
+    creator: string | null,
+    opts: { stage?: string; queue?: string } = {},
+  ) => {
+    const id = `mah_${++seq}`;
+    await ql.insert(object, {
+      id, name: id, stage: opts.stage ?? 'open',
+      ...(object === MEMO ? {} : { owner_id: owner }),
+      ...(opts.queue ? { queue: opts.queue } : {}),
+      created_by: creator,
+    }, SYS);
+    return id;
+  };
+  const share = (object: string, id: string, recipient: string, level: 'read' | 'edit') =>
+    ql.insert('sys_record_share', {
+      object_name: object, record_id: id, recipient_type: 'user', recipient_id: recipient,
+      access_level: level, source: 'manual', organization_id: ORG,
+    }, SYS);
+  const nameOf = async (object: string, id: string) =>
+    ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { name?: string } | null)?.name;
+  const updateById = (object: string, id: string, data: Record<string, unknown>, context: unknown) =>
+    outcomeOf(ql.update(object, data, { where: { id }, context } as never));
+  const explainUpdate = async (object: string, id: string, context: unknown) =>
+    (await security.explain({ object, operation: 'update', recordId: id }, context as never))?.record?.visible;
+
+  /** The row each record-access basis reaches, seeded for one object. */
+  const rowFor = async (object: string, who: string): Promise<string> => {
+    switch (who) {
+      case EDITOR: {
+        const id = await seed(object, STRANGER, STRANGER);
+        await share(object, id, EDITOR, 'edit');
+        return id;
+      }
+      case READER: {
+        const id = await seed(object, STRANGER, STRANGER);
+        await share(object, id, READER, 'read');
+        return id;
+      }
+      case QUEUER:
+        return seed(object, null, STRANGER, { queue: QUEUE });
+      case MODIFY_ALL:
+        return seed(object, OWNER, CREATOR);
+      default:
+        return seed(object, OWNER, CREATOR);
+    }
+  };
+
+
+  const updateByFilter = (object: string, id: string, data: Record<string, unknown>, context: unknown) =>
+    outcomeOf(ql.update(object, data, { where: { id: { $in: [id] } }, multi: true, context } as never));
+  const deleteById = (object: string, id: string, context: unknown) =>
+    outcomeOf(ql.delete(object, { where: { id }, context } as never));
+  const deleteByFilter = (object: string, id: string, context: unknown) =>
+    outcomeOf(ql.delete(object, { where: { id: { $in: [id] } }, multi: true, context } as never));
+  const exists = async (object: string, id: string) =>
+    !!(await ql.findOne(object, { where: { id }, context: SYSTEM } as never));
+  const explainOf = async (object: string, operation: 'update' | 'delete', id: string, context: unknown) =>
+    (await security.explain({ object, operation, recordId: id }, context as never))?.record?.visible;
+
+  /** A row someone else owns and created, open (the authored policy does not admit it), reached by `basis` alone. */
+  const basisRow = async (object: string, basis: 'edit share' | 'queue' | 'read share' | 'none', recipient: string) => {
+    if (basis === 'queue') return seed(object, null, STRANGER, { queue: QUEUE });
+    const id = await seed(object, STRANGER, STRANGER);
+    if (basis === 'edit share') await share(object, id, recipient, 'edit');
+    if (basis === 'read share') await share(object, id, recipient, 'read');
+    return id;
+  };
+  const holder = () => member(MODIFY_ALL, ADMIN.name);
+
+  it('[integrity] the withheld key is what the sharing service hears: hasWriteBypass answers no for it, yes without it', async () => {
+    const probe = kernel.getService<Required<Pick<ISecurityService, 'hasWriteBypass'>>>('security');
+    expect(await probe.hasWriteBypass(SECRET, holder())).toBe(true);
+    expect(await probe.hasWriteBypass(SECRET, withWriteBypassWithheld(holder()))).toBe(false);
+  });
+
+  it('[integrity] the authored policy is in play: the holder updates a closed row of someone else and is refused an open one', async () => {
+    const closed = await seed(SECRET, STRANGER, STRANGER, { stage: 'closed' });
+    expect(await updateById(SECRET, closed, { name: 'by holder' }, holder())).toEqual({ kind: 'landed' });
+    const open = await seed(SECRET, STRANGER, STRANGER);
+    expect((await updateById(SECRET, open, { name: 'by holder' }, holder())).kind).toBe('refused');
+    expect(await nameOf(SECRET, open)).toBe(open);
+  });
+
+  for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+    describe(`update ${how}, on an open row the authored policy does not admit`, () => {
+      for (const object of OWNED) {
+        for (const [basis, plain] of [['edit share', EDITOR], ['queue', QUEUER]] as const) {
+          it(`${object}: a plain member admitted by the ${basis} updates the row (the parity baseline)`, async () => {
+            const id = await basisRow(object, basis, plain);
+            expect(await write(object, id, { name: `by ${plain}` }, member(plain, REP.name))).toEqual({ kind: 'landed' });
+            expect(await nameOf(object, id)).toBe(`by ${plain}`);
+          });
+
+          it(`${object}: the Modify All holder admitted by the ${basis} updates the row, and security/explain says so first`, async () => {
+            const id = await basisRow(object, basis, MODIFY_ALL);
+            expect(await explainOf(object, 'update', id, holder()), 'explain agrees with the door').toBe(true);
+            expect(await write(object, id, { name: 'by holder' }, holder())).toEqual({ kind: 'landed' });
+            expect(await nameOf(object, id), 'the row changed').toBe('by holder');
+          });
+
+          it(`${object}: the holder admitted by the ${basis} moves the row out of the policy's reach: no stand-in check, as for the plain member`, async () => {
+            const id = await basisRow(object, basis, MODIFY_ALL);
+            expect(await write(object, id, { stage: 'archived', name: 'moved' }, holder())).toEqual({ kind: 'landed' });
+            expect(await nameOf(object, id)).toBe('moved');
+          });
+        }
+
+        for (const basis of ['read share', 'none'] as const) {
+          it(`${object}: the holder with ${basis === 'none' ? 'no basis' : 'a read share'} is still refused (ADR-0066 ①), and security/explain says so first`, async () => {
+            const id = await basisRow(object, basis, MODIFY_ALL);
+            expect(await explainOf(object, 'update', id, holder()), 'explain agrees with the door').toBe(false);
+            const out = await write(object, id, { name: 'by holder' }, holder());
+            if (how === 'by id') expect(out.kind).toBe('refused');
+            expect(await nameOf(object, id), 'the row stays').toBe(id);
+          });
+        }
+      }
+
+      it(`${GUARDED}: a declared check still bounds the holder admitted by an edit share`, async () => {
+        const id = await basisRow(GUARDED, 'edit share', MODIFY_ALL);
+        expect(await write(GUARDED, id, { name: 'fine' }, holder())).toEqual({ kind: 'landed' });
+        expect((await write(GUARDED, id, { name: 'forbidden' }, holder())).kind).toBe('refused');
+        expect(await nameOf(GUARDED, id)).toBe('fine');
+      });
+    });
+  }
+
+  // A row the holder owns stays the owner term's, stand-in check included:
+  // whether the holder may hand such a row to someone else is #40217's
+  // question, and this change leaves the answer where it was (refused unless
+  // the new row matches the policy), by id and by filter.
+  for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+    it(`${SECRET}: ${how}, the holder's own open row it did not create still meets the owner-term check on a transfer away (#40217 untouched)`, async () => {
+      const id = await seed(SECRET, MODIFY_ALL, CREATOR);
+      await share(SECRET, id, MODIFY_ALL, 'edit');
+      expect(await write(SECRET, id, { name: 'kept mine' }, holder())).toEqual({ kind: 'landed' });
+      expect((await write(SECRET, id, { owner_id: STRANGER }, holder())).kind).toBe('refused');
+      expect(await nameOf(SECRET, id)).toBe('kept mine');
+    });
+  }
+
+  it('by filter, one predicate update: the shared row, the queued row and the owned row move, a row with no basis stays', async () => {
+    for (const object of OWNED) {
+      const shared = await basisRow(object, 'edit share', MODIFY_ALL);
+      const queued = await basisRow(object, 'queue', MODIFY_ALL);
+      const owned = await seed(object, MODIFY_ALL, CREATOR);
+      const none = await basisRow(object, 'none', MODIFY_ALL);
+      const out = await outcomeOf(ql.update(object, { name: 'bulk' }, {
+        where: { id: { $in: [shared, queued, owned, none] } }, multi: true, context: holder(),
+      } as never));
+      expect(out).toEqual({ kind: 'landed' });
+      expect(await nameOf(object, shared), `${object}: the shared row`).toBe('bulk');
+      expect(await nameOf(object, queued), `${object}: the queued row`).toBe('bulk');
+      expect(await nameOf(object, owned), `${object}: the owned row`).toBe('bulk');
+      expect(await nameOf(object, none), `${object}: the row with no basis`).toBe(none);
+    }
+  });
+
+  // Delete has no share or queue basis for anyone (ADR-0111 D3, ADR-0142 D3):
+  // the holder gets exactly what the plain member gets, by id and by filter.
+  for (const [how, del] of [['by id', deleteById], ['by filter', deleteByFilter]] as const) {
+    describe(`delete ${how} (parity): an edit share or the queue admits no delete, holder or not`, () => {
+      const DELETE_POLICY_OBJECT = SECRET;
+      for (const [basis, plain] of [['edit share', EDITOR], ['queue', QUEUER]] as const) {
+        it(`the plain member admitted by the ${basis} is refused the delete`, async () => {
+          const id = await basisRow(DELETE_POLICY_OBJECT, basis, plain);
+          const out = await del(DELETE_POLICY_OBJECT, id, member(plain, REP.name));
+          if (how === 'by id') expect(out.kind).toBe('refused');
+          expect(await exists(DELETE_POLICY_OBJECT, id)).toBe(true);
+        });
+
+        it(`the Modify All holder admitted by the ${basis} is refused the delete too, and security/explain says so first`, async () => {
+          const id = await basisRow(DELETE_POLICY_OBJECT, basis, MODIFY_ALL);
+          expect(await explainOf(DELETE_POLICY_OBJECT, 'delete', id, holder())).toBe(false);
+          const out = await del(DELETE_POLICY_OBJECT, id, holder());
+          if (how === 'by id') expect(out.kind).toBe('refused');
+          expect(await exists(DELETE_POLICY_OBJECT, id)).toBe(true);
+        });
+      }
+
+      it('[integrity] the authored delete policy is in play: the holder deletes a closed row of someone else, and its own open row', async () => {
+        const closed = await seed(DELETE_POLICY_OBJECT, STRANGER, STRANGER, { stage: 'closed' });
+        expect(await del(DELETE_POLICY_OBJECT, closed, holder())).toEqual({ kind: 'landed' });
+        expect(await exists(DELETE_POLICY_OBJECT, closed)).toBe(false);
+        const own = await seed(DELETE_POLICY_OBJECT, MODIFY_ALL, CREATOR);
+        expect(await del(DELETE_POLICY_OBJECT, own, holder())).toEqual({ kind: 'landed' });
+        expect(await exists(DELETE_POLICY_OBJECT, own)).toBe(false);
+      });
+    });
+  }
+});

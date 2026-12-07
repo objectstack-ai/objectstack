@@ -166,7 +166,12 @@ import {
 } from './owner-anchor-stamp.js';
 import { externalGrantPatch } from './external-owd-grant-stamp.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
-import { predicateWriteFloorDropIds } from './security-plugin-sharing-verdicts.js';
+import {
+  asksModifyAllRecordAccess,
+  modifyAllRecordAccessIds,
+  predicateWriteFloorDropIds,
+  resolveModifyAllRecordAccess,
+} from './security-plugin-sharing-verdicts.js';
 import { computedFieldsReadingThroughReferences } from './field-masker.js';
 
 /**
@@ -1079,6 +1084,11 @@ export function registerAuthzMiddleware(
     // 3.6's per-row check reads it when the engine hands the rows over, which
     // is after step 3 has run.
     let predicateFloorDropIds: ReadonlySet<unknown> | null = null;
+    // [#40216] Its Modify All twin: the matched rows record access alone
+    // admits for a holder (owner, `edit` share, queue, asked with the bypass
+    // withheld), whose post-image is checked as a member's is
+    // ({@link modifyAllRecordAccessIds}). Null where step 3 decides none.
+    let predicateRecordAccessIds: ReadonlySet<unknown> | null = null;
     // [ADR-0055 §3 as amended 2026-11-22 · ruling record 7073030861] The
     // COVERAGE VOUCH on the predicate path: the rows ADR-0055's master gate
     // (step 2.8) judged for this addressed predicate update or delete of a
@@ -1641,13 +1651,29 @@ export function registerAuthzMiddleware(
         // delegator is the delegator's own composition ANDed below, never a
         // dropped floor here.
         const masterGateCoversThisWrite = !delegatorSets;
-        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite };
+        // [#40216] A Modify All holder's update the bypass `allow` replaced
+        // the floor for: does record access alone admit it, as it admits a
+        // member without the bit? Asked only where the answer can move the
+        // composition (`modify-all-holder-record-access.ts`).
+        const modifyAllRecordAccess =
+          dropPlatformOwnershipFloor && !delegatorSets
+            ? await resolveModifyAllRecordAccess.call(
+                this,
+                rlsOperation,
+                opCtx.object,
+                String(targetId),
+                opCtx.context,
+                permissionSets,
+                secMeta.isPrivate,
+              )
+            : false;
+        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
         const writeFilter = await this.computeRlsFilter(
           permissionSets,
           opCtx.object,
           rlsOperation,
           opCtx.context,
-          { dropPlatformOwnershipFloor, masterGateCoversThisWrite },
+          { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess },
         );
         // [ADR-0090 D10] The target row must satisfy BOTH principals' write
         // RLS — a by-id write on behalf of a user may only touch rows that
@@ -2586,15 +2612,24 @@ export function registerAuthzMiddleware(
         // ownership floor. The row is told by its `id` on the image, against
         // the ids step 3 recorded; an image whose `id` is not one of them (a
         // payload that overwrote it included) keeps `checkParts`, the floor.
+        // [#40216] `recordAccessJudge` is its Modify All twin, for a row step 3
+        // found record access alone admits for the holder; it is asked first.
         const newWriteImageCheck = (
           floorDropJudge?: (image: Record<string, unknown>) => boolean,
+          recordAccessJudge?: (image: Record<string, unknown>) => boolean,
         ): WriteImageCheckSeam => ({
           evaluate: (rows) => {
             for (const row of rows) {
               if (!row || typeof row !== 'object') continue;
-              const floorReplaced =
-                floorDropJudge !== undefined && predicateFloorDropIds?.has((row as { id?: unknown }).id) === true;
-              if (!(floorReplaced ? floorDropJudge(row) : satisfiesCheck(row))) denyCheck();
+              const id = (row as { id?: unknown }).id;
+              const byRecordAccess = recordAccessJudge !== undefined && predicateRecordAccessIds?.has(id) === true;
+              const floorReplaced = floorDropJudge !== undefined && predicateFloorDropIds?.has(id) === true;
+              const passes = byRecordAccess
+                ? recordAccessJudge(row)
+                : floorReplaced
+                  ? floorDropJudge(row)
+                  : satisfiesCheck(row);
+              if (!passes) denyCheck();
             }
           },
         });
@@ -2688,6 +2723,7 @@ export function registerAuthzMiddleware(
           // gate vouched for a predicate write (`predicateMasterGateRowIds`),
           // for the same reason.
           let floorDropJudge: ((image: Record<string, unknown>) => boolean) | undefined;
+          let recordAccessJudge: ((image: Record<string, unknown>) => boolean) | undefined;
           if (
             !preImageFloorOpts &&
             !predicateMasterGateRowIds &&
@@ -2708,8 +2744,37 @@ export function registerAuthzMiddleware(
             } else {
               floorDropJudge = () => true;
             }
+            // [#40216] The check a holder's row admitted by record access
+            // alone gets by id: a declared `check` only, as a member's. Built
+            // wherever step 3 may record such rows (it runs after this seam is
+            // installed and before the engine hands the images over).
+            if (
+              asksModifyAllRecordAccess(
+                this,
+                rlsOperationForVerb(opCtx.operation),
+                opCtx.object,
+                opCtx.context,
+                permissionSets,
+                secMeta.isPrivate,
+              )
+            ) {
+              const recordAccessCheck = await this.computeWriteCheckFilter(
+                permissionSets,
+                opCtx.object,
+                opCtx.operation,
+                opCtx.context,
+                { dropPlatformOwnershipFloor: true, modifyAllRecordAccess: true },
+              );
+              if (recordAccessCheck) {
+                const recordAccessParts = [recordAccessCheck];
+                const judgeRecordAccess = storedFormCheckJudge(recordAccessParts, checkFieldOptions);
+                recordAccessJudge = (image) => satisfiesCheck(image, recordAccessParts, judgeRecordAccess);
+              } else {
+                recordAccessJudge = () => true;
+              }
+            }
           }
-          writeImageCheckSeam = newWriteImageCheck(floorDropJudge);
+          writeImageCheckSeam = newWriteImageCheck(floorDropJudge, recordAccessJudge);
           opCtx.postHookWriteImageCheck = writeImageCheckSeam;
           businessCheckSeamInstalled = true;
         }
@@ -3083,10 +3148,12 @@ export function registerAuthzMiddleware(
             permissionSets,
             layered.layer1,
             idsOfReadableScope(readableScope),
+            secMeta.isPrivate,
           );
           if (relief) {
             if (relief.layer1) extra[rlsFilterAt] = andComposeLayers(layered.layer0, relief.layer1) as Record<string, unknown>;
             predicateFloorDropIds = relief.dropIds;
+            predicateRecordAccessIds = relief.recordAccessIds;
           }
         }
       }
@@ -3284,12 +3351,13 @@ export function idsOfReadableScope(scope: Record<string, unknown>): (string | nu
  * readable scope beside this one still binds.
  */
 async function predicateWriteFloorRelief(
-  this: Pick<AuthzMiddlewareHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'logger' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveWriteScopeForSharing'>,
+  this: Pick<AuthzMiddlewareHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing'>,
   opCtx: any,
   permissionSets: PermissionSet[],
   floored: Record<string, unknown>,
   readableIds: readonly (string | number | bigint)[],
-): Promise<{ layer1: Record<string, unknown> | null; dropIds: ReadonlySet<unknown> } | null> {
+  isPrivate?: boolean,
+): Promise<{ layer1: Record<string, unknown> | null; dropIds: ReadonlySet<unknown>; recordAccessIds: ReadonlySet<unknown> | null } | null> {
   if (readableIds.length === 0) return null;
   const rlsOperation = rlsOperationForVerb(opCtx.operation);
   const floorCollection = this.collectRLSPolicies(
@@ -3326,7 +3394,10 @@ async function predicateWriteFloorRelief(
     floorCollection.some((p) => !isPlatformOwnershipFloorPolicy(p) && policyDeclaresClause(p, 'using')) &&
     JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context, { dropPlatformOwnershipFloor: true })) !==
       JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context));
-  if (!layerMoves && !checkMoves) return null;
+  // [#40216] A Modify All holder's update beside an authored term: each matched
+  // row is also asked whether record access alone admits it (step 5).
+  const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate);
+  if (!layerMoves && !checkMoves && !holderAsks) return null;
   const admitted = await readUnlessRefused(() =>
     this.ql.find(opCtx.object, {
       where: { $and: [{ id: { $in: [...readableIds] } }, markFilterSubtreeProvenance({ $and: [probe] }, 'policy')] },
@@ -3343,7 +3414,27 @@ async function predicateWriteFloorRelief(
   );
   // A falsy id is no row address (`resolveEngineUpdateDispatch`), so it is
   // never one the floor is replaced for.
-  let candidates = layerMoves ? readableIds.filter((id) => !!id && !admittedIds.has(id)) : [];
+  const notAdmitted = readableIds.filter((id) => !!id && !admittedIds.has(id));
+  let candidates = layerMoves ? notAdmitted : [];
+  // Step 5 [#40216]: the rows record access alone admits for a Modify All
+  // holder, asked with the bypass withheld, as the by-id write of each asks
+  // (`modifyAllRecordAccess`). Every matched row is asked: one the floor
+  // already admits is admitted whole all the same, and only its post-image
+  // reads the answer. The rows it admits join the answer whole, as a member's
+  // record access rows do, beside whatever the floor's replacement adds.
+  const recordAccess = holderAsks
+    ? await modifyAllRecordAccessIds.call(
+        this,
+        rlsOperation,
+        opCtx.object,
+        readableIds.filter((id) => !!id),
+        opCtx.context,
+        permissionSets,
+        isPrivate,
+      )
+    : [];
+  const recordAccessIds = recordAccess.length > 0 ? new Set<unknown>(recordAccess) : null;
+  if (recordAccessIds) candidates = candidates.filter((id) => !recordAccessIds.has(id));
   // Step 4's bound where the floor's replacement leaves a Layer 1: the rows it
   // admits, and no other, can be admitted by their by-id verdict.
   if (replaced && candidates.length > 0) {
@@ -3363,22 +3454,29 @@ async function predicateWriteFloorRelief(
     );
     candidates = candidates.filter((id) => reached.has(id));
   }
-  const setAside = checkMoves ? readableIds.filter((id) => !!id && admittedIds.has(id)) : [];
-  if (candidates.length === 0 && setAside.length === 0) return null;
-  const dropIds = await predicateWriteFloorDropIds.call(
-    this,
-    rlsOperation,
-    opCtx.object,
-    [...candidates, ...setAside],
-    opCtx.context,
-    permissionSets,
-    false,
-  );
-  if (dropIds.length === 0) return null;
+  const setAside = checkMoves
+    ? readableIds.filter((id) => !!id && admittedIds.has(id) && !recordAccessIds?.has(id))
+    : [];
+  const dropIds = candidates.length === 0 && setAside.length === 0
+    ? []
+    : await predicateWriteFloorDropIds.call(
+        this,
+        rlsOperation,
+        opCtx.object,
+        [...candidates, ...setAside],
+        opCtx.context,
+        permissionSets,
+        false,
+      );
+  if (dropIds.length === 0 && !recordAccessIds) return null;
   const added = new Set<unknown>(candidates);
-  const layerDropIds = dropIds.filter((id) => added.has(id));
+  const layerIds = [
+    ...dropIds.filter((id) => added.has(id)),
+    ...notAdmitted.filter((id) => recordAccessIds?.has(id) === true),
+  ];
   return {
-    layer1: layerDropIds.length > 0 ? { $or: [floored, { id: { $in: layerDropIds } }] } : null,
+    layer1: layerIds.length > 0 ? { $or: [floored, { id: { $in: layerIds } }] } : null,
     dropIds: new Set<unknown>(dropIds),
+    recordAccessIds,
   };
 }

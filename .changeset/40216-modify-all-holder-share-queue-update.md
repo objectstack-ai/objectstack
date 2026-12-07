@@ -1,0 +1,17 @@
+---
+'@objectstack/plugin-security': minor
+'@objectstack/spec': minor
+---
+
+fix(security): beside an authored `update` policy, an `edit` share or the record's queue admits a Modify All holder as it admits any member
+
+Clause-②: yes (widening)
+Metadata-protocol: semantic
+
+Who sees it: an app whose object (`private` or `public_read`, with an owner) declares an RLS policy for `update` (or `all`), for a user holding Modify All on that object.
+
+- **Before:** beside the policy, a Modify All holder could update the rows they own and the rows the policy admits. A row shared with them for edit, or sitting in a queue they belong to, was refused (`403` on a single-record update, left out of an update by filter, and "can I edit this record" answered no), while a member without Modify All holding the same share or queue membership was admitted.
+- **Now:** the holder is admitted on that row exactly as the member is, by id, by filter and in "can I edit this record". The saved row is not held to the policy's `using` (a declared `check` still bounds it), as for the member.
+- **Unchanged:** Modify All itself still does not lift the policy, so its holder gains no other row: not a row of another owner with no share or queue, not a row with no owner, not one reached through write depth. A row the holder owns keeps the rule it had, including the check on its saved values. `delete` (a share or a queue never admits a delete, for anyone); `public_read_write` objects; the tenant wall; `controlled_by_parent` details, judged by their master gate.
+- **`@objectstack/spec`:** the `RowLevelSecurityPolicy` documentation no longer names this case as an exception; no schema changes.
+- **Who moves:** an app that relied on the policy to keep Modify All holders off rows shared with them for edit or queued to them. Take the share or the queue membership away, or declare a `check` on the policy.
