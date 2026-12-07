@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@object-ui/components': patch
 '@object-ui/auth': patch
 '@object-ui/app-shell': patch
@@ -8,7 +8,7 @@
 feat(console): a page button that creates something can land on it, the console follows an organization the server made active, and a refusal's next step is on screen
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Who sees it: anyone using a page button that creates a record or an organization (cloud's 「创建组织」 on 我的组织 is the first), and anyone whose create is refused with a next step.
 
