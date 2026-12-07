@@ -5457,6 +5457,7 @@ const zh = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: '此审批需要填写决策信息，请打开后再处理。',
     recordUnresolvable: '无法打开此记录',
     loadMore: '加载更多',
     loadingMore: '加载中…',

@@ -5201,6 +5201,7 @@ const ja = {
     },
   },
   approvalsInbox: {
+    needsDecisionInputs: 'この承認では決定内容の入力が必要です。開いてから決定してください。',
     recordUnresolvable: 'このレコードは開けません',
     loadMore: 'さらに読み込む',
     loadingMore: '読み込み中…',

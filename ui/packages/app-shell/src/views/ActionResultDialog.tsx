@@ -9,7 +9,8 @@
  * Contract (mirrors `Action.resultDialog` in @objectstack/spec):
  *   - `spec.fields[]` selects what to render. Each entry has a dot `path`
  *     into `data` and an optional `format` (qrcode/code-list/secret/
- *     text/json/table; `table` with its `columns`, objectstack#33187). When
+ *     text/json/table/datetime; `table` with its `columns`, objectstack#33187;
+ *     `datetime`, objectstack#39428). When
  *     `fields` is omitted, the dialog renders the whole payload as JSON. Entries whose `path` does not resolve in the payload
  *     are skipped — the response shape varies per request (e.g. no
  *     `temporaryPassword` when the admin typed one), and a labelled
@@ -40,7 +41,8 @@ import {
   TableHeader,
   TableRow,
 } from '@object-ui/components';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { formatDateTime, isRealCalendarDate } from '@object-ui/core';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
 import { Copy, Eye, EyeOff, Check } from 'lucide-react';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
@@ -220,6 +222,7 @@ export function ResultField({
       ) : null}
       {safeFormat === 'secret' ? <SecretBlock value={value as string} copyName={copyName} /> : null}
       {safeFormat === 'text' ? <TextBlock value={value as string} copyName={copyName} /> : null}
+      {safeFormat === 'datetime' ? <DatetimeBlock value={value as string} copyName={copyName} /> : null}
       {safeFormat === 'json' ? <JsonBlock value={value} copyName={copyName} /> : null}
       {safeFormat === 'table' ? (
         <TableBlock rows={value as unknown[]} columns={field.columns ?? []} label={label} />
@@ -231,8 +234,9 @@ export function ResultField({
 /**
  * Whether a present value fits a format the way the contract's renderer
  * contract says (`resultDialog` in `@objectstack/spec`): `qrcode`, `secret`
- * and `text` take a string, `code-list` an array of strings, `json` anything.
- * A value that does not fit draws as JSON instead.
+ * and `text` take a string, `code-list` an array of strings, `datetime` an
+ * ISO 8601 instant string ({@link isIsoInstant}), `json` anything. A value
+ * that does not fit draws as JSON instead.
  */
 function valueFitsFormat(format: Exclude<FieldFormat, 'table'>, value: unknown): boolean {
   switch (format) {
@@ -245,11 +249,36 @@ function valueFitsFormat(format: Exclude<FieldFormat, 'table'>, value: unknown):
     case 'json':
       return true;
     case 'datetime':
-      // Interim: a datetime value draws as json, exactly as before the format
-      // existed. The console datetime block lands with #39428's ui half,
-      // which replaces this case.
-      return false;
+      return isIsoInstant(value);
   }
+}
+
+/**
+ * The instant spelling `datetime` takes, exactly as the contract writes it:
+ * `YYYY-MM-DDTHH:mm`, then optional `:ss` and fraction, then `Z` or `±hh:mm`
+ * (what `Date.prototype.toISOString` answers). Stricter on purpose than the
+ * display path's own `ISO_DATETIME_RE` (`@object-ui/core`'s date-display),
+ * which also admits a space separator and a value with no zone designator:
+ * that pattern sniffs a stored cell value, while this one decides whether an
+ * answer is an instant at all, and the contract names the `T` form with a
+ * zone only. Hours run 00-23, minutes and seconds 00-59.
+ */
+const ISO_INSTANT_RE =
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+/**
+ * Whether a value is an ISO 8601 instant the `datetime` format draws
+ * (objectstack#39428): a string of {@link ISO_INSTANT_RE}'s shape that also
+ * names a real instant. The shape alone admits a day its month does not have
+ * (`2026-02-30T10:00:00Z`), which the engine would roll into March, so the
+ * date is read back through the display path's own `isRealCalendarDate`, the
+ * check its `toDisplayDate` refuses such a day with. The clock and the offset
+ * are range-checked by the pattern itself (no hour 24 or 25, no minute 60).
+ */
+function isIsoInstant(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const match = ISO_INSTANT_RE.exec(value);
+  return match !== null && isRealCalendarDate(match[1]);
 }
 
 /** A plain object: the only element a column `path` is read in. */
@@ -338,9 +367,9 @@ function TableBlock({
 /**
  * One cell of a table. Missing and `null` draw nothing; a value that fits the
  * column's format draws in it; any other value, and every `json` cell, draws
- * as compact JSON text. Inside a row a cell is compact: `text` and
- * `code-list` draw the value alone, while `secret` keeps its mask and reveal
- * toggle and `qrcode` its code, each with its copy button.
+ * as compact JSON text. Inside a row a cell is compact: `text`, `code-list`
+ * and `datetime` draw the value alone, while `secret` keeps its mask and
+ * reveal toggle and `qrcode` its code, each with its copy button.
  */
 function TableCellValue({
   value,
@@ -354,6 +383,7 @@ function TableCellValue({
   if (value === undefined || value === null) return null;
   if (format === 'json' || !valueFitsFormat(format, value)) return <CompactJson value={value} />;
   if (format === 'text') return <span className="break-words">{value as string}</span>;
+  if (format === 'datetime') return <DatetimeText value={value as string} />;
   if (format === 'secret') return <SecretBlock value={value as string} copyName={copyName} />;
   if (format === 'qrcode') return <QrcodeBlock value={value as string} copyName={copyName} />;
   return (
@@ -501,6 +531,32 @@ function SecretBlock({ value, copyName }: { value: string; copyName: string }) {
       >
         {revealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
       </Button>
+      <CopyButton value={value} name={copyName} />
+    </div>
+  );
+}
+
+/**
+ * A `datetime` value (objectstack#39428), drawn through the console's one
+ * date/datetime display path: `formatDateTime`'s `compact` face, the one a
+ * `datetime` field cell (`DateTimeCellRenderer`) draws, in the display
+ * locale, and in the display zone the host declared (the workspace's time
+ * zone when one is set, else the viewer's own). So the dialog and the list
+ * beside it show the same date and time. The value itself rides on the
+ * element's `dateTime` attribute.
+ */
+function DatetimeText({ value }: { value: string }) {
+  const locale = useDisplayLocale();
+  return <time dateTime={value}>{formatDateTime(value, { locale, style: 'compact' })}</time>;
+}
+
+/** A `datetime` field: the formatted instant, and a copy control that copies the value as answered, the ISO string. */
+function DatetimeBlock({ value, copyName }: { value: string; copyName: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 rounded bg-muted px-2 py-1 text-sm">
+        <DatetimeText value={value} />
+      </div>
       <CopyButton value={value} name={copyName} />
     </div>
   );

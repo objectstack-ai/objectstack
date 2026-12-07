@@ -154,3 +154,21 @@ describe('the runtime publish gate, for an email_template write', () => {
     expect(snapshots?.baseline.emailTemplates ?? []).toEqual([]);
   });
 });
+
+describe('the platform-built inline-image holes (ruling 7473784420, Q2 = A)', () => {
+  it('refuses sender_avatar in a quoted attribute, where any other encoded hole is supported', () => {
+    const findings = validateEmailTemplateHolePlacements({
+      emailTemplates: [template({ bodyHtml: '<p title="{{sender_avatar}}">x</p><p title="{{user.name}}">y</p>' })],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain('{{sender_avatar}}');
+    expect(findings[0].message).toContain('platform-built picture');
+    expect(findings[0].message).toContain(MAIL_HTML_PLACEMENT_LABELS['quoted-attribute']);
+  });
+
+  it('accepts sender_avatar in element text', () => {
+    expect(validateEmailTemplateHolePlacements({
+      emailTemplates: [template({ bodyHtml: '<div>{{sender_avatar}}</div><p>{{user.name}}</p>' })],
+    })).toEqual([]);
+  });
+});

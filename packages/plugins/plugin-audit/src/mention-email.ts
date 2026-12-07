@@ -56,8 +56,19 @@
  *    auth service the link stays relative.
  *  - ⛔ No token in the link: it opens the record for a signed-in reader, and
  *    a notification payload is kept at rest.
- *  - plain text: a mail client turns the bare URL into a link, and a text body
- *    has no markup for a comment's text to break.
+ *  - html (maintainer ruling 7473784420, Q3 = A): the picture of the person
+ *    who commented first (`{{sender_avatar}}`, the platform-built inline
+ *    image, empty when there is none), then the preview in a
+ *    `white-space:pre-line` paragraph so its line breaks survive, then the
+ *    link line. Every value is HTML-escaped by the renderer, so a comment's
+ *    text cannot break the markup.
+ *  - the link stays a bare URL in element text, never an anchor built from the
+ *    hole: the save-time judge refuses a hole in a URL attribute, and a mail
+ *    client turns the bare URL into a link. The text part is derived from the
+ *    html by the mail service.
+ *  - an organization copies built-ins, so each body passes the same judge an
+ *    organization's row meets when saved (`registerBuiltinTemplates` refuses
+ *    one that does not).
  *
  * ## The reply notice uses the same two emits (#36074)
  *
@@ -140,7 +151,19 @@ export interface MentionBuiltinTemplate {
   readonly format?: 'markdown' | 'html' | 'text' | 'mjml';
 }
 
-/** One plain-text e-mail per catalog locale under `topic`: the title, the preview, the line that opens the record. */
+/**
+ * The html body for one locale's link line: the commenter's picture, the
+ * preview with its line breaks kept, the line that opens the record.
+ */
+export function commentEmailBody(line: string): string {
+  return (
+    '<div>{{sender_avatar}}</div>\n'
+    + '<p style="white-space:pre-line">{{body}}</p>\n'
+    + `<p>${line}</p>`
+  );
+}
+
+/** One html e-mail per catalog locale under `topic`: the title, the picture, the preview, the line that opens the record. */
 function commentEmailTemplates(topic: string): readonly MentionBuiltinTemplate[] {
   return Object.freeze(
     Object.entries(MENTION_EMAIL_LINK_LINES).map(([locale, line]) => ({
@@ -148,8 +171,8 @@ function commentEmailTemplates(topic: string): readonly MentionBuiltinTemplate[]
       channel: MENTION_EMAIL_CHANNEL,
       locale,
       subject: '{{title}}',
-      body: `{{body}}\n\n${line}`,
-      format: 'text' as const,
+      body: commentEmailBody(line),
+      format: 'html' as const,
     })),
   );
 }

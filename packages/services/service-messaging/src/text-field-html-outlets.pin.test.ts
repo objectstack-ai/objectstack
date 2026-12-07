@@ -87,6 +87,9 @@ const NOT_OUTLETS: Readonly<Record<string, NotOutletEntry>> = {
     'notification-template-placement.ts': {
         why: 'refuses a template save whose html / mjml body places a hole outside the placements template-renderer.ts encodes for; renders nothing (#25082)',
     },
+    'sender-avatar.ts': {
+        why: 'builds the one fixed img element of the sender picture (a cid reference, no value in it) and reads a template body to find its hole; renders no text field',
+    },
 };
 
 // ── The census ──────────────────────────────────────────────────────────────
