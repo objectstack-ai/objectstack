@@ -2375,142 +2375,13 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // REGRESSION_THIS_GATE_MUST_CATCH_BYTES over the baseline below, what this
   // key had before, kept to the byte.
   'vendor-objectstack': 842_730,
-  // ⭐ LOWERED, and RE-KEYED, by objectui#7479 — this line used to read
-  // `'i18n-locales': 465_000` and budget TEN catalogues. Nine of them are
-  // `import()`ed on demand now, so the chunk that name pointed at no longer
-  // exists and the eager catalogue is `en` alone: 456,196 -> 40,415 gzipped
-  // bytes, measured on the two console builds recorded under "Why
-  // `i18n-locales` became `i18n-locale-en`" above. ⛔ This is a TIGHTENING and
-  // must not be read as the raise the retired key kept needing: no build that
-  // passed before this edit and measures under 50,000 fails after it, and the
-  // ~9.5 KB of runway left here is `en`'s alone rather than ten packs' shared.
-  // Headroom 9,585 bytes = 0.11x REGRESSION_THIS_GATE_MUST_CATCH_BYTES over the
-  // baseline below — just above the 0.10x this file's own convention asks of a
-  // deliberate re-pin, and the first time this key has cleared it on the
-  // measurement alone. ⚠️ That tenth is a CONVENTION for sizing a re-pin, ⛔ not
-  // a line this gate enforces: objectui#10148 retired the leg that did. ⛔ This
-  // row is also the one the ruling names, and its ceiling is NOT touched by it.
-  //
-  // ⚠️ RAISED ×1.20 by objectui#12653 (2026-10-16), the maintainer's 20%
-  // ruling, from 50,000 (the entry on MAX_EAGER_CLOSURE_GZIP_BYTES).
-  //
-  // READ, ⛔ not moved, by objectstack#30588 (2026-11-05): the pack's
-  // `marketplace.*` group (bar the keys Studio's packages page reads) left
-  // the ten packs for the lazy `marketplace` namespace
-  // (`packages/i18n/src/namespaces/marketplace/`). On two console builds
-  // (`CI=true vite build`, `apps/console/dist/eager-closure.json`) at
-  // `bdbaf80c` and at that card's head this chunk read 59,951 -> 57,010
-  // gzipped bytes, headroom 49 -> 2,990. The eager closure read 2,204,342 ->
-  // 2,201,440 (-2,902), with no chunk added and none but this one moving by
-  // more than 40 bytes.
-  //
-  // ⚠️ RAISED by objectstack#28124 (2026-11-08), from 60,000 by 1,000 bytes,
-  // with its baseline below moved by the same amount. WHAT THE BYTES ARE —
-  // one container, one instrument: `CI=true pnpm exec vite build` in
-  // `apps/console`, reading `apps/console/dist/eager-closure.json`, twice on
-  // the same tree (`main` at `eb92a48d` merged into that card's branch): with
-  // the card's one new key, `organization.errors.organizationLimitReached`,
-  // this chunk reads 60,036 gzipped bytes; with that one `en` line deleted it
-  // reads 59,981. So `main` was 19 bytes under the line and the key costs 55.
-  // The eager closure read 2,237,031 -> 2,237,137 (+106), well inside the
-  // aggregate ceiling.
-  //
-  // WHAT THEY BUY: the 55 bytes are the create-workspace dialog's explanation
-  // of the per-user organization limit (better-auth's
-  // `YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS`), which showed the
-  // English server sentence in every locale. The other 945 are SHARED headroom
-  // for the next few error strings of that size (about seventeen at 55 bytes),
-  // ⛔ not a budget for a new group: a whole group belongs in a lazy namespace,
-  // as `marketplace` went (objectstack#30588), and the `organization.*` group
-  // is the next candidate. ⛔ Not moved: MAX_EAGER_CLOSURE_GZIP_BYTES, BASELINE,
-  // REGRESSION_THIS_GATE_MUST_CATCH_BYTES and the other per-chunk rows. No
-  // exemption was added and no import was made lazy.
-  //
-  // ⚠️ RAISED by objectstack#31893 and objectstack#31808 (2026-11-09), from
-  // 61,000 by ONE shared 1,000 bytes, with its baseline below moved by the
-  // same amount. WHAT THE BYTES ARE — one container, one instrument:
-  // `CI=true pnpm exec vite build` in `apps/console`, reading
-  // `apps/console/dist/eager-closure.json`. Each card measured on the same
-  // tree (`main` at `f3036900` merged into its branch), where this chunk read
-  // 60,963 gzipped bytes without the card's `en` lines, 37 under the line:
-  //   - objectstack#31893's two keys, `list.loadErrorUnknownColumnMessage` and
-  //     `list.loadErrorUnknownFieldMessage`: 61,030 with them, so +67 (the
-  //     eager closure 2,257,258 -> 2,257,352, +94);
-  //   - objectstack#31808's seven `actionDialog.preflight.*` keys: 61,120 with
-  //     them, so +157 (the eager closure 2,258,725 -> 2,258,885, +160).
-  // With both landed (`main` at `c385d903` merged into objectstack#31808's
-  // branch) the chunk reads 61,199 gzipped bytes, 801 under 62,000.
-  //
-  // WHAT THEY BUY: objectstack#31893's 67 bytes are the list's rejected panel
-  // naming the field a `400 INVALID_FIELD` refused, and the view column that
-  // asked for it, where it showed only "This view's query was rejected".
-  // objectstack#31808's 157 are the param dialog's panel for an action's
-  // declared `preflight` read (`ActionSchema.preflight`, objectstack#31840):
-  // its heading, the waiting, loading and three refusal sentences, and the
-  // hint on a param the read fills; they sit beside `actionDialog`'s other
-  // strings because the dialog is eager. The rest is SHARED headroom for the
-  // next few error strings of that size, ⛔ not a budget for a new group: a
-  // whole group belongs in a lazy namespace, as `marketplace` went
-  // (objectstack#30588). ⛔ Not moved: MAX_EAGER_CLOSURE_GZIP_BYTES, BASELINE,
-  // REGRESSION_THIS_GATE_MUST_CATCH_BYTES and the other per-chunk rows. No
-  // exemption was added and no import was made lazy.
-  //
-  // READ, ⛔ not moved, by objectstack#32225 (2026-11-10): `main` sat 119
-  // bytes under this line, so every PR adding a few English keys was ejected
-  // from the queue. The packs' `console.developer.*` and `connectAgent.*`
-  // groups left the eleven packs for the lazy `developer` namespace
-  // (`packages/i18n/src/namespaces/developer/`). On two console builds
-  // (`CI=true pnpm exec vite build` in `apps/console`, reading
-  // `apps/console/dist/eager-closure.json`) at `dee2e920` (`main`) and at that
-  // card's branch this chunk read 61,881 -> 57,330 gzipped bytes, headroom
-  // 119 -> 4,670. The eager closure read 2,267,784 -> 2,264,606 (-3,178), with
-  // no chunk added: besides this one, `i18n-runtime` +1,084 (the pack-namespace
-  // loader both namespaces share, `namespaces/packNamespace.ts`, and the
-  // `developer` loader — eager because app-shell registers the two
-  // `console/connect/` widgets whose frame imports them) and `src` +267 (that
-  // frame), none other moving by more than 40 bytes.
-  //
-  // ⚠️ RAISED ×1.30 on explicit maintainer ruling (2026-11-17), from 62,000 to
-  // 80,600, ⛔ not by a measurement here. The maintainer's words, verbatim,
-  // 2026-11-17 16:29Z: 「可以 提高上限」, then 「提高上限 30%」 (yes, raise the
-  // ceiling; raise it by 30%). This chunk read 61,952 gzipped bytes on
-  // objectstack#34925's tree merged with `main` that day, 48 under the line,
-  // so the next eager English key anywhere ejected a PR from the queue.
-  // ⛔ Rounded nowhere: 62,000 × 1.30 is 80,600 exactly.
-  //
-  // HEADROOM — one console build, one instrument: `CI=true
-  // VITE_BASE_PATH=/console/ pnpm exec vite build` in `apps/console` on
-  // `main` at `189358f21` (this file is not a console build input, so the
-  // branch builds the same bytes), read by `pnpm --dir ui run
-  // check:eager-closure` from `apps/console/dist/eager-closure.json` with the
-  // old ceiling and then the new one. This chunk reads 61,841 gzipped bytes:
-  // headroom 159 bytes under 62,000 before, 18,759 under 80,600 after (0.03x
-  // REGRESSION_THIS_GATE_MUST_CATCH_BYTES). The eager closure read 1,941,575,
-  // inside the aggregate ceiling either way. The headroom
-  // `pnpm check:eager-closure` prints on YOUR build is the figure in force,
-  // ⛔ not this one.
-  //
-  // WHAT MOVED WITH IT, read from "Raising one" above and the two constraints
-  // it names as checked: this ceiling passes on its baseline below, and
-  // 80,600 − 42,415 = 38,185 bytes stays under
-  // REGRESSION_THIS_GATE_MUST_CATCH_BYTES (695 × 1024 = 711,680). Both hold
-  // with the baseline where it is, so ⛔ the baseline below is NOT moved: it
-  // is a measurement, and the +1,000 raises above moved it only to keep the
-  // ceiling-minus-baseline gap, which a ruled raise deliberately widens — the
-  // 20% ruling (objectui#12653) left every PER_CHUNK_BASELINE row alone the
-  // same way. MAX_EAGER_CLOSURE_GZIP_BYTES needs nothing: the aggregate weighs
-  // the payload, which this edit does not change, and it passes on the same
-  // build. ⛔ Not moved either: BASELINE, REGRESSION_THIS_GATE_MUST_CATCH_BYTES
-  // and the other per-chunk rows, and the table under the 20% ruling's entry
-  // on MAX_EAGER_CLOSURE_GZIP_BYTES, which records that ruling's before and
-  // after rather than this row's current value. No exemption was added and no
-  // import was made lazy.
-  //
-  // ⛔ This is headroom for STRINGS, not for a new GROUP: a whole group still
-  // belongs in a lazy namespace, as `marketplace` (objectstack#30588) and
-  // `developer` (objectstack#32225) went, and `organization.*` is still the
-  // next candidate.
-  'i18n-locale-en': 80_600,
+  // `i18n-locale-en` — RETIRED by objectstack#39937 (2026-12-07). The English
+  // catalogue is fetched on demand like the other ten (`packages/i18n/src/locales/
+  // registry.ts`), so it is no longer in the eager closure and a ceiling on it
+  // would weigh nothing (this gate reds an absent budgeted chunk).
+  // `check:eager-locale-catalogues` now fails on ANY eager catalogue, `en`
+  // included, which is the composition guard this row's bytes stood in for.
+  // Its history is in git (`git log -L` on this file at `58db454db`).
   // Raised by the maintainer ruling of 2026-09-08, ⛔ not by a measurement here:
   // `main` had been red on this line since `f76f43628`. The bytes that put it
   // there were UNATTRIBUTED when this moved and have since been measured to
@@ -2907,21 +2778,7 @@ export const PER_CHUNK_BASELINE = Object.freeze({
   // BASELINE above, from 1,531,986 to that build's 507,716, with its ceiling.
   // It is one build's reading again.
   'vendor-objectstack': 507_716,
-  // `755d34a5f` (objectui#7479) — the SAME console build as
-  // BASELINE above, so the two are directly comparable, and the same instrument
-  // and container as the control build it is subtracted from. It supersedes
-  // objectui#8816's `ba20b0bc0` reading of the retired `i18n-locales` key.
-  //
-  // Moved with its ceiling by objectstack#28124 (2026-11-08), from 40,415 by
-  // the same +1,000 bytes (the entry on that key of PER_CHUNK_GZIP_CEILINGS),
-  // which keeps the ceiling-minus-baseline gap this key carried. ⚠️ So this is
-  // no longer one build's reading.
-  //
-  // Moved with its ceiling by objectstack#31893 and objectstack#31808
-  // (2026-11-09), from 41,415 by the same one shared +1,000 bytes (the entry
-  // on that key of PER_CHUNK_GZIP_CEILINGS), which keeps the
-  // ceiling-minus-baseline gap this key carried.
-  'i18n-locale-en': 42_415,
+  // `i18n-locale-en` retired by objectstack#39937 with its ceiling (above).
   // `3f775eeb8`, its OWN console build — ⛔ not the one above it and not
   // BASELINE's. Moved with the ceiling in the same commit, per the maintainer
   // ruling of 2026-09-08 and the rule stated under "Raising one".

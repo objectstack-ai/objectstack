@@ -717,11 +717,14 @@ describe('chunk attribution (objectui#7399)', () => {
     expect(framework?.test?.test(ZOD_MODULE)).toBe(true);
   });
 
-  it('budgets the chunk the RESIDENT catalogue lands in', () => {
-    // A re-attribution that moved the catalogue into a chunk with no ceiling
-    // would pass every case above while weakening the gate: the aggregate is
-    // the only line left over those bytes, and it is the loosest one.
-    expect(PER_CHUNK_GZIP_CEILINGS).toHaveProperty('i18n-locale-en');
+  it('gives the English catalogue its own chunk, and no ceiling — it is not eager any more', () => {
+    // objectstack#39937 fetches `en` on demand like the other ten, so its
+    // chunk left the eager closure and its ceiling was retired: a ceiling on
+    // an absent chunk reds this gate. `check:eager-locale-catalogues` is what
+    // fails if it comes back eager. Its own group is still what keeps it out
+    // of the eager `i18n-runtime` chunk.
+    expect(PER_CHUNK_GZIP_CEILINGS).not.toHaveProperty('i18n-locale-en');
+    expect(PER_CHUNK_BASELINE).not.toHaveProperty('i18n-locale-en');
     expect(claimants(RESIDENT_LOCALE_MODULE)[0].name).toBe('i18n-locale-en');
   });
 
@@ -2250,13 +2253,12 @@ describe('main folds chunk membership into the exit code (objectui#9345)', () =>
     return report({
       eagerGzipBytes: BASELINE.gzipBytes,
       files: [
-        { fileName: 'assets/index-A.js', name: 'index', bytes: 90_000, gzipBytes: BASELINE.gzipBytes - PER_CHUNK_BASELINE['vendor-objectstack'] - PER_CHUNK_BASELINE.framework - PER_CHUNK_BASELINE['ui-components'] - PER_CHUNK_BASELINE['i18n-locale-en'] },
+        { fileName: 'assets/index-A.js', name: 'index', bytes: 90_000, gzipBytes: BASELINE.gzipBytes - PER_CHUNK_BASELINE['vendor-objectstack'] - PER_CHUNK_BASELINE.framework - PER_CHUNK_BASELINE['ui-components'] },
         { fileName: 'assets/vendor-objectstack-B.js', name: 'vendor-objectstack', bytes: 5_000_000, gzipBytes: PER_CHUNK_BASELINE['vendor-objectstack'] },
         { fileName: 'assets/framework-C.js', name: 'framework', bytes: 300_000, gzipBytes: PER_CHUNK_BASELINE.framework },
         { fileName: 'assets/ui-components-D.js', name: 'ui-components', bytes: 900_000, gzipBytes: PER_CHUNK_BASELINE['ui-components'] },
-        { fileName: 'assets/i18n-locale-en-E.js', name: 'i18n-locale-en', bytes: 120_000, gzipBytes: PER_CHUNK_BASELINE['i18n-locale-en'] },
       ],
-      eagerChunkCount: 5,
+      eagerChunkCount: 4,
     });
   }
 
