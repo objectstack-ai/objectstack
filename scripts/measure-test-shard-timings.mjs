@@ -63,6 +63,26 @@
 //   Anything absent for any other reason is simply not in the output, so the
 //   caller can name it rather than estimate it.
 //
+//   PER-TASK WEIGHTS, RECORDED AND NOT YET READ (ruling record 7528888514). A
+//   package's weight in `packages` is the SUM of its `test` and `test:repo`
+//   windows (#16550). The dataset also carries `taskSeconds` -- per package,
+//   each task's weight apart, e.g.
+//     "taskSeconds": { "@objectstack/runtime": { "test": 1056.63, "test:repo": 65.96 } }
+//   -- computed by the weight's own rules, from the readings the weight is
+//   computed from (collectSamples pushes both in one call): a task counts only
+//   in a run where every leg of its package was a cache MISS with exit 0,
+//   slices are summed within one run before the cross-run median, an
+//   incomplete slice set adds nothing, and a `carriedOver` package carries its
+//   prior row on the same cache-HIT witness (no row when the prior dataset had
+//   none -- never one inferred from the weight). `provisional` covers a row as
+//   it covers the weight; the one way a task's depth can fall below its
+//   package's is a window whose runs straddle a commit that added or removed
+//   the package's `test:repo` task, where that task is medianed over the runs
+//   that carried it. ⛔ NOTHING READS `taskSeconds` YET: no slicing rule, shard
+//   width, pin or `serialFloorOf` reads it, and `packages` is byte-for-byte
+//   what it was without it. The seat judges per-task shard floors against the
+//   refresh that first writes it; a reader lands only through its own ruling.
+//
 //   `.github/workflows/shard-timings-refresh.yml` does all of this on a weekly
 //   timer and opens the PR.
 //
@@ -500,6 +520,15 @@ export function samplesFromSummary(
   const samples = new Map();
   const skippedCached = [];
   const slices = new Map();
+  // Ruling record 7528888514: the same kept legs, each task's seconds APART --
+  // name -> Map(task -> seconds), in SAMPLED_TASKS order -- for the dataset's
+  // `taskSeconds` field (see buildDataset). Beside `samples`, never in place of
+  // it, for the reason `slices` rides beside it: the drift gate and the timing
+  // report import this function and read `samples` as name -> seconds. A
+  // package enters it on exactly the condition it enters `samples` (every leg a
+  // MISS with exit 0), so a per-task reading never exists without the
+  // whole-package reading it is a part of.
+  const taskSamples = new Map();
   for (const [name, legs] of legsByPackage) {
     const readings = [...legs.values()];
     // Cache wins over failure when both are present: either alone already
@@ -522,8 +551,11 @@ export function samplesFromSummary(
     }
     samples.set(name, seconds);
     if (slice) slices.set(name, slice);
+    const perTask = new Map();
+    for (const taskName of SAMPLED_TASKS) if (legs.has(taskName)) perTask.set(taskName, legs.get(taskName).seconds);
+    taskSamples.set(name, perTask);
   }
-  return { samples, skippedCached, slices };
+  return { samples, skippedCached, slices, taskSamples };
 }
 
 // The weight an unmeasured package gets: its test-file count times this rate.
@@ -563,11 +595,26 @@ export function collectSamples(perSummary) {
   // registered in input order so the tag list reads newest-first the way the
   // workflow feeds the runs.
   const runReadings = new Map();
-  const push = (name, seconds, run) => {
+  // Ruling record 7528888514: every executed per-run reading of each TASK of a
+  // package -- name -> Map(task -> [seconds, ...]) -- pushed in the same call,
+  // from the same run, as the whole-package reading it is a part of. So the
+  // per-task readings obey every rule the package's do (a cache HIT or failed
+  // leg in a run adds neither; slices are summed within a run first; an
+  // incomplete slice set adds neither), and buildDataset medians them the way
+  // it medians `bySample`.
+  const byTaskSample = new Map();
+  const push = (name, seconds, run, perTask = null) => {
     if (!bySample.has(name)) bySample.set(name, []);
     bySample.get(name).push(seconds);
     if (!runReadings.has(run)) runReadings.set(run, []);
     runReadings.get(run).push([name, seconds]);
+    if (perTask === null) return;
+    if (!byTaskSample.has(name)) byTaskSample.set(name, new Map());
+    const byTask = byTaskSample.get(name);
+    for (const [taskName, taskSeconds] of perTask) {
+      if (!byTask.has(taskName)) byTask.set(taskName, []);
+      byTask.get(taskName).push(taskSeconds);
+    }
   };
 
   // A file-sharded package (#16173) arrives as n partial windows across n
@@ -609,13 +656,19 @@ export function collectSamples(perSummary) {
   // duplicate refusal below is what keeps that default honest when more than one
   // run is fed without declaring itself.
   const sliceLedger = new Map();
-  for (const { samples, skippedCached, slices, run = null } of perSummary) {
+  // The per-task half of each ledger slot (ruling record 7528888514): keyed by
+  // the slot's own `seen` map, then by slice index, holding that slice's
+  // name -> seconds per task. Kept apart so the ledger above, its duplicate
+  // refusal and its sum stay exactly as they were.
+  const sliceTaskLedger = new Map();
+  for (const { samples, skippedCached, slices, taskSamples, run = null } of perSummary) {
     if (!runReadings.has(run)) runReadings.set(run, []);
     for (const n of skippedCached) cachedNames.add(n);
     for (const [name, seconds] of samples) {
       const slice = slices?.get(name) ?? null;
+      const perTask = taskSamples?.get(name) ?? null;
       if (!slice) {
-        push(name, seconds, run);
+        push(name, seconds, run, perTask);
         continue;
       }
       if (!sliceLedger.has(run)) sliceLedger.set(run, new Map());
@@ -640,6 +693,8 @@ export function collectSamples(perSummary) {
         );
       }
       seen.set(slice.index, seconds);
+      if (!sliceTaskLedger.has(seen)) sliceTaskLedger.set(seen, new Map());
+      sliceTaskLedger.get(seen).set(slice.index, perTask);
     }
   }
 
@@ -660,7 +715,19 @@ export function collectSamples(perSummary) {
     for (const [name, byCount] of byName) {
       for (const [count, seen] of byCount) {
         if (seen.size === count) {
-          push(name, [...seen.values()].reduce((a, b) => a + b, 0), run);
+          // Each task is summed over the slices of this one run, the same
+          // SUM-within-a-run as the package's; a slice whose summary carried no
+          // per-task map makes the run's per-task reading unknowable, so the
+          // run adds none rather than a partial sum.
+          const sliceTasks = [...(sliceTaskLedger.get(seen)?.values() ?? [])];
+          let perTask = null;
+          if (sliceTasks.length === count && sliceTasks.every((t) => t !== null)) {
+            perTask = new Map();
+            for (const t of sliceTasks) {
+              for (const [taskName, taskSeconds] of t) perTask.set(taskName, (perTask.get(taskName) ?? 0) + taskSeconds);
+            }
+          }
+          push(name, [...seen.values()].reduce((a, b) => a + b, 0), run, perTask);
           continue;
         }
         const missing = [];
@@ -674,7 +741,7 @@ export function collectSamples(perSummary) {
     }
   }
   incompleteSlices.sort((a, b) => a.localeCompare(b, 'en'));
-  return { bySample, cachedNames, incompleteSlices, runReadings };
+  return { bySample, cachedNames, incompleteSlices, runReadings, byTaskSample };
 }
 
 // The packages whose weight rests on fewer than `minimumRuns` executed runs
@@ -767,9 +834,13 @@ export function buildDataset({
   // The prior dataset's `ceilings`, or null when it has none -- a dataset
   // written before the ceilings existed, read as "nothing to hold" (#16468).
   carryCeilings = null,
+  // The prior dataset's `taskSeconds`, or null when it has none -- a dataset
+  // written before the field, whose carried packages then carry no per-task
+  // row (ruling record 7528888514).
+  carryTaskSeconds = null,
   minimumRuns = MINIMUM_EXECUTED_RUNS,
 }) {
-  const { bySample, cachedNames, incompleteSlices, runReadings } = collectSamples(perSummary);
+  const { bySample, cachedNames, incompleteSlices, runReadings, byTaskSample } = collectSamples(perSummary);
 
   if (bySample.size === 0) {
     throw new Error(
@@ -828,6 +899,7 @@ export function buildDataset({
   }
   const provisional = provisionalPackages({ bySample, carriedOver, carryProvisional, minimumRuns });
   const { ceilings, uncapped } = suiteCeilings({ bySample, packages, provisional, prior: carryCeilings });
+  const taskSeconds = taskSecondsOf({ byTaskSample, packages, carriedOver, carryTaskSeconds });
   return {
     note:
       'GENERATED by scripts/measure-test-shard-timings.mjs -- do not hand-edit. Per-package ' +
@@ -846,7 +918,9 @@ export function buildDataset({
     // The bar `provisional` was judged against travels with the list, so a
     // reader never has to know which version of this script wrote the file.
     // The ceiling headroom travels the same way (#16468).
-    provenance: { ...provenance, minimumRuns, ceilingHeadroom: CEILING_HEADROOM },
+    // `taskSeconds` describes its own field here, for the same reason
+    // (ruling record 7528888514).
+    provenance: { ...provenance, minimumRuns, ceilingHeadroom: CEILING_HEADROOM, taskSeconds: TASK_SECONDS_PROVENANCE },
     secondsPerTestFileFallback: fallbackRate(measured, fileCounts),
     packages,
     skippedAsCached: [...cachedNames].sort((a, b) => a.localeCompare(b, 'en')),
@@ -879,7 +953,82 @@ export function buildDataset({
     // is how the diff recognises a dataset written before it, which it reads
     // as a BASELINE rather than as a window that executed nothing.
     density: densityOf(runReadings),
+    // Ruling record 7528888514. Each package's per-task weights (taskSecondsOf).
+    // Beside the weights, never in place of them, for the same reason as
+    // `carriedOver`; LAST, so every byte above it is what it was before the
+    // field existed. Always present, for the same reason as `ceilings`: an
+    // ABSENT `taskSeconds` is how a dataset written before the field is
+    // recognised. Nothing reads it yet.
+    taskSeconds,
   };
+}
+
+// Ruling record 7528888514 (option A of the A1+ PR 2 fork): RECORD each
+// package's per-task durations, `test` and `test:repo` apart, so the weekly
+// refresh measures them on a runner and the seat can judge per-task shard
+// floors on numbers rather than on job-log readings. ⛔ NOTHING READS THIS
+// FIELD YET -- not the partitioner, not `serialFloorOf`, not a pin, not the
+// ceilings -- and no slicing rule, shard width or pin changes with it. A reader
+// arrives only through its own ruled PR.
+export const TASK_SECONDS_PROVENANCE =
+  'taskSeconds: per package, each sampled task\'s weight apart (`test`, `test:repo`), in seconds -- the ' +
+  'same rules as `packages`: a task\'s window counts only in a run where EVERY leg of its package was a ' +
+  'cache MISS with exit 0; a file-sharded package\'s task is summed over the slices of ONE run, then the ' +
+  'per-run sums are medianed across runs; a package in `carriedOver` carries its prior row unchanged on ' +
+  'the same cache-HIT witness, and has no row when the prior dataset had none for it; `provisional` covers ' +
+  'a package\'s row as it covers its weight. Recorded only: nothing reads it yet (ruling record 7528888514).';
+
+// The `taskSeconds` field (ruling record 7528888514): name -> { task: seconds },
+// packages sorted like `packages`, tasks in SAMPLED_TASKS order.
+//
+//   MEASURED  a package in `byTaskSample` -- the median of each task's per-run
+//             readings, rounded to the cent exactly like the package weight.
+//             Its readings were pushed with the package's own (collectSamples),
+//             so they are cache-MISS, exit-0, slice-summed-per-run readings by
+//             construction; no rule is re-derived here.
+//   CARRIED   a package in `carriedOver` -- the prior dataset's row, unchanged,
+//             on the same cache-HIT witness that carried the weight. A prior
+//             row that is not a { task: non-negative number } map is skipped
+//             the way a non-numeric prior weight is; a prior dataset with no
+//             row for the package gives it none. ⛔ Never inferred from the
+//             weight (a carried single-task package is NOT given
+//             { test: weight }): an absent row says "not measured", which is
+//             true, where an inferred one would be an estimate wearing a
+//             measurement's name.
+//
+// A prior `taskSeconds` that is present but not a map is refused, like a prior
+// `provisional` that is not a list: a shape this file did not write.
+export function taskSecondsOf({ byTaskSample, packages, carriedOver, carryTaskSeconds = null }) {
+  if (carryTaskSeconds !== null && (typeof carryTaskSeconds !== 'object' || Array.isArray(carryTaskSeconds))) {
+    throw new Error(
+      `the prior dataset's \`taskSeconds\` is ${JSON.stringify(carryTaskSeconds)}, not a map of package -> ` +
+        '{ task: seconds }. Refusing to carry from a shape this did not write.'
+    );
+  }
+  const rows = new Map();
+  for (const [name, byTask] of byTaskSample) {
+    if (!Object.hasOwn(packages, name)) continue;
+    const row = {};
+    for (const taskName of SAMPLED_TASKS) {
+      if (byTask.has(taskName)) row[taskName] = Math.round(median(byTask.get(taskName)) * 100) / 100;
+    }
+    if (Object.keys(row).length > 0) rows.set(name, row);
+  }
+  if (carryTaskSeconds !== null) {
+    for (const name of carriedOver) {
+      const prior = carryTaskSeconds[name];
+      if (prior === null || typeof prior !== 'object' || Array.isArray(prior)) continue;
+      const keys = Object.keys(prior);
+      if (keys.length === 0) continue;
+      if (!keys.every((k) => SAMPLED_TASKS.includes(k) && typeof prior[k] === 'number' && prior[k] >= 0)) continue;
+      const row = {};
+      for (const taskName of SAMPLED_TASKS) if (Object.hasOwn(prior, taskName)) row[taskName] = prior[taskName];
+      rows.set(name, row);
+    }
+  }
+  const out = {};
+  for (const name of [...rows.keys()].sort((a, b) => a.localeCompare(b, 'en'))) out[name] = rows.get(name);
+  return out;
 }
 
 // The run-to-run spread of every package, as the Markdown table the refresh
@@ -3517,6 +3666,7 @@ function main() {
   let carryFrom = null;
   let carryProvisional = null;
   let carryCeilings = null;
+  let carryTaskSeconds = null;
   if (mergeInto !== null) {
     const prior = JSON.parse(readFileSync(mergeInto, 'utf8'));
     if (!prior || typeof prior.packages !== 'object' || prior.packages === null) {
@@ -3534,6 +3684,10 @@ function main() {
     // one. A prior dataset with no `ceilings` key predates them -- nothing to
     // hold, so this refresh sets the first table.
     carryCeilings = Object.hasOwn(prior, 'ceilings') ? prior.ceilings : null;
+    // A carried package carries its per-task row on the same witness (ruling
+    // record 7528888514). A prior dataset with no `taskSeconds` key predates
+    // the field: its carried packages get no row, never an inferred one.
+    carryTaskSeconds = Object.hasOwn(prior, 'taskSeconds') ? prior.taskSeconds : null;
   }
 
   const fileCounts = new Map();
@@ -3552,6 +3706,7 @@ function main() {
     carryFrom,
     carryProvisional,
     carryCeilings,
+    carryTaskSeconds,
     provenance: {
       measuredAt: new Date().toISOString().slice(0, 10),
       summaries: inputs.map((i) => path.basename(i.file)),
