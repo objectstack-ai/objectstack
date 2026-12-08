@@ -49,6 +49,8 @@
 /** @type {ReadonlyArray<Readonly<{ lane: string, number: number, account: string }>>} */
 export const SEAT_NUMBER_ACCOUNTS = Object.freeze([
   Object.freeze({ lane: 'repo:objectstack', number: 3, account: 'os-steve' }),
+  Object.freeze({ lane: 'qa', number: 1, account: 'os-justin' }),
+  Object.freeze({ lane: 'eval', number: 1, account: 'os-justin' }),
   Object.freeze({ lane: 'repo:cloud', number: 3, account: 'zhuangjianguo' }),
   Object.freeze({ lane: 'repo:cloud', number: 5, account: 'hotlong' }),
 ]);
