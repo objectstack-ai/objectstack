@@ -53,6 +53,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RestServer } from '@objectstack/rest';
 import { resolveThrownHttpError } from '@objectstack/types';
+import type { IMetadataService } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
@@ -288,14 +289,14 @@ describe.each([
                 // The registry's own read and the facade read agree with the doors.
                 const direct: any = booted!.engine.registry.getItem('doc', NAME);
                 expect([direct?.label, direct?._packageId], 'registry.getItem').toEqual([labelOf(holder), holder]);
-                const facade: any = await booted!.kernel.getService<any>('metadata').get('doc', NAME);
+                const facade = await booted!.kernel.getService<IMetadataService>('metadata').get('doc', NAME) as { label?: unknown; _packageId?: unknown } | undefined;
                 expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(holder), holder]);
                 // The row is declined by the judgment the sealed sibling types'
                 // rows are declined by, the reads' own predicate.
                 const protocol = booted!.kernel.getService<any>('protocol');
                 expect(protocol.declinesStoredRow('doc', NAME, { type: 'doc', package_id: null, metadata: { name: NAME, label: 'environment doc' } }), 'declinesStoredRow').toBe(true);
                 // The row stays at rest, untouched.
-                const rows: any[] = await booted!.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } } as any);
+                const rows: any[] = await booted!.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } });
                 expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), 'the stored row').toEqual([[null, 'active', 'environment doc']]);
                 return;
             }
