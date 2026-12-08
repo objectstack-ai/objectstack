@@ -378,7 +378,15 @@ export class RunModule {
             // [ADR-0162 Execution item 8] A run that fails before its first
             // node is recorded as a failed run: it started.
             this.noteRunStarted(context, runId);
-            return this.failRunBeforeFirstNode({ runId, flowName, flow, startedAt, startTime, context, error: err.message });
+            // [#40462] Its terminal row records the body it would have run,
+            // as every other terminal exit of this leg does: the caller's
+            // context, shallow-copied and stamped (the caller's object is
+            // not written), as `terminalContext` is below.
+            const failedContext: AutomationContext = { ...(context ?? {}) };
+            stampRunFlowChecksum(failedContext, runId, this.flowChecksumOf(flow));
+            return this.failRunBeforeFirstNode({
+                runId, flowName, flow, startedAt, startTime, context: failedContext, error: err.message,
+            });
         }
         stampFlowRunSlot(runContext, flowName, runPackage);
         // [ADR-0162 item 7] The run's root run: itself, or its parent's.

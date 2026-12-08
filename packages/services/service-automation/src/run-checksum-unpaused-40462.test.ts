@@ -13,8 +13,10 @@
  *
  * Pinned on each terminal exit of the initial leg — completed, failed,
  * refused — through both reads (the in-memory entry and the durable row,
- * read again by a second engine over the same store), beside the
- * paused-then-resumed control that was already right.
+ * read again by a second engine over the same store), and on the exit that
+ * fails before the first node through the in-memory entry (that run's row
+ * does not land; see its case), beside the paused-then-resumed control
+ * that was already right.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -146,6 +148,30 @@ describe('#40462 — a run that never pauses records the body it ran', () => {
         const run = await newestRun(engine, 'refuses');
 
         expect(await recordedChecksums(store, engine, run.id)).toEqual({ entry: armed, row: armed, afterRestart: armed });
+    });
+
+    it('a run that fails before its first node (a record that holds itself) records the body it would have run', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const engine = engineOver(store);
+        engine.registerFlow('ring', oneNodeFlow('ring') as never);
+        const armed = engine.getFlowBodyChecksum(await engine.getFlow('ring'));
+        const ring: Record<string, unknown> = { id: 'r1' };
+        ring.self = ring;
+        const callerContext: Record<string, unknown> = { record: ring };
+
+        const result = await engine.execute('ring', callerContext as never);
+        expect(result, JSON.stringify({ ...result, summary: undefined })).toMatchObject({ success: false, status: 'failed' });
+        const run = await newestRun(engine, 'ring');
+        expect(run.status).toBe('failed');
+
+        // The in-memory read only. The durable row of this run does not land
+        // at all: the row carries the caller's trigger record, which holds
+        // itself, and the store cannot serialise it (a separate defect, not
+        // this card's; it is not pinned here either way).
+        await settle();
+        expect(await engine.getRunFlowChecksum(run.id)).toBe(armed);
+        // The stamp rode a copy: the caller's object is not written.
+        expect(Object.keys(callerContext)).toEqual(['record']);
     });
 
     it('the caller\'s context is left without the run\'s stamp', async () => {
