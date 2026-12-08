@@ -2,7 +2,7 @@
 '@objectstack/plugin-auth': patch
 ---
 
-fix(plugin-auth)!: a host's refusal of a session is honoured under every setting, and a password reset ends every session that acts for the account
+fix(plugin-auth)!: a host's refusal of a session is honoured under every setting, and the revocation the operator's reset, an administrator's forced reset and the development seed retirement run ends every session that acts for the account
 
 Clause-②: no (narrowing: a host refusal now refuses; more sessions end on reset)
 Metadata-protocol: none
@@ -12,5 +12,5 @@ Metadata-protocol: none
 **BREAKING** for a host whose `databaseHooks.session.create.before` returns `false`: that session is refused under every setting of `autoActiveOrganization`. It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
 
 - **A host refusal is honoured.** A host hook that answers `false` for a session creation refuses that session under either setting of `autoActiveOrganization`.
-- **A reset ends every session that acts for the account.** The operator's reset (`os user set-password`), an administrator's forced reset with revocation, and the retirement of development seed credentials end the account's own sessions and every session it opened acting as another account, and they reach every live session however many session rows the account holds. The counts they report include those sessions.
+- **A reset ends every session that acts for the account.** The operator's reset (`os user set-password`), an administrator's forced reset with revocation, and the retirement of development seed credentials end the account's own sessions and every session it opened acting as another account, and they reach every live session however many session rows the account holds and whatever rows other writers remove while it is read. The counts they report include those sessions.
 - **Unchanged:** a host hook that returns data, candidates or nothing; the sessions of any other account; API keys, linked sign-in accounts, authorized apps, registered applications and SCIM credentials, which a reset ends as before.
