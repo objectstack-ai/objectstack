@@ -247,3 +247,41 @@ describe('Reset and set-password pages — the served password length rule (obje
     expect(field).not.toHaveAttribute('aria-describedby');
   });
 });
+
+// The form already refuses anything outside the served rule, so a server
+// length refusal means the rule moved since the client read its config (an
+// administrator raised the minimum from 8 to 12 while the page was open). The
+// cached number is then wrong, so the server's refusal names no number.
+describe('Reset and set-password pages — a server length refusal names no number', () => {
+  const tooShort = coded('PASSWORD_TOO_SHORT', 'Password too short');
+
+  it('reset: a served minimum of 12 and a server PASSWORD_TOO_SHORT refusal read the no-number sentence', async () => {
+    servedConfig = { emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } };
+    authState = { resetPassword: vi.fn().mockRejectedValue(tooShort) };
+    renderAt('/reset-password?token=tok', <ResetPasswordPage />);
+    await fillAndSubmit(zh.resetPassword);
+    const description = await toastDescription();
+    expect(description).toBe(zh.login.errors.passwordTooShort);
+    expect(String(description)).not.toMatch(/\d/);
+  });
+
+  it('set-password: a served minimum of 12 and a server PASSWORD_TOO_SHORT refusal read the no-number sentence', async () => {
+    servedConfig = { emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } };
+    authState = {
+      user: { id: 'u1', name: 'Dana', email: 'dana@example.com' },
+      isLoading: false,
+      setInitialPassword: vi.fn().mockRejectedValue(tooShort),
+    };
+    renderAt('/set-password', <SetPasswordPage />);
+    await typeSetPair('a'.repeat(12));
+    const description = await toastDescription();
+    expect(description).toBe(zh.login.errors.passwordTooShort);
+    expect(String(description)).not.toMatch(/\d/);
+  });
+
+  async function typeSetPair(password: string) {
+    await userEvent.type(await screen.findByLabelText(zh.setPassword.newPassword), password);
+    await userEvent.type(screen.getByLabelText(zh.setPassword.confirmPassword), password);
+    await userEvent.click(screen.getByRole('button', { name: zh.setPassword.submit }));
+  }
+});

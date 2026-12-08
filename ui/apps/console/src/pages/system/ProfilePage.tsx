@@ -485,7 +485,10 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
   // field and checked before submit; absent, the minimum of 8 and its sentence
   // stay as before.
   const { rule } = usePasswordLengthRule();
-  const refusals = passwordDoorRefusalMessages(t, rule);
+  // The check before submit names the served bounds. A server length refusal
+  // means the rule moved since the config was read, so it names no number.
+  const ruleRefusals = passwordDoorRefusalMessages(t, rule);
+  const refusals = passwordDoorRefusalMessages(t);
   const ruleHint = rule.served
     ? t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })
     : undefined;
@@ -511,7 +514,7 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
 
     const lengthProblem = servedPasswordLengthProblem(newPassword, rule);
     if (lengthProblem) {
-      setError(refusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG']);
+      setError(ruleRefusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG']);
       return;
     }
     if (newPassword.length < rule.min) {

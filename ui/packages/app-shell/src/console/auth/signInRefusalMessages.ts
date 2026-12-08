@@ -182,10 +182,13 @@ export function passwordDoorRefusalMessages(
  *
  * `rule` is the password length rule the server serves on its public auth
  * config (`usePasswordLengthRule` from `@object-ui/auth`, objectstack#40443).
- * A bound it serves is named: the server's refusal and the form's own check
- * before submit then read the same sentence. A bound it does not serve keeps
- * the sentence that names no number, since a fallback number could contradict
- * a configured one.
+ * A bound it serves is named, for the form's own check before submit. A bound
+ * it does not serve keeps the sentence that names no number, since a fallback
+ * number could contradict a configured one. Read the server's own refusal with
+ * no rule: a form that checks the served rule refuses anything outside it, so
+ * the server refuses only when its rule moved since the config was read (the
+ * client caches it for the signed-in stretch), and the cached number is then
+ * the wrong one.
  */
 export function passwordLengthRefusalMessages(
   t: TranslateFn,

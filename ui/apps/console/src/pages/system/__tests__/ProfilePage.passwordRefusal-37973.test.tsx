@@ -191,3 +191,26 @@ describe('profile password card — the served password length rule (objectstack
     expect(changePassword).not.toHaveBeenCalled();
   });
 });
+
+// The card already refuses anything outside the served rule, so a server
+// length refusal means the rule moved since the client read its config. The
+// cached number is then wrong, so the server's refusal names no number.
+describe('profile password card — a server length refusal names no number', () => {
+  it('a served minimum of 12 and a server PASSWORD_TOO_SHORT refusal read the no-number sentence', async () => {
+    auth.servedConfig = { emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } };
+    auth.changePassword = async () => { throw refusal('Password too short', 'PASSWORD_TOO_SHORT'); };
+    render(<ProfilePage />);
+    const button = await screen.findByRole('button', { name: 'Change password' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
+    fireEvent.change(document.getElementById('new-password')!, { target: { value: 'a'.repeat(12) } });
+    fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'a'.repeat(12) } });
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(
+        "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('This password is too short. Use at least 12 characters.')).not.toBeInTheDocument();
+  });
+});

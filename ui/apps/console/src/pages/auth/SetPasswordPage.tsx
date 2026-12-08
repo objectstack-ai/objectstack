@@ -50,7 +50,10 @@ export function SetPasswordPage() {
   // The length rule the server serves (objectstack#40443): stated under the
   // field and checked before submit; absent, the field keeps the minimum of 8.
   const { rule } = usePasswordLengthRule();
-  const refusals = passwordDoorRefusalMessages(t, rule);
+  // The check before submit names the served bounds. A server length refusal
+  // means the rule moved since the config was read, so it names no number.
+  const ruleRefusals = passwordDoorRefusalMessages(t, rule);
+  const refusals = passwordDoorRefusalMessages(t);
   const ruleHint = rule.served
     ? t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })
     : undefined;
@@ -69,7 +72,7 @@ export function SetPasswordPage() {
     }
     const lengthProblem = servedPasswordLengthProblem(newPassword, rule);
     const lengthRefusal =
-      lengthProblem && refusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
+      lengthProblem && ruleRefusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
     if (lengthRefusal) {
       toast.error(lengthRefusal);
       return;
