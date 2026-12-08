@@ -18,14 +18,20 @@
  *
  * `post-stamped.mjs --tier-evidence=PATH` runs the same check before it writes a record that names the tier.
  *
- * ## The transcript it reads (measured on this harness, both shapes)
+ * ## The transcript it reads (measured on this harness, every shape)
  *
- * Two transcripts, one format: a review SUB-AGENT's output file (the Agent tool names it when the agent starts), and
+ * Two transcripts kept on disk, one format: a review SUB-AGENT's output file (the Agent tool names it when the agent starts), and
  * a SESSION's own transcript (`~/.claude/projects/SLUG/SESSION.jsonl`) for a review the session ran itself — a card
  * thread, or a seat reviewing in-seat. The session form carries every turn of the session, so it passes only when
  * the WHOLE session ran at the tier; a session that ran at another tier refuses, as it should. Measured: a session
  * transcript adds `queue-operation`, `last-prompt`, `mode` and `system` (`stop_hook_summary`) entries beside the
  * same `assistant` and `attachment` entries; none of the extra kinds carries a model, so they are not judged.
+ *
+ * A third source, same format, for a host that keeps NO transcript (a project-thread container: no
+ * `~/.claude/projects`, and a sub-agent's turns leave no file): `review-transcript-from-events.mjs` exports one review
+ * sub-agent's turns from the session's saved `list_events` pages — one `assistant` entry per turn, the served model
+ * and the tool names only — refusing a run the pages do not hold whole (no start or completion, a tool count off the
+ * harness's own) or one a fallback event touches. This script judges that file like any other.
  *
  * JSON Lines, one entry per line. An entry with `type: 'assistant'` is one model turn: `message.model` is the
  * model that SERVED it, `requestedModel` the one the harness asked for and `advisorModel` the one it consults
