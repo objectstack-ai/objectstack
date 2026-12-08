@@ -1665,6 +1665,8 @@ export async function runCloseCards(options, deps = {}) {
 
 const DIRECT_STRIP_BATTERY =
   'the direct strip: the REAL label-write in-process, told `closes: true` — a card carrying exactly one pm-state closes on the direct transport, comment → strip → close, each read back';
+const CLOSED_AS_BATTERY = 'the lean-close contract: a closing comment without `Closed-as: CLASS · Reopen-when: CONDITION` first is refused before any write';
+const KEPT_CLASSES_BATTERY = 'the kept classes: a `not_planned` close of a kept card is skipped by name, unless a `Ruling-ref:` quotes the maintainer';
 const SELF_TEST_BATTERIES = Object.freeze({
   'the CLI: what a typo must never be allowed to mean': 22,
   'the plan file: one card, one reason, one comment file of its own': 12,
@@ -1680,15 +1682,17 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the unreadable card: a verdict taken from nothing is not taken': 7,
   'the dry run: a plan that proves it wrote nothing': 7,
   'the sibling tools: driven, never re-implemented': 10,
-  'the relay pack: ONE card, ONE dispatch — comment → labels_remove → issue_patch — ONE write on the throttle': 13,
+  'the relay pack: ONE card, ONE dispatch — comment → labels_add → labels_remove → issue_patch — ONE write on the throttle': 13,
   'the size ceiling: a payload over 64KB is refused before it is packed, zero writes': 6,
   'the read-back: step ④ reads the BOARD — comment, labels and close — and must MATCH': 9,
   'the relay miss: a refused, failed or unconfirmed run is read back, never retried, never fallen back from': 8,
-  'the stateless close: `--stateless` closes a card carrying NO pm-state — comment → issue_patch, ONE dispatch': 13,
+  'the stateless close: `--stateless` closes a card carrying NO pm-state — comment → labels_add → issue_patch, ONE dispatch': 13,
   'the resume: a half-written close sends only what the board still owes — ⛔ never a second closing comment': 27,
   [DIRECT_STRIP_BATTERY]: 10,
+  [CLOSED_AS_BATTERY]: 13,
+  [KEPT_CLASSES_BATTERY]: 16,
 });
-const SELF_TEST_BATTERY_FLOOR = 21;
+const SELF_TEST_BATTERY_FLOOR = 23;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -1926,6 +1930,8 @@ const PRIOR_COMMENT = (issue, { id = 7000 + issue, text = ROW_TEXT(issue), at = 
   created_at: new Date(at).toISOString(),
   updated_at: new Date(at).toISOString(),
 });
+/** A grade the FLEET set: a `labeled` event by the fleet bot — `refuseHandSetGrade` reads it as the fleet's own. */
+const FLEET_GRADE = (grade, at = '2026-09-01T00:00:00Z') => ({ event: 'labeled', label: { name: grade }, actor: { login: 'objectstack-fleet[bot]', type: 'Bot' }, created_at: at });
 const CROSS_REF = (prNumber, state, labels) => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: prNumber, state, pull_request: { url: 'x' }, ...(labels ? { labels } : {}) } } });
 const MAILBOX_REF = (prNumber) => CROSS_REF(prNumber, 'open', [{ name: 'pm:mailbox' }, { name: 'area:fleet' }]);
 
@@ -1999,7 +2005,7 @@ export async function selfTest() {
   // ── the burst rule ────────────────────────────────────────────────────────
   battery('the burst rule: the same comment text on many cards is structurally impossible');
   const JNOW = Date.UTC(2026, 8, 23, 12, 0, 0);
-  const stamped = (s) => `${s} ${STAMP_TOKEN}`;
+  const stamped = (s) => `${CLOSED_AS}\n${s} ${STAMP_TOKEN}`;
   const rowsOf = (...texts) => texts.map((text, i) => ({ issue: 100 + i, commentFile: `/p/${i}.md`, text }));
   t('distinct comments pass', judgePlanComments(rowsOf(stamped('Closed: superseded by the new plan.'), stamped('Closed: the ruling declined this.')), JNOW).ok);
   t('⛔ the same text on two cards is refused, naming both', judgePlanComments(rowsOf(stamped('Closed per ruling.'), stamped('Closed per ruling.')), JNOW).repeated, [[100, 101]]);
@@ -2012,8 +2018,8 @@ export async function selfTest() {
   // ── the pre-flight ────────────────────────────────────────────────────────
   battery('the pre-flight: a closing comment no card should receive');
   const NOW = Date.UTC(2026, 8, 21, 2, 0, 0);
-  t('a body carrying the token passes', preflightComment(`Closed ${STAMP_TOKEN} under the ruling.`, NOW).ok);
-  t('…and the rendered body carries the clock, not the token', /2026-09-21T02:00Z/.test(preflightComment(`Closed ${STAMP_TOKEN}.`, NOW).rendered?.body ?? ''));
+  t('a body carrying the token passes', preflightComment(`${CLOSED_AS}\nClosed ${STAMP_TOKEN} under the ruling.`, NOW).ok);
+  t('…and the rendered body carries the clock, not the token', /2026-09-21T02:00Z/.test(preflightComment(`${CLOSED_AS}\nClosed ${STAMP_TOKEN}.`, NOW).rendered?.body ?? ''));
   t('⛔ a body with NO token is refused — ninety cards would record no closing time', preflightComment('Closed under the ruling.', NOW).ok, false);
   t('…and it is refused by THIS rule, not post-stamped\'s', preflightComment('Closed under the ruling.', NOW).kind, 'unstamped-batch');
   t('⛔ an empty body is refused', preflightComment('   ', NOW).ok, false);
@@ -2215,30 +2221,31 @@ export async function selfTest() {
   t('the pack`s comment is post-stamped`s own relay action, and its strip is label-write`s own relayActions', ((packed) => [packed.actions[0], packed.actions[1]])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 9, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }), reason: 'completed' })), [relayAction({ mode: 'comment', number: 9 }, 'b'), ...relayActions({ issue: 9, labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }) })]);
 
   // ── the relay pack ────────────────────────────────────────────────────────
-  battery('the relay pack: ONE card, ONE dispatch — comment → labels_remove → issue_patch — ONE write on the throttle');
+  battery('the relay pack: ONE card, ONE dispatch — comment → labels_add → labels_remove → issue_patch — ONE write on the throttle');
   const ok = await driveOffline({ numbers: [61] }, { cards: QUEUED(61) }, { route: dispatchRoute(), relay: 'success' });
   {
     t('under dispatch a card closes through ONE dispatch, exit 0', [ok.res.exit, ok.res.counts.closed, ok.sent.length, ok.res.counts.dispatched], [EXIT_OK, 1, 1, 1]);
-    t('…carrying EXACTLY three actions, in the order comment → labels_remove → issue_patch', ok.sent[0].actions.map((a) => a.op), [...PACK_ORDER]);
-    t('…the comment is the card`s own text, stamped on the act`s clock', ok.sent[0].actions[0], { op: 'comment', issue: 61, body: 'Closed #61 2026-09-23T12:00Z — ruling for this card.' });
-    t('…the strip is the pm-state, the close carries the row`s reason', [ok.sent[0].actions[1], ok.sent[0].actions[2]], [{ op: 'labels_remove', issue: 61, labels: ['pm:queue'] }, { op: 'issue_patch', issue: 61, state: 'closed', state_reason: 'not_planned' }]);
+    t('…carrying EXACTLY four actions, in the order comment → labels_add → labels_remove → issue_patch', ok.sent[0].actions.map((a) => a.op), [...PACK_ORDER]);
+    t('…the comment is the card`s own text, stamped on the act`s clock', ok.sent[0].actions[0], { op: 'comment', issue: 61, body: `${CLOSED_AS}\nClosed #61 2026-09-23T12:00Z — ruling for this card.` });
+    t('…the add is `lean-close` alone, the strip is the pm-state, the close carries the row`s reason', ok.sent[0].actions.slice(1), [{ op: 'labels_add', issue: 61, labels: [LEAN_CLOSE_LABEL] }, { op: 'labels_remove', issue: 61, labels: ['pm:queue'] }, { op: 'issue_patch', issue: 61, state: 'closed', state_reason: 'not_planned' }]);
     t('…the envelope carries the session and the target', [ok.sent[0].session, ok.sent[0].repo], [SELF_TEST_SESSION, 'objectstack-ai/objectstack']);
     t('the stateless write: the pack closes the card it strips, so the relay door judges nothing — and the same strip without its close would be judged', [stateGuardRows(ok.sent[0].actions).length, stateGuardRows(ok.sent[0].actions.filter((a) => a.op !== 'issue_patch')).length], [0, 1]);
-    t('⛔ no write verb left this process — the reads (card, timeline, thread), then the read-back reads', ok.api.calls.map((c) => c.kind), ['read', 'timeline', 'comments', 'read', 'comments']);
+    t('⛔ no write verb left this process — the reads (card, timeline, thread, sub-issue parent), then the read-back reads', ok.api.calls.map((c) => c.kind), ['read', 'timeline', 'comments', 'parent', 'read', 'comments']);
     t('the summary counts one dispatch — one throttle write — per closed card', /1 closed \(not_planned 1\) · 1 dispatch\(es\) sent — 1 write\(s\) on the throttle/.test(ok.text));
     const two = await driveOffline({ rows: [ROW(62), ROW(63, { reason: 'completed' })] }, { cards: { ...QUEUED(62), ...QUEUED(63) } }, { route: dispatchRoute(), relay: 'success' });
     t('⛔ never two cards in one dispatch: two cards are two payloads, one card each', two.sent.map((p) => [...new Set(p.actions.map((a) => a.issue))]), [[62], [63]]);
     t('…each closed under ITS OWN row`s reason', [two.api.cards.get(62).state_reason, two.api.cards.get(63).state_reason], ['not_planned', 'completed']);
     const residue = await driveOffline({ numbers: [64] }, { cards: QUEUED(64, { labels: ['pm:queue', 'pm:epic', 'tooling'] }) }, { route: dispatchRoute(), relay: 'success' });
-    t('the strip takes the pm-state, never an identity sticker (`pm:epic`)', [residue.sent[0].actions[1].labels, residue.api.cards.get(64).labels, residue.res.exit], [['pm:queue'], ['pm:epic', 'tooling'], EXIT_OK]);
+    t('the strip takes the pm-state, never an identity sticker (`pm:epic`)', [residue.sent[0].actions[2].labels, residue.api.cards.get(64).labels, residue.res.exit], [['pm:queue'], ['pm:epic', 'tooling', LEAN_CLOSE_LABEL], EXIT_OK]);
     const dryRelay = await driveOffline({ numbers: [65, 66], dryRun: true }, { cards: { ...QUEUED(65), ...QUEUED(66, { assignees: ['x'] }) } }, { route: dispatchRoute(), relay: 'success' });
-    t('a DRY RUN packs ONE payload per actionable card, exactly three actions, and SENDS none', [dryRelay.res.exit, dryRelay.sent.length, dryRelay.res.payloads.length, dryRelay.res.payloads[0]?.actions.map((a) => a.op)], [EXIT_OK, 0, 1, [...PACK_ORDER]]);
+    t('a DRY RUN packs ONE payload per actionable card, exactly four actions, and SENDS none', [dryRelay.res.exit, dryRelay.sent.length, dryRelay.res.payloads.length, dryRelay.res.payloads[0]?.actions.map((a) => a.op)], [EXIT_OK, 0, 1, [...PACK_ORDER]]);
     t('…printing that payload as the JSON that would be sent', dryRelay.text.includes(`#65 payload ${JSON.stringify(dryRelay.res.payloads[0])}`));
     t('…and the board is untouched', [dryRelay.api.cards.get(65).state, dryRelay.api.cards.get(65).labels, dryRelay.api.cards.get(65).comments.length], ['open', ['pm:queue', 'tooling'], 0]);
     t('the transport is printed on every run, direct included', ok.text.includes('transport dispatch') && (await driveOffline({ numbers: [61] }, { cards: QUEUED(61) })).text.includes('transport direct'));
     const badRoute = await driveOffline({ numbers: [66] }, { cards: QUEUED(66) }, { route: { requested: 'dispatch', transport: 'dispatch', reason: '', error: 'OS_FLEET_SESSION is absent', session: null } });
     t('a route with an error is exit 3 before the first card is read', [badRoute.res.exit, badRoute.api.calls.length], [EXIT_PREREQUISITE, 0]);
-    t('packCard refuses a label plan that ADDS — a close never adds a label, so the pack is not three actions', packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], add: ['x'], remove: ['pm:queue'] }), reason: 'completed' }).ok, false);
+    t('packCard refuses a label plan that ADDS anything but `lean-close`', packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], add: [LEAN_CLOSE_LABEL, 'x'], remove: ['pm:queue'] }), reason: 'completed' }).ok, false);
+    t('…and one whose target lacks `lean-close`', ((r) => [r.ok, /lacks `lean-close`/.test(r.errors?.join(' ') ?? '')])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }), reason: 'completed' })), [false, true]);
   }
 
   // ── the size ceiling ──────────────────────────────────────────────────────
@@ -2249,14 +2256,14 @@ export async function selfTest() {
     // bytes. (Not a run of blank lines: `CLAIM_COMMENT_MARKER`'s two `\s*`
     // backtrack cubically across newlines, so post-stamped's keyed-line check
     // would take minutes on the fixture before the size rule ever ran.)
-    const HUGE = `Closing ruling ${STAMP_TOKEN}\n${'"'.repeat(40_000)}\nend.`;
+    const HUGE = `${CLOSED_AS}\nClosing ruling ${STAMP_TOKEN}\n${'"'.repeat(40_000)}\nend.`;
     const rendered = renderBody(HUGE, SELF_TEST_NOW);
     t('the fixture is under the relay body cap and over the payload ceiling once serialised', [Buffer.byteLength(rendered.body, 'utf8') <= 60_000, Buffer.byteLength(JSON.stringify(rendered.body), 'utf8') > CLIENT_PAYLOAD_MAX_BYTES], [true, true]);
     const big = await driveOffline({ rows: [ROW(401), ROW(402, { text: HUGE })] }, { cards: { ...QUEUED(401), ...QUEUED(402) } }, { route: dispatchRoute(), relay: 'success' });
     t('a plan with one over-64KB row is refused BEFORE card one: exit 2, no dispatch, not one read', [big.res.exit, big.sent.length, big.api.calls.length], [EXIT_USAGE, 0, 0]);
     t('…the refusal names the row and the platform ceiling', /#402/.test(big.text) && new RegExp(String(CLIENT_PAYLOAD_MAX_BYTES)).test(big.text));
     t('…and every card is untouched — the small one too', [big.api.cards.get(401).state, big.api.cards.get(401).comments.length, big.api.cards.get(402).state], ['open', 0, 'open']);
-    const labels = computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] });
+    const labels = computeLabelTarget({ current: ['pm:queue'], add: [LEAN_CLOSE_LABEL], remove: ['pm:queue'] });
     t('packCard itself refuses it through the relay`s validator, packing nothing', ((r) => [r.ok, r.payload])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 402, body: rendered.body, labels, reason: 'completed' })), [false, null]);
     t('…and a body over the relay`s body cap is refused the same way', packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 402, body: 'x'.repeat(60_001), labels, reason: 'completed' }).ok, false);
   }
@@ -2291,7 +2298,7 @@ export async function selfTest() {
     t('a run that FAILED at its first action (the comment) is read back: nothing landed, exit 5', [fail0.res.exit, /NOTHING landed/.test(fail0.text)], [EXIT_PLATFORM_REFUSAL, true]);
     const fail1 = await driveOffline({ numbers: [84] }, { cards: QUEUED(84) }, { route: dispatchRoute(), relay: 'failure@1' });
     t('a run that failed at the strip is a HALF-WRITE, the comment named as landed FROM THE BOARD', [fail1.res.exit, /LANDED: `comment` · OUTSTANDING: `label`, `close`/.test(fail1.text)], [EXIT_HALF_WRITE, true]);
-    const fail2 = await driveOffline({ numbers: [85] }, { cards: QUEUED(85) }, { route: dispatchRoute(), relay: 'failure@2' });
+    const fail2 = await driveOffline({ numbers: [85] }, { cards: QUEUED(85) }, { route: dispatchRoute(), relay: 'failure@3' });
     t('…and at the close, naming the comment and the strip', [fail2.res.exit, /LANDED: `comment`, `label` · OUTSTANDING: `close`/.test(fail2.text)], [EXIT_HALF_WRITE, true]);
     const timedOut = await driveOffline({ numbers: [86, 87] }, { cards: { ...QUEUED(86), ...QUEUED(87) } }, { route: dispatchRoute(), relay: 'timeout' });
     t('a run that did not complete is UNCONFIRMED: exit 6 naming the run, the next card never read', [timedOut.res.exit, timedOut.text.includes('UNCONFIRMED') && timedOut.text.includes('https://github.test/run/42'), timedOut.res.counts.read], [EXIT_UNCONFIRMED, true, 1]);
@@ -2302,12 +2309,12 @@ export async function selfTest() {
   }
 
   // ── the stateless close ───────────────────────────────────────────────────
-  battery('the stateless close: `--stateless` closes a card carrying NO pm-state — comment → issue_patch, ONE dispatch');
+  battery('the stateless close: `--stateless` closes a card carrying NO pm-state — comment → labels_add → issue_patch, ONE dispatch');
   {
     const SL = { expectState: null, stateless: true };
     const one = await driveOffline({ numbers: [9180], ...SL }, { cards: STATELESS(9180) }, { route: dispatchRoute(), relay: 'success' });
-    t('a stateless card closes through ONE dispatch of exactly TWO actions: comment → issue_patch', [one.res.exit, one.sent.length, one.sent[0]?.actions.map((a) => a.op)], [EXIT_OK, 1, ['comment', 'issue_patch']]);
-    t('…the board shows it: closed under the row`s reason, its comment stored, its labels untouched', [one.api.cards.get(9180).state, one.api.cards.get(9180).state_reason, one.api.cards.get(9180).comments.length, one.api.cards.get(9180).labels], ['closed', 'not_planned', 1, ['tracking', 'domain:spec']]);
+    t('a stateless card closes through ONE dispatch of exactly THREE actions: comment → labels_add → issue_patch', [one.res.exit, one.sent.length, one.sent[0]?.actions.map((a) => a.op)], [EXIT_OK, 1, ['comment', 'labels_add', 'issue_patch']]);
+    t('…the board shows it: closed under the row`s reason, its comment stored, its labels kept and `lean-close` added', [one.api.cards.get(9180).state, one.api.cards.get(9180).state_reason, one.api.cards.get(9180).comments.length, one.api.cards.get(9180).labels], ['closed', 'not_planned', 1, ['tracking', 'domain:spec', LEAN_CLOSE_LABEL]]);
     t('…④ read all three back and MATCHES — the strip it did not owe reads as landed, not as missing', /#9180 ④ MATCHES — closed `not_planned`/.test(one.text));
     t('…the run says it is stateless, and that nothing was left to strip', /STATELESS — acts only on a card carrying NO pm-state/.test(one.text) && /#9180 ① 取现集 .* · strip none/.test(one.text));
     t('…and it is ONE write on the throttle, like any other card', /1 dispatch\(es\) sent — 1 write\(s\) on the throttle/.test(one.text));
@@ -2323,18 +2330,19 @@ export async function selfTest() {
     t('⛔ …and an assignee still skips a stateless card', [owned.res.counts.skipped, owned.sent.length, /#9184 SKIP has an assignee/.test(owned.text)], [1, 0, true]);
     const fail0 = await driveOffline({ numbers: [9185], ...SL }, { cards: STATELESS(9185) }, { route: dispatchRoute(), relay: 'failure@0' });
     t('a stateless pack that FAILED at its first action is NOTHING landed (exit 5) — the strip it never owed is not a landed write', [fail0.res.exit, /NOTHING landed/.test(fail0.text), /HALF-WRITE/.test(fail0.text)], [EXIT_PLATFORM_REFUSAL, true, false]);
-    const fail1 = await driveOffline({ numbers: [9186], ...SL }, { cards: STATELESS(9186) }, { route: dispatchRoute(), relay: 'failure@1' });
-    t('…and one that failed at the close is a HALF-WRITE naming the comment, the strip marked as never owed-and-sent', [fail1.res.exit, /LANDED: `comment`, `label` \(on the board before this run\) · OUTSTANDING: `close`/.test(fail1.text)], [EXIT_HALF_WRITE, true]);
+    const fail1 = await driveOffline({ numbers: [9186], ...SL }, { cards: STATELESS(9186) }, { route: dispatchRoute(), relay: 'failure@2' });
+    t('…and one that failed at the close is a HALF-WRITE naming the comment and the label', [fail1.res.exit, /LANDED: `comment`, `label` · OUTSTANDING: `close`/.test(fail1.text)], [EXIT_HALF_WRITE, true]);
     const direct = await driveOffline({ numbers: [9187], ...SL }, { cards: STATELESS(9187) });
-    t('DIRECT, stateless: the comment and the close, and ⛔ NO label write — there is nothing to strip', [direct.res.exit, direct.posted.length, direct.labelled.length, direct.api.cards.get(9187).state], [EXIT_OK, 1, 0, 'closed']);
-    t('packCard: nothing to strip and no expected state packs comment → issue_patch', packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['tracking'], remove: [] }), reason: 'completed' }).actions?.map((a) => a.op), ['comment', 'issue_patch']);
-    t('⛔ packCard: an ordinary run whose strip does not take its expected state is refused — the old guard stands', ((r) => [r.ok, /does not strip `pm:queue`/.test(r.errors?.join(' ') ?? '')])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['tracking'], remove: ['pm:queue'] }), reason: 'completed', expectState: 'pm:queue' })), [false, true]);
+    t('DIRECT, stateless: the comment, ONE label write that adds `lean-close` and strips nothing, and the close', [direct.res.exit, direct.posted.length, direct.labelled.map((l) => [l.add, l.remove]), direct.api.cards.get(9187).state], [EXIT_OK, 1, [[[LEAN_CLOSE_LABEL], []]], 'closed']);
+    t('packCard: nothing to strip and no expected state packs comment → labels_add → issue_patch', ((r) => [r.ok, r.actions?.map((a) => a.op)])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['tracking'], add: [LEAN_CLOSE_LABEL], remove: [] }), reason: 'completed' })), [true, ['comment', 'labels_add', 'issue_patch']]);
+    t('⛔ packCard: an ordinary run whose strip does not take its expected state is refused — the old guard stands', ((r) => [r.ok, /does not strip `pm:queue`/.test(r.errors?.join(' ') ?? '')])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 1, body: 'b', labels: computeLabelTarget({ current: ['tracking'], add: [LEAN_CLOSE_LABEL], remove: ['pm:queue'] }), reason: 'completed', expectState: 'pm:queue' })), [false, true]);
   }
 
   // ── the resume ────────────────────────────────────────────────────────────
   battery('the resume: a half-written close sends only what the board still owes — ⛔ never a second closing comment');
   {
-    t('residualOps: a fresh card owes all three', residualOps({ commentOnBoard: false, removeCalls: ['pm:queue'] }), [...PACK_ORDER]);
+    t('residualOps: a fresh card owes all four', residualOps({ commentOnBoard: false, removeCalls: ['pm:queue'], addCalls: [LEAN_CLOSE_LABEL] }), [...PACK_ORDER]);
+    t('residualOps: `lean-close` already on the card — no add owed', residualOps({ commentOnBoard: false, removeCalls: ['pm:queue'], addCalls: [] }), ['comment', 'labels_remove', 'issue_patch']);
     t('residualOps: the comment on the board, the state still on the card — the strip and the close', residualOps({ commentOnBoard: true, removeCalls: ['pm:queue'] }), ['labels_remove', 'issue_patch']);
     t('residualOps: the comment on the board, nothing to strip — the close alone', residualOps({ commentOnBoard: true, removeCalls: [] }), ['issue_patch']);
     t('priorClosingComment finds this row`s comment rendered on its OWN act`s clock, through the platform footer', priorClosingComment([PRIOR_COMMENT(19334)], ROW_TEXT(19334))?.comment.id, 26334);
@@ -2345,7 +2353,7 @@ export async function selfTest() {
     t('…it tries EVERY stamp the comment spells, so a declared quoted stamp before this act`s own does not hide it', priorClosingComment([PRIOR_COMMENT(5, { text: WAS_TEXT })], WAS_TEXT)?.rendered.stamp, '2026-09-22T10:00Z');
 
     const SL = { expectState: null, stateless: true };
-    const half = await driveOffline({ numbers: [19334], ...SL }, { cards: STATELESS(19334, { labels: ['domain:spec', 'priority:p3'], comments: [PRIOR_COMMENT(19334)] }) }, { route: dispatchRoute(), relay: 'success' });
+    const half = await driveOffline({ numbers: [19334], ...SL }, { cards: STATELESS(19334, { labels: ['domain:spec', 'priority:p3', LEAN_CLOSE_LABEL], comments: [PRIOR_COMMENT(19334)], events: [FLEET_GRADE('priority:p3')] }) }, { route: dispatchRoute(), relay: 'success' });
     t('the measured half-write (comment posted, state stripped, close refused) RESUMES with ONE action: issue_patch', [half.res.exit, half.sent.length, half.sent[0]?.actions.map((a) => a.op)], [EXIT_OK, 1, ['issue_patch']]);
     t('…⛔ with NO second closing comment on the board, and the card closed', [half.api.cards.get(19334).comments.length, half.api.cards.get(19334).state], [1, 'closed']);
     t('…the record says RESUME and names the comment already on the board', /#19334 RESUME — this row's closing comment is already on the board: comment 26334/.test(half.text) && /Still owed: issue_patch/.test(half.text));
@@ -2353,10 +2361,10 @@ export async function selfTest() {
     t('…its read-back window reaches back to that comment rather than starting at the dispatch', /since=2026-09-22T10%3A00%3A30/.test(half.api.calls.filter((c) => c.kind === 'comments').pop()?.path ?? ''));
     t('…and the summary counts the resume', /1 actionable \(1 RESUMED — closing comment already on the board\)/.test(half.text));
     const queued = await driveOffline({ numbers: [77] }, { cards: QUEUED(77, { comments: [PRIOR_COMMENT(77)] }) }, { route: dispatchRoute(), relay: 'success' });
-    t('an ORDINARY run: the comment on the board, the state still on the card — TWO actions, labels_remove → issue_patch', [queued.res.exit, queued.sent[0]?.actions.map((a) => a.op), queued.api.cards.get(77).labels, queued.api.cards.get(77).comments.length], [EXIT_OK, ['labels_remove', 'issue_patch'], ['tooling'], 1]);
+    t('an ORDINARY run: the comment on the board, the state still on the card — THREE actions, labels_add → labels_remove → issue_patch', [queued.res.exit, queued.sent[0]?.actions.map((a) => a.op), queued.api.cards.get(77).labels, queued.api.cards.get(77).comments.length], [EXIT_OK, ['labels_add', 'labels_remove', 'issue_patch'], ['tooling', LEAN_CLOSE_LABEL], 1]);
     const other = await driveOffline({ numbers: [78] }, { cards: QUEUED(78, { comments: [PRIOR_COMMENT(78, { text: ROW_TEXT(79) })] }) }, { route: dispatchRoute(), relay: 'success' });
-    t('⛔ a comment on the thread that is NOT this row`s is no resume: the full three-action pack', [other.sent[0]?.actions.map((a) => a.op), /RESUME/.test(other.text)], [[...PACK_ORDER], false]);
-    const deep = await driveOffline({ numbers: [80], ...SL }, { cards: STATELESS(80, { comments: [...Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: `noise ${i}`, created_at: '2026-09-01T00:00:00Z' })), PRIOR_COMMENT(80)] }) }, { route: dispatchRoute(), relay: 'success' });
+    t('⛔ a comment on the thread that is NOT this row`s is no resume: the full four-action pack', [other.sent[0]?.actions.map((a) => a.op), /RESUME/.test(other.text)], [[...PACK_ORDER], false]);
+    const deep = await driveOffline({ numbers: [80], ...SL }, { cards: STATELESS(80, { labels: ['tracking', 'domain:spec', LEAN_CLOSE_LABEL], comments: [...Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: `noise ${i}`, created_at: '2026-09-01T00:00:00Z' })), PRIOR_COMMENT(80)] }) }, { route: dispatchRoute(), relay: 'success' });
     t('the thread is walked by page: this row`s comment on page 2 is SEEN, and still no second comment', [deep.sent[0]?.actions.map((a) => a.op), deep.api.cards.get(80).comments.length], [['issue_patch'], 101]);
     const blind = await driveOffline({ numbers: [81, 82] }, { cards: { ...QUEUED(81), ...QUEUED(82) }, hooks: { 'comments:81': [{ status: 502, json: { message: 'Bad gateway' } }] } }, { route: dispatchRoute(), relay: 'success' });
     t('⛔ a thread that cannot be read STOPS the run before anything is sent — exit 3, zero writes, the next card never read', [blind.res.exit, blind.sent.length, blind.res.counts.read, /SECOND closing comment/.test(blind.text)], [EXIT_PREREQUISITE, 0, 1, true]);
@@ -2365,14 +2373,14 @@ export async function selfTest() {
     const failed = await driveOffline({ numbers: [84], ...SL }, { cards: STATELESS(84, { comments: [PRIOR_COMMENT(84)] }) }, { route: dispatchRoute(), relay: 'failure@0' });
     t('a resume whose one action FAILED landed nothing new (exit 5), and says the card is as the run found it', [failed.res.exit, /as the run found it/.test(failed.text), failed.api.cards.get(84).comments.length], [EXIT_PLATFORM_REFUSAL, true, 1]);
 
-    const dry = await driveOffline({ numbers: [9180, 19334], dryRun: true, ...SL }, { cards: { ...STATELESS(9180), ...STATELESS(19334, { comments: [PRIOR_COMMENT(19334)] }) } }, { route: dispatchRoute(), relay: 'success' });
-    t('a DRY RUN prints BOTH packs — the stateless close (2) and the resume (1) — and SENDS none', [dry.res.exit, dry.sent.length, dry.res.payloads.map((p) => p.actions.map((a) => a.op))], [EXIT_OK, 0, [['comment', 'issue_patch'], ['issue_patch']]]);
+    const dry = await driveOffline({ numbers: [9180, 19334], dryRun: true, ...SL }, { cards: { ...STATELESS(9180), ...STATELESS(19334, { labels: ['tracking', LEAN_CLOSE_LABEL], comments: [PRIOR_COMMENT(19334)] }) } }, { route: dispatchRoute(), relay: 'success' });
+    t('a DRY RUN prints BOTH packs — the stateless close (3) and the resume (1) — and SENDS none', [dry.res.exit, dry.sent.length, dry.res.payloads.map((p) => p.actions.map((a) => a.op))], [EXIT_OK, 0, [['comment', 'labels_add', 'issue_patch'], ['issue_patch']]]);
     t('…each payload printed as the JSON that would be sent, the resume marked as one', dry.text.includes(`#19334 payload ${JSON.stringify(dry.res.payloads[1])}`) && /#19334 → WOULD CLOSE `not_planned` \(RESUME — comment 26334 already on the board\) — ⛔ nothing sent/.test(dry.text) && /#9180 → WOULD CLOSE `not_planned` — ⛔ nothing sent/.test(dry.text));
     t('…and the board is untouched', [dry.api.cards.get(9180).state, dry.api.cards.get(9180).comments.length, dry.api.cards.get(19334).state, dry.api.cards.get(19334).comments.length], ['open', 0, 'open', 1]);
 
     const direct = await driveOffline({ numbers: [85] }, { cards: QUEUED(85, { comments: [PRIOR_COMMENT(85)] }) });
-    t('DIRECT resume: ⛔ post-stamped is never called, the strip and the close run, the run reports the earlier comment', [direct.res.exit, direct.posted.length, direct.labelled.map((l) => l.remove), direct.api.cards.get(85).state, direct.res.closed[0]?.comment], [EXIT_OK, 0, [['pm:queue']], 'closed', 7085]);
-    const directDry = await driveOffline({ numbers: [86], dryRun: true, ...SL }, { cards: STATELESS(86, { comments: [PRIOR_COMMENT(86)] }) });
+    t('DIRECT resume: ⛔ post-stamped is never called, the strip and the close run, the run reports the earlier comment', [direct.res.exit, direct.posted.length, direct.labelled.map((l) => [l.add, l.remove]), direct.api.cards.get(85).state, direct.res.closed[0]?.comment], [EXIT_OK, 0, [[[LEAN_CLOSE_LABEL], ['pm:queue']]], 'closed', 7085]);
+    const directDry = await driveOffline({ numbers: [86], dryRun: true, ...SL }, { cards: STATELESS(86, { labels: ['tracking', LEAN_CLOSE_LABEL], comments: [PRIOR_COMMENT(86)] }) });
     t('…and its dry run names the one step it would take', /#86 → WOULD CLOSE `not_planned` \(RESUME — comment 7086 already on the board\) — direct: close — ⛔ nothing written/.test(directDry.text));
     const directLabel = await driveOffline({ numbers: [87] }, { cards: QUEUED(87, { comments: [PRIOR_COMMENT(87)] }) }, { labelExits: [4] });
     t('…a DIRECT resume whose strip fails is a HALF-WRITE naming the comment as on the board before this run', [directLabel.res.exit, /LANDED: `comment` \(on the board before this run\) · OUTSTANDING: `label`, `close`/.test(directLabel.text)], [EXIT_HALF_WRITE, true]);
@@ -2387,9 +2395,9 @@ export async function selfTest() {
   {
     const direct = await driveOffline({ numbers: [101] }, { cards: QUEUED(101) }, { realLabelWrite: true });
     t('⭐ default mode, direct transport, a card carrying exactly one pm-state: exit 0, closed', [direct.res.exit, direct.res.counts.closed], [EXIT_OK, 1]);
-    t('…the board reads closed under the row`s reason, the state gone and the other labels kept', [direct.api.cards.get(101).state, direct.api.cards.get(101).state_reason, direct.api.cards.get(101).labels], ['closed', 'not_planned', ['tooling']]);
-    t('…comment first, then the strip as label-write`s directed DELETE, then the close — no other write', [direct.posted.length, direct.api.calls.filter((c) => c.method !== 'GET').map((c) => c.kind)], [1, ['label-delete', 'patch']]);
-    t('…label-write`s step ② passed on the in-process `closes`, and its own step ④ read the strip back', [/② stateless — passes on the caller's in-process `closes`/.test(direct.text), /④ 回读 — 1 label\(s\): `tooling`/.test(direct.text)], [true, true]);
+    t('…the board reads closed under the row`s reason, the state gone, the other labels kept and `lean-close` added', [direct.api.cards.get(101).state, direct.api.cards.get(101).state_reason, direct.api.cards.get(101).labels], ['closed', 'not_planned', ['tooling', LEAN_CLOSE_LABEL]]);
+    t('…comment first, then label-write`s additive POST of `lean-close` and directed DELETE of the state, then the close — no other write', [direct.posted.length, direct.api.calls.filter((c) => c.method !== 'GET').map((c) => c.kind)], [1, ['label-add', 'label-delete', 'patch']]);
+    t('…label-write`s step ② passed on the in-process `closes`, and its own step ④ read the strip back', [/② stateless — passes on the caller's in-process `closes`/.test(direct.text), /④ 回读 — 2 label\(s\): `tooling`, `lean-close`/.test(direct.text)], [true, true]);
     t('…and the close was read back from the PATCH answer', /#101 → closed not_planned 1001/.test(direct.text));
 
     const plain = fakeApi({ cards: QUEUED(102) });
@@ -2398,13 +2406,98 @@ export async function selfTest() {
 
     const closeDenied = await driveOffline({ numbers: [103] }, { cards: QUEUED(103), hooks: { patch: [{ status: 403, json: { message: 'Resource not accessible' } }] } }, { realLabelWrite: true });
     t('a close refused after the real strip is the HALF-WRITE it is: exit 4, comment and label landed', [closeDenied.res.exit, /LANDED: `comment`, `label`/.test(closeDenied.text)], [EXIT_HALF_WRITE, true]);
-    t('…the card left open with no pm-state — the shape a later `--stateless` run resumes as the close alone', [closeDenied.api.cards.get(103).state, closeDenied.api.cards.get(103).labels], ['open', ['tooling']]);
+    t('…the card left open with no pm-state — the shape a later `--stateless` run resumes as the close alone', [closeDenied.api.cards.get(103).state, closeDenied.api.cards.get(103).labels], ['open', ['tooling', LEAN_CLOSE_LABEL]]);
 
     const twoCards = await driveOffline({ numbers: [104, 105] }, { cards: { ...QUEUED(104), ...QUEUED(105, { labels: ['pm:queue'] }) } }, { realLabelWrite: true });
-    t('two cards in one run both close — a card whose ONLY label is its state included', [twoCards.res.exit, twoCards.api.cards.get(104).state, twoCards.api.cards.get(105).state, twoCards.api.cards.get(105).labels], [EXIT_OK, 'closed', 'closed', []]);
+    t('two cards in one run both close — a card whose ONLY label is its state included', [twoCards.res.exit, twoCards.api.cards.get(104).state, twoCards.api.cards.get(105).state, twoCards.api.cards.get(105).labels], [EXIT_OK, 'closed', 'closed', [LEAN_CLOSE_LABEL]]);
 
     const relayStill = await driveOffline({ numbers: [106] }, { cards: QUEUED(106) }, { route: dispatchRoute(), relay: 'success', realLabelWrite: true });
     t('the relay transport is untouched: still ONE dispatch, no direct label write', [relayStill.res.exit, relayStill.sent.length, relayStill.api.calls.some((c) => c.kind === 'label-delete')], [EXIT_OK, 1, false]);
+  }
+
+  // ── the lean-close contract ───────────────────────────────────────────────
+  battery(CLOSED_AS_BATTERY);
+  {
+    const SIG = 'triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH';
+    const NOW2 = SELF_TEST_NOW;
+    const kindOf = (text) => preflightComment(text, NOW2).kind ?? 'ok';
+    t('a signed comment whose first line after the signature is the contract line passes, class and condition read', ((r) => [r.ok, r.cls, r.reopenWhen])(readClosedAs(`${SIG}\n\n${CLOSED_AS}\nbody`)), [true, 'no-effect', 'the symptom is reproduced on main']);
+    t('⛔ a comment with no `Closed-as:` line is refused by THIS rule, before any write', [kindOf(`Closed ${STAMP_TOKEN} under the ruling.`), /Closed-as: CLASS · Reopen-when: OBSERVABLE CONDITION/.test(preflightComment(`Closed ${STAMP_TOKEN}.`, NOW2).error ?? '')], ['closed-as', true]);
+    t('⛔ …and one whose contract line is not the FIRST line after the signature', kindOf(`${SIG}\nClosed ${STAMP_TOKEN}.\n${CLOSED_AS}`), 'closed-as');
+    t('⛔ a class off the fixed list is refused, the list printed', [kindOf(`Closed-as: wontfix · Reopen-when: asked again\n${STAMP_TOKEN}`), LEAN_CLOSE_CLASSES.every((c) => (closedAsRefusal('Closed-as: wontfix · Reopen-when: x') ?? '').includes(`\`${c}\``))], ['closed-as', true]);
+    t('⛔ a reopen condition that names nothing observable is refused — empty, `never`, `n/a`', ['', 'never', 'n/a'].map((c) => kindOf(`Closed-as: delivered · Reopen-when: ${c}\n${STAMP_TOKEN}`)), ['closed-as', 'closed-as', 'closed-as']);
+    t('the class is read past backticks and in any case', readClosedAs('Closed-as: `Delivered` · Reopen-when: the fix is reverted').cls, 'delivered');
+    t('every class on the list closes, and the list is frozen', [LEAN_CLOSE_CLASSES.filter((c) => !MAINTAINER_ONLY_CLASSES.includes(c)).every((c) => kindOf(`Closed-as: ${c} · Reopen-when: x happens\n${STAMP_TOKEN}`) === 'ok'), Object.isFrozen(LEAN_CLOSE_CLASSES), MAINTAINER_ONLY_CLASSES.every((c) => LEAN_CLOSE_CLASSES.includes(c))], [true, true, true]);
+    t('⛔ `cost-benefit` is the maintainer\'s: refused without a `Ruling-ref:` quoting him, and a bare comment id is not a quote', [kindOf(`Closed-as: cost-benefit · Reopen-when: the cost falls\n${STAMP_TOKEN}`), kindOf(`Closed-as: cost-benefit · Reopen-when: the cost falls\n${STAMP_TOKEN}\nRuling-ref: 7509993518`)], ['closed-as', 'closed-as']);
+    t('…and passes with his words quoted on the line', kindOf(`Closed-as: cost-benefit · Reopen-when: the cost falls\n${STAMP_TOKEN}\nRuling-ref: 7509993518 「关」`), 'ok');
+    t('rulingRefQuote: the key opens a line and carries a non-empty quotation', [rulingRefQuote('x\nRuling-ref: 「保留」'), rulingRefQuote('see Ruling-ref: 「x」'), rulingRefQuote('Ruling-ref: 「 」'), rulingRefQuote('Ruling-ref: "keep it"')], ['Ruling-ref: 「保留」', null, null, 'Ruling-ref: "keep it"']);
+    const tree = memoryFiles({ '/p/plan.txt': '1|completed|a.md\n2|not_planned|b.md\n', '/p/a.md': ROW_TEXT(1), '/p/b.md': `Card two ruling ${STAMP_TOKEN}.` });
+    const prep = preparePlan('/p/plan.txt', { readFile: tree, nowMs: NOW2 });
+    t('end to end: a plan whose second comment lacks the line is refused before card one is read, naming the card and the rule', [prep.ok, /#2/.test(prep.error ?? ''), /closed-as/.test(prep.error ?? '')], [false, true, true]);
+    const direct = await driveOffline({ rows: [ROW(411, { text: `Closed #411 ${STAMP_TOKEN}.` })] }, { cards: QUEUED(411) });
+    t('…and on the act itself: exit 2, ZERO writes — no comment, no label, no PATCH', [direct.res.exit, direct.posted.length, direct.labelled.length, direct.api.calls.some((c) => c.method !== 'GET')], [EXIT_USAGE, 0, 0, false]);
+    const relay = await driveOffline({ rows: [ROW(412), ROW(413, { text: `Closed #413 ${STAMP_TOKEN}.` })] }, { cards: { ...QUEUED(412), ...QUEUED(413) } }, { route: dispatchRoute(), relay: 'success' });
+    t('…and under the relay the pack pre-flight refuses it before card one: no dispatch, not one read', [relay.res.exit, relay.sent.length, relay.api.calls.length], [EXIT_USAGE, 0, 0]);
+  }
+
+  // ── the kept classes ──────────────────────────────────────────────────────
+  battery(KEPT_CLASSES_BATTERY);
+  {
+    const GATE_QUOTED = 'Filing gate: ③ maintainer-directed · Source: maintainer, verbatim: 「连接器应用，暂停」.';
+    const GATE_BARE = 'Filing gate: ③ maintainer-directed · Source: maintainer, in the triage seat\'s session.';
+    const PERSON_GRADE = { event: 'labeled', label: { name: 'priority:p2' }, actor: { login: 'os-warren', type: 'User' }, created_at: '2026-09-01T00:00:00Z' };
+    const KEPT_NOTE = { id: 6100, body: 'triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nKept open · 2026-09-20T04:34Z · the maintainer kept it.', created_at: '2026-09-20T04:34:00Z' };
+    const RULED = (issue) => `${ROW_TEXT(issue)}\nRuling-ref: the maintainer, in the triage seat's session: 「其他关」`;
+    const keptCards = {
+      ...QUEUED(421, { body: GATE_QUOTED }),
+      ...QUEUED(422, { labels: ['pm:queue', 'priority:p2'], events: [PERSON_GRADE] }),
+      ...QUEUED(423, { comments: [KEPT_NOTE] }),
+    };
+    const kept = await driveOffline({ numbers: [421, 422, 423] }, { cards: keptCards });
+    t('⭐ a card whose gate ③ line quotes the maintainer, one with a hand-set grade and one with a `Kept open ·` record are each SKIPPED by name', [kept.res.exit, kept.res.skips.map((s) => [s.issue, s.kept])], [EXIT_OK, [[421, ['maintainer-source']], [422, ['hand-set-grade']], [423, ['kept-open']]]]);
+    t('…with ZERO writes: no comment, no label, no PATCH, and the boards untouched', [kept.posted.length, kept.labelled.length, kept.api.calls.some((c) => c.method !== 'GET'), [421, 422, 423].map((n) => kept.api.cards.get(n).state)], [0, 0, false, ['open', 'open', 'open']]);
+    t('…the SKIP line prints the class and its evidence, and how a ruling closes it', /#421 SKIP kept class maintainer-source \(the body line `Filing gate: ③/.test(kept.text) && /#422 SKIP kept class hand-set-grade \(the write changes the grade/.test(kept.text) && /#423 SKIP kept class kept-open \(comment 6100 carries a `Kept open ·` record\)/.test(kept.text) && /a comment with a `Ruling-ref:` line quoting the maintainer closes it/.test(kept.text));
+    t('…and the summary counts them as kept', /0 actionable · 3 skipped \(3 in a kept class\)/.test(kept.text));
+    const ruled = await driveOffline({ rows: [421, 422, 423].map((n) => ROW(n, { text: RULED(n) })) }, { cards: keptCards });
+    t('⭐ the SAME cards with a `Ruling-ref:` comment quoting the maintainer CLOSE, each carrying `lean-close`', [ruled.res.exit, ruled.res.counts.closed, [421, 422, 423].map((n) => ruled.api.cards.get(n).state), ruled.labelled.map((l) => l.add)], [EXIT_OK, 3, ['closed', 'closed', 'closed'], [[LEAN_CLOSE_LABEL], [LEAN_CLOSE_LABEL], [LEAN_CLOSE_LABEL]]]);
+    t('…without reading the kept classes at all: no events, no parent read, and the line says why', [ruled.api.calls.some((c) => c.kind === 'events' || c.kind === 'parent'), /#421 kept classes not read — the comment's `Ruling-ref:` line quotes the maintainer/.test(ruled.text)], [false, true]);
+    const bareId = await driveOffline({ rows: [ROW(423, { text: `${ROW_TEXT(423)}\nRuling-ref: 7509993518` })] }, { cards: QUEUED(423, { comments: [KEPT_NOTE] }) });
+    t('⛔ a `Ruling-ref:` naming only a comment id quotes nobody: still kept', [bareId.res.counts.kept, bareId.api.cards.get(423).state], [1, 'open']);
+    const bare = await driveOffline({ numbers: [424] }, { cards: QUEUED(424, { body: GATE_BARE }) });
+    t('⭐ a gate ③ line with no quoted word is NOT a keep — it closes', [bare.res.exit, bare.res.counts.kept, bare.api.cards.get(424).state], [EXIT_OK, 0, 'closed']);
+    const more = await driveOffline(
+      { numbers: [425, 426, 427, 428] },
+      {
+        cards: {
+          ...QUEUED(425, { body: 'Context.\n- Source: maintainer (project thread)' }),
+          ...QUEUED(426, { labels: ['pm:queue', 'Security'] }),
+          ...QUEUED(427, { parent: { number: 900, state: 'open', labels: [{ name: 'pm:epic' }] } }),
+          ...QUEUED(428, { body: 'The scorer in `docs/qa/scenarios/cards/ask-01.md` drifts.' }),
+        },
+      },
+    );
+    t('a `Source: maintainer` body line, the `security` label (matched as GitHub does), an open `pm:epic` parent and an eval path are kept classes too', more.res.skips.map((s) => [s.issue, s.kept]), [[425, ['maintainer-source']], [426, ['security']], [427, ['epic-child']], [428, ['eval']]]);
+    const free = await driveOffline(
+      { numbers: [429, 430, 431] },
+      {
+        cards: {
+          ...QUEUED(429, { parent: { number: 901, state: 'closed', labels: [{ name: 'pm:epic' }] } }),
+          ...QUEUED(430, { parent: { number: 902, state: 'open', labels: [{ name: 'tracking' }] } }),
+          ...QUEUED(431, { labels: ['pm:queue', 'priority:p3'], events: [FLEET_GRADE('priority:p3')] }),
+        },
+      },
+    );
+    t('…while a CLOSED epic parent, an open non-epic parent and a grade the fleet set are not: all three close', [free.res.exit, free.res.counts.kept, [429, 430, 431].map((n) => free.api.cards.get(n).state)], [EXIT_OK, 0, ['closed', 'closed', 'closed']]);
+    const completed = await driveOffline({ rows: [ROW(432, { reason: 'completed' })] }, { cards: QUEUED(432, { body: GATE_QUOTED }) });
+    t('the kept classes judge a `not_planned` close only: a `completed` close of the same card is not read for them', [completed.res.exit, completed.api.cards.get(432).state_reason, completed.api.calls.some((c) => c.kind === 'parent')], [EXIT_OK, 'completed', false]);
+    const relay = await driveOffline({ numbers: [433, 434] }, { cards: { ...QUEUED(433, { comments: [KEPT_NOTE] }), ...QUEUED(434) } }, { route: dispatchRoute(), relay: 'success' });
+    t('under the relay a kept card packs NO payload; the next card still closes in its one dispatch', [relay.res.exit, relay.sent.map((p) => p.actions[0].issue), relay.api.cards.get(433).state, relay.api.cards.get(434).state], [EXIT_OK, [434], 'open', 'closed']);
+    const parentDown = await driveOffline({ numbers: [435, 436] }, { cards: { ...QUEUED(435), ...QUEUED(436) }, hooks: { 'parent:435': [{ status: 502, json: { message: 'Bad gateway' } }] } });
+    t('⛔ a parent read that does not answer STOPS the run — exit 3, zero writes, the next card never read', [parentDown.res.exit, parentDown.posted.length, parentDown.res.counts.read, /COULD NOT READ THE SUB-ISSUE PARENT/.test(parentDown.text)], [EXIT_PREREQUISITE, 0, 1, true]);
+    const eventsDown = await driveOffline({ numbers: [437] }, { cards: QUEUED(437, { labels: ['pm:queue', 'priority:p2'] }), hooks: { 'events:437': [{ status: 502, json: { message: 'Bad gateway' } }] } });
+    t('⛔ …and so does a label-events read: a grade is never judged on an unread list', [eventsDown.res.exit, eventsDown.posted.length, /COULD NOT READ THE LABEL EVENTS/.test(eventsDown.text)], [EXIT_PREREQUISITE, 0, true]);
+    t('keepReasons reports every class a card is in, in the declared order', keepReasons({ card: { body: `${GATE_QUOTED}\nsee skill-evals`, labels: [{ name: 'security' }] }, thread: [KEPT_NOTE], handSet: 'the write changes the grade — rule', parent: { number: 1, state: 'open', labels: ['pm:epic'] } }).map((r) => r.cls), [...KEPT_CLASSES]);
+    t('…and none for a plain card', keepReasons({ card: { body: 'A plain card.', labels: [] }, thread: [], handSet: null, parent: null }), []);
   }
 
   // The floor runs BEFORE the verdict, so a success line can only be printed by
