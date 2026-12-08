@@ -72,7 +72,7 @@ import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
 import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
-import { fixtureReaders, gitLsRemote, readPrState } from './pr-state.mjs';
+import { fixtureReaders, gitLsRemote, newestRunPerName, readPrState } from './pr-state.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -323,8 +323,11 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   else {
     const parts = [];
     let verdict = OK;
+    // The newest run of each name, as pr-state judges every other check: a superseded red under a newer green of the
+    // same name (a guard re-run by a body edit, in a new suite on the same head) is not this head's floor verdict.
+    const newest = newestRunPerName(tap.runs).kept;
     for (const name of FLOOR_CHECKS) {
-      const runs = tap.runs.filter((r) => r.name === name);
+      const runs = newest.filter((r) => r.name === name);
       const done = runs.filter((r) => r.status === 'completed');
       if (runs.length === 0) {
         parts.push(`${name}: absent at ${short(head)}`);
@@ -344,7 +347,7 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   else if (checks.kind === 'empty') item('all-checks', NOT_MEASURED, `no check-run on ${short(head)} yet`);
   else {
     const failed = checks.other.filter((o) => o.conclusion !== 'neutral');
-    const text = `${checks.success} success · ${checks.expected_skips} expected-skip name(s) · ${checks.unexpected_skips.length} unexpected skip${checks.unexpected_skips.length ? ` (${checks.unexpected_skips.join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${checks.pending.length} pending${checks.pending.length ? ` (${checks.pending.join(', ')})` : ''}`;
+    const text = `${checks.success} success · ${checks.expected_skips} expected-skip name(s) · ${checks.unexpected_skips.length} unexpected skip${checks.unexpected_skips.length ? ` (${checks.unexpected_skips.join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${checks.pending.length} pending${checks.pending.length ? ` (${checks.pending.join(', ')})` : ''}${checks.superseded?.length ? ` · ${checks.superseded.length} superseded run(s) dropped, the newest of each name judged` : ''}`;
     item('all-checks', failed.length || checks.unexpected_skips.length ? FLAG : checks.pending.length ? NOT_MEASURED : OK, `at ${short(head)} (pr-state) — ${text}`);
   }
   {
@@ -608,7 +611,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'scope and changeset: the release path, published packages, empty changesets': 10,
   'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 6,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
-  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 13,
+  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
   '+0/-0: the blob decides': 5,
   'the face and the CLI: the unread footer, exits and usage': 8,
 });
@@ -743,6 +746,9 @@ export function selfTest() {
     t('⭐ a failed floor check flags', v(read(fixture(runs(run('Lint & Repo Gates', 'failure'), run('TypeScript Type Check')))), 'floor-checks'), FLAG);
     t('⭐ a floor check still running is not measured, never ok', v(read(fixture(runs(run('Lint & Repo Gates', null, 'in_progress'), run('TypeScript Type Check')))), 'floor-checks'), NOT_MEASURED);
     t('a floor check absent while nothing is pending flags', v(read(fixture(runs(run('TypeScript Type Check'), run('Test Core')))), 'floor-checks'), FLAG);
+    const timed = (name, conclusion, started, id) => ({ ...run(name, conclusion), started_at: started, completed_at: started.replace(':00Z', ':30Z'), id });
+    const healed = read(fixture(runs(timed('Lint & Repo Gates', 'failure', '2026-11-28T23:26:00Z', 1), timed('Lint & Repo Gates', 'success', '2026-11-28T23:33:00Z', 2), run('TypeScript Type Check'))));
+    t('⭐ a superseded red under a newer green of the same name: both check items judge the newest (pr-state\'s reading), the reverse order flags', [v(healed, 'floor-checks'), v(healed, 'all-checks'), at(healed, 'all-checks').evidence.includes('1 superseded run(s) dropped'), v(read(fixture(runs(timed('Lint & Repo Gates', 'success', '2026-11-28T23:26:00Z', 1), timed('Lint & Repo Gates', 'failure', '2026-11-28T23:33:00Z', 2), run('TypeScript Type Check')))), 'floor-checks')], [OK, OK, true, FLAG]);
     const skip = read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Build Docs', 'skipped'), run('Lint UI', 'skipped'))));
     t('⭐ every other check is pr-state\'s judgement: an expected skip passes, an unexpected one flags', [v(skip, 'all-checks'), at(skip, 'all-checks').evidence.includes('1 unexpected skip (Lint UI)')], [FLAG, true]);
     t('a pending check leaves all-checks not measured', v(read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Test Core', null, 'queued')))), 'all-checks'), NOT_MEASURED);
