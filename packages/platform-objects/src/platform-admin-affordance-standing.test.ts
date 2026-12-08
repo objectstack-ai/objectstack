@@ -100,7 +100,10 @@ const NAMESPACE_ROUTES_ADMITTING_OTHERS: Readonly<Record<string, string>> = {
 };
 
 /** Platform-admin-gated mounts outside the namespace, each named. */
-const GATED_OUTSIDE_NAMESPACE: readonly string[] = ['/api/v1/auth/organization/add-member'];
+const GATED_OUTSIDE_NAMESPACE: readonly string[] = [
+  '/api/v1/auth/organization/add-member',
+  '/api/v1/auth/organization/admit-invitation',
+];
 
 function isPlatformAdminGatedDoor(target: string): boolean {
   if (GATED_OUTSIDE_NAMESPACE.includes(target)) return true;
