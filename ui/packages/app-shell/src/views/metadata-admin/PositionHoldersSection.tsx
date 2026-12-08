@@ -63,11 +63,10 @@ import {
 import { useAuth } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { RecordPickerDialog } from '@object-ui/fields';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Loader2, Plus, UserCheck, X } from 'lucide-react';
-import { useMetadataLocale } from './i18n.js';
-import { isZhLocale } from './schema-field-label.js';
 import { membershipOrganization, readOrganizationMemberIds, type MemberFilter } from './organization-members.js';
 
 export interface PositionHoldersSectionProps {
@@ -120,52 +119,56 @@ type PickerFilter = MemberFilter | { id: { $nin: string[] } };
  */
 const refusalSentence = (err: unknown): string => extractWriteErrorMessage(err) ?? '';
 
+/**
+ * The section's words, from the Console packs (`setupAssignments.holders.*`,
+ * beside the Position holders page's own `setupAssignments.positions*`), so a
+ * reader gets them in the language the console serves: Traditional Chinese
+ * included, which a built-in Simplified table chosen by a `zh` test served
+ * as Simplified (objectstack#39833). Each key carries its English default, as
+ * the Position holders page's keys do, for a host that mounts no
+ * `I18nProvider`.
+ */
 function useCopy() {
-  const zh = isZhLocale(useMetadataLocale());
+  const { t } = useObjectTranslation();
   return React.useMemo(
-    () =>
-      zh
-        ? {
-            title: '岗位成员',
-            add: '添加成员',
-            remove: '移除',
-            empty: '此岗位还没有成员。',
-            loading: '加载中…',
-            pickTitle: '选择要分配此岗位的组织成员（已担任此岗位的人不在列表中）',
-            nameColumn: '姓名',
-            emailColumn: '邮箱',
-            noMembers: '本组织还没有可分配的成员。',
-            allMembersHold: '本组织的成员都已担任此岗位。',
-            membersFailed: '无法读取本组织的成员。',
-            removeTitle: (who: string) => `将 ${who} 从此岗位移除？`,
-            removeBody: (who: string) =>
-              `${who} 将不再是此岗位的成员，也不再获得它分配的权限集。之后可以重新添加。`,
-            cancel: '取消',
-            addFailed: '分配失败，请重试。',
-            removeFailed: '移除失败，请重试。',
-            loadFailed: '无法读取岗位成员。',
-          }
-        : {
-            title: 'Position holders',
-            add: 'Add holder',
-            remove: 'Remove',
-            empty: 'Nobody holds this position yet.',
-            loading: 'Loading…',
-            pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
-            nameColumn: 'Name',
-            emailColumn: 'Email',
-            noMembers: 'This organization has no members to assign yet.',
-            allMembersHold: 'Every member of this organization already holds this position.',
-            membersFailed: 'Could not read the members of this organization.',
-            removeTitle: (who: string) => `Remove ${who} from this position?`,
-            removeBody: (who: string) =>
-              `${who} will no longer hold this position or the permission sets it distributes. You can add them again later.`,
-            cancel: 'Cancel',
-            addFailed: 'Failed to assign. Please try again.',
-            removeFailed: 'Failed to remove. Please try again.',
-            loadFailed: 'Could not read the holders of this position.',
-          },
-    [zh],
+    () => ({
+      title: t('setupAssignments.holders.title', { defaultValue: 'Position holders' }),
+      add: t('setupAssignments.holders.add', { defaultValue: 'Add holder' }),
+      remove: t('setupAssignments.holders.remove', { defaultValue: 'Remove' }),
+      empty: t('setupAssignments.holders.empty', { defaultValue: 'Nobody holds this position yet.' }),
+      loading: t('common.loading', { defaultValue: 'Loading…' }),
+      pickTitle: t('setupAssignments.holders.pickTitle', {
+        defaultValue:
+          'Select organization members to assign this position to (people who already hold it are not listed)',
+      }),
+      nameColumn: t('setupAssignments.holders.nameColumn', { defaultValue: 'Name' }),
+      emailColumn: t('setupAssignments.holders.emailColumn', { defaultValue: 'Email' }),
+      noMembers: t('setupAssignments.holders.noMembers', {
+        defaultValue: 'This organization has no members to assign yet.',
+      }),
+      allMembersHold: t('setupAssignments.holders.allMembersHold', {
+        defaultValue: 'Every member of this organization already holds this position.',
+      }),
+      membersFailed: t('setupAssignments.holders.membersFailed', {
+        defaultValue: 'Could not read the members of this organization.',
+      }),
+      removeTitle: (who: string) => t('setupAssignments.holders.removeTitle', {
+        defaultValue: 'Remove {{name}} from this position?',
+        name: who,
+      }),
+      removeBody: (who: string) => t('setupAssignments.holders.removeBody', {
+        defaultValue:
+          '{{name}} will no longer hold this position or the permission sets it distributes. You can add them again later.',
+        name: who,
+      }),
+      cancel: t('common.cancel', { defaultValue: 'Cancel' }),
+      addFailed: t('setupAssignments.holders.addFailed', { defaultValue: 'Failed to assign. Please try again.' }),
+      removeFailed: t('setupAssignments.holders.removeFailed', { defaultValue: 'Failed to remove. Please try again.' }),
+      loadFailed: t('setupAssignments.holders.loadFailed', {
+        defaultValue: 'Could not read the holders of this position.',
+      }),
+    }),
+    [t],
   );
 }
 

@@ -20,7 +20,9 @@
    - 开场消息逐字带:「照 `execution-duties.md`〈定档〉:认领 Container & model 行写档位与 effort,派 `os-dev` 显式传 model、effort 并贴该行」
 3. 维护者在每条新席线程亲写一句授权行:auto mode 只认本线程维护者原话,转述与点选不算。
    - 席线程:「审批人批准后的 Tier H PR 你可以自主落地」
-   - 授权行只解 auto mode 拦截,⛔ 不改 AGENTS.md 第 14 条落地档;区线程无授权行。
+   - 授权行只解 auto mode 拦截,⛔ 不改 AGENTS.md 第 14 条落地档。
+   - 区线程无需授权行:照区内规则自发认领、自落非受管 PR;分类器拒 ⇒ 照 `landing-operations.md` 停手报原文,⛔ 不换拼法、不经席位代发。
+   - 兜底:分类器拒区写的项目,维护者在项目时间线写一句常设授权,协调者开每区时附该消息(服务端复制);⛔ 不逐区写。
 4. W0:各区首小时交席位关/并/改级/呈裁清单,同时开首张卡(p0/p1 先)。
    - 清单经维护者过目后落笔:定级照 `filing-gate.md`(自分诊例外住 `triage-duties.md`)。
 5. 区开张及维护者每改其范围,席位在座位贴记范围记录,该区最新一条为准:签名首行后 `Zone scope: <区>`、`Scope-words:`(维护者原话逐字加出处)、`Scope-match:`(标签、`parent:`、`card:`,写法住 `zone-scope.mjs` 头部)。
@@ -36,7 +38,9 @@
   - `Pre-claim deps:` 卡点名的 `Blocked-by:`、「after #N」逐个已合;热文件照下文重叠检查。
   - `Prior rulings read:` 照 `decision-analysis.md`;grep `docs/adr/**`、链卡(⛔ 行在内)与反向 pin 测试;记录冲突,或路线改门的可见行为超出本卡裁决,同作不过。
 - 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后(p1/p2 卡遇拆分 PR 除外),3 补前提重跑。
-- 区排卡于未合 PR 后(重叠 exit 1、`Pre-claim deps:` 未合、串行队)⇒ 收轮前现读所等各 PR:已合即重跑三查认领;未合而属本区者同轮确保已 `subscribe_pr_activity`,合并或关单事件醒区;他区他席的 PR ⛔ 不订(一 PR 只一会话收事件),写进座位贴串行队交席;⛔ 派完即停不算等。
+- 区排卡于未合 PR 后(重叠 exit 1、`Pre-claim deps:` 未合、串行队)⇒ 卡同笔挂 `pm:blocked`+`Blocked-by:`;每个控制点(醒来、dev 批返回、派批前、收轮前)现读所等各 PR 并照 `execution-duties.md` 解锁行扫本区:已合即重跑三查认领,同批派。
+  - 前台 `Agent` 批全返回前回合不收,订阅事件与线程消息都排到回合末 ⇒ 派批前所等 PR(含关所等卡者)已入合并队列(含本区刚落的)即先读到合并或弹出再派;批含 p0 或主干红修复即不等;每 PR 只等一次,一批合计封顶 45 分,等时照常落地。
+  - 未合而属本区者同轮确保已 `subscribe_pr_activity`;他区他席的 PR ⛔ 不订(一 PR 只一会话收事件),写进座位贴串行队交席;⛔ 派完即停不算等。
 - 认领加宽:补 `Claim amendment` 前重跑 `check-handover.mjs --inflight --paths=PATH[,PATH…] --card=N`(只填新增文件与本卡号);无交即补;撞他人认领 ⇒ 该部分排其后(`Notify: serial`)或拆成带 `Blocked-by:` 的卡,⛔ 不越过;拆分认领 ⛔ 不挡 p1/p2 卡,拆分让行。
 - 认领照 `execution-duties.md` 派发原子对与〈定档〉,`Claim:` 带 `Area: <区>`、`Scope-record: OWNER/NAME#issuecomment-ID`、`Grade:`(卡现 `priority:*`,无则 `none`);`label-write.mjs` 比对记录与卡现标签、父单,不覆盖、缺行或记录已旧即零写拒,卡入维护者待选。
 - 认领后回读(SKILL.md 标签写四步)只查 `pm:dispatched` 与 assignee,缺即重挂;首推即开 draft PR。
@@ -45,7 +49,7 @@
 - 同系列卡可从前卡分支起步(AGENTS.md §2 主干形,⛔ 不叠 PR);新测试建按卡命名新文件(AGENTS.md 共享 harness 规则适用除外),由重叠检查定排队。
 - 席线程只协调,⛔ 不读 diff 与日志;ACCEPT 欠的自读(`contract-review.md`、〈路径分叉〉)除外。所落 PR 欠的红检查日志派子代理读(`readings-ci.md`)。
 - 每区 dev 位空即补;逐位上张 PR 入合并队列才领下张,此前跑修复轮;Tier H 或待裁 PR 让位。
-- 席每轮逐区查,核认领 Container & model 行与区所等 PR,已合或关而区未动即当轮发线程消息叫醒;取卡照点名范围次序,p0/p1 插队;p3 留收口或搭同文件 PR 成批(每 PR ≤5 卡)。
+- 席每轮逐区查,核认领 Container & model 行与区所等 PR,已合或关而区未动即当轮发线程消息叫醒,已合者并照 `state-machine.md` 解锁行代翻其等待卡、座位贴记一行;取卡照点名范围次序,p0/p1 插队;p3 留收口或搭同文件 PR 成批(每 PR ≤5 卡)。
 - 认领必答:同区卡过 `execution-duties.md` 折叠五门即默认合一 PR,否则串行;额度墙亦照该文。
 - 留道:修法已清的卡碰任何域路径都在本席开发与 L1/L2,先于 `domains/spec.md` 的移道;交出闭集:他席已认领、cloud 路由、披露纪律卡、ADR。
 - 送审:≤50 行、只改文本或测试、`Clause-②: no` 且无他契约面 PR 由 L1 线程或隔离子代理照 `l1-review-checklist.md` 读 ACCEPT,区落地;余者归 L1 线程,先于 `contract-review.md` 不起第二个 agent;effort 照〈定档〉。

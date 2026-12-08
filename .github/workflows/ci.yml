@@ -1022,7 +1022,7 @@ jobs:
 
       # Its own self-test, where it runs (check:self-test-wired). Milliseconds.
       # A red here fails this job before it publishes a plan, so the matrix
-      # falls back to all twelve shards: a broken planner costs runners, never
+      # falls back to all fourteen shards: a broken planner costs runners, never
       # coverage.
       - name: Test Core shard planner self-test
         run: node scripts/ci/plan-test-core-shards.mjs --self-test
@@ -1043,8 +1043,8 @@ jobs:
             --exclude @objectstack/dogfood --github-output "$GITHUB_OUTPUT"
 
   test:
-    # Sharded 12-way BY PACKAGE (10-way until #36646, 8-way until #34710, 6-way
-    # until #25376): a
+    # Sharded 14-way BY PACKAGE (12-way and 10-way until #36646, 8-way until
+    # #34710, 6-way until #25376): a
     # core-touching PR ran the affected suite ~11½ min on one 4-vCPU runner —
     # the longest pole in the whole workflow — and at 2 shards the slower shard
     # still ran ~10 min, keeping merge-queue builds at ~11 min end-to-end
@@ -1089,7 +1089,17 @@ jobs:
     # packages, at nine six carried ~1954s, at ten the heaviest carries 1769s
     # (spec, alone). The partitioner's SHARD_COUNT header carries the figures.
     #
-    # TWELVE since #36646, for the wall, not the cap: a slice shard runs its
+    # FOURTEEN since #36646 (ruling record 7511834794), together with the
+    # CLI's fourth slice (FILE_SHARDED_PACKAGES): a fourth slice shard holds
+    # no whole packages, so at twelve the whole packages would sit on eight
+    # shards at 1832-1835s, inside pin 3f's 5% of WHOLE_LEG_CAP_SECONDS. At
+    # fourteen they sit on ten at 1464-1469s (2026-12-05 dataset), and the
+    # width leaves room for runtime's planned 2-way slice (whole legs
+    # 1680-1683s at fourteen). Two more runners per full plan, ~+3.6
+    # runner-min at the per-shard overhead measured below. The partitioner's
+    # SHARD_COUNT header carries the table.
+    #
+    # TWELVE from #36646 until then, for the wall, not the cap: a slice shard runs its
     # whole packages first and its CLI slice after them, so on a full plan the
     # slice shards were the slowest Test Core jobs (whole leg p50 287s, slice
     # leg p50 887s, 12 sampled merge_group runs, report 7232799392). The
@@ -1172,7 +1182,7 @@ jobs:
     # Branch protection requires the bare "Test Core" context, which a matrix
     # can never publish again — the test-gate job below carries that name
     # (the #3622 lesson; see dogfood-gate).
-    name: Test Core (${{ matrix.shard }}/12)
+    name: Test Core (${{ matrix.shard }}/14)
     needs: [filter, test-plan, queue-verdict]
     # "Skip only when the filter EXPLICITLY said no core paths changed" — see
     # THE FILTER CONTRACT on the filter job's outputs (#4928). `scripts` is ORed
@@ -1183,7 +1193,7 @@ jobs:
     # The third clause is the plan's (#26084): `[]` is the test-plan job's
     # positive statement that the package set is empty, and only that literal
     # skips. A plan job that died publishes nothing, `'' != '[]'` holds, and the
-    # matrix below falls back to all twelve shards: half 1 of the contract again.
+    # matrix below falls back to all fourteen shards: half 1 of the contract again.
     if: ${{ !cancelled() && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') && needs.test-plan.outputs.shards != '[]' }}
     runs-on: ubuntu-latest
     # Backstop only — the stall guard on the test steps is the primary
@@ -1248,7 +1258,7 @@ jobs:
     # payloads of every completed pull_request, merge_group, push and
     # schedule run in it), BOTH guard verdicts -- the window path
     # (p + s + 10m) and the cap-deferred path (p + s + 20m) -- land before the
-    # new value on every observation, AND the slowest `Test Core (N/12)` job
+    # new value on every observation, AND the slowest `Test Core (N/14)` job
     # wall is at or under 80% of it. Read the pull_request and merge_group
     # runs, not the 4-hourly schedule alone: scheduled runs mostly replay the
     # cache their commit's push run saved. It carries no other expiry — a
@@ -1259,8 +1269,8 @@ jobs:
       contents: read
     # ⭐ ONLY THE SHARDS WITH WORK START (#26084). The list is the test-plan
     # job's: the indices of the bins `partition-test-shards.mjs` fills at
-    # SHARD_COUNT (12) for this run's package set. The count stays 12, so a
-    # started shard runs exactly the `--shard k/12` slice it ran before, under
+    # SHARD_COUNT (14) for this run's package set. The count stays 14, so a
+    # started shard runs exactly the `--shard k/14` slice it ran before, under
     # the same name, cache key and attestation; a shard whose bin is empty is
     # simply never created. The literal after `||` is the full roster, read
     # when the plan job published nothing (it died or timed out), and the gate
@@ -1284,7 +1294,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: ${{ fromJSON(needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]') }}
+        shard: ${{ fromJSON(needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]') }}
 
     steps:
       # Depth 1 (the default), then the step below fetches the history this job
@@ -1353,7 +1363,7 @@ jobs:
       #     the tail's low end (1063 s), not its top. In `test-ui` neither end
       #     fits beside the body inside the 30-minute wall, so its budget only
       #     ends the red sooner and names the step. A red `test-plan` falls
-      #     back to all twelve shards, and each fetches for itself.
+      #     back to all fourteen shards, and each fetches for itself.
       # A fetch that stalls is retried after 60 s of silence; one that keeps
       # stalling ends red here, named, instead of eating the wall.
       - name: Fetch this commit's history and the base branch
@@ -1483,7 +1493,7 @@ jobs:
         run: |
           bash scripts/ci/select-shard-packages.sh
           node scripts/partition-test-shards.mjs "$RUNNER_TEMP/turbo-ls.json" \
-            --shard ${{ matrix.shard }}/12 --exclude @objectstack/dogfood \
+            --shard ${{ matrix.shard }}/14 --exclude @objectstack/dogfood \
             > "$RUNNER_TEMP/shard-packages.txt"
           echo 'Items on this shard (a package name, or a package plus a k/n file-level slice):'
           cat "$RUNNER_TEMP/shard-packages.txt"
@@ -1608,7 +1618,7 @@ jobs:
       # `--if-ran`: an empty shard exits the step above before turbo runs.
       - name: The Turbo remote cache was on for this shard's closure build
         run: |
-          node scripts/ci/assert-turbo-remote-cache.mjs --site 'Test Core (${{ matrix.shard }}/12) closure' \
+          node scripts/ci/assert-turbo-remote-cache.mjs --site 'Test Core (${{ matrix.shard }}/14) closure' \
             --log .turbo/remote-cache/test-core-closure.json --if-ran \
             --move-summary-to "$RUNNER_TEMP/turbo-remote-cache"
 
@@ -1977,7 +1987,7 @@ jobs:
         run: |
           node scripts/ci/report-test-leftovers.mjs report \
             --before "$RUNNER_TEMP/test-leftovers/before.json" \
-            --label "Test Core (${{ matrix.shard }}/12)"
+            --label "Test Core (${{ matrix.shard }}/14)"
 
       # --summarize above costs nothing at runtime and writes
       # `.turbo/runs/<id>.json`: one per-task record with the execution window
@@ -2021,7 +2031,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: test-core-run-summary-${{ matrix.shard }}-of-12
+          name: test-core-run-summary-${{ matrix.shard }}-of-14
           path: .turbo/runs/
           if-no-files-found: ignore
           retention-days: ${{ github.event_name == 'schedule' && 4 || 1 }}
@@ -2103,11 +2113,11 @@ jobs:
           shopt -s nullglob
           SUMMARIES=(.turbo/runs/*.json)
           if [ "${#SUMMARIES[@]}" -eq 0 ]; then
-            echo "shard-timing-drift: NOT MEASURED -- Test Core (${{ matrix.shard }}/12) wrote no turbo run summary (no packages on this shard)."
+            echo "shard-timing-drift: NOT MEASURED -- Test Core (${{ matrix.shard }}/14) wrote no turbo run summary (no packages on this shard)."
             exit 0
           fi
           node scripts/partition-test-shards.mjs --check-drift "${SUMMARIES[@]}" \
-            --label "Test Core (${{ matrix.shard }}/12)" --event "$GITHUB_EVENT_NAME"
+            --label "Test Core (${{ matrix.shard }}/14)" --event "$GITHUB_EVENT_NAME"
 
       # Runs even when the suite failed — that is when it earns its keep. It
       # answers TWO questions about a red suite, and needs both to be able to
@@ -2237,7 +2247,7 @@ jobs:
           node scripts/report-test-timings.mjs --capture \
             --log "$RUNNER_TEMP/test-core.log" \
             --summaries .turbo/runs \
-            --shard "${{ matrix.shard }}/12" \
+            --shard "${{ matrix.shard }}/14" \
             --out "$RUNNER_TEMP/test-timings/shard-${{ matrix.shard }}.json"
 
       # Retention matches the run-summary upload above (4 days on `schedule`,
@@ -2250,7 +2260,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: test-core-timings-${{ matrix.shard }}-of-12
+          name: test-core-timings-${{ matrix.shard }}-of-14
           path: ${{ runner.temp }}/test-timings/
           if-no-files-found: ignore
           retention-days: ${{ github.event_name == 'schedule' && 4 || 1 }}
@@ -2293,10 +2303,10 @@ jobs:
           OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
         run: |
           if [ "$OS_SEED_ONLY" = 'true' ]; then
-            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/12) seed-only' \
+            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/14) seed-only' \
               --cache .turbo/cache --run-summaries "$RUNNER_TEMP/turbo-remote-cache"
           else
-            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/12)' \
+            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/14)' \
               --cache .turbo/cache --run-summaries .turbo/runs \
               --extra-summaries "$RUNNER_TEMP/turbo-remote-cache"
           fi
@@ -2329,14 +2339,14 @@ jobs:
         if: needs.queue-verdict.outputs.covered != 'true'
         run: |
           node scripts/check-shard-attestation.mjs --emit \
-            --job test --shard ${{ matrix.shard }} --total 12 \
+            --job test --shard ${{ matrix.shard }} --total 14 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
         if: needs.queue-verdict.outputs.covered != 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: shard-attest-test-${{ matrix.shard }}-of-12
+          name: shard-attest-test-${{ matrix.shard }}-of-14
           path: ${{ runner.temp }}/shard-attestation/
           if-no-files-found: error
           retention-days: 1
@@ -2452,8 +2462,8 @@ jobs:
           OS_DOWNLOAD_OUTCOME: ${{ steps.attestations.outcome }}
           # The planned roster, spelled exactly as the `test` job's matrix
           # spells it, fallback included: a plan job that died leaves the
-          # matrix on 1..12, and the gate then counts 1..12 too (#26084).
-          OS_TEST_PLAN: ${{ needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]' }}
+          # matrix on 1..14, and the gate then counts 1..14 too (#26084).
+          OS_TEST_PLAN: ${{ needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]' }}
           OS_TEST_PLAN_RESULT: ${{ needs.test-plan.result }}
           # Read ONLY on the partially-attested-cancelled path above, never
           # otherwise; without it that path fails closed (red, naming the
@@ -2465,7 +2475,7 @@ jobs:
             --dir "$OS_ATTEST_DIR" \
             --filter-result "$OS_FILTER_RESULT" \
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
-            --leg "test/12:$OS_TEST_RESULT" \
+            --leg "test/14:$OS_TEST_RESULT" \
             --planned "test=$OS_TEST_PLAN" \
             --plan-result "$OS_TEST_PLAN_RESULT"
 

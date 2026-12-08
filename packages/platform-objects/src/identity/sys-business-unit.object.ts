@@ -174,12 +174,20 @@ export const SysBusinessUnit = ObjectSchema.create({
     // tenant, so a `unit_and_subordinates` grant anchored above the deleted
     // unit stopped reaching the former subtree. A delete that removes the
     // children first (leaf to root) still completes.
+    //
+    // The write-side twin: a write whose parent is the unit itself or a unit
+    // below it is refused (`400 VALIDATION_FAILED` naming this field) by
+    // plugin-sharing's `business-unit-parent-cycle-guard.ts`, the package that
+    // registers this object. The help names it. It judges each write against
+    // the tree that write reads, so it does not stop two concurrent writes in
+    // separate transactions that together close a loop, and its walk stops at
+    // a unit in another organization; loops stored before it are not repaired.
     parent_business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Parent Business Unit',
       required: false,
       deleteBehavior: 'restrict',
       description:
-        'The unit this one sits under. Leave empty for a top-level unit. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted.',
+        'The unit this one sits under. Leave empty for a top-level unit. It cannot be the unit itself or a unit below it. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted.',
       group: 'Hierarchy',
     }),
 

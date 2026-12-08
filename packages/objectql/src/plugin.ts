@@ -1930,8 +1930,13 @@ export class ObjectQLPlugin implements Plugin {
    * that door, as before. Ordering is `resolveArtifactPackageEntries`', the
    * same call the `manifest` service makes on the same artifact.
    *
-   * Items removed from the artifact stay registered until restart, the
-   * lifecycle {@link ingestReloadedObjects} keeps for objects. A body that
+   * What a re-registered body no longer ships is withdrawn at once, as for an
+   * upgrade (`SchemaRegistry.replacingPackageBody`, which `registerApp` runs
+   * through): the items its previous body wrote and this one does not, the
+   * bare-name and catalog claims its manifest no longer declares, and the
+   * extension layer on an object it no longer extends. Owned objects are not
+   * withdrawn: a removed object stays registered until restart, the lifecycle
+   * {@link ingestReloadedObjects} keeps for objects. A body that
    * fails to register is named and skipped: the reload goes on, and that
    * package keeps serving what it served before (inside the reload's run its
    * own nested run puts back only itself). Answers `'refused'` when the

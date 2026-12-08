@@ -457,6 +457,8 @@ export function RegisterPage() {
         errorMessages={signUpRefusalMessages(
           t,
           invitationRedirect ? { preview: invitationArrival.preview } : undefined,
+          // A refused origin names the served address to open instead (objectstack#40296).
+          { publicBaseUrl: authConfig?.features?.publicBaseUrl },
         )}
         // #27509 — a refused invitee re-reads the preview: the invitation may
         // have gone away since the page opened.
@@ -480,7 +482,7 @@ export function RegisterPage() {
           emailPlaceholder: t('auth.register.emailPlaceholder', { defaultValue: 'name@example.com' }),
           passwordLabel: t('auth.register.passwordLabel', { defaultValue: 'Password' }),
           passwordPlaceholder: t('auth.register.passwordPlaceholder', {
-            defaultValue: 'Create a password (min. 8 characters)',
+            defaultValue: 'Create a password (min. {min} characters)',
           }),
           confirmPasswordLabel: t('auth.register.confirmPasswordLabel', {
             defaultValue: 'Confirm Password',
@@ -492,7 +494,7 @@ export function RegisterPage() {
             defaultValue: 'Passwords do not match',
           }),
           passwordTooShortError: t('auth.register.passwordTooShortError', {
-            defaultValue: 'Password must be at least 8 characters',
+            defaultValue: 'Password must be at least {min} characters',
           }),
           nameRequiredError: t('auth.register.nameRequiredError', { defaultValue: 'Enter your name' }),
           emailRequiredError: t('auth.register.emailRequiredError', {

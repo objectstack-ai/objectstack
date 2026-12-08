@@ -46,6 +46,14 @@
 // empty. The knowledge source over the help articles
 // (`src/knowledge/articles.knowledge-source.ts`) is held equal the same way:
 // the exported definition, printed without comments.
+//
+// Of the permission sets (`src/security/member.permission.ts` and
+// `src/security/staff.permission.ts`), the export set is the Starter's
+// `biz_staff`, held equal the same way, labels included. The
+// member set is the template's own and has no Starter counterpart: an app a
+// project serves binds an `isDefault` set to every member at boot, while the
+// Starter, installed as a package, only suggests one. Its pins are in the
+// last describe of this file.
 
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -407,5 +415,155 @@ describe('blank template — the app reads the Starter app\'s name', () => {
     const drifted = fs.readFileSync(file, 'utf8').replace("label: '入门应用'", "label: '主应用'");
     const starter = appsEntries(fs.readFileSync(path.join(STARTER_SRC, TRANSLATIONS, 'zh-Hans.translation.ts'), 'utf8'), file);
     expect(appsEntries(drifted, file)[0].entry).not.toBe(starter[0].entry);
+  });
+});
+
+// ## Who may do what: the member set and the export set
+//
+// A member the owner invites holds no grant of their own, and no built-in set
+// grants the project's objects, so the template ships the grants (#40295):
+//
+//  - the member set, `isDefault`: read, add and edit every object the
+//    template declares. The app is served, not installed, so the set is bound
+//    to every signed-in member at boot. It carries no delete and no export:
+//    the platform refuses either on a set every member holds.
+//  - the export set: the Starter's `biz_staff`, which nobody holds until an
+//    administrator grants it.
+//
+// `starter.test.ts` boots the template and asserts what each set does; this
+// file holds their shape, and the export set to the Starter's.
+
+// The Starter keeps its one set in one file; the template keeps one set per
+// file, as `os g permission` writes them, so its security barrel is the one
+// `os init` writes plus the export lines `os g` appends (the CLI's
+// wiring-parity test holds that).
+const STARTER_SECURITY_FILE = 'security/permission-sets.ts';
+const TEMPLATE_SECURITY_FILES = ['security/member.permission.ts', 'security/staff.permission.ts'];
+
+/** The printed `definePermissionSet` arguments of a file, by the set's `name`. */
+function permissionSets(file: string, rename: boolean): Map<string, string> {
+  const sets = new Map<string, string>();
+  for (const text of definitions(file, 'definePermissionSet', rename)) {
+    const name = /^\s*name: '([a-z0-9_]+)'/m.exec(text)?.[1];
+    expect(name, `${file}: every set names itself`).toBeDefined();
+    sets.set(name!, text);
+  }
+  return sets;
+}
+
+/** A printed set, as data: the arguments are object literals with no identifier in them. */
+function evaluate(text: string): {
+  name: string;
+  isDefault?: boolean;
+  objects: Record<string, Record<string, unknown>>;
+} {
+  return new Function(`return (${text});`)();
+}
+
+/** The entry for `set` in the `permissions: {…}` section of a language file: its two strings. */
+function permissionEntry(file: string, set: string): string | undefined {
+  const sf = parse(file, false);
+  const sections = findAll(
+    sf,
+    (n): n is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(n) &&
+      n.name.getText(sf) === 'permissions' &&
+      ts.isObjectLiteralExpression(n.initializer) &&
+      ts.isVariableDeclaration(n.parent.parent),
+  );
+  expect(sections, `${file}: one permissions section`).toHaveLength(1);
+  const entry = (sections[0].initializer as ts.ObjectLiteralExpression).properties.find(
+    (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText(sf) === set,
+  );
+  if (!entry || !ts.isObjectLiteralExpression(entry.initializer)) return undefined;
+  return entry.initializer.properties
+    .filter((q): q is ts.PropertyAssignment => ts.isPropertyAssignment(q) && ts.isStringLiteral(q.initializer))
+    .map((q) => `${q.name.getText(sf)}: ${JSON.stringify((q.initializer as ts.StringLiteral).text)}`)
+    .join('\n');
+}
+
+/** The object names the template declares, from its object files. */
+function templateObjectNames(): string[] {
+  return PAIRS.filter((p) => p.callee === 'ObjectSchema.create')
+    .flatMap((p) => definitions(path.join(BLANK_SRC, p.file), p.callee, false))
+    .map((text) => /^\s*name: '([a-z0-9_]+)'/m.exec(text)?.[1] ?? '')
+    .sort();
+}
+
+describe('blank template — the member set and the Starter\'s export set', () => {
+  const template = new Map(
+    TEMPLATE_SECURITY_FILES.flatMap((file) => [...permissionSets(path.join(BLANK_SRC, file), false)]),
+  );
+  const member = `${BLANK_NAMESPACE}_member`;
+  const staff = `${BLANK_NAMESPACE}_staff`;
+
+  it('ships exactly the two sets, one per file, and its security barrel exports both as `os g` adds them', () => {
+    expect([...template.keys()].sort()).toEqual([member, staff]);
+    for (const file of TEMPLATE_SECURITY_FILES) {
+      expect(permissionSets(path.join(BLANK_SRC, file), false).size, `${file} holds one set`).toBe(1);
+    }
+    const barrel = fs.readFileSync(path.join(BLANK_SRC, 'security', 'index.ts'), 'utf8');
+    const exportLines = barrel.split('\n').filter((line) => line.startsWith('export '));
+    expect(exportLines).toEqual([
+      'export {};',
+      "export { default as member } from './member.permission';",
+      "export { default as staff } from './staff.permission';",
+    ]);
+  });
+
+  it('the export set is the Starter\'s, modulo the namespace', () => {
+    const starter = permissionSets(path.join(STARTER_SRC, STARTER_SECURITY_FILE), true);
+    // Vacuity guard: the Starter's one set was found, and it exports.
+    expect([...starter.keys()]).toEqual([staff]);
+    expect(starter.get(staff)).toMatch(/allowExport: true/);
+    expect(template.get(staff)).toBe(starter.get(staff));
+  });
+
+  it('the member set is bound to every member, and grants read, add and edit on every object the template declares', () => {
+    const set = evaluate(template.get(member)!);
+    const objects = templateObjectNames();
+    // Vacuity guard: the three objects were read.
+    expect(objects).toEqual(['blank_article', 'blank_company', 'blank_contact']);
+    expect(set.isDefault).toBe(true);
+    expect(Object.keys(set.objects).sort()).toEqual(objects);
+    for (const name of objects) {
+      expect({ name, grant: set.objects[name] }).toEqual({
+        name,
+        grant: { allowRead: true, allowCreate: true, allowEdit: true },
+      });
+    }
+  });
+
+  it('only the member set is bound to every member, and only the export set exports', () => {
+    const sets = [...template.values()].map(evaluate);
+    expect(sets.filter((s) => s.isDefault === true).map((s) => s.name)).toEqual([member]);
+    const exporting = sets.filter((s) => Object.values(s.objects).some((g) => g.allowExport === true));
+    expect(exporting.map((s) => s.name)).toEqual([staff]);
+  });
+
+  it('CONTROL: an export grant added to the member set is caught', () => {
+    const drifted = template.get(member)!.replace(
+      `${BLANK_NAMESPACE}_company: { allowRead: true, allowCreate: true, allowEdit: true }`,
+      `${BLANK_NAMESPACE}_company: { allowRead: true, allowCreate: true, allowEdit: true, allowExport: true }`,
+    );
+    expect(drifted).not.toBe(template.get(member));
+    expect(Object.values(evaluate(drifted).objects).some((g) => g.allowExport === true)).toBe(true);
+  });
+
+  it.each(languageFiles(STARTER_SRC))('%s: both sets are labelled, the export set as the Starter labels it', (file) => {
+    const templateFile = path.join(BLANK_SRC, TRANSLATIONS, file);
+    if (file === 'en.translation.ts') {
+      // The source language: the sets' own label and description are the
+      // English, and neither file restates them.
+      for (const f of [path.join(STARTER_SRC, TRANSLATIONS, file), templateFile]) {
+        expect(fs.readFileSync(f, 'utf8')).not.toMatch(/^ {2}permissions: \{/m);
+      }
+      return;
+    }
+    const starter = permissionEntry(path.join(STARTER_SRC, TRANSLATIONS, file), `${STARTER_NAMESPACE}_staff`);
+    // Vacuity guard: the entry carries both strings being held.
+    expect(starter).toMatch(/^label: "[^"]+"\ndescription: "[^"]+"$/);
+    expect(permissionEntry(templateFile, staff)).toBe(starter);
+    expect(permissionEntry(templateFile, member)).toMatch(/^label: "[^"]+"\ndescription: "[^"]+"$/);
   });
 });

@@ -199,7 +199,9 @@ function storedGraphMemberPath(graph: FlowGraph, list: 'nodes' | 'edges', index:
  * renamed or respelled member is a compile error. A member of the engine is
  * typed off `AutomationEngine`; `validateNodeConfigKeys` and the descriptor
  * map it reads are the node-type registry's (#38905 item 3) and are typed off
- * `ExtensionsModule`, which calls that body with its own state. Each function
+ * `ExtensionsModule`, which calls that body with its own state, and so is
+ * `deriveTriggerBinding`, which that module owns with the trigger bindings
+ * (#38905 item 3b). Each function
  * takes the `Pick` of the members its own body reads, and its caller passes
  * exactly those: fields by value (each is read inside one synchronous call),
  * methods as late-bound closures, so a spy or test double set on the instance
@@ -214,7 +216,7 @@ export interface RegistrationCheckHost {
     readonly registrationChecks: AutomationEngine['registrationChecks'];
     readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
     readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
-    readonly deriveTriggerBinding: AutomationEngine['deriveTriggerBinding'];
+    readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly logger: AutomationEngine['logger'];
     readonly objectSchemaResolver: AutomationEngine['objectSchemaResolver'];
     readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];

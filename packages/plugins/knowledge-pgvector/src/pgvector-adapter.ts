@@ -1046,7 +1046,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     if (!embedder) {
       throw Object.assign(
         new Error(
-          'knowledge-pgvector has no embedder: register an embedder service (Settings → AI & Embedder) or pass ' +
+          'knowledge-pgvector has no embedder: register an embedder service (Setup → Apps & AI → AI Model Service) or pass ' +
             '`embedder` to the plugin. Passages are sent to that embedder\'s provider.',
         ),
         { code: 'SERVICE_UNAVAILABLE', status: 503 },

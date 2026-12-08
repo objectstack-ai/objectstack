@@ -211,7 +211,10 @@ function PackageSuggestedBindings({ packageId, className }: { packageId: string;
     confirm: t('marketplace.suggestedBindings.confirm'),
     confirming: t('marketplace.suggestedBindings.confirming'),
     dismiss: t('marketplace.suggestedBindings.dismiss'),
-    confirmedToast: (s) => t('marketplace.suggestedBindings.confirmedToast', { set: set(s), anchor: s.anchor }),
+    // Only a pending Everyone row offers Grant (a Guest row has no accept), so
+    // the toast names that position in words, as the prompt does, never the
+    // machine anchor (objectstack#39472).
+    confirmedToast: (s) => t('marketplace.suggestedBindings.confirmedToast', { set: set(s) }),
     dismissedToast: (s) => t('marketplace.suggestedBindings.dismissedToast', { set: set(s) }),
     guestUnsupported: t('marketplace.suggestedBindings.guestUnsupported'),
     acceptedState: (s) => t('marketplace.suggestedBindings.acceptedState', { set: set(s) }),

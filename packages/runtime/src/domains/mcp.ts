@@ -1365,6 +1365,17 @@ export function buildMcpBridge(
             const def: any = await readObjectForCaller(name);
             return def ?? null;
         },
+        // The same object in THIS caller's locale ({@link inCallerLocale}, the
+        // `/meta` object door's translation `describe_object` reads): what
+        // `query_records` and `aggregate_records` label option values and
+        // their `source` line with, so an answer names a value, a field and
+        // the object in the words the console shows the same caller.
+        localizedObjectDefinitionOf: async (name: string): Promise<Record<string, unknown> | null> => {
+            const def: any = await readObjectForCaller(name);
+            if (!def) return null;
+            const [localized] = await inCallerLocale([def]);
+            return (localized ?? def) as Record<string, unknown>;
+        },
         query: async (object: string, o: any) => {
             const query: any = {};
             if (o?.where) query.where = o.where;

@@ -80,6 +80,12 @@ function currentHost(): string | null {
  * Restrained brand mark shown above the auth card — a layered "stack" glyph
  * on a 36 px `--primary` tile plus the product wordmark (18 px / 600).
  *
+ * An uploaded logo replaces the glyph tile and is drawn at the same 36 px
+ * height with its width following its own aspect ratio, up to 160 px: a square
+ * logo stays a 36 px square, a 4:1 wordmark comes out 144 × 36 instead of a
+ * thin strip squeezed into the square. The logo brings its own colours, so it
+ * sits on no `--primary` chip and carries no padding.
+ *
  * The product name is server-driven (runtime-config `branding.productName`,
  * default "ObjectOS") so downstream operators can rebrand the auth surface
  * without code changes. We never hard-code a vendor name here.
@@ -89,13 +95,20 @@ function BrandMark() {
   const logoUrl = getLogoUrl();
   return (
     <div className="flex items-center justify-center gap-2.5 select-none">
-      <span
-        data-testid="auth-brand-tile"
-        className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/30"
-      >
-        {logoUrl ? (
-          <img src={logoUrl} alt={productName} className="h-full w-full object-contain" />
-        ) : (
+      {logoUrl ? (
+        <span data-testid="auth-brand-tile" className="inline-flex h-9 shrink-0 items-center">
+          <img
+            data-testid="auth-brand-logo"
+            src={logoUrl}
+            alt={productName}
+            className="h-9 w-auto max-w-40 rounded-xl object-contain"
+          />
+        </span>
+      ) : (
+        <span
+          data-testid="auth-brand-tile"
+          className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/30"
+        >
           <svg
             viewBox="0 0 24 24"
             width="18"
@@ -111,8 +124,8 @@ function BrandMark() {
             <path d="m2 17 10 5 10-5" />
             <path d="m2 12 10 5 10-5" />
           </svg>
-        )}
-      </span>
+        </span>
+      )}
       <span data-testid="auth-brand-name" className="text-lg font-semibold tracking-tight text-foreground">
         {productName}
       </span>

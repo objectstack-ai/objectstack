@@ -55,26 +55,31 @@ import type {
     ConnectorInstanceResolution,
 } from './engine-registration.js';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
+import type { RunModule } from './engine-run.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link FlowSlotsFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
- * assigns.
+ * of them, and no other. Each is typed off the class that owns it (an indexed
+ * access), so a change to a member's signature is a change here too: an engine
+ * member is typed off `AutomationEngine`, and a member the extension
+ * registries own (#38905 item 3) off `ExtensionsModule`, arming and disarming
+ * as its methods and the connector instances as what its read accessor
+ * answers, and a member the run module owns (#38905 item 4) off `RunModule`,
+ * the run log's rekey included. `readonly` members are the getters; the others
+ * are fields a body assigns.
  */
 export interface FlowSlotsHost {
-    readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
+    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly armedFlowPackage: AutomationEngine['armedFlowPackage'];
     readonly bindPackagelessActivation: AutomationEngine['bindPackagelessActivation'];
     readonly codeRegisteredInstance: AutomationEngine['codeRegisteredInstance'];
     readonly connectorNameResolver: AutomationEngine['connectorNameResolver'];
-    readonly connectors: AutomationEngine['connectors'];
-    readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
+    readonly connectors: ReturnType<ExtensionsModule['readConnectors']>;
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly disabledHolderHookRefused: AutomationEngine['disabledHolderHookRefused'];
     readonly durableFlowHolder: AutomationEngine['durableFlowHolder'];
-    readonly executeKey: AutomationEngine['executeKey'];
-    readonly executionLogs: AutomationEngine['executionLogs'];
+    readonly executeKey: RunModule['executeKey'];
     readonly flowActivationStore: AutomationEngine['flowActivationStore'];
     readonly flowArmHolder: AutomationEngine['flowArmHolder'];
     readonly flowArms: AutomationEngine['flowArms'];
@@ -109,6 +114,7 @@ export interface FlowSlotsHost {
     readonly pendingFlowActivationBinds: AutomationEngine['pendingFlowActivationBinds'];
     readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
     readonly rejudgeSubflowCallers: AutomationEngine['rejudgeSubflowCallers'];
+    readonly rekeyFlow: RunModule['rekeyFlow'];
     readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'];
     readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
     readonly settleFlowName: AutomationEngine['settleFlowName'];
@@ -265,7 +271,7 @@ export class FlowSlotsFacet {
      * under the old key first and armed under the new one after, through the
      * one arming gate.
      */
-    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'executionLogs' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'suspendedRuns'>, moved: readonly FlowKeyMove[]): void {
+    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'rekeyFlow' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'suspendedRuns'>, moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
             this.deactivateFlowTrigger(from);
@@ -297,11 +303,9 @@ export class FlowSlotsFacet {
             }
             // Every run the ring holds moves with it, finished runs included;
             // a run still in flight, or a consumed pause put back later, is
-            // filed where it lands ({@link flowKeyNow}).
-            for (let i = 0; i < this.executionLogs.length; i++) {
-                const entry = this.executionLogs[i];
-                if (entry.flowName === from) this.executionLogs[i] = { ...entry, flowName: to };
-            }
+            // filed where it lands ({@link flowKeyNow}). The ring is the run
+            // module's, so it moves its own entries (#38905 item 4).
+            this.rekeyFlow(from, to);
             this.movedFlowKeys.delete(to);
             this.movedFlowKeys.set(from, to);
         }

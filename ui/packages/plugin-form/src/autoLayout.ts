@@ -125,10 +125,12 @@ const MULTI_FILE_FIELD_TYPES = new Set(['file', 'image', 'field:file', 'field:im
  * full row through the wide `field:grid` widget it mapped to, and lost it when
  * the alias moved, while the spec `span` docblock still lists it as wide.
  *
- * The bare name is matched on `FormField.type` as well, for a caller that
- * passes a raw object-field type: app-shell's `ObjectFormDesigner` canvas asks
- * {@link resolveColSpan} with the raw type in the stash, so it lays a repeater
- * out the way the runtime form does. It is kept
+ * Two legs read it. The stash leg (`FormField.field.type`) is the one the
+ * object-bound form paths and app-shell's `ObjectFormDesigner` canvas take: the
+ * canvas asks {@link resolveColSpan} with the widget id on `type` and the raw
+ * object-field type in the stash, so it lays a repeater out the way the runtime
+ * form does. The bare name is also matched on `FormField.type`, for a caller
+ * that passes a raw object-field type there with no stash. It is kept
  * OFF {@link WIDE_FIELD_TYPES} on purpose: {@link isWideFieldType} is the
  * type-only answer app-shell's `richtextSurfaceParity` test holds equal to
  * plugin-detail's, and the detail view's width is not this rule's to change.

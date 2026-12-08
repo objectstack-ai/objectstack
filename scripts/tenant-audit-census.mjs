@@ -1794,30 +1794,6 @@ export const UNTYPED_RECEIVERS = [
     what: 'the automation engine\'s own in-memory `Map<string, string>` field `subflowRetryDeclinedFlows` (`AutomationEngine[\'subflowRetryDeclinedFlows\']`, read through the facet host) -- `delete(key)` drops an entry from it',
   },
   {
-    file: 'packages/services/service-automation/src/engine-extensions-facet.ts',
-    receiver: 'this.boundFlowTriggers',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Map<string, string>` field `boundFlowTriggers` (`AutomationEngine[\'boundFlowTriggers\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
-    file: 'packages/services/service-automation/src/engine-extensions-facet.ts',
-    receiver: 'this.credentialHandleProviders',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Set<string>` field `credentialHandleProviders` (`AutomationEngine[\'credentialHandleProviders\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
-    file: 'packages/services/service-automation/src/engine-extensions-facet.ts',
-    receiver: 'this.disabledHolderDispatchSaid',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Set<string>` field `disabledHolderDispatchSaid` (`AutomationEngine[\'disabledHolderDispatchSaid\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
-    file: 'packages/services/service-automation/src/engine-extensions-facet.ts',
-    receiver: 'this.policyDisabledFlows',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Map<string, string>` field `policyDisabledFlows` (`AutomationEngine[\'policyDisabledFlows\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
     file: 'packages/services/service-automation/src/engine-flow-slots-facet.ts',
     receiver: 'this.movedFlowKeys',
     engine: false,
@@ -1846,12 +1822,6 @@ export const UNTYPED_RECEIVERS = [
     receiver: 'this.subflowParentStrands',
     engine: false,
     what: 'the automation engine\'s own in-memory `Map<string, SubflowParentStrand>` field `subflowParentStrands` (`AutomationEngine[\'subflowParentStrands\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
-    file: 'packages/services/service-automation/src/engine-run-facet.ts',
-    receiver: 'this.activeRecordFlows',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Set<string>` field `activeRecordFlows` (`AutomationEngine[\'activeRecordFlows\']`, read through the facet host) -- `delete(key)` drops an entry from it',
   },
   {
     file: 'packages/services/service-messaging/src/memory-http-outbox.ts',

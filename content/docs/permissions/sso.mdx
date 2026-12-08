@@ -1062,7 +1062,7 @@ Restart the server (`pnpm dev`), then:
 curl http://localhost:3000/api/v1/auth/config
 ```
 
-Expected response (the endpoint wraps `getPublicConfig()` in a `{ success, data }` envelope; abbreviated — `getPublicConfig()` also returns `disableSignUp`/`requireEmailVerification` on `emailPassword` and additional `features` keys such as `multiOrgEnabled`, `oidcProvider`, `deviceAuthorization`, and `admin`):
+Expected response (the endpoint wraps `getPublicConfig()` in a `{ success, data }` envelope; abbreviated — `getPublicConfig()` also returns `disableSignUp`/`requireEmailVerification` on `emailPassword`, plus `minPasswordLength`/`maxPasswordLength` (the password length range better-auth enforces: the `auth.password_min_length`/`password_max_length` settings, or the library defaults 8/128) and additional `features` keys such as `multiOrgEnabled`, `oidcProvider`, `deviceAuthorization`, and `admin`):
 
 ```json
 {
