@@ -222,13 +222,16 @@ restriction".
 >   `$in` comparand becomes the ids the caller reads, under the cap, and an analytics dimension is declined
 >   (`packages/objectql/src/relation-semi-join.ts#plannedRelationLeafVerdict`).
 > - **The leaf of the closed-state line probe**
->   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md) D4). The
->   engine composes it itself, with the master's closed predicate as its scope, and hands it to the driver directly, in
->   an existence probe of the lines a write matches
->   (`packages/objectql/src/closed-state-lock.ts#judgeClosedStatePredicateWrite`,
->   `packages/objectql/src/closed-state-lock.ts#judgeClosedStateCascadeSet`). It does not pass the executor boundary,
->   and the security service is asked nothing for it. The probe serves no row: its one answer is whether a row the write
->   matches hangs under a closed master. D2's last sentence is untouched, because this leaf reaches the driver composed.
+>   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md) D4, and D6
+>   for a delete's cascade). The engine composes it itself, with the master's closed predicate as its scope, and hands
+>   it to the driver directly, in an existence probe, at two doors. D4's door judges a predicate update or delete, and
+>   its probe is of the lines the write matches
+>   (`packages/objectql/src/closed-state-lock.ts#judgeClosedStatePredicateWrite`). D6's door judges the set a delete's
+>   cascade removes, and its probe is over the ids of that set
+>   (`packages/objectql/src/closed-state-lock.ts#judgeClosedStateCascadeSet`). At neither door does the leaf pass the
+>   executor boundary, and the security service is asked nothing for it. The probe serves no row: its one answer is
+>   whether one of those rows hangs under a closed master. D2's last sentence is untouched, because this leaf reaches
+>   the driver composed.
 >
 > **Who reads the capability bit.** The Status entry of 2026-11-17 says "The engine reads it for author-written
 > conditions only". The note of 2026-11-17 under D3's refusal bullet says that bullet "no longer holds for two
@@ -244,9 +247,10 @@ restriction".
 > - `packages/objectql/src/engine-query-lowering.ts#planReadScope`, which refuses `INVALID_FILTER` / 400 before anything
 >   is planned or read (`packages/objectql/src/relation-semi-join.ts#readScopeDriverRefusal`). It scopes a column that
 >   is not a declared relation, for in-process code, so it is neither of the two author-written conditions.
-> - `packages/objectql/src/closed-state-lock.ts#lineProbeServes`, which chooses the line probe above. Where it answers
->   no, a driver that does not declare the bit among the cases, the lock is answered from the write's own read of its
->   matched rows, as ADR-0162 D4 says.
+> - `packages/objectql/src/closed-state-lock.ts#lineProbeServes`, which chooses the line probe above, at both doors.
+>   Where it answers no, a driver that does not declare the bit among the cases, D4's door answers the lock from the
+>   write's own read of its matched rows, as ADR-0162 D4 says, and D6's door from a read of the foreign keys of the rows
+>   in its set.
 >
 > So "for author-written conditions only" and "two" say too little: two of the five readers choose between two ways to
 > answer and refuse nothing, and a third refusal stands on the bit. What those sentences decide stands. The ⛔ is lifted
