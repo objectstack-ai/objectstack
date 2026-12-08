@@ -154,6 +154,7 @@ import {
   noApproverPositions,
   noApproverSlots,
   noApproverWho,
+  remindThrottledUserMessage,
   submitterRefusalUserMessage,
   type NoApproverNote,
   type SubmitterApprovalRefusal,
@@ -9353,7 +9354,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const last: any = Array.isArray(acts) ? acts[0] : null;
     const now = this.clock.now();
     if (last?.created_at && now.getTime() - Date.parse(last.created_at) < REMIND_COOLDOWN_MS) {
-      throw new Error('THROTTLED: a reminder was already sent recently');
+      // The submitter's half, in their language: the same refusal and how long
+      // until the next reminder is accepted, from the cool-down and the last
+      // reminder tested above. The `message` is unchanged byte for byte.
+      const err = new Error('THROTTLED: a reminder was already sent recently') as Error & { userMessage?: string };
+      err.userMessage = remindThrottledUserMessage(
+        Date.parse(last.created_at) + REMIND_COOLDOWN_MS - now.getTime(), this.readerLabels(context)?.sentence,
+      );
+      throw err;
     }
 
     const pending = pendingSlateOf(raw);
