@@ -60,6 +60,7 @@ import type {
 import type { UnknownNodeTypeAuditEntry } from './engine-run-log.js';
 import { isTimeTriggeredKind } from './engine-registration.js';
 import type { AutomationEngine } from './engine.js';
+import type { DispatchModule } from './engine-dispatch.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link ExtensionsFacet} read — every one
@@ -99,7 +100,7 @@ export interface ExtensionsHost {
     nodeTypeVocabularySealed: AutomationEngine['nodeTypeVocabularySealed'];
     readonly organizationLocaleResolver: AutomationEngine['organizationLocaleResolver'];
     readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
-    readonly readScheduledWorkPolicy: AutomationEngine['readScheduledWorkPolicy'];
+    readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'];
     readonly resolveTriggerBinding: AutomationEngine['resolveTriggerBinding'];
     readonly settleFlowName: AutomationEngine['settleFlowName'];
     readonly sharedSlotTriggerWarned: AutomationEngine['sharedSlotTriggerWarned'];
