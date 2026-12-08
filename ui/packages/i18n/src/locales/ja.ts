@@ -431,6 +431,7 @@ const ja = {
       genericBody: "通知自体の本文",
       genericTopic: "送信に使われたトピック",
       genericPayload: "このトピックが送るその他の値（キー名で指定）",
+      senderAvatar: "HTML メールでは、操作した人のアバター。それ以外の場所、操作した人がいない・画像が条件に合わない場合、閲覧できない受信者には空になります。",
     },
     quietHours: {
       timeZone: "タイムゾーン",
@@ -1535,6 +1536,7 @@ const ja = {
     viewAll: "すべて表示",
     new: "新規",
     add: "追加",
+    addRefusedApiMethod: "ここでは既存の{{object}}レコードを関連付けできません：アプリが{{object}}へのこの種の変更を許可していません。必要な場合は管理者に問い合わせてください。",
     activity: "アクティビティ",
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

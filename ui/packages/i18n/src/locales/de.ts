@@ -431,6 +431,7 @@ const de = {
       genericBody: "Der eigene Text der Benachrichtigung",
       genericTopic: "Das Thema, unter dem sie gesendet wurde",
       genericPayload: "Jeder andere Wert, den das Thema sendet, über seinen Schlüssel",
+      senderAvatar: "In einer HTML-E-Mail das Bild der Person, die gehandelt hat. Leer überall sonst, wenn niemand gehandelt hat oder das Bild nicht passt, und für Empfänger, die es nicht sehen dürfen.",
     },
     quietHours: {
       timeZone: "Zeitzone",
@@ -1535,6 +1536,7 @@ const de = {
     viewAll: "Alle anzeigen",
     new: "Neu",
     add: "Hinzufügen",
+    addRefusedApiMethod: "Vorhandene {{object}}-Datensätze können hier nicht verknüpft werden: Die App erlaubt diese Art von Änderung an {{object}} nicht. Wenden Sie sich an Ihren Administrator, falls Sie sie benötigen.",
     comments: "Kommentare",
     searchComments: "Kommentare suchen…",
     addCommentPlaceholder: "Kommentar hinzufügen… (Strg+Enter zum Senden)",

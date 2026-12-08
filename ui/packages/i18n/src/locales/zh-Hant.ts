@@ -441,6 +441,7 @@ const zhHant = {
       genericBody: '通知自身的正文',
       genericTopic: '傳送時所用的主題',
       genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+      senderAvatar: '僅在 HTML 郵件中顯示觸發通知者的頭像。其他場合、無人觸發或頭像不合要求、收件人無權檢視時為空。',
     },
     quietHours: {
       timeZone: '時區',
@@ -1643,6 +1644,8 @@ const zhHant = {
     viewAll: '檢視全部',
     new: '新建',
     add: '新增',
+    // 相關列表「新增」被拒:物件的 API 不提供關聯所用的寫入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '這裡不能直接關聯已有的{{object}}記錄：應用不允許對{{object}}做這類修改。如確需關聯，請聯絡管理員。',
     activity: '動態',
     // objectstack#27524 — 動態 (was 時間線), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

@@ -435,6 +435,7 @@ const pt = {
       genericBody: 'O texto da própria notificação',
       genericTopic: 'O tópico com que foi enviada',
       genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
+      senderAvatar: 'Em um e-mail HTML, a foto da pessoa que agiu. Vazio em qualquer outro lugar, quando ninguém agiu ou a foto não serve, e para um destinatário que não pode vê-la.',
     },
     quietHours: {
       timeZone: "Fuso horário",
@@ -1578,6 +1579,7 @@ const pt = {
     viewAll: "Ver tudo",
     new: "Novo",
     add: "Adicionar",
+    addRefusedApiMethod: "Não é possível vincular registros existentes de {{object}} aqui: o aplicativo não permite esse tipo de alteração em {{object}}. Peça ao seu administrador se precisar.",
     comments: "Comentários",
     searchComments: "Pesquisar comentários…",
     addCommentPlaceholder: "Adicionar comentário… (Ctrl+Enter para enviar)",

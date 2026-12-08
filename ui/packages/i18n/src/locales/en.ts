@@ -613,6 +613,7 @@ const en = {
       genericBody: "The notification's own text",
       genericTopic: 'The topic it was sent under',
       genericPayload: 'Any other value its topic sends, by its key',
+      senderAvatar: 'In an HTML email, the picture of the person who acted. Empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it.',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -1951,6 +1952,9 @@ const en = {
     viewAll: 'View All',
     new: 'New',
     add: 'Add',
+    // A related tab's Add refused because the object's API does not serve the
+    // link's write (OBJECT_API_METHOD_NOT_ALLOWED), said in the reader's language.
+    addRefusedApiMethod: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
     activity: 'Activity',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

@@ -555,3 +555,57 @@ describe('the add entry reads New where it can only create, Add where it opens a
     expect(await screen.findByTestId('record-picker-dialog')).toBeInTheDocument();
   });
 });
+
+describe('「+ 添加」 offers no link the form would refuse, and a refused link says why in the reader\'s language (objectstack#40378)', () => {
+  it.each([
+    ['readonly', { readonly: true }],
+    ['uiReadonly', { uiReadonly: true }],
+  ] as const)('lookup marked %s: no picker; the entry is New, which opens the create form', async (_k, lock) => {
+    const onNew = vi.fn();
+    renderList({ onNew, fields: { ...TASK_FIELDS, lead: { type: 'lookup', reference: 'lead', label: 'Lead', ...lock } } });
+    await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
+    expect(addButton()?.textContent).toBe('New');
+    fireEvent.click(addButton()!);
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
+  });
+
+  it('control: the same lookup with no lock keeps 「+ 添加」 opening the picker', async () => {
+    renderList();
+    await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
+    expect(addButton()?.textContent).toBe('Add');
+    fireEvent.click(addButton()!);
+    expect(await screen.findByTestId('record-picker-dialog')).toBeInTheDocument();
+  });
+
+  /** The refusal as the client SDK throws a `405` from `POST /batch`. */
+  const RAW = "API operation 'bulk' is not allowed on object 'task'";
+  const methodRefusal = (userMessage?: string) => Object.assign(new Error(RAW), {
+    httpStatus: 405,
+    code: 'OBJECT_API_METHOD_NOT_ALLOWED',
+    details: { error: RAW, code: 'OBJECT_API_METHOD_NOT_ALLOWED', object: 'task', allowed: ['get', 'list', 'create', 'update', 'delete'] },
+    ...(userMessage ? { userMessage } : {}),
+  });
+
+  it('zh-CN: the refusal reads as what could not be done and why, not the API sentence', async () => {
+    const { dataSource } = renderList({ language: 'zh-CN', batch: async () => { throw methodRefusal(); } });
+    await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
+    await pickThree();
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('这里不能直接关联已有的'));
+    expect(alert).toHaveTextContent('请联系管理员');
+    expect(alert).not.toHaveTextContent('is not allowed');
+    expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('en: the same refusal in English names the object, with any hint the app marked for the user after it', async () => {
+    renderList({ language: 'en', batch: async () => { throw methodRefusal('Expenses are linked from the expense form.'); } });
+    await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
+    await pickThree();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(
+      'Existing task records cannot be linked here: the app does not allow this kind of change to task. '
+      + 'Ask your administrator if you need it. Expenses are linked from the expense form.',
+    );
+  });
+});

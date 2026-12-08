@@ -440,6 +440,7 @@ const es = {
       genericBody: "El texto propio de la notificación",
       genericTopic: "El tema con el que se envió",
       genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
+      senderAvatar: "En un correo HTML, la foto de la persona que actuó. Vacío en cualquier otro lugar, si nadie actuó o su foto no es apta, y para un destinatario que no puede verla.",
     },
     quietHours: {
       timeZone: "Zona horaria",
@@ -1574,6 +1575,7 @@ const es = {
     viewAll: "Ver todo",
     new: "Nuevo",
     add: "Agregar",
+    addRefusedApiMethod: "Aquí no se pueden vincular registros existentes de {{object}}: la aplicación no permite este tipo de cambio en {{object}}. Pida ayuda a su administrador si lo necesita.",
     comments: "Comentarios",
     searchComments: "Buscar comentarios…",
     addCommentPlaceholder: "Añadir comentario… (Ctrl+Enter para enviar)",
