@@ -98,7 +98,13 @@ They are not exclusive, and the combination is well-defined:
   rejected with `400 PLUGIN_MANIFEST_INVALID` carrying the declaration's own
   remedy, and nothing is registered or written (`502` when the id arrived in a
   catalog snapshot rather than in your request). A `name` is not an id: a
-  manifest without `id` is refused the same way.
+  manifest without `id` is refused the same way. Right after the id, the install
+  parses `manifest.namespace` through its declaration too: 2-20 characters,
+  starting with a lowercase letter, then lowercase letters, digits and
+  underscores (`crm`, `qa_n`). A namespace that is not — `''`, `QA_N`,
+  `9-Bad Ns!`, `null` — gets the same answers (`400 PLUGIN_MANIFEST_INVALID`
+  carrying the declaration's remedy, `502` from a catalog snapshot, nothing
+  registered). A manifest with no `namespace` at all still installs.
 - **Artifact sources have a fixed precedence**, so a container that presets one
   variable cannot shadow a deliberate override:
 
