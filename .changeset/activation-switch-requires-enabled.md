@@ -5,6 +5,7 @@
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
+Skills-docs: none — no skill teaches the switch body, and every docs page that shows it already sends `{ "enabled": true | false }`
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; the change is to a REST request body, which no stored or authored metadata carries, so there is nothing for a conversion to rewrite: the one-line fix for a caller is below -->
 
