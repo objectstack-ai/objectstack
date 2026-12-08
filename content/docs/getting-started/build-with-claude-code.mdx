@@ -223,7 +223,7 @@ export const TicketViews = defineView({
 ```
 
 The fourth change is an edit, not a new file. The `blank` template already
-ships the project's one app, `src/apps/main.app.ts` (`support_desk_main_app` once
+ships the project's one app, `src/apps/main.app.ts` (`support_desk_getting_started_app` once
 the scaffolder has renamed it), and its own comment says where a new object
 goes: "A package whose manifest type is 'app' holds at most one app, so this is
 the one: to put another object in the Console, add a navigation entry for it
@@ -235,7 +235,7 @@ leaves the rest of the file as it was:
 import * as UI from '@objectstack/spec/ui';
 
 /**
- * Main App
+ * Getting Started App
  */
 // This project's app: what the Console lists beside the platform's own apps,
 // and what puts an object in the Console's navigation. An object no app lists
@@ -252,8 +252,8 @@ import * as UI from '@objectstack/spec/ui';
 // record without changing who may see that record. No entry carries a label:
 // each shows the current, localized label of what it opens.
 const mainApp: UI.App = {
-  name: 'support_desk_main_app',
-  label: 'Main',
+  name: 'support_desk_getting_started_app',
+  label: 'Getting Started',
   navigation: [
     // Added: the Support group, first in the menu. It names its own labels:
     // a group opens no object to take one from, and 'Open' names the one

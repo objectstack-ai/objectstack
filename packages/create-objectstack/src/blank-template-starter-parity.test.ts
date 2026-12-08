@@ -328,3 +328,84 @@ describe('blank template — the Starter app\'s companies, contacts and articles
     expect(fs.existsSync(path.join(BLANK, 'src', 'apps', 'main.app.ts'))).toBe(true);
   });
 });
+
+// ## The app's own name: the Starter's, in every language
+//
+// The template's app IS the Starter's app, so a person sees one name for it
+// whether it came from `npm create objectstack` or from a hosted environment
+// that installed the Starter. The machine names differ (the template's app is
+// `<namespace>_getting_started_app`, the Starter's keeps the key environments
+// have installed), so the comparison is per entry: the source label in the
+// app file, then each language's `apps` entry — label and description — with
+// the key set aside.
+
+/** The literal value of `key` on the one `UI.App` / `App.create` object in an app file. */
+function appProperty(file: string, key: string): string | undefined {
+  const sf = parse(file, false);
+  const props = findAll(
+    sf,
+    (n): n is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(n) &&
+      n.name.getText(sf) === key &&
+      ts.isStringLiteral(n.initializer) &&
+      ts.isObjectLiteralExpression(n.parent) &&
+      n.parent.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText(sf) === 'navigation'),
+  );
+  expect(props, `${file}: one app ${key}`).toHaveLength(1);
+  return (props[0].initializer as ts.StringLiteral).text;
+}
+
+/** The `apps: {…}` section of a language file: each app key and its printed entry. */
+function appsEntries(text: string, file: string): { key: string; entry: string }[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const sections = findAll(
+    sf,
+    (n): n is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(n) &&
+      n.name.getText(sf) === 'apps' &&
+      ts.isObjectLiteralExpression(n.initializer) &&
+      ts.isVariableDeclaration(n.parent.parent),
+  );
+  expect(sections, `${file}: one apps section`).toHaveLength(1);
+  return (sections[0].initializer as ts.ObjectLiteralExpression).properties
+    .filter((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p))
+    .map((p) => {
+      // The two strings, not the printed literal: one side writes the entry on
+      // one line, the other across three, and the printer keeps that layout.
+      const strings = ts.isObjectLiteralExpression(p.initializer)
+        ? p.initializer.properties
+            .filter((q): q is ts.PropertyAssignment => ts.isPropertyAssignment(q) && ts.isStringLiteral(q.initializer))
+            .map((q) => `${q.name.getText(sf)}: ${JSON.stringify((q.initializer as ts.StringLiteral).text)}`)
+        : [print(p.initializer, sf)];
+      return { key: p.name.getText(sf), entry: strings.join('\n') };
+    });
+}
+
+const TEMPLATE_APP = path.join(BLANK_SRC, 'apps', 'main.app.ts');
+const STARTER_APP = path.join(STARTER_SRC, 'apps', 'starter.app.ts');
+
+describe('blank template — the app reads the Starter app\'s name', () => {
+  it('declares the Starter\'s source label, under a name that says so', () => {
+    expect(appProperty(STARTER_APP, 'label')).toBe('Getting Started');
+    expect(appProperty(TEMPLATE_APP, 'label')).toBe(appProperty(STARTER_APP, 'label'));
+    expect(appProperty(TEMPLATE_APP, 'name')).toBe(`${BLANK_NAMESPACE}_getting_started_app`);
+  });
+
+  it.each(languageFiles(STARTER_SRC))('%s: the app\'s label and description are the Starter\'s', (file) => {
+    const starter = appsEntries(fs.readFileSync(path.join(STARTER_SRC, TRANSLATIONS, file), 'utf8'), file);
+    const template = appsEntries(fs.readFileSync(path.join(BLANK_SRC, TRANSLATIONS, file), 'utf8'), file);
+    // One app on each side, each keyed by its own app's name.
+    expect(starter.map((a) => a.key)).toEqual([`${STARTER_NAMESPACE}_app`]);
+    expect(template.map((a) => a.key)).toEqual([appProperty(TEMPLATE_APP, 'name')]);
+    // Vacuity guard: the entry carries both strings being held.
+    expect(starter[0].entry).toMatch(/^label: "[^"]+"\ndescription: "[^"]+"$/);
+    expect(template[0].entry).toBe(starter[0].entry);
+  });
+
+  it('CONTROL: a template label drifting from the Starter\'s is caught', () => {
+    const file = path.join(BLANK_SRC, TRANSLATIONS, 'zh-Hans.translation.ts');
+    const drifted = fs.readFileSync(file, 'utf8').replace("label: '入门应用'", "label: '主应用'");
+    const starter = appsEntries(fs.readFileSync(path.join(STARTER_SRC, TRANSLATIONS, 'zh-Hans.translation.ts'), 'utf8'), file);
+    expect(appsEntries(drifted, file)[0].entry).not.toBe(starter[0].entry);
+  });
+});

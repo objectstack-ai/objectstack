@@ -225,7 +225,7 @@ const namespacedLiteralRe = (ns: string, flags: string) =>
 // Every UNQUOTED property key that IS a name under `ns`: `<ns>_x:` standing
 // where a key stands — at the start of a line, or after whitespace, `{` or
 // `,`. A translation bundle is keyed this way (`objects: { <ns>_company: {`,
-// `apps: { <ns>_main_app: {`), and a key left on the template's namespace
+// `apps: { <ns>_getting_started_app: {`), and a key left on the template's namespace
 // translates, in the scaffolded project, an object that no longer exists:
 // every language falls back to the source. The match carries its lead and
 // its colon, so the stale check below can judge a whole key the way it

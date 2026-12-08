@@ -234,7 +234,7 @@ describe('a translation bundle moves with the namespace', () => {
     "      label: '連絡先',",
     '    },',
     '  },',
-    "  apps: { blank_main_app: { label: 'メイン' } },",
+    "  apps: { blank_getting_started_app: { label: '入門アプリ' } },",
     '};',
     '',
   ].join('\n');
@@ -246,7 +246,7 @@ describe('a translation bundle moves with the namespace', () => {
     expect(after).not.toMatch(/blank_/);
     expect(after).toContain('    my_app_company: {');
     expect(after).toContain('    my_app_contact: {');
-    expect(after).toContain('apps: { my_app_main_app: {');
+    expect(after).toContain('apps: { my_app_getting_started_app: {');
     expect(findStaleNamespacePrefixes(path.join(dir, 'src'), 'blank', 'my_app')).toEqual([]);
   });
 

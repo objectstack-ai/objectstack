@@ -120,7 +120,7 @@ export const es: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Aplicación de inicio',
+      label: 'Primeros pasos',
       description: 'Empresas, contactos y artículos de ayuda, con las tareas y notas de la plataforma en el menú.',
     },
   },

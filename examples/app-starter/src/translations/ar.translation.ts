@@ -109,7 +109,7 @@ export const ar: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'تطبيق البداية',
+      label: 'البدء',
       description: 'الشركات وجهات الاتصال ومقالات المساعدة، مع مهام المنصة وملاحظاتها في القائمة.',
     },
   },

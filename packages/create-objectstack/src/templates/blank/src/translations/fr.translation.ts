@@ -112,6 +112,9 @@ export const fr: TranslationData = {
     },
   },
   apps: {
-    blank_main_app: { label: 'Principal' },
+    blank_getting_started_app: {
+      label: 'Premiers pas',
+      description: 'Entreprises, contacts et articles d\'aide, avec les tâches et notes de la plateforme dans le menu.',
+    },
   },
 };

@@ -105,7 +105,7 @@ export const zhHant: TranslationData = {
     },
   },
   apps: {
-    biz_app: { label: '起步應用', description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。' },
+    biz_app: { label: '入門應用', description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。' },
   },
   datasets: {
     biz_company_metrics: {
