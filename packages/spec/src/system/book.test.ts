@@ -594,6 +594,20 @@ describe('resolveDocAudienceReader — a book\'s audience claim reaches only the
     expect(reader.address('missing_doc')).toBe(false);
     expect(resolveDocAudienceReader([], [], member).address('missing_doc')).toBe(true);
   });
+
+  it.each([
+    ['pinned page', { key: 'uncategorized', label: 'Misc', pages: [NAME] }],
+    ['include rule', { key: 'uncategorized', label: 'Misc', include: NAME }],
+  ])('a group keyed `uncategorized` (%s) claims nothing, on every reading of the claim', (_, group) => {
+    const book = { name: 'alpha_manual', audience: 'public' as const, packageId: PKG, groups: [group] };
+    const corpus = [own];
+    // The tree still places the doc; the claim and the audience do not move.
+    expect(resolveBookTree(book, corpus, PKG).groups.map((g) => g.entries.map((e) => e.doc))).toEqual([[NAME]]);
+    expect([...resolveBookClaimedDocs(book, corpus, PKG)]).toEqual([]);
+    expect(resolveDocAudiences([book], corpus).get(NAME)).toEqual(['org']);
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.address(NAME), reader.name(NAME)]).toEqual([false, false, false]);
+  });
 });
 
 // ── Inline translation maps retired in 17.0.0 (#4667, ADR-0049) ─────────────

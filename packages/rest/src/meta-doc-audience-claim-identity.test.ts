@@ -15,6 +15,9 @@
  *
  * the plain read (bare and `?package=`), the `/meta/doc` list, the book tree
  * and the app-nav `doc` arm. CONTROL: alpha's own doc reads as its book says.
+ *
+ * And with two packages holding the name, the list lists exactly the docs
+ * their by-name reads serve, however the list read is narrowed.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -77,7 +80,10 @@ function setup(opts: SetupOpts) {
     const protocol: any = {
         getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
         getMetaTypes: vi.fn().mockResolvedValue([]),
-        getMetaItems: vi.fn(async ({ type }: any) => clone(byType[singular(type)] ?? [])),
+        // A list read honours the scope and the names the route hands the store.
+        getMetaItems: vi.fn(async ({ type, packageId, names }: any) => clone((byType[singular(type)] ?? [])
+            .filter((i: any) => !packageId || i._packageId === packageId)
+            .filter((i: any) => !Array.isArray(names) || names.includes(i.name)))),
         getMetaItem: vi.fn(async ({ type, name, packageId }: any) => {
             const named = (byType[singular(type)] ?? []).filter((i: any) => i.name === name);
             const found = packageId
@@ -193,5 +199,71 @@ describe('CONTROL: with no namesake, the package\'s doc reads as its book says o
         const rest = setup({ books: [alphaManual('org'), envManual({ permissionSet: 'env_ops' })], docs: [ALPHA_DOC] });
         // The environment book pins a name only the package holds: the package's doc carries both audiences.
         expect(navDocs((await getApp(rest)).body?.item)).toEqual([NAME]);
+    });
+});
+
+// ── One verdict per doc on every door, however the list is narrowed ─────────
+
+const BETA = 'com.qa.beta';
+const BETA_BODY = 'The beta package guide.';
+const BETA_DOC = { name: NAME, label: 'beta doc', content: BETA_BODY, _packageId: BETA };
+
+/** A package's book claiming the shared name in `form`. */
+const packageManual = (pkg: string, name: string, form: 'pinned page' | 'include rule', audience: unknown) => ({
+    name, label: name, audience, _packageId: pkg,
+    groups: [form === 'pinned page' ? { key: 'start', label: 'Start', pages: [NAME] } : { key: 'start', label: 'Start', include: NAME }],
+});
+
+const DIRECTIONS = [
+    {
+        direction: 'public, anonymous caller',
+        anonymous: true,
+        books: (form: 'pinned page' | 'include rule') => [packageManual(ALPHA, 'alpha_manual', form, 'public')],
+    },
+    {
+        direction: 'gated, member outside the gate',
+        anonymous: false,
+        books: (form: 'pinned page' | 'include rule') => [
+            packageManual(ALPHA, 'alpha_manual', form, 'org'),
+            packageManual(BETA, 'beta_manual', form, { permissionSet: 'beta_ops' }),
+        ],
+    },
+];
+const FORMS = ['pinned page', 'include rule'] as const;
+const NARROWINGS: { narrowing: string; query: Record<string, string>; holds: string[] }[] = [
+    { narrowing: 'no narrowing', query: {}, holds: [ALPHA, BETA] },
+    { narrowing: 'scoped to the claiming package', query: { package: ALPHA }, holds: [ALPHA] },
+    { narrowing: 'scoped to the other holder', query: { package: BETA }, holds: [BETA] },
+    { narrowing: 'named', query: { names: NAME }, holds: [ALPHA, BETA] },
+    { narrowing: 'scoped to the other holder and named', query: { package: BETA, names: NAME }, holds: [BETA] },
+];
+const LABEL_OF: Record<string, string> = { [ALPHA]: 'alpha doc', [BETA]: 'beta doc' };
+
+describe.each(DIRECTIONS)('two packages hold one name ($direction): the list serves exactly what the by-name reads serve', ({ anonymous, books }) => {
+    describe.each(FORMS)('the claiming book places the name by a %s', (form) => {
+        const rig = () => setup({ books: books(form), docs: [ALPHA_DOC, BETA_DOC], anonymous });
+
+        it('the by-name read serves the claiming package\'s doc and refuses the other holder\'s', async () => {
+            const rest = rig();
+            const alpha = await readDoc(rest, { package: ALPHA });
+            expect([alpha.statusCode, alpha.body?.item?.label]).toEqual([200, 'alpha doc']);
+            const beta = await readDoc(rest, { package: BETA });
+            expect(envelope(beta)).toEqual(anonymous
+                ? { status: 401, code: 'UNAUTHENTICATED' }
+                : { status: 403, code: 'PERMISSION_DENIED' });
+            expect(JSON.stringify(beta.body ?? null)).not.toContain(BETA_BODY);
+        });
+
+        it.each(NARROWINGS)('$narrowing: the list agrees with the by-name reads', async ({ query, holds }) => {
+            const rest = rig();
+            const servedByName: string[] = [];
+            for (const pkg of holds) {
+                if ((await readDoc(rest, { package: pkg })).statusCode === 200) servedByName.push(LABEL_OF[pkg]);
+            }
+            const res = await call(rest, '/:type', { type: 'doc' }, { include: 'content', ...query });
+            expect([res.statusCode, listedLabels(res.body)]).toEqual([200, servedByName]);
+            expect(servedByName).toEqual(holds.includes(ALPHA) ? ['alpha doc'] : []);
+            expect(JSON.stringify(res.body ?? null)).not.toContain(BETA_BODY);
+        });
     });
 });

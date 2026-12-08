@@ -416,12 +416,13 @@ function oneDocPerName(matched: readonly ResolverDoc[], scope?: string): Resolve
  *    a doc a SIBLING book places is placed, not "left unplaced" (§6.4), so
  *    it is not this book's orphan — two books splitting one package's docs
  *    (by audience, §6.7) no longer list each other's pages under
- *    *Uncategorized*. The judge is `resolveBookClaimedDocs` over each book,
- *    the very claim set `resolveDocAudiences` unions audiences over, so the
- *    catch-all only ever SHRINKS: a sibling's docs leave it and appear
- *    nowhere new. That claim set excludes the *Uncategorized* group, so the
- *    §6.7 audience union cannot move. Without `books` only this book's own
- *    groups judge, as before.
+ *    *Uncategorized*. The judge is the one claim pass over each book
+ *    ({@link claimsPerBook}), the very claim set `resolveDocAudiences` and
+ *    {@link resolveDocAudienceReader} union audiences over, so the catch-all
+ *    only ever SHRINKS: a sibling's docs leave it and appear nowhere new.
+ *    That claim set excludes every group keyed `uncategorized`, so the §6.7
+ *    audience union cannot move. Without `books` only this book's own groups
+ *    judge, as before.
  */
 export function resolveBookTree(
   book: Book,
@@ -435,8 +436,10 @@ export function resolveBookTree(
 /**
  * {@link resolveBookTree}'s one pass, with the docs the book CLAIMS — the doc
  * objects of `docs` its groups placed (rule, explicit `group`, pinned page or
- * `...` rest), the synthetic *Uncategorized* group excluded — so the tree and
- * the audience claim never resolve a name apart.
+ * `...` rest), every group keyed `uncategorized` excluded, the synthetic one
+ * and an authored one alike, exactly as {@link resolveBookClaimedDocs}
+ * excludes them — so the tree and the audience claim never resolve a name
+ * apart, and the claim reads the names that function reads.
  */
 function resolveBook(
   book: Book,
@@ -451,10 +454,15 @@ function resolveBook(
 
   const claimed = new Set<string>();
   const claims = new Set<ResolverDoc>();
+  // A group keyed `uncategorized` places docs in the tree but claims none,
+  // authored or synthetic — the set {@link resolveBookClaimedDocs} reads.
+  const claim = (group: BookGroup, d: ResolverDoc): void => {
+    if (group.key !== UNCATEGORIZED_KEY) claims.add(d);
+  };
   const byName = docsByName(docs);
-  const pinnedDoc = (name: string, scope?: string): ResolverDoc | undefined => {
+  const pinnedDoc = (group: BookGroup, name: string, scope?: string): ResolverDoc | undefined => {
     const d = docInScope(byName.get(name) ?? [], scope);
-    if (d) claims.add(d);
+    if (d) claim(group, d);
     return d;
   };
 
@@ -474,7 +482,7 @@ function resolveBook(
     members.sort(byOrderThenLabel);
     members.forEach((d) => {
       claimed.add(d.name);
-      claims.add(d);
+      claim(group, d);
     });
     derivedMembers.set(group.key, members);
   }
@@ -502,15 +510,15 @@ function resolveBook(
           rest.sort(byOrderThenLabel);
           rest.forEach((d) => {
             claimed.add(d.name);
-            claims.add(d);
+            claim(group, d);
             entries.push(entryFromDoc(d));
           });
         } else if (typeof node === 'string') {
-          const d = pinnedDoc(node, scope);
+          const d = pinnedDoc(group, node, scope);
           claimed.add(node);
           entries.push(d ? entryFromDoc(d) : { doc: node }); // missing doc → renderer shows "not found"
         } else if (node.doc) {
-          const d = pinnedDoc(node.doc, scope);
+          const d = pinnedDoc(group, node.doc, scope);
           claimed.add(node.doc);
           entries.push({
             ...(d ? entryFromDoc(d) : { doc: node.doc }),
@@ -656,7 +664,8 @@ export interface AudienceBook extends Book {
  * ({@link resolveBook}). `resolveDocAudiences` and
  * {@link resolveDocAudienceReader} union audiences over it and
  * `resolveBookTree`'s orphan pass reads its union ({@link claimedByBooks}),
- * so none of them judges "claimed" apart.
+ * so none of them judges "claimed" apart; its names are the names
+ * {@link resolveBookClaimedDocs} answers for the docs `docs` holds.
  */
 function* claimsPerBook(
   books: readonly AudienceBook[],
@@ -733,8 +742,10 @@ export interface DocAudienceReader {
    * A doc a read serves, by its identity — its owning package and its name, the
    * envelope it is served under. A package book's claim reaches its own
    * package's doc, never a namesake: the environment's own doc of the name
-   * keeps `'org'` unless a book claims IT. A doc absent from the corpus is
-   * judged as if it were in it.
+   * keeps `'org'` unless a book claims IT. A doc absent from the corpus: a
+   * name the corpus does not hold reads `'org'`; otherwise the doc is judged
+   * as a doc of that package and name carrying no placement keys, listed
+   * after the corpus — never wider than the name's union.
    */
   doc(doc: DocIdentity): boolean;
   /**
