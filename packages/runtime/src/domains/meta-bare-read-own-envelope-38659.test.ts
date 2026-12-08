@@ -10,10 +10,20 @@
 // keeps reporting both refused. Pinned in every cell: one holder and two
 // holders, each in both registration orders, on the runtime dispatcher, on
 // `RestServer`'s registered handler and in process (`protocol.getMetaItem`),
-// for both forms of the environment's entry (a stamp-less registration in the
-// registry's bare slot, and a package-less stored row hydrated as the
-// hydrator lays it when it reads the row before the artifacts). CONTROL: each
-// holder's exact address (`?package=X`) reads X's doc under X's envelope.
+// for every form of the environment's entry (a stamp-less registration in the
+// registry's bare slot, and a package-less stored row in both hydration
+// orders: registered before the artifacts then hydrated, and hydrated after
+// them). CONTROL: each holder's exact address (`?package=X`) reads X's doc
+// under X's envelope.
+//
+// [#38952, ruling 7380913307 (B), ADR-0131 D6, ADR-0150 D4] …except a
+// package-less STORED row beside exactly one enabled holder: it is that
+// holder's unserved leftover, not the environment's entry. In both hydration
+// orders every read naming no package (the plain read on the three
+// transports, `/layers` and `/published` on both, the registry's read and the
+// metadata facade's) answers the holder's doc under the holder's envelope, and
+// the row stays at rest. ⛔ The stamp-less registration (no stored row) and
+// every entry beside two or more holders keep the environment's envelope.
 //
 // Booted the way `createStandaloneStack` composes a compiled artifact, as the
 // sibling `meta-disabled-holder-artifact-door.test.ts` rig is.
@@ -79,9 +89,9 @@ async function bootArtifactKernel(order: readonly string[], ships: readonly stri
 
 const errorCodeOf = (body: any): unknown => (body?.error && typeof body.error === 'object' ? body.error.code : body?.code);
 
-/** The plain read on the runtime dispatcher. */
-async function viaDispatcher(kernel: ObjectKernel, query: Record<string, string>) {
-    const path = `/meta/doc/${NAME}`;
+/** The plain read (or, with `suffix`, its `/layers` or `/published` twin) on the runtime dispatcher. */
+async function viaDispatcher(kernel: ObjectKernel, query: Record<string, string>, suffix = '') {
+    const path = `/meta/doc/${NAME}${suffix}`;
     const dispatcher = new HttpDispatcher(kernel as any, undefined, { enforceProjectMembership: false });
     (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
     try {
@@ -93,8 +103,8 @@ async function viaDispatcher(kernel: ObjectKernel, query: Record<string, string>
     }
 }
 
-/** The plain read on `RestServer`, through its registered handler. */
-async function viaRest(booted: Booted, query: Record<string, string>) {
+/** The plain read (or, with `suffix`, its `/layers` or `/published` twin) on `RestServer`, through its registered handler. */
+async function viaRest(booted: Booted, query: Record<string, string>, suffix = '') {
     const noop = () => {};
     const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
     const rest: any = new RestServer(server as any, booted.kernel.getService('protocol') as any, { api: { requireAuth: false } } as any);
@@ -102,13 +112,13 @@ async function viaRest(booted: Booted, query: Record<string, string>) {
     rest.objectQLProvider = async () => booted.engine;
     rest.metadataServiceProvider = async () => booted.kernel.getService('metadata');
     rest.registerRoutes();
-    const handler = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type/:name')?.handler;
-    expect(handler, 'precondition: RestServer registers GET /meta/:type/:name').toBeTruthy();
+    const handler = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `/api/v1/meta/:type/:name${suffix}`)?.handler;
+    expect(handler, `precondition: RestServer registers GET /meta/:type/:name${suffix}`).toBeTruthy();
     const res: any = { statusCode: 200, body: undefined };
     res.status = (code: number) => { res.statusCode = code; return res; };
     res.json = (out: unknown) => { res.body = out; return res; };
     res.header = () => res; res.setHeader = noop; res.send = () => res; res.end = () => res;
-    await handler({ method: 'GET', path: `/api/v1/meta/doc/${NAME}`, params: { type: 'doc', name: NAME }, headers: {}, query }, res);
+    await handler({ method: 'GET', path: `/api/v1/meta/doc/${NAME}${suffix}`, params: { type: 'doc', name: NAME }, headers: {}, query }, res);
     return { status: res.statusCode as number, body: res.body?.data ?? res.body };
 }
 
@@ -131,6 +141,16 @@ async function plainReads(booted: Booted, query: Record<string, string> = {}) {
         { door: `rest doc/${NAME}${at}`, ...(await viaRest(booted, query)) },
         { door: `in-process getMetaItem doc/${NAME}${at}`, ...(await inProcess(booted, query)) },
     ];
+}
+
+/** The `/layers` and `/published` doors of the doc, naming no package, on both transports. */
+async function layerAndPublishedReads(booted: Booted) {
+    const answers: Array<{ door: string; status: number | undefined; body: any }> = [];
+    for (const suffix of ['/layers', '/published'] as const) {
+        answers.push({ door: `dispatcher doc/${NAME}${suffix}`, ...(await viaDispatcher(booted.kernel, {}, suffix)) });
+        answers.push({ door: `rest doc/${NAME}${suffix}`, ...(await viaRest(booted, {}, suffix)) });
+    }
+    return answers;
 }
 
 /** What an answer says about whose item it is: its body's stamp and its envelope. */
@@ -246,11 +266,28 @@ describe.each([
                         .toEqual([answer.door, 200, labelOf(holder), holder, 'package', holder, 'package']);
                     expect(JSON.stringify(answer.body), answer.door).not.toContain('environment doc');
                 }
+                // `/layers` and `/published` naming no package answer the holder's
+                // doc too: its code layer is the effective one, under its envelope.
+                // `/layers` still reports the row at rest as its stored overlay
+                // layer, the stored fact it reads whether or not a read adopts it.
+                for (const answer of await layerAndPublishedReads(booted!)) {
+                    const served = answer.door.endsWith('/layers') ? answer.body?.effective : answer.body;
+                    expect([answer.door, answer.status, served?.label, served?._packageId, served?._provenance], JSON.stringify(answer.body))
+                        .toEqual([answer.door, 200, labelOf(holder), holder, 'package']);
+                    if (answer.door.endsWith('/layers')) {
+                        expect([answer.door, answer.body?.code?.label, answer.body?.packageId, answer.body?.provenance, answer.body?.overlay?.label])
+                            .toEqual([answer.door, labelOf(holder), holder, 'package', 'environment doc']);
+                    }
+                }
                 // The registry's own read and the facade read agree with the doors.
                 const direct: any = booted!.engine.registry.getItem('doc', NAME);
                 expect([direct?.label, direct?._packageId], 'registry.getItem').toEqual([labelOf(holder), holder]);
                 const facade: any = await booted!.kernel.getService<any>('metadata').get('doc', NAME);
                 expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(holder), holder]);
+                // The row is declined by the judgment the sealed sibling types'
+                // rows are declined by, the reads' own predicate.
+                const protocol = booted!.kernel.getService<any>('protocol');
+                expect(protocol.declinesStoredRow('doc', NAME, { type: 'doc', package_id: null, metadata: { name: NAME, label: 'environment doc' } }), 'declinesStoredRow').toBe(true);
                 // The row stays at rest, untouched.
                 const rows: any[] = await booted!.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } } as any);
                 expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), 'the stored row').toEqual([[null, 'active', 'environment doc']]);
