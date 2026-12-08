@@ -11,6 +11,7 @@
 - 轮次记录按车道计欠 L2 逾一轮 head 数并点名车道(`check-owed-reviews.mjs`),只报 ⛔ 不接审。
 - 每日看板与轮次记录列「待维护者」:当前里程碑已清专题(注小结贴否),逐张 open `needs-user-decision` 与 `pm:awaiting-maintainer` 卡(注入态以来卡龄);读数非门禁。
 - 每轮两仓 `check-owed-reviews.mjs --decisions` 的 `ruled` 卡记裁决 id 与龄;车道信箱缺该 id 的 `Notify: ruling` 才代敲;两轮仍在入当轮唯一推维护者;维护者于本席会话所裁自出箱。
+- 每轮两仓跑 `scripts/pm/check-pr-ruling-ref.mjs --round --since=上轮时刻`,轮次记录带「无记录的决策」行(零或清单):出箱或执行 PR 已合而无裁决记录者,敲持该线程的席位补录。
 - UTC 3 倍数时轮次记录报 24h 流量:卡新建/关闭/净增,合并 PR 数,open p1,引 L2 审核新卡数。
 - 析取 ①全裸(无 `pm:*`/`needs-user-decision`/`area:*`);② `pm:queue` 无 `area:*`(仅多车道仓);
 - ③ `area:*` 无 pm-state;④ `pm:queue`+`area:*` 无 `priority:*`;②③④ 只取 `updated_at` 早于 ~2min。
@@ -61,6 +62,7 @@
 - 首触复核 area、type(中继 `issue_patch` 写)、级与 `Source:`(核不出即 `fleet`),错即改并留原值。
 - 写门逐次核退出码(先重定向再取,⛔ 不经过滤管道),非零同轮处置;评论中过去时刻写 `{{WAS:…}}` 形。
 - 有 assignee 或 `Claim:` 的卡首触入 `pm:dispatched`,⛔ 不入 `pm:queue`;sweep ①–⑤ 行卡印 assignee。
+- 请裁行(sweep 的 asks 行):卡、专题或挂链 PR 正文请维护者确认或择一而其卡无 `needs-user-decision` ⇒ 首触移入决策箱,其下每张执行卡同笔 `pm:blocked`+`Blocked-by: #决策卡`,已 assign 或已认领亦然;⛔ 不写 `pm:dispatched`(`label-write.mjs` 拒);只是引述 ⇒ 入引号或代码段。
 - 首触与解锁扫描照 SKILL.md 挡路卡行核级,低即升、行首 `Ruling-ref:` 记。
 - type 照北极星第 2 条逐卡定:`pm:epic`/`tracking` 卡不带;运维、验证与维护者动作卡 ⇒ `Task`。
 - 维护者或外部人立卡首触补齐(照 `filing-gate.md`);日对账扫缺 `area:*` 或 type 的公开卡补齐。
