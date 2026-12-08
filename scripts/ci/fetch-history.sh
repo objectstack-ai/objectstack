@@ -57,6 +57,35 @@
 # printed only when it ends, and the step timeout kills this script first.
 # The step's `timeout-minutes` stays the outer wall, unchanged.
 #
+# ⭐ BLOBLESS: THE UNSHALLOW TAKES EVERY COMMIT AND TREE, BUT NO OLD BLOB (#40427).
+# The unshallow asks for `--filter=blob:none`, which also records origin as a
+# promisor remote (partialclonefilter blob:none). Every history reader's answer
+# is unchanged, because the commit graph and every tree are complete; a blob a
+# reader asks for at another commit is fetched when it is read. A full clone is
+# left as it is. Measured by the probe (#40374, report 7516430536): byte-identical
+# reader output on 9 real heads (select-shard-packages.sh, turbo --affected,
+# plan-test-core-shards, select-affected-tests, lockfile-integrity, i18n-drift,
+# the Type Check UI scope, spec's anchor reads); in a container the fetch went
+# from p50 116.4 s to 16.1 s, and the pack from 744 MiB to 107 MiB, against a
+# runner p50 of 73 s today, most of it spent resolving deltas. Every
+# depth-bounded variant failed that identity check, so the history stays whole.
+#
+# ACCEPTED RISK: a lazy blob read is a network read AFTER this loop, with no
+# retry of its own. The readers that make one: spec's build (its anchor keys,
+# `git show` of authorable-surface/*.json at the merge base and at the
+# committed baseRev, about 14 files per rev, +~5 s on an uncached build, run
+# under a 60 s timeout), check:lockfile-integrity (pnpm-lock.yaml at the merge
+# base) and check:i18n-drift (the locale packs at the base); the others stayed
+# within 0.3 s. Not prefetched here, because the revs that matter are spec's
+# own: its anchor is the merge base OR the baseRev named in
+# packages/spec/authorable-surface.base.json, which only build-schemas.ts
+# resolves, and a second copy of that resolution in this script would drift
+# from it; prefetching the merge base alone would still leave baseRev lazy.
+# A failed lazy read is loud, never a wrong answer: spec's build exits 1, and
+# lockfile-integrity exits 2 ("A reading that could not be taken is NOT a clean
+# lockfile"), so the job goes red and a re-run clears it. The workflows'
+# GIT_HTTP_LOW_SPEED_* bound applies to those reads too.
+#
 # Inputs: PR_BASE_REF (empty on push and merge_group); GIT_HTTP_LOW_SPEED_LIMIT
 # and GIT_HTTP_LOW_SPEED_TIME (the workflows' values; defaults below). Test
 # knobs, for the self-test only: FETCH_HISTORY_STALL_SECONDS and
@@ -147,7 +176,7 @@ echo "Each attempt ends when it moves under $GIT_HTTP_LOW_SPEED_LIMIT bytes/s fo
 attempt=1
 while :; do
   deepen=()
-  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow --filter=blob:none); fi
   echo "Attempt $attempt of $ATTEMPTS: git fetch --progress --no-tags ${deepen[*]:-} origin $head ${refspecs[*]}"
   if fetch_once fetch --progress --no-tags ${deepen[@]+"${deepen[@]}"} origin "$head" "${refspecs[@]}"; then
     break
@@ -159,4 +188,4 @@ while :; do
   sleep $((attempt * RETRY_SLEEP))
   attempt=$((attempt + 1))
 done
-echo "History: $(git rev-list --count HEAD) commit(s) behind HEAD, shallow=$(git rev-parse --is-shallow-repository), no tags, refs: $(git for-each-ref --format='%(refname)' refs/remotes | tr '\n' ' ')"
+echo "History: $(git rev-list --count HEAD) commit(s) behind HEAD, shallow=$(git rev-parse --is-shallow-repository), promisor=$(git config --get remote.origin.promisor || echo false), no tags, refs: $(git for-each-ref --format='%(refname)' refs/remotes | tr '\n' ' ')"
