@@ -15,6 +15,7 @@ import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
 } from './approval-service.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
+import { ApproverHolders } from './approval-service/approver-holders.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
@@ -7788,6 +7789,127 @@ describe('ApprovalActors — the service\'s one actors module', () => {
       expect((await svc.getRequest(req.id, ALICE))?.id).toBe(req.id);
       expect(due).toHaveBeenCalledTimes(1);
       expect(callers).toHaveBeenCalled();
+    });
+  });
+});
+
+// ── ApproverHolders: who holds a group an approver names ──
+//
+// `approval-service/approver-holders.ts`. The service builds one, hands it its
+// own system context, and asks it wherever a slot expands, so these pins drive
+// the module through the service: the service holds exactly one instance and
+// its expansions route through THAT instance (breaking a method on it changes
+// what the door answers, the positive control for every test that calls the
+// module through the service); every holder read carries the service's own
+// system context, passed in rather than declared again; and the late-bound
+// queue service is read when the module asks, so a slot filled after
+// construction is the one in force.
+describe('ApproverHolders — the service\'s one holders module', () => {
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(Date.parse('2026-01-15T10:00:00Z') + (n++) * 1000) },
+      ...extra,
+    });
+    return { engine, svc, holders: (svc as any).holders as ApproverHolders };
+  };
+  const open = (approvers: any[], recordId = 'opp1') => ({
+    ...openInput([], { recordId, runId: `run_${recordId}`, record: { id: recordId } }),
+    config: { approvers, behavior: 'first_response', lockRecord: false },
+  });
+
+  it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
+    const { svc, holders } = build();
+    expect(holders).toBeInstanceOf(ApproverHolders);
+    expect((svc as any).holders).toBe(holders);
+    expect(build().holders).not.toBe(holders);
+  });
+
+  it('every holder read carries the service\'s own system context, the same object its other reads pass', async () => {
+    const { engine, svc, holders } = build();
+    engine._tables['sys_team'] = [{ id: 'tm1', organization_id: 't1' }];
+    engine._tables['sys_team_member'] = [{ id: 'm1', team_id: 'tm1', user_id: 'alice' }];
+    engine._tables['sys_member'] = [{ id: 's1', user_id: 'alice', organization_id: 't1' }];
+    engine._tables['sys_business_unit'] = [{ id: 'bu1', organization_id: 't1', active: true }];
+    engine._tables['sys_business_unit_member'] = [{ id: 'bm1', business_unit_id: 'bu1', user_id: 'bob', organization_id: 't1' }];
+    expect(await holders.expandTeamUsers('tm1', 't1')).toEqual(['alice']);
+    expect(await holders.expandBusinessUnitUsers('bu1', 't1')).toEqual(['bob']);
+    const holderReads = engine._finds.filter((f) => /^sys_(team|team_member|member|business_unit|business_unit_member)$/.test(f.object));
+    expect(holderReads.map((f) => f.object)).toEqual(
+      expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
+    );
+    // A read the service still makes itself: the manager lookup.
+    const before = engine._finds.length;
+    await (svc as any).lookupManager('alice', null);
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
+    expect(own.isSystem).toBe(true);
+    for (const read of holderReads) expect(read.options.context).toBe(own);
+  });
+
+  describe('the queue service is read when the module asks', () => {
+    it('a queue service put in the service\'s slot after construction is the one the module expands through', async () => {
+      const { svc, holders } = build();
+      expect(holders.queueSource()).toBeUndefined();
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual([]);
+      (svc as any).ownershipQueues = () => ({ expandMembers: async (name: string) => (name === 'billing' ? ['carol'] : []) });
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual(['carol']);
+      const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'billing' }]), CTX) as any;
+      expect(req.pending_approvers).toEqual(['carol']);
+    });
+
+    it('replaces a queue service given at construction, and a slot whose service throws expands to nobody', async () => {
+      const { svc, holders } = build({ ownershipQueues: () => ({ expandMembers: async () => ['dave'] }) });
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual(['dave']);
+      (svc as any).ownershipQueues = () => ({ expandMembers: async () => ['u9'] });
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual(['u9']);
+      (svc as any).ownershipQueues = () => { throw new Error('not registered yet'); };
+      expect(holders.queueSource()).toBeUndefined();
+    });
+  });
+
+  describe('the expansions route through the one instance (positive controls)', () => {
+    it('expandTeamUsers: a slate planted on the module is the team approver\'s slate at openNodeRequest', async () => {
+      const { engine, svc, holders } = build();
+      engine._tables['sys_team_member'] = [{ id: 'm1', team_id: 'tm1', user_id: 'alice' }];
+      const real = await svc.openNodeRequest(open([{ type: 'team', value: 'tm1' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['alice']);
+      (holders as any).expandTeamUsers = async () => ['bob'];
+      const planted = await svc.openNodeRequest(open([{ type: 'team', value: 'tm1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['bob']);
+    });
+
+    it('expandBusinessUnitUsers: a slate planted on the module is the department approver\'s slate', async () => {
+      const { svc, holders } = build();
+      const unstaffed = await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_real'), CTX) as any;
+      expect(unstaffed.pending_approvers).toEqual(['department:bu1']);
+      (holders as any).expandBusinessUnitUsers = async () => ['carol'];
+      const planted = await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['carol']);
+    });
+
+    it('readHoldersToCompletion: the position expansion that stays on the service reads its holders through the module', async () => {
+      const { engine, svc, holders } = build();
+      engine._tables['sys_user_position'] = [{ id: 'up1', position: 'sales_manager', user_id: 'alice', organization_id: 't1' }];
+      expect(await (svc as any).expandPositionUsers('sales_manager', 't1')).toEqual(['alice']);
+      const asked: string[] = [];
+      (holders as any).readHoldersToCompletion = async (object: string) => { asked.push(object); return ['dave']; };
+      expect(await (svc as any).expandPositionUsers('sales_manager', 't1')).toEqual(['dave']);
+      expect(asked).toEqual(['sys_user_position', 'sys_member']);
+    });
+
+    it('readTeamRow and businessUnitIsLive: a decision output\'s team and department are checked through the module', async () => {
+      const { svc, holders } = build();
+      const refusal = (kind: string, value: string) => (svc as any).decisionOutputValueRefusal(kind, value, 't1');
+      expect(await refusal('team', 'tm1')).toBe('names no team');
+      expect(await refusal('department', 'bu1')).toBe('names no active department in this request\'s organization');
+      (holders as any).readTeamRow = async () => ({ id: 'tm1', organization_id: 't1' });
+      (holders as any).businessUnitIsLive = async () => true;
+      expect(await refusal('team', 'tm1')).toBeUndefined();
+      expect(await refusal('department', 'bu1')).toBeUndefined();
+      (holders as any).readTeamRow = async () => ({ id: 'tm1', organization_id: 't2' });
+      expect(await refusal('team', 'tm1')).toBe('is a team of another organization');
     });
   });
 });
