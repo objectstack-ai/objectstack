@@ -6532,7 +6532,13 @@ export function selfTest() {
         return spawnSync(process.execPath, [SELF_PATH, ...dry, '--comment=1', '--repo=o/r', `--file=${join(dir, 'b.md')}`], { encoding: 'utf8', env });
       };
       const unsigned = run('Hello {{NOW}}\n');
-      const rows = () => readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      const rows = () => {
+        try {
+          return readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        } catch {
+          return [];
+        }
+      };
       const first = rows()[0] ?? {};
       t('⭐ the ledger line: a refused comment appends tool, target, exit, class and the refusal\'s first line', eq([unsigned.status, rows().length, first.tool, first.target, first.exit, first.class, String(first.prescription).includes('REFUSED')], [EXIT_REFUSED, 1, 'post-stamped', 'o/r#1', EXIT_REFUSED, 'refused', true]));
       const stale = run(REC('Writes: 0 · refused: 0'), ['--dry-run']);
