@@ -45,6 +45,8 @@ describe('sys_audit_log.action option labels', () => {
       'dataset_query',
       // #33918: a new value, added writer-first; no existing value moved.
       'scim_manager_unresolved',
+      // #40300: `restore` back writer-first (recycle-bin restore), appended; no existing value moved.
+      'restore',
     ]);
   });
 

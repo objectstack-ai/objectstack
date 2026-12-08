@@ -3254,6 +3254,8 @@ const zhHant = {
         presets: '預設',
         presetOtherSource: '此檢視讀取的是其他資料來源。',
         presetFilterUnsupported: '此檢視的篩選條件無法在此應用：{{message}}',
+        showInternalTrail: '顯示內部記錄',
+        showInternalTrailHint: '同時列出平台在每次操作旁寫下的記錄：設定項的儲存值、設定歷史、中繼資料儲存與版本。',
         action: '操作',
         allActions: '全部操作',
         object: '物件',
@@ -3486,6 +3488,8 @@ const zhHant = {
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
       noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
+      noDeliveryAdminHint: '你就是管理員？請在執行本系統的電腦上執行：',
+      noDeliveryAdminCommand: 'objectstack user set-password <你的郵箱>',
     },
     setPassword: {
       title: '設定一個備用密碼',
@@ -3550,6 +3554,8 @@ const zhHant = {
       or: '或',
       // objectui#3546 slice three.
       resendUnavailable: '本系統可能未配置郵件傳送服務。如果問題持續存在，請聯絡支援。',
+      noDeliveryTitle: '此處無法傳送驗證郵件',
+      noDeliveryDescription: '此部署不傳送郵件，因此驗證連結無法送達。請聯絡管理員：需要由管理員為你建立賬號，或准許你的賬號加入。',
     },
     setup: {
       welcomeTitle: '歡迎使用 ObjectStack',
@@ -4207,8 +4213,6 @@ const zhHant = {
   layout: {
     appSwitcher: {
       switchApplication: '切換應用',
-      currentApp: '當前應用',
-      otherApps: '其他應用',
       yourApps: '你的應用',
       searchApps: '搜尋應用…',
       noAppsMatch: '沒有匹配的應用',

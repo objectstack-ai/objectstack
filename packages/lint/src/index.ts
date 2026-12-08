@@ -1035,11 +1035,14 @@ export type {
 // option LABEL where the record holds the value (never fires, or refuses
 // every write when negated). #39722 — the same comparand in a field's own
 // rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's
-// `visibleWhen`), reported under its own id by the same rule.
+// `visibleWhen`), reported under its own id by the same rule. #39792 — the
+// same comparand in a display rule (`uiReadonlyWhen`, `settledWhen`,
+// `fieldGroups[].visibleWhen`, `inlineColumns[]` predicates), under its own id.
 export {
   validateValidationRuleOptionLabels,
   VALIDATION_CONDITION_OPTION_LABEL,
   FIELD_RULE_OPTION_LABEL,
+  DISPLAY_RULE_OPTION_LABEL,
 } from './validate-validation-rule-option-labels.js';
 export type { ValidationRuleOptionLabelFinding } from './validate-validation-rule-option-labels.js';
 
@@ -1117,6 +1120,7 @@ export type {
 export {
   validateAiToolReferences,
   AI_SKILL_TOOL_UNRESOLVED,
+  AI_SKILL_TOOL_WILDCARD,
   AI_SKILL_CONTEXT_UNKNOWN,
   AI_SKILL_CONTEXT_OMITTED,
 } from './validate-ai-tool-references.js';

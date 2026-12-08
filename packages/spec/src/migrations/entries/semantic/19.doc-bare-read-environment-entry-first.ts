@@ -17,19 +17,32 @@ import type { SemanticMigration } from '../../types.js';
 // environment's entry under the environment's own envelope (#38659): it once
 // wore the first registered holder's, a deviation this entry's acceptance
 // carried until that fix.
+//
+// Narrowed before 19.0.0 is stable (#38952, ruling 7380913307, ADR-0131 D6,
+// ADR-0150 D4): beside exactly ONE enabled holder a package-less STORED row of
+// the name is that holder's unserved leftover, never the environment's entry.
+// The boot hydration does not register it, in either order the row and the
+// package reach the registry, so every read naming no package answers the
+// holder's doc, the row stays at rest, and the boot report names it. The
+// environment's entry beside one holder is now only a doc registered with no
+// package and no stored row; beside two or more holders both forms still are.
 export const entry: SemanticMigration = {
   id: 'doc-bare-read-environment-entry-first',
   surface:
     'The read of a doc that names no package (GET /api/v1/meta/doc/NAME, GET /api/v1/meta/doc/NAME/layers, '
     + 'GET /api/v1/meta/doc/NAME/published, and the in-process item read and layered read with no packageId) for a '
-    + 'name one enabled package holds while the environment stores its own package-less doc of the same name '
-    + '(a doc registered with no package, or a package-less sys_metadata row once it is hydrated or saved into '
-    + 'the registry\'s bare slot; a row only the store holds is no such entry); and the in-process layered read '
-    + 'with no packageId of a doc two or more enabled packages hold with no such entry',
+    + 'name one or more enabled packages hold while the environment has its own package-less doc of the same name '
+    + '(a doc registered with no package; and, beside two or more enabled holders only, a package-less '
+    + 'sys_metadata row once it is hydrated or saved into the registry\'s bare slot; a row only the store holds is '
+    + 'no such entry, and beside exactly one enabled holder a package-less stored row is that holder\'s unserved '
+    + 'leftover, not the environment\'s entry); and the in-process layered read with no packageId of a doc two or '
+    + 'more enabled packages hold with no such entry',
   replacement:
     'To read the package\'s doc, name the package: GET /api/v1/meta/doc/NAME?package=PACKAGE (and the in-process '
     + 'reads with packageId) serve that package\'s own doc, beside the environment\'s entry or not. To read the '
-    + 'environment\'s entry, name no package. An in-process layered read that names no package of a doc two or more '
+    + 'environment\'s entry, name no package. To keep the wording of a package-less stored row beside one enabled '
+    + 'holder, which no read serves, save it as a declared override in the holder\'s paired customization package. '
+    + 'An in-process layered read that names no package of a doc two or more '
     + 'enabled packages hold now rejects with 409 RESOURCE_CONFLICT naming each holder in refusal.candidates, as the '
     + 'item read and every HTTP door already did; name the package there too.',
   reason:
@@ -38,12 +51,20 @@ export const entry: SemanticMigration = {
     + 'holder\'s doc while the registry and the metadata facade served the environment\'s entry, so the same name '
     + 'answered two different docs depending on which reader asked; beside two or more holders the doors already '
     + 'served the entry. The in-process layered read swallowed the refusal the item read gives two holders and served '
-    + 'the holder registered last, so its answer followed registration order. There is no mechanical rewrite: which '
-    + 'doc a caller meant is a judgement about that caller.',
+    + 'the holder registered last, so its answer followed registration order. Narrowed for a stored row beside one '
+    + 'holder (ruling 7380913307): a managed package\'s doc is sealed (ADR-0131 D6) and a package-less row bearing '
+    + 'a package-held name is that holder\'s customization, never a second item (ADR-0150 D4), so such a row is '
+    + 'the holder\'s unserved leftover, as it is for a page, app, dataset, book or mapping, and the holder\'s doc '
+    + 'answers whichever of the row and the package reached the registry first. There is no mechanical rewrite: '
+    + 'which doc a caller meant is a judgement about that caller.',
   acceptanceCriteria:
-    'For every doc name the environment stores a package-less entry of and one or more enabled packages hold: every '
-    + 'read that names no package answers the environment\'s entry, and GET /api/v1/meta/doc/NAME?package=PACKAGE '
-    + 'answers that package\'s doc. For every doc name two or more enabled packages hold with no such entry: every '
+    'For every doc name the environment has a package-less entry of (a doc registered with no package beside one or '
+    + 'more enabled holders, or a package-less stored row beside two or more): every read that names no package '
+    + 'answers the environment\'s entry, and GET /api/v1/meta/doc/NAME?package=PACKAGE answers that package\'s doc. '
+    + 'For every doc name exactly one enabled package holds and a package-less sys_metadata row also bears: in both '
+    + 'hydration orders every read that names no package (the HTTP doors, the registry read and the metadata facade '
+    + 'read) answers the holder\'s doc under the holder\'s envelope, the row is not registered and stays at rest, and '
+    + 'the boot report names it. For every doc name two or more enabled packages hold with no such entry: every '
     + 'read that names no package, the in-process layered read included, answers 409 RESOURCE_CONFLICT naming each '
     + 'holder, and each read naming a holder answers its own doc. The plain read naming no package serves the environment\'s '
     + 'entry under the environment\'s own envelope (no `_packageId`, the entry\'s own `_provenance`), never a holder\'s.',

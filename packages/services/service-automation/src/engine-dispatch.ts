@@ -1,0 +1,321 @@
+// Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#38905 item 2] The dispatch claims of `AutomationEngine`, and the state
+ * behind them: the persisted dispatch ledger and its in-process fallback, the
+ * two once-per-engine degradation flags, the run each caller's context last
+ * started, and the per-kernel scheduled-work policy. Missed scheduled runs are
+ * judged against that ledger here too.
+ *
+ * {@link DispatchModule} OWNS that state. The engine builds one in its
+ * constructor and keeps it in a private field; each public dispatch member of
+ * the engine is a one-line delegation to the method of the same name here, and
+ * the method's docblock on the engine is its contract. The module reads four
+ * things it does not own, each through a getter thunk or a forwarding arrow the
+ * engine hands its constructor, read at call time: the engine's logger, its
+ * flow map, its run store and run-log bound, and its run log writer.
+ *
+ * {@link slotKeyedRunStore} is not dispatch state: it is the run store's view,
+ * kept in this file as a free function until the suspension cluster moves.
+ *
+ * The module imports `engine.ts` for nothing, so the two modules form no
+ * evaluation cycle. `index.ts` re-exports nothing from this module.
+ */
+
+import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
+import type { FlowParsed } from '@objectstack/spec/automation';
+import { resolveScheduledWorkPolicy, type ScheduledWorkPolicy } from '@objectstack/types';
+import { describeThrownForLog } from './thrown-cause-diagnostics.js';
+import { qualifiedFlowKey, unfiledFlowKey, type FlowSlotTable } from './flow-slots.js';
+import { flowSlotRunStore } from './flow-slot-run-store.js';
+import { buildRunTrigger, missedRunId } from './engine-run-trigger.js';
+import type { SuspendedRunStore } from './engine-resume.js';
+import type { AutomationEngineOptions, ExecutionLogEntry } from './engine-run-log.js';
+import {
+    IN_PROCESS_DISPATCH_CLAIM_TTL_MS,
+    type FlowDispatchStore,
+    type FlowDispatchClaim,
+    type FlowDispatchOutcome,
+    type MissedScheduledRun,
+    type MissedRunOutcome,
+} from './engine-dispatch-store.js';
+
+/** The dispatch claims of one `AutomationEngine`, and the state they read. */
+export class DispatchModule {
+    /** [#19834] Per-kernel policy override; see {@link AutomationEngineOptions.scheduledWorkPolicy}. */
+    private readonly scheduledWorkPolicy: AutomationEngineOptions['scheduledWorkPolicy'];
+    /**
+     * Optional persisted dispatch-claim ledger (#10220). When set, `claim()`
+     * checks-and-records against `sys_flow_dispatch` so trigger dispatch dedup
+     * survives kernel rebuild; when absent, `claim()` degrades to the
+     * in-process map below — honestly, with a one-time warning.
+     */
+    private flowDispatchStore: FlowDispatchStore | null = null;
+    /**
+     * In-process dispatch-claim fallback: key → claim time (epoch ms) and the
+     * outcome it settled to (#14501), `null` while unsettled. Used when no
+     * persisted ledger is attached, and per-key when the ledger errors.
+     * Entries expire after {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS}.
+     */
+    private readonly inProcessDispatchClaims = new Map<
+        string,
+        { at: number; outcome: FlowDispatchOutcome | null }
+    >();
+    /**
+     * Whether this engine has already said its dispatch dedup is in-process
+     * only (#10220). Once per instance: a silent fallback hides a permanently
+     * weakened guarantee, but repeating it every sweep tick is log spam.
+     */
+    private dispatchClaimDegradationWarned = false;
+    /**
+     * [#14501] Whether this engine has already said that its attached ledger
+     * records no claim OUTCOMES — same once-per-instance reason as the field
+     * above: a silent fallback hides a permanently weakened guarantee,
+     * repeating it per replay is log spam.
+     */
+    private dispatchOutcomeDegradationWarned = false;
+    /**
+     * [ADR-0162 Execution item 8] The run each context object handed to
+     * `AutomationEngine#execute` last started, keyed by that object. A run that
+     * completes, fails or refuses inside the call answers no `runId` (the
+     * contract sets it on a paused run only), so a delegating node that must
+     * record the child run it started asks {@link runStartedFor} with the
+     * context it passed. Weakly held: an entry lives as long as the caller
+     * keeps its context.
+     */
+    private readonly runsStartedByContext = new WeakMap<object, string>();
+
+    /**
+     * @param options the engine's construction options; only `scheduledWorkPolicy` is read.
+     * @param logger the engine's logger, read when a claim says something.
+     * @param flows the engine's registered flows, read when a missed run is recorded.
+     * @param store the engine's run store, read when the missed-run bound is asked.
+     * @param maxLogSize the engine's run-log bound, read when the store declares no cap.
+     * @param recordLog the engine's run log writer, which records a missed run.
+     */
+    constructor(
+        options: Pick<AutomationEngineOptions, 'scheduledWorkPolicy'> | undefined,
+        private readonly logger: () => Logger,
+        private readonly flows: () => ReadonlyMap<string, FlowParsed>,
+        private readonly store: () => SuspendedRunStore | undefined,
+        private readonly maxLogSize: () => number,
+        private readonly recordLog: (entry: ExecutionLogEntry, context?: AutomationContext) => unknown,
+    ) {
+        this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
+    }
+
+    /**
+     * [#19834] The scheduled-work policy for THIS engine, read at each bind:
+     * the per-kernel option when one was given, else the zero-argument
+     * deployment resolver, unchanged.
+     */
+    readScheduledWorkPolicy(): ScheduledWorkPolicy {
+        const source = this.scheduledWorkPolicy;
+        if (source === undefined) return resolveScheduledWorkPolicy();
+        return typeof source === 'function' ? source() : source;
+    }
+
+    /** `AutomationEngine#setFlowDispatchStore`; the method's docblock there is its contract. */
+    setFlowDispatchStore(store: FlowDispatchStore): void {
+        this.flowDispatchStore = store;
+    }
+
+    /** `AutomationEngine#claim`; the method's docblock there is its contract. */
+    async claim(key: string): Promise<boolean> {
+        if (this.flowDispatchStore) {
+            try {
+                return await this.flowDispatchStore.claim(key);
+            } catch (err) {
+                this.logger().warn(
+                    `[automation] flow-dispatch claim '${key}' failed against the persisted ledger — ` +
+                        `falling back to in-process dedup for this key (availability over strict-once: ` +
+                        `the dispatch proceeds unless this process already made it; a kernel rebuild may re-dispatch it). ` +
+                        `The store failure is in this record's meta.`,
+                    describeThrownForLog(err),
+                );
+                return this.claimInProcess(key);
+            }
+        }
+        if (!this.dispatchClaimDegradationWarned) {
+            this.dispatchClaimDegradationWarned = true;
+            this.logger().warn(
+                '[automation] no persisted flow-dispatch ledger (no ObjectQL engine, or sys_flow_dispatch not registered) — ' +
+                    'trigger dispatch dedup is IN-PROCESS ONLY and will NOT survive a kernel rebuild: ' +
+                    'the same record/window can be re-dispatched after a restart.',
+            );
+        }
+        return this.claimInProcess(key);
+    }
+
+    /** In-process half of {@link claim}: TTL-pruned check-and-record. */
+    private claimInProcess(key: string): boolean {
+        const now = Date.now();
+        this.pruneInProcessDispatchClaims(now);
+        if (this.inProcessDispatchClaims.has(key)) return false;
+        this.inProcessDispatchClaims.set(key, { at: now, outcome: null });
+        return true;
+    }
+
+    /** Drop the in-process claims older than {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS} at `now`. */
+    private pruneInProcessDispatchClaims(now: number): void {
+        const cutoff = now - IN_PROCESS_DISPATCH_CLAIM_TTL_MS;
+        for (const [k, rec] of this.inProcessDispatchClaims) {
+            if (rec.at < cutoff) this.inProcessDispatchClaims.delete(k);
+        }
+    }
+
+    /** `AutomationEngine#settleDispatch`; the method's docblock there is its contract. */
+    async settleDispatch(key: string, outcome: FlowDispatchOutcome): Promise<void> {
+        const store = this.flowDispatchStore;
+        if (store && typeof store.settle === 'function') {
+            try {
+                await store.settle(key, outcome);
+                return;
+            } catch (err) {
+                this.logger().warn(
+                    `[automation] flow-dispatch settle '${key}' → '${outcome}' failed against the persisted ledger — ` +
+                        `the claim stays UNSETTLED, which reads as 'not delivered': a later replay of this window is ` +
+                        `allowed through rather than refused. The store failure is in this record's meta.`,
+                    describeThrownForLog(err),
+                );
+            }
+        }
+        const existing = this.inProcessDispatchClaims.get(key);
+        // Same write rule as the persisted ledger: `succeeded` is absorbing, so
+        // the fallback cannot reopen a re-delivery door the durable path keeps
+        // shut. Kept here rather than imported so the engine stays free of a
+        // dependency on the store module it merely drives.
+        if (existing && !(existing.outcome === 'succeeded' && outcome === 'failed')) {
+            this.inProcessDispatchClaims.set(key, { ...existing, outcome });
+        }
+    }
+
+    /** `AutomationEngine#readDispatch`; the method's docblock there is its contract. */
+    async readDispatch(key: string): Promise<FlowDispatchClaim | null> {
+        const store = this.flowDispatchStore;
+        if (store && typeof store.read === 'function') {
+            try {
+                return await store.read(key);
+            } catch (err) {
+                this.logger().warn(
+                    `[automation] flow-dispatch read '${key}' failed against the persisted ledger — ` +
+                        `reporting the key as UNCLAIMED (availability over strict-once: a replay proceeds rather ` +
+                        `than being refused on a reading we could not make). The store failure is in this record's meta.`,
+                    describeThrownForLog(err),
+                );
+                return null;
+            }
+        }
+        if (store && !this.dispatchOutcomeDegradationWarned) {
+            this.dispatchOutcomeDegradationWarned = true;
+            // The ledger predates the outcome half of the claim contract.
+            this.logger().warn(
+                '[automation] the attached flow-dispatch ledger has no read() — this message describes the ' +
+                    'ledger that has no read()/settle() AT ALL, where dispatch claims are still deduplicated ' +
+                    'and the in-process fallback still records outcomes and still refuses WITHIN one process ' +
+                    'lifetime, but nothing outlives a restart. A ledger that has settle() but no read() is ' +
+                    'weaker still: outcomes are written durably and never read back, so no replay is ever ' +
+                    'refused, in this lifetime or any other.',
+            );
+        }
+        this.pruneInProcessDispatchClaims(Date.now());
+        const rec = this.inProcessDispatchClaims.get(key);
+        if (!rec) return null;
+        return {
+            key,
+            claimedAt: new Date(rec.at).toISOString(),
+            outcome: rec.outcome,
+            settledAt: null,
+        };
+    }
+
+    /** `AutomationEngine#missedRunLimit`; the method's docblock there is its contract. */
+    missedRunLimit(): number | null {
+        const ledger = this.flowDispatchStore;
+        if (!ledger || typeof ledger.read !== 'function') return null;
+        const cap = this.store()?.maxTerminalRunsPerFlow;
+        return typeof cap === 'number' && cap > 0 ? cap : this.maxLogSize();
+    }
+
+    /** `AutomationEngine#recordMissedRun`; the method's docblock there is its contract. */
+    async recordMissedRun(missed: MissedScheduledRun): Promise<MissedRunOutcome> {
+        const store = this.flowDispatchStore;
+        if (!store || typeof store.read !== 'function') return 'unverifiable';
+        try {
+            if (await store.read(missed.dispatchKey)) return 'dispatched';
+            // [ADR-0150 D8 row R10] The transition read: the same window
+            // claimed under its bare-shape key by a node of the previous release.
+            if (missed.legacyDispatchKey && missed.legacyDispatchKey !== missed.dispatchKey
+                && await store.read(missed.legacyDispatchKey)) return 'dispatched';
+        } catch (err) {
+            this.logger().warn(
+                `[automation] missed-run check for flow '${missed.flowName}' due ${missed.dueAt} could not read ` +
+                    `the dispatch ledger — NOT recording it as missed, since an unread claim may be a run that ` +
+                    `landed. The store failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+            return 'unverifiable';
+        }
+        const context: AutomationContext = {
+            event: 'schedule',
+            ...(missed.organization ? { tenantId: missed.organization } : {}),
+        };
+        this.recordLog(
+            {
+                id: missedRunId(missed.flowName, missed.dueAt),
+                flowName: missed.flowName,
+                flowVersion: this.flows().get(missed.flowName)?.version,
+                status: 'missed',
+                startedAt: missed.dueAt,
+                completedAt: missed.detectedAt,
+                trigger: buildRunTrigger(context),
+                steps: [],
+            },
+            context,
+        );
+        return 'recorded';
+    }
+
+    /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
+    noteRunStarted(context: AutomationContext | undefined, runId: string): void {
+        if (context && typeof context === 'object') this.runsStartedByContext.set(context, runId);
+    }
+
+    /** `AutomationEngine#runStartedFor`; the method's docblock there is its contract. */
+    runStartedFor(context: AutomationContext): string | undefined {
+        return this.runsStartedByContext.get(context);
+    }
+}
+
+/**
+ * [ADR-0150 D8 row R8, #31696] The attached store as the engine reads and
+ * writes it: records keyed by slot key here, by `(flow name, flow
+ * package)` in the store — see ./flow-slot-run-store.ts. `flowSlots` is the
+ * engine's slot table, read each time a record is mapped.
+ */
+export function slotKeyedRunStore(store: SuspendedRunStore, flowSlots: () => FlowSlotTable): SuspendedRunStore {
+    return flowSlotRunStore(store, {
+        // The flow's own name and package, never a key. The run's own
+        // package (stamped at start) comes first, so a run whose key moved
+        // in flight is still its own package's run. A key no slot files is
+        // a qualified key moved back to the bare name: split at its last `/`.
+        stored: (key, flowPackage) => {
+            // [S3, N8] An unfiled key stores its name and no slot's package: the lone slot of a shared name is not its.
+            if (key.startsWith('\u0000')) return { flowName: key.slice(1), ...(flowPackage ? { flowPackage } : {}) };
+            const slot = flowSlots().slot(key);
+            const cut = key.lastIndexOf('/');
+            const flowName = slot?.name ?? (cut >= 0 ? key.slice(cut + 1) : key);
+            const packageId = flowPackage || (slot ? slot.packageId ?? undefined : cut >= 0 ? key.slice(0, cut) : undefined);
+            return { flowName, ...(packageId ? { flowPackage: packageId } : {}) };
+        },
+        key: (flowName, flowPackage) => {
+            if (!flowPackage) return flowSlots().isShared(flowName) ? unfiledFlowKey(flowName) : flowName;
+            const key = flowSlots().keyOf(flowName, flowPackage);
+            if (key !== undefined) return key;
+            // The package holds no flow of the name now: a key no slot
+            // files, so the run reads as its flow's absence — never as
+            // another package's flow of that name.
+            return flowSlots().keysOf(flowName).length > 0 ? qualifiedFlowKey(flowPackage, flowName) : flowName;
+        },
+    });
+}

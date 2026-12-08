@@ -35,7 +35,6 @@ import { declaredUserMessage, isObjectAbsentError, keysetWalk, strandedDecisionF
 // predicate's doc block.
 import {
   ADMIN_FULL_ACCESS,
-  ORGANIZATION_ADMIN_GRANTS,
 } from '@objectstack/spec/identity';
 import type {
   IApprovalService,
@@ -80,7 +79,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
-  canServeApiOperation, isFileIdToken, referenceTargetOf, SINGLE_OPTION_TYPES, MULTI_OPTION_TYPES,
+  canServeApiOperation, isFileIdToken, referenceTargetOf,
 } from '@objectstack/spec/data';
 import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
 // [#11993] The SANCTIONED renderer for OPERATION-level refusal copy. The
@@ -90,7 +89,6 @@ import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@
 // (`approval_recall_not_submitter`) into it ahead of this consumer half.
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
-  describePackageScopedHolder,
   hasPlatformAdminStanding,
   holdsPlatformPermissionSet,
   isGrantActive,
@@ -101,7 +99,6 @@ import {
   vetOrganizationClaim,
   withoutOperationPrivateKeys,
 } from '@objectstack/core';
-import type { HeldPermissionSets, PackageScopedHolder, PackageScopedRefusal } from '@objectstack/core';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { normalizeTenancyPosture, postureEnforcesWall } from '@objectstack/spec/security';
 import {
@@ -179,7 +176,7 @@ import {
 } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
-  ABANDONED_SNAPSHOT_KEY, detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval, nodeConfigLocksRecord,
+  detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval, nodeConfigLocksRecord,
   recordHeldByLockingApproval,
 } from './lifecycle-hooks.js';
 import { PendingApproverReadGrantSource, type PendingApproverReadGrants } from './pending-approver-read-grant.js';
@@ -242,6 +239,28 @@ import {
   slotsName,
 } from './approval-service/actors.js';
 import {
+  ADMIN_RESCUE_GROUP,
+  APPROVER_EXPRESSION_ROOTS,
+  ApproverDirectoryUnreadableError,
+  type ApproverExpressionContext,
+  CHILD_UNIT_PAGE_ROWS,
+  crossOrgFilterReadFailure,
+  DIRECTORY_REFUSING_APPROVER_TYPES,
+  GRAPH_APPROVER_TYPES,
+  HOLDER_PAGE_ROWS,
+  holderReadRefusal,
+  holdsTenantAdminRung,
+  MEMBER_SCREEN_READ_LIMIT,
+  OOO_MAX_CHAIN,
+  type OooSubstitution,
+  PERSON_APPROVER_TYPES,
+} from './approval-service/approver-directory.js';
+import {
+  isWithdrawnRequestFlow,
+  type WithdrawnRequestFlow,
+  withdrawnRequestFlowRefusal,
+} from './approval-service/package-scoped-refusal.js';
+import {
   type ApprovalContinuationResult,
   classifyStrandedRunState,
   CONTINUATIONS_A_STATUS_CAN_ISSUE,
@@ -253,6 +272,63 @@ import {
   type StrandedRunState,
   TERMINAL_RUN_STATUSES,
 } from './approval-service/run-liveness.js';
+import {
+  ABANDONED_APPROVAL_TOPIC,
+  ABANDONED_KEY,
+  FLOW_NOT_CONTINUED_TOPIC,
+  LATER_STEP_NOT_OPENED_KEY,
+  MIRRORED_REQUEST_STATUSES,
+  type MirrorRefusal,
+  type MirrorRequestRef,
+  REFUSED_MIRROR_TOPIC,
+  STATUS_NOT_MIRRORED,
+} from './approval-service/status-mirror.js';
+import {
+  ADVANCING_RUN_STATUSES,
+  type ChildRunRef,
+  childOfCorrelation,
+  childRunsOf,
+  instantOf,
+  loggedAfterEnd,
+  MAX_RUNS_READ_PER_APPROVAL,
+  REACHED_AN_END,
+  RECONCILER_AGE_BOUND_MS,
+  type RunStepRead,
+  stepLogCut,
+  stopOf,
+} from './approval-service/run-step-log.js';
+import { parseJson } from './approval-service/parse-json.js';
+import {
+  type ApprovalJudgement,
+  type ApprovalRunRead,
+  BLIND,
+  KEEP_RUNS_READ_ATTEMPTS,
+  type keptAsEnded,
+  noRunsFound,
+  passedWithNoRow,
+  RUNS_READ_KEY,
+  type RunsRead,
+  runsReadAfter,
+  runsReadOf,
+  sameRunsRead,
+  stoodState,
+} from './approval-service/runs-read.js';
+import {
+  abandonedNoteText,
+  bodyHoldsNode,
+  declaredOptionValues,
+  holdsDeclaredValues,
+  isMarked,
+  refusedMirrorNoteText,
+  type StampedNode,
+  stampOf,
+  standsBetweenSteps,
+} from './approval-service/between-steps.js';
+export {
+  HISTORY_STEPS_KEPT,
+  MAX_RUNS_READ_PER_APPROVAL,
+  RECONCILER_AGE_BOUND_MS,
+} from './approval-service/run-step-log.js';
 export { RUN_STATUS_LIVENESS, REQUEST_STATUS_STRANDABILITY } from './approval-service/run-liveness.js';
 export type {
   StrandedRunState,
@@ -282,6 +358,8 @@ export type {
 } from './approval-service/options.js';
 export { ACTION_TOKEN_TTL_MS, actionRedemptionPage } from './approval-service/action-page.js';
 export type { ActionTokenOutcome } from './approval-service/action-page.js';
+export { ApproverDirectoryUnreadableError } from './approval-service/approver-directory.js';
+export type { ApproverExpressionContext } from './approval-service/approver-directory.js';
 
 /**
  * What an approval notification hands to the messaging service: the
@@ -416,327 +494,6 @@ const RECORD_DELETE_CANCEL_LIMIT = 200;
 const VOIDED_RUN_CHAIN_MAX_HOPS = 32;
 
 /**
- * Max hops when following an OOO delegation chain (#1322 M1): A out → B, B out
- * → C, … Bounds the walk so a mis-configured chain can't loop or resolve
- * unboundedly; a cycle or self-reference also stops it early.
- */
-const OOO_MAX_CHAIN = 8;
-
-/**
- * Row cap on the single `sys_member` read that screens an expanded team slate
- * (#10547, {@link ApprovalService.dropMembersProvablyOutsideOrg}).
- *
- * Sized above the 10000-member cap the `sys_team_member` expansion itself
- * carries, because the screen reads MEMBERSHIP rows and a person may hold
- * several. A result that comes back at the cap is treated as no evidence at
- * all — see the truncation note on that method; the cap is therefore a
- * fail-open threshold, never a silent trim of the slate.
- */
-const MEMBER_SCREEN_READ_LIMIT = 50000;
-
-/**
- * [#29362, #29503] Rows per page of the directory holder reads
- * ({@link ApprovalService.readHoldersToCompletion}: the membership tier, the
- * position assignments, the team members, the business-unit members) — the bound each read always
- * carried, so a group held by fewer people issues the one read it always did,
- * and one held by more is read in further pages rather than cut.
- */
-const HOLDER_PAGE_ROWS = 10000;
-
-/**
- * [#29655] Rows per page of the business-unit descent's child-unit read — the
- * bound that read always carried, so a parent with fewer children issues the
- * one read it always did, and one with more is read in further pages.
- */
-const CHILD_UNIT_PAGE_ROWS = 1000;
-
-/**
- * [#29362, #29655] Why a directory read refused: what could not be read, the
- * driver's reason, and why the answer is a refusal rather than nobody. The
- * driver's error rides along as `cause`.
- */
-function holderReadRefusal(scope: string, err: unknown): Error {
-  return Object.assign(new Error(
-    `[approvals] ${scope} could not be read: ${err instanceof Error ? err.message : String(err)}. `
-    + 'Routing to a shortened slate would leave holders unasked, so the expansion refuses instead.',
-  ), { cause: err });
-}
-
-/**
- * [ADR-0142 D6 as amended; ruling record 6599731698 on #29604, letter B] The
- * approver types whose failed directory read refuses the approval node. A
- * `queue`, `team` or `position` approver names a SET of people read from the
- * directory at node entry; when that read fails, the slate it would build is
- * missing people nobody can name, and every `onEmptyApprovers` policy would act
- * on that wrong slate — open on the rest of it, open on the administrators or on
- * a fallback, or approve. So the node opens on none of them.
- *
- * An `expression` approver's `resolveAs: 'team' | 'position'` values are read
- * through the same expanders, and refuse the same way ({@link
- * ApprovalService.resolveExpressionApprovers}). The other graph kinds
- * (`department` and its dialects, `org_membership_level`) are not named by the
- * ruling and keep their literal slot.
- */
-const DIRECTORY_REFUSING_APPROVER_TYPES: ReadonlySet<string> = new Set(['queue', 'team', 'position']);
-
-/**
- * [#29604] The read a failed ADR-0105 D9 cross-organization read filter names:
- * that filter's, not the directory's. One wording for the static resolver and
- * the `expression` one, so a refusal from either says the same thing.
- */
-function crossOrgFilterReadFailure(directoryOrg: unknown, organizationId: unknown, err: unknown): string {
-  return `the cross-organization read filter (who among the people of organization '${directoryOrg}' can read `
-    + `this request of organization '${organizationId}') could not be read: `
-    + `${err instanceof Error ? err.message : String(err)}.`;
-}
-
-/**
- * [ADR-0150 D3] The resolver's refusal a rejection carries, when the
- * rejection is a refused package-scoped name (the queue service's
- * `PackageScopedNameRefusedError`, read by its shape: this package does not
- * depend on the plugin that throws it).
- */
-function packageScopedRefusalOf(err: unknown): PackageScopedRefusal | undefined {
-  const refusal = (err as { refusal?: Partial<PackageScopedRefusal> } | null | undefined)?.refusal;
-  return refusal?.status === 'refused' && typeof refusal.message === 'string' && typeof refusal.reason === 'string'
-    ? refusal as PackageScopedRefusal
-    : undefined;
-}
-
-/**
- * [ADR-0150 D8 row R7, #32647] A request stamped with package
- * `withdrawnPackageId` whose package the engine holds no slot of the flow
- * for: uninstalled, or no longer shipping the flow. `holders` are the
- * packages whose slots DO hold the name (`null`: the package-less slot) —
- * each another package's flow, so none is the request's.
- */
-interface WithdrawnRequestFlow {
-  readonly withdrawnPackageId: string;
-  readonly holders: ReadonlyArray<string | null>;
-}
-
-function isWithdrawnRequestFlow(slot: unknown): slot is WithdrawnRequestFlow {
-  return typeof (slot as Partial<WithdrawnRequestFlow> | undefined)?.withdrawnPackageId === 'string';
-}
-
-/**
- * [ADR-0150 D5, D8 row R7, #32647] The refusal a read of a withdrawn request
- * flow answers: the stamp is the request's exact qualifier and its package
- * holds no item of the name (`not-held-by-qualifier`), and every holder is
- * named. The sentence is the request's own — "address it by its holder", the
- * qualifier read's remedy, is no move an approver has: the request was
- * opened on the stamped package's flow, and only that package can answer it.
- */
-function withdrawnRequestFlowRefusal(name: string, withdrawn: WithdrawnRequestFlow): PackageScopedRefusal {
-  const candidates: PackageScopedHolder[] = withdrawn.holders.map((packageId) =>
-    packageId === null ? { kind: 'environment' } : { kind: 'package', packageId });
-  const stamped = withdrawn.withdrawnPackageId;
-  const message = `The flow "${name}" this approval request was opened on is package "${stamped}"'s, and package `
-    + `"${stamped}" no longer holds it: it is held by ${candidates.map(describePackageScopedHolder).join('; ')}. `
-    + 'A request is answered only from the flow of the package it was opened on (ADR-0150 D8 row R7), never '
-    + `from another package's flow of the same name: install package "${stamped}" again to act on this request.`;
-  return {
-    status: 'refused', reason: 'not-held-by-qualifier', type: 'flow', name, callerPackageId: stamped, candidates, message,
-  };
-}
-
-/**
- * [ADR-0150 D3] What makes a refused queue name resolve, for the package the
- * step was read from — the refusal's own remedy, said for a step.
- */
-function refusalRemedy(refusal: PackageScopedRefusal): string {
-  const from = refusal.callerPackageId;
-  if (!from) {
-    return 'Running the flow again changes nothing until the name resolves: leave one holder of it in this '
-      + 'environment, or name the queue from a step in a package that declares a dependency on the package '
-      + 'whose queue it means.';
-  }
-  return `Running the flow again changes nothing until the name resolves from package '${from}': declare a `
-    + `dependency on the package whose queue it means, enable that package if it is disabled, or ship the queue `
-    + `in package '${from}'.`;
-}
-
-/**
- * [ADR-0142 D6 as amended; ruling record 6599731698 on #29604, letter B] The
- * approval node refuses to open because a directory read behind one of its
- * approvers failed ({@link DIRECTORY_REFUSING_APPROVER_TYPES}).
- *
- * Its own class, and never `NO_APPROVERS` or "expanded to nobody": the slate
- * was not found empty, it could not be read. The message names the approver
- * and the read that failed, and starts with `APPROVER_DIRECTORY_UNREADABLE:` in
- * the message-prefix family this service's refusals use. Retryable: nothing is
- * written before it is thrown, so the run can be started again once the
- * directory reads. No parked or auto-retry state is part of it.
- */
-export class ApproverDirectoryUnreadableError extends Error {
-  override readonly name = 'ApproverDirectoryUnreadableError';
-  /**
-   * The run can be re-triggered once the directory reads again. `false` when
-   * the cause is an ADR-0150 D3 refusal of the name: a re-run is refused the
-   * same way until the remedy the message names is applied.
-   */
-  readonly retryable: boolean;
-  /** The approver whose directory read failed: its type and value as authored. */
-  readonly approverType: string;
-  readonly approverValue: string;
-  /** What could not be read, as the read reported it. */
-  readonly failedRead: string;
-
-  constructor(input: {
-    type: string;
-    value: unknown;
-    organizationId: string | null | undefined;
-    failedRead: string;
-    /** The CEL source, when the approver is an `expression` resolved as `type`. */
-    expression?: string;
-    cause?: unknown;
-  }) {
-    const approver = input.expression === undefined
-      ? `approver '${input.type}:${input.value}'`
-      : `approver 'expression' (resolveAs '${input.type}', value '${input.value}')`;
-    const inOrg = input.organizationId ? ` in organization '${input.organizationId}'` : '';
-    const read = input.failedRead.trim();
-    const refusal = packageScopedRefusalOf(input.cause);
-    const notOpened = 'The approval node does not open: ';
-    const routedPast = ' would be routed past, so the request is not opened on the rest of the slate, on the '
-      + 'declared fallbackApprovers or on the organization\'s administrators, and is not auto-approved, whatever '
-      + 'the node\'s onEmptyApprovers says.';
-    super(
-      refusal
-        // [ADR-0150 D3] A refused name is not a failed read: running the flow
-        // again reads the same holders and is refused again. Its remedy is
-        // the refusal's own.
-        ? `APPROVER_DIRECTORY_UNREADABLE: ${approver} could not be expanded${inOrg}, because its name was refused `
-          + `(ADR-0150 D3, ${refusal.reason}): ${refusal.message} ${notOpened}the people of whichever queue was `
-          + `meant${routedPast} ${refusalRemedy(refusal)}`
-        : `APPROVER_DIRECTORY_UNREADABLE: ${approver} could not be expanded${inOrg}, because a read behind it failed: `
-          + `${read}${/[.!?]$/.test(read) ? '' : '.'} ${notOpened}the people who could not be read${routedPast} `
-          + `Run the flow again once the directory can be read.`,
-    );
-    this.retryable = refusal === undefined;
-    if (input.cause !== undefined) Object.assign(this, { cause: input.cause });
-    this.approverType = input.type;
-    this.approverValue = String(input.value);
-    this.failedRead = input.failedRead;
-  }
-}
-
-/**
- * Approver types resolved by QUERYING a graph rather than by taking `value`
- * literally (#3807). Each can legitimately come back empty — an unstaffed
- * position, an emptied team, a mis-pointed unit — and the caller then falls
- * back to a `type:value` literal that no user can act on. They are listed here
- * so that dead end gets one warning instead of passing in silence.
- *
- * `field` is deliberately absent: it resolves to the ids the record holds
- * without a lookup, so there is no "expanded to nobody" state to report.
- * `user` is absent from the SET but not from the warning (#27397): its id is
- * checked against the directory, and one that names no one takes this same
- * warning — then adds no slot, as a person type does.
- * `manager` is absent too: it names a PERSON, so an empty lookup adds no slot at
- * all ({@link PERSON_APPROVER_TYPES}) and has its own warning.
- * `business_unit` / `bu` are the accepted dialects of `department`.
- */
-const GRAPH_APPROVER_TYPES: ReadonlySet<string> = new Set([
-  'team', 'department', 'business_unit', 'bu', 'position', 'org_membership_level',
-]);
-
-/**
- * Approver types that name ONE PERSON (or the persons a record field holds),
- * resolved from the record — `manager` (the subject user's
- * `sys_user.manager_id`) and `field` (the user ids in `record[value]`). When
- * one resolves to nobody it contributes NO slot to the slate (#22558).
- *
- * The `type:value` literal the group types fall back to would be a slot nobody
- * can ever take for these two: the acting path admits a caller only under
- * their user id, their own account's email, or the `position:<p>` address of a
- * position they hold (`approver-address.ts`), so `manager:<value>` — printed
- * `manager:undefined` when the author omits `value`, as `manager` always does —
- * and `field:<name>` are held by no one, today or later. A slot that reads as
- * real and matches nobody is worse than no slot: the documented contract is
- * that an entry which resolves to nobody contributes nothing, and the node's
- * `onEmptyApprovers` policy decides a slate left with no approver
- * (`content/docs/automation/approvals.mdx`). In a multi-approver slate the
- * other entries carry the request — the "second entry that cannot resolve
- * empty" escape that page names for an unset manager.
- *
- * `user` needs no entry: its `value` IS the slot when it names an account,
- * and it never falls back to a literal — one that names no account adds no
- * slot and warns as the graph types do (#27397).
- * `position` keeps its literal because the literal is an acting address — a
- * holder staffed into the position later decides it, on a slate that also
- * names a person. A slate of literals alone names no one, and under the
- * default `admin_rescue` it opens on the organization's administrators
- * instead ({@link ApprovalService.openNodeRequest}).
- */
-const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'field']);
-
-/**
- * [ADR-0095 D3] Does a resolved permission list hold the `TENANT_ADMIN` rung?
- *
- * The ONE spelling of "is an organization administrator" in this file. The
- * rung is derived from the {@link ORGANIZATION_ADMIN_GRANTS} capability grants
- * and from nothing else (`derivePosture` in `@objectstack/core`), so the two
- * readers here ask exactly this:
- *   - the tenant arm of {@link ApprovalService.isOverrideActor}, over the
- *     acting caller's resolved envelope;
- *   - the administrators' slate an empty `admin_rescue` request opens on
- *     ({@link ApprovalService.organizationAdministrators}), over each
- *     candidate's grants as `resolveUserAuthzGrants` resolves them in the
- *     request's organization.
- * One predicate, so the people a rescue request is routed to and the people
- * the override admits as tenant administrators cannot drift apart.
- */
-function holdsTenantAdminRung(engine: unknown, held: HeldPermissionSets): boolean {
-  // [ADR-0150 D3] The PLATFORM's organization-administrator set: another
-  // package's set of that name confers no rung (`holdsPlatformPermissionSet`).
-  return ORGANIZATION_ADMIN_GRANTS.some((n) => holdsPlatformPermissionSet(engine, held, n));
-}
-
-/**
- * The one synthetic group every administrator on a rescue slate shares, so a
- * `per_group` node reads "the organization's administrators" as ONE group
- * (any `minApprovals` of them, default one) rather than one group per person,
- * and the display drops the key as it drops every unnamed `#N` group.
- */
-const ADMIN_RESCUE_GROUP = '#0';
-
-/** One OOO delegation hop applied while resolving an approver (#1322 M1/M4). */
-interface OooSubstitution {
-  /** The approver who was skipped (out of office). */
-  from: string;
-  /** The delegate the slot was routed to. */
-  to: string;
-  /** The delegator's declared reason, if any. */
-  reason: string | null;
-}
-
-/**
- * The CLOSED set of namespace roots an `expression` approver may reference
- * (#3447 P2). Three explicit times/sources, no `record`, no bare field names:
- * `record` means "the record at event time" everywhere else on the platform
- * (flow conditions: trigger snapshot; hooks: the write payload), so binding it
- * here — to either time — would silently alias one meaning to the other. The
- * runtime CEL env treats unknown roots as `dyn` (→ `null` → an empty slate),
- * so out-of-contract roots MUST be rejected before evaluation; both this
- * pre-check and the lint rule read the roots via
- * {@link collectCelRootIdentifiers} so they can never drift.
- */
-const APPROVER_EXPRESSION_ROOTS = new Set(['current', 'trigger', 'vars']);
-
-/**
- * Evaluation context an approval node hands to `expression` approvers
- * (#3447 P2). `current` (the live record) is supplied by openNodeRequest's
- * re-read; these two carry the other roots.
- */
-export interface ApproverExpressionContext {
-  /** Submit-time snapshot (the flow's `$record`) — bound as `trigger.*`. */
-  trigger?: Record<string, unknown> | null;
-  /** Flow variables at node entry (nested by dotted key) — bound as `vars.*`. */
-  vars?: Record<string, unknown> | null;
-}
-
-/**
  * [ADR-0162 Execution item 7] The root run of a run, as the automation service
  * hands it to a node (`AutomationEngine.rootRunOf`, its `RootRun`): mirrored
  * here because this plugin deliberately does not depend on service-automation.
@@ -784,741 +541,6 @@ function uid(prefix: string): string {
   const g: any = globalThis as any;
   if (g.crypto?.randomUUID) return `${prefix}_${g.crypto.randomUUID()}`;
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function parseJson<T = any>(raw: unknown, fallback: T): T {
-  if (raw == null || raw === '') return fallback;
-  if (typeof raw === 'string') {
-    try { return JSON.parse(raw) as T; } catch { return fallback; }
-  }
-  return raw as T;
-}
-
-/** [#24577] What {@link ApprovalService.mirroredStatusValue} answers when a transition writes nothing. */
-const STATUS_NOT_MIRRORED = Symbol('status-not-mirrored');
-
-/**
- * [ADR-0162 D5] The statuses the mirror writes for a request of an approval:
- * a closed value outside these was not written by the approval.
- */
-const MIRRORED_REQUEST_STATUSES: ReadonlySet<string> = new Set(['pending', 'returned', 'approved', 'rejected']);
-
-/**
- * [ADR-0162 Execution item 8] The request a write of the status mirror is
- * about, so that a refusal on a field the object closes on can be told on that
- * request (`ApprovalService.reportRefusedMirror`). `opening` is set by the one
- * caller that answers the refusal itself: the `pending` of an approval's first
- * request, whose refusal refuses the opening.
- */
-interface MirrorRequestRef {
-  readonly request: any;
-  readonly step?: string | null;
-  readonly opening?: boolean;
-}
-
-/** A write of the status mirror refused on a field the object closes on. */
-interface MirrorRefusal {
-  readonly refused: unknown;
-  readonly message: string;
-}
-
-/**
- * [ADR-0162 Execution item 8] The topic of the notice the organization's
- * administrators get when a rule or a hook of the app refuses a write of the
- * status mirror on a field the object closes on.
- */
-const REFUSED_MIRROR_TOPIC = 'approval.status_mirror_refused';
-
-/**
- * [ADR-0162 D5, Execution item 8] The topic of the notice the submitter gets
- * when the approval of their record ended between two of its steps and the
- * plugin put the record back.
- */
-const ABANDONED_APPROVAL_TOPIC = 'approval.abandoned';
-
-/**
- * [ADR-0162 Execution item 8, ruling B2 on #37767] The topic of the notice
- * the organization's administrators get when an approval was decided at its
- * last step and its outcome written, while its flow could not be seen through
- * to its end after that step: it did not go on, or the plugin could not read
- * all of it.
- */
-const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
-
-/**
- * [ADR-0162 Execution item 8] The keys of a request's config snapshot that the
- * judgement of an approval leaves: the approval was abandoned (`__abandoned`),
- * and a later step of it could not open (`__laterStepNotOpened`). Internal
- * stamps, like `__round`: the snapshot is not authored config. The first is
- * read by the hold as well (`lifecycle-hooks.ts`), which owns its spelling.
- */
-const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
-const LATER_STEP_NOT_OPENED_KEY = '__laterStepNotOpened';
-
-/** The run statuses a run reports while it is being advanced, or is about to be. */
-const ADVANCING_RUN_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'retrying']);
-
-/**
- * [ADR-0162 Execution item 8] The terminal statuses of a run that reached an
- * `end` the flow declares: `completed`, and `refused` (an `end` with
- * `outcome: 'refused'`, a successful evaluation that said no). Such a run
- * stopped nowhere between two steps, so the door reads it as finished, a
- * failure it routed on the way apart. An `end` logs no step of its own, so
- * the last step of a refused run is the node before it, often the approval
- * that was just decided, and must not be read as where the run stopped.
- */
-const REACHED_AN_END: ReadonlySet<string> = new Set(['completed', 'refused']);
-
-/**
- * [ADR-0162 Execution item 8] Where a terminal run stopped, read off its step
- * log: the last step at the top level of the run (one that ran in no
- * `loop`, `parallel` or `try_catch` region), else the last step. An
- * unrouted failure is the last step a run logs, and a run that was cancelled,
- * failed by a child's failure or settled as unresumable logs nothing after
- * the node it stood on, so the last step names that node; an earlier failure
- * that the flow routed on is not where the run stopped. That sentence rests
- * on the engine writing such a run from its suspension as it was at the
- * pause: a durable store copies the run as it saves it, and a suspension held
- * in memory is copied at the pause too (#38988). Steps another branch of a
- * fan-out logged during the pause are in the run's live log, never in the one
- * it ends with. Two failures log no step for the node the run died on: the
- * engine's re-entry guard, and a suspension refused inside a region. There
- * the last step logged is the node before it, and the run is placed by that
- * node. `undefined` for a run that reached an `end` ({@link REACHED_AN_END}).
- *
- * [#38691] "The last step" is a convention of log order, and a top-level
- * fan-out breaks it: the engine runs a node's unconditional out-edges
- * together, and when one branch fails, the others are not stopped and go on
- * appending their steps to the run's log after the run has ended. So the
- * steps read here are those the run logged by its end, `endedAt` (its
- * `completedAt`; {@link loggedAfterEnd}); a step completed after it is
- * another branch's, and never where the run stood. A late step is left out
- * wherever it sits in the log, and where every step is late (which one clock
- * does not produce: see {@link loggedAfterEnd}) the whole log is read, so the
- * run is still placed. {@link childRunsOf} leaves late steps out the same way
- * and has no such fallback: there a log of late steps only passes no step,
- * which errs toward undetermined.
- */
-function stopOf(
-  log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown; completedAt?: unknown }>,
-  status: string,
-  endedAt?: unknown,
-): string | undefined {
-  if (REACHED_AN_END.has(status)) return undefined;
-  const ended = instantOf(endedAt);
-  const inRun = log.filter((s) => !loggedAfterEnd(s, ended));
-  const read = inRun.length > 0 ? inRun : log;
-  const last = [...read].reverse().find((s) => !s?.parentNodeId) ?? read[read.length - 1];
-  return last && typeof last.nodeId === 'string' ? last.nodeId : undefined;
-}
-
-/**
- * [#38691] Whether `step` of a terminal run was completed after the run had
- * ended at `ended` (its `completedAt`, as an instant): a branch of a
- * top-level fan-out that the engine did not stop when another branch failed
- * (see {@link stopOf}). Strictly after: a step completed within the same
- * millisecond as the run is read as the run's, as every step was before, and
- * a run or step with no readable instant has nothing logged after its end.
- *
- * [#38988] It assumes both instants come from one clock that does not step
- * back: each is the `new Date()` of the process that wrote it. A step the run
- * really logged reads as late only when the wall clock steps back between the
- * step and the run's end, or when another process writes the end (a cancel, a
- * child's failure or an unresumable settle of a run another instance parked)
- * with a clock behind by more than the run was parked. Then the readers
- * place the run at an earlier node and pass fewer steps, toward undetermined.
- * The plugin relies on the same clock where it compares a run's end with when
- * a request opened.
- */
-function loggedAfterEnd(step: { completedAt?: unknown } | null | undefined, ended: number): boolean {
-  const at = instantOf(step?.completedAt);
-  return Number.isFinite(ended) && Number.isFinite(at) && at > ended;
-}
-
-/** [ADR-0162 Execution item 8] One step of a run's log, as the door reads it. */
-type RunStepRead = {
-  nodeId?: unknown; nodeType?: unknown; status?: unknown; parentNodeId?: unknown; startedAt?: unknown; completedAt?: unknown;
-  childRunIds?: unknown; childRunIdsTruncated?: unknown;
-};
-
-/**
- * [ADR-0162 Execution item 8] How many runs one judgement of an approval
- * reads, at most, beside those it kept as ended and does not read again. It
- * is also how many runs each list of the kept reading holds
- * ({@link RunsRead}).
- *
- * A tree of more runs is read over several judgements, each reading on from
- * what the approval kept. Within the age bound such a judgement answers that
- * it cannot tell, and the approval keeps its mark. Past the bound it answers
- * so only while it keeps a run the approval had not kept; the judgement that
- * keeps none cannot finish the tree, and the approval is placed by the step
- * last decided, as a tree the judgement before it met too
- * ({@link RECONCILER_AGE_BOUND_MS}; S11 of contract review 7266979193). The
- * kept list only grows and holds this many runs, so the judgements that
- * read on are numbered: at most this many passes of the reconciler.
- *
- * The tree it does not finish is placed without being finished, which is
- * the cost the seat accepted with that rule (L1 7269166540). It is not only
- * a tree of more runs than the two kept lists hold: the walk reads the runs
- * it starts from before the runs below them, so a `map` of 199 items that
- * each call a `subflow`, about 399 runs, is already one no reading finishes
- * (N26 of delta review 7269135624). And the placement follows from the
- * flow's shape, so an approval submitted again on the same flow meets the
- * same end (N27 of that review).
- *
- * It is also how many child runs the engine names on one step before it
- * marks the step (`childRunIdsTruncated`); the suite ties the two on a real
- * run (N21 of that review), for which it is exported from this module.
- */
-export const MAX_RUNS_READ_PER_APPROVAL = 200;
-
-/**
- * [ADR-0162 Execution item 8] How long an approval's marks stand before the
- * reconciler reads a run in one of six states as stopped. It is measured
- * from the marks: every mark of the approval has stood this long. Within it
- * nothing is written for any of the six states it governs, at the
- * approval's last step as at any other (ruling 3 on #37767).
- *
- * Past it, a state says the run has stopped only where two judgements in a
- * row read it, for the same run (S14 of delta review 7269135624;
- * {@link stoodState}). The hour is counted from the marks and not from the
- * run's last movement, so an approval that waits longer than the hour
- * between two steps by design (a `wait` node, a batch over records whose
- * items are approved one by one, a child parked outside the set) is past
- * the bound from the first instant of every later resume; and a run the
- * engine is resuming reads as paused with its pause gone, or as a run with
- * no row. Only an approval that holds nothing back can wait so: the check
- * at its opening refuses each of the three between two steps of an approval
- * whose object closes on the step's field (ADR-0162 D5, condition 5), so a
- * placement inside such a passage ends a hold early and writes nothing
- * (N31 of delta review 7270552441). That state clears within the passage,
- * and the one a dead process left is read again by the next judgement. The
- * judgement that reads a state for the first time answers that it cannot
- * tell, and keeps what it read; a judgement within the bound keeps it too,
- * so an approval that was read within the hour is placed by the first
- * judgement past it. The six:
- *
- *  - a run that reports paused while its pause is gone has stopped at the
- *    last step it logged;
- *  - a run parked at a `subflow` or a `map` whose child run has ended, has
- *    no row, or will not go on itself, has stopped at that node. An item
- *    run of a `map` that carries another record is such a child once it is
- *    in a terminal status (S12 of contract review 7266979193);
- *  - a run with no row that no run the plugin read speaks for,
- *  - a run whose step log does not name every child run it started
- *    ({@link stepLogCut}; seat ruling 7258590209),
- *  - a tree of more runs than one judgement reads, once a judgement keeps
- *    no run the approval had not kept ({@link MAX_RUNS_READ_PER_APPROVAL};
- *    S11 of that review: the runs it does not get to are runs the plugin
- *    never read, and the cost is the one ruling 7258590209 accepted for a
- *    truncated step), and
- *  - the latest request's own run still parked at the step its decision was
- *    recorded on, have each stopped at the step last decided (rulings A3 and
- *    B2 on #37767, one rule).
- *
- * One hour: far past any passage a live process completes (a passage is the
- * work between a decision and the next step, run in the same call), and
- * short enough that a record a dead process left held is released the same
- * working session. A passage that begins after the hour is what the second
- * reading is for. Two judgements in a row that each fall inside a passage
- * of the same run, one passage or two, still read it as stopped: the sweep
- * clock sets how far apart two passes of one process are, and nothing sets
- * it for two processes or for a pass at boot.
- */
-export const RECONCILER_AGE_BOUND_MS = 60 * 60 * 1000;
-
-/**
- * How many steps the engine keeps of a terminal run's log before the history
- * row bounds it by bytes (its `MAX_PERSISTED_HISTORY_STEPS`). Only read by
- * {@link stepLogCut}: were the engine to keep fewer, more logs would read as
- * cut, which is the safe side. Were it to keep more, a row cut to a length
- * between the two numbers would compare as whole, so the suite pins this
- * number to the engine's (N21 of contract review 7266979193), for which it
- * is exported from this module.
- */
-export const HISTORY_STEPS_KEPT = 200;
-
-/**
- * [ADR-0162 Execution item 8; seat ruling 7258590209 on M5 of review record
- * 7258563513] Why a run's step log does not name every child run its steps
- * started, or `undefined` where it does. Such a log cannot be judged from:
- * the runs it leaves out are not read, and it does not speak for the runs
- * it does name.
- *
- *  - A step carries `childRunIdsTruncated`: its links to child runs were
- *    shed. Its execution started more child runs than the 200 the engine
- *    names on a step, or the history row shed the step's list to fit its
- *    size.
- *  - The history row of a run in a terminal status keeps fewer steps than
- *    the run logged. The row bounds the log by bytes: over the bound it
- *    keeps a tail of it, or stores none. The run's summary is folded before
- *    that, and counts one execution or one skip for every step logged, so
- *    the two are compared. A log of more steps than the engine keeps
- *    ({@link HISTORY_STEPS_KEPT}) is compared with that number: the engine's
- *    own compaction of a long log is not a cut of the row. A summary that
- *    is absent, or that dropped its per-node detail, gives nothing to
- *    compare, and the log is read as cut.
- *
- * [Ruling 7268216330 on #37767, its question q1: as built] The mark is the
- * only one the engine leaves. A log that loses whole steps carries none:
- * the engine's compaction of a log of more than {@link HISTORY_STEPS_KEPT}
- * steps, the row's halving over its size cap, a row stored as null. The
- * plugin reads what the log kept. The second case above tells a halved row
- * and a null row from the summary; a compacted log gives nothing to tell it
- * by, and a child run named only by a step the compaction dropped reads as
- * one the run went past. That is a stated limit of this release.
- *
- * A run that has not ended is read from its pause, whose step log is not
- * bounded, so only the mark applies to it.
- */
-function stepLogCut(
-  run: { summary?: { nodes?: ReadonlyArray<{ runs?: unknown; skipped?: unknown }>; detailOmitted?: unknown } | null },
-  steps: readonly RunStepRead[],
-  terminal: boolean,
-): string | undefined {
-  const marked = steps.find((s) => s?.childRunIdsTruncated === true);
-  if (marked) return `its step '${String(marked.nodeId)}' started more child runs than it names`;
-  if (!terminal) return undefined;
-  const nodes = run.summary?.detailOmitted ? undefined : run.summary?.nodes;
-  if (!Array.isArray(nodes)) return 'its summary does not say how many steps it logged';
-  let logged = 0;
-  for (const n of nodes) logged += (Number(n?.runs) || 0) + (Number(n?.skipped) || 0);
-  return steps.length < Math.min(logged, HISTORY_STEPS_KEPT)
-    ? `its history keeps ${steps.length} of the ${logged} steps it logged`
-    : undefined;
-}
-
-/**
- * [ADR-0162 Execution item 8] A child run a step names, whether a `map` step
- * started it, and whether the run that names it went on past that step
- * (`passed`, {@link childRunsOf}).
- */
-interface ChildRunRef {
-  readonly id: string;
-  readonly item: boolean;
-  readonly passed: boolean;
-}
-
-/**
- * [ADR-0162 Execution item 8] The child runs a run's steps name
- * (`childRunIds`), to read next: every child of a `subflow` step, and every
- * item run of a `map` step, which the walk reads to tell whether it carries
- * another record (an item that is a record carries an approval of its own).
- *
- * `passed` (the seat's reading 7257555103 of ruling A3): the run went on
- * past the step that names the child. The step succeeded, and the run
- * reached an end of its flow (`reachedAnEnd`) or logged a later step by the
- * time it ended. The engine logs one step for each visit of a node, a visit
- * that paused and was resumed included, and by convention a run stands at
- * the last step it logged (as {@link stopOf} reads it), so a later step says
- * the visit is over and every child of it has ended. The convention is one of
- * log order: in a top-level fan-out a later step can be another branch's, so
- * a step a terminal run completed after its end, `endedAt`, is no later step
- * ({@link loggedAfterEnd}, #38691). Nor is such a step passed itself, on a
- * run that reached an end included (#38988): an `end` that refuses unwinds
- * the fan-out as a failure does, and the other branches go on, so the end the
- * run reached says nothing of a step completed after it. Two things are never
- * passed:
- *
- *  - the latest visit of the node a paused run is parked at (`parkedAt`),
- *    whatever was logged after it: a step on another branch of the flow can
- *    be logged after the visit that parked the run;
- *  - a step that failed, also where the flow routed its failure and went on
- *    (the maintainer's pin on that reading): what such a run did after the
- *    step says nothing of the child.
- *
- * And a log that is cut ({@link stepLogCut}, `speaks` false) passes none:
- * it does not speak for the runs it names.
- */
-function childRunsOf(
-  steps: readonly RunStepRead[], reachedAnEnd: boolean, parkedAt?: string, speaks = true, endedAt?: unknown,
-): ChildRunRef[] {
-  const out: ChildRunRef[] = [];
-  const parkedVisit = parkedAt === undefined ? -1 : steps.map((s) => s?.nodeId).lastIndexOf(parkedAt);
-  const ended = instantOf(endedAt);
-  let lastInRun = steps.length - 1;
-  while (lastInRun >= 0 && loggedAfterEnd(steps[lastInRun], ended)) lastInRun -= 1;
-  steps.forEach((s, i) => {
-    if (!Array.isArray(s?.childRunIds)) return;
-    const passed = speaks && s.status === 'success' && i !== parkedVisit && !loggedAfterEnd(s, ended)
-      && (reachedAnEnd || i < lastInRun);
-    for (const id of s.childRunIds) {
-      if (typeof id !== 'string' || !id) continue;
-      out.push({ id, item: s.nodeType === 'map', passed });
-    }
-  });
-  return out;
-}
-
-/** [ADR-0162 Execution item 8] The child run a parked `subflow` or `map` waits on, from its correlation. */
-function childOfCorrelation(correlation: string): string | undefined {
-  for (const prefix of ['subflow:', 'map:']) {
-    if (correlation.startsWith(prefix)) return correlation.slice(prefix.length) || undefined;
-  }
-  return undefined;
-}
-
-/**
- * [ADR-0162 Execution item 8, ruling A3 on #37767] The key of a request's
- * config snapshot that keeps what the plugin read of its approval's runs, at
- * each door and as each request opens, so that a later judgement does not
- * depend on run histories the automation engine is free to trim.
- */
-const RUNS_READ_KEY = '__runsRead';
-
-/** How many times {@link ApprovalService.keepRunsRead} tries its conditional write. */
-const KEEP_RUNS_READ_ATTEMPTS = 3;
-
-/**
- * [ADR-0162 Execution item 8, ruling A3 on #37767] What the plugin kept of
- * an approval's runs, in the thin form:
- *
- *  - `ended`: the runs a later judgement does not read again. A run enters
- *    it only once it was read to an end and every child run its steps name
- *    is in it too ({@link keptAsEnded}), so a run kept here never hides a
- *    run that was not read. An end is a terminal status, also for an item
- *    run of a `map` that carries another record, whose steps are not read;
- *    and a run with no row that a run the plugin read went on past
- *    ({@link childRunsOf});
- *  - `open`: the runs read in a terminal status that are not in `ended`
- *    yet, because a child they name was not read to such an end. The next
- *    judgement starts from them as well, so they are read again while their
- *    row lasts; and one whose row is gone by then is not taken as passed,
- *    since nothing can name its children any more;
- *  - `between`: a failure between two steps found in a run that ended, with
- *    its instant, which counts while no later request of the approval
- *    opened after it (an instant it could not read always counts);
- *  - `stood`: the states the last judgement read that say a run has stopped
- *    only once they stand ({@link stoodState}), each with its run. It is
- *    what that one judgement read and no more: the next judgement places a
- *    run only where its state is in this list, and writes its own list in
- *    its place (S14 of delta review 7269135624). It holds at most two
- *    states for each run one judgement reads, and one for the tree.
- *
- * A run that has not ended is not kept: the engine does not trim it, and
- * the walk reaches it again from the runs above it.
- */
-interface RunsRead {
-  readonly ended: readonly string[];
-  readonly open: readonly string[];
-  readonly between?: { readonly why: string; readonly at: string | null };
-  readonly stood?: readonly string[];
-}
-
-/**
- * [ADR-0162 Execution item 8, S14 of delta review 7269135624] A state of a
- * run that says the run has stopped only once it stands: a judgement past
- * the age bound places it only where the judgement before read the same
- * state for the same run ({@link RunsRead}, `stood`). While the engine
- * advances a run, the run has no pause and has not parked again or ended,
- * so every reader sees it as paused with its pause gone, or as a run with
- * no row; and between a child's end and the resume of the run parked on it,
- * that run is parked on a child that has ended. Each of these is also what
- * a dead process leaves. The first clears within the passage that causes
- * it, and the second stands.
- *
- *  - `pause_gone`: the run reports paused, and no pause of it can be found;
- *  - `on_ended`: the run is parked at a `subflow` or a `map` on the child
- *    `on`, which has ended or has no row;
- *  - `own_node`: the latest request's own run is still parked at the step
- *    its decision was recorded on;
- *  - `cut`: the run's step log does not name every child run it started;
- *  - `no_row`: the run has no row, and no run that was read speaks for it;
- *  - `tree`: the approval's runs number more than one judgement reads (on
- *    the run that carries the record);
- *  - `body`: the run ended without completing, and the flow body it ran
- *    cannot be read, so whether a branch of it was open cannot be told.
- *
- * Spelled with spaces, kind first: it is compared as a whole and never
- * parsed, and it is not of the `<type>:<value>` shape this package keeps for
- * approver addresses.
- */
-function stoodState(kind: 'pause_gone' | 'on_ended' | 'own_node' | 'cut' | 'no_row' | 'tree' | 'body', runId: string, on?: string): string {
-  return on === undefined ? `${kind} ${runId}` : `${kind} ${runId} ${on}`;
-}
-
-/** What the fan-out judge answers where the run's flow body cannot be read ({@link ApprovalService} `placeApprovalRun`). */
-const BLIND: unique symbol = Symbol('flow body cannot be read');
-
-/** The instant of an ISO date, or `NaN`. */
-function instantOf(v: unknown): number {
-  return v == null || v === '' ? NaN : new Date(v as string).getTime();
-}
-
-/**
- * [ruling A3] What the requests of one approval kept of its runs, merged
- * ({@link RUNS_READ_KEY}); `approval` is read oldest first. `stood` is not
- * merged: it is the list on the approval's latest request, where every
- * judgement keeps its reading, and no other. A request that opened since
- * the last judgement carries none, so the states are read anew after it.
- */
-function runsReadOf(approval: readonly any[]): RunsRead {
-  const ended = new Set<string>();
-  const open = new Set<string>();
-  let between: RunsRead['between'];
-  let stood: string[] = [];
-  const latest = approval[approval.length - 1];
-  for (const r of approval) {
-    const kept = parseJson<Record<string, unknown>>(r?.node_config_json, {})[RUNS_READ_KEY] as Partial<RunsRead> | undefined;
-    if (!kept || typeof kept !== 'object') continue;
-    if (r === latest && Array.isArray(kept.stood)) stood = kept.stood.filter((v): v is string => typeof v === 'string' && v !== '');
-    for (const id of Array.isArray(kept.ended) ? kept.ended : []) if (typeof id === 'string' && id) ended.add(id);
-    for (const id of Array.isArray(kept.open) ? kept.open : []) if (typeof id === 'string' && id) open.add(id);
-    const b = kept.between;
-    if (b && typeof b === 'object' && typeof b.why === 'string') {
-      const at = typeof b.at === 'string' ? b.at : null;
-      // The latest kept failure: the one a later opening is least likely to have answered.
-      if (!between || !(instantOf(at) <= instantOf(between.at))) between = { why: b.why, at };
-    }
-  }
-  // A run one request kept as open and a later one as ended has ended.
-  return {
-    ended: [...ended], open: [...open].filter((id) => !ended.has(id)), ...(between ? { between } : {}),
-    ...(stood.length > 0 ? { stood } : {}),
-  };
-}
-
-/** Whether two kept readings say the same, whatever the order of their lists. */
-function sameRunsRead(a: RunsRead, b: RunsRead): boolean {
-  const same = (x: readonly string[], y: readonly string[]) => x.length === y.length && [...x].sort().join('\n') === [...y].sort().join('\n');
-  return same(a.ended, b.ended) && same(a.open, b.open) && same(a.stood ?? [], b.stood ?? [])
-    && JSON.stringify(a.between ?? null) === JSON.stringify(b.between ?? null);
-}
-
-/**
- * [ADR-0162 Execution item 8, M4 of contract review 7257527251] Of the runs
- * one reading found at an end (`over`), those it may keep as ended. A run
- * kept as ended is not read again, and so the child runs its steps name are
- * never reached through it again: it is kept only where every child it
- * names is kept as ended too, in this reading or an earlier one
- * (`settled`). A child whose read threw, a child the reading did not get to
- * (the cap), a child that has not ended and a child with no row that no run
- * went on past each leave the runs above them to be read again.
- */
-function keptAsEnded(
-  over: ReadonlySet<string>,
-  childrenOf: ReadonlyMap<string, readonly string[]>,
-  settled: ReadonlySet<string>,
-): Set<string> {
-  const keep = new Set(over);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const id of keep) {
-      const children = childrenOf.get(id);
-      if (!children || children.some((c) => !keep.has(c) && !settled.has(c))) {
-        keep.delete(id);
-        changed = true;
-      }
-    }
-  }
-  return keep;
-}
-
-/**
- * [ADR-0162 Execution item 8] What one reading of an approval's runs found,
- * for {@link runsReadAfter}: the runs read in a terminal status
- * (`terminal`), the item runs of another record that are in a terminal
- * status (`foreign`), the runs with no row (`noRow`), the runs a run that
- * was read went on past (`passed`), the child runs each run that was read
- * names (`childrenOf`), and the states it read that say a run has stopped
- * only once they stand (`stood`, {@link stoodState}).
- */
-interface RunsFound {
-  readonly terminal: Set<string>;
-  readonly foreign: Set<string>;
-  readonly noRow: Set<string>;
-  readonly passed: Set<string>;
-  readonly childrenOf: Map<string, string[]>;
-  readonly stood: Set<string>;
-}
-
-const noRunsFound = (): RunsFound => ({
-  terminal: new Set(), foreign: new Set(), noRow: new Set(), passed: new Set(), childrenOf: new Map(), stood: new Set(),
-});
-
-/**
- * [the seat's reading 7257555103 of ruling A3] The runs with no row that a
- * run the plugin read speaks for: it went on past the step that names them,
- * so they count as passed at that step. Not one the plugin kept as `open`:
- * it read that run to its end over a child it could not read, and a row
- * that is gone no longer names that child.
- */
-function passedWithNoRow(prior: RunsRead, found: RunsFound): Set<string> {
-  const open = new Set(prior.open);
-  return new Set([...found.noRow].filter((id) => found.passed.has(id) && !open.has(id)));
-}
-
-/**
- * [ADR-0162 Execution item 8, ruling A3 on #37767] The kept reading after
- * one more reading: what was kept before (`prior`) with what this one found.
- * `ended` only grows, by the runs {@link keptAsEnded} allows; `open` is the
- * runs read in a terminal status, now or before, that are not ended.
- *
- * Each of the two lists holds at most {@link MAX_RUNS_READ_PER_APPROVAL}
- * runs. A run left out of `ended` is read again, which costs a read and
- * changes no answer.
- *
- * A reading whose `open` would not fit keeps both lists as they were (N25
- * of delta review 7269135624: this is what the rule does). The runs it read
- * in a terminal status beyond them are then in neither list: they are not
- * kept as open, so one of them whose row is gone by a later reading can be
- * taken as passed where a run that was read went on past it
- * ({@link passedWithNoRow}). The rule does not prevent that. It does not
- * change the answer either, by two facts nothing pins: a list holds as many
- * runs as one judgement reads, and the walk reads the runs it starts from,
- * the `open` runs among them, before the runs below them (the child a
- * parked run waits on excepted). So `open` passes the bound only where the
- * approval already holds nearly that many open runs, and from then on every
- * reading spends its reads on them and cannot finish the tree: the approval
- * is cannot tell and, past the age bound, placed.
- *
- * `stood` is not merged: it is what this reading read ({@link RunsRead}).
- */
-function runsReadAfter(prior: RunsRead, found: RunsFound, between: RunsRead['between']): RunsRead {
-  const settled = new Set(prior.ended);
-  const gone = passedWithNoRow(prior, found);
-  const childrenOf = new Map(found.childrenOf);
-  for (const id of [...found.foreign, ...gone]) childrenOf.set(id, []);
-  const now = keptAsEnded(new Set([...found.terminal, ...found.foreign, ...gone]), childrenOf, settled);
-  const open = [...new Set([...prior.open, ...found.terminal])].filter((id) => !settled.has(id) && !now.has(id));
-  const rest = { ...(between ? { between } : {}), ...(found.stood.size > 0 ? { stood: [...found.stood] } : {}) };
-  if (open.length > MAX_RUNS_READ_PER_APPROVAL) return { ended: prior.ended, open: prior.open, ...rest };
-  const ended = [...prior.ended, ...[...now].filter((id) => !settled.has(id))].slice(0, MAX_RUNS_READ_PER_APPROVAL);
-  return { ended, open, ...rest };
-}
-
-/**
- * [ADR-0162 Execution item 8] What one run of an approval's tree answered
- * when the door read it (`ApprovalService.readApprovalRun`):
- *
- *  - `undetermined`: it cannot be read or placed now;
- *  - `no_row`: the engine holds no row for it;
- *  - `foreign`: an item run of a `map` that carries another record. Its
- *    steps are an approval of that record and are not read; `over`: it is
- *    in a terminal status, so the batch parked on it has nothing left to
- *    wait for;
- *  - `in_progress`: parked at a node of the set, on nothing the walk reads;
- *  - `waits`: parked at a node of the set (`node`) on a child run (`on`),
- *    which says what this run says (`ApprovalService.waitingRun`);
- *  - `own_node`: the latest request's own run, parked at that request's node;
- *  - `read`: everything else. `over`: it is in a terminal status. `stopped`:
- *    it reports paused at a pause that is gone, past the age bound and as
- *    the judgement before read it ({@link stoodState}), so it will not go
- *    on. `endedWhy`: it ended, or stopped, between two steps.
- *
- * `cut`, on any of the last four: why its step log does not name every
- * child run it started ({@link stepLogCut}).
- */
-type ApprovalRunRead =
-  | { answer: 'undetermined'; why: string }
-  | { answer: 'no_row' }
-  | { answer: 'foreign'; over: boolean }
-  | { answer: 'in_progress'; children: ChildRunRef[]; cut?: string }
-  | { answer: 'waits'; on: string; item: boolean; node: string; children: ChildRunRef[]; cut?: string }
-  | { answer: 'own_node'; flow?: string; children: ChildRunRef[]; cut?: string }
-  | { answer: 'read'; over: boolean; stopped?: boolean; endedWhy?: string; endedAt?: string; children: ChildRunRef[]; cut?: string };
-
-/**
- * [ADR-0162 Execution item 8] What the door answered for an approval after it
- * resumed or cancelled one of its runs (`ApprovalService.judgeApprovalAfterDoor`).
- * `unstamped`: the approval was not stamped, and nothing is judged. `judged`:
- * no request of it carries the mark, or a writer that recalled its latest
- * request already wrote what it leaves. `ended`: it ended between two steps
- * and held nothing back, so only the mark was cleared.
- */
-type ApprovalJudgement = 'unstamped' | 'judged' | 'in_progress' | 'undetermined' | 'finished' | 'abandoned' | 'ended';
-
-/** One node of the between-two-steps set a request carries (`between_steps_json`). */
-interface StampedNode {
-  readonly flow: string;
-  readonly node: string;
-}
-
-/**
- * [ADR-0162 Execution item 8] The between-two-steps set `row` carries, or
- * `undefined` where its approval was not stamped: no step of it can act on an
- * object that declares `closedStates`, or the plugin could not place it. An
- * empty set (`[]`) is a stamp: such an approval is judged like any other.
- */
-function stampOf(row: any): StampedNode[] | undefined {
-  const raw = row?.between_steps_json;
-  if (typeof raw !== 'string' || raw === '') return undefined;
-  const parsed = parseJson<unknown>(raw, undefined);
-  if (!Array.isArray(parsed)) return undefined;
-  return parsed
-    .filter((n): n is { flow?: unknown; node?: unknown } => !!n && typeof n === 'object')
-    .map((n) => ({ flow: String(n.flow ?? ''), node: String(n.node ?? '') }))
-    .filter((n) => n.node !== '');
-}
-
-/**
- * [ADR-0162 Execution item 8] Whether the node `nodeId` of the flow `flow`
- * stands in `stamp`. The set names each flow by the key the engine files it
- * under; where the run's own flow key is unknown, or names no flow of the set,
- * the node is matched by its id alone, which can only read more stops as
- * between two steps (a resubmission), never fewer (a closed document on an
- * unfinished approval).
- */
-function standsBetweenSteps(stamp: readonly StampedNode[], flow: string | undefined, nodeId: string): boolean {
-  if (flow && stamp.some((n) => n.flow === flow)) return stamp.some((n) => n.flow === flow && n.node === nodeId);
-  return stamp.some((n) => n.node === nodeId);
-}
-
-/** [ADR-0162 Execution item 8] Whether `row` carries the mark: it was decided, and what follows is not judged yet. */
-function isMarked(row: any): boolean {
-  return row?.unjudged_since != null && row.unjudged_since !== '';
-}
-
-/** The timeline line an approval that ended between two steps leaves on its latest request. */
-function abandonedNoteText(why: string, left: string): string {
-  return `The approval did not go on: ${why} ${left}`;
-}
-
-/** The timeline line a refused write of the status mirror leaves on its request. */
-function refusedMirrorNoteText(status: string, reason: string): string {
-  return `The approval status '${status}' could not be written to the record: ${reason}`;
-}
-
-/**
- * [#24577] The values a status field declares, read as the engine's record
- * validator reads a select's options (objectql `record-validator.ts`,
- * `optionValues`): the option codes of an option-typed field. `undefined` when
- * the field declares no value set — text, any type that is not an option type,
- * an option type authored without options (free-form `tags`), a field the
- * registry does not hold — and then every status is written as it is.
- */
-function declaredOptionValues(def: unknown): string[] | undefined {
-  if (!def || typeof def !== 'object') return undefined;
-  const { type, options } = def as { type?: unknown; options?: unknown };
-  if (typeof type !== 'string' || (!SINGLE_OPTION_TYPES.has(type) && !MULTI_OPTION_TYPES.has(type))) return undefined;
-  if (!Array.isArray(options) || options.length === 0) return undefined;
-  return options.map((o) => (typeof o === 'object' && o !== null ? String((o as { value?: unknown }).value) : String(o)));
-}
-
-/** [#24577] A held value (one code, or a multi-value field's codes) every part of which the field declares. */
-function holdsDeclaredValues(value: unknown, declared: readonly string[]): boolean {
-  const values = Array.isArray(value) ? value : [value];
-  return values.length > 0 && values.every((v) => v != null && declared.includes(String(v)));
-}
-
-/**
- * Does `body` hold `node` itself (the same object, at any depth: a top-level
- * node or one inside a region)? Identity, never shape: two bodies may carry
- * equal nodes.
- */
-function bodyHoldsNode(body: unknown, node: object): boolean {
-  const seen = new Set<object>();
-  const stack: unknown[] = [body];
-  while (stack.length) {
-    const cur = stack.pop();
-    if (cur === node) return true;
-    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
-    seen.add(cur);
-    for (const value of Array.isArray(cur) ? cur : Object.values(cur)) {
-      if (value && typeof value === 'object') stack.push(value);
-    }
-  }
-  return false;
 }
 
 /**
@@ -1917,6 +939,26 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
     throw new Error('[approvals] no request visibility source is registered for this ApprovalService instance');
   }
   return source;
+}
+
+/**
+ * [#38837] What a request's run recorded, for naming its route and steps
+ * (`ApprovalService.runStepRecord`): its request rows, the label each stored
+ * for its node, and whether the run provably ran the body armed now.
+ */
+interface RunStepRecord {
+  rows: any[];
+  stored: Map<string, string>;
+  ranArmed: boolean;
+}
+
+/**
+ * [#38837] The label a request of the run stored for `nodeId`, served first
+ * only while the run is not known to have run the armed body; `undefined`
+ * otherwise, so a run that did is named by the armed node as before.
+ */
+function runStoredLabel(run: RunStepRecord | undefined, nodeId: string): string | undefined {
+  return run && !run.ranArmed ? run.stored.get(nodeId) : undefined;
 }
 
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
@@ -14025,6 +13067,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reader's locale when `labels` picks its `flows.<flow>.approvals.<node_id>.label`,
    * else by the node's authored label. So the progress strip and the request's
    * `current_step_label` name the current step alike.
+   *
+   * [#38837] "The node's authored label" is the body armed NOW, and a run
+   * started before a publish relabelled its flow (a package flow's override,
+   * an edit) runs on, and its requests store, the body it started on. So
+   * unless the run provably ran the armed body ({@link runStepRecord}), a step
+   * one of the run's requests stored a label for is named by that stored
+   * label, the label the request's own `step_label` serves; a run that did is
+   * named as before. A step no request of the run reached has no stored label
+   * and keeps the armed node's: the body the run ran is not readable here.
    */
   private async attachFlowSteps(row: ApprovalRequestRow, labels: ReaderLabels | undefined, raw: any): Promise<void> {
     try {
@@ -14033,14 +13084,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const flow: any = await this.requestFlow(raw, flowName);
       if (!flow?.nodes?.length) return;
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
-      await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw);
+      const run = await this.runStepRecord(row, flow);
+      await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw, run);
       const steps: Array<{ id: string; label: string }> = [];
       const seen = new Set<string>();
       let cur: any = flow.nodes.find((n: any) => n.type === 'start');
       while (cur && !seen.has(cur.id)) {
         seen.add(cur.id);
         if (cur.type === 'approval') {
-          steps.push({ id: cur.id, label: labels?.stepLabel(flowName, cur.id) ?? (cur.label || cur.id) });
+          steps.push({ id: cur.id, label: labels?.stepLabel(flowName, cur.id) ?? runStoredLabel(run, cur.id) ?? (cur.label || cur.id) });
         }
         const out = (flow.edges ?? []).filter((e: any) => e.source === cur.id);
         if (!out.length) break;
@@ -14072,7 +13124,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * A step is named as `flow_steps` names it ([#24863]): the reader's label,
    * else the node's authored label; a node no longer in the graph by the
-   * label its request stored. Display-only and best-effort.
+   * label its request stored. [#38837] And for a run not known to have run
+   * the armed body, by the label its request stored first, as `flow_steps`
+   * names it ({@link attachFlowSteps}). Display-only and best-effort.
    *
    * [#35863] A decided request's route carries `outcome`, where the record's
    * approval stands now, off the same system read. So that read now serves
@@ -14118,9 +13172,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     nodesById: Map<string, any>,
     labels: ReaderLabels | undefined,
     raw: any,
+    run: RunStepRecord | undefined,
   ): Promise<void> {
     try {
-      if (!row.flow_run_id || !row.flow_node_id) return;
+      if (!row.flow_run_id || !row.flow_node_id || !run) return;
+      const { rows, stored } = run;
+      const label = (nodeId: string): string =>
+        labels?.stepLabel(flowName, nodeId) ?? runStoredLabel(run, nodeId)
+          ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
+      const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
+      const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
+        && await this.runHasEnded(row.flow_run_id, run.ranArmed);
+      const route = flowRoute(row, flow, rows, label, ended);
+      if (route) (row as any).flow_route = route;
+    } catch { /* display-only — never fail the read */ }
+  }
+
+  /**
+   * [#26668, #38837] What the run of request `row` recorded, read once for
+   * both its route and its steps: the run's request rows (read as the system,
+   * see {@link attachFlowRoute}), the label each stored for its node, and
+   * whether the run provably ran `flow`, the body armed now
+   * ({@link ranArmedBody}; a paused run is never witnessed, so it reads as
+   * not known). `undefined` for a request no run opened, or when the rows
+   * cannot be read: display-only, so the steps are then named by the armed
+   * body, as before, and no route is served.
+   */
+  private async runStepRecord(row: ApprovalRequestRow, flow: unknown): Promise<RunStepRecord | undefined> {
+    if (!row.flow_run_id) return undefined;
+    try {
       const runRows = await this.engine.find('sys_approval_request', {
         where: { flow_run_id: row.flow_run_id },
         fields: ['id', 'flow_node_id', 'status', 'created_at', 'current_step_label'],
@@ -14134,30 +13214,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           stored.set(r.flow_node_id, r.current_step_label);
         }
       }
-      const label = (nodeId: string): string =>
-        labels?.stepLabel(flowName, nodeId) ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
-      const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
-      const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
-        && await this.runHasEnded(row.flow_run_id, flow);
-      const route = flowRoute(row, flow, rows, label, ended);
-      if (route) (row as any).flow_route = route;
-    } catch { /* display-only — never fail the read */ }
+      return { rows, stored, ranArmed: await this.ranArmedBody(row.flow_run_id, flow) };
+    } catch {
+      return undefined;
+    }
   }
 
   /**
    * [#35863] Whether the flow run `runId` has stopped for good, having run
-   * `flow`: its status is one of {@link TERMINAL_RUN_STATUSES} and the run's
-   * durable body checksum equals `flow`'s (`ranArmedBody`,
-   * `./run-body-witness.ts`). `false` when there is no `getRun`, no such run,
-   * or a read throws: display-only, so an unreadable run is only ever "not
-   * known to have ended", never a failed read.
+   * the body armed now: its status is one of {@link TERMINAL_RUN_STATUSES}
+   * and `ranArmed`, the run's durable body checksum equals the armed body's
+   * (`ranArmedBody`, `./run-body-witness.ts`, read by {@link runStepRecord}).
+   * `false` when there is no `getRun`, no such run, or a read throws:
+   * display-only, so an unreadable run is only ever "not known to have
+   * ended", never a failed read.
    */
-  private async runHasEnded(runId: string, flow: unknown): Promise<boolean> {
-    if (typeof this.automation?.getRun !== 'function') return false;
+  private async runHasEnded(runId: string, ranArmed: boolean): Promise<boolean> {
+    if (!ranArmed || typeof this.automation?.getRun !== 'function') return false;
     try {
       const run = await this.automation.getRun(runId);
       const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status) && await this.ranArmedBody(runId, flow);
+      return !!status && TERMINAL_RUN_STATUSES.has(status);
     } catch {
       return false;
     }

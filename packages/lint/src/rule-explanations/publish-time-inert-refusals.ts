@@ -133,13 +133,41 @@ export const FIELD_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
     'Reported in a field\'s `requiredWhen`, `readonlyWhen` and `visibleWhen` and in each option\'s ' +
       '`visibleWhen`, on the object\'s own fields and on the fields an object extension adds. Only when the label ' +
       'is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member ' +
-      'of `F in [...]`, with `F` read as `record.F` or `previous.F`. The membership spelling `\'L\' in F` on a ' +
-      'multiselect or checkboxes field is not read.',
-    'Not reported: a `parent.F` read (the master record\'s field, another object\'s options), a label that is ' +
-      'also some option\'s value, a literal that is neither a label nor a value (a stored value may lie outside ' +
-      'the options), a readonly field, a field whose options come from a shared picklist or that two object ' +
-      'extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other than ' +
-      'CEL. Write the option\'s value in place of the label.',
+      'of `F in [...]`, with `F` read as `record.F` or `previous.F` against the object\'s own options, or as ' +
+      '`parent.F` against the options of the master-detail header (the one object a `master_detail` field ' +
+      'references; an object with none or with two has no single header, and its `parent.F` reads are not ' +
+      'judged). The membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
+    'Not reported: a label that is also some option\'s value, a literal that is neither a label nor a value (a ' +
+      'stored value may lie outside the options), a readonly field, a field whose options come from a shared ' +
+      'picklist or that two object extensions both declare, a label holding a quote or a backslash, and a ' +
+      'predicate in a dialect other than CEL. Write the option\'s value in place of the label.',
+  ],
+};
+
+export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'display-rule-option-label',
+  covers: 'why display rules use option values',
+  paragraphs: [
+    'A select, radio, multiselect or checkboxes field stores the option\'s `value`, never its `label`, and the ' +
+      'console evaluates the rules that draw a record against the record as stored. A rule that compares the ' +
+      'field with a quoted label (`record.status == \'Confirmed\'` where the option is ' +
+      '`{ value: \'confirmed\', label: \'Confirmed\' }`) is false on every record: an object\'s or a field\'s ' +
+      '`uiReadonlyWhen` never locks anything by hand, a `settledWhen` never settles the deadline (its overdue ' +
+      'colour never clears), a field group\'s `visibleWhen` never shows the group, and a line-grid column\'s ' +
+      '`readonlyWhen` or `requiredWhen` never makes the cell read-only or required. Written with `!=` or a negated ' +
+      '`in`, it is true on every record: every record is locked, settled, shown or flagged.',
+    'Reported in an object\'s `uiReadonlyWhen`, a field\'s `uiReadonlyWhen` and `settledWhen`, each ' +
+      '`fieldGroups[].visibleWhen` on an object or an object extension, and the `readonlyWhen` and `requiredWhen` ' +
+      'of each `inlineColumns` entry of a `master_detail` field. Only when the label is the comparand of that ' +
+      'field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of `F in [...]`, with `F` ' +
+      'read as `record.F` against the object\'s own options (also `previous.F` in a `uiReadonlyWhen`), or, in a ' +
+      'line-grid column, as `parent.F` against the options of the header object the `master_detail` field ' +
+      'references. The membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
+    'Not reported: a list view\'s `conditionalFormatting`, a field\'s own `conditionalFormatting`, a label that ' +
+      'is also some option\'s value, a literal that is neither a label nor a value (a stored value may lie ' +
+      'outside the options), a readonly field, a field whose options come from a shared picklist or that two ' +
+      'object extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other ' +
+      'than CEL. Write the option\'s value in place of the label.',
   ],
 };
 

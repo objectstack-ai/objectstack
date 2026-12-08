@@ -158,6 +158,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'an author\'s save at run time naming an adapter the deployment does not mount',
   },
+  '19:meta-list-object-and-id-filter-ruled-per-type': {
+    class: 'deployment',
+    why: 'a query sent to a deployment\'s metadata list door, never stored in a stack',
+  },
   '19:non-pair-custom-arrangement-refused': {
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
@@ -307,6 +311,7 @@ const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-
 const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-rule-option-label-refused',
+  'display-rule-option-label-refused',
   'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',
@@ -418,6 +423,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
       'flow-sequential-branch-durable-pause-refused',
+      'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'publish-refuses-flows-that-save-and-do-not-run',
       'publish-refuses-metadata-the-runtime-ignores',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
@@ -451,7 +457,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
-  { site: 'skills[]', stack: { skills: [{ name: 's', label: 'S', tools: [] }] }, entries: ['app-skill-text-over-cap-refused'] },
+  {
+    site: 'skills[]',
+    stack: { skills: [{ name: 's', label: 'S', tools: [] }] },
+    entries: ['app-skill-text-over-cap-refused', 'package-skill-tool-wildcard-refused'],
+  },
 ];
 
 const BY_KEY = new Map(COVERED.map(({ key, entry }) => [key, entry]));

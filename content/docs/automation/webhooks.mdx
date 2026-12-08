@@ -731,11 +731,13 @@ envelope — `{ success: false, error: { code, message } }` — with `401`
 `RESOURCE_NOT_FOUND`, `409` `DELIVERY_NOT_ELIGIBLE`, or `409`
 `DELIVERY_NEVER_SENT` (ADR-0112). The last one is the refusal behind the table
 row above: a row with `attempts = 0` is a durable record of a delivery that
-could never be prepared — its webhook's signing secret could not be decrypted —
-so it carries **no HMAC signature**, and re-queuing it would not replay
-anything, it would send the payload for the first time and send it unsigned.
-Fix the signing configuration instead; the subscription re-arms on its own and
-subsequent events are delivered signed. There are no
+could never be prepared — its webhook's signing secret could not be decrypted,
+or the stored webhook carries the retired method `GET` ([see
+above](#stored-get-webhooks-are-parked)); the row's `error`, which the refusal
+quotes, says which — so it carries **no HMAC signature**, and re-queuing it
+would not replay anything, it would send the payload for the first time and
+send it unsigned. Fix the cause the recorded reason names instead; subsequent
+events are delivered signed once it is fixed. There are no
 `/webhooks/:id/test`, `/rotate`, `/deliveries`, or per-delivery redeliver routes.
 
 ## 9. Concurrency & rate-limiting

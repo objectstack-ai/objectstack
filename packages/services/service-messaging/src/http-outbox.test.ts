@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 import { MemoryHttpOutbox } from './memory-http-outbox.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import type { FetchImpl } from './http-sender.js';
+import { assertHttpRedeliverable, HttpRedeliverError, type HttpDelivery } from './http-outbox.js';
 
 /** A fetch stub that records calls and returns a scripted sequence of responses. */
 function makeFetch(responses: Array<{ ok: boolean; status: number; body?: string } | 'throw'>): {
@@ -144,5 +145,38 @@ describe('HttpDispatcher', () => {
         const [row] = await outbox.list();
         expect(row.signature).toMatch(/^sha256=[0-9a-f]{64}$/);
         expect(JSON.stringify(row)).not.toContain('s3cr3t');
+    });
+});
+
+// [#34243] A parked row is parked for an unresolvable signing secret OR for a
+// retired GET method; the never-sent refusal names the row's own reason and
+// no cause the row does not carry.
+describe('assertHttpRedeliverable — never-sent refusal names the recorded reason only (#34243)', () => {
+    const parked = (error: string): HttpDelivery => ({
+        id: 'd1', source: 'webhook', refId: 'w1', dedupKey: 'k1', url: 'https://example.test/hook',
+        payload: {}, status: 'dead', attempts: 0, error, createdAt: 0, updatedAt: 0,
+    } as unknown as HttpDelivery);
+    const refusal = (row: HttpDelivery): HttpRedeliverError => {
+        try {
+            assertHttpRedeliverable(row);
+        } catch (err) {
+            return err as HttpRedeliverError;
+        }
+        throw new Error('expected a refusal');
+    };
+
+    it('a GET-parked row: the method reason is quoted, and no signing-secret cause is claimed', () => {
+        const reason = "[VALIDATION_ERROR/400] webhook 'legacy_get_hook' is stored with HTTP method GET";
+        const err = refusal(parked(reason));
+        expect(err.code).toBe('DELIVERY_NEVER_SENT');
+        expect(err.message).toContain(reason);
+        expect(err.message).not.toMatch(/signing secret/i);
+    });
+
+    it('a secret-parked row: its own reason carries the secret cause', () => {
+        const reason = "webhook 'signed_hook' signing secret could not be resolved";
+        const err = refusal(parked(reason));
+        expect(err.code).toBe('DELIVERY_NEVER_SENT');
+        expect(err.message).toContain(reason);
     });
 });

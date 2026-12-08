@@ -3096,6 +3096,8 @@ const de = {
         presets: 'Voreinstellungen',
         presetOtherSource: 'Diese Ansicht liest eine andere Datenquelle.',
         presetFilterUnsupported: 'Der Filter dieser Ansicht kann hier nicht angewendet werden: {{message}}',
+        showInternalTrail: 'Interne Spur anzeigen',
+        showInternalTrailHint: 'Auch die Zeilen anzeigen, die die Plattform neben jeder Aktion schreibt: gespeicherte Einstellungswerte, Einstellungsverlauf, Metadatenspeicher und -versionen.',
         action: 'Aktion',
         allActions: 'Alle Aktionen',
         object: 'Objekt',
@@ -3363,6 +3365,8 @@ const de = {
       phoneSuccessDescription: "Ihr Passwort wurde zurückgesetzt. Sie können sich jetzt mit dem neuen Passwort anmelden.",
       noDeliveryTitle: "Hier kann kein Link zum Zurücksetzen per E-Mail gesendet werden",
       noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Link zum Zurücksetzen des Passworts erreichen. Wenden Sie sich an einen Administrator: Er kann ein neues Passwort für Sie festlegen, unter Setup → Benutzer & Organisation → Benutzer.",
+      noDeliveryAdminHint: "Sind Sie der Administrator? Führen Sie auf dem Computer, auf dem das System läuft, Folgendes aus:",
+      noDeliveryAdminCommand: "objectstack user set-password <Ihre E-Mail-Adresse>",
     },
     resetPassword: {
       title: "Neues Passwort festlegen",
@@ -3413,6 +3417,8 @@ const de = {
       or: "Oder",
       // objectui#3546 slice three.
       resendUnavailable: "Für dieses System ist möglicherweise kein E-Mail-Versand konfiguriert. Kontaktieren Sie den Support, wenn das Problem bestehen bleibt.",
+      noDeliveryTitle: "Hier kann keine Bestätigungs-E-Mail gesendet werden",
+      noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Bestätigungslink erreichen. Wenden Sie sich an einen Administrator: Er muss Ihr Konto anlegen oder es für Sie zulassen.",
     },
     setup: {
       welcomeTitle: "Willkommen bei ObjectStack",
@@ -4083,8 +4089,6 @@ const de = {
     },
     appSwitcher: {
       switchApplication: "Anwendung wechseln",
-      currentApp: "Aktuelle App",
-      otherApps: "Weitere Apps",
       yourApps: "Ihre Apps",
       searchApps: "Apps durchsuchen…",
       noAppsMatch: "Keine passende App",

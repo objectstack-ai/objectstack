@@ -3098,6 +3098,8 @@ const ja = {
         presets: 'プリセット',
         presetOtherSource: 'このビューは別のデータソースを読み取ります。',
         presetFilterUnsupported: 'このビューのフィルターはここでは適用できません: {{message}}',
+        showInternalTrail: '内部記録を表示',
+        showInternalTrailHint: '各操作に付随してプラットフォームが書き込む行（設定値の保存、設定履歴、メタデータの保存とバージョン）も表示します。',
         action: '操作',
         allActions: 'すべての操作',
         object: 'オブジェクト',
@@ -3365,6 +3367,8 @@ const ja = {
       phoneSuccessDescription: "パスワードをリセットしました。新しいパスワードでサインインできます。",
       noDeliveryTitle: "ここではリセットリンクをメールで送信できません",
       noDeliveryDescription: "このデプロイはメールを送信しないため、パスワードリセットリンクは届きません。管理者にお問い合わせください。管理者が「セットアップ → ユーザーと組織 → ユーザー」で新しいパスワードを設定できます。",
+      noDeliveryAdminHint: "管理者ご本人の場合は、システムを実行しているコンピューターで次のコマンドを実行してください:",
+      noDeliveryAdminCommand: "objectstack user set-password <あなたのメールアドレス>",
     },
     resetPassword: {
       title: "新しいパスワードを設定",
@@ -3415,6 +3419,8 @@ const ja = {
       or: "または",
       // objectui#3546 slice three.
       resendUnavailable: "このシステムではメール配信が設定されていない可能性があります。問題が続く場合はサポートに連絡してください。",
+      noDeliveryTitle: "ここでは確認メールを送信できません",
+      noDeliveryDescription: "このデプロイはメールを送信しないため、確認リンクは届きません。管理者にお問い合わせください。管理者がアカウントを作成するか、アカウントの参加を承認する必要があります。",
     },
     setup: {
       welcomeTitle: "ObjectStackへようこそ",
@@ -4085,8 +4091,6 @@ const ja = {
     },
     appSwitcher: {
       switchApplication: "アプリケーションを切り替え",
-      currentApp: "現在のアプリ",
-      otherApps: "その他のアプリ",
       yourApps: "あなたのアプリ",
       searchApps: "アプリを検索…",
       noAppsMatch: "一致するアプリはありません",

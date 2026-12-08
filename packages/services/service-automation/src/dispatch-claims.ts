@@ -1,11 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The dispatch and suspension claims of {@link AutomationEngine}: how a
- * dispatch is claimed, in the durable store or in process, then settled and
- * read back; how the expired in-process claims are pruned; how a run id is
- * minted; how a degraded advance claim is announced; and how a suspension is
- * released.
+ * The run-id mint, the degraded advance claim and the suspension release of
+ * {@link AutomationEngine}: how a run id is minted, how a degraded advance
+ * claim is announced, and how a suspension is released.
  *
  * [#25222] Slices 7 and 8 of the `engine.ts` split, move-only. Each function
  * here is the body of the `AutomationEngine` method of the same name, moved
@@ -14,150 +12,43 @@
  * DispatchClaimsHost} literal holding exactly the members the body reads. An
  * async method's stub is no longer `async`: it returns the promise the moved
  * function makes.
+ *
+ * [#38905 item 2] The dispatch claims themselves (claiming, settling and
+ * reading a dispatch, and pruning the expired in-process claims) moved into
+ * `DispatchModule` (./engine-dispatch.ts), which owns their state. What stays
+ * here belongs to other owners: `nextRunId` to the run log,
+ * `warnAdvanceClaimDegraded` to the suspensions, `releaseSuspension` to the
+ * extensions; each moves with its owner. [#38905 item 3] `releaseSuspension`
+ * is now called by `ExtensionsModule` (./engine-extensions.ts), which owns the
+ * executor registry it reads.
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-// The value below (`IN_PROCESS_DISPATCH_CLAIM_TTL_MS`) is read only inside the
-// function bodies, at call time, never while a module is evaluating, so the
-// import cycle with ./engine.js is safe under ESM live bindings; the tsup
-// bundle is one file and has no cycle.
-import {
-    IN_PROCESS_DISPATCH_CLAIM_TTL_MS,
-    type AutomationEngine,
-    type FlowDispatchClaim,
-    type FlowDispatchOutcome,
-    type SuspendedRun,
-    type SuspensionReleaseReason,
+import type {
+    AutomationEngine,
+    SuspendedRun,
+    SuspensionReleaseReason,
 } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
- * only at its declaration or in its constructor goes by value, so the value
- * passed is the field, including where an async body reads it after an `await`.
- * `flowDispatchStore` goes through a getter, because `setFlowDispatchStore`
- * reassigns it: each read in the body reads the engine's current value, as it
- * did through `this`. Three warned-once flags go through a get/set pair
- * (#25508), because a moved body sets each: `dispatchClaimDegradationWarned`
- * (`claim`), `dispatchOutcomeDegradationWarned` (`readDispatch`) and
- * `advanceClaimDegradationWarned` (`warnAdvanceClaimDegraded`). Each write
- * lands on the engine, as it did through `this`.
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error: an engine member off
+ * `AutomationEngine`, and `nodeExecutors` off `ExtensionsModule`, which owns it
+ * (#38905 item 3). Each function takes the `Pick` of the members its own body
+ * reads, and its caller passes exactly those. Methods go as late-bound
+ * closures, so a spy or test double set on the instance is still the one
+ * called. A field its owner assigns only at its declaration or in its
+ * constructor goes by value. The warned-once
+ * flag `advanceClaimDegradationWarned` goes through a get/set pair (#25508),
+ * because `warnAdvanceClaimDegraded` sets it: the write lands on the engine, as
+ * it did through `this`.
  */
 export interface DispatchClaimsHost {
-    readonly flowDispatchStore: AutomationEngine['flowDispatchStore'];
     readonly logger: AutomationEngine['logger'];
-    readonly claimInProcess: AutomationEngine['claimInProcess'];
-    dispatchClaimDegradationWarned: AutomationEngine['dispatchClaimDegradationWarned'];
-    readonly pruneInProcessDispatchClaims: AutomationEngine['pruneInProcessDispatchClaims'];
-    readonly inProcessDispatchClaims: AutomationEngine['inProcessDispatchClaims'];
-    dispatchOutcomeDegradationWarned: AutomationEngine['dispatchOutcomeDegradationWarned'];
     advanceClaimDegradationWarned: AutomationEngine['advanceClaimDegradationWarned'];
     readonly resolveSuspendedNodeType: AutomationEngine['resolveSuspendedNodeType'];
-    readonly nodeExecutors: AutomationEngine['nodeExecutors'];
-}
-
-/** The body of {@link AutomationEngine.claim}, moved unedited; that method's docblock is its contract. */
-export async function claim(this: Pick<DispatchClaimsHost, 'flowDispatchStore' | 'logger' | 'claimInProcess' | 'dispatchClaimDegradationWarned'>, key: string): Promise<boolean> {
-    if (this.flowDispatchStore) {
-        try {
-            return await this.flowDispatchStore.claim(key);
-        } catch (err) {
-            this.logger.warn(
-                `[automation] flow-dispatch claim '${key}' failed against the persisted ledger — ` +
-                    `falling back to in-process dedup for this key (availability over strict-once: ` +
-                    `the dispatch proceeds unless this process already made it; a kernel rebuild may re-dispatch it). ` +
-                    `The store failure is in this record's meta.`,
-                describeThrownForLog(err),
-            );
-            return this.claimInProcess(key);
-        }
-    }
-    if (!this.dispatchClaimDegradationWarned) {
-        this.dispatchClaimDegradationWarned = true;
-        this.logger.warn(
-            '[automation] no persisted flow-dispatch ledger (no ObjectQL engine, or sys_flow_dispatch not registered) — ' +
-                'trigger dispatch dedup is IN-PROCESS ONLY and will NOT survive a kernel rebuild: ' +
-                'the same record/window can be re-dispatched after a restart.',
-        );
-    }
-    return this.claimInProcess(key);
-}
-
-/** The body of {@link AutomationEngine.claimInProcess}, moved unedited; that method's docblock is its contract. */
-export function claimInProcess(this: Pick<DispatchClaimsHost, 'pruneInProcessDispatchClaims' | 'inProcessDispatchClaims'>, key: string): boolean {
-    const now = Date.now();
-    this.pruneInProcessDispatchClaims(now);
-    if (this.inProcessDispatchClaims.has(key)) return false;
-    this.inProcessDispatchClaims.set(key, { at: now, outcome: null });
-    return true;
-}
-
-/** The body of {@link AutomationEngine.settleDispatch}, moved unedited; that method's docblock is its contract. */
-export async function settleDispatch(this: Pick<DispatchClaimsHost, 'flowDispatchStore' | 'logger' | 'inProcessDispatchClaims'>, key: string, outcome: FlowDispatchOutcome): Promise<void> {
-    const store = this.flowDispatchStore;
-    if (store && typeof store.settle === 'function') {
-        try {
-            await store.settle(key, outcome);
-            return;
-        } catch (err) {
-            this.logger.warn(
-                `[automation] flow-dispatch settle '${key}' → '${outcome}' failed against the persisted ledger — ` +
-                    `the claim stays UNSETTLED, which reads as 'not delivered': a later replay of this window is ` +
-                    `allowed through rather than refused. The store failure is in this record's meta.`,
-                describeThrownForLog(err),
-            );
-        }
-    }
-    const existing = this.inProcessDispatchClaims.get(key);
-    // Same write rule as the persisted ledger: `succeeded` is absorbing, so
-    // the fallback cannot reopen a re-delivery door the durable path keeps
-    // shut. Kept here rather than imported so the engine stays free of a
-    // dependency on the store module it merely drives.
-    if (existing && !(existing.outcome === 'succeeded' && outcome === 'failed')) {
-        this.inProcessDispatchClaims.set(key, { ...existing, outcome });
-    }
-}
-
-/** The body of {@link AutomationEngine.readDispatch}, moved unedited; that method's docblock is its contract. */
-export async function readDispatch(this: Pick<DispatchClaimsHost, 'flowDispatchStore' | 'logger' | 'dispatchOutcomeDegradationWarned' | 'pruneInProcessDispatchClaims' | 'inProcessDispatchClaims'>, key: string): Promise<FlowDispatchClaim | null> {
-    const store = this.flowDispatchStore;
-    if (store && typeof store.read === 'function') {
-        try {
-            return await store.read(key);
-        } catch (err) {
-            this.logger.warn(
-                `[automation] flow-dispatch read '${key}' failed against the persisted ledger — ` +
-                    `reporting the key as UNCLAIMED (availability over strict-once: a replay proceeds rather ` +
-                    `than being refused on a reading we could not make). The store failure is in this record's meta.`,
-                describeThrownForLog(err),
-            );
-            return null;
-        }
-    }
-    if (store && !this.dispatchOutcomeDegradationWarned) {
-        this.dispatchOutcomeDegradationWarned = true;
-        // The ledger predates the outcome half of the claim contract.
-        this.logger.warn(
-            '[automation] the attached flow-dispatch ledger has no read() — this message describes the ' +
-                'ledger that has no read()/settle() AT ALL, where dispatch claims are still deduplicated ' +
-                'and the in-process fallback still records outcomes and still refuses WITHIN one process ' +
-                'lifetime, but nothing outlives a restart. A ledger that has settle() but no read() is ' +
-                'weaker still: outcomes are written durably and never read back, so no replay is ever ' +
-                'refused, in this lifetime or any other.',
-        );
-    }
-    this.pruneInProcessDispatchClaims(Date.now());
-    const rec = this.inProcessDispatchClaims.get(key);
-    if (!rec) return null;
-    return {
-        key,
-        claimedAt: new Date(rec.at).toISOString(),
-        outcome: rec.outcome,
-        settledAt: null,
-    };
+    readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
 }
 
 /** The body of {@link AutomationEngine.nextRunId}, moved unedited; that method's docblock is its contract. */
@@ -181,7 +72,7 @@ export function warnAdvanceClaimDegraded(this: Pick<DispatchClaimsHost, 'advance
     );
 }
 
-/** The body of {@link AutomationEngine.releaseSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.releaseSuspension}, moved unedited; that method's docblock is its contract. */
 export async function releaseSuspension(this: Pick<DispatchClaimsHost, 'resolveSuspendedNodeType' | 'nodeExecutors' | 'logger'>, run: SuspendedRun, reason: SuspensionReleaseReason): Promise<void> {
     const nodeType = this.resolveSuspendedNodeType(run);
     const executor = nodeType ? this.nodeExecutors.get(nodeType) : undefined;
@@ -212,13 +103,5 @@ export async function releaseSuspension(this: Pick<DispatchClaimsHost, 'resolveS
                 `node armed on entry may still be scheduled. The executor's own failure is in this record's meta.`,
             describeThrownForLog(err),
         );
-    }
-}
-
-/** The body of {@link AutomationEngine.pruneInProcessDispatchClaims}, moved unedited; that method's docblock is its contract. */
-export function pruneInProcessDispatchClaims(this: Pick<DispatchClaimsHost, 'inProcessDispatchClaims'>, now: number): void {
-    const cutoff = now - IN_PROCESS_DISPATCH_CLAIM_TTL_MS;
-    for (const [k, rec] of this.inProcessDispatchClaims) {
-        if (rec.at < cutoff) this.inProcessDispatchClaims.delete(k);
     }
 }

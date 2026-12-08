@@ -856,7 +856,19 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       .sort((a, b) => String(b.started_at ?? '').localeCompare(String(a.started_at ?? '')))
       .slice(max, max + OVERFLOW_PRUNE_BATCH);
     for (const row of overflow) {
-      await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+      try {
+        await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+      } catch (err) {
+        // [#38303] Terminal writes of one flow that finish together (a bulk
+        // import firing a record-triggered flow per row) each run this prune
+        // over the SAME overflow read, so a sibling prune can delete a row
+        // between this read and this delete. The by-id delete then answers
+        // `RECORD_NOT_FOUND` for a row whose removal is exactly what this
+        // prune wanted: skip it and keep pruning. Any other failure is real
+        // and propagates to the caller's warn.
+        if ((err as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND') continue;
+        throw err;
+      }
     }
     if (overflow.length > 0) {
       this.logger?.debug?.(

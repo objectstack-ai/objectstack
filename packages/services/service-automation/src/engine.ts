@@ -13,9 +13,6 @@ import {
 } from './screen-input-contract.js';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import type { FlowUnboundCause } from '@objectstack/spec/contracts';
-import {
-    type ScheduledWorkPolicy,
-} from '@objectstack/types';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
 // off a definition here. The subflow guards, the arming gate and the
@@ -48,35 +45,28 @@ import { type FlowTerminalMessageKey } from '@objectstack/spec/system';
 import {
     registrationChecks,
     registrationCheckRefusals,
-    validateNodeConfigKeys,
     validateDecisionModes,
     validateApiTriggerSecret,
     collectUndeclaredConfigKeys,
-    validateFlowExpressions,
     detectCycles,
     type ConfigSchemaNode,
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
-// [#25222] The Plugin Extension API's bodies: node executors, triggers and
-// connectors. Each `AutomationEngine` method of the same name calls its body.
+// [#25222] The Plugin Extension API's bodies: triggers and connectors. Each
+// `AutomationEngine` method of the same name calls its body.
 import {
-    registerNodeExecutor,
-    warnIfResumeAuthorityUndeclared,
-    registerNodeAlias,
     registerTrigger,
     deriveTriggerBinding,
     registerConnector,
     registerDegradedConnector,
-    unregisterNodeExecutor,
     unregisterTrigger,
     unregisterConnector,
 } from './plugin-extension-api.js';
-// [#25222] The DAG traversal's bodies: node execution, edge traversal, regions,
-// run attempts, run variables, and condition and value evaluation. Each
-// `AutomationEngine` method of the same name calls its body.
+// [#25222] The DAG traversal's bodies: edge traversal, regions, run attempts,
+// run variables, and condition and value evaluation. Each `AutomationEngine`
+// method of the same name calls its body.
 import {
-    executeNode,
     traverseNext,
     executeWithTimeout,
     celScope,
@@ -106,10 +96,9 @@ import {
 } from './run-history.js';
 // [#25222] The run context and resume bodies: resolving a run's context,
 // grants and declared lookups; persisting, loading, gating and resuming a
-// suspended run, and forgetting or evicting one; failing, settling or
-// cancelling one, along with its ancestors; and taking a subflow child's
-// parent strand. Each `AutomationEngine` method of the same name calls its
-// body.
+// suspended run, and forgetting or evicting one; failing or cancelling one,
+// along with its ancestors; and taking a subflow child's parent strand. Each
+// `AutomationEngine` method of the same name calls its body.
 import {
     resolveRunContext,
     seedRunGrants,
@@ -123,7 +112,6 @@ import {
     creditChildRun,
     resumeInternal,
     failSuspendedRun,
-    settleUnresumableSuspension,
     resolveResumeTarget,
     cancelRun,
     cloneVariablesAtPause,
@@ -134,19 +122,11 @@ import {
     takeSubflowParentStrand,
     type GatedResumeContinuation,
 } from './run-resume.js';
-// [#25222] The dispatch and suspension claims' bodies: claiming, settling and
-// reading a dispatch, pruning the expired in-process claims, minting a run id,
-// announcing a degraded advance claim and releasing a suspension. Each
-// `AutomationEngine` method of the same name calls its body.
+// [#25222] The bodies of minting a run id and announcing a degraded advance
+// claim. Each `AutomationEngine` method of the same name calls its body.
 import {
-    claim,
-    claimInProcess,
-    settleDispatch,
-    readDispatch,
     nextRunId,
     warnAdvanceClaimDegraded,
-    releaseSuspension,
-    pruneInProcessDispatchClaims,
 } from './dispatch-claims.js';
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
 // withdrawing, refusing, toggling and rolling back a flow, hydrating the
@@ -213,13 +193,10 @@ import {
     journalConsumedSuspension,
     restoreOneConsumedSuspension,
 } from './consumed-suspension-restore.js';
-// [#25222] The DAG traversal's node-level helpers: the node-type vocabulary
-// checks a run makes, a failed node's error variable, and rendering refusal
-// messages and flow text slots. Each `AutomationEngine` method of the same name
-// calls its body.
+// [#25222] The DAG traversal's node-level helpers: a failed node's error
+// variable, and rendering refusal messages and flow text slots. Each
+// `AutomationEngine` method of the same name calls its body.
 import {
-    unknownNodeTypes,
-    warnIfNodeTypeVocabularyNeverSealed,
     setNodeError,
     renderRefusalMessage,
     renderFlowTerminalMessage,
@@ -396,7 +373,6 @@ import {
 } from './engine-registration.js';
 
 // [#38667] The facets the stubs below forward to, and the host each stub hands its body.
-import { DispatchFacet } from './engine-dispatch-facet.js';
 import { ExtensionsFacet } from './engine-extensions-facet.js';
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
@@ -405,8 +381,11 @@ import { RunFacet } from './engine-run-facet.js';
 import { ResumeFacet } from './engine-resume-facet.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
+// [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
+import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
+// [#38905 item 3] The node-type registry owns its state; the engine delegates to it.
+import { ExtensionsModule } from './engine-extensions.js';
 import {
-    dispatchHost,
     extensionsHost,
     flowSlotsHost,
     registrationHost,
@@ -662,6 +641,19 @@ export class AutomationEngine implements IAutomationService {
      * resolver, owned by the module the doors below delegate to.
      */
     private readonly connectorDoors: ConnectorDoorsModule;
+    /**
+     * [#38905 item 2] The dispatch ledger and its in-process fallback, the
+     * run each caller's context last started and the scheduled-work policy,
+     * owned by the module the dispatch members below delegate to.
+     */
+    private readonly dispatch: DispatchModule;
+    /**
+     * [#38905 item 3] The node executors and their action descriptors, the
+     * node-type vocabulary seal and the two once-per-engine records of what
+     * was said about it, owned by the module the node-type members below
+     * delegate to.
+     */
+    private readonly extensions: ExtensionsModule;
     /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
     private i18nServiceSource?: () => RefusalI18nService | undefined;
     /**
@@ -706,34 +698,6 @@ export class AutomationEngine implements IAutomationService {
     private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
     /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
     private flowHistorySource?: FlowHistorySource;
-    private nodeExecutors = new Map<string, NodeExecutor>();
-    private actionDescriptors = new Map<string, ActionDescriptor>();
-    /**
-     * Whether the node-type vocabulary can still grow implicitly (#4771).
-     * `false` for the whole boot — ADR-0018 lets plugins contribute node types
-     * from their own `init()`/`start()`, so an unknown type seen while flows
-     * are being pulled means "not registered YET", not "will fail". The host
-     * flips it via {@link sealNodeTypeVocabulary} once every plugin has
-     * started; only then is an unknown type a finding worth warning about.
-     */
-    private nodeTypeVocabularySealed = false;
-    /**
-     * Whether this engine has already told its host that
-     * {@link sealNodeTypeVocabulary} was never called (#4792). Per **instance**,
-     * not per process: an embedded host that builds several engines (one per
-     * tenant/environment is the common shape) forgot the call on each of them,
-     * and a module-level flag would report only whichever engine ran first.
-     */
-    private nodeTypeSealOmissionWarned = false;
-    /**
-     * Node types already named by {@link warnIfResumeAuthorityUndeclared}
-     * (#5561). Per **instance** and per **type**, for the same reason
-     * {@link nodeTypeSealOmissionWarned} is per instance: a hot-reload or a
-     * multi-tenant host re-registers the same executor repeatedly, and one
-     * omission must read as one finding rather than as a log that grows with
-     * uptime.
-     */
-    private readonly resumeAuthorityOmissionWarned = new Set<string>();
     private triggers = new Map<string, FlowTrigger>();
     /**
      * Flows currently wired to a trigger, keyed by flow name → the trigger
@@ -861,8 +825,6 @@ export class AutomationEngine implements IAutomationService {
     private readonly maxLogSize: number;
     /** Level for the per-run summary line (#4354). See {@link RunSummaryLogLevel}. */
     private readonly runSummaryLog: RunSummaryLogLevel;
-    /** [#19834] Per-kernel policy override; see {@link AutomationEngineOptions.scheduledWorkPolicy}. */
-    private readonly scheduledWorkPolicy: AutomationEngineOptions['scheduledWorkPolicy'];
     private logger: Logger;
     /**
      * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
@@ -944,66 +906,49 @@ export class AutomationEngine implements IAutomationService {
      */
     private restoring = new Set<string>();
     /**
-     * Optional persisted dispatch-claim ledger (#10220). When set, `claim()`
-     * checks-and-records against `sys_flow_dispatch` so trigger dispatch dedup
-     * survives kernel rebuild; when absent, `claim()` degrades to the
-     * in-process map below — honestly, with a one-time warning.
-     */
-    private flowDispatchStore: FlowDispatchStore | null = null;
-    /**
-     * In-process dispatch-claim fallback: key → claim time (epoch ms) and the
-     * outcome it settled to (#14501), `null` while unsettled. Used when no
-     * persisted ledger is attached, and per-key when the ledger errors.
-     * Entries expire after {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS}.
-     */
-    private readonly inProcessDispatchClaims = new Map<
-        string,
-        { at: number; outcome: FlowDispatchOutcome | null }
-    >();
-    /**
-     * Whether this engine has already said its dispatch dedup is in-process
-     * only (#10220). Once per instance: a silent fallback hides a permanently
-     * weakened guarantee, but repeating it every sweep tick is log spam.
-     */
-    private dispatchClaimDegradationWarned = false;
-    /**
      * [#14333] Whether this engine has already said that its cross-replica
      * advance guarantee is missing — the attached {@link SuspendedRunStore}
      * has no {@link SuspendedRunStore.claimSuspension}, or answered
-     * `'unsupported'`. Once per instance, for the reason one field up: a
-     * silent fallback hides a permanently weakened guarantee, and repeating it
-     * per resume is log spam.
+     * `'unsupported'`. Once per instance: a silent fallback hides a
+     * permanently weakened guarantee, and repeating it per resume is log spam.
      */
     private advanceClaimDegradationWarned = false;
-    /**
-     * [#14501] Whether this engine has already said that its attached ledger
-     * records no claim OUTCOMES — same once-per-instance reason as the two
-     * fields above: a silent fallback hides a permanently weakened guarantee,
-     * repeating it per replay is log spam.
-     */
-    private dispatchOutcomeDegradationWarned = false;
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
         this.logger = logger;
         this.store = store && this.slotKeyedRunStore(store);
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
-        this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
         this.connectorDoors = new ConnectorDoorsModule(
             options,
             () => this.flowSlots,
             () => this.flows,
             (name, callerPackageId) => this.sharedFlowNameRefusal(name, callerPackageId),
         );
-    }
-
-    /**
-     * [#19834] The scheduled-work policy for THIS engine, read at each bind:
-     * the per-kernel option when one was given, else the zero-argument
-     * deployment resolver, unchanged.
-     */
-    private readScheduledWorkPolicy(): ScheduledWorkPolicy {
-        return DispatchFacet.readScheduledWorkPolicy.call(dispatchHost.of(this));
+        this.dispatch = new DispatchModule(
+            options,
+            () => this.logger,
+            () => this.flows,
+            () => this.store,
+            () => this.maxLogSize,
+            (...a) => this.recordLog(...a),
+        );
+        this.extensions = new ExtensionsModule(
+            () => this.logger,
+            () => this.flows,
+            (...a) => this.isFlowEnabled(...a),
+            (...a) => this.collectUndeclaredConfigKeys(...a),
+            (...a) => this.resolveSuspendedNodeType(...a),
+            (...a) => this.claimAdvance(...a),
+            (...a) => this.evictConsumedSuspension(...a),
+            (...a) => this.forgetSuspendedRun(...a),
+            (...a) => this.recordLog(...a),
+            (...a) => this.renderRefusalMessage(...a),
+            (...a) => this.executeWithTimeout(...a),
+            (...a) => this.setNodeError(...a),
+            (...a) => this.refuseUndeclaredSuspension(...a),
+            (...a) => this.traverseNext(...a),
+        );
     }
 
     /**
@@ -1022,7 +967,7 @@ export class AutomationEngine implements IAutomationService {
      * package)` in the store — see ./flow-slot-run-store.ts.
      */
     private slotKeyedRunStore(store: SuspendedRunStore): SuspendedRunStore {
-        return DispatchFacet.slotKeyedRunStore.call(dispatchHost.of(this), store);
+        return slotKeyedRunStore(store, () => this.flowSlots);
     }
 
     /**
@@ -1031,7 +976,7 @@ export class AutomationEngine implements IAutomationService {
      * `sys_flow_dispatch` is registered.
      */
     setFlowDispatchStore(store: FlowDispatchStore): void {
-        this.flowDispatchStore = store;
+        return this.dispatch.setFlowDispatchStore(store);
     }
 
     /**
@@ -1053,36 +998,7 @@ export class AutomationEngine implements IAutomationService {
      *    within one process lifetime either.
      */
     claim(key: string): Promise<boolean> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const readDispatchClaimDegradationWarned = () => this.dispatchClaimDegradationWarned;
-        const writeDispatchClaimDegradationWarned = (v: AutomationEngine['dispatchClaimDegradationWarned']) => { this.dispatchClaimDegradationWarned = v; };
-        const host: ThisParameterType<typeof claim> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            claimInProcess: (...a) => this.claimInProcess(...a),
-            get dispatchClaimDegradationWarned() { return readDispatchClaimDegradationWarned(); },
-            set dispatchClaimDegradationWarned(v) { writeDispatchClaimDegradationWarned(v); },
-        };
-        return claim.call(host, key);
-    }
-
-    /** In-process half of {@link claim}: TTL-pruned check-and-record. */
-    private claimInProcess(key: string): boolean {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof claimInProcess> = {
-            pruneInProcessDispatchClaims: (...a) => this.pruneInProcessDispatchClaims(...a),
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return claimInProcess.call(host, key);
-    }
-
-    private pruneInProcessDispatchClaims(now: number): void {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof pruneInProcessDispatchClaims> = {
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        pruneInProcessDispatchClaims.call(host, now);
+        return this.dispatch.claim(key);
     }
 
     /**
@@ -1106,14 +1022,7 @@ export class AutomationEngine implements IAutomationService {
      * working, not a failure to report.
      */
     settleDispatch(key: string, outcome: FlowDispatchOutcome): Promise<void> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const host: ThisParameterType<typeof settleDispatch> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return settleDispatch.call(host, key, outcome);
+        return this.dispatch.settleDispatch(key, outcome);
     }
 
     /**
@@ -1126,19 +1035,7 @@ export class AutomationEngine implements IAutomationService {
      * it could not make.
      */
     readDispatch(key: string): Promise<FlowDispatchClaim | null> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const readDispatchOutcomeDegradationWarned = () => this.dispatchOutcomeDegradationWarned;
-        const writeDispatchOutcomeDegradationWarned = (v: AutomationEngine['dispatchOutcomeDegradationWarned']) => { this.dispatchOutcomeDegradationWarned = v; };
-        const host: ThisParameterType<typeof readDispatch> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            get dispatchOutcomeDegradationWarned() { return readDispatchOutcomeDegradationWarned(); },
-            set dispatchOutcomeDegradationWarned(v) { writeDispatchOutcomeDegradationWarned(v); },
-            pruneInProcessDispatchClaims: (...a) => this.pruneInProcessDispatchClaims(...a),
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return readDispatch.call(host, key);
+        return this.dispatch.readDispatch(key);
     }
 
     /**
@@ -1158,7 +1055,7 @@ export class AutomationEngine implements IAutomationService {
      * instead — never a number of this method's own.
      */
     missedRunLimit(): number | null {
-        return DispatchFacet.missedRunLimit.call(dispatchHost.of(this));
+        return this.dispatch.missedRunLimit();
     }
 
     /**
@@ -1187,7 +1084,7 @@ export class AutomationEngine implements IAutomationService {
      * is empty.
      */
     recordMissedRun(missed: MissedScheduledRun): Promise<MissedRunOutcome> {
-        return DispatchFacet.recordMissedRun.call(dispatchHost.of(this), missed);
+        return this.dispatch.recordMissedRun(missed);
     }
 
     /**
@@ -1202,21 +1099,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [ADR-0162 Execution item 8] The run each context object handed to
-     * {@link execute} last started, keyed by that object. A run that completes,
-     * fails or refuses inside the call answers no `runId` (the contract sets it
-     * on a paused run only), so a delegating node that must record the child
-     * run it started asks {@link runStartedFor} with the context it passed.
-     * Weakly held: an entry lives as long as the caller keeps its context.
-     */
-    private readonly runsStartedByContext = new WeakMap<object, string>();
-
-    /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
-    private noteRunStarted(context: AutomationContext | undefined, runId: string): void {
-        return DispatchFacet.noteRunStarted.call(dispatchHost.of(this), context, runId);
-    }
-
-    /**
      * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
      * call handed this very `context` object started, whatever it ended in;
      * `undefined` where no run started (the flow was missing, disabled, had no
@@ -1228,7 +1110,7 @@ export class AutomationEngine implements IAutomationService {
      * child a context of its own.
      */
     runStartedFor(context: AutomationContext): string | undefined {
-        return this.runsStartedByContext.get(context);
+        return this.dispatch.runStartedFor(context);
     }
 
     /**
@@ -1317,7 +1199,7 @@ export class AutomationEngine implements IAutomationService {
             cacheOnlySuspensions: this.cacheOnlySuspensions,
             get store() { return readStore(); },
             logger: this.logger,
-            releaseSuspension: (...a) => this.releaseSuspension(...a),
+            releaseSuspension: (...a) => this.extensions.releaseSuspension(...a),
         };
         return forgetSuspendedRun.call(host, run, reason, durableRecordAlreadyConsumed);
     }
@@ -1473,33 +1355,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Tell the executor of the node a run was paused at that the pause is over,
-     * so it can disarm whatever it armed on entry (#5512).
-     *
-     * Runs AFTER the suspension is gone from cache and store: the run has
-     * definitively left the node, so a slow or broken job service can neither
-     * delay the continuation nor resurrect the pause. Failures are logged and
-     * swallowed for the same reason — a wake-up that outlives its run is a
-     * misleading `sys_job` row, not a broken run, and the log names the handle
-     * an operator needs to clean it up by hand.
-     *
-     * Routed by the node's own registry type (recorded on the suspension,
-     * falling back to the live flow for rows persisted before `nodeType`
-     * existed) rather than broadcast to every listener — the executor that
-     * created the pause is the one that owns tearing it down, and nothing else
-     * has to pattern-match correlation strings it does not own.
-     */
-    private releaseSuspension(run: SuspendedRun, reason: SuspensionReleaseReason): Promise<void> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof releaseSuspension> = {
-            resolveSuspendedNodeType: (...a) => this.resolveSuspendedNodeType(...a),
-            nodeExecutors: this.nodeExecutors,
-            logger: this.logger,
-        };
-        return releaseSuspension.call(host, run, reason);
-    }
-
-    /**
      * The registry type of the node a run is paused at: what the suspension
      * recorded at pause time, falling back to the live flow definition for rows
      * persisted before `nodeType` existed. Recorded-first on purpose — a flow
@@ -1525,64 +1380,7 @@ export class AutomationEngine implements IAutomationService {
      * on arrival. Nothing is registered on a refusal.
      */
     registerNodeExecutor(executor: NodeExecutor): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerNodeExecutor> = {
-            nodeExecutors: this.nodeExecutors,
-            logger: this.logger,
-            actionDescriptors: this.actionDescriptors,
-            warnIfResumeAuthorityUndeclared: (...a) => this.warnIfResumeAuthorityUndeclared(...a),
-        };
-        registerNodeExecutor.call(host, executor);
-    }
-
-    /**
-     * Name a pausing node type that never declared WHO may resume the pauses it
-     * creates (#5561, the tracking item ADR-0044's amendment deferred).
-     *
-     * `resumeAuthority` carries no schema default precisely so this warning can
-     * exist: with `.default('any')` an omission parsed into a descriptor
-     * byte-identical to an author's explicit `'any'`, so the fact was gone
-     * before the engine ever saw the object. Absent now means absent, and a
-     * pausing type that leaves it absent is judged by nobody's decision —
-     * #3823 is what that costs (a revise pause standing in a service-owned
-     * position inherited `wait`'s legitimate `'any'`, and a raw resume walked
-     * past an unrecorded decision).
-     *
-     * **Since #5561 step two this warning precedes a refusal, not a silence.**
-     * An omission used to resolve `'any'`, so the line was pure advice about a
-     * run-time behaviour that was already happening; it now resolves
-     * `'service'` ({@link RESUME_AUTHORITY_WHEN_UNDECLARED}), so every pause the
-     * named type creates will be refused on the generic resume route. The line
-     * says so, and says the one-line fix, because registration is the earliest
-     * moment the author can hear it — the alternative is hearing it from a user
-     * whose run will not continue.
-     *
-     * **What it asserts, and why that is safe here.** Only the static fact that
-     * THIS descriptor omits the key — a property of the object being registered,
-     * fixed at authoring time, which no later registration can contradict. It
-     * reads no registry and draws no conclusion from anything being absent from
-     * one, so it is not the shape AGENTS.md "Startup registry reads" forbids and
-     * needs no seal flag (contrast {@link warnIfNodeTypeVocabularyNeverSealed},
-     * which reports a missing CALL for the same reason).
-     *
-     * **Scope, stated up front:** the trigger is `supportsPause`, so a descriptor
-     * that leaves it false is not asked this question at all. That used to be a
-     * blind spot — the executor could suspend anyway and nothing said a word
-     * (#5703) — and it is now closed at the other end instead of here:
-     * {@link refuseUndeclaredSuspension} refuses the suspension itself at the
-     * engine boundary (#6667), so the mismatch fails the run that produced it
-     * rather than parking a continuation this gate never got to warn about.
-     * A type that suspends therefore reaches this warning by the only route
-     * left — declaring `supportsPause: true`, which is when the question about
-     * `resumeAuthority` is worth asking.
-     */
-    private warnIfResumeAuthorityUndeclared(descriptor: ActionDescriptor): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof warnIfResumeAuthorityUndeclared> = {
-            resumeAuthorityOmissionWarned: this.resumeAuthorityOmissionWarned,
-            logger: this.logger,
-        };
-        warnIfResumeAuthorityUndeclared.call(host, descriptor);
+        return this.extensions.registerNodeExecutor(executor);
     }
 
     /**
@@ -1607,24 +1405,12 @@ export class AutomationEngine implements IAutomationService {
         canonicalType: string,
         meta?: { name?: string; category?: ActionDescriptor['category']; paradigms?: ActionDescriptor['paradigms']; needsOutbox?: boolean },
     ): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerNodeAlias> = {
-            registerNodeExecutor: (...a) => this.registerNodeExecutor(...a),
-            logger: this.logger,
-            nodeExecutors: this.nodeExecutors,
-        };
-        registerNodeAlias.call(host, alias, canonicalType, meta);
+        return this.extensions.registerNodeAlias(alias, canonicalType, meta);
     }
 
     /** Unregister a node executor (hot-unplug) */
     unregisterNodeExecutor(type: string): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof unregisterNodeExecutor> = {
-            nodeExecutors: this.nodeExecutors,
-            actionDescriptors: this.actionDescriptors,
-            logger: this.logger,
-        };
-        unregisterNodeExecutor.call(host, type);
+        return this.extensions.unregisterNodeExecutor(type);
     }
 
     /** Register a trigger (called by plugins) */
@@ -2118,7 +1904,7 @@ export class AutomationEngine implements IAutomationService {
 
     /** Get all registered node types */
     getRegisteredNodeTypes(): string[] {
-        return ExtensionsFacet.getRegisteredNodeTypes.call(extensionsHost.of(this));
+        return this.extensions.getRegisteredNodeTypes();
     }
 
     /**
@@ -2127,12 +1913,12 @@ export class AutomationEngine implements IAutomationService {
      * Only executors that published a descriptor appear here.
      */
     getActionDescriptors(): ActionDescriptor[] {
-        return ExtensionsFacet.getActionDescriptors.call(extensionsHost.of(this));
+        return this.extensions.getActionDescriptors();
     }
 
     /** Get the action descriptor for a single node type, if published. */
     getActionDescriptor(type: string): ActionDescriptor | undefined {
-        return this.actionDescriptors.get(type);
+        return this.extensions.getActionDescriptor(type);
     }
 
     /** Get all registered trigger types */
@@ -4706,39 +4492,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * The descriptor whose CAPABILITY declarations govern a node type: the one
-     * registered under that type, or — when that one is a deprecated ADR-0018
-     * alias — the canonical descriptor it forwards to.
-     *
-     * The alias hop is the whole reason this is a function rather than a map
-     * lookup, and the reasoning is {@link registerNodeAlias}'s: an alias's
-     * descriptor is SYNTHESIZED, so it carries the schema defaults for every
-     * capability (`supportsPause: false`, `resumeAuthority` absent) rather than
-     * the canonical's real values. Reading it directly would make each capability
-     * gate answer "no" for the old type name — one rename away from either a hole
-     * (#5561's, if the gate fails open) or a false refusal (#6667's, if it fails
-     * closed). Resolving live rather than snapshotting at alias-registration time
-     * also keeps the answer right whichever order the two register in. No alias
-     * of a pausing type exists today; this keeps it from becoming a defect the
-     * day one does.
-     *
-     * Extracted at #6667 so the two capability gates that need the hop —
-     * {@link resolveDeclaredResumeAuthority} (who may resume) and
-     * {@link refuseUndeclaredSuspension} (may this type pause at all) — share
-     * ONE walk. Two copies of a four-line loop is exactly how one of them
-     * acquires a bound the other lacks.
-     */
-    private resolveCanonicalDescriptor(nodeType: string): ActionDescriptor | undefined {
-        let descriptor = this.actionDescriptors.get(nodeType);
-        for (let hop = 0; descriptor?.aliasOf && hop < AutomationEngine.MAX_ALIAS_HOPS; hop++) {
-            const canonical = this.actionDescriptors.get(descriptor.aliasOf);
-            if (!canonical || canonical === descriptor) break;
-            descriptor = canonical;
-        }
-        return descriptor;
-    }
-
-    /**
      * Refuse a suspension the node type never declared it could produce — the
      * runtime half of `supportsPause` (#6667, from #5703).
      *
@@ -4751,7 +4504,7 @@ export class AutomationEngine implements IAutomationService {
      * Honouring the pause and logging `error` was the alternative, and it loses
      * on consequence. A type that leaves `supportsPause` false is, in the same
      * breath, a type `check:resume-authority-declared` does not gate and
-     * {@link warnIfResumeAuthorityUndeclared} does not warn about — both key on
+     * {@link ExtensionsModule.warnIfResumeAuthorityUndeclared} does not warn about — both key on
      * `supportsPause: true` — so it almost certainly declares no
      * `resumeAuthority` either, and since #5561 step two an undeclared authority
      * resolves to `'service'`: the generic resume route REFUSES every pause it
@@ -4792,7 +4545,7 @@ export class AutomationEngine implements IAutomationService {
     private refuseUndeclaredSuspension(nodeType: string): NodeExecutionResult | null {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof refuseUndeclaredSuspension> = {
-            resolveCanonicalDescriptor: (...a) => this.resolveCanonicalDescriptor(...a),
+            resolveCanonicalDescriptor: (...a) => this.extensions.resolveCanonicalDescriptor(...a),
         };
         return refuseUndeclaredSuspension.call(host, nodeType);
     }
@@ -4837,9 +4590,6 @@ export class AutomationEngine implements IAutomationService {
     /** Depth bound for the subflow chain walk — a corrupt correlation cycle
      *  must not spin the gate. Far above any real nesting. */
     private static readonly MAX_SUSPENSION_CHAIN_DEPTH = 32;
-
-    /** Depth bound for the alias → canonical hop in {@link resolveResumeAuthority}. */
-    private static readonly MAX_ALIAS_HOPS = 4;
 
     /**
      * Linked-run correlation prefixes the gate walks (#3853). Both park a
@@ -5037,7 +4787,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * Read-only: it settles nothing and records nothing; settling a
      * gone-for-good run is the resume's job
-     * ({@link settleUnresumableSuspension}). That is also why it may answer
+     * ({@link ExtensionsModule.settleUnresumableSuspension}). That is also why it may answer
      * before the host seals the boot: a flow that is "not registered yet"
      * cannot be resumed at that moment either, and a caller that refuses on
      * it writes nothing a later registration would have to undo (AGENTS.md
@@ -5210,7 +4960,7 @@ export class AutomationEngine implements IAutomationService {
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
             flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            settleUnresumableSuspension: (...a) => this.settleUnresumableSuspension(...a),
+            settleUnresumableSuspension: (...a) => this.extensions.settleUnresumableSuspension(...a),
             creditChildRun: (...a) => this.creditChildRun(...a),
             loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
             resumeInternal: (...a) => this.resumeInternal(...a),
@@ -5225,7 +4975,7 @@ export class AutomationEngine implements IAutomationService {
             claimAdvance: (...a) => this.claimAdvance(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            executeNode: (...a) => this.executeNode(...a),
+            executeNode: (...a) => this.extensions.executeNode(...a),
             traverseNext: (...a) => this.traverseNext(...a),
             recordLog: (...a) => this.recordLog(...a),
             bubbleToParent: (...a) => this.bubbleToParent(...a),
@@ -5420,66 +5170,6 @@ export class AutomationEngine implements IAutomationService {
             recordLog: (...a) => this.recordLog(...a),
         };
         return failSuspendedRun.call(host, run, error, repairableDescendant);
-    }
-
-    /**
-     * [#23963] Answer a resume refused as GONE FOR GOOD, and settle the run it
-     * names in the same act.
-     *
-     * {@link resumeInternal} reaches this from its two never-dispatched exits:
-     * the run's flow is no longer registered, or the node it parked on was
-     * edited away. Both are the terminal `RUN_NOT_FOUND` class (#8684). The
-     * answer is unchanged, and the run now moves to the state the answer
-     * describes: the parked row is consumed and a `failed` history row records
-     * `cause`, the same text the caller is answered. `failed` and not
-     * `cancelled`, for {@link failSuspendedRun}'s reason: nobody decided to end
-     * this run (ADR-0044's `cancelled`, which a restore refuses as a deliberate
-     * act). It can never continue, and `error` is the column that says why.
-     * Retention's `onlyWhen` scope already holds `failed`, so the row ages out
-     * like any other history row and nothing there changes.
-     *
-     * Three guards, each against a different way the verdict could be wrong:
-     *
-     *  - **The boot is still filling the flow registry.** Before the host
-     *    seals the boot, an absent flow means "not registered YET": the plugin
-     *    re-arms overdue wait timers in its `start()`, and those resume runs
-     *    before its `kernel:ready` handler binds the inline app flows they
-     *    belong to. Recording the verdict there would kill a run whose flow
-     *    arrives a moment later (AGENTS.md "Startup registry reads"). The host
-     *    declares the boot complete with {@link sealNodeTypeVocabulary}, which
-     *    `AutomationServicePlugin` calls at `kernel:bootstrapped`, strictly
-     *    after every flow bind of the boot. Before the seal this answers the
-     *    refusal and records nothing, which is exactly what shipped before.
-     *    After it, a flow can leave only by an explicit withdrawal. An
-     *    embedded host that never seals keeps the pre-#23963 behaviour.
-     *  - **Another consumer got there first.** The row is consumed through
-     *    {@link claimAdvance}, the compare-and-set the resume path takes: the
-     *    store removes the row only while it is still parked where this
-     *    replica read it. `lost` means a concurrent resume or cancel already
-     *    consumed it and wrote its own outcome, so nothing is written here.
-     *    The answer stays the refusal this replica reached.
-     *  - **The store cannot say whether the row was consumed.** A claim that
-     *    throws answers `STORE_UNAVAILABLE`, as the resume path's claim does.
-     *    That tells the caller the row may still read `paused`, and a retry
-     *    settles it. Answering `RUN_NOT_FOUND` there would tell the caller the
-     *    matter is closed while the row it describes stayed parked.
-     *
-     * The history write is guarded the way the completion paths guard theirs
-     * (#16274): the run is already consumed when it runs, so a throw out of
-     * it must not turn the refusal into a rejected promise.
-     */
-    private settleUnresumableSuspension(run: SuspendedRun, cause: string): Promise<AutomationResult> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readNodeTypeVocabularySealed = () => this.nodeTypeVocabularySealed;
-        const host: ThisParameterType<typeof settleUnresumableSuspension> = {
-            get nodeTypeVocabularySealed() { return readNodeTypeVocabularySealed(); },
-            claimAdvance: (...a) => this.claimAdvance(...a),
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger,
-        };
-        return settleUnresumableSuspension.call(host, run, cause);
     }
 
     /**
@@ -6201,30 +5891,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * The node-type vocabulary this engine can validate against (ADR-0018).
-     * A type is known if it is structural (start/end), has a registered
-     * executor, or has a published action descriptor.
-     */
-    private knownNodeTypes(): Set<string> {
-        return ExtensionsFacet.knownNodeTypes.call(extensionsHost.of(this));
-    }
-
-    /**
-     * The node types one flow references that the CURRENT vocabulary does not
-     * cover. Pure — it reports, it never logs; the callers below decide whether
-     * the answer is authoritative yet.
-     *
-     * Covers nodes inside ADR-0031 regions (#4389). A node in a `loop` body is
-     * as executable as one beside it, so leaving regions out meant the warning
-     * that exists to predict NO_EXECUTOR went quiet on exactly the nodes whose
-     * failure is hardest to place at run time.
-     */
-    private unknownNodeTypes(flow: FlowParsed, known: Set<string>): string[] {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        return unknownNodeTypes(flow, known);
-    }
-
-    /**
      * Unknown-node-type audit over every ENABLED registered flow, against the
      * live registry (ADR-0018 §M1). Empty when every node type is covered.
      *
@@ -6238,7 +5904,7 @@ export class AutomationEngine implements IAutomationService {
      * sequence and not a property of the engine.
      */
     getUnknownNodeTypeAudit(): UnknownNodeTypeAuditEntry[] {
-        return ExtensionsFacet.getUnknownNodeTypeAudit.call(extensionsHost.of(this));
+        return this.extensions.getUnknownNodeTypeAudit();
     }
 
     /**
@@ -6270,7 +5936,7 @@ export class AutomationEngine implements IAutomationService {
      * summary reads engine state rather than scraping log lines.
      */
     sealNodeTypeVocabulary(): UnknownNodeTypeAuditEntry[] {
-        return ExtensionsFacet.sealNodeTypeVocabulary.call(extensionsHost.of(this));
+        return this.extensions.sealNodeTypeVocabulary();
     }
 
     /**
@@ -6285,73 +5951,7 @@ export class AutomationEngine implements IAutomationService {
      * than record a refusal the boot can contradict. Read-only; it never seals.
      */
     getSealedNodeTypeVocabulary(): string[] | undefined {
-        return ExtensionsFacet.getSealedNodeTypeVocabulary.call(extensionsHost.of(this));
-    }
-
-    /**
-     * Report — once per engine — that a flow ran on an engine whose node-type
-     * vocabulary was never sealed, so the ADR-0018 §M1 check never ran (#4792).
-     *
-     * #4771 made {@link sealNodeTypeVocabulary} the *only* moment node types are
-     * validated. `AutomationServicePlugin` calls it at `kernel:bootstrapped`, so
-     * every plugin-hosted deployment is covered — but a host that constructs
-     * `new AutomationEngine()` itself has no plugin doing it, and before #4771
-     * those hosts *did* get a verdict at `registerFlow` (an accurate one, since
-     * an embedded host controls its own ordering and typically registers
-     * executors first). For them the fix traded an unreliable warning for no
-     * warning at all, discoverable only by reading a changeset. "Documented" is
-     * not "enforced" (ADR-0049, #4632), so the omission has to say its own name.
-     *
-     * **Why the first `execute()` is the right moment.** It is the earliest point
-     * that is both safe and certain to be reached: the engine cannot know when a
-     * host has finished wiring, but a host that is *running flows* has finished —
-     * this very run resolves its executors from the same registry, and would fail
-     * `NO_EXECUTOR` otherwise. On the plugin path the seal already happened at
-     * `kernel:bootstrapped`, strictly before any `execute()`, so that path can
-     * never reach this line (pinned by test, so the warning cannot become noise).
-     *
-     * **Why it names the missing CALL and not the audit findings.** Running the
-     * unknown-type audit here and warning about what it finds would be the exact
-     * shape AGENTS.md "Startup registry reads" forbids: an unsealed engine is one
-     * whose host has *not* declared the vocabulary closed, so "no executor for
-     * `approval`" is still "not registered YET" — a verdict this process can
-     * contradict a line later, recorded in a log nobody can retract. That is
-     * #4771 rebuilt inside the embedded path. The missing call, by contrast, is a
-     * fact about the host that no later registration can change. A host that
-     * wants the findings without sealing has {@link getUnknownNodeTypeAudit},
-     * which is read-only by design.
-     *
-     * **Why it does not seal here.** Sealing would silently move the authority
-     * over "the vocabulary is closed" from the host to the first execution, and
-     * it would not be harmless: after the seal `registerFlow` validates inline,
-     * so an embedded host that registers a plugin's executors *after* running a
-     * flow — legal, ADR-0018 keeps the vocabulary open — would start getting the
-     * false "will fail at execution time" assertions #4771 exists to delete. The
-     * engine states the omission; the host still decides when the world is
-     * closed.
-     *
-     * Keep this text clear of {@link warnUnknownNodeTypes}'s "no registered
-     * executor or descriptor" phrase: tests and log filters use that substring
-     * to count *per-flow* findings, and a line that merely talks about them must
-     * not be counted as one.
-     */
-    private warnIfNodeTypeVocabularyNeverSealed(): void {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const readNodeTypeVocabularySealed = () => this.nodeTypeVocabularySealed;
-        const readNodeTypeSealOmissionWarned = () => this.nodeTypeSealOmissionWarned;
-        const writeNodeTypeSealOmissionWarned = (v: AutomationEngine['nodeTypeSealOmissionWarned']) => { this.nodeTypeSealOmissionWarned = v; };
-        const host: ThisParameterType<typeof warnIfNodeTypeVocabularyNeverSealed> = {
-            get nodeTypeVocabularySealed() { return readNodeTypeVocabularySealed(); },
-            get nodeTypeSealOmissionWarned() { return readNodeTypeSealOmissionWarned(); },
-            set nodeTypeSealOmissionWarned(v) { writeNodeTypeSealOmissionWarned(v); },
-            logger: this.logger,
-        };
-        warnIfNodeTypeVocabularyNeverSealed.call(host);
-    }
-
-    /** One warning per flow, shared by the boot audit and the post-seal path. */
-    private warnUnknownNodeTypes(entry: UnknownNodeTypeAuditEntry): void {
-        return ExtensionsFacet.warnUnknownNodeTypes.call(extensionsHost.of(this), entry);
+        return this.extensions.getSealedNodeTypeVocabulary();
     }
 
     /**
@@ -6391,85 +5991,10 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * REJECT node `config` keys the node type's descriptor does not declare
-     * (#4277 — the error half of the #4045 unknown-key ladder; #4059 shipped
-     * the warn half).
-     *
-     * `FlowNodeSchema.config` is `z.record(z.unknown())`, so before #4059 a
-     * misspelled or invented config key was accepted in total silence:
-     * `visibleIf` instead of `visibleWhen` registered cleanly and then did
-     * nothing, which is exactly the failure shape that made #3528 take three
-     * passes to diagnose. The key is never read, so there is no runtime error
-     * to trace back — the only symptom is a feature that quietly does not
-     * happen.
-     *
-     * **Why an error is safe now.** An undeclared key falls into three
-     * populations, and when #4059 landed this seam could not tell them apart:
-     * an author typo (reject), a key the executor genuinely reads that its
-     * hand-written `configSchema` never declared (`notify.source` was exactly
-     * this — rejecting those breaks working apps), and dead config nobody
-     * reads. The #4045 reconciliation closed the second population — every
-     * read-but-undeclared key across the schema-carrying builtins was either
-     * declared on its descriptor or graduated into the ADR-0087 conversion
-     * layer, with ledger tests ratcheting both directions — and the #4059
-     * warning measured what remains in live metadata. What survives to this
-     * check today is typos and dead config, and both are metadata bugs the
-     * platform's contract-first rule says to reject at the producer, loudly
-     * (Prime Directive #12; ADR-0032 no-silent-failure).
-     *
-     * The rejection carries its prescription (the `UNKNOWN_KEY_GUIDANCE`
-     * pattern from `object.zod.ts`): every violation names its exact path, the
-     * declared key set, a did-you-mean when edit distance allows, and — for
-     * keys with documented history — a per-key tombstone from
-     * {@link FLOW_NODE_UNKNOWN_KEY_GUIDANCE}.
-     *
-     * **[#21982] One judge per node type.** For every builtin the spec judges
-     * ({@link builtinNodeConfigKeysJudged} — every builtin with an executor
-     * contract, `try_catch` included since its `retry` closed, #22343), the
-     * spec's key arm is the judge, at every door: `FlowSchema.parse` above
-     * already refused such a key, anchored at `nodes.N.config.<key>` in the
-     * contract's own words, before this walk runs. So this walk stands aside
-     * for those types and keeps the rest: every PLUGIN node type, whose
-     * contract the spec does not declare and whose descriptor `configSchema`
-     * is the only declaration there is. No builtin reaches it any more — the
-     * builtins it does not skip publish no `configSchema` (`decision`, `wait`,
-     * `connector_action`) or are exempt (`assignment`). The per-key tombstones below
-     * ({@link FLOW_NODE_UNKNOWN_KEY_GUIDANCE}) live on in the contracts' own
-     * unknown-key prescriptions for the types the spec now judges.
-     *
-     * Deliberate exemptions, unchanged from the warn era:
-     *  - **`assignment` is exempt wholesale**: with no `assignments` wrapper
-     *    its top-level config keys ARE the author's variable names
-     *    (logic-nodes.ts normalizes three shapes), so no fixed key set can
-     *    describe it — pinned as un-reconcilable by the form↔Zod ledger.
-     *  - Schemaless types (`decision`, `script`, `wait`, `subflow`,
-     *    `connector_action`) publish no `configSchema` ⇒ nothing is declared,
-     *    so nothing can be undeclared. `wait` / `connector_action` keep their
-     *    contracts on FlowNode SIBLING blocks (`waitEventConfig` /
-     *    `connectorConfig`), which this walk never touches.
-     *  - keyValue maps (`additionalProperties: true`, no fixed `properties`)
-     *    stop the walk: their keys are author data, not config keys.
-     *
-     * Hard-fail matches {@link validateFlowExpressions} below — a flow whose
-     * metadata is wrong never registers, and every `registerFlow` call site
-     * already try/catches per flow, so a bad flow is skipped loudly at boot
-     * rather than crashing the kernel. [#23317] The refusal is returned, not
-     * thrown: `registerFlow` throws it ({@link registrationChecks}).
-     */
-    private validateNodeConfigKeys(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof validateNodeConfigKeys> = {
-            actionDescriptors: this.actionDescriptors,
-            collectUndeclaredConfigKeys: (...a) => this.collectUndeclaredConfigKeys(...a),
-        };
-        return validateNodeConfigKeys.call(host, flowName, flow);
-    }
-
-    /**
      * [#15429] The registration-time reader of a `decision` node's `mode`.
      *
      * `decision` publishes no descriptor `configSchema` (its Target column is
-     * derived from the out-edges), so {@link validateNodeConfigKeys}'
+     * derived from the out-edges), so {@link ExtensionsModule.validateNodeConfigKeys}'
      * schemaless exemption skips it and, until this pass, nothing at run time
      * parsed its config at all — `mode` was export-only, enforced by `tsc`, the
      * published JSON Schema and the objectui reconciliation, and a stored
@@ -6491,7 +6016,7 @@ export class AutomationEngine implements IAutomationService {
      * second behaviour change riding a ruling that ordered one. `os validate`
      * keeps reporting that shape through its own advisory rule.
      *
-     * Hard-fail, like {@link validateNodeConfigKeys}: a flow whose gateway
+     * Hard-fail, like {@link ExtensionsModule.validateNodeConfigKeys}: a flow whose gateway
      * declares a mode the engine does not have is wrong metadata, and the
      * caller's per-flow try/catch skips it loudly at boot rather than arming a
      * gateway that would run as something the author did not write. [#23317]
@@ -6519,7 +6044,7 @@ export class AutomationEngine implements IAutomationService {
      * this package (nor this package on it), and the trigger's own refusal is
      * what protects a host that binds without this engine.
      *
-     * Hard-fail, like {@link validateNodeConfigKeys}: every `registerFlow` call
+     * Hard-fail, like {@link ExtensionsModule.validateNodeConfigKeys}: every `registerFlow` call
      * site already try/catches per flow, so a refused flow is skipped loudly
      * at boot, and the `/automation` write doors answer the throw as `400
      * VALIDATION_FAILED`. [#23317] The refusal is returned, not thrown:
@@ -6633,7 +6158,7 @@ export class AutomationEngine implements IAutomationService {
      * analysis: the graph **minus `back` edges** must be a DAG. An unmarked
      * cycle is still rejected — authors opt in edge by edge. At run time a
      * `back` edge traverses like any default edge; the re-entry runaway guard
-     * lives in {@link executeNode}.
+     * lives in {@link ExtensionsModule.executeNode}.
      */
     private detectCycles(flow: FlowParsed): void {
         // The body lives in ./flow-registration-checks.ts (#25222).
@@ -6818,31 +6343,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Execute a node with timeout support, fault edge handling, and step logging.
-     */
-    private executeNode(
-        node: FlowNodeParsed,
-        flow: FlowParsed,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-        steps: StepLogEntry[],
-    ): Promise<void> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof executeNode> = {
-            renderRefusalMessage: (...a) => this.renderRefusalMessage(...a),
-            nodeExecutors: this.nodeExecutors,
-            executeWithTimeout: (...a) => this.executeWithTimeout(...a),
-            setNodeError: (...a) => this.setNodeError(...a),
-            executeNode: (...a) => this.executeNode(...a),
-            refuseUndeclaredSuspension: (...a) => this.refuseUndeclaredSuspension(...a),
-            traverseNext: (...a) => this.traverseNext(...a),
-        };
-        return executeNode.call(host, node, flow, variables, context, steps);
-    }
-
-    /**
      * Traverse a node's out-edges and execute its successors. Split out of
-     * {@link executeNode} so {@link resume} can re-enter traversal from a
+     * {@link ExtensionsModule.executeNode} so {@link resume} can re-enter traversal from a
      * suspended node without re-running the node body.
      *
      * Three declared mechanisms select a branch here, and #4414 found two of
@@ -6894,7 +6396,7 @@ export class AutomationEngine implements IAutomationService {
         const host: ThisParameterType<typeof traverseNext> = {
             logger: this.logger,
             evaluateCondition: (...a) => this.evaluateCondition(...a),
-            executeNode: (...a) => this.executeNode(...a),
+            executeNode: (...a) => this.extensions.executeNode(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
         };
@@ -7487,12 +6989,12 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
             describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
             nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: (...a) => this.noteRunStarted(...a),
+            noteRunStarted: (...a) => this.dispatch.noteRunStarted(...a),
             seedRunVariables: (...a) => this.seedRunVariables(...a),
             resolveRunContext: (...a) => this.resolveRunContext(...a),
             evaluateCondition: (...a) => this.evaluateCondition(...a),
             validateNodeInputSchemas: (...a) => this.validateNodeInputSchemas(...a),
-            executeNode: (...a) => this.executeNode(...a),
+            executeNode: (...a) => this.extensions.executeNode(...a),
             recordLog: (...a) => this.recordLog(...a),
             logger: this.logger,
             finishRefusedRun: (...a) => this.finishRefusedRun(...a),
@@ -7506,19 +7008,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     static {
-        dispatchHost.install((engine) => ({
-            get flowDispatchStore() { return engine.flowDispatchStore; },
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            get logger() { return engine.logger; },
-            get maxLogSize() { return engine.maxLogSize; },
-            recordLog: (...a) => engine.recordLog(...a),
-            get runsStartedByContext() { return engine.runsStartedByContext; },
-            get scheduledWorkPolicy() { return engine.scheduledWorkPolicy; },
-            get store() { return engine.store; },
-        }));
         extensionsHost.install((engine) => ({
-            get actionDescriptors() { return engine.actionDescriptors; },
             get boundFlowTriggers() { return engine.boundFlowTriggers; },
             connectorInstance: (...a) => engine.connectorInstance(...a),
             get connectorProviders() { return engine.connectorProviders; },
@@ -7538,25 +7028,18 @@ export class AutomationEngine implements IAutomationService {
             flowSlotName: (...a) => engine.flowSlotName(...a),
             get flowSlots() { return engine.flowSlots; },
             get flows() { return engine.flows; },
-            getUnknownNodeTypeAudit: (...a) => engine.getUnknownNodeTypeAudit(...a),
             isDisabledHolderSlot: (...a) => engine.isDisabledHolderSlot(...a),
             isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            knownNodeTypes: (...a) => engine.knownNodeTypes(...a),
             get logger() { return engine.logger; },
             loneSharedFlowKey: (...a) => engine.loneSharedFlowKey(...a),
-            get nodeExecutors() { return engine.nodeExecutors; },
-            get nodeTypeVocabularySealed() { return engine.nodeTypeVocabularySealed; },
-            set nodeTypeVocabularySealed(v) { engine.nodeTypeVocabularySealed = v; },
             get organizationLocaleResolver() { return engine.organizationLocaleResolver; },
             get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            readScheduledWorkPolicy: (...a) => engine.readScheduledWorkPolicy(...a),
+            readScheduledWorkPolicy: (...a) => engine.dispatch.readScheduledWorkPolicy(...a),
             resolveTriggerBinding: (...a) => engine.resolveTriggerBinding(...a),
             settleFlowName: (...a) => engine.settleFlowName(...a),
             get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
             triggerRun: (...a) => engine.triggerRun(...a),
             get triggers() { return engine.triggers; },
-            unknownNodeTypes: (...a) => engine.unknownNodeTypes(...a),
-            warnUnknownNodeTypes: (...a) => engine.warnUnknownNodeTypes(...a),
         }));
         flowSlotsHost.install((engine) => ({
             activateFlowTrigger: (...a) => engine.activateFlowTrigger(...a),
@@ -7644,12 +7127,12 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
             isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
             judgeFlowRegistration: (...a) => engine.judgeFlowRegistration(...a),
-            knownNodeTypes: (...a) => engine.knownNodeTypes(...a),
+            knownNodeTypes: (...a) => engine.extensions.knownNodeTypes(...a),
             get logger() { return engine.logger; },
             loneSharedFlowKey: (...a) => engine.loneSharedFlowKey(...a),
             moveFlowRecords: (...a) => engine.moveFlowRecords(...a),
-            get nodeExecutors() { return engine.nodeExecutors; },
-            get nodeTypeVocabularySealed() { return engine.nodeTypeVocabularySealed; },
+            get nodeExecutors() { return engine.extensions.readNodeExecutors(); },
+            get nodeTypeVocabularySealed() { return engine.extensions.isNodeTypeVocabularySealed(); },
             get objectSchemaResolver() { return engine.objectSchemaResolver; },
             packagedSubflowCallers: (...a) => engine.packagedSubflowCallers(...a),
             placeFlowSlot: (...a) => engine.placeFlowSlot(...a),
@@ -7670,15 +7153,15 @@ export class AutomationEngine implements IAutomationService {
             get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
             get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
-            unknownNodeTypes: (...a) => engine.unknownNodeTypes(...a),
+            unknownNodeTypes: (...a) => engine.extensions.unknownNodeTypes(...a),
             get userGrantsResolver() { return engine.userGrantsResolver; },
             validateApiTriggerSecret: (...a) => engine.validateApiTriggerSecret(...a),
             validateDecisionModes: (...a) => engine.validateDecisionModes(...a),
             validateFlowExpressions: (...a) => engine.validateFlowExpressions(...a),
-            validateNodeConfigKeys: (...a) => engine.validateNodeConfigKeys(...a),
+            validateNodeConfigKeys: (...a) => engine.extensions.validateNodeConfigKeys(...a),
             validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
             valueEnvelopeRefusals: (...a) => engine.valueEnvelopeRefusals(...a),
-            warnUnknownNodeTypes: (...a) => engine.warnUnknownNodeTypes(...a),
+            warnUnknownNodeTypes: (...a) => engine.extensions.warnUnknownNodeTypes(...a),
             withdrawFlowKey: (...a) => engine.withdrawFlowKey(...a),
         }));
         enablementHost.install((engine) => ({
@@ -7713,7 +7196,7 @@ export class AutomationEngine implements IAutomationService {
             get entryFlowChecksums() { return engine.entryFlowChecksums; },
             evaluateCondition: (...a) => engine.evaluateCondition(...a),
             executeKey: (...a) => engine.executeKey(...a),
-            executeNode: (...a) => engine.executeNode(...a),
+            executeNode: (...a) => engine.extensions.executeNode(...a),
             executeWithoutRetry: (...a) => engine.executeWithoutRetry(...a),
             get executionLogs() { return engine.executionLogs; },
             failRunBeforeFirstNode: (...a) => engine.failRunBeforeFirstNode(...a),
@@ -7727,7 +7210,7 @@ export class AutomationEngine implements IAutomationService {
             get logger() { return engine.logger; },
             get maxLogSize() { return engine.maxLogSize; },
             nextRunId: (...a) => engine.nextRunId(...a),
-            noteRunStarted: (...a) => engine.noteRunStarted(...a),
+            noteRunStarted: (...a) => engine.dispatch.noteRunStarted(...a),
             persistSuspendedRun: (...a) => engine.persistSuspendedRun(...a),
             watchLateBranches: (...a) => engine.watchLateBranches(...a),
             recordLog: (...a) => engine.recordLog(...a),
@@ -7740,7 +7223,7 @@ export class AutomationEngine implements IAutomationService {
             seedRunVariables: (...a) => engine.seedRunVariables(...a),
             get store() { return engine.store; },
             validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
-            warnIfNodeTypeVocabularyNeverSealed: (...a) => engine.warnIfNodeTypeVocabularyNeverSealed(...a),
+            warnIfNodeTypeVocabularyNeverSealed: (...a) => engine.extensions.warnIfNodeTypeVocabularyNeverSealed(...a),
             get userGrantsResolver() { return engine.userGrantsResolver; },
         }));
         resumeHost.install((engine) => ({
@@ -7756,7 +7239,7 @@ export class AutomationEngine implements IAutomationService {
             loadSuspendedRun: (...a) => engine.loadSuspendedRun(...a),
             loadSuspendedRunStrict: (...a) => engine.loadSuspendedRunStrict(...a),
             get logger() { return engine.logger; },
-            resolveCanonicalDescriptor: (...a) => engine.resolveCanonicalDescriptor(...a),
+            resolveCanonicalDescriptor: (...a) => engine.extensions.resolveCanonicalDescriptor(...a),
             resolveResumeTarget: (...a) => engine.resolveResumeTarget(...a),
             resumeInternal: (...a) => engine.resumeInternal(...a),
             get store() { return engine.store; },

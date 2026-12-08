@@ -46,6 +46,7 @@ import type { ExprValidationCode } from '@objectstack/formula';
 // refuses to register is refused at publish, in the same words.
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 import { RESERVED_VARIABLE_KEY_REFUSAL, hasReservedVariableKeySegment } from './scope-key-segments.js';
 
 /**
@@ -72,8 +73,8 @@ export interface ConfigSchemaNode {
  *
  * ⚠️ [#21982] UNREAD today: every type keyed below (`create_record`,
  * `update_record`, `delete_record`, `screen`) is one the spec judges
- * ({@link builtinNodeConfigKeysJudged}), so {@link
- * AutomationEngine.validateNodeConfigKeys} stands aside for it and never
+ * ({@link builtinNodeConfigKeysJudged}), so
+ * `ExtensionsModule#validateNodeConfigKeys` stands aside for it and never
  * reaches this table. Each entry's prescription is carried by that type's
  * executor contract (`builtin-node-config.zod.ts`, its strictObject
  * `guidance`), which is what an author now meets, at every door. Kept only
@@ -194,21 +195,24 @@ function storedGraphMemberPath(graph: FlowGraph, list: 'nodes' | 'edges', index:
 }
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those: fields by value (each is read inside one synchronous
- * call), methods as late-bound closures, so a spy or test double set on the
- * instance is still the one called.
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error. A member of the engine is
+ * typed off `AutomationEngine`; `validateNodeConfigKeys` and the descriptor
+ * map it reads are the node-type registry's (#38905 item 3) and are typed off
+ * `ExtensionsModule`, which calls that body with its own state. Each function
+ * takes the `Pick` of the members its own body reads, and its caller passes
+ * exactly those: fields by value (each is read inside one synchronous call),
+ * methods as late-bound closures, so a spy or test double set on the instance
+ * is still the one called.
  */
 export interface RegistrationCheckHost {
-    readonly validateNodeConfigKeys: AutomationEngine['validateNodeConfigKeys'];
+    readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
     readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
     readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
     readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
     readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
     readonly registrationChecks: AutomationEngine['registrationChecks'];
-    readonly actionDescriptors: AutomationEngine['actionDescriptors'];
+    readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
     readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
     readonly deriveTriggerBinding: AutomationEngine['deriveTriggerBinding'];
     readonly logger: AutomationEngine['logger'];
@@ -572,7 +576,7 @@ export function validateAfterSaveInlineRetry(flowName: string, flow: FlowParsed)
     };
 }
 
-/** The body of {@link AutomationEngine.validateNodeConfigKeys}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.validateNodeConfigKeys}, moved unedited; that method's docblock is its contract. */
 export function validateNodeConfigKeys(this: Pick<RegistrationCheckHost, 'actionDescriptors' | 'collectUndeclaredConfigKeys'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
     const violations: string[] = [];
     const sites: RegistrationCheckSite[] = [];
@@ -1169,10 +1173,35 @@ export function validateFlowExpressions(
                 // [#34451] Typed with the bound object's field types where the
                 // run's `record` is that object's row (`valueEnvelopeFieldTypes`
                 // above), so the date-text family reaches the envelope — the
-                // same set `objectstack validate` refuses. Thrown, in both
+                // same set `objectstack validate` refuses, less what its
+                // write door alone adds (logged below). Thrown, in both
                 // modes: the envelope faults on every run.
                 if (found.entry.role === 'value') {
-                    for (const refusal of this.valueEnvelopeRefusals(found.value, valueEnvelopeFieldTypes)) {
+                    const envelopeRefusals = this.valueEnvelopeRefusals(found.value, valueEnvelopeFieldTypes);
+                    // [#39107] Ruling 7340768551, option B: the write door
+                    // (`objectstack validate`, the publish gate) refuses a
+                    // date-text fault beside a macro over a date read
+                    // (`flowValueEnvelopeWriteDoor`); a flow stored with one
+                    // keeps loading, and that verdict is LOGGED here so the
+                    // stored flows a later refusal would stop are counted.
+                    // FUNCTIONAL — `warn`: the flow registers and runs as it
+                    // did; the value faults on the rows it always faulted on.
+                    if (advisory && valueEnvelopeFieldTypes && envelopeRefusals.length === 0) {
+                        const atWrite = validateExpression(
+                            'value',
+                            found.value as { dialect?: string; source?: string },
+                            { fieldTypes: valueEnvelopeFieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true },
+                        );
+                        for (const e of atWrite.errors) {
+                            const rewrite = TYPED_VALUE_ENVELOPE_CODES.has(e.code) ? ` ${SHARED_STEPS_REWRITE}` : '';
+                            this.logger.warn(
+                                `[flow '${flowName}'] ${slotWhere}: loaded as stored, but \`objectstack validate\` and a `
+                                + `publish of this flow refuse this value: ${e.message}${rewrite}`,
+                                { source: e.source, code: e.code },
+                            );
+                        }
+                    }
+                    for (const refusal of envelopeRefusals) {
                         // A shape refusal carries no code: of those, only an
                         // envelope naming a dialect other than `cel` is one the
                         // braces rule speaks to (a computed value is a CEL

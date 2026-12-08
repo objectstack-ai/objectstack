@@ -423,5 +423,24 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         message: "이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다(예: route_web_leads). 이름은 규칙을 식별하며, 설치된 앱이 제공하는 규칙의 이름과 같을 수 없습니다."
       }
     }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
+      }
+    }
   }
 };

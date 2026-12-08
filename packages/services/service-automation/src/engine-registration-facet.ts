@@ -50,13 +50,16 @@ import { InputSchemaViolationError, isInputSchemaViolation } from './engine-sign
 import type { FlowContender, FlowShadowingRecord } from './engine-registration.js';
 import type { FlowRegistrationOptions } from './flow-definitions.js';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link RegistrationFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
- * assigns.
+ * of them, and no other. Each is typed AS the member it reads (an indexed
+ * access on its class), so a change to a member's signature is a change here
+ * too: an engine member is typed off `AutomationEngine`, and a member the
+ * node-type registry owns (#38905 item 3) is typed off `ExtensionsModule`, the
+ * registry's executors and its seal flag as what its two read accessors answer.
+ * `readonly` members are the getters; the others are fields a body assigns.
  */
 export interface RegistrationHost {
     readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
@@ -83,12 +86,12 @@ export interface RegistrationHost {
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly judgeFlowRegistration: AutomationEngine['judgeFlowRegistration'];
-    readonly knownNodeTypes: AutomationEngine['knownNodeTypes'];
+    readonly knownNodeTypes: ExtensionsModule['knownNodeTypes'];
     readonly logger: AutomationEngine['logger'];
     readonly loneSharedFlowKey: AutomationEngine['loneSharedFlowKey'];
     readonly moveFlowRecords: AutomationEngine['moveFlowRecords'];
-    readonly nodeExecutors: AutomationEngine['nodeExecutors'];
-    readonly nodeTypeVocabularySealed: AutomationEngine['nodeTypeVocabularySealed'];
+    readonly nodeExecutors: ReturnType<ExtensionsModule['readNodeExecutors']>;
+    readonly nodeTypeVocabularySealed: ReturnType<ExtensionsModule['isNodeTypeVocabularySealed']>;
     readonly objectSchemaResolver: AutomationEngine['objectSchemaResolver'];
     readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
     readonly placeFlowSlot: AutomationEngine['placeFlowSlot'];
@@ -109,15 +112,15 @@ export interface RegistrationHost {
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
     readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
-    readonly unknownNodeTypes: AutomationEngine['unknownNodeTypes'];
+    readonly unknownNodeTypes: ExtensionsModule['unknownNodeTypes'];
     readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
     readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
     readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
     readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
-    readonly validateNodeConfigKeys: AutomationEngine['validateNodeConfigKeys'];
+    readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
     readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
-    readonly warnUnknownNodeTypes: AutomationEngine['warnUnknownNodeTypes'];
+    readonly warnUnknownNodeTypes: ExtensionsModule['warnUnknownNodeTypes'];
     readonly withdrawFlowKey: AutomationEngine['withdrawFlowKey'];
 }
 

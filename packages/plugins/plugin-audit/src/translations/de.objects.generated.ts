@@ -46,7 +46,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "SCIM-Anfrage abgelehnt",
           audit_signing_key_change: "Änderung des Audit-Signaturschlüssels",
           dataset_query: "Dataset-Abfrage",
-          scim_manager_unresolved: "SCIM-Vorgesetzter nicht auflösbar"
+          scim_manager_unresolved: "SCIM-Vorgesetzter nicht auflösbar",
+          restore: "Wiederherstellen"
         }
       },
       user_id: {

@@ -29,6 +29,12 @@
  * on the page draws a prompt in place of the builder, and the builder opens
  * once the mode is saved or cancelled.
  *
+ * The first save also adds the report to the menu of its package's one app
+ * (objectstack#39530, the rules of a new object's: `addNewReportToAppMenu`),
+ * so the app reaches it; a failed add keeps the report and says so. A report
+ * saved in the app's customization package (a code-defined or installed app)
+ * joins the menu of this page's app (objectstack#40373).
+ *
  * @module
  */
 
@@ -60,6 +66,10 @@ import { loadHanRomanizer, romanizeHan } from './metadata-admin/romanizeHan.js';
 import { toFieldNameOrEmpty } from './metadata-admin/previews/object-fields-io.js';
 import { useStudioReturnLeaveMessage, useStudioReturnPath } from './StudioReturnButton.js';
 import { withStudioReturn } from './studio-design/studioAddress.js';
+import { addNewReportToAppMenu } from './studio-design/newObjectJoinsAppMenu.js';
+import { plainRefusal } from './studio-design/metadataError.js';
+import { navItemLabelText } from './metadata-admin/previews/navItemLabel.js';
+import { t as tStudio, tFormat } from './metadata-admin/i18n.js';
 
 /** The report a new builder starts on: nothing bound, the one report type. */
 export const NEW_REPORT_SEED: ReportDraft = { name: '', label: '', type: 'summary' };
@@ -223,6 +233,33 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
           classNames: { description: 'whitespace-pre-line' },
         });
         return false;
+      }
+      // objectstack#39530 — the saved report joins the menu of its package's
+      // one app; a failure keeps the report and says the menu was left as it was.
+      // objectstack#40373 — saved in the customization package of a
+      // code-defined app, it joins the menu of the app this page is in.
+      const join = await addNewReportToAppMenu(
+        metadataClient as unknown as Parameters<typeof addNewReportToAppMenu>[0],
+        { packageId, reportName: name, openedIn: appName ?? null },
+        {
+          notListed: tStudio('engine.studio.data.appMenu.unreadable', metadataLocale),
+          pendingDraft: tStudio('engine.studio.data.appMenu.pendingDraft', metadataLocale),
+          noVersion: tStudio('engine.studio.data.appMenu.unreadable', metadataLocale),
+          notWritable: tStudio('engine.studio.data.appMenu.unreadable', metadataLocale),
+        },
+      );
+      if (join.kind === 'failed') {
+        const reason = plainRefusal(join.error).message;
+        const object = pickLocalized(label, language) || name;
+        toast.warning(
+          join.app
+            ? tFormat('engine.studio.data.appMenu.failed', metadataLocale, {
+                object,
+                app: navItemLabelText(join.app.label, metadataLocale) || join.app.name,
+                reason,
+              })
+            : tFormat('engine.studio.data.appMenu.failedNoApp', metadataLocale, { object, reason }),
+        );
       }
       await refresh().catch(() => {});
       const reportPath = appName ? `/apps/${appName}/report/${encodeURIComponent(name)}` : `../report/${encodeURIComponent(name)}`;
