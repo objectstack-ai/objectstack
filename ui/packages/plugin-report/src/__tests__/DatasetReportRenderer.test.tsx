@@ -1734,6 +1734,7 @@ describe('DatasetReportRenderer — a relationship path in the report filter (ob
           drillRawRows: [{ owner: 'user_zhang' }],
         },
       }),
+      find: vi.fn(async () => ({ data: [] })),
       getObjectSchema: vi.fn(async (object: string) => (object === 'crm_order'
         ? { fields: { crm_account: { type: 'lookup', reference: 'crm_account' } } }
         : { fields: { owner_id: { type: 'user' } } })),
@@ -1749,23 +1750,24 @@ describe('DatasetReportRenderer — a relationship path in the report filter (ob
     );
     await clickRow();
     await waitFor(() => expect(onDrill).toHaveBeenCalledTimes(1));
+    expect(src.find).not.toHaveBeenCalled();
     const { objectFilter } = onDrill.mock.calls[0][0];
     expect(keysOf(objectFilter).filter((k) => k.includes('.'))).toEqual([]);
     expect(JSON.stringify(objectFilter)).toContain(JSON.stringify({ crm_account: { region: 'emea' } }));
     expect(JSON.stringify(objectFilter)).toContain(JSON.stringify({ crm_account: { owner_id: 'user_zhang' } }));
   });
 
-  for (const [label, runtimeFilter] of [
-    ['past the hop limit', { 'a.b.c.d.status': 'open' }],
-    ['under $not', { $not: { 'order.status': 'cancelled' } }],
-    ['compared with a $field reference', { 'order.amount': { $gt: { $field: 'amount' } } }],
+  for (const [label, path, runtimeFilter] of [
+    ['past the hop limit', 'a.b.c.d.status', { 'a.b.c.d.status': 'open' }],
+    ['under $not', 'order.status', { $not: { 'order.status': 'cancelled' } }],
+    ['compared with a $field reference', 'order.amount', { 'order.amount': { $gt: { $field: 'amount' } } }],
   ] as const) {
-    it(`a path ${label} opens no list, and says why`, async () => {
+    it(`a path ${label} opens no list, and the warning names the path`, async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const onDrill = renderRow(runtimeFilter as Record<string, unknown>);
       await clickRow();
       expect(onDrill).not.toHaveBeenCalled();
-      expect(warn.mock.calls.map((c) => String(c[0])).some((m) => m.includes('drill-down not opened'))).toBe(true);
+      expect(warn.mock.calls.map((c) => c.map(String).join(' ')).some((m) => m.includes(path))).toBe(true);
       warn.mockRestore();
     });
   }
