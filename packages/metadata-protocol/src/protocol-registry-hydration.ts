@@ -899,12 +899,26 @@ export class ProtocolRegistryHydrationFacet {
         // pull reports it (#20913).
         const rowName = String((data as any).name);
         const scoped = isPackageScopedType(canonicalType);
+        // [#38952, ruling 7380913307 (B), ADR-0131 D6, ADR-0150 D4] …and a
+        // package-less `doc` row beside exactly ONE enabled holder of its name:
+        // it is that holder's unserved leftover (a vendor doc edited in place
+        // before the seal), never the environment's own item, so it is declined
+        // by the same judgment. Registered, it took the bare slot under the
+        // holder's envelope, and every read naming no package served its body
+        // as the holder's doc. A `doc` is no type ADR-0150 addresses by
+        // `(package, name)`, so the guard above never reached it. ⛔ One
+        // enabled holder only: beside two or more, the row is the environment's
+        // own item (ruling 6942962369, kept for that cell, `environmentDoc`
+        // below); a stamp-less registration with no stored row never reaches
+        // this hydrator.
+        const leftoverDocRow = canonicalType === 'doc'
+            && (registry.packageScopedHoldersOf?.('doc', rowName) ?? []).length === 1;
         // A copy of it registered before the package arrived (the write-through
         // of a save the seal did not refuse yet) is healed by the one heal walk
         // (#23198), so the registry answers the package's item whichever came
         // first. The walk re-hydrates the stored rows, and this row then meets
         // the package's item, not a tenant-authored one, so it stops there.
-        if (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data })) {
+        if (((scoped && canonicalType !== 'flow') || leftoverDocRow) && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data })) {
             if (isTenantAuthored(registry.getItem?.(type, rowName))) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
             }
