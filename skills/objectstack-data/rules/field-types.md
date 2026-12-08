@@ -133,7 +133,7 @@ JSON on the parent row, no separate table/FK:
 
 | Type | When to Use | Config |
 |:-----|:------------|:-------|
-| `formula` | Computed on read: neither aggregatable nor a dataset or cube dimension (group key); both need a stored field of its return type with the same `expression` (objectstack-ui → Dashboards → Dataset-Bound Widgets) that reads only its own row (relationships.md → Computed column) | `expression` (CEL, `record.` prefixes), `returnType` (`'number' \| 'text' \| 'boolean' \| 'date' \| 'currency' \| 'percent'`); `'currency'` carries its own `currencyConfig`; `'percent'` is declared, never inferred: a fraction (`0.25` shows `25%`) unless its `max` is above 1, `scale` is its displayed decimal places |
+| `formula` | Computed on read: neither aggregatable nor a dataset or cube dimension (group key); both need a stored field of its return type with the same `expression` (objectstack-ui → Dashboards → Dataset-Bound Widgets) that reads only its own row (relationships.md → Computed column) | `expression` (CEL, `record.` prefixes), `returnType` (`'number' \| 'text' \| 'boolean' \| 'date' \| 'currency' \| 'percent'`); `'currency'` carries its own `currencyConfig`; `'percent'` is declared, never inferred: a fraction (`0.25` shows `25%`) unless its `max` is above 1; `scale` is its displayed decimal places |
 | `summary` | Roll-up aggregation from child records | `summaryOperations` ({ object, field? (omit for `count`), function, relationshipField?, filter? }) |
 | `autonumber` | Auto-incrementing display format (→ Autonumber) | `format` (shorthand) / `autonumberFormat` (canonical) |
 

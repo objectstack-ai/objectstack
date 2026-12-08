@@ -63,7 +63,7 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 --port <n>  ›  $OS_PORT  ›  $PORT  ›  3000   (default)
 ```
 
-**Conflict behaviour is mode-dependent:**
+**Conflict behaviour is mode-dependent — this is deliberate:**
 
 | Mode | If the resolved port is busy |
 |:-----|:-----------------------------|
@@ -103,7 +103,7 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 | `os package install <manifest-id │ ./dist/objectstack.json> [--version │ -u/--url]` | Install a package into a **running** runtime. Catalog mode (by manifest id) or air-gapped local-artifact mode. Auths as a **target runtime** user (`-t/--token` or `--email/--password`; env `OS_RUNTIME_TOKEN` or `OS_RUNTIME_EMAIL`/`OS_RUNTIME_PASSWORD`), not the cloud login. No `-u`: the `use-runtime` runtime and, with no `-t`/`--email`, its key; else `http://localhost:3000` |
 | `os mcp connect` | Register the cloud environment's MCP server (picked as `os deploy` picks it) with Claude Code (`claude mcp add`); `--url <base>` for a self-hosted or local server (named `objectstack`); `--name`; `--print` runs nothing (other clients). Stores no token: the client runs the server's own OAuth |
 
-**`os deploy` exit 1, cloud:** a refusal before any write publishes nothing: log in (`os cloud login`), pick an environment (`--env`; none: create one in the ObjectOS Cloud console), or fix the local build or `manifest.version`; on `429 RATE_LIMIT_EXCEEDED` (installs per environment, default 5 at once then 6 a minute; a publish alone, per organization, 10 then 10), deploy again after the `Retry-After` seconds the message names; on `413` (a publish over the default 16 MiB), trim seed data or inline documents. `could not build …: <reason>`: the environment's build failed, it keeps serving the previous one. `Timed out after …`: the install is recorded and a failing build reads as pending for minutes; deploy again with a longer `--wait-timeout`, or see the build in the ObjectOS Cloud console.
+**`os deploy` exit 1, cloud:** a refusal before any write publishes nothing: log in (`os cloud login`), pick an environment (`--env`; none: create one in the ObjectOS Cloud console), or fix the local build or `manifest.version`; on `429 RATE_LIMIT_EXCEEDED` (installs per environment, default 5 at once then 6 a minute), deploy again after the `Retry-After` seconds the message names; on `413` (a publish over the default 16 MiB), trim seed data or inline documents. `could not build …: <reason>`: the environment's build failed, it keeps serving the previous one; fix and deploy again. `Timed out after …`: the install is recorded and a failing build reads as pending for minutes; deploy again with a longer `--wait-timeout`, or see the build in the ObjectOS Cloud console.
 
 **A `use-runtime` target** (no `--env`) asks for no cloud login: build, dry-run plan, install, live on `hotLoaded`. Exit 1: a failed build; a dry run refused, unserved (no install-local) or ignored (an older runtime installed: upgrade it); an install refusal (rerun with the `--confirm-access-upgrade` / `--confirm-upgrade <token>` it printed, or `--confirm-global-uniques` if its installation-wide `unique` constraints are meant platform-wide, else set them `unique: 'organization'`); installed but not loaded (live after a restart).
 
