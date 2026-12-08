@@ -3171,6 +3171,8 @@ const pt = {
         presets: 'Predefinições',
         presetOtherSource: 'Esta visualização lê outra fonte de dados.',
         presetFilterUnsupported: 'O filtro desta visualização não pode ser aplicado aqui: {{message}}',
+        showInternalTrail: 'Mostrar trilha interna',
+        showInternalTrailHint: 'Mostrar também as linhas que a plataforma grava junto a cada ação: valores de configuração armazenados, histórico de configurações, armazenamento e versões de metadados.',
         action: 'Ação',
         allActions: 'Todas as ações',
         object: 'Objeto',

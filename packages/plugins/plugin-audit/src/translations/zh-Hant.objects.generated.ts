@@ -46,7 +46,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "SCIM 請求遭拒",
           audit_signing_key_change: "稽核簽章金鑰變更",
           dataset_query: "資料集查詢",
-          scim_manager_unresolved: "SCIM 上級無法解析"
+          scim_manager_unresolved: "SCIM 上級無法解析",
+          restore: "還原"
         }
       },
       user_id: {

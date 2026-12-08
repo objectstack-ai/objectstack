@@ -423,5 +423,24 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         message: "Имя должно начинаться со строчной латинской буквы и содержать только строчные латинские буквы, цифры и подчёркивания, например route_web_leads. Оно идентифицирует правило и не может совпадать с именем правила, которое предоставляет установленное приложение."
       }
     }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
+      }
+    }
   }
 };

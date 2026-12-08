@@ -146,6 +146,24 @@ describe('the arming gate declines a call whose child can suspend, on a branch t
         expect(declineWarnings(logger, 'deal_submit')).toHaveLength(1);
     });
 
+    // [#39237] The engine's sentence ends the way the parse's sequential sentence does, by the branching node.
+    it.each([
+        ['a first-match `decision`', {}, { condition: 'true' }, {}, 'where a sibling is the otherwise-branch, mark it `isDefault: true`'],
+        ["an inclusive `decision`", { mode: 'inclusive' }, { condition: 'true' }, { condition: 'true' }, "delete `mode: 'inclusive'` on 'x1'"],
+    ])('sequential under %s: the sentence names that node\'s move, not a `decision` to route through', (_label, config, firstEdge, laterEdge, move) => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        const caller = sequentialCaller('deal_submit', 'deal_review', firstEdge, laterEdge);
+        caller.nodes = caller.nodes.map((n) => (n.id === 'x1' ? { id: 'x1', type: 'decision', label: 'x1', config } : n));
+        engine.registerFlow('deal_submit', caller);
+
+        expect(isBound('deal_submit')).toBe(false);
+        const row = stateOf(engine, 'deal_submit');
+        expect(row?.unboundCause).toBe('suspending_subflow_on_branch');
+        expect(row?.reason).toContain(move);
+        expect(row?.reason).not.toContain('route them through a `decision`');
+    });
+
     it('a `decision` with conditions and no fallback edge, routing to the call and a pausing step: declined with the fix that keeps the routing', () => {
         const { engine, logger, isBound } = rig();
         engine.registerFlow('deal_review', pausingChild('deal_review'));

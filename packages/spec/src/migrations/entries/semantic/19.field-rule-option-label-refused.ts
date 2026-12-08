@@ -16,7 +16,8 @@ export const entry: SemanticMigration = {
     + 'read as record.FIELD or previous.FIELD, with one of its option LABELS where the field stores the option VALUE '
     + '(requiredWhen: record.priority == \'Urgent\' for the option { value: \'urgent\', label: \'Urgent\' }), as '
     + 'FIELD == \'L\', FIELD != \'L\', \'L\' == FIELD, \'L\' != FIELD or a member of FIELD in [...]. Not the shape: '
-    + 'a parent.FIELD read, the membership spelling \'L\' in FIELD, a label that is also some option\'s value, a '
+    + 'a parent.FIELD read on an object with no or two master_detail fields (with exactly one, it is judged against '
+    + 'the header\'s options: display-rule-option-label-refused), the membership spelling \'L\' in FIELD, a label that is also some option\'s value, a '
     + 'literal that is neither, a readonly field, a field bound to a shared picklist, a field two object extensions '
     + 'both declare, a label holding a quote or a backslash, a predicate in a dialect other than CEL',
   replacement:

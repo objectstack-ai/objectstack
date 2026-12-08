@@ -149,11 +149,13 @@ function isActionActivationWrite(parts: string[], method: string): boolean {
  *     ADR-0126 §5 posture gate. Ahead of the body checks and ahead of any
  *     lookup, so a refused caller writes nothing and learns nothing — neither
  *     the body contract nor whether the named action exists here.
- *  2. **Body contract.** `{ enabled?: boolean }`, unknown keys refused. The
- *     flow toggle's #3899 lesson verbatim: on an unchecked body `{"enable":
- *     false}` — one letter off — ENABLED the artifact and answered 200, and the
- *     caller trying to switch something OFF is exactly the caller this must not
- *     silently invert.
+ *  2. **Body contract.** `{ enabled: boolean }` (`ActivationRequestSchema`,
+ *     spec `api/activation-api.zod.ts`), unknown keys refused, `enabled`
+ *     required. The flow toggle's #3899 lesson verbatim: on an unchecked body
+ *     `{"enable": false}` — one letter off — ENABLED the artifact and answered
+ *     200, and the caller trying to switch something OFF is exactly the caller
+ *     this must not silently invert; a body naming no direction is refused on
+ *     `enabled` for the same reason.
  *  3. **Declaration**, through the SAME `resolveRouteActionDeclaration` the
  *     invocation door uses, so the two can never disagree about which actions
  *     exist. Unknown → 404 (the #7535 shape: a typo must not read as a server

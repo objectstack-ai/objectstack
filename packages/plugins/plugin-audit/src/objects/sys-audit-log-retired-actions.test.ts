@@ -13,7 +13,11 @@ import { SysAuditLog } from './index.js';
  * REST export door, and its list view is `config_changes`. It moved from
  * `RETIRED_ACTIONS` to `ACTIONS_WITH_WRITERS` in the same change.
  *
- * #8315 — `restore` joins them, under the same ruling carried by triage and
+ * #40300 — `restore` came back WRITER-FIRST the same way: its writer is
+ * `restore-audit.ts` (a recycle-bin restore, ADR-0148 D2), its list view
+ * `writes_only`. It moved from `RETIRED_ACTIONS` to `ACTIONS_WITH_WRITERS`.
+ *
+ * #8315 — `restore` had joined them, under the same ruling carried by triage and
  * registered as `audit-log-action-restore-retired`. It was the last unresolved
  * value from #7675's survey, and the least ambiguous of the three: `actionFor()`
  * in `audit-writers.ts` returns `'create' | 'update' | 'delete' | null`, so the
@@ -50,14 +54,6 @@ const RETIRED_ACTIONS: ReadonlyArray<readonly [action: string, prescription: str
       + 'rows written by the generic hook writer; a second semantically-duplicate row is '
       + 'not minted. Filter the permission objects by `object_name` instead.',
   ],
-  [
-    'restore',
-    'no writer anywhere in the repo emits it, and the record-level writer structurally '
-      + "cannot: `actionFor()` in audit-writers.ts is typed `'create' | 'update' | "
-      + "'delete' | null` and its caller early-returns on null. Undelete/restore is an "
-      + 'unbuilt capability (parked on #1883 and #3146); if it ships, this value comes '
-      + 'back WITH its writer, never on its own (#8315).',
-  ],
 ];
 
 /**
@@ -74,6 +70,7 @@ const ACTIONS_WITH_WRITERS: ReadonlyArray<readonly [action: string, writer: stri
   ['read', 'plugin-audit/src/read-audit.ts — installReadAuditWriter afterFind hook (#8992)'],
   ['update', 'plugin-audit/src/audit-writers.ts — actionFor(afterUpdate)'],
   ['delete', 'plugin-audit/src/audit-writers.ts — actionFor(afterDelete)'],
+  ['restore', 'plugin-audit/src/restore-audit.ts — installRestoreAudit restore middleware (#40300)'],
   ['login', 'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink (#8144)'],
   ['logout', 'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink (#8144)'],
   [

@@ -1619,6 +1619,26 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
   return source;
 }
 
+/**
+ * [#38837] What a request's run recorded, for naming its route and steps
+ * (`ApprovalService.runStepRecord`): its request rows, the label each stored
+ * for its node, and whether the run provably ran the body armed now.
+ */
+interface RunStepRecord {
+  rows: any[];
+  stored: Map<string, string>;
+  ranArmed: boolean;
+}
+
+/**
+ * [#38837] The label a request of the run stored for `nodeId`, served first
+ * only while the run is not known to have run the armed body; `undefined`
+ * otherwise, so a run that did is named by the armed node as before.
+ */
+function runStoredLabel(run: RunStepRecord | undefined, nodeId: string): string | undefined {
+  return run && !run.ranArmed ? run.stored.get(nodeId) : undefined;
+}
+
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
   private readonly engine: ApprovalEngine;
   private readonly clock: ApprovalClock;
@@ -13725,6 +13745,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reader's locale when `labels` picks its `flows.<flow>.approvals.<node_id>.label`,
    * else by the node's authored label. So the progress strip and the request's
    * `current_step_label` name the current step alike.
+   *
+   * [#38837] "The node's authored label" is the body armed NOW, and a run
+   * started before a publish relabelled its flow (a package flow's override,
+   * an edit) runs on, and its requests store, the body it started on. So
+   * unless the run provably ran the armed body ({@link runStepRecord}), a step
+   * one of the run's requests stored a label for is named by that stored
+   * label, the label the request's own `step_label` serves; a run that did is
+   * named as before. A step no request of the run reached has no stored label
+   * and keeps the armed node's: the body the run ran is not readable here.
    */
   private async attachFlowSteps(row: ApprovalRequestRow, labels: ReaderLabels | undefined, raw: any): Promise<void> {
     try {
@@ -13733,14 +13762,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const flow: any = await this.requestFlow(raw, flowName);
       if (!flow?.nodes?.length) return;
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
-      await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw);
+      const run = await this.runStepRecord(row, flow);
+      await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw, run);
       const steps: Array<{ id: string; label: string }> = [];
       const seen = new Set<string>();
       let cur: any = flow.nodes.find((n: any) => n.type === 'start');
       while (cur && !seen.has(cur.id)) {
         seen.add(cur.id);
         if (cur.type === 'approval') {
-          steps.push({ id: cur.id, label: labels?.stepLabel(flowName, cur.id) ?? (cur.label || cur.id) });
+          steps.push({ id: cur.id, label: labels?.stepLabel(flowName, cur.id) ?? runStoredLabel(run, cur.id) ?? (cur.label || cur.id) });
         }
         const out = (flow.edges ?? []).filter((e: any) => e.source === cur.id);
         if (!out.length) break;
@@ -13772,7 +13802,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * A step is named as `flow_steps` names it ([#24863]): the reader's label,
    * else the node's authored label; a node no longer in the graph by the
-   * label its request stored. Display-only and best-effort.
+   * label its request stored. [#38837] And for a run not known to have run
+   * the armed body, by the label its request stored first, as `flow_steps`
+   * names it ({@link attachFlowSteps}). Display-only and best-effort.
    *
    * [#35863] A decided request's route carries `outcome`, where the record's
    * approval stands now, off the same system read. So that read now serves
@@ -13818,9 +13850,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     nodesById: Map<string, any>,
     labels: ReaderLabels | undefined,
     raw: any,
+    run: RunStepRecord | undefined,
   ): Promise<void> {
     try {
-      if (!row.flow_run_id || !row.flow_node_id) return;
+      if (!row.flow_run_id || !row.flow_node_id || !run) return;
+      const { rows, stored } = run;
+      const label = (nodeId: string): string =>
+        labels?.stepLabel(flowName, nodeId) ?? runStoredLabel(run, nodeId)
+          ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
+      const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
+      const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
+        && await this.runHasEnded(row.flow_run_id, run.ranArmed);
+      const route = flowRoute(row, flow, rows, label, ended);
+      if (route) (row as any).flow_route = route;
+    } catch { /* display-only — never fail the read */ }
+  }
+
+  /**
+   * [#26668, #38837] What the run of request `row` recorded, read once for
+   * both its route and its steps: the run's request rows (read as the system,
+   * see {@link attachFlowRoute}), the label each stored for its node, and
+   * whether the run provably ran `flow`, the body armed now
+   * ({@link ranArmedBody}; a paused run is never witnessed, so it reads as
+   * not known). `undefined` for a request no run opened, or when the rows
+   * cannot be read: display-only, so the steps are then named by the armed
+   * body, as before, and no route is served.
+   */
+  private async runStepRecord(row: ApprovalRequestRow, flow: unknown): Promise<RunStepRecord | undefined> {
+    if (!row.flow_run_id) return undefined;
+    try {
       const runRows = await this.engine.find('sys_approval_request', {
         where: { flow_run_id: row.flow_run_id },
         fields: ['id', 'flow_node_id', 'status', 'created_at', 'current_step_label'],
@@ -13834,30 +13892,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           stored.set(r.flow_node_id, r.current_step_label);
         }
       }
-      const label = (nodeId: string): string =>
-        labels?.stepLabel(flowName, nodeId) ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
-      const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
-      const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
-        && await this.runHasEnded(row.flow_run_id, flow);
-      const route = flowRoute(row, flow, rows, label, ended);
-      if (route) (row as any).flow_route = route;
-    } catch { /* display-only — never fail the read */ }
+      return { rows, stored, ranArmed: await this.ranArmedBody(row.flow_run_id, flow) };
+    } catch {
+      return undefined;
+    }
   }
 
   /**
    * [#35863] Whether the flow run `runId` has stopped for good, having run
-   * `flow`: its status is one of {@link TERMINAL_RUN_STATUSES} and the run's
-   * durable body checksum equals `flow`'s (`ranArmedBody`,
-   * `./run-body-witness.ts`). `false` when there is no `getRun`, no such run,
-   * or a read throws: display-only, so an unreadable run is only ever "not
-   * known to have ended", never a failed read.
+   * the body armed now: its status is one of {@link TERMINAL_RUN_STATUSES}
+   * and `ranArmed`, the run's durable body checksum equals the armed body's
+   * (`ranArmedBody`, `./run-body-witness.ts`, read by {@link runStepRecord}).
+   * `false` when there is no `getRun`, no such run, or a read throws:
+   * display-only, so an unreadable run is only ever "not known to have
+   * ended", never a failed read.
    */
-  private async runHasEnded(runId: string, flow: unknown): Promise<boolean> {
-    if (typeof this.automation?.getRun !== 'function') return false;
+  private async runHasEnded(runId: string, ranArmed: boolean): Promise<boolean> {
+    if (!ranArmed || typeof this.automation?.getRun !== 'function') return false;
     try {
       const run = await this.automation.getRun(runId);
       const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status) && await this.ranArmedBody(runId, flow);
+      return !!status && TERMINAL_RUN_STATUSES.has(status);
     } catch {
       return false;
     }

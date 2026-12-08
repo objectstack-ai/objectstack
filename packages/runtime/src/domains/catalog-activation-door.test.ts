@@ -25,7 +25,9 @@ import { assertEngineUpdateDispatch } from '@objectstack/objectql';
 // package domain loads `@objectstack/metadata` lazily (`check:test-source-alias`).
 import '@objectstack/metadata';
 
+import { ActivationRequestSchema } from '@objectstack/spec/api';
 import { HttpDispatcher } from '../http-dispatcher.js';
+import { readActivationBody } from './activation-gate.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import { bindTestSecurityCatalog, type TestSecurityCatalog } from '../security/security-catalog.testkit.js';
 
@@ -364,14 +366,50 @@ describe('the catalog activation door — contract', () => {
         expect(h.writes).toEqual([]);
     });
 
-    it('an empty body switches ON (the activation body default)', async () => {
+    // A body that names no direction used to switch the item ON and record it
+    // as the administrator's choice. `enabled` is required
+    // (`ActivationRequestSchema`, spec `api/activation-api.zod.ts`).
+    it.each([
+        ['an empty object', {}],
+        ['a null body', null],
+        ['`enabled` explicitly undefined', { enabled: undefined }],
+    ])('%s is refused 400 VALIDATION_FAILED on `enabled` (`required`), and writes nothing', async (_label, body) => {
         const h = boot('single');
 
-        // `null`, not `undefined`: the helper's default would stand in for `undefined`.
-        const res = await flip(h, TENANT_ADMIN(), `/_activation/position/${POSITION}`, null);
+        const res = await flip(h, TENANT_ADMIN(), `/_activation/position/${POSITION}`, body);
 
-        expect(statusOf(res)).toBe(200);
-        expect(h.tables[LEDGER]).toEqual([expect.objectContaining({ name: POSITION, active: true })]);
+        expect(statusOf(res)).toBe(400);
+        expect(codeOf(res)).toBe('VALIDATION_FAILED');
+        expect((res as any)?.response?.body?.error?.details?.fields).toMatchObject([{ field: 'enabled', code: 'required' }]);
+        expect(h.writes).toEqual([]);
+    });
+
+    it('no body at all is refused the same way, and writes nothing', async () => {
+        const h = boot('single');
+
+        // `flip` defaults its body; the dispatcher is called directly so the body is truly absent.
+        const res = await h.dispatcher.handleSecurity(`/_activation/position/${POSITION}`, 'POST', undefined, {}, TENANT_ADMIN());
+
+        expect(statusOf(res)).toBe(400);
+        expect((res as any)?.response?.body?.error?.details?.fields).toMatchObject([{ field: 'enabled', code: 'required' }]);
+        expect(h.writes).toEqual([]);
+    });
+
+    it('SECURITY — an empty body sent to a switched-OFF permission set leaves it off, and its grant stays withheld', async () => {
+        const h = boot('single');
+
+        expect(statusOf(await flip(h, TENANT_ADMIN(), `/_activation/permission/${DIRECT_SET}`, { enabled: false }))).toBe(200);
+        const rowsAfterOff = JSON.stringify(h.tables[LEDGER]);
+        const writesAfterOff = h.writes.length;
+        expect((await grantsOf(h)).systemPermissions).not.toContain('cap_reports');
+
+        const res = await flip(h, TENANT_ADMIN(), `/_activation/permission/${DIRECT_SET}`, {});
+
+        expect(statusOf(res)).toBe(400);
+        expect(h.writes).toHaveLength(writesAfterOff);
+        expect(JSON.stringify(h.tables[LEDGER])).toBe(rowsAfterOff);
+        expect(h.tables[LEDGER]).toEqual([expect.objectContaining({ metadata_type: 'permission', name: DIRECT_SET, active: false })]);
+        expect((await grantsOf(h)).systemPermissions).not.toContain('cap_reports');
     });
 
     it('an undeclared name is 404 and writes nothing', async () => {
@@ -1219,5 +1257,38 @@ describe('[#37864] the no-ledger 501 names every activation type\'s noun in the 
             expect(vary37811(res.response), `${locale} ${type}`).toBe('Accept-Language');
             expect(h.writes).toEqual([]);
         }
+    });
+});
+
+/**
+ * The one activation body reader (`readActivationBody`, both `_activation`
+ * doors) and the spec contract it reads its member set from
+ * (`ActivationRequestSchema`) accept exactly the same bodies: the reader may
+ * not default a member the schema requires, nor read one it does not declare.
+ */
+describe('the activation body reader accepts exactly what `ActivationRequestSchema` accepts', () => {
+    const deps = { error: (message: string, status: number) => ({ status, body: { error: { message } } }) } as never;
+    const BODIES: Array<[string, unknown]> = [
+        ['{ enabled: true }', { enabled: true }],
+        ['{ enabled: false }', { enabled: false }],
+        ['{}', {}],
+        ['no body', undefined],
+        ['null', null],
+        ['{ enabled: undefined }', { enabled: undefined }],
+        ['{ enabled: null }', { enabled: null }],
+        ['{ enabled: "false" }', { enabled: 'false' }],
+        ['{ enabled: 1 }', { enabled: 1 }],
+        ['{ enable: false }', { enable: false }],
+        ['{ enabled: true, reason }', { enabled: true, reason: 'x' }],
+        ['a string', 'garbage'],
+        ['an array', [true]],
+    ];
+
+    it.each(BODIES)('%s', (_label, body) => {
+        const reading = readActivationBody(deps, body);
+        const parsed = ActivationRequestSchema.safeParse(body);
+
+        expect(reading.refusal === undefined).toBe(parsed.success);
+        if (parsed.success && reading.refusal === undefined) expect(reading.enabled).toBe(parsed.data.enabled);
     });
 });
