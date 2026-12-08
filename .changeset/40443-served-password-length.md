@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/plugin-auth': patch
 '@object-ui/auth': patch
 '@object-ui/app-shell': patch
@@ -10,7 +10,7 @@
 feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
 
