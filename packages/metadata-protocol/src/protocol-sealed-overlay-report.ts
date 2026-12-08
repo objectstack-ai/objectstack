@@ -36,7 +36,28 @@
  * holder and its paired customization package (`pairOf`, ADR-0146 D3), and
  * the line says where the change belongs: a declared override in that pair.
  * The row stays at rest and served by no read, and the line prescribes no
- * delete for it. Every other row keeps the remedy it had, word for word.
+ * delete for it.
+ *
+ * ## A row the delete door refuses is told so, not told to delete
+ *
+ * Whether the package-less delete of any other row is refused depends on the
+ * kernel, as the step-18 entry `package-less-row-exact-address-by-type-class`
+ * declares. On an environment kernel it answers `403 NOT_OVERRIDABLE` (sealed
+ * against removal) for every sealed type whose overlay does not merge at
+ * read: `hook`, `job`, `queue`, `sharing_rule`, `assignment_rule`, `agent`,
+ * `api` and the rest of the sealed types with no override channel, and a
+ * `flow`, `action`, `doc` or `mapping` row with no single pair to name. On a
+ * host-config kernel `flow`, `action`, `doc`, `mapping` and `hook` answer 403
+ * too, but the types that allow no runtime creation (`job`, `queue`,
+ * `sharing_rule`, `assignment_rule`, `agent`, `api`) take the delete and the
+ * row is removed. {@link sealedOverlayRowOf} asks the predicates
+ * `deleteMetaItem` itself decides by on the kernel it runs on
+ * (`refusesPackagelessRemoval`, `./protocol-packageless-removal-verdict.ts`).
+ * A row it refuses is told it stays at rest, served by no read, with no
+ * delete prescribed. A row the delete removes (a merge-at-read type: `page`,
+ * `app`, `dataset`, `book`, `skill`; on a host-config kernel also the types
+ * above that allow no runtime creation) keeps the remedy it had, word for
+ * word.
  */
 
 import { pairOf } from '@objectstack/metadata-core';
@@ -45,6 +66,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isWritablePackage } from './package-writability.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import { refusesPackagelessRemoval } from './protocol-packageless-removal-verdict.js';
 import type { ProtocolHost } from './protocol-host.js';
 
 /**
@@ -59,6 +81,8 @@ export interface SealedOverlayRow {
     holder?: string;
     pair?: string;
     basedOn?: string;
+    /** Set when `deleteMetaItem` refuses the package-less delete of the row on this kernel ({@link refusesPackagelessRemoval}). */
+    removalRefused?: true;
 }
 
 /**
@@ -67,14 +91,18 @@ export interface SealedOverlayRow {
  * enabled holder (a disabled package holds no name, ADR-0150 D3), the holder
  * is a read-only code package (a writable one is edited in place and has no
  * pair, ADR-0146 D3), the type takes a declared override (ADR-0146 D2), and
- * `pairOf` answers a pair. Otherwise the bare `{ type, name }`.
+ * `pairOf` answers a pair. Otherwise the bare `{ type, name }`, carrying
+ * `removalRefused` when `deleteMetaItem` refuses the delete naming no package
+ * on the kernel it runs on ({@link refusesPackagelessRemoval}).
  */
 export function sealedOverlayRowOf(
-    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    host: Pick<ProtocolHost, 'engine' | 'environmentId' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'originGatedRemovalRefusal' | 'packagedBaseRefusal' | 'registryAllowsOverlay' | 'shippedArtifactsOf'>,
     type: string,
     name: string,
 ): SealedOverlayRow {
-    const bare = { type, name };
+    const bare: SealedOverlayRow = refusesPackagelessRemoval(host, canonicalMetaType(type), name)
+        ? { type, name, removalRefused: true }
+        : { type, name };
     if (!isOverridableMetadataType(canonicalMetaType(type))) return bare;
     const registry = (host.engine as {
         registry?: { isPackageDisabled?(id: string): boolean; getPackage?(id: string): { manifest?: { version?: unknown } } | undefined };
@@ -88,7 +116,7 @@ export function sealedOverlayRowOf(
     const pair = pairOf(holder, installed);
     if (!pair.ok) return bare;
     const version = registry?.getPackage?.(holder)?.manifest?.version;
-    return { ...bare, holder, pair: pair.value, ...(typeof version === 'string' && version !== '' ? { basedOn: version } : {}) };
+    return { type, name, holder, pair: pair.value, ...(typeof version === 'string' && version !== '' ? { basedOn: version } : {}) };
 }
 
 /** The body of `ObjectStackProtocolImplementation#reportSealedOverlayRows`; the method's docblock there is its contract. */
@@ -109,7 +137,8 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): 
         })
         .join('; ');
     const paired = rows.filter((row) => typeof row.holder === 'string' && typeof row.pair === 'string');
-    const others = rows.length - paired.length;
+    const refused = rows.filter((row) => !paired.includes(row) && row.removalRefused === true);
+    const others = rows.length - paired.length - refused.length;
     const SAMPLE_PAIRED = 10;
     const pairedShown = paired.slice(0, SAMPLE_PAIRED).map((row) =>
         `${row.type} ${row.name} in ${row.pair} (overrides: { package: '${row.holder}'` +
@@ -120,8 +149,15 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): 
         `the change, save it as a declared override in the package's paired customization package — ` +
         `${pairedShown.join('; ')}${pairedMore}. The stored row stays at rest, served by no read; no delete ` +
         `is needed for it.`;
+    const refusedTypes = Array.from(new Set(refused.map((row) => row.type)));
+    const refusedRemedy = refused.length === 0 ? '' :
+        ` A row of type ${refusedTypes.join(' or ')} is sealed against removal as well: the delete naming no package ` +
+        `answers 403 NOT_OVERRIDABLE while a package ships the name, and no metadata door removes it. Such a row ` +
+        `stays at rest, served by no read; no delete is needed for it. To keep the change, re-express it as a new ` +
+        `item under a new name (a linkage-free clone of the managed item), or ship it as a new version of the ` +
+        `package that ships the name.`;
     const othersRemedy = others === 0 ? '' :
-        `${paired.length === 0 ? '' : ' For every other row:'} To keep ` +
+        `${paired.length + refused.length === 0 ? '' : ' For every other row:'} To keep ` +
         `the change, re-express it as a new item under a new ` +
         `name (a linkage-free clone of the managed item), then delete the stored row; otherwise delete the ` +
         `stored row.`;
@@ -130,6 +166,6 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): 
         `overlay an item a managed package ships, on a type that is sealed against overlays (ADR-0131 D6): ` +
         `${detail}. No read serves them — the package's own definition is served. ` +
         `Each row is kept at rest, untouched (an object's table and its columns stay as they are).` +
-        `${pairedRemedy}${othersRemedy}`,
+        `${pairedRemedy}${refusedRemedy}${othersRemedy}`,
     );
 }
