@@ -3,6 +3,7 @@
   "category": "api",
   "schemas": [
     "api/AckMessage",
+    "api/ActivationRequest",
     "api/AiAgentCapabilities",
     "api/AiAgentChatRequest",
     "api/AiAgentSummary",
