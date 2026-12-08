@@ -1705,6 +1705,18 @@ export function registerAuthzMiddleware(
                 )
               : { refused: false, value: true };
             modifyAllRecordAccessAlone = otherwise.refused || !otherwise.value;
+            // A row the composition admits anyway, written with the transfer
+            // the bit implies (no explicit `allowTransfer`): the holder's own
+            // composition decides it, post-image check included, exactly as
+            // before record access was asked. Record access does not also
+            // drop the check on a write that moves the row's owner or queue.
+            if (
+              !modifyAllRecordAccessAlone &&
+              preImageFloorOpts &&
+              !this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
+            ) {
+              preImageFloorOpts = { ...preImageFloorOpts, modifyAllRecordAccess: false };
+            }
           }
         }
         // [ADR-0090 D10] The target row must satisfy BOTH principals' write

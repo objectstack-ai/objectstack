@@ -249,6 +249,8 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { owner_id?: unknown } | null)?.owner_id;
   const queueOf = async (object: string, id: string) =>
     ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { queue?: unknown } | null)?.queue;
+  const stageOf = async (object: string, id: string) =>
+    ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { stage?: unknown } | null)?.stage;
   const exists = async (object: string, id: string) =>
     !!(await ql.findOne(object, { where: { id }, context: SYSTEM } as never));
   const explainOf = async (object: string, operation: 'update' | 'delete', id: string, context: unknown) =>
@@ -438,6 +440,72 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
         }
       }
     }
+  });
+
+  // A row the policy admits anyway, with a share or the queue beside it: an
+  // owner change made with the transfer the bit implies is judged by the
+  // holder's own composition, the policy's check on the saved row included.
+  describe('a row the policy admits anyway, with an edit share or in the queue beside it: an owner change that leaves the policy is refused', () => {
+    for (const object of OWNED) {
+      for (const basis of ['edit share', 'queue'] as const) {
+        for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+          it(`${object}: ${how}, ${basis}: refused, the row unchanged`, async () => {
+            const id = basis === 'queue'
+              ? await seed(object, null, STRANGER, { stage: 'closed', queue: QUEUE })
+              : await seed(object, STRANGER, STRANGER, { stage: 'closed' });
+            if (basis === 'edit share') await share(object, id, MODIFY_ALL, 'edit');
+            const before = await ownerOf(object, id);
+            expect((await write(object, id, { owner_id: OWNER, stage: 'archived' }, holder())).kind).toBe('refused');
+            expect(await ownerOf(object, id)).toBe(before);
+            expect(await stageOf(object, id)).toBe('closed');
+          });
+        }
+      }
+    }
+  });
+
+  // The write depth another set declares is not read for the holder here:
+  // it is asked at `own` (an under-grant, the composition as it stood), where
+  // the same depth admits a member without the bit.
+  describe('a holder\'s write depth from another set reaches no row beside the policy', () => {
+    const ctxOf = (userId: string, sets: string[]) => ({ userId, tenantId: ORG, positions: ['org_member'], permissions: sets });
+    for (const [userId, depthSet, label] of [[MANAGER, LEAD, 'own_and_reports'], [ORG_DEPTH, WIDE, 'org']] as const) {
+      it(`depth ${label}: the member is admitted, the holder is refused by id and leaves the row by filter`, async () => {
+        const plainRow = await seed(SECRET, OWNER, OWNER);
+        expect(await updateById(SECRET, plainRow, { name: 'by member' }, ctxOf(userId, [depthSet.name]))).toEqual({ kind: 'landed' });
+        const byId = await seed(SECRET, OWNER, OWNER);
+        const byFilter = await seed(SECRET, OWNER, OWNER);
+        expect(await updateById(SECRET, byId, { name: 'by holder' }, ctxOf(userId, [ADMIN.name, depthSet.name])))
+          .toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
+        await updateByFilter(SECRET, byFilter, { name: 'by holder' }, ctxOf(userId, [ADMIN.name, depthSet.name]));
+        expect(await nameOf(SECRET, byId)).toBe(byId);
+        expect(await nameOf(SECRET, byFilter)).toBe(byFilter);
+      });
+    }
+  });
+
+  // A delegated write made for a holder gains nothing from the holder's
+  // `edit` share: it gets the answer the same write made for a member with
+  // that share gets.
+  it('a delegated write made for a holder with an edit share gets the answer one made for a member with it gets', async () => {
+    const grant = (id: string, userId: string, set: string) =>
+      (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
+        .getDriver('sys_user_permission_set')
+        .create('sys_user_permission_set', { id, user_id: userId, permission_set: set, organization_id: ORG });
+    await grant('ups_mah_holder', MODIFY_ALL, ADMIN.name);
+    await grant('ups_mah_editor', EDITOR, REP.name);
+    const outcomes: Outcome[] = [];
+    for (const delegator of [EDITOR, MODIFY_ALL]) {
+      const context = { ...member(ORG_DEPTH, WIDE.name), onBehalfOf: { userId: delegator } };
+      const byId = await basisRow(SECRET, 'edit share', delegator);
+      const byFilter = await basisRow(SECRET, 'edit share', delegator);
+      outcomes.push(await updateById(SECRET, byId, { name: 'delegated' }, context));
+      await updateByFilter(SECRET, byFilter, { name: 'delegated' }, context);
+      expect(await nameOf(SECRET, byId), `for ${delegator}: the row stays`).toBe(byId);
+      expect(await nameOf(SECRET, byFilter), `for ${delegator}: the row stays`).toBe(byFilter);
+    }
+    expect(outcomes[1]).toEqual(outcomes[0]);
+    expect(outcomes[1].kind).toBe('refused');
   });
 
   it('by filter, one predicate update: the shared row, the queued row and the owned row move, a row with no basis stays', async () => {

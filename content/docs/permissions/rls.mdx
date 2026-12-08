@@ -94,8 +94,13 @@ that holder as it admits any member (on `public_read_write` the model's own
 grant already admits every internal member). The policy's `using`, standing
 in for a missing `check`, does not judge the stored image of a row record
 access admitted, a `modifyAllRecords` holder's share or queue row included; a
-declared `check` does. For any other `update` by a `modifyAllRecords` holder
-on a `private` or `public_read` object (a row they own, or one the policy
+declared `check` does. On a row only an `edit` share or the queue gives that
+holder, changing its owner or queue takes an explicit transfer grant
+(`allowTransfer`), as for the member: without one a single-record update is
+refused (`403`) and an update by filter leaves the row as it was. On a row the
+policy admits anyway, an owner or queue change made under the transfer
+`modifyAllRecords` implies is judged as before, the stand-in included. For any other `update` by a `modifyAllRecords` holder
+on a `private` or `public_read` object (a row they own, or one only the policy
 admits) the stand-in still judges the stored image, with the rows they own or
 created beside the policy. To restrict edit itself, choose a tighter sharing model. One
 exception: on a
