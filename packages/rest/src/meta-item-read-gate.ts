@@ -2150,9 +2150,8 @@ export function createMetaListReadGate(
             // admits an authenticated caller.
             if (audience.allReadable) return items;
             // [ADR-0046 §6.7] One verdict, one corpus: the environment's
-            // docs, read the way `/meta/doc/:name` reads them — never the
-            // listed docs, which a scoped or named list read narrows, and
-            // over which a book could resolve a name to another doc.
+            // docs, read the way `/meta/doc/:name` reads them, never the
+            // listed docs — so a listed doc reads as its by-name read.
             const read = await readDocCorpus(sources);
             if ('fault' in read) throw read.fault;
             const canRead = audience.docReader(read.items);
@@ -4921,10 +4920,9 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *     way moves no verdict: every list gate judges an item on its own facts and
  *     on per-request facts (the books, the registered services and objects),
  *     never on which sibling items are listed. The doc list's verdicts are
- *     taken over the environment's doc corpus, read as `/meta/doc/:name`
- *     reads it, never over the listed docs: which doc a book resolves a name
- *     to depends on which docs of that name exist, so a narrowed corpus could
- *     move a claim onto another doc.
+ *     taken over the environment's doc corpus, the one `/meta/doc/:name`
+ *     reads, never over the listed docs, so a listed doc's verdict is its
+ *     by-name read's however the list read was narrowed.
  *  3. `app` — `?id=<app>` narrows to the app of that `name` (#7566); absent
  *     means no filter, and [#28548] an EMPTY value is refused (`400
  *     VALIDATION_ERROR`), never read as absent, as is a bracketed key

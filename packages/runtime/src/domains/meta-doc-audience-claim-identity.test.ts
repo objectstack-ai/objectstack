@@ -15,7 +15,7 @@
 // the holder's doc under the holder's audience, and never the row.
 // With two holders, a list scoped to one package lists exactly what the
 // by-name read at that package serves, with or without a package-less stored
-// row standing in for its slot.
+// row of the name.
 // CONTROL: the package's own doc, at its exact address, reads under the
 // audience its book gives it, and with no namesake the package's doc reads as
 // it did at the bare address, in the list, in the tree and from the app nav.
@@ -344,7 +344,7 @@ describe('two packages hold the name: a list scoped to one lists exactly what th
 
     const FORMS = [
         { form: 'no environment row', lay: async () => {} },
-        { form: 'a package-less stored row standing in for each holder\'s slot', lay: (b: Booted) => layStoredRow(b, false) },
+        { form: 'a package-less stored row of the name', lay: (b: Booted) => layStoredRow(b, false) },
     ];
 
     it.each(FORMS)('$form: the other holder\'s doc is refused an anonymous caller on the by-name read and left out of the scoped list', async ({ lay }) => {
