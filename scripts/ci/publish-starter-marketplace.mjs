@@ -17,6 +17,14 @@
 // `marketplace`, and an approved version. Nothing else creates that row, so
 // until this runs the cloud path does nothing.
 //
+// The same row is the start wizard's first scenario (#39874): the control
+// plane's `GET /api/v1/marketplace/start-scenarios` (objectstack-ai/cloud#5479)
+// lists a first-party package only when its `sys_package.start_wizard_order`
+// is set, ordered by it. This publish sends `start_wizard_order: 1` on the
+// upsert, so the Starter is listed first. The publish door writes that column
+// only for a first-party service-mode publish -- this one -- and the upsert
+// writes it even when the version then answers 409.
+//
 // ## Why this is not `os package publish`
 //
 // The CLI never sends `is_starter`: `isStarter` is a retired manifest key there,
@@ -29,8 +37,9 @@
 // ## The two requests
 //
 //   1. POST {OS_CLOUD_URL}/api/v1/cloud/packages -- upsert by manifest id.
-//      `visibility: marketplace`, `is_starter: true`, and NO `owner_org_id`:
-//      a service-mode caller that names no owner mints the first-party row.
+//      `visibility: marketplace`, `is_starter: true`, `start_wizard_order: 1`,
+//      and NO `owner_org_id`: a service-mode caller that names no owner mints
+//      the first-party row.
 //   2. POST {OS_CLOUD_URL}/api/v1/cloud/packages/:id/versions -- the built
 //      artifact, with `auto_approve: true` (honoured for a platform-admin key
 //      only; without it the version stays draft and the catalog hides it).
@@ -108,6 +117,8 @@ const DEFAULT_APP_DIR = path.resolve(HERE, '../../examples/app-starter');
 
 /** The one manifest id the cloud's first-open install counts as the starter. */
 export const STARTER_MANIFEST_ID = 'com.example.starter';
+/** The start wizard's position for the Starter: first (start-scenarios, cloud#5479). */
+export const STARTER_START_WIZARD_ORDER = 1;
 /** The publisher this first-party publish names on its listing. */
 export const STARTER_PUBLISHER = 'objectstack';
 /** The platform's own logo; the marketplace refuses a listing with no icon. */
@@ -243,6 +254,7 @@ export function packageBody({ artifact, readme, license, businessFunctions }) {
     manifest_id: STARTER_MANIFEST_ID,
     visibility: 'marketplace',
     is_starter: true,
+    start_wizard_order: STARTER_START_WIZARD_ORDER,
     publisher: STARTER_PUBLISHER,
     display_name: artifact.manifest.name,
     description: artifact.manifest.description,
@@ -448,7 +460,7 @@ function parseArgs(argv) {
 // ---------------------------------------------------------------------------
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  'the package body is first-party: is_starter, marketplace, no owner, a readme and an icon': 1,
+  'the package body is first-party: is_starter, start_wizard_order 1, marketplace, no owner, a readme and an icon': 1,
   'the version body auto-approves and carries the package.json version': 1,
   'the artifact manifest version is set to the published version, and the run says so': 1,
   'a dry run prints both payloads and makes no request, with no key or URL': 1,
@@ -558,11 +570,12 @@ async function run(opts) {
 
 const SELF_TEST_CASES = [
   {
-    label: 'the package body is first-party: is_starter, marketplace, no owner, a readme and an icon',
+    label: 'the package body is first-party: is_starter, start_wizard_order 1, marketplace, no owner, a readme and an icon',
     check: async (dir) => {
       const body = packageBody(loadStarter(dir));
       const problems = [];
       if (body.is_starter !== true) problems.push('is_starter is not true');
+      if (body.start_wizard_order !== 1) problems.push(`start_wizard_order is ${body.start_wizard_order}`);
       if (body.visibility !== 'marketplace') problems.push(`visibility is ${body.visibility}`);
       if ('owner_org_id' in body) problems.push('owner_org_id is present');
       if (body.manifest_id !== STARTER_MANIFEST_ID) problems.push(`manifest_id is ${body.manifest_id}`);
@@ -610,7 +623,7 @@ const SELF_TEST_CASES = [
       const problems = [];
       if (r.code !== 0) problems.push(`exit ${r.code}: ${r.err}`);
       if (f.calls.length !== 0) problems.push(`${f.calls.length} request(s) made`);
-      for (const want of ['"is_starter": true', '"visibility": "marketplace"', '"business_functions": [', '"auto_approve": true', '/api/v1/cloud/packages/<id>/versions']) {
+      for (const want of ['"is_starter": true', '"start_wizard_order": 1', '"visibility": "marketplace"', '"business_functions": [', '"auto_approve": true', '/api/v1/cloud/packages/<id>/versions']) {
         if (!r.out.includes(want)) problems.push(`dry-run output lacks ${want}`);
       }
       if (r.out.includes('owner_org_id')) problems.push('dry-run output names owner_org_id');
@@ -628,6 +641,7 @@ const SELF_TEST_CASES = [
       if (f.calls[1]?.url !== 'https://cloud.test/api/v1/cloud/packages/pkg_1/versions') problems.push(`second request ${f.calls[1]?.url}`);
       if (!f.calls.every((c) => c.auth === 'Bearer k-test')) problems.push('a request lacks the bearer key');
       if (f.calls[0] && 'owner_org_id' in f.calls[0].body) problems.push('the upsert sent owner_org_id');
+      if (f.calls[0]?.body?.start_wizard_order !== 1) problems.push(`the upsert sent start_wizard_order ${f.calls[0]?.body?.start_wizard_order}`);
       return problems;
     },
   },

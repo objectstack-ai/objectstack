@@ -214,8 +214,8 @@ describe('authoredRecordPageApplies (objectstack#36150)', () => {
     expect(authoredRecordPageApplies({ embedded: false, phone: true, objectName: 'qa_project', requestedPageName: 'qa_print' })).toBe(true);
   });
 
-  it('the approval request and user pages apply on every surface, and no other object does', () => {
-    expect([...OBJECTS_KEEPING_AUTHORED_PAGE].sort()).toEqual(['sys_approval_request', 'sys_user']);
+  it('the approval request, system and user pages apply on every surface, and no other object does', () => {
+    expect([...OBJECTS_KEEPING_AUTHORED_PAGE].sort()).toEqual(['sys_approval_request', 'sys_environment', 'sys_user']);
     for (const objectName of OBJECTS_KEEPING_AUTHORED_PAGE) {
       expect(authoredRecordPageApplies({ embedded: true, phone: false, objectName, requestedPageName: undefined })).toBe(true);
       expect(authoredRecordPageApplies({ embedded: false, phone: true, objectName, requestedPageName: undefined })).toBe(true);
@@ -298,9 +298,23 @@ describe('#36150 the host\'s exceptions', () => {
     ['sys_approval_request', 'drawer'],
     ['sys_user', 'phone'],
     ['sys_user', 'drawer'],
+    // objectstack#40242 — Cloud's system record keeps its 组织设置 page.
+    ['sys_environment', 'phone'],
+    ['sys_environment', 'drawer'],
   ])('%s keeps its own page on the %s', async (objectName, face) => {
     mount(objectName, [fullPage(objectName)], face);
     await waitFor(() => expect(screen.getByText(AUTHORED_MARK)).toBeInTheDocument());
+    expect(standardTabs()).toBe(false);
+  });
+
+  // objectstack#40242 CONTROL — the list names objects, not a shape: an
+  // unlisted object whose name only resembles a listed one still draws the
+  // standard page off the desktop full page.
+  it.each<Face>(['phone', 'drawer'])('an unlisted object (sys_environment_x) draws the standard page on the %s', async (face) => {
+    mount('sys_environment_x', [fullPage('sys_environment_x')], face);
+    await recordDrawn();
+    await waitFor(() => expect(standardTabs()).toBe(true));
+    expect(screen.queryByText(AUTHORED_MARK)).toBeNull();
   });
 
   it('a page named in the URL is drawn on the phone', async () => {

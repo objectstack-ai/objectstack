@@ -517,6 +517,19 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(text()).not.toContain(SECRET);
   });
 
+  it.each([
+    ['-t KEY', ['-t', SECRET]],
+    ['--token=KEY', [`--token=${SECRET}`]],
+    ['-tKEY', [`-t${SECRET}`]],
+  ])('the Q3 stop never prints the API key given as %s, and keeps --no-wait', async (_form, tokenArgs) => {
+    stubPlane({ served: live, judgeSchemaUpgrade: true, environments: TWO_ENVS });
+
+    expect(await deploy(['--env', 'env_b', ...tokenArgs, '--no-wait'])).toBe(1);
+
+    expect(text()).toContain(`os deploy --no-wait --env env_b --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+    expect(text()).not.toContain(SECRET);
+  });
+
   it('--env --json: `confirm` names the refused environment, and the document never carries the --token value', async () => {
     stubPlane({ judgeSchemaUpgrade: true, environments: TWO_ENVS });
 

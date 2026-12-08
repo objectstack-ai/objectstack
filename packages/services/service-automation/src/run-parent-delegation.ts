@@ -26,6 +26,10 @@
  * A parent that already runs as a delegation for the same person keeps its
  * own context, on the narrower of its stored ceiling and the ending act's,
  * whichever agent client ended the child: never wider than its own.
+ * An ending act for another person than the parent's (its delegator, else
+ * its user) never moves the parent as that act: the parent continues as its
+ * own person on an empty ceiling. Rule: an agent never moves another
+ * person's run.
  * A parent woken bounded whose segment then strands is journalled on the
  * context that segment ran on, so a restore re-parks it bounded.
  *
@@ -149,9 +153,53 @@ export function decidingSignalOf(signal: ResumeSignal, context: AutomationContex
     if (signal[RESUME_AUTHORITY_SERVICE] === true) return signal;
     const act = (signal as Record<symbol, unknown>)[CHILD_ENDING_DELEGATION] as EndingAct | undefined;
     if (!act) return undefined;
+    const person = act.onBehalfOf?.userId;
     const own = runOnBehalfOf(context);
-    if (own && own.userId === act.onBehalfOf?.userId) return narrowedOwnDelegation(context, act);
-    return act as ResumeSignal;
+    if (own && own.userId === person) return narrowedOwnDelegation(context, act);
+    // Rule: an agent never moves another person's run. The parent's person is
+    // its delegator, else its user ({@link runPersonOf}); an ending act for
+    // another person continues the parent as its own person on an empty
+    // ceiling, never as the act's delegation.
+    const owner = runPersonOf(context);
+    if (owner === undefined || owner === person) return act as ResumeSignal;
+    return ownerOnEmptyCeiling(context, owner);
+}
+
+/**
+ * The person a run belongs to: the person it acts for when it runs as a
+ * delegation, else its own user; `undefined` when its context names neither
+ * (a system run with no user).
+ */
+export function runPersonOf(context: AutomationContext | undefined): string | undefined {
+    const delegator = runOnBehalfOf(context)?.userId;
+    if (delegator) return delegator;
+    const userId = (context as SeededRunContext | undefined)?.userId;
+    return typeof userId === 'string' && userId !== '' ? userId : undefined;
+}
+
+/**
+ * The agent client a run acts through when it runs as its person's
+ * delegation; `undefined` for a run made in person or naming no client.
+ */
+export function runDelegatedClientOf(context: AutomationContext | undefined): string | undefined {
+    return runOnBehalfOf(context) ? clientOf(context) : undefined;
+}
+
+/**
+ * The other-person arm of {@link decidingSignalOf}: the parent continues as
+ * its own person (`owner`) on an empty ceiling. A parent that runs as a
+ * delegation keeps its own acting user and agent client; one its person
+ * started in person continues as that person, bounded with no agent client.
+ */
+function ownerOnEmptyCeiling(context: AutomationContext | undefined, owner: string): ResumeSignal | undefined {
+    if (runOnBehalfOf(context)) return narrowedOwnDelegation(context, { onBehalfOf: { userId: owner }, permissions: [] });
+    const impersonatedBy = (context as SeededRunContext | undefined)?.impersonatedBy;
+    return {
+        resumedBy: owner,
+        onBehalfOf: { userId: owner },
+        permissions: [],
+        ...(typeof impersonatedBy === 'string' && impersonatedBy !== '' ? { impersonatedBy } : {}),
+    } as ResumeSignal;
 }
 
 /**
