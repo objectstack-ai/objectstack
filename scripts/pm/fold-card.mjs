@@ -91,7 +91,9 @@
  * source), `labels_remove` (the source's `PM_RESIDUE_LABELS`, the close-time
  * hygiene `sweep-closed-cards.mjs` names), `issue_patch` (the close or the
  * reopen). ⛔ There is no direct REST write here: a route that is not the relay
- * is PREREQUISITE NOT MET (exit 3). The comments are judged by post-stamped's
+ * is PREREQUISITE NOT MET (exit 3), judged after the plan read of both cards
+ * (reads only) — the tool declares `relayOnly` and carries `relayMissProbe`
+ * for `fleet-write/dispatch.mjs`'s no-run conformance. The comments are judged by post-stamped's
  * `judgeBody` (the signature, `{{NOW}}`), and the signature's session must be
  * the relay envelope's. A run that is accepted is answered by its run alone —
  * no run, no completion: UNCONFIRMED, ⛔ never re-sent. `duplicate_of` is not a
@@ -515,15 +517,6 @@ export async function runFold(plan, deps = {}) {
     say(`✗ ${TOOL}: PREREQUISITE NOT MET — ${route.error} Nothing was sent.`);
     return done(EXIT_PREREQUISITE);
   }
-  if (route.transport !== 'dispatch') {
-    say(`✗ ${TOOL}: PREREQUISITE NOT MET — the route is ${route.transport} (${route.reason}). This tool writes through the fleet-write relay only, as objectstack-fleet[bot]; there is no direct write here. Run it where the relay route resolves (OS_FLEET_TRANSPORT=dispatch with this seat's OS_FLEET_SESSION). Nothing was sent.`);
-    return done(EXIT_PREREQUISITE);
-  }
-  say(`  ${TOOL}: transport dispatch — ${route.reason}`);
-  if (plan.sig.session !== route.session) {
-    say(`✗ ${TOOL}: REFUSED — the signature names ${plan.sig.session}, and the relay envelope carries ${route.session}. A comment signed for another session is not this act's. Nothing was sent.`);
-    return done(EXIT_USAGE);
-  }
 
   // ── the plan read ──────────────────────────────────────────────────────────
   const [src, tgt] = [await call(base(S)), await call(base(T))];
@@ -532,6 +525,17 @@ export async function runFold(plan, deps = {}) {
       say(`✗ ${TOOL}: PREREQUISITE NOT MET — GET ${base(n)} → HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}. Nothing was sent.`);
       return done(EXIT_PREREQUISITE);
     }
+  }
+  // The route is judged after the plan read (two GETs, never a write), as rerun-failed's is after its fences: the
+  // relay-only control of fleet-write/dispatch.mjs's no-run conformance reads those reads as its live recorder.
+  if (route.transport !== 'dispatch') {
+    say(`✗ ${TOOL}: PREREQUISITE NOT MET — the route is ${route.transport} (${route.reason}). This tool writes through the fleet-write relay only, as objectstack-fleet[bot]; there is no direct write here. Run it where the relay route resolves (OS_FLEET_TRANSPORT=dispatch with this seat's OS_FLEET_SESSION). Nothing was sent.`);
+    return done(EXIT_PREREQUISITE);
+  }
+  say(`  ${TOOL}: transport dispatch — ${route.reason}`);
+  if (plan.sig.session !== route.session) {
+    say(`✗ ${TOOL}: REFUSED — the signature names ${plan.sig.session}, and the relay envelope carries ${route.session}. A comment signed for another session is not this act's. Nothing was sent.`);
+    return done(EXIT_USAGE);
   }
   const source = src.json;
   const target = tgt.json;
@@ -733,6 +737,29 @@ export async function runFold(plan, deps = {}) {
   return done(EXIT_OK, { owed, actions, summary: { mode: plan.mode, source: S, target: T, owed, row: edit?.line ?? row, comment: stored?.html_url ?? null, run: sent.run?.url ?? null } });
 }
 
+/** This tool's op has no direct path: the no-run conformance's control expects a refusal, not a write (dispatch.mjs header). */
+export const relayOnly = true;
+
+/**
+ * The no-run conformance probe — `fleet-write/dispatch.mjs`'s header names the contract and its self-test drives it:
+ * ONE fold through `runFold`, the real path, against the offline fake board, on the route and the sender the
+ * conformance hands in. Answers the exit, every request that left this process directly (`METHOD /path` — reads
+ * only, by construction), and what the tool printed.
+ */
+export async function relayMissProbe({ route, send }) {
+  const board = fakeBoard();
+  const calls = [];
+  const read = boardFetch(board);
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method ?? 'GET'} ${new URL(url).pathname}`);
+    return read(url, init);
+  };
+  const session = route?.session ?? SESSION;
+  const plan = planFrom(parseArgs(['--source=7', '--target=50', `--signature=repo:objectstack@os-support-ai · os-support-ai · ${session}`]), {});
+  const res = await runFold(plan, { fetch: fetchImpl, token: 'fake-token', route, send, now: () => board.clock });
+  return { exit: res.exitCode, calls, text: res.lines.join('\n') };
+}
+
 // ---------------------------------------------------------------------------
 // Self-test — offline: a fake board behind `fetch`, a fake relay behind `send`
 // ---------------------------------------------------------------------------
@@ -746,7 +773,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'idempotence: a folded card changes nothing and says so; a half-done fold sends only the steps still owed; a card folded elsewhere is refused': 5,
   'the stale-body re-read: a tick a seat writes between the plan read and the write survives in the body sent and is proved stored': 3,
   '--return: strike the one row, reopen, comment; a ticked row and a missing row refused; a returned card changes nothing; a re-fold after a return appends a fresh row': 8,
-  'the relay only: a direct route, a session mismatch, a refused dispatch, a failed run and an UNCONFIRMED run each stop with their exit, nothing re-sent; the read-back catching a board that disagrees is exit 4': 7,
+  'the relay only: a direct route, a session mismatch, a refused dispatch, a failed run and an UNCONFIRMED run each stop with their exit, nothing re-sent; the read-back catching a board that disagrees is exit 4': 10,
   'usage: the options refused before any read': 7,
 });
 const SELF_TEST_BATTERY_FLOOR = 8;
@@ -1017,6 +1044,13 @@ export async function selfTest() {
     const unread = fakeBoard();
     unread.unread.add('7/timeline');
     t('an unread timeline refuses as claimed-unknown (fail closed)', (await act(unread)).exitCode, 2);
+    const noRun = fakeRelay(fakeBoard(), { state: 'no-run' });
+    const probe = await relayMissProbe({ route: ROUTE, send: noRun.send });
+    t('the conformance probe answers what the tool does: exit 6 after ONE dispatch, reads only, the UNCONFIRMED sentence', [probe.exit, noRun.calls.length, probe.calls.length > 0 && probe.calls.every((c) => c.startsWith('GET ')), probe.text.includes('UNCONFIRMED')], [6, 1, true, true]);
+    const ctl = fakeRelay(fakeBoard());
+    const control = await relayMissProbe({ route: { transport: 'direct', session: null, reason: 'conformance: direct' }, send: ctl.send });
+    t('…its relay-only control: a direct route reads the two cards, then refuses exit 3 with no dispatch', [control.exit, ctl.calls.length, control.calls], [3, 0, [`GET /repos/${REPO}/issues/7`, `GET /repos/${REPO}/issues/50`]]);
+    t('the relay-only declaration the conformance reads is set', relayOnly, true);
   }
 
   // ── 8. usage ───────────────────────────────────────────────────────────────
