@@ -73,8 +73,8 @@ export interface ConfigSchemaNode {
  *
  * ⚠️ [#21982] UNREAD today: every type keyed below (`create_record`,
  * `update_record`, `delete_record`, `screen`) is one the spec judges
- * ({@link builtinNodeConfigKeysJudged}), so {@link
- * AutomationEngine.validateNodeConfigKeys} stands aside for it and never
+ * ({@link builtinNodeConfigKeysJudged}), so
+ * `ExtensionsModule#validateNodeConfigKeys` stands aside for it and never
  * reaches this table. Each entry's prescription is carried by that type's
  * executor contract (`builtin-node-config.zod.ts`, its strictObject
  * `guidance`), which is what an author now meets, at every door. Kept only

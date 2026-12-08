@@ -61,22 +61,22 @@ export class ExtensionsModule {
      * `false` for the whole boot — ADR-0018 lets plugins contribute node types
      * from their own `init()`/`start()`, so an unknown type seen while flows
      * are being pulled means "not registered YET", not "will fail". The host
-     * flips it via {@link sealNodeTypeVocabulary} once every plugin has
+     * flips it via {@link ExtensionsModule.sealNodeTypeVocabulary} once every plugin has
      * started; only then is an unknown type a finding worth warning about.
      */
     private nodeTypeVocabularySealed = false;
     /**
      * Whether this engine has already told its host that
-     * {@link sealNodeTypeVocabulary} was never called (#4792). Per **instance**,
+     * {@link ExtensionsModule.sealNodeTypeVocabulary} was never called (#4792). Per **instance**,
      * not per process: an embedded host that builds several engines (one per
      * tenant/environment is the common shape) forgot the call on each of them,
      * and a module-level flag would report only whichever engine ran first.
      */
     private nodeTypeSealOmissionWarned = false;
     /**
-     * Node types already named by {@link warnIfResumeAuthorityUndeclared}
+     * Node types already named by {@link ExtensionsModule.warnIfResumeAuthorityUndeclared}
      * (#5561). Per **instance** and per **type**, for the same reason
-     * {@link nodeTypeSealOmissionWarned} is per instance: a hot-reload or a
+     * {@link ExtensionsModule.nodeTypeSealOmissionWarned} is per instance: a hot-reload or a
      * multi-tenant host re-registers the same executor repeatedly, and one
      * omission must read as one finding rather than as a log that grows with
      * uptime.
@@ -87,13 +87,13 @@ export class ExtensionsModule {
      * @param logger the engine's logger.
      * @param flows the engine's registered flows, read by the unknown-node-type audit.
      * @param isFlowEnabled the engine's enablement gate, read by the same audit.
-     * @param collectUndeclaredConfigKeys the engine's config-key walk, read by {@link validateNodeConfigKeys}.
-     * @param resolveSuspendedNodeType the engine's reader of a suspension's node type, read by {@link releaseSuspension}.
-     * @param claimAdvance the engine's run-store claim, called by {@link settleUnresumableSuspension}.
+     * @param collectUndeclaredConfigKeys the engine's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
+     * @param resolveSuspendedNodeType the engine's reader of a suspension's node type, read by {@link ExtensionsModule.releaseSuspension}.
+     * @param claimAdvance the engine's run-store claim, called by {@link ExtensionsModule.settleUnresumableSuspension}.
      * @param evictConsumedSuspension the engine's cache eviction, called by the same settle.
      * @param forgetSuspendedRun the engine's suspension removal, called by the same settle.
      * @param recordLog the engine's run log writer, called by the same settle.
-     * @param renderRefusalMessage the engine's refusal renderer, called by {@link executeNode}.
+     * @param renderRefusalMessage the engine's refusal renderer, called by {@link ExtensionsModule.executeNode}.
      * @param executeWithTimeout the engine's timed executor call, called by node execution.
      * @param setNodeError the engine's node error writer, called by node execution.
      * @param refuseUndeclaredSuspension the engine's `supportsPause` gate, called by node execution.
@@ -121,7 +121,7 @@ export class ExtensionsModule {
         return this.nodeExecutors;
     }
 
-    /** Whether the host has sealed the node-type vocabulary ({@link sealNodeTypeVocabulary}). */
+    /** Whether the host has sealed the node-type vocabulary ({@link ExtensionsModule.sealNodeTypeVocabulary}). */
     isNodeTypeVocabularySealed(): boolean {
         return this.nodeTypeVocabularySealed;
     }
@@ -154,7 +154,7 @@ export class ExtensionsModule {
      * **Since #5561 step two this warning precedes a refusal, not a silence.**
      * An omission used to resolve `'any'`, so the line was pure advice about a
      * run-time behaviour that was already happening; it now resolves
-     * `'service'` ({@link RESUME_AUTHORITY_WHEN_UNDECLARED}), so every pause the
+     * `'service'` (`AutomationEngine#RESUME_AUTHORITY_WHEN_UNDECLARED`), so every pause the
      * named type creates will be refused on the generic resume route. The line
      * says so, and says the one-line fix, because registration is the earliest
      * moment the author can hear it — the alternative is hearing it from a user
@@ -165,14 +165,14 @@ export class ExtensionsModule {
      * fixed at authoring time, which no later registration can contradict. It
      * reads no registry and draws no conclusion from anything being absent from
      * one, so it is not the shape AGENTS.md "Startup registry reads" forbids and
-     * needs no seal flag (contrast {@link warnIfNodeTypeVocabularyNeverSealed},
+     * needs no seal flag (contrast {@link ExtensionsModule.warnIfNodeTypeVocabularyNeverSealed},
      * which reports a missing CALL for the same reason).
      *
      * **Scope, stated up front:** the trigger is `supportsPause`, so a descriptor
      * that leaves it false is not asked this question at all. That used to be a
      * blind spot — the executor could suspend anyway and nothing said a word
      * (#5703) — and it is now closed at the other end instead of here:
-     * {@link refuseUndeclaredSuspension} refuses the suspension itself at the
+     * `AutomationEngine#refuseUndeclaredSuspension` refuses the suspension itself at the
      * engine boundary (#6667), so the mismatch fails the run that produced it
      * rather than parking a continuation this gate never got to warn about.
      * A type that suspends therefore reaches this warning by the only route
@@ -291,7 +291,7 @@ export class ExtensionsModule {
      * Report — once per engine — that a flow ran on an engine whose node-type
      * vocabulary was never sealed, so the ADR-0018 §M1 check never ran (#4792).
      *
-     * #4771 made {@link sealNodeTypeVocabulary} the *only* moment node types are
+     * #4771 made {@link ExtensionsModule.sealNodeTypeVocabulary} the *only* moment node types are
      * validated. `AutomationServicePlugin` calls it at `kernel:bootstrapped`, so
      * every plugin-hosted deployment is covered — but a host that constructs
      * `new AutomationEngine()` itself has no plugin doing it, and before #4771
@@ -317,7 +317,7 @@ export class ExtensionsModule {
      * contradict a line later, recorded in a log nobody can retract. That is
      * #4771 rebuilt inside the embedded path. The missing call, by contrast, is a
      * fact about the host that no later registration can change. A host that
-     * wants the findings without sealing has {@link getUnknownNodeTypeAudit},
+     * wants the findings without sealing has {@link ExtensionsModule.getUnknownNodeTypeAudit},
      * which is read-only by design.
      *
      * **Why it does not seal here.** Sealing would silently move the authority
@@ -329,7 +329,7 @@ export class ExtensionsModule {
      * engine states the omission; the host still decides when the world is
      * closed.
      *
-     * Keep this text clear of {@link warnUnknownNodeTypes}'s "no registered
+     * Keep this text clear of {@link ExtensionsModule.warnUnknownNodeTypes}'s "no registered
      * executor or descriptor" phrase: tests and log filters use that substring
      * to count *per-flow* findings, and a line that merely talks about them must
      * not be counted as one.
@@ -373,7 +373,7 @@ export class ExtensionsModule {
      * alias — the canonical descriptor it forwards to.
      *
      * The alias hop is the whole reason this is a function rather than a map
-     * lookup, and the reasoning is {@link registerNodeAlias}'s: an alias's
+     * lookup, and the reasoning is {@link ExtensionsModule.registerNodeAlias}'s: an alias's
      * descriptor is SYNTHESIZED, so it carries the schema defaults for every
      * capability (`supportsPause: false`, `resumeAuthority` absent) rather than
      * the canonical's real values. Reading it directly would make each capability
@@ -385,8 +385,8 @@ export class ExtensionsModule {
      * day one does.
      *
      * Extracted at #6667 so the two capability gates that need the hop —
-     * {@link resolveDeclaredResumeAuthority} (who may resume) and
-     * {@link refuseUndeclaredSuspension} (may this type pause at all) — share
+     * `AutomationEngine#resolveDeclaredResumeAuthority` (who may resume) and
+     * `AutomationEngine#refuseUndeclaredSuspension` (may this type pause at all) — share
      * ONE walk. Two copies of a four-line loop is exactly how one of them
      * acquires a bound the other lacks.
      */
@@ -431,10 +431,10 @@ export class ExtensionsModule {
      * pattern from `object.zod.ts`): every violation names its exact path, the
      * declared key set, a did-you-mean when edit distance allows, and — for
      * keys with documented history — a per-key tombstone from
-     * {@link FLOW_NODE_UNKNOWN_KEY_GUIDANCE}.
+     * `FLOW_NODE_UNKNOWN_KEY_GUIDANCE`.
      *
      * **[#21982] One judge per node type.** For every builtin the spec judges
-     * ({@link builtinNodeConfigKeysJudged} — every builtin with an executor
+     * (`builtinNodeConfigKeysJudged` (`@objectstack/spec`) — every builtin with an executor
      * contract, `try_catch` included since its `retry` closed, #22343), the
      * spec's key arm is the judge, at every door: `FlowSchema.parse` above
      * already refused such a key, anchored at `nodes.N.config.<key>` in the
@@ -444,7 +444,7 @@ export class ExtensionsModule {
      * is the only declaration there is. No builtin reaches it any more — the
      * builtins it does not skip publish no `configSchema` (`decision`, `wait`,
      * `connector_action`) or are exempt (`assignment`). The per-key tombstones below
-     * ({@link FLOW_NODE_UNKNOWN_KEY_GUIDANCE}) live on in the contracts' own
+     * (`FLOW_NODE_UNKNOWN_KEY_GUIDANCE`) live on in the contracts' own
      * unknown-key prescriptions for the types the spec now judges.
      *
      * Deliberate exemptions, unchanged from the warn era:
@@ -460,11 +460,11 @@ export class ExtensionsModule {
      *  - keyValue maps (`additionalProperties: true`, no fixed `properties`)
      *    stop the walk: their keys are author data, not config keys.
      *
-     * Hard-fail matches {@link validateFlowExpressions} below — a flow whose
+     * Hard-fail matches `AutomationEngine#validateFlowExpressions` below — a flow whose
      * metadata is wrong never registers, and every `registerFlow` call site
      * already try/catches per flow, so a bad flow is skipped loudly at boot
      * rather than crashing the kernel. [#23317] The refusal is returned, not
-     * thrown: `registerFlow` throws it ({@link registrationChecks}).
+     * thrown: `registerFlow` throws it (`AutomationEngine#registrationChecks`).
      */
     validateNodeConfigKeys(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
         // The body lives in ./flow-registration-checks.ts (#25222).
@@ -529,13 +529,13 @@ export class ExtensionsModule {
      * [#23963] Answer a resume refused as GONE FOR GOOD, and settle the run it
      * names in the same act.
      *
-     * {@link resumeInternal} reaches this from its two never-dispatched exits:
+     * `AutomationEngine#resumeInternal` reaches this from its two never-dispatched exits:
      * the run's flow is no longer registered, or the node it parked on was
      * edited away. Both are the terminal `RUN_NOT_FOUND` class (#8684). The
      * answer is unchanged, and the run now moves to the state the answer
      * describes: the parked row is consumed and a `failed` history row records
      * `cause`, the same text the caller is answered. `failed` and not
-     * `cancelled`, for {@link failSuspendedRun}'s reason: nobody decided to end
+     * `cancelled`, for `AutomationEngine#failSuspendedRun`'s reason: nobody decided to end
      * this run (ADR-0044's `cancelled`, which a restore refuses as a deliberate
      * act). It can never continue, and `error` is the column that says why.
      * Retention's `onlyWhen` scope already holds `failed`, so the row ages out
@@ -549,14 +549,14 @@ export class ExtensionsModule {
      *    before its `kernel:ready` handler binds the inline app flows they
      *    belong to. Recording the verdict there would kill a run whose flow
      *    arrives a moment later (AGENTS.md "Startup registry reads"). The host
-     *    declares the boot complete with {@link sealNodeTypeVocabulary}, which
+     *    declares the boot complete with {@link ExtensionsModule.sealNodeTypeVocabulary}, which
      *    `AutomationServicePlugin` calls at `kernel:bootstrapped`, strictly
      *    after every flow bind of the boot. Before the seal this answers the
      *    refusal and records nothing, which is exactly what shipped before.
      *    After it, a flow can leave only by an explicit withdrawal. An
      *    embedded host that never seals keeps the pre-#23963 behaviour.
      *  - **Another consumer got there first.** The row is consumed through
-     *    {@link claimAdvance}, the compare-and-set the resume path takes: the
+     *    `AutomationEngine#claimAdvance`, the compare-and-set the resume path takes: the
      *    store removes the row only while it is still parked where this
      *    replica read it. `lost` means a concurrent resume or cancel already
      *    consumed it and wrote its own outcome, so nothing is written here.
