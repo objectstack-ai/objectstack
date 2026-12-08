@@ -2,6 +2,8 @@
 '@objectstack/skills': patch
 ---
 
+**Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 docs(skills): the data skill checks every position's writes after writing permission sets
 
 Clause-②: no

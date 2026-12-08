@@ -162,7 +162,7 @@ describe('a builtin\'s undeclared key is the spec\'s, met at registration (#4277
     // [#23317] The walk returns its refusal (`registerFlow` throws it), so the
     // stored pass can list the same sites without registering.
     const walk = (type: string, config: Record<string, unknown>): { message: string } | undefined =>
-      (engine as any).validateNodeConfigKeys('f', flowWith(type, config));
+      (engine as any).extensions.validateNodeConfigKeys('f', flowWith(type, config));
     // One judge per type: the spec already refused these in `FlowSchema.parse`.
     for (const [type, config] of [
       ['screen', { fields: [{ name: 'a', visibleIf: 'x' }] }],

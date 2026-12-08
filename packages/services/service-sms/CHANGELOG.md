@@ -1,5 +1,74 @@
 # @objectstack/service-sms
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- c24c527: fix: small UX sweep — Setup paths in two help texts, the object colour in `os explain object`, and one language for the 501 fault log
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@objectstack/platform-objects`**: the exchange-rate direction (the `rate` field's help and the Exchange Rates list description) named "Localization → Default currency", a page Setup no longer has. It now names `Setup → Company Settings → Language & Region → Default currency`, in every shipped language.
+  - **`@objectstack/service-sms`**: the boot refusal for an SMS provider that cannot deliver named "Settings → SMS Delivery → Provider". It now names `Setup → Notifications → SMS Channel → Provider`.
+  - **`@objectstack/cli`**: `os explain object` lists the object's `color` row: the nine palette names, and gray when the object sets none.
+  - **`@objectstack/runtime`**: every localized `501` (the own-door bridges and every catalog `501`, not only the capability-absence one) hands the server fault log its English sentence. Before, the one line such a `501` writes per route per process was in the language of whichever request reached the route first. The response body still follows the request's language and never carries the log sentence.
+- Updated dependencies [f8da76b]
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3c2f3ba]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [6588aec]
+- Updated dependencies [bb365d2]
+- Updated dependencies [c71328e]
+- Updated dependencies [6b61265]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

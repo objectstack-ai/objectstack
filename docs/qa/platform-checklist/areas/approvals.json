@@ -78,7 +78,7 @@
       "title": "Per-group sign-off (会签) needs one approval from EACH group",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "browser",
       "personas": ["approver holding exactly one group (e.g. manager)", "second approver holding the other group (e.g. finance/auditor)"],
@@ -97,7 +97,7 @@
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin (the manager-group holder; NOT in the finance group of this node)",
         "GET /api/v1/approvals/requests?status=pending and locate the EXP-2001 request opened by showcase_expense_signoff's per_group node (groups manager + finance)",
         "GET /api/v1/approvals/requests/:id — record status, pending_approvers, pending_approver_names, pending_approver_groups, and the per-group tallies",
-        "open the inbox the way a user reaches it — the Approvals entry in the account app's Inbox group, i.e. /_console/apps/com.objectstack.account/component/approvals/inbox (the My Pending tab; 待我审批 on a zh-CN session) — NOT the bare /system/approvals deep-link route (#7234; that route stays supported and is exercised by approvals.notification-deep-link); open the request from its row, which navigates to the served sys_approval_request record page (/apps/APP/sys_approval_request/record/ID — objectui#12484 retired the side sheet); screenshot the server-computed group chips",
+        "open the inbox the way a user reaches it — the workbench's Approvals entry (nav_workbench_approvals; 审批 on a zh-CN session), i.e. /_console/apps/com.objectstack.workbench/component/approvals/inbox (the My Pending tab; 待我审批 on a zh-CN session) — NOT the bare /system/approvals deep-link route (#7234; that route stays supported and is exercised by approvals.notification-deep-link); open the request from its row, which navigates to the served sys_approval_request record page (/apps/APP/sys_approval_request/record/ID — objectui#12484 retired the side sheet); screenshot the server-computed group chips",
         "approve via the request page's decision dialog (ref-targeted click; fill the comment field); capture the decision POST /api/v1/approvals/requests/:id/approve",
         "re-read the request via API; then complete the finance group's decision (as Ada, or via the documented override path) and re-read again",
         "GET /api/v1/approvals/requests/:id/actions for the full decision timeline",
@@ -183,7 +183,8 @@
           "date": "2026-10-31",
           "change": "acceptance[2] said the chips match the API 'at each stage'. QA run #27441 found the tally and chips render only while the request is pending. Source agrees: attachDecisionProgress (approval-service.ts) sets decision_progress and pending_approver_groups on a pending row only, and ApprovalDecisionPanel.tsx draws from them alone. The clause now binds each PENDING stage, and adds that after the decision neither the page nor the read carries them. That is a stronger claim than before. Read from source at base 22ce3d13. Wave anchor #27377, wave-3 accuracy slice S5 (#28339); finding parked in anchor comment 6490438726",
           "ref": "#27441"
-        }
+        },
+        { "revision": 12, "date": "2026-12-08", "change": "steps entry path re-pointed: the Account app no longer carries an Approvals entry (objectstack#39886: each page has one menu home), so the inbox is opened through the workbench's Approvals entry, nav_workbench_approvals, at /_console/apps/com.objectstack.workbench/component/approvals/inbox. Same component (approvals:inbox), same tabs; only the hosting app changed", "ref": "#39886" }
       ]
     },
     {
@@ -345,7 +346,7 @@
       },
       "steps": [
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin for the own-request case and the override half, and as the non-override approver (personas) for the other-submitter case",
-        "other-submitter case, as the NON-override approver: reach the inbox the way a user does — the Approvals entry in the account app's Inbox group (/_console/apps/com.objectstack.account/component/approvals/inbox), NOT the bare /system/approvals deep link (#7234) — open the other-submitter request from the My Pending tab (待我审批 on zh-CN) by its Request cell, which opens the served sys_approval_request record page (objectui#12484 retired the drawer; the Record cell opens the subject record instead, whose page renders the decision bar too — approvals.record-page-decisions — so name the cell you clicked); screenshot, then read the rendered action set from the request page's DOM. Then open the SAME pending request as the dev admin and read its action set too (the override half)",
+        "other-submitter case, as the NON-override approver: reach the inbox the way a user does — the workbench's Approvals entry, nav_workbench_approvals (/_console/apps/com.objectstack.workbench/component/approvals/inbox), NOT the bare /system/approvals deep link (#7234) — open the other-submitter request from the My Pending tab (待我审批 on zh-CN) by its Request cell, which opens the served sys_approval_request record page (objectui#12484 retired the drawer; the Record cell opens the subject record instead, whose page renders the decision bar too — approvals.record-page-decisions — so name the cell you clicked); screenshot, then read the rendered action set from the request page's DOM. Then open the SAME pending request as the dev admin and read its action set too (the override half)",
         "own-request case: open the invoice request from the Submitted by me tab (我发起的 on zh-CN) by its Request cell; screenshot, then read its action set",
         "GET /api/v1/approvals/requests/:id for both requests, as each viewer, and record the server-computed viewer flags (can_act, is_submitter, can_override, can_override_approve) and status",
         "cross-check each rendered action against the declared metadata actions on sys_approval_request (visibility expressions gate on record.viewer.can_act / record.viewer.is_submitter / record.viewer.can_override / record.viewer.can_override_approve / record.status)",
@@ -433,7 +434,7 @@
       "title": "A submitter who is not an approver sees no approver buttons",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "browser",
       "personas": ["submitter holding NO approver position on their own pending request"],
@@ -449,7 +450,7 @@
       },
       "steps": [
         "provision a sign-in account for the no-position submitter persona (Mei Phone) or an equivalent fixture user; sign in as that persona",
-        "open the inbox through the account app's Approvals nav entry (/_console/apps/com.objectstack.account/component/approvals/inbox) — the 我发起的 tab must list her pending EXP-2001 request; the bare /system/approvals route stays supported but is not the user path being tested here (#7234)",
+        "open the inbox through the workbench's Approvals nav entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox) — the 我发起的 tab must list her pending EXP-2001 request; the bare /system/approvals route stays supported but is not the user path being tested here (#7234)",
         "open the request from its 我发起的 row — it navigates to the request's served record page, /apps/APP/sys_approval_request/record/ID (the side drawer is retired) — and screenshot the action set its decision panel renders",
         "GET /api/v1/approvals/requests/:id as this persona and record the viewer flags (can_act, is_submitter) and pending_approvers",
         "forge the gate: as this persona POST /api/v1/approvals/requests/:id/approve directly with an approve body",
@@ -498,7 +499,8 @@
         { "revision": 5, "date": "2026-08-18", "change": "UNBLOCKED. The showcase provisions Mei's better-auth credential account at boot, so the submitter persona this item is built around is a real, stock login and `blocked(fixture)` is removed. knownGaps rewritten as closed-by-fixture rather than deleted, and the one gap that is NOT closed (stock requests route to the admin, so the persona choice is still load-bearing) is restated so it does not get read as closed by association", "ref": "#9308" },
         { "revision": 6, "date": "2026-09-19", "change": "same re-anchoring as the sibling items: the retired plugin-auth backfill citation is replaced by the retirement's migration entry in packages/spec, the reason is kept, and the two falsified clauses are withdrawn — the showcase no longer derives the issuer from the dev admin's row, and the dogfood test no longer pins an issuer (it pins the account under the key sign-in resolves on and asserts nothing still writes the retired field)", "ref": "#17453" },
         { "revision": 7, "date": "2026-10-28", "change": "steps[2] and acceptance[0] read the request page, not the retired request drawer. The inbox opens a request by navigating to its served record page, /apps/APP/sys_approval_request/record/ID (ui/apps/console/src/pages/system/ApprovalsInboxPage.tsx requestPagePath); objectui#12484 deleted the inbox's side sheet (ruling C on objectui#12438); it came into this tree with the ui/ import, PR #25825. That page's decision panel (record:approval_decision, packages/plugins/plugin-approvals/src/sys-approval-request.page.ts) draws sys_approval_request's declared actions by their visible predicates over record.viewer (sys-approval-request.object.ts), so the clause now names the levers by their declared labels: Send reminder and Recall for the submitter, none of the five approver levers. The assertion is unchanged: no approver lever, the submitter's two present. Read from source at base f2fdac5d, not driven live. Wave anchor #25807, slice C; lead from slice B's report 6457925443", "ref": "#25807" },
-        { "revision": 8, "date": "2026-11-18", "change": "acceptance[0].verify said Approve / Reject / Reassign are also visible on record.viewer.can_override. Approve's override arm reads record.viewer.can_override_approve (can_override minus an approval of the viewer's own request); Reject and Reassign keep reading can_override (sys-approval-request.object.ts). No clause changed. Read from source at base 367e324eeb, not re-run", "ref": "#34839" }
+        { "revision": 8, "date": "2026-11-18", "change": "acceptance[0].verify said Approve / Reject / Reassign are also visible on record.viewer.can_override. Approve's override arm reads record.viewer.can_override_approve (can_override minus an approval of the viewer's own request); Reject and Reassign keep reading can_override (sys-approval-request.object.ts). No clause changed. Read from source at base 367e324eeb, not re-run", "ref": "#34839" },
+        { "revision": 9, "date": "2026-12-08", "change": "steps entry path re-pointed from the retired Account Approvals entry to the workbench's Approvals entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox): objectstack#39886 removed the Account entry so the inbox has one menu home", "ref": "#39886" }
       ]
     },
     {
@@ -506,7 +508,7 @@
       "title": "An approval notification deep-links straight onto the request's page",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P2",
       "surface": "browser",
       "personas": ["any pending approver"],
@@ -522,7 +524,7 @@
         "GET /api/v1/approvals/requests/:id and cross-check the page's request identity and status against the read",
         "repeat the cold load a second time on a fresh page (the hydration-race counter)",
         "negative probe: cold-load /system/approvals?request=<nonexistent-id> and screenshot the result",
-        "route-parity probe (#7213): cold-load the SAME ?request=<id> on the component route the account app's Approvals entry uses — /_console/apps/com.objectstack.account/component/approvals/inbox?request=<id> — record the URL it lands on and screenshot; both routes must land on that request's record page"
+        "route-parity probe (#7213): cold-load the SAME ?request=<id> on the component route the workbench's Approvals entry uses — /_console/apps/com.objectstack.workbench/component/approvals/inbox?request=<id> — record the URL it lands on and screenshot; both routes must land on that request's record page"
       ],
       "acceptance": [
         {
@@ -544,7 +546,7 @@
           "evidence": "request read + page screenshot"
         },
         {
-          "clause": "the SAME ?request= deep link lands on the request's page from BOTH routes — the /system/approvals route notification and email links carry, and the component route the account app's Approvals entry mounts (#7213 entry convergence)",
+          "clause": "the SAME ?request= deep link lands on the request's page from BOTH routes — the /system/approvals route notification and email links carry, and the component route the workbench's Approvals entry mounts (#7213 entry convergence; the Account entry that mounted it before objectstack#39886 is gone)",
           "oracle": "screenshot",
           "verify": "cold-load the same request id on /system/approvals?request= and on /apps/<appId>/component/approvals/inbox?request=; both land on that request's record page (the app segment is the app that owns the request's record, the same from both routes: com.example.showcase for a showcase_expense_report or showcase_invoice request, com.objectstack.setup for a record no app's navigation lists; steps[3]) and draw that request. The /system/approvals route MUST keep working — it is what already-delivered notifications and emails carry, so a component-route-only deep link is a FAIL",
           "evidence": "one landing URL + screenshot per route, same request id"
@@ -576,7 +578,8 @@
         { "revision": 7, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
         { "revision": 8, "date": "2026-10-28", "change": "the retired request drawer is replaced by the request's served record page: title, steps[3], [4], [7], acceptance[1]–[4], negative[0] and source[3]. A cold-loaded /system/approvals?request=ID, or the account app's component route with the same query, Navigates, replacing itself in history, to /apps/APP/sys_approval_request/record/ID (ApprovalsInboxPage, requestPagePath); objectui#12484 deleted the inbox's side sheet (ruling C on objectui#12438); it came into this tree with the ui/ import, PR #25825. Two readings change with the surface: acceptance[1] may read the landing URL, which keeps the id (revision 4's 'the console consumes the query param' described the drawer), and acceptance[4]'s unknown id lands on that id's record page in its not-found state instead of the inbox with no drawer. Both are read from source at base f2fdac5d, not driven live, so a prior verdict on acceptance[1]–[4] does not carry. acceptance[0] is unchanged: ApprovalService.notify still rewrites /system/approvals to ?request=ID. Wave anchor #25807, slice C; lead from slice B's report 6457925443", "ref": "#25807" },
         { "revision": 9, "date": "2026-10-28", "change": "steps[3] names APP correctly: on the bare /system/approvals route the landing segment is com.objectstack.setup, not setup, as QA run #27134 measured live at 07d18e692 (both cold loads and the unknown-id load landed on /apps/com.objectstack.setup/sys_approval_request/record/ID). Source at base 74133d98: ApprovalsInboxPage.tsx requestPagePath falls back to the setup app's NAME 'setup', and the app shell's canonicalAppPathname (ui/packages/app-shell/src/utils/appRoute.ts) then replaces a name alias with the app's package id, SETUP_APP_PACKAGE_ID 'com.objectstack.setup' (packages/apps/setup/src/index.ts). acceptance[3]'s verify parenthetical carried the same stale 'setup' and is corrected in the same words (com.objectstack.setup on the bare route, com.objectstack.account on the component route); every clause still uses the APP placeholder, so no assertion and no verdict moves. Wave anchor #25807, wave-2 accuracy slice D; seat note 6464451167", "ref": "#27134" },
-        { "revision": 10, "date": "2026-11-14", "change": "steps[3] and acceptance[3].verify re-pointed (stale spec, card #33332; QA runs #33058 comment 6846283471 and #33094 comment 6852480973). They said the landing app segment is com.objectstack.setup on the bare /system/approvals route and com.objectstack.account on the component route. Since objectstack#32667 requestPagePath asks objectHostAppSegment, so the segment is the app that owns the request's record, from either route: com.example.showcase for an expense-report request, com.objectstack.setup for an announcement request no app's navigation lists. The clause, both routes landing on that request's page, is unchanged. Read from source at base fca5f89c", "ref": "#33332" }
+        { "revision": 10, "date": "2026-11-14", "change": "steps[3] and acceptance[3].verify re-pointed (stale spec, card #33332; QA runs #33058 comment 6846283471 and #33094 comment 6852480973). They said the landing app segment is com.objectstack.setup on the bare /system/approvals route and com.objectstack.account on the component route. Since objectstack#32667 requestPagePath asks objectHostAppSegment, so the segment is the app that owns the request's record, from either route: com.example.showcase for an expense-report request, com.objectstack.setup for an announcement request no app's navigation lists. The clause, both routes landing on that request's page, is unchanged. Read from source at base fca5f89c", "ref": "#33332" },
+        { "revision": 11, "date": "2026-12-08", "change": "steps route-parity probe and its acceptance clause re-pointed to the workbench's Approvals entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox): objectstack#39886 removed the Account app's Approvals entry, the component route's previous host", "ref": "#39886" }
       ]
     },
     {
@@ -1180,10 +1183,10 @@
     },
     {
       "id": "approvals.account-app-entry",
-      "title": "A non-admin reaches the full Approvals Inbox from the account app's Approvals entry",
+      "title": "A non-admin reaches the full Approvals Inbox from the workbench's Approvals entry",
       "since": "v17",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P0",
       "surface": "browser",
       "personas": ["a NON-ADMIN business user who is a pending approver and has no Setup access"],
@@ -1198,8 +1201,8 @@
       "steps": [
         "build the console from this checkout (`pnpm console:build`), or take the build the dispatcher made of this checkout at the run SHA, and keep its ready line; boot the showcase on its own port and DB (dogfood §0); then compare the entry chunk the served /_console/ page loads with packages/console/dist's (acceptance[0])",
         "grep the BUILT bundle for the registration key: `grep -o 'approvals:inbox' packages/console/dist/assets/index-*.js` — the entry chunk must carry the register call, because the unit pin (#7231) stubs the page at its module boundary and does not assert main.tsx performs the side-effect import",
-        "sign in as the non-admin persona — the console lands straight in the persona's single visible app (Showcase; the account app is hidden: true), not on /home: ui/apps/console/src/components/RootLandingRedirect.tsx sends a session whose one visible app is not Setup to that app, and only two or more visible apps to /home; GET /api/v1/meta/app and record which apps the server returns for this session",
-        "open the account app from the avatar (user) menu's Profile item — it opens /apps/account/component/account/profile_card, which QA run #28545 read as /apps/com.objectstack.account/component/account/profile_card. Not from the app switcher: the account app declares hidden: true (packages/platform-objects/src/apps/account.app.ts), so for this persona the switcher offers only Showcase, Back to home and All apps. Then click the Approvals entry in the Inbox group; screenshot",
+        "sign in as the non-admin persona and record where the console lands (the landing order: a deep link, the product isDefault app, a permission-set default_on app, the last app, else the workbench); GET /api/v1/meta/app and record which apps the server returns for this session — the workbench (com.objectstack.workbench) must be among them",
+        "open the workbench from the app switcher, where it is the first app row from inside any app (desktop: the sidebar's app menu; phone: the app pill's sheet), then click its Approvals entry (nav_workbench_approvals, packages/platform-objects/src/apps/workbench.app.ts) — it lands on /_console/apps/com.objectstack.workbench/component/approvals/inbox; screenshot. The Account app carries no Approvals entry since objectstack#39886, so do not look for one there",
         "read the resulting URL and the rendered surface (tabs, list rows, keyboard hint bar)",
         "open a request from its inbox row — it navigates to the request's served record page, /apps/APP/sys_approval_request/record/ID — and read the rendered action set; execute one decision and re-read the request",
         "cold-load the same request via ?request= on this component route and read the URL it lands on",
@@ -1221,13 +1224,13 @@
         {
           "clause": "a NON-ADMIN reaches it — the premise of the whole convergence: business roles have no Setup access",
           "oracle": "api",
-          "verify": "GET /api/v1/meta/app for this session lists the account app (with the Approvals entry surviving filterAppForUser's nav gating) and does NOT list setup; the same session then renders the inbox",
+          "verify": "GET /api/v1/meta/app for this session lists the workbench app (with its Approvals entry, nav_workbench_approvals, surviving filterAppForUser's nav gating) and does NOT list setup; the same session then renders the inbox",
           "evidence": "the meta/app read for the non-admin session + the rendered inbox"
         },
         {
           "clause": "decision actions render on the request page the inbox opens, and one of them actually moves the request",
           "oracle": "api",
-          "verify": "a row click opens /apps/APP/sys_approval_request/record/ID, the request's served record page (objectui#12484 retired the side sheet), where APP is the app the inbox is mounted in: since objectstack#35412 a queue row keeps the reader in the inbox's own app (openRequest in ui/apps/console/src/pages/system/ApprovalsInboxPage.tsx), so from the account app's inbox an invoice sign-off request opens under com.objectstack.account (or its alias account, whichever segment the inbox URL carries). Only an inbox with no app segment asks requestPagePath, which sends the request to the app that owns its RECORD (objectHostAppSegment, objectstack#32667) the way acceptance[4]'s ?request= deep link does; a row click from this inbox landing under com.example.showcase is not the route this clause expects. That page's decision panel renders the server-declared action set for a request where this user is a pending approver; executing one decision moves the node tally, drops the user from pending_approvers, appends an action row (read it from GET /api/v1/approvals/requests/:id/actions: the request read carries no timeline, and there is no /history route), and the decision actions stop rendering for this viewer — their visible predicates read record.viewer.can_act, now false",
+          "verify": "a row click opens /apps/APP/sys_approval_request/record/ID, the request's served record page (objectui#12484 retired the side sheet), where APP is the app the inbox is mounted in: since objectstack#35412 a queue row keeps the reader in the inbox's own app (openRequest in ui/apps/console/src/pages/system/ApprovalsInboxPage.tsx), so from the workbench's inbox an invoice sign-off request opens under com.objectstack.workbench (or its name alias workbench, whichever segment the inbox URL carries). Only an inbox with no app segment asks requestPagePath, which sends the request to the app that owns its RECORD (objectHostAppSegment, objectstack#32667) the way acceptance[4]'s ?request= deep link does; a row click from this inbox landing under com.example.showcase is not the route this clause expects. That page's decision panel renders the server-declared action set for a request where this user is a pending approver; executing one decision moves the node tally, drops the user from pending_approvers, appends an action row (read it from GET /api/v1/approvals/requests/:id/actions: the request read carries no timeline, and there is no /history route), and the decision actions stop rendering for this viewer — their visible predicates read record.viewer.can_act, now false",
           "evidence": "before/after request-page screenshots + before/after GET /api/v1/approvals/requests/:id and its /actions"
         },
         {
@@ -1239,25 +1242,26 @@
         {
           "clause": "a record link in an inbox row keeps the CURRENT app segment — it never hard-codes setup or a foreign app",
           "oracle": "dom",
-          "verify": "after a screenshot confirms the list rendered, read the record link's href: it must be /apps/<the app the inbox is mounted in>/<objectName>/record/<recordId>. The account app answers on two segments, its package id com.objectstack.account (where the nav entry lands) and the alias account (packages/apps/account/src/index.ts), so the href keeps whichever of the two the inbox URL carries — neither is a foreign app. ⚠️ Drive it on a row whose record this persona can READ — e.g. the persona-owned invoice from fixtures.requires: the inbox renders NO link at all for a record the viewer cannot open (href null, objectui ApprovalsInboxPage RecordCell), so an unreadable row cannot score this clause either way. Landing on 'Record not found' is NOT automatically a routing failure — first check whether the approver can read that record at all (GET /api/v1/data/<object>/<id> as this persona); record-level invisibility is a separate finding, tracked at #7345",
+          "verify": "after a screenshot confirms the list rendered, read the record link's href: it must be /apps/<the app the inbox is mounted in>/<objectName>/record/<recordId>. The workbench answers on two segments, its package id com.objectstack.workbench (where the nav entry lands) and its name alias workbench, so the href keeps whichever of the two the inbox URL carries — neither is a foreign app. ⚠️ Drive it on a row whose record this persona can READ — e.g. the persona-owned invoice from fixtures.requires: the inbox renders NO link at all for a record the viewer cannot open (href null, objectui ApprovalsInboxPage RecordCell), so an unreadable row cannot score this clause either way. Landing on 'Record not found' is NOT automatically a routing failure — first check whether the approver can read that record at all (GET /api/v1/data/<object>/<id> as this persona); record-level invisibility is a separate finding, tracked at #7345",
           "evidence": "the href + the persona's direct record read"
         },
         {
-          "clause": "zh-CN wording is consistent: the nav entry reads 待我审批 and the inbox's tab / status vocabulary reads 待我审批 / 待审批",
+          "clause": "zh-CN wording is consistent: the nav entry reads 审批 (the destination) and the inbox's tab / status vocabulary reads 待我审批 / 待审批",
           "oracle": "screenshot",
-          "verify": "set the console language to 简体中文 through the avatar (user) menu's Preferences › Language row — not a top-bar globe (ui/packages/app-shell/src/layout/AppHeader.tsx). The picker offers the platform locale table's tags (packages/spec/src/system/platform-locales.ts: zh-Hans, labelled 简体中文) and stores the user locale as zh-Hans; the showcase's own zh-CN (objectstack.config.ts supportedLocales) resolves to that tag, so there is no 中文（中国） or zh-CN entry — and screenshot the nav entry and the inbox; nav label 待我审批, tab 待我审批, status badge 待审批",
+          "verify": "set the console language to 简体中文 through the avatar (user) menu's Preferences › Language row — not a top-bar globe (ui/packages/app-shell/src/layout/AppHeader.tsx). The picker offers the platform locale table's tags (packages/spec/src/system/platform-locales.ts: zh-Hans, labelled 简体中文) and stores the user locale as zh-Hans; the showcase's own zh-CN (objectstack.config.ts supportedLocales) resolves to that tag, so there is no 中文（中国） or zh-CN entry — and screenshot the nav entry and the inbox; nav label 审批, tab 待我审批, status badge 待审批",
           "evidence": "zh screenshots of nav + inbox"
         }
       ],
       "negative": [
         "an empty state naming a missing component (or a blank pane) where the inbox should render is a FAIL — that is exactly the bundling gap the unit pin cannot see",
-        "the account app's Approvals entry disappearing for the non-admin persona is a FAIL — the nav gating must not strip it (contrast: setup must NOT appear for the same session)"
+        "the workbench's Approvals entry disappearing for the non-admin persona is a FAIL — the nav gating must not strip it (contrast: setup must NOT appear for the same session)",
+        "an Approvals entry reappearing in the Account app is a FAIL — the inbox has one menu home, the workbench (objectstack#39886)"
       ],
       "traps": ["stale-console-bundle", "hydration-race", "wrong-persona"],
       "source": [
         "#7213 (entry convergence epic)", "#7231", "#7234", "#7331 (this item's browser run)",
-        "packages/platform-objects/src/apps/account.app.ts#componentRef (the Approvals nav entry, type component / componentRef approvals:inbox)",
-        "packages/platform-objects/src/apps/account-approvals-nav.test.ts#entry (pins the entry shape; explicitly does NOT assert main.tsx's side-effect import)",
+        "packages/platform-objects/src/apps/workbench.app.ts#nav_workbench_approvals (the Approvals nav entry, type component / componentRef approvals:inbox)",
+        "packages/platform-objects/src/apps/approvals-nav-entry.test.ts#nav_workbench_approvals (pins the entry shape and the Account app's lack of one; explicitly does NOT assert main.tsx's side-effect import)",
         "objectui apps/console/src/main.tsx + the approvals:inbox registration (objectui#4071)"
       ],
       "history": [
@@ -1301,7 +1305,8 @@
         },
         { "revision": 9, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" },
         { "revision": 10, "date": "2026-11-14", "change": "steps[2] and acceptance[3], [4], [6] (verify) re-pointed (stale spec, card #33332; QA run #32953 R1 record comment 6840055541 and body checklist-accuracy notes, #33087 comment 6850382730). Since objectstack#32667 a request opens under the app that owns its record (objectHostAppSegment, read by ApprovalsInboxPage's requestPagePath): an invoice sign-off opens under com.example.showcase, not the inbox's com.objectstack.account, so acceptance[3] and [4] name that app. acceptance[6]'s picker entry is 简体中文 stored as zh-Hans (the platform locale table), not 中文（中国） zh-CN. steps[2] says the single-app persona lands in Showcase after sign-in, not on /home (RootLandingRedirect rule 2). The record-link clause acceptance[5] is unchanged: recordHref keeps the inbox's own app. No clause changed. Read from source at base fca5f89c", "ref": "#33332" },
-        { "revision": 11, "date": "2026-11-29", "change": "acceptance[3].verify re-pointed, and acceptance[4].verify's cross-reference to it (stale text, card #38426; QA run #38417, at ff69bcab, its clause-3 note). Since objectstack#35412 a queue row opens in the app the inbox is mounted in (ApprovalsInboxPage.tsx openRequest), so from the account app an invoice sign-off opens under com.objectstack.account, not com.example.showcase; only an inbox with no app segment, and the ?request= deep link of acceptance[4], go to the record's host app (objectHostAppSegment, objectstack#32667). No clause changed: the decision still has to render and move the request. Read from source at base 0c1b2ffe; no product change", "ref": "#38426" }
+        { "revision": 11, "date": "2026-11-29", "change": "acceptance[3].verify re-pointed, and acceptance[4].verify's cross-reference to it (stale text, card #38426; QA run #38417, at ff69bcab, its clause-3 note). Since objectstack#35412 a queue row opens in the app the inbox is mounted in (ApprovalsInboxPage.tsx openRequest), so from the account app an invoice sign-off opens under com.objectstack.account, not com.example.showcase; only an inbox with no app segment, and the ?request= deep link of acceptance[4], go to the record's host app (objectHostAppSegment, objectstack#32667). No clause changed: the decision still has to render and move the request. Read from source at base 0c1b2ffe; no product change", "ref": "#38426" },
+        { "revision": 12, "date": "2026-12-08", "change": "Re-hosted on the workbench (objectstack#39886): the Account app's Approvals entry is removed so the inbox has one menu home, the workbench's Approvals entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox). title, steps[2] (landing and the meta/app read), steps[3] (reach it from the app switcher, not the avatar menu), acceptance[2], [3], [5] and [6] (segments com.objectstack.workbench / workbench; zh nav label 审批, the destination, while the tab keeps 待我审批), negative[1] plus a new negative[2] (no Account Approvals entry), and source re-pointed (workbench.app.ts; approvals-nav-entry.test.ts, renamed from account-approvals-nav.test.ts). The id keeps its historical slug so run records stay attached", "ref": "#39886" }
       ]
     },
     {
@@ -1787,7 +1792,7 @@
       "title": "Inbox keyboard flow: j/k and arrows move focus, Enter opens the request's page, x selects — and a/r quick-decide through the SAME server transition as the buttons, gated by quick-decidability",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "browser",
       "personas": ["dev admin (pending approver on the seeded demo requests — several quick-decidable rows plus the dynamic-approval stage-1 row as the NOT-quick-decidable contrast)"],
@@ -1799,7 +1804,7 @@
         ]
       },
       "steps": [
-        "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin; open the inbox via the account app's Approvals entry; confirm the hint bar renders ('Keyboard: j/k move · Enter open · x select · a approve · r reject')",
+        "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin; open the inbox via the workbench's Approvals entry (nav_workbench_approvals); confirm the hint bar renders ('Keyboard: j/k move · Enter open · x select · a approve · r reject')",
         "press j/j/k and ArrowDown/ArrowUp — the focus ring walks the FILTERED list order; press Enter — the focused row's request page opens (/apps/APP/sys_approval_request/record/ID; verify the page's request identity against GET /api/v1/approvals/requests/:id, not the highlight); go Back to the queue",
         "focus a quick-decidable row and press r — the shared confirm dialog opens (nothing posted yet) with Reject disabled until a reason is typed; type a reason, then confirm — capture POST /api/v1/approvals/requests/:id/reject carrying that comment and re-read the request + /:id/actions",
         "press a on another quick-decidable row — approve dialog → confirm → POST /:id/approve; re-read",
@@ -1854,7 +1859,8 @@
         { "revision": 1, "date": "2026-08-30", "change": "initial — the inbox's keyboard surface (documented in the page's own header and advertised by its hint bar) had no checklist coverage; the load-bearing halves are that r/a land the same server transition as the buttons and that quick-decidability gates hotkeys off rows whose decisions require typed outputs", "ref": "#sweep-2026-08-30" },
         { "revision": 2, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
         { "revision": 3, "date": "2026-10-28", "change": "the retired request drawer took two of this item's behaviours with it: the ←/→ drawer-to-drawer walk and the list handler's yield to an open drawer sheet. objectui#12484 deleted the inbox's side sheet (ruling C on objectui#12438); it came into this tree with the ui/ import, PR #25825; Enter, a row click and ?request= now navigate to the request's served record page, /apps/APP/sys_approval_request/record/ID, and the keyboard effect in ui/apps/console/src/pages/system/ApprovalsInboxPage.tsx has no ArrowLeft/ArrowRight branch and yields only to a decide dialog, a focused input and an alertdialog. Dropped: revision 2's steps[2] (the drawer walk), the drawer-sheet guard in steps[5] and acceptance[2], and acceptance[4]'s ←/→ half (its x/space half stays). Rewritten to the request page: title, steps[1], steps[6], acceptance[0], acceptance[3], negative[3] and source[0]. acceptance[0] and [4] changed meaning, so a prior verdict on them does not carry. Read from source at base f2fdac5d, not driven live. Wave anchor #25807, slice C; lead from slice B's report 6457925443", "ref": "#25807" },
-        { "revision": 4, "date": "2026-11-20", "change": "steps[2] types a reason before confirming the r-key reject. The inbox's row Reject confirmation, which the r key opens, keeps Reject disabled until the reason is non-blank, and ApprovalService.decide refuses a reject without one (ui/apps/console/src/pages/system/ApprovalsInboxPage.tsx; packages/plugins/plugin-approvals/src/approval-service.ts). Read from source at base d9be915f40, not re-run. No clause changed", "ref": "#35772" }
+        { "revision": 4, "date": "2026-11-20", "change": "steps[2] types a reason before confirming the r-key reject. The inbox's row Reject confirmation, which the r key opens, keeps Reject disabled until the reason is non-blank, and ApprovalService.decide refuses a reject without one (ui/apps/console/src/pages/system/ApprovalsInboxPage.tsx; packages/plugins/plugin-approvals/src/approval-service.ts). Read from source at base d9be915f40, not re-run. No clause changed", "ref": "#35772" },
+        { "revision": 5, "date": "2026-12-08", "change": "steps entry path re-pointed to the workbench's Approvals entry (nav_workbench_approvals): objectstack#39886 removed the Account app's Approvals entry", "ref": "#39886" }
       ]
     },
     {

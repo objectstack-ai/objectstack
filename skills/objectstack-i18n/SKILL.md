@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.5"
+  version: "19.0.0-next.6"
   domain: i18n
   tags: i18n, translation, locale, l10n, bundle, coverage
 ---
