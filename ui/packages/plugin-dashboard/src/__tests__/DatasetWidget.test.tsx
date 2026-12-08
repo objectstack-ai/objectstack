@@ -1467,7 +1467,9 @@ describe('DatasetWidget — a relationship path in the widget filter (objectstac
       drillRawRows: [{ plant: 'north', kind: 'bolt' }],
     });
     render(<DatasetWidget widget={pivot({ 'parent.order.status': { $ne: 'cancelled' } }, ['plant', 'kind'])} dataSource={src} />);
-    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    // Two dimensions draw a cross-tab: the clicked cell is the bucket.
+    await waitFor(() => expect(screen.getAllByTestId('dataset-drill-cell')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('dataset-drill-cell'));
     await waitFor(() => expect(listFilter(src)).toBeDefined());
     const sent = listFilter(src);
     expect(dottedKeyIn(sent)).toBe(false);
