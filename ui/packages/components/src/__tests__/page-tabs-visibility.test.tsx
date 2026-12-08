@@ -29,6 +29,9 @@ import type { PublicBlockNodeOf } from '@object-ui/types';
 // cold transform is billed to `hookTimeout`, which is why this carried a raised
 // timeout. See object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
 import '../renderers';
+// The renderers reach `import('@object-ui/react-runtime')` inside a function
+// body; load it at module top so no clocked test window pays the transform.
+import '@object-ui/react-runtime';
 
 /** Writer that flips a page variable on click — stands in for an interactive element. */
 function Writer({ name, value }: { name: string; value: any }) {
