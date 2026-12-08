@@ -50,7 +50,8 @@
  *   - its sub-issue parent closed `not_planned`; each target its newest `Restart-when:` line names, with its state;
  *   - merged pull requests in its repository whose body binds it with a closing keyword or `Part of`;
  *   - the repository paths its body names and which are absent on `main` (a path present in the other repository
- *     read is reported as such, never as absent);
+ *     read, or one whose file name is elsewhere on the tree — a move, not a vanished premise — is reported as such,
+ *     never as absent);
  *   - its newest `If-never-done:` value, or its absence; its `Source:` and `Filing gate:`;
  *   - the paused or retired line it is on, read from the triage seat post's `Paused lines` block (below).
  *
@@ -200,38 +201,61 @@ export function repoOfRow(row, fallback) {
   return m ? m[1] : fallback;
 }
 
-/** The `Source:` word and the `Filing gate:` mark a card body states, each null when absent. Pure. */
+/** The `Source:` phrase (to its first separator, 40 characters at most) and the `Filing gate:` mark a card body states, each null when absent. Pure. */
 export function sourceAndGate(body) {
   const text = String(body ?? '');
-  const source = /(?:^|[\s·(])[*_`]*Source:[*_`]*\s*`?([A-Za-z][\w:-]*)/mu.exec(text)?.[1] ?? null;
+  const source = /(?:^|[\s·(])[*_`]*Source:[*_`]*\s*([^·,;.\n]{1,60})/mu.exec(text)?.[1].replace(/[`*_]/gu, '').trim().slice(0, 40) || null;
   const gate = /Filing gate:[*_`]*\s*`?([①②③④])/u.exec(text)?.[1] ?? null;
   return { source, gate };
 }
 
 /**
  * The repository paths a body names: slash-joined tokens whose first segment is a top-level entry of the tree they
- * are judged against (so a URL, an API path or prose with a slash is not one), a trailing `:LINE` dropped. Pure.
+ * are judged against (so a URL, an API path or prose with a slash is not one), a trailing `:LINE` dropped; a token
+ * followed by a glob or template character, or ending in `-`/`_`, is a pattern, not a path. Pure.
  */
 export function namedPaths(body, topLevel) {
   const out = [];
   for (const m of String(body ?? '').matchAll(/(?:^|[\s`'"(\[])((?:\.?[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\/)+[A-Za-z0-9_.@-]+)/gu)) {
+    const next = String(body ?? '')[m.index + m[0].length] ?? '';
+    if (/[*{<$]/u.test(next)) continue;
     const path = m[1].replace(/:\d+(?:[-:]\d+)*$/u, '').replace(/[.,;:]+$/u, '');
-    if (!topLevel.has(path.split('/')[0]) || out.includes(path)) continue;
+    if (/[-_]$/u.test(path) || !topLevel.has(path.split('/')[0]) || out.includes(path)) continue;
     out.push(path);
   }
   return out;
 }
 
-/** A tree read: the set of every path on it and its top-level entries. Pure. */
+/** A tree read: the set of every path on it, its top-level entries, and every path by its last segment. Pure. */
 export function treeIndex(tree) {
   const all = new Set();
   const top = new Set();
+  const byBase = new Map();
   for (const e of Array.isArray(tree?.tree) ? tree.tree : []) {
     if (typeof e?.path !== 'string') continue;
     all.add(e.path);
     top.add(e.path.split('/')[0]);
+    const base = e.path.split('/').at(-1);
+    byBase.set(base, [...(byBase.get(base) ?? []), e.path]);
   }
-  return { all, top };
+  return { all, top, byBase };
+}
+
+/**
+ * The paths a body names, judged against the trees read: `absent` (on no tree, and no file of that name on this
+ * one), `moved` (absent as written, but a file of that name is on this tree: `{ path, now }`), `elsewhere` (on the
+ * other repository's tree). Only `absent` is evidence a premise is gone; a moved file is not. Pure.
+ */
+export function judgePaths(named, repo, trees) {
+  const own = trees.get(repo).index;
+  const out = { named, absent: [], moved: [], elsewhere: [], judged: true };
+  for (const p of named) {
+    if (own.all.has(p)) continue;
+    if ([...trees.entries()].some(([r, t]) => r !== repo && t.ok && t.index.all.has(p))) out.elsewhere.push(p);
+    else if (own.byBase.has(p.split('/').at(-1))) out.moved.push({ path: p, now: own.byBase.get(p.split('/').at(-1)).slice(0, 3) });
+    else out.absent.push(p);
+  }
+  return out;
 }
 
 /** Was this comment written by a triage seat (its first line is a `triage` lane signature)? Pure. */
@@ -493,13 +517,7 @@ export async function reviewRepo({ repo, nowMs, get, paused, trees }) {
     const restartLine = newestKeyed(card.body, comments, 'Restart-when');
     const restartTargets = restartLine ? cardRefs(restartLine, repo).map(readTarget) : [];
     for (const t of restartTargets) if (t.state === 'unread') gaps.push(`${ref}'s Restart-when: target ${t.key} could not be read (${t.error ?? 'no detail'})`);
-    let paths = { named: [], absent: [], elsewhere: [], judged: false };
-    if (tree.ok) {
-      const named = namedPaths(card.body, tree.index.top);
-      const absentHere = named.filter((p) => !tree.index.all.has(p));
-      const elsewhere = absentHere.filter((p) => [...trees.entries()].some(([r, t]) => r !== repo && t.ok && t.index.all.has(p)));
-      paths = { named, absent: absentHere.filter((p) => !elsewhere.includes(p)), elsewhere, judged: true };
-    }
+    const paths = tree.ok ? judgePaths(namedPaths(card.body, tree.index.top), repo, trees) : { named: [], absent: [], moved: [], elsewhere: [], judged: false };
     const line = pausedLineOf(card, parentKey, paused);
     const row = {
       card,
@@ -586,7 +604,7 @@ export function signalText(row) {
   if (s.restartWhen) parts.push(`Restart-when: ${s.restartWhen.targets.length ? s.restartWhen.targets.map((t) => `${t.key} ${t.state}${t.reason ? `/${t.reason}` : ''}`).join(', ') : `(no card named: ${s.restartWhen.line})`}`);
   parts.push(s.mergedPrs.length ? `merged PR ${s.mergedPrs.map((p) => `#${p.number} (${p.relation})`).join(', ')}` : 'no merged PR binds it');
   if (!s.paths.judged) parts.push('paths unread');
-  else if (s.paths.named.length) parts.push(`paths ${s.paths.named.length} named, ${s.paths.absent.length} absent${s.paths.absent.length ? ` (${s.paths.absent.map((p) => `\`${p}\``).join(', ')})` : ''}${s.paths.elsewhere.length ? `, ${s.paths.elsewhere.length} only in the other repository` : ''}`);
+  else if (s.paths.named.length) parts.push(`paths ${s.paths.named.length} named, ${s.paths.absent.length} absent${s.paths.absent.length ? ` (${s.paths.absent.map((p) => `\`${p}\``).join(', ')})` : ''}${s.paths.moved.length ? `, ${s.paths.moved.length} moved (${s.paths.moved.map((m) => `\`${m.path}\` → \`${m.now[0]}\``).join(', ')})` : ''}${s.paths.elsewhere.length ? `, ${s.paths.elsewhere.length} only in the other repository` : ''}`);
   else parts.push('no path named');
   parts.push(`If-never-done: ${s.ifNeverDone ?? 'absent'}`);
   parts.push(`Source: ${s.source ?? 'none'} · gate ${s.gate ?? 'none'}`);
@@ -745,6 +763,8 @@ const USAGE = [
   '',
   `  --repo   a repository to read (repeatable); default ${DEFAULT_REPOS.join(' and ')}.`,
   '  --json   the reading as one JSON document.',
+  '  A full run reads a thread, a timeline, the label events and the parent per card: minutes. Under a foreground cap,',
+  '  read one --repo per run; the count check is per repository either way.',
   '  Exits: 0 complete · 2 usage · 3 prerequisite (no repository readable) · 4 INCOMPLETE (a gap, named; the list printed).',
 ].join('\n');
 
@@ -831,7 +851,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the imports and the rule text: close-cards' classes are read, never re-spelled, and the duty names this file": 6,
   'the population: every open p3, and a p2 only when nobody but triage touched it for the idle window': 7,
   'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 15,
-  'the signals: parent, Restart-when, merged PRs, paths, If-never-done, Source and gate': 11,
+  'the signals: parent, Restart-when, merged PRs, paths, If-never-done, Source and gate': 14,
   'evidence: the close class each machine signal points at, listed first': 8,
   'the Paused lines block: read from live triage posts, matched by label or epic, a malformed item named': 11,
   'the count check and the gaps: INCOMPLETE, never clean; one unreadable repository is a gap, all is a prerequisite': 11,
@@ -995,6 +1015,11 @@ export async function selfTest() {
     t('Source: and Filing gate: are read', [s?.source, s?.gate], ['lane', '②']);
     t('none of these is machine evidence on its own', r.candidates[0]?.evidence, null);
     t('cardRefs: owner/name#N, name#N and #N', cardRefs('see objectstack-ai/cloud#1, hotcrm#2 and #3; not abc#def or x/#4', OS), [`${CLOUD}#1`, 'objectstack-ai/hotcrm#2', `${OS}#3`]);
+    const idx = { ok: true, index: treeIndex({ tree: [{ path: 'ui/app-shell/src/console/AppContent.tsx' }, { path: 'packages/a.ts' }] }) };
+    const moved = judgePaths(namedPaths('`ui/app-shell/src/AppContent.tsx` and packages/gone.ts', idx.index.top), OS, new Map([[OS, idx]]));
+    t('⭐ a path whose file name is elsewhere on the tree is a move, not absent — and not evidence', [moved.absent, moved.moved, evidenceOf({ mergedPrs: [], parent: null, restartWhen: null, paths: { ...moved, named: ['ui/app-shell/src/AppContent.tsx'], absent: [] }, pausedLine: null })], [['packages/gone.ts'], [{ path: 'ui/app-shell/src/AppContent.tsx', now: ['ui/app-shell/src/console/AppContent.tsx'] }], null]);
+    t('a pattern is not a path: a glob, a template, a trailing joiner', namedPaths('packages/drivers/driver-* and packages/{a,b} and packages/x_ and packages/a.ts', new Set(['packages'])), ['packages/a.ts']);
+    t('the Source phrase stops at its first separator', sourceAndGate('Part of #1. Source: the card thread\'s report on PR #2. More.').source, "the card thread's report on PR #2");
     t('a keyed line is read past a list marker and emphasis, and only at a line start', [keyedLineValue('- **Restart-when:** #9 lands', 'Restart-when'), keyedLineValue('the Restart-when: #9', 'Restart-when')], ['#9 lands', null]);
   }
 
