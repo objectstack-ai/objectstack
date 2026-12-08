@@ -6517,25 +6517,27 @@ export function selfTest() {
   {
     const TSIG = 'triage@hotlong · hotlong · session_01QSeKYmhU5KEj1nukYhp1Tg';
     const REC = (extra) => `${TSIG}\n\n## R1686 round record\n\n{{NOW}} · main \`abc1234\`\n\n- **Mutex:** clear.\n${extra}`;
+    const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
     const j = (body, mode = 'comment') => judgeBody(body, { mode, onNotice: () => {} }, NOW_MS);
     t('⭐ a triage round record with no `Writes:` line is REFUSED on the one path, naming the reader to run', !j(REC('')).ok && j(REC('')).text.includes('round-open.mjs --writes') && j(REC('')).text.includes('Nothing was written'));
-    t('…a typed `Writes:` line the reader cannot read is refused too; the reader\'s own line passes', [j(REC('- **Writes:** 4, one refused')).ok, j(REC('Writes: 4 · refused: 1 (#40245 refused: parked and assigned)')).ok], [false, true]);
-    t('⛔ untouched: the same record in a card BODY, another lane\'s round record, and a triage comment that is no round record', [j(REC(''), 'body').ok, j(`repo:objectstack@os-bob · os-bob · session_01QSeKYmhU5KEj1nukYhp1Tg\n\n## R12 round record\n{{NOW}}`).ok, j(`${TSIG}\n\nTriage: lands in area:fleet · touched {{NOW}}`).ok], [true, true, true]);
+    t('…a typed `Writes:` line the reader cannot read is refused too; the reader\'s own line passes', eq([j(REC('- **Writes:** 4, one refused')).ok, j(REC('Writes: 4 · refused: 1 (#40245 refused: parked and assigned)')).ok], [false, true]));
+    t('⛔ untouched: the same record in a card BODY, another lane\'s round record, and a triage comment that is no round record', eq([j(REC(''), 'body').ok, j(`repo:objectstack@os-bob · os-bob · session_01QSeKYmhU5KEj1nukYhp1Tg\n\n## R12 round record\n{{NOW}}`).ok, j(`${TSIG}\n\nTriage: lands in area:fleet · touched {{NOW}}`).ok], [true, true, true]));
     const dir = mkdtempSync(join(tmpdir(), 'post-stamped-ledger-'));
     try {
       const ledger = join(dir, 'round.jsonl');
       const env = { ...process.env, PM_WRITE_LEDGER: ledger, HTTPS_PROXY: '', https_proxy: '', GITHUB_TOKEN: '', GH_TOKEN: '' };
-      const run = (body) => {
+      // A dry run on the record leg: refused or not, it never reaches a write — ablating the check must not send one.
+      const run = (body, dry = []) => {
         writeFileSync(join(dir, 'b.md'), body, 'utf8');
-        return spawnSync(process.execPath, [SELF_PATH, '--comment=1', '--repo=o/r', `--file=${join(dir, 'b.md')}`], { encoding: 'utf8', env });
+        return spawnSync(process.execPath, [SELF_PATH, ...dry, '--comment=1', '--repo=o/r', `--file=${join(dir, 'b.md')}`], { encoding: 'utf8', env });
       };
       const unsigned = run('Hello {{NOW}}\n');
       const rows = () => readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
       const first = rows()[0] ?? {};
-      t('⭐ the ledger line: a refused comment appends tool, target, exit, class and the refusal\'s first line', [unsigned.status, rows().length, first.tool, first.target, first.exit, first.class, String(first.prescription).includes('REFUSED')], [EXIT_REFUSED, 1, 'post-stamped', 'o/r#1', EXIT_REFUSED, 'refused', true]);
-      const stale = run(REC('Writes: 0 · refused: 0'));
-      t('⭐ with the ledger set, a round record whose line is not the ledger\'s reading is REFUSED (exit 2) naming both lines — and that refusal is booked too', [stale.status, stale.stderr.includes('is not the ledger\'s reading'), stale.stderr.includes('ledger: Writes: 1 · refused: 1'), rows().length], [EXIT_REFUSED, true, true, 2]);
-      t('…a dry run is booked dry, a command line that does not parse has no target', [ledgerSpec(['--dry-run', '--comment=3']).dryRun, ledgerSpec(['--comment=x']).target, ledgerSpec(['--comment=3', '--repo=o/r']).target], [true, null, 'o/r#3']);
+      t('⭐ the ledger line: a refused comment appends tool, target, exit, class and the refusal\'s first line', eq([unsigned.status, rows().length, first.tool, first.target, first.exit, first.class, String(first.prescription).includes('REFUSED')], [EXIT_REFUSED, 1, 'post-stamped', 'o/r#1', EXIT_REFUSED, 'refused', true]));
+      const stale = run(REC('Writes: 0 · refused: 0'), ['--dry-run']);
+      t('⭐ with the ledger set, a round record whose line is not the ledger\'s reading is REFUSED (exit 2) naming both lines — and that refusal is booked too', eq([stale.status, stale.stderr.includes('is not the ledger\'s reading'), stale.stderr.includes('ledger: Writes: 1 · refused: 1'), rows().length], [EXIT_REFUSED, true, true, 2]));
+      t('…a dry run is booked dry, a command line that does not parse has no target', eq([ledgerSpec(['--dry-run', '--comment=3']).dryRun, ledgerSpec(['--comment=x']).target, ledgerSpec(['--comment=3', '--repo=o/r']).target], [true, null, 'o/r#3']));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
