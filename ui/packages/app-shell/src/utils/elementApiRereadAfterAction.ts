@@ -18,8 +18,10 @@
  * names no object, so the data-invalidation bus cannot reach those readers;
  * the page whose own action wrote is the one that asks them.
  *
- * Only a success asks: a refusal, a failed request or a thrown handler reads
- * nothing again. The handler's answer is returned unchanged.
+ * Only a success asks, and only for an action that does not opt out with
+ * `refreshAfter: false`, the gate the console runtime's refresh keeps: a
+ * refusal, a failed request or a thrown handler reads nothing again. The
+ * handler's answer is returned unchanged.
  */
 
 import type { ActionContext, ActionDef, ActionResult } from '@object-ui/core';
@@ -31,7 +33,7 @@ export function withElementApiRereadOnSuccess(
 ): (action: ActionDef, context?: ActionContext) => Promise<ActionResult> {
   return async (action, context) => {
     const result = await apiHandler(action, context);
-    if (result?.success === true) reread.reread();
+    if (result?.success === true && action.refreshAfter !== false) reread.reread();
     return result;
   };
 }

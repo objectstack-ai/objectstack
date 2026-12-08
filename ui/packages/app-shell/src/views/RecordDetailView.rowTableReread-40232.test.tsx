@@ -17,15 +17,17 @@
  * action, `apiFetch` for the table's binding) and the toast library are
  * stubbed.
  *
- * - success: the table's binding reads again and draws the new row;
- * - refusal: nothing reads again;
+ * - success: the table's binding and the count's binding read again, and the
+ *   removed row and the old count go;
+ * - refusal, or an action that opts out with `refreshAfter: false`: nothing
+ *   reads again;
  * - inside a page's own re-read scope: the record page's scope answers, and
  *   the outer page is not asked to read again.
  */
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const authFetchSpy = vi.fn();
@@ -70,11 +72,12 @@ vi.mock('../hooks/useActionModal', () => ({
   }),
 }));
 
-/** What the record page body draws: one row-table, in the first renderer mounted. */
+/** What the record page body draws: a count and a row-table, in the first renderer mounted. */
 const table = vi.hoisted(() => ({
-  schema: null as unknown,
+  schemas: [] as unknown[],
   apiFetch: null as unknown,
   claimed: false,
+  providers: [] as Array<{ handlers: Record<string, (action: any) => Promise<any>>; context: any }>,
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
@@ -90,10 +93,15 @@ vi.mock('@object-ui/react', async (importOriginal) => {
     return React.createElement(
       actual.SchemaRendererContext.Provider,
       { value: { dataSource: null, apiFetch: table.apiFetch } as any },
-      React.createElement(actual.SchemaRenderer as any, { schema: table.schema }),
+      ...table.schemas.map((schema, i) => React.createElement(actual.SchemaRenderer as any, { key: i, schema })),
     );
   }
-  return { ...actual, SchemaRenderer: PageBody };
+  // The handler set the record page really hands its ActionProvider.
+  function CapturingActionProvider(props: any) {
+    table.providers.push({ handlers: props.handlers, context: props.context });
+    return React.createElement(actual.ActionProvider as any, props);
+  }
+  return { ...actual, SchemaRenderer: PageBody, ActionProvider: CapturingActionProvider };
 });
 
 import { MetadataCtx, ElementApiRereadScope, createElementApiReread } from '@object-ui/react';
@@ -138,26 +146,44 @@ const FIRST = [
 
 let urlSeq = 0;
 
+function capturedHandlers() {
+  const found = [...table.providers].reverse().find((p) => p.handlers && p.context?.record?.id === RECORD_ID);
+  if (!found) throw new Error('the record page mounted no ActionProvider');
+  return found.handlers;
+}
+
 const isActionCall = (call: unknown[]) => String(call[0]).includes('/uninstall');
 const actionCalls = () => authFetchSpy.mock.calls.filter(isActionCall);
 
 function mountRecordPage(answer: { status: number; body: unknown }, outer?: ReturnType<typeof createElementApiReread>) {
-  // Each test reads its own endpoint, so no answer is shared between tests.
+  // Each test reads its own endpoints, so no answer is shared between tests.
   urlSeq += 1;
   const url = `/api/v1/apps/installed-${urlSeq}`;
-  // The first read answers two rows, every later one the second alone.
-  let reads = 0;
-  const apiFetch = vi.fn(async () => {
-    reads += 1;
-    const records = reads === 1 ? FIRST : FIRST.slice(1);
+  const countUrl = `/api/v1/apps/installed-count-${urlSeq}`;
+  // Each binding's first read answers two rows, every later one the second alone.
+  const reads = { rows: 0, count: 0 };
+  const apiFetch = vi.fn(async (input: unknown) => {
+    if (String(input).includes(countUrl)) {
+      reads.count += 1;
+      return new Response(JSON.stringify({ total: reads.count === 1 ? 2 : 1 }), { status: 200 });
+    }
+    reads.rows += 1;
+    const records = reads.rows === 1 ? FIRST : FIRST.slice(1);
     return new Response(JSON.stringify({ records }), { status: 200 });
   });
   table.apiFetch = apiFetch;
-  table.schema = {
-    type: 'row-table',
-    dataSource: { provider: 'api', read: { url } },
-    properties: { rows: '${data.records}', columns: [{ path: 'name', label: 'App' }], rowActions: [UNINSTALL] },
-  };
+  table.schemas = [
+    {
+      type: 'stat',
+      dataSource: { provider: 'api', read: { url: countUrl } },
+      properties: { label: 'Installed apps', value: '${data.total}' },
+    },
+    {
+      type: 'row-table',
+      dataSource: { provider: 'api', read: { url } },
+      properties: { rows: '${data.records}', columns: [{ path: 'name', label: 'App' }], rowActions: [UNINSTALL] },
+    },
+  ];
   // The page's own reads go through the same authenticated fetch: only the
   // action's request gets the answer under test.
   authFetchSpy.mockImplementation(async (input: unknown) =>
@@ -190,7 +216,7 @@ function mountRecordPage(answer: { status: number; body: unknown }, outer?: Retu
       </MemoryRouter>
     </I18nProvider>,
   );
-  return { apiFetch };
+  return { apiFetch, reads };
 }
 
 async function uninstallFirstRow() {
@@ -205,6 +231,7 @@ async function uninstallFirstRow() {
 beforeEach(() => {
   cleanup();
   table.claimed = false;
+  table.providers.length = 0;
   authFetchSpy.mockReset();
   vi.stubGlobal(
     'fetch',
@@ -218,26 +245,44 @@ afterEach(() => {
 
 describe('a row-table on a record page reads again after its own api row action (objectstack#40232)', () => {
   it('a successful action reads the table again and the removed row goes', async () => {
-    const { apiFetch } = mountRecordPage({ status: 200, body: { success: true } });
+    const { reads } = mountRecordPage({ status: 200, body: { success: true } });
     expect(await screen.findByTestId('row-table-row-1')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('stat-value')).toHaveTextContent('2'));
     await uninstallFirstRow();
     expect(String(actionCalls()[0][0])).toContain('/api/v1/apps/a1/uninstall');
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(reads).toEqual({ rows: 2, count: 2 }));
     await waitFor(() => expect(screen.queryByTestId('row-table-row-1')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('stat-value')).toHaveTextContent('1'));
     expect(screen.getByText('Beta')).toBeInTheDocument();
     expect(screen.queryByText('Alpha')).toBeNull();
   });
 
   it('a refused action reads nothing again', async () => {
-    const { apiFetch } = mountRecordPage({
+    const { reads } = mountRecordPage({
       status: 409,
       body: { success: false, error: { code: 'CONFLICT', message: 'The app is in use' } },
     });
     expect(await screen.findByTestId('row-table-row-1')).toBeInTheDocument();
     await uninstallFirstRow();
-    // Give a re-read every chance to start before reading the count.
+    // Give a re-read every chance to start before reading the counts.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(reads).toEqual({ rows: 1, count: 1 });
+    expect(screen.getByTestId('row-table-row-1')).toBeInTheDocument();
+  });
+
+  it('a successful action that opts out with refreshAfter: false reads nothing again', async () => {
+    const { reads } = mountRecordPage({ status: 200, body: { success: true } });
+    expect(await screen.findByTestId('row-table-row-1')).toBeInTheDocument();
+    // A row-table action declares no `refreshAfter` (its reader refuses the
+    // key), so the record page's api handler, the one every api action on the
+    // page runs through, is driven directly.
+    const handlers = capturedHandlers();
+    await act(async () => {
+      await handlers.api({ ...UNINSTALL, refreshAfter: false, params: { _rowRecord: FIRST[0] } });
+    });
+    expect(actionCalls()).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reads).toEqual({ rows: 1, count: 1 });
     expect(screen.getByTestId('row-table-row-1')).toBeInTheDocument();
   });
 
@@ -245,12 +290,12 @@ describe('a row-table on a record page reads again after its own api row action 
     const outer = createElementApiReread();
     const outerAsked = vi.fn();
     outer.subscribe(outerAsked);
-    const { apiFetch } = mountRecordPage({ status: 200, body: { success: true } }, outer);
+    const { reads } = mountRecordPage({ status: 200, body: { success: true } }, outer);
     expect(await screen.findByTestId('row-table-row-1')).toBeInTheDocument();
     await uninstallFirstRow();
     await waitFor(() => expect(screen.queryByTestId('row-table-row-1')).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(reads).toEqual({ rows: 2, count: 2 });
     expect(outerAsked).not.toHaveBeenCalled();
     expect(outer.generation()).toBe(0);
   });
