@@ -371,7 +371,9 @@ Five ways a policy denies rather than leaks:
    decide, and a USING-only sibling's `using` is not part of the check. An
    `update` that record access admitted (the owner, write depth, an `edit`
    share, the record's queue, a `public_read_write` model) gets no stand-in,
-   a `modifyAllRecords` holder's `edit` share or queue row included. On a
+   a `modifyAllRecords` holder's `edit` share or queue row included, except
+   an owner or queue change made under the transfer `modifyAllRecords`
+   implies on a row the policy also admits. On a
    `private` or `public_read` object a `modifyAllRecords` holder's update of
    any other row still gets one: with no declared `check`, its stored image
    must match a policy's `using` or remain a row the holder owns or created. A

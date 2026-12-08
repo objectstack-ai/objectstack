@@ -66,6 +66,8 @@ const MEMO = 'qa_mah_memo';
 /** `private`, and the authored policy declares a `check` beside its `using`. */
 const GUARDED = 'qa_mah_guarded';
 const OWNED = [SECRET, NOTICE] as const;
+/** A `controlled_by_parent` detail of {@link SECRET}: its master gate judges every write. */
+const LINE = 'qa_mah_line';
 
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } as const;
 /** The authored widener: any member updates a `closed` row, on each probed object. */
@@ -89,7 +91,7 @@ const setWith = (name: string, extra: Record<string, unknown> = {}) =>
   PermissionSetSchema.parse({
     name,
     objects: {
-      ...Object.fromEntries([SECRET, NOTICE, MEMO, GUARDED].map((o) => [o, { ...CRUD, ...extra }])),
+      ...Object.fromEntries([SECRET, NOTICE, MEMO, GUARDED, LINE].map((o) => [o, { ...CRUD, ...extra }])),
       // An owner change names a user: the reference check asks the caller's own read door.
       sys_user: { allowRead: true, viewAllRecords: true },
     },
@@ -164,6 +166,10 @@ function fixturePlugin(): Plugin {
           { name: NOTICE, label: 'Notice', sharingModel: 'public_read', fields: fields() },
           { name: GUARDED, label: 'Guarded', sharingModel: 'private', fields: fields() },
           { name: MEMO, label: 'Memo', sharingModel: 'private', ownership: 'none', fields: fields() },
+          {
+            name: LINE, label: 'Line', sharingModel: 'controlled_by_parent',
+            fields: { name: { type: 'text', label: 'Name' }, master: { type: 'master_detail', label: 'Master', reference: SECRET, required: true } },
+          },
         ],
       });
       // [ADR-0057] The manager's `own_and_reports` reaches the owner; nobody
@@ -506,6 +512,46 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     }
     expect(outcomes[1]).toEqual(outcomes[0]);
     expect(outcomes[1].kind).toBe('refused');
+  });
+
+  // A `controlled_by_parent` detail keeps the answer its master gate gave: an
+  // `edit` share on the master gives the holder no write of its details.
+  describe('a controlled_by_parent detail of a master the holder holds an edit share on: unchanged, every write refused', () => {
+    const sharedMaster = async () => {
+      const master = await basisRow(SECRET, 'edit share', MODIFY_ALL);
+      const line = `line_${++seq}`;
+      await ql.insert(LINE, { id: line, name: line, master }, SYS);
+      return { master, line };
+    };
+    it('insert, one row and a batch: refused, nothing written', async () => {
+      const { master } = await sharedMaster();
+      const one = `line_${++seq}`;
+      const two = `line_${++seq}`;
+      expect((await outcomeOf(ql.insert(LINE, { id: one, name: one, master }, { context: holder() } as never))).kind).toBe('refused');
+      expect((await outcomeOf(ql.insert(LINE, [{ id: two, name: two, master }], { context: holder() } as never))).kind).toBe('refused');
+      expect(await exists(LINE, one)).toBe(false);
+      expect(await exists(LINE, two)).toBe(false);
+    });
+    for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+      it(`update ${how}: the row stays`, async () => {
+        const { line } = await sharedMaster();
+        const out = await write(LINE, line, { name: 'by holder' }, holder());
+        if (how === 'by id') expect(out.kind).toBe('refused');
+        expect(await nameOf(LINE, line)).toBe(line);
+      });
+    }
+    for (const [how, del] of [['by id', deleteById], ['by filter', deleteByFilter]] as const) {
+      it(`delete ${how}: the row stays`, async () => {
+        const { line } = await sharedMaster();
+        const out = await del(LINE, line, holder());
+        if (how === 'by id') expect(out.kind).toBe('refused');
+        expect(await exists(LINE, line)).toBe(true);
+      });
+    }
+    it('security/explain: the holder may not edit the detail', async () => {
+      const { line } = await sharedMaster();
+      expect(await explainOf(LINE, 'update', line, holder())).toBe(false);
+    });
   });
 
   it('by filter, one predicate update: the shared row, the queued row and the owned row move, a row with no basis stays', async () => {

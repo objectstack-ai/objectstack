@@ -42,7 +42,10 @@
  * for a caller holding the bit on the object, only where the bypass `allow`
  * replaced the floor (`dropPlatformOwnershipFloor`), and only where an
  * authored term stands beside the floor: elsewhere the bypass `allow` admits
- * the row and the answer changes nothing. Not asked for a delegated write
+ * the row and the answer changes nothing. Not asked by the master gate of a
+ * `controlled_by_parent` detail (ADR-0055): an `edit` share on the master gives
+ * the holder no write of its details, which keep the answer they had. Not
+ * asked for a delegated write
  * (`onBehalfOf`): a holder acting as delegator gains nothing from an `edit`
  * share or the queue here, and the delegated write keeps the composition as it
  * stood (the narrower answer).
