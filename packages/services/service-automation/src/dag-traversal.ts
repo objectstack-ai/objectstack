@@ -43,6 +43,7 @@ import {
 } from './engine.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { RunModule } from './engine-run.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -193,11 +194,11 @@ export interface DagTraversalHost {
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
-    readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
+    readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'];
-    readonly traverseNext: AutomationEngine['traverseNext'];
+    readonly traverseNext: RunModule['traverseNext'];
     readonly logger: AutomationEngine['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
@@ -206,13 +207,13 @@ export interface DagTraversalHost {
     readonly flows: AutomationEngine['flows'];
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
-    readonly nextRunId: AutomationEngine['nextRunId'];
+    readonly nextRunId: RunModule['nextRunId'];
     readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly seedRunVariables: AutomationEngine['seedRunVariables'];
     readonly resolveRunContext: AutomationEngine['resolveRunContext'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
-    readonly recordLog: AutomationEngine['recordLog'];
-    readonly finishRefusedRun: AutomationEngine['finishRefusedRun'];
+    readonly recordLog: RunModule['recordLog'];
+    readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];

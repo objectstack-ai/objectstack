@@ -31,6 +31,7 @@ import {
     type StepLogEntry,
     type SuspendedRun,
 } from './engine.js';
+import type { RunModule } from './engine-run.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -46,19 +47,19 @@ import {
  */
 export interface RunHistoryHost {
     readonly listRunsPage: AutomationEngine['listRunsPage'];
-    readonly executionLogs: AutomationEngine['executionLogs'];
+    readonly executionLogs: RunModule['executionLogs'];
     readonly store: AutomationEngine['store'];
-    readonly suspendedRunToLogEntry: AutomationEngine['suspendedRunToLogEntry'];
+    readonly suspendedRunToLogEntry: RunModule['suspendedRunToLogEntry'];
     readonly logger: AutomationEngine['logger'];
-    readonly runRecordToLogEntry: AutomationEngine['runRecordToLogEntry'];
+    readonly runRecordToLogEntry: RunModule['runRecordToLogEntry'];
     readonly suspendedRuns: AutomationEngine['suspendedRuns'];
     readonly cacheOnlySuspensions: AutomationEngine['cacheOnlySuspensions'];
     readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
-    readonly maxLogSize: AutomationEngine['maxLogSize'];
-    readonly runSummaryLog: AutomationEngine['runSummaryLog'];
-    readonly compactStepsForHistory: AutomationEngine['compactStepsForHistory'];
+    readonly maxLogSize: RunModule['maxLogSize'];
+    readonly runSummaryLog: RunModule['runSummaryLog'];
+    readonly compactStepsForHistory: RunModule['compactStepsForHistory'];
     readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
-    readonly recordLog: AutomationEngine['recordLog'];
+    readonly recordLog: RunModule['recordLog'];
 }
 
 /** The body of {@link AutomationEngine.listRuns}, moved unedited; that method's docblock is its contract. */

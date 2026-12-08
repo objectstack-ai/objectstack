@@ -65,6 +65,7 @@ import {
     type SuspensionReleaseReason,
 } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { RunModule } from './engine-run.js';
 
 /**
  * The members the moved bodies read, each typed as the member itself, so a
@@ -104,7 +105,7 @@ export interface RunResumeHost {
     readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
     readonly journalConsumedSuspension: AutomationEngine['journalConsumedSuspension'];
     readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
-    readonly recordLog: AutomationEngine['recordLog'];
+    readonly recordLog: RunModule['recordLog'];
     readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
     readonly claimAdvance: AutomationEngine['claimAdvance'];
     readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
@@ -115,7 +116,7 @@ export interface RunResumeHost {
     readonly resuming: AutomationEngine['resuming'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
-    readonly creditChildRun: AutomationEngine['creditChildRun'];
+    readonly creditChildRun: RunModule['creditChildRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly watchLateBranches: AutomationEngine['watchLateBranches'];
     readonly buildSubflowResumeSignal: AutomationEngine['buildSubflowResumeSignal'];
@@ -123,9 +124,9 @@ export interface RunResumeHost {
     readonly cloneVariablesAtPause: AutomationEngine['cloneVariablesAtPause'];
     readonly resolveDecisionSegmentContext: AutomationEngine['resolveDecisionSegmentContext'];
     readonly executeNode: ExtensionsModule['executeNode'];
-    readonly traverseNext: AutomationEngine['traverseNext'];
+    readonly traverseNext: RunModule['traverseNext'];
     readonly bubbleToParent: AutomationEngine['bubbleToParent'];
-    readonly finishRefusedRun: AutomationEngine['finishRefusedRun'];
+    readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly failAncestors: AutomationEngine['failAncestors'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
     readonly recoverStoredFlow: AutomationEngine['recoverStoredFlow'];
