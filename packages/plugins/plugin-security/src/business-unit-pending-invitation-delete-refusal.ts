@@ -30,7 +30,7 @@
  * engine's own `DELETE_RESTRICTED` follows; the object is named either way.
  */
 
-import { renderOperationMessage } from '@objectstack/spec/system';
+import { renderOperationMessage, type ObjectLike } from '@objectstack/spec/system';
 
 /** The object whose delete is judged. */
 export const BUSINESS_UNIT_OBJECT = 'sys_business_unit';
@@ -66,7 +66,7 @@ export interface PendingInvitationRefusalWording {
   /** A deployment's `errors.<key>` override lookup (the i18n service's `t`). */
   translate?: (key: string, locale: string, params?: Record<string, unknown>) => string;
   /** The object document with its labels in `locale` (the metadata route's translator). */
-  labelsIn?: <T extends { name: string; label?: string; fields?: Record<string, unknown> }>(doc: T, locale: string) => T;
+  labelsIn?: <T extends ObjectLike>(doc: T, locale: string) => T;
 }
 
 /**
@@ -130,7 +130,7 @@ function labelsFor(
   wording: PendingInvitationRefusalWording,
   locale: string | undefined,
 ): { object: string; dependentObject: string; field: string } {
-  const declared = (name: string) => {
+  const declared = (name: string): ObjectLike => {
     const schema = (typeof engine.getSchema === 'function' ? engine.getSchema(name) : undefined) as any;
     return {
       name,
@@ -142,7 +142,7 @@ function labelsFor(
       ),
     };
   };
-  const inLocale = <T extends { name: string; label?: string; fields?: Record<string, unknown> }>(doc: T): T =>
+  const inLocale = (doc: ObjectLike): ObjectLike =>
     locale && wording.labelsIn ? wording.labelsIn(doc, locale) : doc;
   const unit = inLocale(declared(BUSINESS_UNIT_OBJECT));
   const invitation = inLocale(declared(INVITATION_OBJECT));
