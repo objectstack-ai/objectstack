@@ -17,6 +17,13 @@
  * without one; `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns a missing URL into a
  * failure, as in the sibling live files. MySQL runs in its own database,
  * derived from this file's path (`currentLiveMysqlDatabase`).
+ *
+ * The name carries `live-mysql` on purpose: the temporal-conformance job's
+ * metadata-protocol step selects its files by the substrings `live-mysql` and
+ * `live-postgres` (vitest positionals, OR-ed), and that step is the one that
+ * hands this file both URLs and `OS_EXPECT_LIVE_DIALECT_MATRIX=1`. Under its old
+ * `.live-dialects` name no step selected it, so both live cells were named skips
+ * everywhere. Renaming it out of both substrings drops it from that step again.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
