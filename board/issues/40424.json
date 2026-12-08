@@ -1,0 +1,33 @@
+{
+  "number": 40424,
+  "kind": "pull_request",
+  "title": "feat(platform-objects): notify a task's assignee in-app when someone else assigns it",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T12:29:10Z",
+  "updated_at": "2026-12-08T12:31:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40424",
+  "body": "Fixes #40326\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：员工在任务里被别人指派（新建时指派或改派）后，铃铛里会收到一条用自己语言写的站内通知，点开直达这条任务；自己指派给自己不提醒。\n- 为什么做：老板日常派活走查发现被指派人完全收不到提醒，只能自己翻我的任务；平台自带任务对象，提醒由平台发。\n- 出错会怎样：最坏是被指派人收不到或多收一条提醒，任务本身照常保存；可以在个人通知偏好里关掉这个主题，也可以直接撤回本改动。\n- 要你做什么：确认主题名沿用 task.assigned（与示例应用的指派提醒流程共用同一个主题，关一次两边都静音），还是改成平台专属的名字。\n\n## What changes\n\n- `@objectstack/platform-objects`: `installWorkObjectHooks` takes an optional third argument. With a `getMessaging` getter it also installs an `afterInsert` and an `afterUpdate` hook on `sys_task` that send the assignee's notice through the messaging service's `emit` (ADR-0030 single ingress): audience the assignee, `source` the task (the service derives the `/sys_task/ID` link the inbox row carries, so the notice opens the task), `keyedText` title `messages.taskAssignedTitle` rendered per recipient in their language, English literal in `payload.title`. Nobody is told when the assignee is the writer (a create with no assignee takes the field's `current_user` default), when an update leaves `assignee_id` unchanged or does not write it, on an unassignment, or on a write whose session carries `skipTriggers`/`skipAutomations` (a package seed replay). A send fault never fails the write; it is logged at `warn`.\n- `PlatformObjectsPlugin.start()` passes a lazy `ctx.getService('messaging')` getter (the plugin-audit / plugin-approvals seam), resolved per write, so messaging registering after this plugin is fine and a kernel without it still boots and saves tasks. No package dependency on service-messaging (that would be a cycle).\n- The topic string lives in ONE exported constant, `TASK_ASSIGNED_NOTIFICATION_TOPIC = 'task.assigned'`, beside `TASK_ASSIGNED_NOTIFICATION_TEXT` and `TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR`.\n- **Topic shared with the showcase flow.** `task.assigned` is also the topic of `showcase_task_assigned_notify` (`examples/app-showcase/src/automation/flows/index.ts:169`, on `showcase_task`). One preference row therefore mutes both the platform's `sys_task` notice and that flow (and any app flow that copied the string). The maintainer may still switch to a platform-scoped name; it is one constant.\n- `@objectstack/service-messaging`: `MessagingServicePlugin` registers `TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR` beside `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, so the topic is listed (and mutable) in My notification preferences; `translations/messages.ts` spreads the texts as its `en` entries and carries them in the other ten shipped locales.\n\n## Tests\n\n<details><summary>Per-package runs on head 17f0d13b</summary>\n\n- `pnpm --filter @objectstack/platform-objects test`: Test Files 141 passed, Tests 2523 passed.\n- `pnpm --filter @objectstack/service-messaging test`: Test Files 92 passed, Tests 1233 passed.\n- `pnpm --filter @objectstack/platform-objects --filter @objectstack/service-messaging typecheck`: exit 0.\n- New pins: `work-objects.test.ts` top-level describe \"the task assignee notice (task.assigned)\" (install only with a getter; create for another notifies with the task as source; reassign notifies the new assignee; self-assign on create and update does not; unchanged or unwritten assignee does not; unassign and seed replay do not; no messaging or a refused send never fails the write) plus two plugin-start pins (hook list incl. the notice; messaging resolved at write time, not at start). `task-assigned-notification.integration.test.ts`: real ObjectQL + SQLite, real hooks, real MessagingService + inbox channel: zh-CN assignee gets the zh-CN title and `action_url` `/sys_task/ID`; reassign notifies; muted preference suppresses (control notified); descriptor renders translated in all 11 locales. `slack-channel-composition.test.ts` now pins `task.assigned` among the plugin's registered topics served by the preference options door.\n- Ablation: hooks.ts notice install short-circuited + descriptor dropped from the plugin, rebuilt: 6 platform-objects tests and 4 service-messaging tests red; restored, green. Mute pin ablated by skipping the preference row: red.\n\n</details>\n\n## Acceptance notes\n\n- `skipTriggers`/`skipAutomations` suppress the notice: a seed replay creating assigned tasks would otherwise fill inboxes. This reads the session flags the engine already carries; no new key.\n- The notice is emitted from an after-write hook, like the comment mention/reply notices; a later after-hook veto that rolls back the write does not recall an already-sent notice (same posture as those precedents).\n- Completion notifying the creator is out of scope (card text).\n\n## Verification\n\n<details><summary>Gates on head 17f0d13b</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands`: 76 families; 73 run locally, all exit 0 (incl. `check:i18n` after building its declared closure: \"all bundles in sync\"). NOT MEASURED, left to CI: `check:dual-build-cjs-loads` (PREREQUISITE NOT MET, needs every package's dist), `check:query-options-erasure` and `check:type-check-debt` (repo-wide, exceeded a 300 s local cap). `--ran` reconciliation: \"76 derived famil(ies) accounted for — 73 run, 3 NOT-MEASURED\".\n\n</details>\n\nRead first: `packages/platform-objects/src/work/hooks.ts` (`taskAssigneeToNotify`, `assignmentNoticeOf`: the who-to-tell decision), `packages/platform-objects/src/plugin.ts` (the lazy getter in `start()`), `packages/services/service-messaging/src/messaging-service-plugin.ts` (registration).\n\nTwo-minute check: `pnpm --filter @objectstack/service-messaging exec vitest run src/task-assigned-notification.integration.test.ts` — expect 4 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5\n"
+}

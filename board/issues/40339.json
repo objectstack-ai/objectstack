@@ -12,7 +12,7 @@
   },
   "labels": [
     "documentation",
-    "size/xs",
+    "size/s",
     "skip-changeset"
   ],
   "assignees": [
@@ -21,7 +21,7 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-08T05:49:52Z",
-  "updated_at": "2026-12-08T07:36:47Z",
+  "updated_at": "2026-12-08T13:59:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,

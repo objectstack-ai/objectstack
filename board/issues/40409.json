@@ -1,0 +1,37 @@
+{
+  "number": 40409,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a new report or object in a code-defined app's customization package joins that app's menu",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T11:24:50Z",
+  "updated_at": "2026-12-08T13:16:24Z",
+  "closed_at": "2026-12-08T13:16:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T13:16:22Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40409",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBJfNDvQgyKyhDe1jrXX4zyj)_\n\nFixes #40373\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在代码定义或已安装的应用里(比如示例应用)新建报表,或在应用搭建里给这类应用新建对象,保存后会自动出现在打开设计器时所在应用的菜单里;之前保存了,菜单里却找不到。\n- 这是上一张「新建报表自动进菜单」修复的后续,按 Warren 12-08 的裁定把代码定义的应用也补上,替找不到新报表和新对象的业务人员解决。\n- 菜单保存失败时(比如应用有未发布的改动),报表或对象照常保存,只弹一条提示说菜单没改,可以去设计模式里手动加;菜单项是一次普通的定制改动,随时能在设计模式里删掉。\n- 无。\n\n## What changes\nRuling applied (zone owner Warren, 2026-12-08T08:55Z, 「要,加进当前应用菜单(推荐)」, consequence: 「报表存在该应用的定制包里时,也自动加到你打开设计器时所在应用的菜单;新建对象按同一规则处理」).\n\n- `newObjectJoinsAppMenu.ts`: `addNewItemToAppMenu` takes an optional `openedIn`, the route key (app name or package id, ADR-0048) of the app the designer was opened from. When the item's package is a customization pair (`customizationBasePackageId` from `@objectstack/spec/kernel`), the join reads the BASE's apps (the pair holds none, which is why it always answered `no-app` before) and picks `openedIn` when it is one of them, matched as Studio's Back-to-app matches the remembered app (`rememberedPackageApp`: by name, else the base's package id picks its first app). With no match it falls back to the existing one-app rule over the base's apps. The menu is written through the same `saveAppMenu` with the base as `packageId`; for a read-only base, `prepareAppMenuSave` already writes it as the base app's override in the pair (draft under the first-write pin, then publish). There is no second writer.\n- Outside a pair nothing changes: `openedIn` picks nothing there, and a package with several apps still leaves the menu alone.\n- `ReportNewPage.tsx`: passes the routed app (`appName`) as `openedIn`.\n- `MetadataListCreateDialog.tsx`: the object create no longer skips the join when it writes into a pair (`if (!inPair)` removed). It passes `readAppReturnPage()?.app`, the app page Studio was entered from (the same record Studio's Back-to-app and its report/dashboard open rule read).\n- Docs: the report paragraph of `plugin-dashboard.mdx`. Changeset: `@object-ui/app-shell` patch.\n\n## Tests\n- `newObjectJoinsAppMenu.report-39530.test.ts`, new top-level describe (real join and `saveAppMenu`, fake doors), for a pair `com.example.crm.custom` of a read-only base:\n  - the report joins the `openedIn` app among several, saved in the pair with `overrides: { package: base, basedOn }`;\n  - `openedIn` equal to the base's package id picks the first app;\n  - an object with no `openedIn` joins the base's one app;\n  - several apps with no `openedIn`, or with an `openedIn` that is not one of them, write nothing;\n  - an entry already there writes nothing;\n  - CONTROL: outside a pair, `openedIn` does not pick among several apps.\n- `ReportNewPage.joinsAppMenu-39530.test.tsx`, new describe: with the app's package read-only, the report is saved in the pair, the base's apps are listed, and the routed app `crm` (one of two) gets the menu entry, saved and published in the pair as an override. CONTROL: the same two apps in a writable package leave the menu.\n- `MetadataListCreateDialog.pairCreate-36897.test.tsx`: the pair create now calls the join with the pair package and the remembered app (`hr_service`), or `openedIn: null` when Studio was opened directly.\n- zh-CN strings checked: no new text. The existing `engine.studio.data.appMenu.*` outcomes (zh: 「已创建，但没能加入应用「{app}」的菜单…」) read correctly for a code-defined app.\n\n<details><summary>Readings (HEAD 7399ef1f)</summary>\n\n- Targeted run: `pnpm exec vitest run --maxWorkers=2` over the join, ReportNewPage and MetadataListCreateDialog test files: `Test Files 6 passed (6)`, `Tests 58 passed (58)`.\n- `pnpm --filter @object-ui/app-shell type-check` (src plus `tsconfig.test.json`): exit 0.\n- Ablation 1: `const base = customizationBasePackageId(packageId)` replaced with `null` (via `ablation-replace.mjs`). 7 went red (the 6 pair pins in the join file plus the ReportNewPage pair pin) and 11 stayed green, both CONTROLs among them; restore verified by blob equal to HEAD.\n- Ablation 2: the `openedIn` pick disabled. 3 red (opened-from app among several, package-id route, ReportNewPage routed app) and 15 green; restored. The first attempt was a no-op that the tool refused (the replacement contained the anchor). It was re-run with a non-overlapping replacement.\n</details>\n\n## Acceptance notes\n- Screenshots before/after: in PR comment 7517380615 (7 shots, `examples/app-starter`, package `com.example.starter` read-only so saves land in `com.example.starter.custom`; 1440x900, 2x, light, zh-CN): report save before/after, reload before/after, Studio new object before/after, and the stored object. Before = this head with the three app-shell source files put back to merge base 7ba99a03; after = 7399ef1f.\n- Studio's object create knows the app it was opened from only through the in-memory app-page record (`readAppReturnPage`). A Studio URL opened directly (new tab, reload) has none, so a base with several apps then leaves the menu alone (one-app fallback).\n- The \"opened from\" pick applies only to the customization-pair case the ruling covers. A writable package with several apps still skips the join, even when the builder was opened inside one of them. That asymmetry is deliberate scope, not filed.\n- The `unit` vitest project shares a module graph per worker (`isolate: false`). A first version put these pins in a new file that loads the join unmocked. In one combined run that made the existing `doors that cannot be made` case (which `vi.mock`s `consoleAppMenuDoors`) receive the real doors. The pins now live in that mocked file. 12 seeded shuffles of the join files then passed, but one earlier unseeded shuffle failed once with its log lost, so this is recorded rather than claimed fixed.\n\n## Verification\n- Read first: `newObjectJoinsAppMenu.ts` (the `base` / `opened` hunk is the risk), then `MetadataListCreateDialog.tsx` (the join now also runs for a pair create).\n- Two-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/views/studio-design/newObjectJoinsAppMenu.report-39530.test.ts`. Expect 11 tests passing, including the seven in the `customization package` describe.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfzdcuceMW619uMaVT\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfzdcuceMW619uMaVT)_\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfzdcuceMW619uMaVT -->\n"
+}

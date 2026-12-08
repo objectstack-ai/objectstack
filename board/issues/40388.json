@@ -1,0 +1,32 @@
+{
+  "number": 40388,
+  "kind": "issue",
+  "title": "Boot census line says no read serves a doc row beside two enabled holders, but those reads serve the environment's entry",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T10:17:26Z",
+  "updated_at": "2026-12-08T11:16:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40388",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nAn out-of-scope finding from the dev on PR #40372 (merged 2026-12-08T10:14Z, `Fixes #38952`). The L2 record 7512770308 (section ③) notes it has no carrier card and escalates it to the seat to file.\n\n## What is wrong\n\nAt boot, the census line for a package-less doc row sitting beside TWO enabled holders says no read serves the row. The reads that name no package do serve the environment's entry for that slot. So the census line misdescribes what a caller gets.\n\n## Done when\n\nThe census line states what the reads actually serve for the two-holder case, with a pin test beside the existing census tests in `packages/metadata-protocol`.\n\nRe-check: grep the census message for the doc two-holder case in `packages/metadata-protocol/src/` and compare it with what `GET /api/v1/meta/doc/NAME` answers in that state."
+}

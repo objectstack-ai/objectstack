@@ -1,0 +1,36 @@
+{
+  "number": 40380,
+  "kind": "issue",
+  "title": "pm-dispatch skill: a zone queued behind an unmerged PR is not woken when that PR merges",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T09:37:10Z",
+  "updated_at": "2026-12-08T11:37:00Z",
+  "closed_at": "2026-12-08T11:10:28Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40380",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYmXuqzWbi5Q6qme4p1\n\nFiling gate: category ③ (a task the maintainer assigned) · Source: maintainer — os-justin, typed in the seat's project thread at 2026-12-08T09:34:01Z: 「立卡改技能」 (file a card and change the fleet skill for the gap below).\nGrade: `area:fleet · Task · p2 · reach: every zone thread under a pm-dispatch seat that queues a card behind another PR · read (skill text on origin/main 61657d9c)`\n\n## What happened\n\n- The `area:workflow` zone under seat `repo:objectstack@os-justin` dispatched every card it could at 06:32Z and stopped.\n- The remainder (a) of #38959 was serial behind #40233 (same `packages/formula` files). #40233 merged at 05:52Z; the zone's last round ended at 06:32Z with the card still listed as waiting, and the zone held nothing that would wake it again.\n- The card was claimed at 09:35Z, after the coordinator reminded the zone by hand: about three hours of idle wait on a ready card.\n\n## The gap in the skill text\n\n- `references/area-lease.md` tells a zone to queue a card after the PR that `overlap-check.mjs` lists, and to check `Pre-claim deps:` (`Blocked-by:`, \"after #N\") are merged before claiming. It says nothing about who wakes the zone once that PR merges.\n- `SKILL.md` says a project seat wakes on PR subscriptions plus its own patrol routine, with no `send_later` chain. A zone thread is a project thread but holds no subscription to the PR it waits on, so the merge event reaches nobody in the zone.\n- The seat's \"every round, check each zone\" line only runs when the seat itself wakes.\n\n## Proposed fix (skill text only)\n\n1. A zone that queues a card behind an unmerged PR (overlap exit 1, an unmerged `Pre-claim deps:` target, or a serial queue) reads that PR's state before it ends the turn (already merged: claim now) and otherwise subscribes to it in the same turn, so the merge event wakes it; on that wake it re-runs the three pre-claim checks and claims. Waiting is that subscription, never \"dispatched everything, so stop\". This matches the existing wake model (subscriptions, no `send_later` chain).\n2. Backstop: in the seat's per-zone round check, a zone whose waited-on PR has merged while the zone stayed idle is knocked that round.\n\n## Readers\n\n- Zone threads (`area-lease.md`, zone rules), at every queue-behind decision.\n- The seat, in its per-zone round check.\n\n## Dedupe\n\nSearched `repo:objectstack-ai/objectstack is:issue` for \"zone wake merge\", \"zone idle merged PR\", \"area-lease serial wake\", \"send_later zone\", \"zone subscribe PR\": 0 cards on this gap. Nearest: #39864 (seat retrospective, seven proposals), which covers zone write rights and hop count, not wake-on-merge.\n\n## Acceptance\n\n- `area-lease.md` carries the two rules above; ratchet, id-lint and governed-prose gates green.\n- The PR is a governed `.claude/**` rule change: it lands by the maintainer's hand after L1 and L2."
+}

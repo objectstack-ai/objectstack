@@ -1,0 +1,33 @@
+{
+  "number": 40386,
+  "kind": "issue",
+  "title": "[Decision] Metadata list ?object= on the 17 types that reach objects indirectly: filter, refuse, or leave unread",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T10:14:53Z",
+  "updated_at": "2026-12-08T12:20:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40386",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nFollow-up owed by PR #40343 (merged 2026-12-08T10:12Z, `Fixes #39708`). That PR ruled `GET /api/v1/meta/TYPE?object=NAME` per type: 13 types filter, 9 refuse, and 17 types were left unruled. The PR body's \"Forks\" section and its line \"The 17 forks are not decided here\" name this card.\n\n## The open question\n\nOn these 17 list types, `?object=` is still neither read nor refused: it answers every item with `200`, the silent-drop shape #39708 fixed elsewhere.\n\n`agent`, `analytics_cube`, `api`, `app`, `book`, `dashboard`, `field`, `flow`, `hook`, `job`, `package`, `permission`, `position`, `queue`, `report`, `skill`, `translation`\n\nEach reaches objects, but not one object at one key of the listed item. It reaches them through arrays, wildcards, nested config, or other items at one or more hops. Per type (from PR #40343's Forks section):\n\n- `hook`: `object` is one object, an array, or `'*'`.\n- `flow`: record-triggered flows bind their object in the start node's `config.objectName`; other flows bind none.\n- `api`: only `object_operation` endpoints name an object (`objectParams.object`); a `flow` endpoint reaches one through its flow.\n- `report`: bound to a dataset, which binds the object.\n- `dashboard`: every widget binds a dataset, which binds the object (corrected per analysis 7513905489 P3; widgets no longer bind an object of their own).\n- `permission`, `translation`: one item covers many objects.\n- `app`: each object navigation item names its own object.\n- `field`: a row is named `object.field`; a stored row whose body states its column name carries the object only on the stored row's name.\n- `job`: a pull job names a mapping, which binds the object.\n- `skill`: names its context pack, which binds the object; its tools may reach others.\n- `analytics_cube`: base object in `sql`, or a statement; `joins` reach other cubes.\n- `agent`: skills, which reach objects through context packs and tools (two hops).\n- `position`: permission sets, which grant on objects.\n- `queue`: members name positions, then permission sets (three hops).\n- `book`: `audience.permissionSet`.\n- `package`: manifest seed datasets (`manifest.data[].object`).\n\nThe dev's proposal, carried here unruled: membership filters for `hook` and `flow`, refusal for `report`, `dashboard`, and `api`. The rest are open.\n\nGoverning text: PR #40343's ADR-0087 semantic entry `meta-list-object-and-id-filter-ruled-per-type`, and the claim rule recorded on #39708 (claim 7505968373): a type whose items bind an object, directly or through other items they name with no hop limit, is filtered or a fork, never refused.\n\n## Status\n\nRuled B, recorded in comment 7514472108; the analysis is 7513905489. Dispatch follows that record.\n\nRe-check: `grep -n \"META_LIST_OBJECT_FILTER_UNRULED\" -A20 packages/rest/src/meta-list-object-filter.ts` (the 17 names while unruled).\n"
+}

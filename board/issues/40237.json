@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-justin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T00:30:10Z",
-  "updated_at": "2026-12-08T01:17:14Z",
+  "updated_at": "2026-12-08T13:54:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40237",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2Ad9cC79Kxy2KTifZNg\n\nCategory: Task (follow-up of PR #40231, scope addition item N1 on #39731, contract review 7416563447 on PR #39729)\nGrade: p2, the same as its parent #39731.\n\n## What\n\nPR #40231 adds the stored pass that renames a customer's unsuffixed pair validation rule to `NAME__c` (`os migrate meta --stored`). The ADR-0087 semantic entry `packages/spec/src/migrations/entries/semantic/19.pair-validation-rule-suffix.ts` still tells the upgrader that \"the rename is the row's owner's to save\". That is no longer true: the stored pass now does it, leaving only clashes and held `__c` names as TODOs.\n\n## Done when\n\nThe entry's header comment and its prescription say that `os migrate meta --stored --apply` renames each such rule, and that only a clash or a held `__c` name is left for the author. Its semantic-relevance pins are updated to match.\n\n## Premise (re-check before dispatch)\n\n`grep -n \"owner's to\" packages/spec/src/migrations/entries/semantic/19.pair-validation-rule-suffix.ts` still matches on main once PR #40231 has merged.\n\nBlocked-by: #39700"

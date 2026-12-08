@@ -1,0 +1,36 @@
+{
+  "number": 40377,
+  "kind": "pull_request",
+  "title": "docs(layout-dsl): state both record:related_list columns spellings",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T09:19:19Z",
+  "updated_at": "2026-12-08T12:24:39Z",
+  "closed_at": "2026-12-08T12:24:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T12:24:37Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40377",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB5HZfw8B8wuiditCTTWB6Pq)_\n\nFixes #39240\nFixes #39765\n\n## 维护者速读\n- 文档里关于关联列表 `columns` 的说明改对了:两种写法(字段名字符串、或带 `field` 的列对象)都可用,原文误称只能写字符串。\n- 属于文档与实际校验规则不一致的修正,纯文字。\n- 读者按旧文档会误以为列对象会被拒;可直接撤回。\n- 无需你做任何事。\n\n## What changes\n`content/docs/protocol/objectui/layout-dsl.mdx`: the `record:related_list` `columns` sentence now states both spellings (all strings, or all `ListColumn` objects with `field` required), one per list, matching the `describe()` on `RecordRelatedListProps.columns` in `packages/spec/src/ui/component.zod.ts`. Inline-edit props (`type`/`editable`/`formula`) remain stated as not list properties.\n\n## Tests\nDocs only. `node scripts/check-docs-section-name.mjs` exit 0; `pnpm check:docs-single-h1` exit 0. No changeset: docs under `content/docs/**` (not `releases/`) are not in any package `files[]`.\n\n## Acceptance notes\nPage is hand-written (not generated).\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfBnZz22AArdBQswyL -->\n"
+}

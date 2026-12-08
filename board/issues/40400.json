@@ -1,0 +1,30 @@
+{
+  "number": 40400,
+  "kind": "issue",
+  "title": "Approval request page shows each changed field as \"prior value → requested value\"; fix the roll-back guidance in the automation skill",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-08T10:57:12Z",
+  "updated_at": "2026-12-08T11:15:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40400",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session of the owner walkthrough (segment 7, approvals), choosing option A after a comparative analysis of mainstream platforms, verbatim: 「A」. (part of option A's screen, and the guidance the analysis found wrong).\nBlocked-by: #40399, for item 1 only (it stores the prior values the page reads). Item 2 does not wait.\nDedupe: `approval request prior value diff` 100 hits (broad), none open on the approver's view of what changed.\n\nGrading: `area:workflow` · Feature · p2 · evidence: code read at `9d6088cf89`, measured on the walkthrough.\n\n## Problem\nOn the approval request page the approver sees the submitted record and an 「已改动 / 当前值」 marker, but that marker compares the submitted snapshot with the record's current value (`ui/packages/app-shell/src/views/approval-decision/SubmittedRecord.tsx:32-37`, `:476-505`); it never shows what the submitter changed. In the walkthrough the owner approving a discount saw 「折扣 15%」 and could not tell it had been 0 before; the inbox row shows no value at all.\n\n## Asked\n1. For a record-update-triggered request, each field the triggering save changed is shown as 「原值 10% → 申请值 25%」 at the top of the submitted content, rendered as the record page renders that field (percent, currency, option label); the inbox row may show the first changed field.\n2. `skills/objectstack-automation/references/state-machines-and-approvals.md:362` (\"Roll back on reject — route the reject edge as a back-edge…\") is rewritten to say what the platform restores once the restore card lands and what remains the author's; add the application-level \"requested value\" recipe (a `requested_<field>` the submitter edits, copied to the real field on the `approve` edge) for the case where even a pending value must not be visible to reports.\n3. mockup owed for item 1.\n\n## Business reason\nAn approver who cannot see what changed approves blind; this is the screen every approval decision is made on. Reader: console approval decision views (`ui/`) plus the automation skill docs.\n"
+}

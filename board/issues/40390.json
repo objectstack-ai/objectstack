@@ -1,0 +1,37 @@
+{
+  "number": 40390,
+  "kind": "pull_request",
+  "title": "refactor(plugin-approvals): move the kept-runs reading and between-steps helpers out of approval-service.ts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T10:40:45Z",
+  "updated_at": "2026-12-08T13:29:17Z",
+  "closed_at": "2026-12-08T13:29:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T13:29:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40390",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxYAYBKhcKJpsKLrRu8LCodqv)_\n\nPart of #38665 (step 0a-4b, the second half of 0a-4: pre-class declarations; the class is untouched. 0a-5 and every class-method step stay on the card.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，审批服务内部代码整理，行为不变。\n- 为什么做：审批服务拆分系列的一步，把巡检时记录\"已读过哪些流程运行\"的台账和步骤间标记的辅助函数挪到独立小文件。\n- 出错会怎样：卡住审批请求的巡检判断可能出错；整包测试全过，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nMove-only, under ruling 7310432861 and claim amendment 7507060548 (split clause). Built by an isolated os-dev at effort high. Three new leaf modules; none imports `../approval-service.ts`.\n\n| Moved declaration | To |\n|---|---|\n| `RUNS_READ_KEY`, `KEEP_RUNS_READ_ATTEMPTS`, `RunsRead`, `stoodState`, `BLIND`, `runsReadOf`, `sameRunsRead`, `keptAsEnded`, `RunsFound`, `noRunsFound`, `passedWithNoRow`, `runsReadAfter`, `ApprovalRunRead`, `ApprovalJudgement` | `approval-service/runs-read.ts` |\n| `StampedNode`, `stampOf`, `standsBetweenSteps`, `isMarked`, `abandonedNoteText`, `refusedMirrorNoteText`, `declaredOptionValues`, `holdsDeclaredValues`, `bodyHoldsNode` | `approval-service/between-steps.ts` |\n| `parseJson` (shared: 30 call sites in the class and `stampOf` / `runsReadOf` use it) | `approval-service/parse-json.ts` |\n\n- Cut on origin/main 61657d9c3: lines 519-884 (`parseJson`, then `RUNS_READ_KEY` through `bodyHoldsNode`); `uid` stays. 13,890 -> 13,551 lines.\n- No name in the range was exported, so nothing is re-exported; the service file's export lines are unchanged, `src/index.ts` and `package.json` untouched. `SINGLE_OPTION_TYPES` / `MULTI_OPTION_TYPES` leave the service file's import (only `between-steps.ts` reads them).\n- Moved bodies match the removed text byte for byte once the added `export` is set aside (checked by the dev and again by a line-multiset diff in the thread).\n- Net growth past the move: `runs-read.ts` +19 (header, 8-line import block, blanks), `between-steps.ts` +12, `parse-json.ts` +7; the service file +28 import lines.\n\n**Only non-move edits: the two L1 nits folded from #40348 (record 7508945952)**\n1. Stale `{@link}` targets: `status-mirror.ts:12` rewords `{@link ApprovalService.mirroredStatusValue}` to backticked text (comment only); `run-step-log.ts:11` adds `import type { RunsRead, stoodState } from './runs-read.js'` so its links at :103 and :139 resolve. That is a type-only import, erased at runtime; `runs-read.ts` imports values from `run-step-log.ts`, so the two files reference each other by type only.\n2. `stepLogCut`'s `skipped` term is now pinned: a new case in `approval-service-prelude-run-step-log.test.ts` ('counts a skipped step as a logged step, on every node of the summary'). Ablation: dropping `+ (Number(n?.skipped) || 0)` from the sum on disk turns that file red (`Tests  1 failed | 25 passed (26)`); restored, clean tree.\n\n## Tests\n\n- New `approval-service-prelude-runs-read.test.ts`: `Tests  31 passed (31)`, driving each moved function through its module.\n- `approval-service-prelude-run-step-log.test.ts`: `Tests  26 passed (26)` (25 + the skipped-term case).\n- Package suite at head 3edc78df9: Test Files 155 passed (155), Tests 2622 passed (2622).\n\n## Acceptance notes\n\n- 1,109 changed lines (+741 / -368), over the ~1,000 target: the source move is 441 changed lines; the rest is the 292-line behaviour test and the changeset.\n- `runs-read.ts` keeps two moved `{@link ApprovalService.keepRunsRead}` / `{@link ApprovalService}` links that cannot resolve from a leaf (a leaf may not import the service file); left verbatim under move-only, same class as the earlier modules' links.\n\n## Verification\n\nRead first, by risk: the import block of `approval-service.ts` (three new import groups, one shortened); `approval-service/runs-read.ts` (`runsReadAfter`, `passedWithNoRow`); `run-step-log.ts:11` (the type-only import).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-service-prelude-runs-read.test.ts` -> `Tests  31 passed (31)`.\n\n<details><summary>Local gates at head 3edc78df9</summary>\n\n- Closure build and full workspace build (125/125), exit 0.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"Run reconciliation — 77 derived, 77 run, 0 NOT-MEASURED, 0 UNRUN.\" Every line exit 0, including the tenant-audit census, system-context census, objectql-double-limit, slot-lookup and query-options-erasure.\n- `check-platform-checklist --changed-from origin/main`: OK, 20 anchors, 0 lost. `check-nul-bytes`: OK.\n\n</details>\n\nLine budget: 1,109 changed lines (+741 / -368) across 9 files, under 3,000.\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnu8pxC2sQHEwHYXN5 -->\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 40423,
+  "kind": "issue",
+  "title": "Report drill: a dotted relationship path in the report's own filter is passed to the list unchanged, so the drilled list refuses its query",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T12:21:59Z",
+  "updated_at": "2026-12-08T13:21:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40423",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfzdcuceMW619uMaVT\n\nFiling gate: ① product defect · Source: fleet (out-of-scope finding of the #40381 dev, report 7516592684 on #40381; PR #40417 fixes the dashboard half only)\nGrading: area:data · Bug · p2 · reach: read at `origin/main` 1eaaf6fa — the same public refusal #40381 measured (`GET /api/v1/data/OBJECT` with `{\"parent.order.status\":{...}}` answers 400, dotted-path refusal), reached here from a dataset-bound report's drill. Same grade as the dashboard sibling #40381 (triage 7513681704: loud failure, no wrong numbers, needs a filter on a relationship path).\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open report drill dotted runtimeFilter` (2 hits: #40381, the dashboard sibling whose PR #40417 closes it and leaves this file alone; #6015, a seat post). Words: 'report drill runtimeFilter dotted path', 'DatasetReportRenderer nested-relation drill', 'emitBucketDrill runtimeFilter'\n\n## 维护者速读\n- 是什么：报表（基于数据集）上点钻取，如果报表自带的筛选条件引用了关联记录的字段（比如「订单状态不是已取消」），打开的列表会拒绝查询。看板上的同一问题由 #40381 修了，报表这边还没修。\n- 为什么：钻取把筛选条件原样传给列表，列表不接受带点的关联路径。\n- 要你做什么：无。\n\n## What happens\nIn `ui/packages/plugin-report/src/DatasetReportRenderer.tsx`, `emitBucketDrill` hands the report's `runtimeFilter` to `drillFilterOrRefusal` → `buildDatasetDrillFilter(rawRow, drillDims, dimensionFields, scopeDrillFilter(runtimeFilter, scope), rawRanges)`, and to `resolveRelationshipDrill` (`runtimeFilter: scopeDrillFilter(runtimeFilter, scope)`). Neither rewrites a `relationship.field` key, so a dotted key reaches the drilled list as written and is refused.\n\n## Expected\n- [ ] The report drill rewrites a dotted key in the report's own filter into the nested-relation form, as PR #40417 does for the dashboard (`nestWidgetFilterPaths` in `ui/packages/plugin-dashboard/src/measureDrill.ts`); one helper, not two spellings — likely lifted into an `@object-ui/core` sibling module, since `ui/packages/core/src/utils/dataset-format.ts` is over 1,000 lines.\n- [ ] A path the nested form cannot say (past ADR-0071's 3-hop limit, under `$not`, compared with a `$field`) shows the existing unavailable-drill notice instead of opening a refusing list.\n- [ ] Red-first pins for a one-hop and a two-hop key; a control with no path.\n\n## Business reason\nA report filtered on a related record's field (e.g. excluding cancelled orders) draws, but every drill from it is refused with a field-not-found message; North Star data ③ (dashboards and reports add up and drill).\n\n## Who acts\nZone osa-da-b of seat repo:objectstack@os-support-ai, after PR #40417 merges (shared helper).\n\nBlocked-by: #40381\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfzdcuceMW619uMaVT -->\n"
+}

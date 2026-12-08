@@ -1,0 +1,36 @@
+{
+  "number": 40382,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): a zone queued behind an unmerged PR subscribes to it, and the seat knocks a zone whose awaited PR merged",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T09:52:23Z",
+  "updated_at": "2026-12-08T11:37:34Z",
+  "closed_at": "2026-12-08T11:10:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T11:10:26Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40382",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxYTrdYT52v4tTHuWmBWFAN5E)_\n\nFixes #40380\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\nRuling-ref: ruling record https://github.com/objectstack-ai/objectstack/issues/40380#issuecomment-7512754261 — the maintainer's 「立卡改技能」, typed in the seat's project thread at 2026-12-08T09:34Z, recorded on the card.\n\n## 维护者速读\n- 用户无感：只改车队内部规则文字。区线程把卡排在某个还没合并的 PR 后面时，收轮前先现读一次那个 PR（已合就重跑三查认领）；没合且是本区自己的 PR，就确保已订阅，合并或关单事件会把区叫醒；别区别席的 PR 不去订阅（一个 PR 只有一个会话收事件），把等待写进座位贴串行队交给座位；座位每轮巡区时，发现区等的 PR 已合或已关而区没动，就当轮发线程消息叫醒区。\n- 为什么做：#38959 的串行前置 PR 合并后区线程没有醒来，卡白等了约三小时。\n- 出错会怎样：只影响区线程何时醒来，不碰产品代码；可直接撤回。\n- 要你做什么：受管面 `.claude/**` 规则改动（Rule-change: yes），L1、L2 过后需要您亲手合并。\n\n## What changes\n\n`.claude/skills/pm-dispatch/references/area-lease.md`, zone rules (区内规则), plus its byte-ratchet row:\n\n1. New line after the overlap-check line: when a zone queues a card behind an unmerged PR (overlap-check exit 1, an unmerged `Pre-claim deps:` target, or a serial queue), it reads each awaited PR before its round ends; one that has merged sends it straight back through the three pre-claim checks to a claim. A PR of the zone's own that is still open gets the zone's `subscribe_pr_activity` (kept if already held), so its merge or close wakes the zone. A PR of another zone or seat is ⛔ not subscribed, because a PR's events go to one session only and the call would either deliver nothing or take the events from the PR's owner; that wait goes into the seat post's serial queue for the seat. Stopping after dispatching everything does not count as waiting.\n2. The seat's per-zone round line now also checks the PR each zone waits on: one that has merged or closed while the zone stayed idle gets the zone woken by a thread message that round.\n\nFix round 1 (head `0c075f8f`) answers L2 record 7513254976: S1 (the subscription is bounded to the zone's own PRs, other waits go to the seat), N1 (「敲区」 replaced with this file's 发线程消息), N3 (each awaited PR; a close wakes too; a merged PR goes through the three checks). N2 is covered by the hand-over to the seat's serial queue, which is the source the seat line reads.\n\n## Why\n\nOf the two fixes offered (a timed self-check per zone, or the seat knocking dependent zones after a merge), the skill's wake model already decides the first half: `SKILL.md` says project seats wake on PR subscriptions plus a patrol routine, with no `send_later` chain. A zone is a project thread, so a subscription to the awaited PR is the in-model wake, and the seat's existing per-zone round is the backstop. The re-read before ending the turn covers the incident's actual shape: #40233 had merged at 05:52Z, before the zone's 06:32Z round ended with the card still listed as waiting, and subscribing to an already-merged PR would never fire.\n\n### Bytes (`wc -c`, base = `origin/main` 61657d9c)\n\n| File | Base bytes | Head bytes | Delta | Ceiling before → after | Raise |\n|---|---|---|---|---|---|\n| `references/area-lease.md` | 7476 | 7896 | +420 | 7484 → 7896 | +412 (8 bytes of headroom used) |\n\nThe raised row in `scripts/pm/check-skill-line-ratchet.mjs` cites ruling record 7512754261 and the measured delta.\n\n## Verification\n\nAt head `0c075f8f`:\n\n- `pnpm check:pm-skill-ratchet`: exit 0, `area-lease.md is 7896 bytes (ceiling 7896; headroom 0)`.\n- `pnpm check:pm-skill-id-lint`: exit 0 (no card number or comment id in the skill text).\n- `pnpm check:pm-governed-prose`: exit 0.\n- The rest of the `dispatch-gates --commands` set was NOT MEASURED locally: this container has no `node_modules`, and those gates exit 3 (cannot run) here. CI runs them.\n\nFiles to read first: `references/area-lease.md` (the two changed lines), then the ratchet row.\n\n## Acceptance notes\n\n- `Rule-change: yes`: the ruling orders the card and a skill change; the exact wording and the choice of the subscription route are the author's, so the whole diff is declared `yes`. Governed `.claude/**` with a rule change is Tier H: it lands by the maintainer's hand after L1 and the contract-tier L2.\n- Branch is `claude/project-thread-b9zji8`, not `claude/issue-40380-*`: this session may push only that branch.\n- No changeset: `.claude/**` and `scripts/pm/**` publish nothing (`skip-changeset`).\n\n## Human Minimum\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (no lint-covered code changed)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset. (publishes nothing)\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block and the quoted ruling excepted, per AGENTS.md).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYmXuqzWbi5Q6qme4p1\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYmXuqzWbi5Q6qme4p1 -->\n"
+}

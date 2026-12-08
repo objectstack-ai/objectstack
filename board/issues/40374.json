@@ -1,0 +1,35 @@
+{
+  "number": 40374,
+  "kind": "issue",
+  "title": "Queue speed lever F: probe a bounded history fetch for Test Core and Test UI (no build)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T09:03:57Z",
+  "updated_at": "2026-12-08T12:50:52Z",
+  "closed_at": "2026-12-08T12:50:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40374",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj3GTv4Rs5i18r8Q7S\n\nCarries lever F of #36646 as its own card, on the seat's routing in the seat thread (2026-12-08T09:02Z): #36646 waits on a maintainer decision (`needs-user-decision`, analysis 7510314851), and a card in that state is not dispatched, so the probe the analysis asks for in parallel lives here. #36646 keeps levers A, B and C and its decision.\n\nBlocked-by: none\n\n## 维护者速读\n- 是什么：每个 Test Core / Test UI 任务都会把 HEAD 的完整历史拉一遍，计划和分片各一次，关键路径上共约 2.5 分钟（11-08 时 50 秒，现在 75 秒）。这张卡只做探针：在 runner 上量一次\"有界或不带 blob\"的拉取，并证明读历史的几个地方给出的答案逐字节一致。\n- 不做什么：不改 ci.yml，不改拉取方式本身，只出读数和结论。\n- 要你做什么：不需要。探针结论出来后，构建另开一张卡。\n\n## Why\nReading 7508904410 (lever table, F): `scripts/ci/fetch-history.sh` unshallows HEAD's whole ancestry on every Test Core and Test UI job, 1.25–1.30 min p50, twice on each path (the plan hop, then the shard). Modelled at half cost: queue p50 22.7 · p90 27.9 · full-12 25.8; ceiling with no fetch: 21.6 · 26.7 · 24.6. The step's own comment says `turbo --affected` on an incomplete history silently selects all packages, so nothing may be built until a probe shows the answers unchanged.\n\n## The probe\n1. On a CI runner (a throwaway draft PR, or `workflow_dispatch` on a branch), time today's fetch against at least one bounded variant (for example `--filter=blob:none`, or a depth bounded at the merge-base plus margin) for the Test Core plan hop and one shard.\n2. For each variant, compare byte for byte against today's full fetch: the `turbo --affected` package selection, the merge-base with `origin/main` (and with the PR base when it is not main), and every other history reader the five jobs run (the dev lists them from `ci.yml` and `scripts/ci/`; the spec anchor reading named in 7508904410 is one).\n3. Report: per-variant time (p50 of at least 5 runs), each identity check pass or fail with the diff, and a verdict (build-ready variant, or none).\n\n## Acceptance\n- An os-dev-report comment on this card with the table above and the commands that reproduce it.\n- No change to `main`. Any helper or selftest case written for the probe stays on the card branch; a build that changes `fetch-history.sh` is a later card, citing this report.\n\n## File surface\n`scripts/ci/fetch-history.sh` and `scripts/ci/fetch-history.selftest.sh` are read and may be copied into a probe branch; nothing is merged. Not governed while it stays in `scripts/ci/` (`check-governed-merges --test scripts/ci/fetch-history.sh` exits 0). ⛔ No `.github/workflows/**` edit merges from this card.\n\n## Related\n#36646 (parent card, reading 7508904410, build stop 7509721652, analysis 7510314851). Test-shard weights for runtime and plugin-security sit above their timings-file ceilings (seat note); that is not this card's scope.\n\nDedupe words: fetch-history · history fetch · unshallow · blob:none · queue speed F."
+}

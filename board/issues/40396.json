@@ -1,0 +1,36 @@
+{
+  "number": 40396,
+  "kind": "pull_request",
+  "title": "fix(auth): organization adoption keeps the held user, so a create or switch does not reload the organization list",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T10:52:02Z",
+  "updated_at": "2026-12-08T13:48:23Z",
+  "closed_at": "2026-12-08T13:48:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T13:48:20Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40396",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\nFixes #40352\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBUicQUWbtRiAk8we4PxUQJv)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 成员在页面里通过按钮新建或切换组织后，控制台不再闪一下加载态、当前页面也不再重新挂载一次。\n- 属于组织切换体验收口，替通过页面动作建第一个组织或切换组织的成员解决多余的加载闪烁。\n- 出错时最坏是换了登录人却没重新加载组织列表；已有测试覆盖这种情况，改动只在登录模块一个文件内，可直接撤回。\n- 无\n\n## What changes\n- `useServerOrganizationAdoption` (the re-read that follows an organization the server moved after a data-lane create, set-active or accept-invitation) used to call `setUser(reading.user)` with the fresh object the wire returns, even for the same person. The provider's \"load organizations once authenticated\" effect is keyed on `user`, so it ran again and raised `isOrganizationsLoading` a second time.\n- The hook now calls `setUser` with an updater that keeps the held object when the reading is structurally equal to it (primitives, `Date`, arrays, plain objects; anything else reads as changed). A different person, or a changed field, is still set and still loads that person's organizations.\n- The option type widens from `(user) => void` to React's `Dispatch<SetStateAction<AuthUser | null>>`; `AuthProvider` already passes its own `setUser`, so `AuthProvider.tsx` is untouched. The hook is not exported from the package index.\n\n## Tests\nNew `ui/packages/auth/src/__tests__/orgAdoptionNoReload-40352.test.tsx` records every value of `isOrganizationsLoading` the gate renders with, taking its baseline only after the mount effects settle:\n- first organization created over the data lane: `[false, true, false]` (the adoption's own hold, then release); one `organization/list` read, not two.\n- a person with organizations, create then set-active: the flag never rises; one list read per adoption.\n- a reading that names a different person: the provider still loads that person's organizations (control; green before and after).\n\n<details><summary>Before the fix (origin/main 2e3666d3, on-disk source, same test file)</summary>\n\n```\n× a first organization created over the data lane raises the gate's loading flag once\n  AssertionError: expected [ false, true, false, true, false ] to deeply equal [ false, true, false ]\n× a person with organizations sees no loading flag after a data-lane create or set-active\n  AssertionError: expected [ false, true, false, true, false ] to deeply equal [ false ]\nTests  2 failed | 1 passed (3)\n```\n</details>\n\n<details><summary>After the fix (head f700e71a)</summary>\n\n```\npnpm --filter @object-ui/auth type-check   exit 0\npnpm --filter @object-ui/auth test         Test Files 55 passed (55) · Tests 599 passed (599)\nnew file + serverMovedActiveOrg-40210      Test Files 2 passed (2) · Tests 23 passed (23)\n```\n</details>\n\n## Acceptance notes\n- `packages/app-shell/src/console/__tests__/firstOrgHop-40336.test.tsx` (the first-organization hop that waits on this adoption) was not run locally: the worktree lacks the app-shell build closure (`@objectstack/client` unresolved). NOT MEASURED locally; `Test UI` runs it.\n- Serial note: #40296 claims the same package directory; overlap-check was clean against origin/main and open PR heads at each push.\n\n## Verification\nRead first: `ui/packages/auth/src/useServerOrganizationAdoption.ts`, the `setUser` updater and `sameValue` (the risk hunk: an equality that read a changed user as equal would hide that change from the context).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/auth/src/__tests__/orgAdoptionNoReload-40352.test.tsx` — expect 3 passed.\n\n<details><summary>Local gates (derived by dispatch-gates --commands, reconciled with --ran: 38 derived, 35 run exit 0, 3 NOT MEASURED)</summary>\n\n- NOT MEASURED `node scripts/check-comment-mask-corpus.mjs`, `pnpm check:query-options-erasure`: each exceeded 280 s twice on the shared box; CI runs them.\n- NOT MEASURED `pnpm --dir ui exec vitest run scripts/`: 5215 passed, 1 failed in `unit-registry-absence-collision` only because `@objectstack/client` is not built in this worktree; CI runs it.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzj2wNBj5dAxhdxTkUa)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj2wNBj5dAxhdxTkUa\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj2wNBj5dAxhdxTkUa -->\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 40392,
+  "kind": "issue",
+  "title": "Approval 催办 (remind) refusal shows the raw English \"a reminder was already sent recently\" and never says when the submitter may try again",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T10:47:40Z",
+  "updated_at": "2026-12-08T14:18:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40392",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough, segment 7 approvals, run on the maintainer's order of 2026-12-08 「现在跑第 7 段」, on a project made by `npm create objectstack` from tarballs of objectstack `9d6088cf89`, `pnpm run dev --no-seed-admin`, zh-Hans).\nDedupe: `reminder already sent recently` 24 hits, `approval remind THROTTLED` 19 hits, `approval error message english userMessage` 16 hits — none open on this refusal.\n\nGrading: `area:i18n` · Bug · p2 · reach: Console + REST, measured · evidence: measured.\n\n## Problem\nA submitter (employee, zh-Hans) with a pending request on a company record presses 催办 on the record's approval panel, fills the 备注 and confirms within the throttle window after an earlier reminder. The console shows 「a reminder was already sent recently」 twice — as a red toast and inside the 催办 dialog — in English, with no hint of when another reminder will be accepted. `POST /api/v1/approvals/requests/:id/remind` answers `{\"code\":\"THROTTLED\",\"error\":\"a reminder was already sent recently\"}` with no `userMessage`, also under `Accept-Language: zh-CN`. Source: `packages/plugins/plugin-approvals/src/approval-service.ts:9695` throws a bare `Error('THROTTLED: …')`.\n\nBy contrast the record-lock refusal on the same request is localized (`RECORD_LOCKED` carries 「公司「…」正在审批中，已被锁定，审批完成前无法编辑」).\n\n## Expected\nThe throttle refusal carries a localized `userMessage` that says a reminder was already sent and when the next one is allowed (or how long to wait), and the console shows it; ideally the 催办 button reflects the cool-down before the dialog is filled in.\n\n## Business reason\nAn employee chasing an approval is exactly the user who gives up on the system when it answers in English; the owner then gets a chat message instead of a reminder. Reader: `plugin-approvals` (approval service refusal envelope) plus the console approval panel."
+}

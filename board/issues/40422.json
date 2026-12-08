@@ -1,0 +1,34 @@
+{
+  "number": 40422,
+  "kind": "issue",
+  "title": "Setup object lists draw no row menu, so record_row actions (cancel / resend invitation) are unreachable from Setup → 邀请",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T12:21:26Z",
+  "updated_at": "2026-12-08T14:16:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40422",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfzdcuceMW619uMaVT\n\nFiling gate: ① product defect (user-visible) · Source: fleet (the #40325 measurement leg, dev report 7513957081 and mockup comment 7513914648; seat confirmed as a class-b follow-up 2026-12-08T11:32Z)\nGrading: area:ux · Bug · Suggested-grade: p2 · reach: public UI door Setup → 邀请, measured on an `examples/app-starter` boot at `2e3666d3` (single posture, invite_only, emailDelivery false), zh-CN, headless Chrome — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open record_row grid row menu` (1 hit: #40325, the source card, not this defect); words: 'record_row grid row menu', 'invitation cancel resend setup list', 'list row actions not drawn grid'\n\n## 维护者速读\n- 是什么：Setup 里的对象列表（比如「邀请」）每行都不出行菜单，所以取消邀请、重新发送邀请在 Setup → 邀请里点不到。同样的行在「当前组织 → 邀请」里能看到这些操作。\n- 为什么：spec 说 `record_row` 动作出现在对象被列出的每一行上，Setup 的列表没兑现，管理员找不到入口。\n- 要你做什么：无。\n\n## What happens\n- `ACTION_LOCATIONS` `record_row` in `packages/spec/src/ui/action.zod.ts` reads \"on each list row … every row wherever the object is listed\".\n- On Setup → 邀请 (the `sys_invitation` object list) the grid draws no row menu: the per-row buttons are only 选择行 / 在侧边打开 / 编辑. `cancel_invitation` and `resend_invitation` (both `record_row`) are not reachable there; the record page header carries only 复制邀请链接 + 刷新/分享.\n- The same rows on 当前组织 → 邀请 (a related list) draw 取消邀请 / 重新发送邀请 / 复制邀请链接.\n- Setup → 用户 also showed no row menu for `sys_user`'s record actions, so the scope may be every Setup object grid. First step: confirm whether the Setup grid omits row actions by design (and if so, where the spec says so) before building.\n- Evidence: screenshots 04, 07, 10 on branch `claude/issue-40325-mockup` @ `0cb8f0c5` (`mockups/issue-40325/`).\n\n## Expected\n- [ ] A `record_row` action on an object listed in a Setup grid is reachable from that row (or the spec text is corrected, if the omission is by design).\n- [ ] Pins: Setup → 邀请 row shows 取消邀请 / 重新发送邀请 for a pending invitation; a control on the related list.\n\n## Business reason\nAn administrator managing invitations in a company's first weeks goes to Setup → 邀请 first; today cancelling or resending there is impossible, and the working door (当前组织 → 邀请) is not where the Setup nav sends them.\n\n## Who acts\nThe area:ux zone of seat repo:objectstack@os-support-ai (osa-ux-b), after triage grades it. Seam: spec:ACTION_LOCATIONS.record_row → renderer: the Setup object-list grid (ui app-shell ObjectView grid)."
+}

@@ -2,8 +2,8 @@
   "number": 40313,
   "kind": "issue",
   "title": "pm-dispatch: os-dev.md does not route a number-claiming PR to the dev-live-check.md \"ship the number\" clause",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,22 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T04:22:43Z",
-  "updated_at": "2026-12-08T05:27:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T10:52:47Z",
+  "closed_at": "2026-12-08T10:18:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40313",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\n**Filing gate: a follow-up the contract review made a landing condition.** PR #40276 (Part of #39861) adds item 4 of ruling record 7504246181 (「测量按 D」) to `.claude/skills/pm-dispatch/references/dev-live-check.md`: a change whose claim is a number the dev can produce ships with that number in the PR, and a pin where the number is deterministic. The contract review on head `f52cb91da534bd16c0ec960e391f88077d34fa61` (PASS, Q3) found the clause live only for a dev that `.claude/agents/os-dev.md` already sends to `dev-live-check.md` (an AI-client diff); for any other number-claiming PR it is inert, because the trigger line in `os-dev.md` (around line 215 on `main`) does not route there. The PR left this open on purpose: `os-dev.md` is a ceiling-tier path and was outside its claim.\n\n## What to change\n- `.claude/agents/os-dev.md`: the line that sends a dev to `dev-live-check.md` also routes a PR whose claim is a number the dev can produce (a speed-up, a size, a count), so the \"ship the number\" clause is reached.\n- Optional, from the same review's nits: say where in the PR body the measured value goes (N2).\n\n## Acceptance\n- A number-claiming PR outside the AI-client path is routed to the clause by the `os-dev.md` text; one governed PR, skill line ratchet green.\n- Closes the item-4 remainder of #39861.\n\n## Re-check\n`grep -n \"dev-live-check\" .claude/agents/os-dev.md` — the routing line names number claims.\n\nRelated: #39861, PR #40276, ruling record 7504246181."

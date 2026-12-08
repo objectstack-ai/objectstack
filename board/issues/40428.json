@@ -1,0 +1,33 @@
+{
+  "number": 40428,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): development boot accepts a web client's http loopback redirect (#39366)",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T13:01:14Z",
+  "updated_at": "2026-12-08T13:52:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40428",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ81GaXcVov2H9PrhMdRVMKX7)_\n\nFixes #39366\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者在本机跑云端时，用平台账号登录本地环境恢复正常；线上和其它任何非开发部署都不变，仍拒绝明文回调地址。\n- 替云端本地开发解决认证组件升级后的登录中断，按已裁的「非生产环境放行 http 回调」执行。\n- 只有本机开发启动、且回调地址是本机时才放行；判错的后果最多是本机开发登录仍失败，线上不受影响，可直接撤回。\n- 无\n\n## What changes\n\nRuling-ref: 7439454729 (os-bob, 2026-12-05T14:17Z, 「39366 非生产环境放行 http 回调」).\n\n- `oauthProvider()` now receives `allowInsecureRedirectUri` from the new `oauth-insecure-redirect-allowance.ts` (`auth-manager-plugin-list.ts` is over 1,000 lines, so the rule lives in a sibling module and the list only calls it).\n- **Env signal: `isDevelopmentBoot` from `@objectstack/core`** — `NODE_ENV` exactly `development` (`os serve --dev`, `objectstack dev`, and cloud `scripts/dev-local/run-stack.sh` by default). It is the stricter of the two the ruling allowed: `production`, `test`, unset, misspelled or custom values all count as a real deployment. On those boots the option is `undefined`, so the vendor refusal is exactly as shipped.\n- Host rule: the existing `isLoopbackIssuer` matcher (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`), moved verbatim from `auth-plugin.ts` into `loopback-host.ts` so the plugin list can import it without an `auth-plugin` → `auth-manager` cycle. `auth-plugin.ts` imports it from there; its two call sites are unchanged.\n- Read once when the provider is built (boot posture, not a per-request switch).\n\n### What a hosted deploy reads (cloud repo at 705466f)\n\n| Runtime | `NODE_ENV` | Source |\n| --- | --- | --- |\n| Hosted env runtime container | `production` | `apps/objectos/Dockerfile:382`, Worker defaults `apps/objectos/cloudflare/worker.ts:460` |\n| Hosted control plane (the platform-SSO IdP) | `production` | `apps/cloud/Dockerfile:468`, `apps/cloud/cloudflare/worker.ts:463` |\n| Local run-stack | `development` | `scripts/dev-local/run-stack.sh:708` (`--prod-like` exports `production`, so it stays strict) |\n\nThe only `-e NODE_ENV=development` in `deploy-cloud-prod.yml` / `deploy-cloud-staging.yml` are one-shot `docker run --rm` steps (Protocol-19 form switch, schema migration) that serve no OAuth traffic.\n\n## Tests\n\n<details><summary>Targeted (head 77079c37; 8b155ebe only adds a module-top import to the new test, which check:test-source-alias asked for, and the new pin passes 33/33 there)</summary>\n\n- `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/oauth-insecure-redirect-allowance.test.ts src/mcp-oauth-plaintext-notice.test.ts src/auth-manager.mcp-oauth-dcr-infer.test.ts` → 3 files, 71 tests passed.\n- `pnpm --filter @objectstack/plugin-auth test` → 305 files passed, 6504 tests passed, 10 skipped.\n- `pnpm --filter @objectstack/plugin-auth typecheck` → exit 0 (after `pnpm --filter @objectstack/plugin-auth build`, which `tsconfig.examples.json` reads).\n\n</details>\n\nNew pin `oauth-insecure-redirect-allowance.test.ts` (33 cases), every door reading on the REAL `@better-auth/oauth-provider` 1.7.29 booted from the options AuthManager hands it:\n\n- Development boot: a `web` client registers with `http://acme.localhost:3000/…`, `http://localhost:5173`, `http://127.0.0.1`, `http://127.9.9.9`, `http://[::1]`, and `/oauth2/authorize` with PKCE reaches consent.\n- Production (and `test`, unset): no callback passed; every one of those registrations is refused `invalid_redirect_uri`; a `web` client already stored with an `http://*.localhost` callback (the cloud's seeding path) is refused at `/oauth2/authorize` with `invalid_request` and no code, while the same stored client through a development boot reaches consent.\n- Both boots: `http://evil.example`, `http://localhost.evil.example`, `http://127.0.0.1.nip.io`, `http://acme.localhost.evil.example`, `http://192.168.1.50:8000`, `http://10.0.0.1` stay refused.\n\n<details><summary>Ablations (via scripts/ablation-replace.mjs, each restored to HEAD blob, git diff HEAD empty)</summary>\n\n| Mutation | Result |\n| --- | --- |\n| delete the `isDevelopmentBoot` gate | 14 of 33 red (every production/test/unset case, incl. the stored-client authorize refusal) |\n| matcher → `() => true` | 7 of 33 red (every non-loopback host, plus the matcher unit case) |\n| drop `allowInsecureRedirectUri` from the provider options | 7 of 33 red (every development-boot acceptance, incl. the stored-client differential) |\n\n</details>\n\n## Acceptance notes\n\n- The vendor applies the callback at registration/update, authorize and end-session, and for non-`web` clients too. On a development boot a native client's `http://<name>.localhost` redirect is therefore also accepted (the vendor's own native loopback set is narrower). Same boundary as the ruling (loopback, development only); noted so it is not a surprise.\n- A web client on loopback must still match its registered port (vendor rule, unchanged).\n\n## Verification\n\nRead first: `oauth-insecure-redirect-allowance.ts` (the whole rule), the `allowInsecureRedirectUri` line in `auth-manager-plugin-list.ts`, `loopback-host.ts` (verbatim move).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/oauth-insecure-redirect-allowance.test.ts` → 33 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbYxcR4189w1QfJFsAv\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbYxcR4189w1QfJFsAv -->\n"
+}

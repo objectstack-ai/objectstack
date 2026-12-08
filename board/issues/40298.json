@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T03:16:34Z",
-  "updated_at": "2026-12-08T03:23:04Z",
+  "updated_at": "2026-12-08T11:39:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40298",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `activity feed __search field` 22 hits, `activity feed search index pinyin` 20 hits — all closed QA runs or unrelated (#39439 Setup admin polish); none open about the feed rendering.\n\nGrading: `area:ux` · Bug · p2 · reach: Console workbench Home, measured in zh-Hans · evidence: measured.\n\n## Problem\nLines the workbench 活动动态 showed during the walkthrough:\n- After renaming the organization: 「Jack 名称：Default Organization → 星海贸易有限公司; Search Index：空 → xinghaimaoyiyouxiangongsi xhmyyxgs」 — the hidden `__search` companion column (ADR-0061) is shown, with an English label.\n- After the owner's own profile edits: 「Profile Image：Empty → /api/v1/storage/files/3050b652-…」 and 「Locale：Empty → en」 — raw URL and locale code, English labels, and personal-preference changes listed as workspace activity.\n- After employee A completed a task: 「李销售 状态： 待办 → 完成; 完成时间： 空 → 2026-12-08T02:44:57.206Z」 — ISO timestamp, half-width semicolon.\n\n## Expected\nThe feed never lists system-maintained columns (`__search` and its kin), renders each changed value the way the record page renders that field (file name or thumbnail, language name, local date-time), uses the field's localized label, and does not surface a user's own preference edits as organization activity.\n\n## Business reason\nThe feed is the owner's first screen every morning; internal columns and machine values make it read as debug output. Reader: the activity summarizer and the feed renderer."

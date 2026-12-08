@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T03:17:05Z",
-  "updated_at": "2026-12-08T03:23:11Z",
+  "updated_at": "2026-12-08T14:16:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40299",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `mcp aggregate option label raw value` 430 hits — first page all closed and about other surfaces (#35053 console grouping by lookup id, #36988 report axis format); no open card on the MCP answer shape. Checklist item `ai.mcp-answer-labels-units-source` asserts the opposite.\n\nGrading: `area:ai` · Bug · p2 · reach: `POST /api/v1/mcp` with a personal API key, measured · evidence: measured.\n\n## Problem\nOwner connects an AI client to `/api/v1/mcp` and asks how many companies there are by type. `aggregate_records` on `smoke_app_company` grouped by `type` returns the stored values (`prospect`, `customer`, `partner`…) without the option labels (潜在客户 / 客户 / 合作伙伴, which the zh-Hans translation bundle supplies), and its source sentence reads 「来源：Companies（smoke_app_company）；按Type分组」 — a Chinese sentence carrying the English object label, the API name and the English field label.\n\n## Expected\nGrouped and listed select values carry their localized option label next to the value, and the source line uses the object's and field's labels in the caller's language (the same resolution the console uses), per `ai.mcp-answer-labels-units-source`.\n\n## Business reason\nThe AI answer is read by the owner as-is; raw codes and English labels make a correct number look wrong and push the model to guess translations. Reader: the MCP data tools' result shaping."
