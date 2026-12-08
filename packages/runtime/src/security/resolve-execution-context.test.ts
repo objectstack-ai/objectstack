@@ -1105,9 +1105,10 @@ describe('[#31821] the dispatcher door hands the client facts to the credential\
     };
     return { ql, facts };
   }
+  // Declared, the trusted proxy is the transport peer the request connects from.
   const ruleAuth = (trustProxy: boolean) => ({
     resolveClientAddress: (transport: { headers?: Record<string, string | string[] | undefined>; remoteAddress?: string }) =>
-      resolveClientAddress({ ...transport, trustProxy }),
+      resolveClientAddress({ ...transport, trustProxy: trustProxy ? { networks: [`${PEER}/32`] } : false }),
   });
 
   it.each([
