@@ -20,6 +20,10 @@
  *     check off "Use the deployment default".
  *  8. **A failed "Use the deployment default" write says so** in a toast and
  *     leaves the stored language checked.
+ *  9. **"Use the deployment default" forgets this browser's cached language**
+ *     (objectstack#40297): the console re-renders in the deployment language at
+ *     once, no key outranks it on the next boot, and a later change of the
+ *     deployment default reaches the user.
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -76,6 +80,10 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
 
 const { PreferencesPage } = await import('../PreferencesPage');
 const { useRegisterUnsavedEdits } = await import('@object-ui/app-shell');
+const { LocalizationFetchProvider } = await import('../../../LocalizationFetchProvider');
+const { __resetPreferredLocaleForTests } = await import('../../../languageSeed');
+const { resolveBootstrapLanguage } = await import('@object-ui/i18n');
+const { clearSharedDiscoveryCache } = await import('../../../../../../packages/data-objectstack/src/sharedDiscovery');
 
 async function renderPage() {
   render(<PreferencesPage />);
@@ -256,5 +264,111 @@ describe('Preferences — this browser (objectstack#39902)', () => {
     }
     expect(within(section).getByTestId('notification-toast-toggle')).toBeInTheDocument();
     expect(within(section).getByTestId('notification-desktop-toggle')).toBeInTheDocument();
+  });
+});
+
+describe('Preferences — “Use the deployment default” forgets this browser’s cached language (objectstack#40297)', () => {
+  /** The three keys the console caches a language under, as the card measured them. */
+  const CHOICE = 'objectui-locale';
+  const SEED = 'objectui-locale-seed';
+  const BOOT = 'os:boot:lang';
+  const DISCOVERY = '/api/v1/discovery';
+
+  /**
+   * A server whose deployment language is `deployment.value`. `/auth/me/localization`
+   * answers by its rungs: the user's own `sys_user.locale`, else a stated
+   * `Accept-Language`, else the deployment default. Discovery lists the
+   * deployment language alone, so the browser's (`en-US`) is not stated.
+   */
+  const deployment = { value: 'zh-Hans' };
+  let column: string | null = 'en';
+
+  function fakeServer() {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith(DISCOVERY)) {
+        const data = { locale: { default: deployment.value, supported: [deployment.value], timezone: 'UTC' } };
+        return { ok: true, status: 200, json: async () => ({ success: true, data }) };
+      }
+      const stated = (init?.headers as Record<string, string> | undefined)?.['Accept-Language'];
+      const locale = column ?? stated ?? deployment.value;
+      return { ok: true, status: 200, json: async () => ({ authenticated: true, locale }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    __resetPreferredLocaleForTests();
+    clearSharedDiscoveryCache();
+    deployment.value = 'zh-Hans';
+    // The owner picked English once: the column and all three caches say `en`.
+    column = 'en';
+    window.localStorage.setItem(CHOICE, 'en');
+    window.localStorage.setItem(SEED, 'en');
+    window.localStorage.setItem(BOOT, 'en');
+    findOne.mockImplementation(async () => ({ id: 'usr_1', locale: column }));
+    update.mockImplementation(async (_r, _id, data) => {
+      column = (data as { locale: string | null }).locale;
+      return {};
+    });
+    // The provider's `languageChanged` choke point: every switch is persisted.
+    changeLanguage.mockImplementation(async (code: string) => {
+      language.value = code;
+      window.localStorage.setItem(CHOICE, code);
+    });
+    fakeServer();
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    changeLanguage.mockReset();
+  });
+
+  async function chooseDeploymentDefault() {
+    await renderPage();
+    await waitFor(() => expect(pressed()).toEqual(['en']));
+    fireEvent.click(defaultCell());
+    await waitFor(() => expect(update).toHaveBeenCalledWith('sys_user', 'usr_1', { locale: null }));
+    await waitFor(() => expect(defaultCell()).not.toBeDisabled());
+  }
+
+  it('re-renders in the deployment language at once and leaves no cached personal language behind', async () => {
+    await chooseDeploymentDefault();
+    await waitFor(() => expect(changeLanguage).toHaveBeenCalledWith('zh-Hans'));
+    expect(pressed()).toEqual(['leading']);
+    expect(window.localStorage.getItem(CHOICE)).toBeNull();
+    expect(window.localStorage.getItem(BOOT)).toBeNull();
+    // The seed holds the server's fresh answer, which is what the next boot reads.
+    expect(window.localStorage.getItem(SEED)).toBe('zh-Hans');
+    expect(resolveBootstrapLanguage({ hasLoader: true })).toBe('zh-Hans');
+  });
+
+  it('a user with no personal language follows a later change of the deployment default', async () => {
+    await chooseDeploymentDefault();
+    await waitFor(() => expect(changeLanguage).toHaveBeenCalledWith('zh-Hans'));
+    cleanup();
+    // The administrator moves the deployment to Japanese; on the next boot the
+    // console's every-boot localization read revalidates the seed.
+    deployment.value = 'ja';
+    render(
+      <LocalizationFetchProvider endpoint="/api/v1/auth/me/localization">
+        <span />
+      </LocalizationFetchProvider>,
+    );
+    await waitFor(() => expect(window.localStorage.getItem(SEED)).toBe('ja'));
+    expect(resolveBootstrapLanguage({ hasLoader: true })).toBe('ja');
+  });
+
+  it('a failed write keeps the cached language, so nothing moves', async () => {
+    update.mockImplementation(async () => {
+      throw new Error('locale is read-only');
+    });
+    await chooseDeploymentDefault();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(changeLanguage).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(CHOICE)).toBe('en');
+    expect(window.localStorage.getItem(SEED)).toBe('en');
+    expect(window.localStorage.getItem(BOOT)).toBe('en');
   });
 });
