@@ -51,6 +51,9 @@ import { AuthPlugin } from './auth-plugin.js';
 import type { AuthManager } from './auth-manager.js';
 import type { OrganizationAddressReaderContext } from './client-address-read.js';
 import { readMountDoor } from './request-client-address.js';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 const OFFICE = '203.0.113.0/24';
 /** The deployment's declared reverse proxies: the transport peers below (`10.0.0.1`) are inside them. */
