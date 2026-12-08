@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -74,6 +74,7 @@ import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js'
 import { resolveActionParams } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
+import { withElementApiRereadOnSuccess } from '../utils/elementApiRereadAfterAction.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
@@ -2099,9 +2100,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // zero-roundtrip new-tab path against THIS page's record, sending no request
   // — from the header and its more-menu alike (objectstack#26747). Same
   // composition as `useConsoleActionRuntime`.
+  // This page's `api`-bound elements (a `row-table` among them) read again
+  // after one of this page's own `api` actions succeeds: the signal is held by
+  // the `ElementApiRereadScope` this view mounts inside its `ActionProvider`,
+  // made once per mount (a `useState` initializer, AGENTS.md #10).
+  const [elementApiReread] = useState(createElementApiReread);
   const apiActionHandler = useMemo(
-    () => withNewTabUrlFastPath(apiHandler, serverActionHandler),
-    [apiHandler, serverActionHandler],
+    () => withNewTabUrlFastPath(withElementApiRereadOnSuccess(apiHandler, elementApiReread), serverActionHandler),
+    [apiHandler, serverActionHandler, elementApiReread],
   );
 
   /**
@@ -5331,6 +5337,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           onModal={modalHandler}
           handlers={{ api: apiActionHandler, flow: flowHandler, script: serverActionHandler, modal: modalActionHandler }}
         >
+          {/* The readers this page's own actions ask to read again (see
+              `elementApiReread`). Nested inside a `PageView`, this scope
+              shadows the page's: an action run here asks only these. */}
+          <ElementApiRereadScope reread={elementApiReread}>
           <div className="relative flex-1 overflow-hidden flex flex-row">
             {/* objectstack#35745, objectstack#39987 — no top and no side
                 padding here: the record page under it pads its own
@@ -5625,6 +5635,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             />
           )}
           {modalElement}
+          </ElementApiRereadScope>
         </ActionProvider>
         </RecordViewApprovalsContext.Provider>
         </RecordTimelineTotalContext.Provider>
