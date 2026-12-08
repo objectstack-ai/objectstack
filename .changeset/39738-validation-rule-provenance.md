@@ -2,6 +2,8 @@
 '@objectstack/spec': patch
 '@objectstack/objectql': patch
 '@objectstack/metadata-protocol': patch
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
 ---
 
 feat: the served object read reports each validation rule's package and whether it runs, and Studio reads it
