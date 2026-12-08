@@ -71,8 +71,13 @@ import type { SharingWriteVerdict } from '@objectstack/spec/contracts';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
-import { isExternalAudienceContext } from '@objectstack/core';
+import { isExternalAudienceContext, withoutOperationPrivateKeys } from '@objectstack/core';
 import { externalGrantPatch } from './external-owd-grant-stamp.js';
+import {
+  WRITE_BYPASS_WITHHELD_SCOPE,
+  withWriteBypassWithheld,
+  writeBypassWithheld,
+} from './modify-all-holder-record-access.js';
 
 /**
  * The `SecurityPlugin` members the functions below read — every one of them,
@@ -85,6 +90,7 @@ import { externalGrantPatch } from './external-owd-grant-stamp.js';
 export interface SharingVerdictsHost {
   readonly logger: SecurityPlugin['logger'];
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
+  readonly ql: SecurityPlugin['ql'];
   readonly resolveKernelService: SecurityPlugin['resolveKernelService'];
   collectRLSPolicies: SecurityPlugin['collectRLSPolicies'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
@@ -256,7 +262,11 @@ export async function resolveSharingWriteVerdict(
     | undefined;
   const probe = sharing?.[method];
   if (typeof probe !== 'function') return 'abstain';
-  const writeScope = await this.resolveWriteScopeForSharing(object, context, resolvedSets);
+  // [#40216] A context that withholds the Modify All bypass is asked at the
+  // holder's own depth: the `org` the bit manufactures is the bit.
+  const writeScope = writeBypassWithheld(context)
+    ? WRITE_BYPASS_WITHHELD_SCOPE
+    : await this.resolveWriteScopeForSharing(object, context, resolvedSets);
   const grantPatch = await externalWriteGrantPatch.call(this, rlsOperation, object, context, resolvedSets);
   try {
     const verdict = await probe.call(sharing, object, recordId, {
@@ -343,7 +353,10 @@ export async function resolveSharingWriteVerdicts(
   const probe = sharing?.[method];
   if (typeof probe !== 'function') return null;
   if (recordIds.length === 0) return [];
-  const writeScope = await this.resolveWriteScopeForSharing(object, context, resolvedSets);
+  // [#40216] As the per-row form: a withheld bypass is asked at `own`.
+  const writeScope = writeBypassWithheld(context)
+    ? WRITE_BYPASS_WITHHELD_SCOPE
+    : await this.resolveWriteScopeForSharing(object, context, resolvedSets);
   const grantPatch = await externalWriteGrantPatch.call(this, rlsOperation, object, context, resolvedSets);
   try {
     const verdicts = await probe.call(sharing, object, recordIds, {
@@ -461,6 +474,133 @@ async function predicateWriteFloorDropIdsAsSet(
   );
   if (!verdicts) return null;
   return candidateIds.filter((_, i) => verdicts[i] === 'allow');
+}
+
+/**
+ * [#40216] Is the record-access question asked for this caller and write at
+ * all (`modify-all-holder-record-access.ts`)? An `update`, by a caller acting
+ * for no one else, who holds Modify All on the object, where a policy other
+ * than the platform floor stands in the update collection: only there does the
+ * composition keep a Modify All holder's row bounded by an authored term, so
+ * only there can the answer change it.
+ */
+export function asksModifyAllRecordAccess(
+  host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'permissionEvaluator'>,
+  rlsOperation: string,
+  object: string,
+  context: any,
+  permissionSets: PermissionSet[],
+  isPrivate: boolean | undefined,
+): boolean {
+  if (rlsOperation !== 'update') return false;
+  if (context?.onBehalfOf?.userId) return false;
+  if (!host.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate })) return false;
+  return host
+    .collectRLSPolicies(permissionSets, object, rlsOperation, (context?.positions ?? []) as string[], context)
+    .some((p) => !isPlatformOwnershipFloorPolicy(p));
+}
+
+/**
+ * [#40216] The ids among `recordIds` whose `owner_id` the caller does NOT
+ * hold, read under the caller's own context (the rows were matched by a read
+ * the caller may make). A row the holder owns is the owner term's
+ * (`modify-all-owner-delete-term.ts`), which this change leaves as it was,
+ * stand-in check included (#40217 asks about it separately). A read that
+ * fails, or a row it does not return, is treated as owned: the answer is then
+ * the composition as it stood, never a wider one.
+ */
+async function rowsNotOwnedByCaller(
+  host: Pick<SharingVerdictsHost, 'ql'>,
+  object: string,
+  recordIds: readonly (string | number | bigint)[],
+  context: any,
+): Promise<(string | number | bigint)[]> {
+  if (recordIds.length === 0 || !host.ql || context?.userId == null) return [];
+  try {
+    const rows = await host.ql.find(object, {
+      where: { id: { $in: [...recordIds] } },
+      fields: ['id', 'owner_id'],
+      limit: recordIds.length + 1,
+      context: withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>),
+    } as never);
+    const ownerOf = new Map<string, unknown>();
+    for (const row of Array.isArray(rows) ? (rows as Array<{ id?: unknown; owner_id?: unknown }>) : []) {
+      if (row && row.id != null) ownerOf.set(String(row.id), row.owner_id);
+    }
+    const me = String(context.userId);
+    return recordIds.filter((id) => ownerOf.has(String(id)) && String(ownerOf.get(String(id)) ?? '') !== me);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * [#40216] Does record access alone (an `edit` share, the record's queue, at
+ * the holder's own depth) admit a Modify All holder's update of a row they do
+ * not own? The declared write authority asked with the bypass withheld
+ * (`modify-all-holder-record-access.ts`); `allow` only, and only for a row
+ * whose `owner_id` is not the caller ({@link rowsNotOwnedByCaller}): a row
+ * the holder owns stays the owner term's. `false` wherever the
+ * question is not asked ({@link asksModifyAllRecordAccess}), and wherever the
+ * verdict cannot be resolved (`resolveSharingWriteVerdict` fails to `deny`).
+ * It is {@link RlsFilterOptions.modifyAllRecordAccess} on every path that
+ * decides a by-id write's floor.
+ */
+export async function resolveModifyAllRecordAccess(
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'permissionEvaluator' | 'ql' | 'resolveSharingWriteVerdict'>,
+  rlsOperation: string,
+  object: string,
+  recordId: string,
+  context: any,
+  permissionSets: PermissionSet[],
+  isPrivate: boolean | undefined,
+): Promise<boolean> {
+  if (!asksModifyAllRecordAccess(this, rlsOperation, object, context, permissionSets, isPrivate)) return false;
+  const verdict = await this.resolveSharingWriteVerdict(
+    rlsOperation,
+    object,
+    recordId,
+    withWriteBypassWithheld((context ?? {}) as Record<string, unknown>),
+    permissionSets,
+  );
+  if (verdict !== 'allow') return false;
+  return (await rowsNotOwnedByCaller(this, object, [recordId], context)).length === 1;
+}
+
+/**
+ * [#40216] The set form of {@link resolveModifyAllRecordAccess} for a
+ * predicate write: the ids among `recordIds` record access alone admits for
+ * the holder. One `checkEditMany` call where the sharing service serves it,
+ * otherwise the per-row question in batches of
+ * {@link PREDICATE_WRITE_FLOOR_DECISION_BATCH}; the answers are the same.
+ */
+export async function modifyAllRecordAccessIds(
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing'>,
+  rlsOperation: string,
+  object: string,
+  recordIds: readonly (string | number | bigint)[],
+  context: any,
+  permissionSets: PermissionSet[],
+  isPrivate: boolean | undefined,
+): Promise<(string | number | bigint)[]> {
+  if (recordIds.length === 0) return [];
+  if (!asksModifyAllRecordAccess(this, rlsOperation, object, context, permissionSets, isPrivate)) return [];
+  const withheld = withWriteBypassWithheld((context ?? {}) as Record<string, unknown>);
+  const verdicts = await resolveSharingWriteVerdicts.call(this, rlsOperation, object, recordIds.map(String), withheld, permissionSets);
+  if (verdicts) {
+    return rowsNotOwnedByCaller(this, object, recordIds.filter((_, i) => verdicts[i] === 'allow'), context);
+  }
+  const admitted: (string | number | bigint)[] = [];
+  for (let start = 0; start < recordIds.length; start += PREDICATE_WRITE_FLOOR_DECISION_BATCH) {
+    const batch = recordIds.slice(start, start + PREDICATE_WRITE_FLOOR_DECISION_BATCH);
+    const answers = await Promise.all(
+      batch.map((id) => this.resolveSharingWriteVerdict(rlsOperation, object, String(id), withheld, permissionSets)),
+    );
+    batch.forEach((id, i) => {
+      if (answers[i] === 'allow') admitted.push(id);
+    });
+  }
+  return rowsNotOwnedByCaller(this, object, admitted, context);
 }
 
 /** The body of `SecurityPlugin#delegatorOwnWriteFloorOptions`; the method's docblock there is its contract. */

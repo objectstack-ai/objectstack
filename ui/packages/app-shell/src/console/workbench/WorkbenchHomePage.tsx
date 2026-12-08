@@ -62,6 +62,7 @@ import {
   HomeNotificationsColumn,
 } from '../home/HomeRail.js';
 import { WorkbenchAskSlot } from './WorkbenchAskSlot.js';
+import { workbenchServesApprovals } from './workbenchApp.js';
 import { WorkbenchTaskColumn, useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
 import { WorkbenchAddApps, WorkbenchAppDock } from './WorkbenchAppDock.js';
@@ -114,7 +115,11 @@ export function WorkbenchHomePage() {
   }
 
   const noProductApp = !launcher.apps.some(isProductApp);
-  const todayColumns = 1 + (pendingApprovalsReadable ? 1 : 0) + (notificationsReadable ? 1 : 0);
+  // objectstack#40264 — the 待审批 column, and the approvals clause of the
+  // greeting, only where the workbench menu serves 审批: a stack without the
+  // approvals service gets neither, as its menu gets no entry.
+  const approvalsShown = pendingApprovalsReadable && workbenchServesApprovals(apps);
+  const todayColumns = 1 + (approvalsShown ? 1 : 0) + (notificationsReadable ? 1 : 0);
 
   return (
     <div className="relative min-h-full bg-background" data-testid="workbench-home">
@@ -123,7 +128,12 @@ export function WorkbenchHomePage() {
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
           <HomeGreeting
-            summary={homeWorkSummary(t, pendingApprovalsStatus, pendingApprovalsCount, summaryTasks(tasks))}
+            summary={homeWorkSummary(
+              t,
+              approvalsShown ? pendingApprovalsStatus : 'ready',
+              approvalsShown ? pendingApprovalsCount : 0,
+              summaryTasks(tasks),
+            )}
             t={t}
           />
 
@@ -147,7 +157,7 @@ export function WorkbenchHomePage() {
                 )}
               >
                 {/* Approvals first, matching the workbench menu order (#39896). */}
-                {pendingApprovalsReadable && (
+                {approvalsShown && (
                   <HomeApprovalsColumn
                     pendingApprovals={pendingApprovals}
                     pendingApprovalsCount={pendingApprovalsCount}

@@ -684,7 +684,12 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       });
     }
 
-    keywordCountCases({ make, doc, objectSource, ctxOf, keywordCounts: opts.implements.keywordCounts === true });
+    keywordCountCases({
+      make, doc, objectSource, ctxOf,
+      keywordCounts: opts.implements.keywordCounts === true,
+      generations: opts.implements.generations === true,
+      fingerprints: { old: FP_OLD, next: FP_NEW },
+    });
 
     if (opts.implements.retrieval === true) {
       describe('retrieval modes (ADR-0161, the dated note of 2026-11-30 under K8)', () => {

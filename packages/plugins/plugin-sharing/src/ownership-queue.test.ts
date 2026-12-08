@@ -1189,4 +1189,62 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
   it('no engine: no object', async () => {
     expect(await new OwnershipQueueService({ engine: () => null }).objectsUsingQueues('org_a')).toEqual([]);
   });
+
+  // [#40241] `/auth/me/permissions` waits on this answer, and the console's
+  // first screen waits on that body. A round opens when a read starts with no
+  // other read in flight. The organization's rule read used to be a round of
+  // its own ahead of the first sitting batch; it now runs beside the batches.
+  // Exact on purpose: a change that serializes a read turns this red.
+  describe('[#40241] store rounds', () => {
+    function roundCounter(engine: { find: (object: string, options?: any) => Promise<any> }) {
+      const rounds: string[][] = [];
+      let inFlight = 0;
+      const find = engine.find;
+      engine.find = async (object: string, options?: any) => {
+        if (inFlight === 0) rounds.push([]);
+        rounds[rounds.length - 1].push(object);
+        inFlight += 1;
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return await find(object, options);
+        } finally {
+          inFlight -= 1;
+        }
+      };
+      return rounds;
+    }
+
+    const ruleRows = [{ id: 'r1', name: 'opp_desk', object_name: 'crm_opportunity', recipient_type: 'queue', recipient_id: 'q', active: true, organization_id: 'org_a' }];
+    const rows = { crm_case: [{ id: 'c1', owner_id: null, queue: 'case_intake', organization_id: 'org_a' }] };
+
+    it('the organization\'s rule read joins the first sitting batch: one round, the same answer', async () => {
+      const engine = engineWith({ rows, ruleRows });
+      const rounds = roundCounter(engine);
+      expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['crm_case', 'crm_opportunity']);
+      expect(rounds.length).toBe(1);
+      expect([...rounds[0]].sort()).toEqual(['crm_case', 'crm_lead', 'crm_opportunity', 'sys_assignment_rule']);
+    });
+
+    it('20 queue objects: at most ceil(20 / 8) = 3 rounds, the rule read inside the first', async () => {
+      const objects = Array.from({ length: 20 }, (_, i) => ({ name: `obj_${String(i).padStart(2, '0')}`, fields: {} }));
+      const engine = engineWith({ objects, ruleRows: [{ ...ruleRows[0], object_name: 'obj_19' }] });
+      const rounds = roundCounter(engine);
+      expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['obj_19']);
+      // The first round holds the rule read beside the first sitting batch.
+      // How the later batches fall into rounds depends on when the rule read
+      // ends; at most one per batch, never a round of the rule read alone
+      // (before #40241: 1 + 3 = 4 rounds).
+      expect(rounds[0]).toContain('sys_assignment_rule');
+      expect(rounds.length).toBeLessThanOrEqual(3);
+      expect(rounds.flat()).toHaveLength(21);
+    });
+
+    it('a declared rule still exempts its object from a sitting read', async () => {
+      const declaredRules = [{ name: 'lead_intake', object: 'crm_lead', entries: [{ name: 'e', assignTo: { type: 'queue', value: 'q' } }] }];
+      const engine = engineWith({ declaredRules, ruleRows });
+      const rounds = roundCounter(engine);
+      expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['crm_lead', 'crm_opportunity']);
+      expect(rounds.flat()).not.toContain('crm_lead');
+    });
+  });
 });

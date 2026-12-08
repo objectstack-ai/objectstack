@@ -3034,6 +3034,25 @@ function actionParamName(p: { name?: unknown; field?: unknown }): string | undef
 }
 
 /**
+ * The refusal of a `type: 'script'` action that declares both `onSuccess` and
+ * `opensInNewTab: true` (#11519): one text, read by {@link ActionSchema} and by
+ * {@link InlineActionSchema}, which picks both keys.
+ */
+const DOUBLED_POST_SUCCESS_NAVIGATION_REFUSAL = {
+  message:
+    "A `type: 'script'` action declaring BOTH `onSuccess` and `opensInNewTab: true` carries two "
+    + 'post-success destinations for one success: `opensInNewTab` pre-opens a tab for the '
+    + 'HANDLER-RETURNED `{ redirectUrl }`, while `onSuccess.navigate` declares the hop in '
+    + 'metadata. A renderer can perform only one — under the interim precedence '
+    + "the declared `onSuccess` wins and the handler's `redirectUrl` is silently ignored — so the "
+    + 'doubled declaration is refused at authoring time. Keep `onSuccess` and drop '
+    + '`opensInNewTab` (and stop returning `redirectUrl` from the handler), or keep '
+    + '`opensInNewTab` + the handler redirect and drop `onSuccess`. There is no `precedence` '
+    + 'field, by ruling: one destination, declared in one place.',
+  path: ['onSuccess'],
+};
+
+/**
  * [#31840] The cross-key refusals of `preflight` — everything the key's own
  * shape cannot see, because it needs the action's `params` or `execution`:
  *
@@ -3396,19 +3415,7 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
     return false;
   }
   return true;
-}, {
-  message:
-    "A `type: 'script'` action declaring BOTH `onSuccess` and `opensInNewTab: true` carries two "
-    + 'post-success destinations for one success: `opensInNewTab` pre-opens a tab for the '
-    + 'HANDLER-RETURNED `{ redirectUrl }`, while `onSuccess.navigate` declares the hop in '
-    + 'metadata. A renderer can perform only one — under the interim precedence '
-    + "the declared `onSuccess` wins and the handler's `redirectUrl` is silently ignored — so the "
-    + 'doubled declaration is refused at authoring time. Keep `onSuccess` and drop '
-    + '`opensInNewTab` (and stop returning `redirectUrl` from the handler), or keep '
-    + '`opensInNewTab` + the handler redirect and drop `onSuccess`. There is no `precedence` '
-    + 'field, by ruling: one destination, declared in one place.',
-  path: ['onSuccess'],
-}).refine((data) => {
+}, DOUBLED_POST_SUCCESS_NAVIGATION_REFUSAL).refine((data) => {
   // #11842 — enforce the documented co-constraint on `newTabUrl`. The field's
   // own doc has always said "Only valid together with `opensInNewTab`", and
   // every renderer read point agrees: objectui's pre-opened-tab wrapper
@@ -3570,6 +3577,14 @@ export function normalizeInlineAction(value: unknown): unknown {
  * the key. Direction of such a window: spec accepts ahead of the renderer, never
  * the reverse.
  *
+ * **`onSuccess` is picked with its renderer** (objectstack#40210). The
+ * `element:button` forward list hands it to the `ActionRunner`, which performs
+ * the hop for an inline action exactly as for a registered one
+ * (`navigateOnSuccess`): after an `api` call answers, `navigate` interpolates
+ * `${result.*}` from the response, so a page button that creates a record can
+ * land on it. The executor scope and the doubled-channel refusal are
+ * ActionSchema's own, with the same text.
+ *
  * **`description` is picked because the renderer already forwards it.** The
  * same forward list hands `action.description` to the runner, and the console's
  * param-collection handler (`ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx`)
@@ -3605,6 +3620,9 @@ export const InlineActionSchema = lazySchema(() => z.preprocess(
     errorMessage: true,
     refreshAfter: true,
     opensInNewTab: true,
+    // objectstack#40210: the post-success hop. `element:button` forwards it
+    // and the runner performs it (see the docblock above).
+    onSuccess: true,
   }).partial({
     name: true,
     label: true,
@@ -3624,6 +3642,22 @@ export const InlineActionSchema = lazySchema(() => z.preprocess(
     // registered action's runner, so the pair opens the same two dialogs.
     (data) => !declaresConfirmBesideParams(data),
     CONFIRM_BESIDE_PARAMS_REFUSAL,
+  ).superRefine((data, ctx) => {
+    // ActionSchema's `onSuccess` executor scope (#9566/#9474), the same set
+    // and the same text: the hop follows a result only `api`, `script` and a
+    // completed `flow` carry.
+    if (data.onSuccess && !ON_SUCCESS_EXECUTORS.has(data.type)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['onSuccess'],
+        message: onSuccessBesideExecutorRefusal(`An inline \`type: '${data.type}'\` action's \`onSuccess\``, data.type, 'type'),
+      });
+    }
+  }).refine(
+    // ActionSchema's doubled post-success channel refusal (#11519), the same
+    // predicate and the same text: the inline shape picks `opensInNewTab` too.
+    (data) => !(data.type === 'script' && data.onSuccess && data.opensInNewTab === true),
+    DOUBLED_POST_SUCCESS_NAVIGATION_REFUSAL,
   ).superRefine(refuseUnopenableUrlTarget(
     "An inline `type: 'url'` action's `target` (or its legacy spelling `to`)",
   )),

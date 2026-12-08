@@ -348,15 +348,22 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
     /**
      * Tests 9 and 10 swap the engine's credential source for a channel of the
      * plugin's own class whose store is unreachable — the composition with no
-     * data engine — and restore the live one after.
+     * data engine — and restore the live one after. The live source is the
+     * engine's connector-doors module's own (already slot-keyed) field, so it
+     * is put back as it was rather than wrapped again through the setter
+     * (#38905 item 1).
      */
     async function withSource<T>(source: unknown, run: () => Promise<T>): Promise<T> {
-        const live = automation.flowCredentialSource;
+        const doors = automation.connectorDoors;
+        const live = doors.flowCredentialSource;
+        expect(live).toBeDefined();
         automation.setFlowCredentialSource(source);
+        expect(doors.flowCredentialSource).not.toBe(live);
         try {
             return await run();
         } finally {
-            automation.setFlowCredentialSource(live);
+            doors.flowCredentialSource = live;
+            expect(doors.flowCredentialSource).toBe(live);
         }
     }
 

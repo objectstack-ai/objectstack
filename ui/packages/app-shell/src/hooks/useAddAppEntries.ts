@@ -10,14 +10,14 @@
  */
 
 import type * as React from 'react';
-import { Hammer, LayoutGrid, Store } from 'lucide-react';
+import { Hammer, Store } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useCanAuthorMetadata } from './useCanAuthorMetadata.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../runtime-config.js';
 import { useNewPackageDoorPath } from './useNewPackageDoorPath.js';
 
-/** The marketplace, where templates and packages are installed from. */
+/** The marketplace, where apps are installed from. */
 const MARKETPLACE_PATH = '/apps/setup/system/marketplace';
 
 /** One 「Add app」 choice: where it goes, and how it is named. */
@@ -43,15 +43,20 @@ export function useMayAddApp(): boolean {
  * The 「Add app」 choices: 「新建空白应用」 / "New blank app" (a new package,
  * opened in Studio once created; `useNewPackageDoorPath` sends an author who
  * may not open Setup → Packages to the "All metadata" area) wherever the deployment offers metadata
- * authoring, whether or not its agent catalog serves the build agent; templates
- * and the marketplace where a marketplace is mounted.
+ * authoring, whether or not its agent catalog serves the build agent; and
+ * 「从应用市场安装」 / "Install from Marketplace" where a marketplace is mounted.
+ *
+ * objectstack#39942 — 「从模板开始」 / "Start with a template" is retired: it
+ * opened the same marketplace page under a second name, which read as a
+ * second way to add an app. Every surface that draws this list loses it at
+ * once.
  *
  * objectstack#36908 — the maintainer ruled 「Build with AI」 off this menu
  * (ruling record 7153161067) and the blank-app entry always shown, agent or no
  * agent (ruling record 7153400210). It stays inside the authoring gate: where
  * `features.aiStudio` is `false` the runtime offers no metadata authoring at
  * all, and a viewer {@link useMayAddApp} admits there is offered the
- * marketplace's two entries instead, so the list is never empty for an
+ * marketplace entry instead, so the list is never empty for an
  * admitted viewer. A host still draws no 「Add app」 for an empty list.
  */
 export function useAddAppEntries(): AddAppEntry[] {
@@ -67,10 +72,12 @@ export function useAddAppEntries(): AddAppEntry[] {
     });
   }
   if (isMarketplaceEnabled()) {
-    entries.push(
-      { key: 'template', to: MARKETPLACE_PATH, label: t('home.template.title', { defaultValue: 'Start with a template' }), icon: LayoutGrid },
-      { key: 'marketplace', to: MARKETPLACE_PATH, label: t('layout.systemNav.appMarketplace', { defaultValue: 'App Marketplace' }), icon: Store },
-    );
+    entries.push({
+      key: 'marketplace',
+      to: MARKETPLACE_PATH,
+      label: t('home.marketplace.install', { defaultValue: 'Install from Marketplace' }),
+      icon: Store,
+    });
   }
   return entries;
 }

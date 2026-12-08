@@ -3978,6 +3978,9 @@ const pt = {
       allApps: 'Todos os aplicativos',
       empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
+    allApps: {
+      platform: "Plataforma",
+    },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
       send: 'Perguntar',
@@ -3997,11 +4000,15 @@ const pt = {
       title: "Comece com um modelo",
       marketplaceDisabled: "Este runtime não tem um marketplace de aplicativos configurado, portanto não há modelos para instalar aqui.",
     },
+    marketplace: {
+      install: "Instalar do marketplace de aplicativos",
+      disabled: "Este runtime não tem um marketplace de aplicativos configurado, portanto não há aplicativos para instalar aqui.",
+    },
     welcomeAdminDescriptionNoBuild: "Configure seu primeiro aplicativo pelo menu de Administração à esquerda. Quando houver dados, o assistente de IA poderá ajudar a explorá-los.",
     welcomeAdminDescriptionNoAi: "Configure seu primeiro aplicativo pelo menu de Administração à esquerda.",
     noAppsTitle: "Ainda não há aplicativos",
     noAppsDescription: "O sistema está sendo preparado — os aplicativos que seu administrador compartilhar aparecerão aqui.",
-    noAppsAddDescription: "Crie seu primeiro aplicativo ou comece com um modelo ou o marketplace de aplicativos.",
+    noAppsAddDescription: "Crie seu primeiro aplicativo ou instale um do marketplace de aplicativos.",
     askAI: "Perguntar à IA",
     recoveryReminder: {
       message: "Defina uma senha de recuperação para conseguir entrar mesmo que o logon único fique indisponível.",

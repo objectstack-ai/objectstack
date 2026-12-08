@@ -2409,7 +2409,25 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16284 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4071],
+  // 4071 -> 4172 (PR #39773, maintainer ruling 2026-12-07 19:58Z 「你接手吧，我同意。」 on the
+  // security seat's suggestion): the `ctx` section says a record id in an action's own params is
+  // input, read as the caller only for `recordId` / `_selectedIds`, so the body reads that row
+  // and refuses unless the app's rule for that object lets `ctx.user` use it. The page's own
+  // examples now follow it: `crm_create_campaign` reads the campaign and refuses one the caller
+  // does not own (a declared `NOT_OWNER` refusal), `crm_add_invoice_line` refuses an inactive
+  // product, and `crm_convert_lead` keeps the `is_converted` guard and `successMessage` its eval
+  // (views 3) is accepted against. PAID DOWN FIRST in this file: "server-side", "target" and
+  // "scoped" in the `ctx` sentence, the `errorMessage` line of the reassign example (the
+  // bullet above still teaches it), the `timeoutMs` line and `status` value of the campaign
+  // example (`timeoutMs` is taught in objectstack-data, references/data-hooks.md), and
+  // connecting words in the new-tab warning and the closing note on lines written past the
+  // action. Nothing else in the file restates another passage (see the notes above).
+  // Arithmetic: 16282 bytes on main; net of the cuts the file is 16688 bytes (+406) -> 4172
+  // tokens, headroom 0 before, ceiling +101, the measured remainder only, pinned AT the
+  // measurement. Ruling (2026-10-27, tap A): 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B).
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16688 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4172],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling

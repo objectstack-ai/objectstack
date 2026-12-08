@@ -64,8 +64,8 @@ by-id write and a predicate write both take that replacement. Where an
 app-authored `using` policy for the write applies to the caller, the policy
 only adds rows: a row the caller created stays writable, and so does a row that
 `allow` admits, except the `modifyAllRecords` bypass (its holder keeps the rows
-they own, and on an update an `edit` share or a queue gives that holder nothing
-there); the policy bounds every other row. On `public_read_write` an internal
+they own, and on an update an `edit` share or a queue admits that holder as it
+admits any member); the policy bounds every other row. On `public_read_write` an internal
 member's update keeps every row beside an authored update policy. A write made
 on another user's behalf keeps the floor. A `controlled_by_parent` detail's write, by id or by
 predicate, is judged by its master gate instead of the floor: a caller who may

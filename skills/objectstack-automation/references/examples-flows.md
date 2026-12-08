@@ -89,7 +89,7 @@ A recipient string, written or evaluated, may be an audience selector:
 
 ## Failure routing & `runAs` — the rest
 
-> **A `fault` edge**: `objectstack validate` reports an `error`-labelled
+> **A `fault` edge**: `os validate` reports an `error`-labelled
 > ordinary edge (`flow-error-label-not-fault`). A handled failure does not consume the
 > flow-level retry (`errorHandling.strategy: 'retry'`), which replays from the
 > start — prefer a fault edge for a local failure. The handler reads
@@ -120,16 +120,19 @@ A recipient string, written or evaluated, may be an audience selector:
 > the platform-injected tenant column, never re-declare it per object.
 
 > **`requiredPermissions`**: the four entrances above refuse a non-system caller
-> missing any named capability with `403 PERMISSION_DENIED`; an action starting
-> the flow inherits the list, a `subflow` node is not an entrance.
+> missing any named capability (`403 PERMISSION_DENIED`); an action starting
+> the flow inherits the list. A `subflow` or `map` step asks the same of the
+> user the run acts for, whatever the parent's `runAs`: a miss fails the step
+> (`fault`-routable), the child never starts. A run naming no user holds no
+> capability unless the server started it as the system (a schedule, a sweep;
+> never a record-change run, whatever wrote the record).
 
 > **A hook elevates itself with `runAs`, never with `sudo`.** An object hook
 > (objectstack-data) declares its own `runAs: 'system' | 'user' | 'inherit'` —
 > default `'inherit'`, the context of the write that fired it — scoping that
 > hook's `ctx.api` data operations only, on the in-process `handler` and the
 > sandboxed `body` alike. A `'user'` hook whose trigger resolved no user has
-> nothing to scope to: its `ctx.api` data operations are refused
-> (`HOOK_UNSCOPED_DATA_ACCESS`, 403) rather than run unscoped.
+> its `ctx.api` data operations refused (`HOOK_UNSCOPED_DATA_ACCESS`, 403).
 
 ## Filter operands — the rest
 
@@ -151,7 +154,7 @@ A recipient string, written or evaluated, may be an audience selector:
 
 1. **Value slots** also: notify `templateData.*` / `sourceId`; `input.*` is
    `subflow` / `map`'s, `inputs.*` `script`'s, `collection` `loop` / `map`'s,
-   `filter` a CRUD node's. A `{…}` token is refused at `objectstack validate`,
+   `filter` a CRUD node's. A `{…}` token is refused at `os validate`,
    `registerFlow` and the executor. The spellings it is given:
    - a field that may be empty: `source: 'has(record.owner) ? record.owner : null'`
    - CEL refuses an absent key where the template wrote nothing, so nothing /
@@ -304,7 +307,7 @@ reads the organization's `sys_queue` row.
 > `update_record` selects rows with **`filter`** — an ObjectQL `where` **map**
 > of `field → value` / `field → { $operator: value }`, NOT the UI view-filter
 > `[{ field, operator, value }]` triples — and writes with **`fields`**
-> (a single call updates *every* matching row — no per-row loop needed).
+> (one call updates *every* matching row, no per-row loop).
 > `label` is **required** on the flow and on every node, and every path through
 > the graph must reach an `end` node.
 
@@ -317,7 +320,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
   label: 'Escalate Overdue Cases',
   type: 'schedule',
   status: 'active',
-  runAs: 'system',   // a scheduled run has no trigger user — elevate explicitly
+  runAs: 'system',   // a scheduled run has no trigger user
   nodes: [
     {
       id: 'start',
@@ -326,8 +329,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
       // The cadence lives HERE — FlowSchema has NO top-level `schedule` key (a
       // named parse error). A cron`…` tag fails. A cron with no `timezone`
       // (a bare string) runs in UTC and warns. A wall-clock hour the request names is
-      // written AS SAID with its IANA `timezone` — never converted to UTC by hand:
-      // the arithmetic may be right, but nothing then records which zone was meant.
+      // written AS SAID with its IANA `timezone` — never converted to UTC by hand.
       config: { schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'Asia/Shanghai' } },
     },
     {
@@ -340,7 +342,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
           status: { $in: ['new', 'open'] },
           due_date: { $lt: '{today}' },   // query placeholder → today's date at run time
         },
-        // what to write — `fields`, not `values`
+        // `fields`, not `values`
         fields: { status: 'escalated' },
       },
     },
@@ -360,9 +362,9 @@ export const EscalateOverdueCasesFlow = defineFlow({
     { id: 'end', type: 'end', label: 'End' },
   ],
   edges: [
-    { id: 'e1', source: 'start',            target: 'escalate_overdue' },
+    { id: 'e1', source: 'start', target: 'escalate_overdue' },
     { id: 'e2', source: 'escalate_overdue', target: 'notify_manager' },
-    { id: 'e3', source: 'notify_manager',   target: 'end' },
+    { id: 'e3', source: 'notify_manager', target: 'end' },
   ],
 });
 ```
@@ -371,13 +373,13 @@ export const EscalateOverdueCasesFlow = defineFlow({
 
 **Don't** express "act N days before/after a date" (renewal reminders, "expiring
 soon", overdue sweeps) as a `record_change` flow gated on date-equality
-(`end_date == daysFromNow(60)`) — that predicate is only evaluated when the
-record *happens to change*, so unattended it almost never fires. Use a
+(`end_date == daysFromNow(60)`) — that predicate is evaluated only when the
+record changes, so unattended it almost never fires. Use a
 **declarative time-relative trigger**: a `schedule`-type flow whose `start` node
 carries a **`timeRelative`** descriptor is swept on a schedule (daily by default)
 and launched **once per record** whose date field falls in the window. The record
 is on the context, so the start `condition` and a `record.*` CEL value envelope work
-exactly as for a record-change flow.
+as in a record-change flow.
 
 <!-- os:check -->
 ```typescript
@@ -427,12 +429,11 @@ one-day **window** (`$gte`/`$lt`) — this `filter`, plus the same window at
 ```json
 { "status": "active", "$or": [
   { "end_date": { "$gte": { "dialect": "cel", "source": "isoDate(daysFromNow(7))" },
-                  "$lt":  { "dialect": "cel", "source": "isoDate(daysFromNow(8))" } } }
+    "$lt": { "dialect": "cel", "source": "isoDate(daysFromNow(8))" } } }
 ] }
 ```
 
-Abutting windows tile the timeline, so each record matches exactly one tier —
-fires once, idempotent, no guard field. Each bound is evaluated before the
+Abutting windows give each record exactly one tier: it fires once, no guard field. Each bound is evaluated before the
 query; any `{…}` token but a
 query placeholder such as `{today}` is refused there (`expression-invalid`).
 For "days remaining" in a message, use `daysBetween(today(), record.end_date)`.

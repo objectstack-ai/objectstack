@@ -3901,6 +3901,9 @@ const de = {
       allApps: 'Alle Apps',
       empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
+    allApps: {
+      platform: "Plattform",
+    },
     ask: {
       placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',
       send: 'Fragen',
@@ -3920,11 +3923,15 @@ const de = {
       title: "Mit einer Vorlage starten",
       marketplaceDisabled: "Für diese Laufzeitumgebung ist kein App-Marktplatz konfiguriert, daher gibt es hier keine Vorlagen zum Installieren.",
     },
+    marketplace: {
+      install: "Aus dem App-Marktplatz installieren",
+      disabled: "Für diese Laufzeitumgebung ist kein App-Marktplatz konfiguriert, daher gibt es hier keine Apps zum Installieren.",
+    },
     welcomeAdminDescriptionNoBuild: "Richten Sie Ihre erste Anwendung über das Verwaltungsmenü links ein. Sobald Daten vorhanden sind, kann der KI-Assistent bei der Auswertung helfen.",
     welcomeAdminDescriptionNoAi: "Richten Sie Ihre erste Anwendung über das Verwaltungsmenü links ein.",
     noAppsTitle: "Noch keine Anwendungen",
     noAppsDescription: "Das System wird eingerichtet — Apps, die Ihr Administrator für Sie freigibt, erscheinen hier.",
-    noAppsAddDescription: "Erstellen Sie Ihre erste App, oder beginnen Sie mit einer Vorlage oder dem App-Marktplatz.",
+    noAppsAddDescription: "Erstellen Sie Ihre erste App, oder installieren Sie eine aus dem App-Marktplatz.",
     askAI: "KI fragen",
     recoveryReminder: {
       message: "Legen Sie ein Wiederherstellungspasswort fest, damit Sie sich auch anmelden können, wenn Single Sign-on einmal nicht verfügbar ist.",

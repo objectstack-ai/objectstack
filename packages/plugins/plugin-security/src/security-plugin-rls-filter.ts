@@ -474,13 +474,20 @@ export async function computeLayeredRlsFilter(
     //
     // [rulings of record 7403225870 A, 7403226966 B] The Modify All holder keeps the OWNER term on delete and
     // update, read off the row: the owner half the `allow` cannot speak for them joins the OR beside the floor
-    // (`modify-all-owner-delete-term.ts`); the bypass, and with it an update share or queue, stays out. The
-    // predicate write asks each row this composition admits for its by-id verdict (`predicateWriteFloorRelief`).
+    // (`modify-all-owner-delete-term.ts`); the bypass stays out. [#40216] An update record access alone
+    // admits for the holder (owner, `edit` share, queue, asked with the bypass withheld:
+    // `modifyAllRecordAccess`) is admitted whole, as a member's is. The predicate write asks each row
+    // this composition admits for its by-id verdict, and each holder row for record access (`predicateWriteFloorRelief`).
     const holdsModifyAllOnWrite =
       !!opts?.dropPlatformOwnershipFloor &&
       (rlsOperation === 'delete' || rlsOperation === 'update') &&
       this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
-    const ownershipAllowAdmitsRow = writeAllowAdmitsRow(rlsOperation, !!opts?.dropPlatformOwnershipFloor, holdsModifyAllOnWrite);
+    const ownershipAllowAdmitsRow = writeAllowAdmitsRow(
+      rlsOperation,
+      !!opts?.dropPlatformOwnershipFloor,
+      holdsModifyAllOnWrite,
+      !!opts?.modifyAllRecordAccess,
+    );
     if (withoutFloor.length < collected.length) {
       const rest = fieldExistencePassOne(withoutFloor);
       if (rest.dropped > 0 || rest.compilable.some((p) => !!p.using)) {
@@ -836,7 +843,8 @@ export async function computeWriteCheckFilter(
   // [rulings 7403226966 / 7403479935, B] Record access admitted the row: no stand-in check (`record-access-beside-authored-update.ts`).
   const holdsModifyAll = this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
   const recordAccessAdmits = rlsOperationForVerb(operation) === 'update' &&
-    (writeAllowAdmitsRow('update', !!preImageOpts?.dropPlatformOwnershipFloor, holdsModifyAll) || openModelEditGrantStands(meta, operation, context, !!preImageOpts?.authoredTermsOnly));
+    (writeAllowAdmitsRow('update', !!preImageOpts?.dropPlatformOwnershipFloor, holdsModifyAll, !!preImageOpts?.modifyAllRecordAccess) ||
+      openModelEditGrantStands(meta, operation, context, !!preImageOpts?.authoredTermsOnly));
   if (recordAccessAdmits && !applicable.some((p) => policyDeclaresClause(p, 'check'))) return null;
   const floorReplaced =
     this.platformFloorYieldsToObjectWriteModel(meta, object, operation, preImageOpts) ||

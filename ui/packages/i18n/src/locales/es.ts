@@ -3983,6 +3983,9 @@ const es = {
       allApps: 'Todas las aplicaciones',
       empty: 'Aún no se ha configurado ninguna aplicación para ti',
     },
+    allApps: {
+      platform: "Plataforma",
+    },
     ask: {
       placeholder: 'Pregunta sobre tus datos o pide a la IA que haga algo por ti…',
       send: 'Preguntar',
@@ -4002,11 +4005,15 @@ const es = {
       title: "Empezar con una plantilla",
       marketplaceDisabled: "Este runtime no tiene un marketplace de aplicaciones configurado, por lo que no hay plantillas que instalar aquí.",
     },
+    marketplace: {
+      install: "Instalar desde el mercado de aplicaciones",
+      disabled: "Este runtime no tiene un marketplace de aplicaciones configurado, por lo que no hay aplicaciones que instalar aquí.",
+    },
     welcomeAdminDescriptionNoBuild: "Configure su primera aplicación desde el menú de Administración de la izquierda. Cuando tenga datos, el asistente de IA podrá ayudarle a explorarlos.",
     welcomeAdminDescriptionNoAi: "Configure su primera aplicación desde el menú de Administración de la izquierda.",
     noAppsTitle: "Todavía no hay aplicaciones",
     noAppsDescription: "El sistema se está preparando — las aplicaciones que su administrador comparta aparecerán aquí.",
-    noAppsAddDescription: "Cree su primera aplicación, o empiece con una plantilla o el mercado de aplicaciones.",
+    noAppsAddDescription: "Cree su primera aplicación, o instale una desde el mercado de aplicaciones.",
     askAI: "Preguntar a la IA",
     recoveryReminder: {
       message: "Establezca una contraseña de recuperación para poder iniciar sesión aunque el inicio de sesión único no esté disponible.",
