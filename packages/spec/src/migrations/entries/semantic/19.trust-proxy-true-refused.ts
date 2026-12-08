@@ -7,7 +7,9 @@ import type { SemanticMigration } from '../../types.js';
 // `trustProxy` is now `false` or the trusted-network form, and the runtime's
 // `readTrustProxy` refuses `true` at boot). No conversion: the addresses of a
 // deployment's reverse proxies are the operator's to state, and no range written
-// on their behalf could be right, so the entry is a refusal with guidance.
+// on their behalf could be right, so the entry is a refusal with guidance. No
+// `relevantWhen`: the surface is also host code (the value a host hands
+// `AuthPlugin` or the dispatcher), which no question over the stack can judge.
 export const entry: SemanticMigration = {
   id: 'trust-proxy-true-refused',
   surface:
@@ -29,5 +31,4 @@ export const entry: SemanticMigration = {
     'No stack and no host composition declares `trustProxy: true`; `os validate` passes and the server boots. '
     + 'Behind the reverse proxy, the IP allow-list, `last_login_ip` and the rate limiter see each caller\'s own '
     + 'address (an admin can read it back from the client-address read of the auth settings), not the proxy\'s.',
-  relevantWhen: { kind: 'stack-declares', keys: ['server'] },
 };

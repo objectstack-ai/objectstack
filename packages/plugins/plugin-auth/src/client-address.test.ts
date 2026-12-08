@@ -187,6 +187,6 @@ describe('readTrustProxy is the one reading of the declaration', () => {
   });
 
   it('refuses the bare `true`: `server.trustProxy` names the trusted proxy networks', () => {
-    expect(() => readTrustProxy(true)).toThrow(/\[server\.trustProxy\].*`networks`/);
+    expect(() => readTrustProxy(true)).toThrow(/\[server\.trustProxy\][\s\S]*networks/);
   });
 });

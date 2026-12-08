@@ -162,8 +162,10 @@ describe('ADR-0069 D5 — the allow-list judges the client address the server es
     // The proxy hop is outside the ranges; the forwarded client is inside.
     expect(await verdict(await probe(PROXY_HOP, { 'x-forwarded-for': `${INSIDE}, ${PROXY_HOP}` })))
       .toEqual(ADMITTED);
-    // …and the converse: the forwarded client decides, not the hop.
-    expect(await verdict(await probe(INSIDE, { 'x-forwarded-for': OUTSIDE })))
+    // …and the converse: the forwarded client decides, not the hop — here a
+    // declared proxy whose own address is inside the ranges.
+    const insideProxy = await serve({ allowedIpRanges: [RANGE], trustProxy: { networks: [`${INSIDE}/32`] } });
+    expect(await verdict(await insideProxy.probe(INSIDE, { 'x-forwarded-for': OUTSIDE })))
       .toEqual(REFUSED);
   });
 

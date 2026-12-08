@@ -137,7 +137,6 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],
-  '19:trust-proxy-true-refused': ['server'],
   '19:ui-action-type-ask-ai-retired': ['actions', 'objects', 'pages', 'dashboards'],
   '19:ui-form-view-modal-size-retired': ['views', 'viewItems', 'forms'],
   '19:ui-form-view-subforms-retired': ['views', 'viewItems', 'forms'],

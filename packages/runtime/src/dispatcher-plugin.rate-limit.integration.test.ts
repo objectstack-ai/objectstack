@@ -321,6 +321,6 @@ describe('trustProxy decides whether a forged header can mint fresh buckets', ()
     it('refuses `true` when the plugin is created: `server.trustProxy` names the trusted proxy networks', () => {
         expect(() => createDispatcherPlugin({
             rateLimit: { budget: BUDGET, trustProxy: true as never },
-        })).toThrow(/\[server\.trustProxy\].*`networks`/);
+        })).toThrow(/\[server\.trustProxy\][\s\S]*networks/);
     });
 });

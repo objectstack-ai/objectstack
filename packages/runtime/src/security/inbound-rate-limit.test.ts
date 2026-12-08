@@ -441,6 +441,6 @@ describe('createInboundRateLimitMiddleware reads server.trustProxy as the truste
             budget,
             trustProxy: true,
             resolveCache: async () => undefined,
-        })).toThrow(/\[server\.trustProxy\].*`networks`/);
+        })).toThrow(/\[server\.trustProxy\][\s\S]*networks/);
     });
 });

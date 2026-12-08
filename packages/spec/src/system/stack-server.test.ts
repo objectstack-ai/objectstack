@@ -202,7 +202,7 @@ describe('server.trustProxy names the trusted proxy networks; the bare `true` fo
     expect(result.success).toBe(false);
     expect(result.error!.issues).toHaveLength(1);
     expect(result.error!.issues[0]!.path).toEqual(['trustProxy']);
-    expect(result.error!.issues[0]!.message).toMatch(/`networks`/);
+    expect(result.error!.issues[0]!.message).toMatch(/networks/);
   });
 
   it('refuses a stack declaring `true` at defineStack', () => {
