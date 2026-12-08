@@ -265,3 +265,42 @@ describe('the row constructor keeps what `mapActivityRows` used to do inline', (
     expect(activityRowToActivityItem({ id: '1', type: 'created', summary: '   ' })).toBeNull();
   });
 });
+
+describe('a person\'s own profile edits are not organization activity', () => {
+  // The measured lines were the owner's own profile edits on the workbench
+  // feed: 「Profile Image：Empty → /api/v1/storage/files/…」 and
+  // 「Locale：Empty → en」. The bell and Home read org activity; what a person
+  // sets on their own `sys_user` row is theirs. The audit rows stay at rest
+  // (the record page and Setup still read them); only these surfaces decline.
+  const ownEdit = {
+    id: 'a1',
+    type: 'updated',
+    summary: 'Profile Image: ∅ → /api/v1/storage/files/3050b652',
+    object_name: 'sys_user',
+    record_id: 'u_owner',
+    actor_id: 'u_owner',
+    actor_name: 'Jack',
+    timestamp: '2026-12-08T02:40:00Z',
+    metadata: JSON.stringify({ old: { image: null }, new: { image: '/api/v1/storage/files/3050b652' } }),
+  };
+
+  it('declines an update a person made to their own user record', () => {
+    expect(activityRowToActivityItem(ownEdit)).toBeNull();
+    expect(
+      activityRowToActivityItem({ ...ownEdit, id: 'a2', summary: 'Locale: ∅ → en', metadata: JSON.stringify({ old: { locale: null }, new: { locale: 'en' } }) }),
+    ).toBeNull();
+  });
+
+  it('keeps an administrator\'s edit of another person\'s user record', () => {
+    expect(activityRowToActivityItem({ ...ownEdit, actor_id: 'u_admin' })?.id).toBe('a1');
+  });
+
+  it('keeps a person\'s own edits of any other record, and a create of their own user', () => {
+    expect(activityRowToActivityItem({ ...ownEdit, object_name: 'crm_task', record_id: 'u_owner' })?.id).toBe('a1');
+    expect(activityRowToActivityItem({ ...ownEdit, type: 'created' })?.id).toBe('a1');
+  });
+
+  it('keeps a row whose actor is unknown (a system write names no actor)', () => {
+    expect(activityRowToActivityItem({ ...ownEdit, actor_id: null })?.id).toBe('a1');
+  });
+});
