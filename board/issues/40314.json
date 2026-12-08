@@ -1,0 +1,37 @@
+{
+  "number": 40314,
+  "kind": "issue",
+  "title": "宿主「我的组织」页判断按字面比地址：应用名别名被规范成包 id 后永远对不上，新用户无限跳转",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T04:42:49Z",
+  "updated_at": "2026-12-08T05:53:20Z",
+  "closed_at": "2026-12-08T05:52:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40314",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling gate: **① defect, regression of #40229** (PR acfff2a266). Source: the cloud#5585 journey on the local cloud stack at objectstack `0702efb206`.\nReader: the owner of the console shell / UX zone.\nDedupe: `isAtHostOrganizations`, `canonicalAppPathname loop`, `organization_switch loop`: 0 open hits.\nGrade: p1. A host whose 我的组织 target names an app by its NAME alias sends a new user (no active organization) into an endless redirect. Cloud's sign-up does this. Cloud ships a stopgap in cloud#5587; this card is the real fix.\n\n## 维护者速读\n- **问题**：#40229 加的「当前是否已在宿主的组织页」判断按字面比较地址。控制台会把地址里的应用名改写成包 id，宿主声明的是应用名时，判断永远不成立，`RequireOrganization` 就一直把人重定向回 `/organizations`。\n- **做法**：比较前把两边都规范成同一种地址形式（应用名和包 id 都认）。\n\n## Where\n- `ui/packages/app-shell/src/console/hostMenuTarget.tsx:285-293`: `isAtHostOrganizations` trims and compares `target.href` with `pathname`.\n- `AppContent`: `canonicalAppPathname` (#26183) rewrites `/apps/<name>/…` to `/apps/<packageId>/…`.\n\n## Fix\nCompare canonical addresses. Resolve the declared target's app segment the way `AppContent` does (through `appAddressSegment` / the same resolver), or compare both the name and the package-id forms.\n\n## Acceptance\n- [ ] A unit test: target `/apps/<name>/page/x` matches pathname `/apps/<packageId>/page/x`, and the reverse.\n- [ ] A shell test: no redirect loop for a user with no active organization when the host target uses the name alias.\n- [ ] After a pin bump, cloud can drop its stopgap (cloud#5587). Not required."
+}

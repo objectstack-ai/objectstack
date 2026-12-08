@@ -1,0 +1,30 @@
+{
+  "number": 40293,
+  "kind": "issue",
+  "title": "Option-label comparand family: positions not built under ruling 7500722162, and the skills that teach the refusal",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T03:10:47Z",
+  "updated_at": "2026-12-08T04:09:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40293",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2Ad9cC79Kxy2KTifZNg\n\nCategory: Task (family carrier for #39792 after PR #40286)\nGrade: p3. Each position fails silently but cosmetically; the data-bearing and ruled display positions are refused by #39788 and PR #40286.\n\n## What\n\nRuling 7500722162 on #39792 built the object-door display positions. This card carries the rest of the family, so nothing falls off the table when #39792 closes:\n\n1. **Ruled as not built:** the list-view, object-grid, object-kanban and report `conditionalFormatting[].condition` (view door, a cross-type walk). Build only if real use asks for it.\n2. **Not on the ruling's list, unmeasured:** `parent.F` in a field's `uiReadonlyWhen` / `settledWhen`; an `inlineColumns` entry's own declared options; `objectExtensions` `fieldPatches` carrying these keys; form-view section and field `visibleWhen`; page component `visibleWhen`; object-form custom fields; row CRUD override `visibleWhen` / `disabledWhen`. A refusal in any of these narrows an accept set and owes the maintainer's word.\n3. **Skills-docs (owed by PR #40286):** `skills/objectstack-data/SKILL.md` and `skills/objectstack-formula/SKILL.md` teach only the field-rule refusal, not the display predicates or the `parent.F` (header-record) spelling. This is a governed surface, so it needs human approval.\n\nOut of family: FIELD-level `conditionalFormatting` has no reader; its route is enforce-or-remove through its liveness ledger row.\n\n## Premise (re-check)\n\nMeasure per position with `runRuntimeAuthoringRules` (the method in reading 7498220432 on #39792): a label comparand is accepted at publish today."
+}

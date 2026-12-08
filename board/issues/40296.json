@@ -1,0 +1,31 @@
+{
+  "number": 40296,
+  "kind": "issue",
+  "title": "Console sign-in, sign-up and password forms show better-auth's raw English messages (Invalid origin, banned, Password too short) and never state the password rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T03:15:34Z",
+  "updated_at": "2026-12-08T03:21:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40296",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `Password too short console` 111 hits, `\"Invalid origin\" console` 65 hits, `banned english message login` 30 hits — none open about these strings (#32050 closed fixed the sign-up error wording of its day; #39039 closed is the same shape on Setup › Queues).\n\nGrading: `area:i18n` · Bug · p2 · reach: Console, measured in a zh-Hans session · evidence: measured.\n\n## Problem\nIn a zh-Hans deployment (default language zh-Hans, user language zh-Hans):\n1. Opening an invitation link on `http://127.0.0.1:3782` (same server, second origin) and submitting the sign-up form shows the red banner 「Invalid origin」, with no hint that the address must be the configured one.\n2. A banned user signing in sees 「You have been banned from this application. Please contact support if you believe this is an error.」 A session cut by the ban returns to the sign-in page with no reason shown.\n3. Setup → 登录方式 sets 密码最小长度 = 12. An employee changing their password on 账户 → 安全 to an 8-character one sees 「Password too short」 (API: `PASSWORD_TOO_SHORT`), and neither the error nor the form says what the minimum is.\n\n## Expected\nEach auth error code the console can receive renders a localized sentence that says what to do (the origin to use; that the account is disabled and whom to ask; the minimum length). The password form states the active policy (length, complexity) before submit.\n\n## Business reason\nEmployees of a Chinese SMB meet these on their first day or first password change; an English library string with no next step becomes a support call to the owner. Reader: the console auth forms (`domain:server` UI seat)."
+}

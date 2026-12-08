@@ -1,0 +1,37 @@
+{
+  "number": 40318,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): a run in flight across a relabelling publish names its route and steps by the labels its requests stored",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T05:02:15Z",
+  "updated_at": "2026-12-08T06:15:46Z",
+  "closed_at": "2026-12-08T06:15:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T06:15:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40318",
+  "body": "Fixes #38837\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：审批人打开一条审批单时，若其流程在运行途中被发布了改名的覆盖版本，审批路线和步骤条现在显示该单据自己记下的步骤名称，与单据当前步骤名称一致；之前显示的是新发布版本的名称。\n- 为什么做：属于审批流程体验，替审批人解决同一张单据上步骤名称前后不一致、看不出正在审批哪一步的问题。\n- 出错会怎样：只影响审批单详情里路线和步骤条的显示文字，不改动任何审批结果；可直接撤回本次合并。\n- 要你做什么：无\n\n## What changes\n\n`ApprovalService.attachFlowSteps` / `attachFlowRoute` (`packages/plugins/plugin-approvals/src/approval-service.ts`) named every step of `flow_steps` and `flow_route` from the flow body armed NOW. A run started before a publish that relabels its nodes (a package flow's override, an edit) resumes on the body it started on, and its requests store that body's labels, so the request read served `step_label` from the base and the route/steps from the override.\n\n- The run's request rows and the run-body witness (`ranArmedBody`, `run-body-witness.ts`, the witness `outcome.ended` already stands on) are now read once, in a new private helper `runStepRecord`, for both the route and the steps.\n- Unless the run provably ran the armed body, a step one of the run's requests stored a label for is named by that stored label (`runStoredLabel`). A reader's translated step label still comes first, as it does for the request's own `step_label`. A run that did run the armed body is named exactly as before.\n- `runHasEnded` takes the witness verdict instead of reading the witness a second time; its answer is unchanged.\n\n## Tests\n\n- `src/flow-route.integration.test.ts`, new top-level describe `[#38837] …` on the real `ObjectQL` + `SqlDriver` + `AutomationEngine` rig: a run parked at step 2 when a relabelled body is registered (route and steps name the passed and current step `Manager` / `Director`, as `step_label` does); the same run finished on the base body (every step, and the manager request's `outcome.step`, named by the stored labels); CONTROL: a run of the relabelled body itself is named by the relabelled labels, pending and finished, with `ended: true`.\n- Ablation: with `approval-service.ts` restored to the base sha, the two defect pins are red (the override labels served) and the control stays green.\n- `src/approval-service.test.ts` \"getRequest attaches flow_steps from the owning flow graph\": its fixture opened the request with no node label while the flow body labels that node, a state only a run of another body produces. It now opens the request with the node's label, as the approval node does; the assertion is unchanged.\n\n## Acceptance notes\n\n- Steps no request of the run has reached yet (the route's steps ahead, the trunk's upcoming steps) have no stored label and keep the armed body's label. The body a parked run runs is recovered only inside the engine (`resolveResumeTarget`, private), and `getRunFlowChecksum` answers only for a finished run, so the plugin cannot read it.\n- A paused run is never witnessed (the witness answers only finished runs), so its reached steps are always named by what its requests stored. For a run of the armed body that label equals the armed node's, except for a node with no authored label, whose request stores the humanized id; the route and steps now show that humanized name, the same as the request's own `step_label`, where they showed the raw id before.\n\n<details><summary>Local readings at 01b3a221</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals test` (under os-verify-lock): VERDICT command-exit 0, Test Files 152 passed (152), Tests 2554 passed (2554).\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0; `check:test-typecheck: OK`, the test-layer debt ledger held.\n- Ablation, `approval-service.ts` restored to a630b68b: `-t 38837` Tests 2 failed, 1 passed (the control); restored file hash equals HEAD's.\n- `dispatch-gates.mjs --commands` (77 families, change set vs merge base a630b68bc): 75 exit 0; `check:dual-build-cjs-loads` and `check:i18n` exit 3 PREREQUISITE NOT MET (they need the whole workspace built) and are NOT MEASURED locally, left to CI. `--ran`: 77 derived, 75 run, 2 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Verification\n\nRead first: `approval-service.ts` `runStepRecord` and the two call sites in `attachFlowSteps` / `attachFlowRoute` (the label precedence lines are the risk hunk), then the new describe at the foot of `flow-route.integration.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/flow-route.integration.test.ts -t 38837` shows 3 passing tests.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5\n"
+}

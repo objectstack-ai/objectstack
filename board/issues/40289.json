@@ -1,0 +1,37 @@
+{
+  "number": 40289,
+  "kind": "pull_request",
+  "title": "docs(skills): the flow-examples note teaches the subflow and map step requiredPermissions check",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:48:09Z",
+  "updated_at": "2026-12-08T03:32:11Z",
+  "closed_at": "2026-12-08T03:30:39Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T03:30:39Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40289",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8Tt5oniKaTaa1SyRmuuukeY)_\n\nFixes #39842\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: this PR\n\n## 维护者速读\n- 用户能看到什么变化:自动化技能里讲\"谁能启动一个流程\"的那条说明改对了,AI 助手不会再告诉作者\"从父流程里调用子流程不查权限\"。\n- 为什么做:子流程启动时改为核对当前用户权限之后,技能文字还留着旧说法,这是那次改动留下的文档跟进。\n- 出错会怎样:只改说明文字,不改任何运行行为;写错了最多是助手给出不准的建议,撤回本次合并即可恢复。\n- 要你做什么:这是对外发布的技能文本,需要你审核并亲手合并。\n\n## What changes\n- `skills/objectstack-automation/references/examples-flows.md`: the `requiredPermissions` note no longer says a `subflow` node is not an entrance. It now states the rule as it stands on main: a `subflow` or `map` step asks the child's `requiredPermissions` of the user the run acts for, whatever the parent's `runAs`; a miss fails the step (routable by a `fault` edge) and the child never starts; a run that names no user holds no capability unless the server started it as the system, which a record-change run never is.\n- The file sits at zero token headroom, so the added text is paid for in the same file by shorter wording: two `objectstack validate` spellings become `os validate`, the hook note loses two rationale phrases, four code comments and two sentences are tightened, and alignment padding is removed in three example lines. No rule, key, refusal code or example is removed.\n- One changeset, `@objectstack/skills` patch.\n\n## Why\nThe note was written before a child flow's start began to admit the acting user. The docs (`content/docs/automation/flows.mdx`, the `requiredPermissions` and `runAs` rows) already state the rule; the skill still taught the old one.\n\n## Tests\nNo behaviour changes; nothing to ablate. Text only.\n\n## Acceptance notes\n- `git grep -n \"not an entrance\" skills/` returns 0 at 28f7ea3f.\n- `evals/flows-triggers-approvals.json` case 7 was re-read: \"checked at every door that starts the flow\" is still accurate. Not edited.\n- `SKILL.md` line 118 (a button starts a system flow as `screen` / `api`, or through a `subflow` node) was re-read: still true, because a button run acts for a signed-in user. Not edited.\n- Not taught anywhere in the skill, and left out here for lack of budget: a child declared `runAs: 'system'` and started from a step is refused for a guest run and for a run that names no user and was not started by the server as the system. The docs state it.\n- The word \"idempotent\" was dropped from the abutting-windows sentence; \"it fires once\" carries the same fact.\n\n## Verification\nFirst files to read: `skills/objectstack-automation/references/examples-flows.md` lines 122-128 (the note, the one risk hunk), then the other hunks of the same file (wording only).\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` prints `examples-flows.md is 6627 tokens (ceiling 6627; headroom 0)` and exits 0.\n\nSize readings at 28f7ea3f: the file is 26506 bytes / 442 lines / 6627 tokens before and 26505 bytes / 443 lines / 6627 tokens after. The authored catalog is 182847 tokens before and after. All `SKILL.md` files sum to 2122 lines before and after.\n\nLocal gates at 28f7ea3f: the 53 commands of the derived list, 49 run with exit 0 and 4 not measured (`check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content` need a whole-workspace build; CI runs them). `check:skill-examples` (345 examples type-check) and `check:doc-security-posture` were also run, exit 0.\n\n## Human Minimum\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (none added)\n- [x] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; lint left to CI)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbWZ6kCYFnmg5AoC8ZW\n"
+}

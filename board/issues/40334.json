@@ -1,0 +1,30 @@
+{
+  "number": 40334,
+  "kind": "issue",
+  "title": "npm create objectstack asks two questions: Starter example or blank, and which language",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-08T05:29:06Z",
+  "updated_at": "2026-12-08T06:17:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40334",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session of the owner daily-operations walkthrough, choosing option C for item F21, verbatim: 「C 创建时问两个问题（建议）」.\nBlocked-by: #40295 (open, p1, the blank template ships no permission set; same template files — land it first).\nDedupe: `create-objectstack blank template dashboard dataset in:title` 0 hits, `blank template app-starter parity` 39 hits (#38372 / #38374 / #38456 same family, closed), `create-objectstack locale prompt` 1 hit (unrelated QA record). #40263 (closed by PR #40291, app renamed Starter) and #40295 are the drift this removes the cause of.\n\nGrading: `area:devpath` · Feature · p2 · evidence: read (`packages/create-objectstack/src/blank-template-starter-parity.test.ts`) and measured on the walkthrough.\n\n## Problem\nThe blank template is a hand-kept copy of `examples/app-starter`, pinned equal for objects, views, menu and articles, but deliberately without the Starter's dashboard, datasets and permission sets, and once under another app name. The same Starter is also published to the cloud marketplace (`com.example.starter`). Each piece the copy dropped surfaced as a walkthrough defect: the app name (#40263), no permission set (#40295), no dashboard (F21). The template also ships 11 locales with `defaultLocale: 'en'`, so a Chinese owner who adds a field maintains ten translations or deletes locales by hand.\n\n## Asked\n1. `npm create objectstack` asks **「起步应用示例（推荐）」 or 「完全空白」**:\n   - Starter: the project is the complete Starter (objects, views, menu, articles, dashboard, datasets, permission sets), produced from `examples/app-starter` as the single source with the namespace rewrite, replacing the hand-kept copy and its parity pin.\n   - Blank: one empty app and the README, no business objects.\n2. It asks **the language(s)**: only the chosen locales are generated; the default suggestion follows the system locale; the chosen one becomes the project's default.\n3. Both questions have flags for non-interactive use (`--template`, `--locale`), and the current defaults stay reachable.\n4. README and next-steps text follow the choice.\n\n## Business reason\nThe first project is a new customer's first impression. One source for the Starter stops the template drifting and failing in ways the example does not; generating only the owner's language removes a recurring chore on every field they add. Reader: `packages/create-objectstack`."
+}

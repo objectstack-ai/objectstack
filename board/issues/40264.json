@@ -2,8 +2,8 @@
   "number": 40264,
   "kind": "issue",
   "title": "create-objectstack: a scaffolded project has no approvals service, so the Workbench drops 审批 while its home still shows a 待审批 column",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T01:37:02Z",
-  "updated_at": "2026-12-08T02:13:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T03:31:25Z",
+  "closed_at": "2026-12-08T03:30:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40264",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer-directed** · Source: maintainer walkthrough of a locally scaffolded project before the next release, desktop session 2026-12-08: 「但是左侧怎么没有审批菜单」, then 「这几个都是 p1，立卡让 warren 立刻派发」.\nDedupe: objectstack `scaffold approvals requires` 5 hits (QA run records and #38849, a console error on a deployment without approvals — none about the scaffold or the menu); `workbench approvals menu` 5 hits (#39882 Workbench MVP, #39886, #40049 — none about a missing service).\n\nGrading: `priority:p1` (maintainer) · `area:ux` · Bug · every developer who runs `npm create objectstack`, on their first sign-in.\n\n## Problem\nThe Workbench menu is designed as 首页 · 审批 · 任务 · 备忘 (`packages/platform-objects/src/apps/workbench.app.ts:20`). Its 审批 entry is gated on the approvals service (`requiresService: 'approvals'`, same file :66-71) and is dropped server-side when the service is absent.\n\nThe blank template declares `requires: ['automation', 'triggers']` only (`packages/create-objectstack/src/templates/blank/objectstack.config.ts:54`), so a scaffolded project boots without `ApprovalsServicePlugin` (the boot banner's plugin list has no approvals entry), although `@objectstack/cli` already depends on `@objectstack/plugin-approvals`. `examples/app-showcase` requires `approvals` and has the menu.\n\nResult on a fresh scaffold (packed 19.0.0-next.5 tarballs, objectstack `36e2766b5c`, first owner signed in): the sidebar reads 首页 · 任务 · 备忘, and the Workbench home still draws a 待审批 column (\"没有待审批的事项\", `ui/packages/app-shell/src/console/home/HomeRail.tsx:423-446`) whose 查看全部 leads to no inbox.\n\n## Decision\nIn session the maintainer was shown the cause and the proposed fix (the template opts in to `approvals`, so a local project matches a hosted environment and the Workbench design), and answered with the filing order above.\n\n## Scope\n- The blank template (and `os init`, if it emits a config) adds `'approvals'` to `requires`, with a one-line comment saying it is what the Workbench's 审批 and an `approval` flow step read.\n- The Workbench home draws its 待审批 column only when the approvals service is present, the same gate the menu uses, so an app that opts out does not show a column it cannot open.\n\n## Acceptance criteria\n- [ ] A fresh `npm create objectstack` project, first owner signed in: the Workbench sidebar reads 首页 · 审批 · 任务 · 备忘, and 审批 opens the approvals inbox.\n- [ ] On a stack without the approvals service, the Workbench home has no 待审批 column and no approvals count in its greeting or bell; a test pins it.\n- [ ] `scripts/create-scaffold-smoke.sh` and `scripts/publish-smoke.sh` stay green; the boot banner of the scaffolded project lists the approvals plugin."

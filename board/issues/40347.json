@@ -1,0 +1,31 @@
+{
+  "number": 40347,
+  "kind": "issue",
+  "title": "Unmanaged install: two concurrent copies of one package can delete each other's base (check-then-write + rollback deletes targetPackageId)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T06:15:04Z",
+  "updated_at": "2026-12-08T07:23:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40347",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8CBFK1TzW76aqHE4X6\n\nFound by the review of objectstack-ai/cloud#5592 (cloud#5504). Read-only inference at framework `0702efb206`; not reproduced.\n\n**What happens.** `importUnmanagedPackage` checks that the target package does not exist (`packages/metadata-protocol/src/protocol-package-commits.ts:930-934`, \"A NEW base\"), then awaits further checks (namespace, duplicate name) and the base write before the package lands. Two concurrent unmanaged copies of the same package into one environment can both pass the check. When the later one fails, `rollBackUnmanagedImport` (`packages/metadata-protocol/src/protocol-unmanaged-import.ts:99-114`) calls `deletePackage({ packageId: targetPackageId })`, which is the id the winning copy just wrote. The loser can delete the winner's base.\n\n**Reach.** Two install requests for the same package into the same environment at the same moment: two tabs on the marketplace install, a double submit, and cloud's first-open try-it template replay (cloud#5592), where a second open made while the first landing install is running is handed another install handoff. Narrow window (exchange to grant, roughly sub-second).\n\n**Expected.** The NEW-base guarantee is atomic: either a uniqueness claim taken before the write (insert-if-absent on the registry row), or a rollback that deletes only what this copy wrote (ownership token on the base), so a losing copy never removes another copy's package.\n\n**Re-check.** `git grep -n \"A NEW base\" packages/metadata-protocol/src/protocol-package-commits.ts` and `git grep -n \"deletePackage\" packages/metadata-protocol/src/protocol-unmanaged-import.ts`.\n\nDedupe: searched \"rollBackUnmanagedImport\", \"unmanaged import race\": no open card."
+}

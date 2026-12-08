@@ -1,0 +1,31 @@
+{
+  "number": 40360,
+  "kind": "issue",
+  "title": "close-cards: an approved close that the tool skips is recorded and retried every patrol",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T07:09:25Z",
+  "updated_at": "2026-12-08T07:22:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40360",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed · Source: maintainer, in the triage seat's session, 2026-12-08, verbatim: 「然后基于以上关的卡，你再用fable分析你的分诊技能如何优化。」 and 「这些优化都是 p1 任务」.\nRuling-ref: priority:p1 — the maintainer, 2026-12-08, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`: 「这些优化都是 p1 任务」. Rulings R1–R5 of the analysis were all answered A, verbatim 「同意」: R1 triage closes on its own every class except cost-against-benefit, which stays with the maintainer; R2 the per-PR review follow-up card is dropped (supersedes the 2026-11-15 ruling B); R3 fleet leaf cards on a paused line close with a reopen line, while maintainer-assigned cards and epics are kept; R4 the North Star edge pre-test is added, with the UX rule scoped to ordinary use; R5 a weekly review of at most 30 proposals, in groups of ten.\nGrade: area:fleet · Task · p1 · the fleet decision it changes: whether an approved close happens without a person remembering it.\nDedupe: #39950 (PR #40316) removes the mailbox-PR skip; this card handles any skip, and drains the cards stuck tonight once that PR merges. Blocked-by: #39950 for the drain only.\n\n## 维护者速读\n- 是什么：你批准关的卡如果被脚本跳过（比如有开着的 PR 提到它），脚本把它记进一张「待关清单」，之后每轮巡检自动重试，并在轮次记录里报还剩几张。\n- 为什么：今晚 7 张已批准的卡和 1 次并卡被席位信箱挡住，现在只记在会话笔记里，换个会话就没人记得。\n- 要你做什么：无。#39950 已按你的话提到 p1，它是这 7 张卡的直接原因。\n\n## What to change\n- `scripts/pm/close-cards.mjs`:\n  - A skipped row is written to a pending list (a block on the triage seat post, appended through the stamped writer) with the card, the reason, the approving words and the skip reason.\n  - `--retry-pending` re-drives the list with each row's stored comment and removes rows that closed or whose card changed state.\n  - Nothing here touches `--no-skip-pr-referenced`, and no row is ever closed around a skip.\n- `.claude/skills/pm-dispatch/references/triage-duties.md`: each round runs `--retry-pending` and prints the remaining count in the round record; a row pending more than 48 hours is pushed to the maintainer with its skip reason.\n- After PR #40316 merges: load #40032, #40206, #39877, #40035 (close) and #31450, #40172, #40036 (fold as duplicate, rows already on #35769, #39768, #39767) into the list and drain it; then fold #39985 into #39768 as #40328 settled.\n\n## Done when\n- Self-test: a skipped row lands in the list; a retry after the blocker clears closes it and removes the row; a card that gained an assignee in between is dropped with a note, not closed.\n- The seven cards above are closed through the normal door and the round record shows the list empty.\n\n## Source evidence\n- Action log 2026-12-08: 01:35Z (#40032), 04:25Z (#40206, #39877), 04:45Z (#40035), 05:05Z (#31450, #40172, #40036), 05:35Z (#39985 fold blocked by mailbox #38597).\n- Earlier the same skip held #39427, #39940, #40090, #40146 and #40173.\n- `close-cards.mjs:110` and `:772` (the open-PR skip)."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 40310,
+  "kind": "issue",
+  "title": "Studio 侧栏「软件包管理」在开发视图下线后总是跳出 Studio，需改指向或去掉",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T04:17:20Z",
+  "updated_at": "2026-12-08T05:16:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40310",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbah6KX3W5yYfrQyJDu\n\n## 维护者速读\n- 旧的「软件包开发视图」已下线（#37401, PR #40285）。Studio 左侧栏的「软件包管理」入口还在，但点了以后，有设置权限的人会被带到「设置 > 软件包」，其他人回到 Studio 自己的概览。这个入口在 Studio 里已经没有自己的页面。\n- 建议：去掉这一项，或者改成直接打开当前软件包的概览。哪种都不复杂。\n\nFound by the L1 review of PR #40285 (record 7505008833, nit 4) for #37401.\n\n## Reading\n- `ui/packages/app-shell/src/layout/UnifiedSidebar.tsx:610-616` and the Studio app nav `studio.app.ts:125` (`nav_packages`) still point at the retired development face, which now redirects through `retiredPackagesFaceTarget`.\n- Behaviour after #40285: a Setup holder lands in Setup → Packages and leaves Studio; anyone else lands in Studio 概览.\n\n## Possible change (not ruled)\nA: drop `nav_packages` from Studio's sidebar (package actions live in the ⋯ menu and Setup → Packages). B: retarget it to the current package's Studio 概览. Re-check the exact paths on main first."
+}

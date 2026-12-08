@@ -1,0 +1,38 @@
+{
+  "number": 40323,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: refuse a rollback of an object_extension name two packages hold",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-justin",
+    "id": 323634890,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T05:18:42Z",
+  "updated_at": "2026-12-08T06:25:07Z",
+  "closed_at": "2026-12-08T06:24:05Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T06:24:05Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40323",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxYQ5LRvt3VMnR71Mi75WJa9p)_\n\nFixes #39698\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill teaches rolling back an object extension; the change narrows one door's answer for a rare two-holder name, and the refusal message itself names the remedy\n\n<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or public export changes; what narrows is the rollback door's answer for a name two packages hold, and the refused request has no rewritten form, because no request to that door can say whose row a version is restored into -->\n\n## 维护者速读\n- 用户能看到什么变化:当同一个对象被两个包(例如客户自己的定制包和一个合作伙伴包)同时扩展时,回滚这个对象扩展会被拒绝,并列出两个包的名字;只有一个包持有时,回滚照旧。\n- 为什么做:这个类型不按包分槽,版本号跨两个包的行连续编号,回滚可能把一个包的版本写进另一个包的行,客户自己的字段或规则可能被覆盖。座席裁定走\"拒绝\"路线,与此前选项列表扩展的处理方式一致,不做分槽。\n- 出错会怎样:只影响两个包同时持有同名扩展时的回滚;最坏情况是本应允许的回滚被拒,撤回本次合并即可恢复。\n- 要你做什么:这是收窄型(narrowing)改动,需要 os-zhuang 的批准评审后再合并。\n\n## What changes\n- New `packages/metadata-protocol/src/protocol-extension-rollback-refusal.ts`: `refuseAmbiguousExtensionRollback(host, type, name)`, asked by `rollbackMetaItem` after the `package` selector gate and before any read or write. For `object_extension` and `picklist_extension`, while two or more packages hold an active row of the name, it throws `PackageScopedNameRefusedError` (`409 RESOURCE_CONFLICT`, `ambiguous-in-environment`) naming every holder and the remedy. One holder, or none, rolls back as before.\n- `picklist_extension`'s refusal from #39668 moves into the shared helper (same envelope, same message shape); `protocol-picklist-extension-item.ts` loses its private copy.\n- `object_extension` is **not** slotted: `PACKAGE_SLOTTED_METADATA_TYPES` is unchanged (seat ruling on the card).\n- History is unchanged: a history read of a two-holder name answers every holder's versions in one sequence, and a `package` selector on it is still refused `400 VALIDATION_ERROR`. Both are now pinned.\n- Changeset: `@objectstack/metadata-protocol` patch, **BREAKING** for that rollback.\n\n## Tests\n- `packages/runtime/src/domains/meta-object-extension-item.test.ts`, new `[#39698]` block (pair + partner package extending one object):\n  - history answers both packages' versions as one sequence with no shared number; `packageId` on history is refused 400;\n  - rollback is refused 409 naming both packages, and neither the stored rows, the history log nor the served fields move;\n  - after the partner's row is deleted, the same rollback restores the pair's earlier version.\n- `packages/metadata-protocol/src/protocol-extension-rollback-refusal.test.ts`: unit pins for both types, one/zero holders, other types untouched.\n- Run at 495a7438: those two files plus `meta-picklist-extension-item.test.ts` (twin regression): 88 tests pass. `tsc --noEmit` on `packages/metadata-protocol`: exit 0. Full gates left to CI.\n\n## Acceptance notes\n- Ablation (L1, at 495a7438): with the `refuseAmbiguousExtensionRollback` call removed from `rollbackMetaItem` and `metadata-protocol` rebuilt, `meta-object-extension-item.test.ts` gives **2 failed | 54 passed** (the 409 rollback pin fails with \"the rollback was admitted\"; the one-holder pin fails on its first refusal check). Restored: 56/56 pass. The history pin stays green under ablation by design: it pins behaviour this PR does not change.\n- Out of scope, same for the twin: history rows of a non-slotted type carry no `package_id`, so after one holder's row is deleted a version that holder wrote can still be restored into the remaining holder's row. Not a regression; a possible follow-up card.\n- `@objectstack/runtime` needs no changeset: only a test file changed there.\n\n## Verification\nFirst file to read: `protocol-extension-rollback-refusal.ts` (the whole change), then the call site in `protocol-package-commits.ts:2202` (`rollbackMetaItem`).\n\nTwo-minute check: `pnpm --filter @objectstack/metadata-protocol build && cd packages/runtime && npx vitest run src/domains/meta-object-extension-item.test.ts -t 39698` shows 3 passed.\n\n## Human Minimum\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; lint left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\nhttps://claude.ai/code/session_01QSeKYkyv1VR3AacW7Pt3DW\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

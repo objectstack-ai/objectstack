@@ -1,0 +1,32 @@
+{
+  "number": 40337,
+  "kind": "issue",
+  "title": "Approval route: steps a waiting run has not reached yet still show the override body's labels",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T05:44:53Z",
+  "updated_at": "2026-12-08T06:20:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40337",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpi8r1r3wuENTWXmU5\n\nFound during L1 review of PR #40318 (card #38837); left out of that PR on purpose.\n\n**What happens.** PR #40318 names each step of an approval route by the label its request row stored, unless the run is proven to have run the armed (published) body. Steps that no request of the run has reached yet have no stored row, so they still take the armed body's label. For a run that started on the base body and is still waiting while an override is armed, the route therefore mixes names: the reached steps carry the base body's labels, the steps ahead carry the override's labels (and the override's route shape).\n\n**Why it was not fixed there.** The plugin cannot read the body a waiting run will resume on:\n- `getRunFlowChecksum` returns nothing for a run that has not finished (`packages/services/service-automation/src/run-flow-checksum.ts:133-160`).\n- `resolveResumeTarget` and `recoverStoredFlow` are private (`packages/services/service-automation/src/engine.ts:5059`, `:5081`).\n\n**Fix shape.** A public engine read of the body a waiting run will resume on (service-automation), consumed by `attachFlowRoute` / `attachFlowSteps` in `packages/plugins/plugin-approvals/src/approval-service.ts` for the steps ahead. engine.ts is at its facade-registry ceiling, so the read belongs in a facet, not engine.ts.\n\n**Done when.** A run waiting under an armed override shows every step of its route, reached or ahead, from the body the run is running; a test pins a step ahead.\n\nPremise re-check: `grep -n \"getRunFlowChecksum\\|private.*resolveResumeTarget\\|private.*recoverStoredFlow\" packages/services/service-automation/src/*.ts`"
+}

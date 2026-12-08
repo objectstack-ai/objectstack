@@ -1,0 +1,37 @@
+{
+  "number": 40284,
+  "kind": "pull_request",
+  "title": "feat(scaffold): new projects require approvals; workbench home shows 待审批 only where the menu serves it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:31:26Z",
+  "updated_at": "2026-12-08T03:30:41Z",
+  "closed_at": "2026-12-08T03:30:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T03:30:39Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40284",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\nFixes #40264\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8P44pMiBUVUhedUQs4Bd8Co)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 新建的项目首次登录后，工作台左侧菜单是「首页 · 审批 · 任务 · 备忘」，点审批能打开审批中心；没开审批服务的环境，首页不再显示点不进去的「待审批」一栏。\n- 为本地脚手架和云端环境的工作台保持一致（工作台专题）。\n- 出错时只影响新建项目的菜单和首页是否显示审批，已有项目不受影响，撤回改动即可恢复。\n- 无。\n\n## What changes\n- `create-objectstack` blank template: `requires: ['automation', 'triggers', 'approvals']`, with a one-line comment (Workbench 审批 + a flow's approval step read it).\n- `os init -t app`: same token via new `SCAFFOLD_APP_REQUIRES`, rendered after `SCAFFOLD_WIRED_REQUIRES` (the plugin template is unchanged: a plugin package does not own the Workbench). `@objectstack/plugin-approvals` is already a cli dependency; the boot banner of a stack declaring the token lists `ApprovalsServicePlugin` (measured below).\n- Workbench home (`console/workbench/WorkbenchHomePage.tsx`): the 待审批 column and the approvals clause of the greeting are drawn only when `workbenchServesApprovals(apps)` (new, `console/workbench/workbenchApp.ts`). That reads the SAME verdict the menu uses: the server drops a nav entry whose `requiresService` names an absent service (ADR-0057 D10, `filterAppForUser`), so the served workbench app still carrying an entry gated on `approvals` is the menu's answer. Unknown (no workbench app, no navigation) reads served, as the server gate fails open. No second probe of the service.\n- Home files touched: none under `console/home/` (HomeRail.tsx unchanged; its `HomeApprovalsColumn` is only drawn less often). Touched: `console/workbench/WorkbenchHomePage.tsx`, `console/workbench/workbenchApp.ts` and their two tests.\n\n## Tests\n- app-shell `workbenchApp.test.ts` (5 new cases) + `WorkbenchHomePage.test.tsx` (2 new: column + greeting clause with the menu entry; neither without it): 48/48 + all pass. Ablation: gating reverted to `pendingApprovalsReadable` alone → the no-service case goes red (1 failed / 47), restored green.\n- cli `generate-scaffold-wiring.test.ts` (app template now asserts the approvals token, plugin unchanged) + `create-objectstack-wiring-parity.test.ts` (blank ⊇ `SCAFFOLD_APP_REQUIRES`): 74/74. Also `starter-field-consumers`, `meta.relevance-count` 34/34; create-objectstack `starter-comments-self-contained`, `template-version-stamps` 113/113.\n- Derived gates at 8987e844: 83 families, 76 run green, 7 NOT-MEASURED (`check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity` exit 3 prerequisite: whole-workspace build; `ui vitest run scripts/`, `check:query-options-erasure`, `check:type-check-debt` left to CI for time).\n- NOT MEASURED locally: app-shell / cli `typecheck`, `scripts/create-scaffold-smoke.sh` and `scripts/publish-smoke.sh` (need the packed tarball build) — left to CI.\n\n## Acceptance notes\n- The bell's Approvals tab is not gated here; without the service the route answers `{data: []}` so its count is already 0 (no approvals count shown). Out of card scope.\n- Fable analysis asked by the maintainer in thread: no other `requires` token needs adding to the scaffold; `approvals` was the only built-in menu a fresh scaffold lost that a token restores (AI is cloud-edition only; multi-org is an env posture; `webhooks` is optional and hosted does not force it either).\n\n## Verification\nLive, examples/app-starter on this branch, zh-CN, `os dev --seed-admin` + console vite:\n- Stack without approvals: served workbench nav `nav_workbench_home, nav_workbench_tasks, nav_workbench_notes`; home has no 待审批 column (0 nodes) at 1280 and 390.\n- Same stack with `requires: ['automation', 'triggers', 'approvals']` (the scaffold's line, local only, reverted): boot banner lists `ApprovalsServicePlugin`; served nav carries `nav_workbench_approvals[approvals]`; sidebar 首页 · 审批 · 任务 · 备忘; 审批 opens `/component/approvals/inbox` (审批中心).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/console/workbench/__tests__/WorkbenchHomePage.test.tsx` → 48 passed.\n\n## Screenshots\nStored under the project files folder `40264-scaffold-approvals/` (script `shots.cjs`, `inbox.cjs`):\n- `approvals-1280-workbench-home.png`, `approvals-390-workbench-home.png` — sidebar 首页 · 审批 · 任务 · 备忘, 待审批 column first.\n- `approvals-1280-approvals-inbox.png` — 审批 opened: 审批中心.\n- `noapprovals-1280-workbench-home.png`, `noapprovals-390-workbench-home.png` — no 审批 entry, no 待审批 column, two columns.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbY1CQv8rjgve2dFDBr\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 40291,
+  "kind": "pull_request",
+  "title": "fix(create-objectstack): the blank template's app is named Starter (入门应用), as the platform's starter app is",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:57:43Z",
+  "updated_at": "2026-12-08T04:01:08Z",
+  "closed_at": "2026-12-08T04:01:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T04:01:05Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40291",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8GG49aoFPDY4EvQosWsHn6N)_\n\nFixes #40263\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 新建项目的开发者在控制台首页和应用切换器里，看到的自带应用从“主应用”变成“入门应用”（英文 Starter）。云端市场里的起步应用也改叫“入门应用”，两边是同一个名字。\n- 起因是同一个应用在本地和云端叫两个名字。名字由维护者在卡片线程里选定：中文「入门应用」，英文因首页图标下放不下“Getting Started”改用 Starter。\n- 改错的后果只是显示的名字不对，可以直接撤回。已经建好的项目不受影响，已经装了起步应用的环境升级这个包后才显示新名字。\n- 无需您操作。\n\n## What changes\n\nThe name is the maintainer's pick in the card thread: 「入门应用 / Getting Started」 (01:51Z), then English `Starter` (03:01Z), because the Workbench tile truncated \"Getting Started\" to \"Getting Start…\". Both sides carry it. The card's draft said \"Starter / 起步应用\". The maintainer renamed the Chinese label, so the platform's Starter changes too and stays the single name. The other languages take short words for the same reason.\n\n- **Blank template** (`packages/create-objectstack/src/templates/blank`): the app is `blank_starter_app` (was `blank_main_app`), labelled `Starter`. In all 11 locale bundles the app entry carries the Starter's label and the Starter's description (the template had no description before).\n- **Starter** (`examples/app-starter`): the English label stays `Starter`. Each other locale's `apps.biz_app.label` takes the shared wording: zh-Hans 入门应用 (was 起步应用), zh-Hant 入門應用, de Starter, es Arranque, fr Démarrage, ja 入門アプリ, ko 입문 앱, pt-BR Começo, ru Старт, ar البداية. The app name `biz_app`, the manifest id `com.example.starter` and the package name are unchanged.\n- **`os init`** (`packages/cli/src/commands/init.ts`): writes `NAMESPACE_starter_app`. Two lines change, the name and its doc comment. Its label stays the project's title, as before, because the `os init` app is not the Starter's content. The file stays `src/apps/main.app.ts` in both scaffolders: the barrel line `export { default as main } from './main.app'` is held equal between the two by `create-objectstack-wiring-parity`, and renaming the file would widen the `init.ts` change that #40264 also touches.\n- **Docs and README** that show the app: `content/docs/deployment/cli.mdx` (the `os info` sample), `getting-started/your-first-project.mdx`, `getting-started/build-with-claude-code.mdx` (its `main.app.ts` block is replayed by the e2e test), and the template README.\n- **Reading of the machine-name change.** This is template output for new scaffolds only. Projects that are already scaffolded keep their own files. No platform accept set, released key or runtime reader names `blank_main_app`: `git grep` finds only the template, its tests, and a ui `AppSwitcher` test fixture that uses the string as an arbitrary app name. So the change is `Clause-②: no`.\n\n## Tests\n\n- `blank-template-starter-parity.test.ts`: a new `describe` pins the template's app label to `starter.app.ts`'s label, the template's app name to `NAMESPACE_starter_app`, and for each of the 11 languages the template's `apps` entry (label and description) equal to the Starter's `biz_app` entry. A CONTROL case and a real on-disk mutation (zh-Hans label back to 主应用) both turn it red: 1 failed / 41 passed, then 42/42 after restoring the file.\n- Updated expectations: `blank-template-locales.test.ts` (reference key), `rewrite-identity.test.ts` (bundle key rewrite), cli `generate-scaffold-wiring.test.ts` and `generate-scaffold-gates.e2e.test.ts` (the init app name).\n\n## Verification\n\n<details><summary>Local runs</summary>\n\n- `packages/create-objectstack`: `vitest run`, 27 files and 486 tests passed.\n- `packages/cli`: `generate-scaffold-wiring`, `create-objectstack-wiring-parity` and `init-template-comments-self-contained` passed (121 tests). Under `OS_TEST_TIERS=nightly`, `generate-scaffold-gates.e2e` and `getting-started-build-with-claude-code.e2e` passed (70 tests).\n- `pnpm check:i18n-coverage`: OK, 15 configs, no new untranslated string. It ran after building the example closure.\n- Derived gates (`dispatch-gates.mjs`): 165 run. The ones that did not measure, each for an environment reason:\n  - `check:dual-build-cjs-loads`, `check:skill-examples`, `check:published-readme-exports` exit 3 because the whole workspace is not built.\n  - `check-issue-citations --census` hit the 240 s local cap.\n  - `check-governed-queue-guard`, `check-closing-target-claim`, `check-partof-closing-keyword` and `check-single-claim-paths` need the PR event or number.\n  - CI runs all of these.\n- `scripts/create-scaffold-smoke.sh` and `scripts/publish-smoke.sh` were not run locally. They pack every package. CI runs them.\n\n</details>\n\n## Screenshots\n\nThese were taken on `examples/app-starter` (`os dev`, Console at 1280 px). The template's labels are pinned equal to it, as described above. The files are in the project folder `40263-starter-name/`:\n\n- `zh-CN-1280-workbench-home.png`: the Workbench home tile reads 入门应用.\n- `zh-CN-1280-app-switcher.png`: the app switcher lists 工作台 / 入门应用 / 系统设置.\n- `en-1280-workbench-home.png` and `en-1280-app-switcher.png`: the tile and the switcher read Starter, in full.\n\n## Acceptance notes\n\n- The Starter's package-level names, such as the en manifest `Starter`, ja スターター and zh-Hans 入门示例, are not renamed. The card covers the app name only.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbWjFwXNKX9J98x6Gcf\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbWjFwXNKX9J98x6Gcf -->\n"
+}

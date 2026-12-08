@@ -1,0 +1,30 @@
+{
+  "number": 40330,
+  "kind": "issue",
+  "title": "Brand theme colour: name it for what it does, and let the sign-in pages follow it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-08T05:24:17Z",
+  "updated_at": "2026-12-08T06:15:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40330",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session that ran the owner daily-operations walkthrough, on the seven held design items and their analysis, verbatim: 「其他同意」 (F14 and F21 held back for re-assessment).\nDedupe: `brand colour login page accent_color` 1 hit (closed #24766, ruling B′: `accent_color` is the browser / installed-app theme colour; each app keeps its own `AppBranding` colours). Logo upload is #39547, not repeated.\n\nGrading: `area:ux` · Feature · p3 · evidence: measured.\n\n## Problem\nWalkthrough: owner daily operations on a project made by `npm create objectstack` (blank template) from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite, no mail transport configured.\nSetup › 品牌 → 主题色 saves and nothing visible changes. The help text does say it is the browser / installed-app colour, but the label 「主题色」 reads as \"the system's colour\", so the owner concludes the setting is broken.\n\n## Asked\n- Rename the field to say what it does (e.g. 「浏览器标签栏与桌面图标颜色」) and place it after the logo.\n- The sign-in, sign-up and password-recovery pages, which belong to no app and have no `AppBranding`, take `brandColor` as their primary colour. No precedence question arises there.\n- mockup owed for the sign-in page.\n\n## Not done\nUsing the brand colour as the default for apps that declare none (introduces the precedence #24766 avoided) — left to the maintainer.\n\n## Business reason\nA setting that appears to do nothing makes an owner distrust the whole settings area; the sign-in page is where staff see the company's brand. Reader: `service-settings` plus the console auth layout."
+}

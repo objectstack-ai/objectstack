@@ -1,0 +1,36 @@
+{
+  "number": 40338,
+  "kind": "pull_request",
+  "title": "feat(fleet): name a stale user-scope hook projection (installer --check, harness reading)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T05:48:54Z",
+  "updated_at": "2026-12-08T08:01:53Z",
+  "closed_at": "2026-12-08T08:01:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T08:01:51Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40338",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB4oAQceMJ3qcerm5CFoXk4J)_\n\nFixes #40072\nClause-②: no\nMetadata-protocol: none\nRule-change: none\n\n## 维护者速读\n\n- 用户无感:席位开班读数里多一行,说明本机用户级钩子副本是否落后于仓库当前的钩子清单。\n- 属于车队治理工具,解决钩子清单在主干变动后、本机副本仍跑旧守卫却无人察觉的问题。\n- 只读检查,不改任何文件;误报最多让席位多看一行,可直接撤回本改动。\n- 无。\n\n## What changes\n\n- `.claude/hooks/install-user-scope-hooks.mjs` gains `--check`: a read-only mode that compares the user-scope projection (or the file `--settings` names) with what a run would project now from the checkout's `.claude/settings.json`. It goes through the same `prepare` / `projectHooks` path `install` uses (the prelude was lifted out of `install` unchanged), so the comparison cannot disagree with what a run writes, and it refuses exactly what a run refuses, in the same words.\n  - exit 0 `current`; exit 0 `absent` (the target holds no hook projected from this checkout: named as not installed, with the install command); exit 1 `drift`, printing each `+ missing`, `- extra` and `~ re-pointed` entry (event, matcher, command) plus `re-run: node CHECKOUT/.claude/hooks/install-user-scope-hooks.mjs [--settings PATH]`; exits 2 and 3 as before.\n  - `--check` with `--dry-run` is refused (exit 2); the PR #40250 argument refusals are kept.\n- `scripts/pm/check-harness-current.mjs` runs that check against the shared checkout as a third reading and prints its lines. A stale projection makes the run STALE (exit 1, its own clause in the summary, joined with `; and` to a stale-path clause); an unreadable user file is UNDECIDED; an absent projection or a roster that cannot be projected is printed and counted for nothing. Every existing summary line is byte-identical when the hook reading is clean. New `--hook-settings FILE` names a target other than `~/.claude/settings.json`.\n\n## Tests\n\n- `install-user-scope-hooks --self-test`: 67 -> 90 cases; new batteries `projectionDrift` (missing, extra, re-pointed by matcher and by a hook field, reordered, absent) and `check` (absent target not created, current right after a run, drift named entry by entry, bytes and mtime unchanged, re-run command, refusals equal to install's); entrypoint and `parseArgv` cases for `--check`.\n- `check-harness-current --self-test`: 26 -> 35 cases (floor raised to 35); every run now gets its own HOME. New: current projection, stale projection with the re-run line, file untouched, firing control after re-install, a stale path plus a stale projection in one summary, default HOME read, unreadable file UNDECIDED.\n- Ablation (one-off, restored, `git diff HEAD` empty, blob equal to HEAD): `projectionDrift`'s `clean` forced to `true` turned 6 of 90 installer cases and 3 of 35 harness cases red.\n\n## Acceptance notes\n\n- The check judges the checkout's WORKING-TREE roster, the one a re-run would project. Whether the shared checkout is itself behind `origin/main` is the existing `.claude/settings.json` reading of the same tool, so both halves of \"the roster changed on main\" are covered in one run.\n- An absent projection is reported and not counted: installing is the environment owner's choice (the installer header says so), so a host without it is not drift.\n- Session start was not needed: the seat's round-open readings already run this tool, so `.claude/settings.json` is untouched.\n- The installer is 986 lines after this change (under the 1,000-line split line).\n\n## Verification\n\nFirst read (by risk): `check` and `projectionDrift` in `.claude/hooks/install-user-scope-hooks.mjs`; the `prepare` lift-out above `install` in the same file (behavior must be unchanged); the verdict assembly at the end of `main()` in `scripts/pm/check-harness-current.mjs`.\n\nTwo-minute check: `node .claude/hooks/install-user-scope-hooks.mjs --check` on a host with no projection prints one `- ... (not installed); nothing to compare. To install: ...` line and exits 0; `node scripts/pm/check-harness-current.mjs` prints that line before its unchanged summary.\n\n<details><summary>Local gate subset at d5559cbcd: 38 derived, 38 run, all exit 0</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran FILE`: `Run reconciliation — 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN` (a derived zero: every entry recorded an exit code, none is 3).\n- `node scripts/pm/check-harness-current.mjs --self-test`: `all 35 cases passed.` exit 0.\n- `bash .claude/hooks/install-user-scope-hooks.selftest.sh` (outside the derivation, the hook self-test collector runs it in CI): `90 cases pass.` exit 0.\n- `pnpm --filter @objectstack/lint run check:doc-formula-expressions` first exited 3 (PREREQUISITE NOT MET: formula and lint unbuilt); after `turbo run build --filter=@objectstack/formula --filter=@objectstack/lint` it exited 0.\n- Every other derived command (`check:pm-dispatch-gates`, `check:pm-governed-merges`, `check:entry-guard`, `check:nul-bytes`, `check:self-test-wired`, `check:scripts-symbol-anchors`, and the rest): exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj3GTv4Rs5i18r8Q7S\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 40288,
+  "kind": "issue",
+  "title": "Live e2e nightly lane: wire `test:e2e:live:nightly` into a scheduled workflow (17 specs run nowhere today)",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:devx",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:44:21Z",
+  "updated_at": "2026-12-08T03:07:45Z",
+  "closed_at": "2026-12-08T03:07:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40288",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbYY5nZ3SZgkSZy5Z17\n\n## 维护者速读\n- 做什么：仓库里写着「夜间跑」的那组 live 端到端测试，现在没有任何 CI 工作流在跑，等于没跑。这张卡把它接进每天一次的定时工作流。\n- 为什么：维护者 2026-12-08 02:42Z 说工作台旅程测试 #39888「这种是不是每天跑一次就够了」，于是把它放进夜间组，但夜间组没有入口。\n- 注意：改的是 `.github/workflows/**`（受管面，Tier H，需 os-zhuang 批准）；第一次跑时那 16 个旧测试可能有红的，红的逐个立卡。\n\n## Reading (origin/main, 2026-12-08)\n- `ui/package.json:114` defines `test:e2e:live:nightly` (16 specs: cascading-options, declared-sharing-rules-reach-13091, field-conditional-rules, form-view-subforms, grid-conditional-rules, grid-file-upload, grid-parent-rules, inline-edit-polish-2572, read-only-member-record, record-history-display, required-when-submit, summary-rollup, user-filters, phone-nav-drawer-back-29131, setup-nav-39060, setup-nav-39060-phone).\n- `git grep \"e2e:live\" -- .github/workflows/` finds only `ci.yml:5791` (`test:e2e:live:ci`) and the comment at `ci.yml:5614` that names the nightly lane as where a spec over the 2-min budget goes. No workflow runs `:nightly`.\n- PR #40266 (#39888) moves `workbench-journey-39888.spec.ts` into `:nightly` on this ruling, making 17.\n\n## What to build\n1. A scheduled job (house nightly shape, e.g. a job in `.github/workflows/test-nightly-tiers.yml` or its own workflow: `schedule` + `workflow_dispatch`, restore-only caches) that boots the live backend and Console exactly as ci.yml's Live E2E UI job does and runs `pnpm --dir ui run test:e2e:live:nightly`.\n2. A failure is reported the way the other nightly tiers report (follow that workflow's existing red-card mechanism; no new gate).\n3. First run: list every spec that fails, file one card per real defect (or one roll-up), and do not quarantine or skip any spec to get green.\n\n## Acceptance\n- A `workflow_dispatch` run of the new job on the PR branch runs all 17 specs and its result is linked in the PR.\n- The nightly schedule fires on main after merge.\n\nRefs #39888 (its \"runs in CI\" acceptance lands with this card). Parent epic: #39871."
+}

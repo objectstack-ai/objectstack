@@ -2,8 +2,8 @@
   "number": 40240,
   "kind": "issue",
   "title": "签名密钥缓存 30 秒放宽到 1 小时（可配置）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T00:47:17Z",
-  "updated_at": "2026-12-08T01:47:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T03:26:42Z",
+  "closed_at": "2026-12-08T02:59:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40240",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbWL6QGm5cN8ceKvW1D\n\n## What\n\nRaise the `sys_jwks` keyring cache bound in `packages/plugins/plugin-auth/src/signing-key-read-cache.ts` from a fixed 30 s to a configurable default of **1 hour**, following mainstream JWKS practice, and keep the unknown-key re-read fast.\n\nRuled: Warren, project thread, 2026-12-08T00:45:52Z, verbatim 「1小时」 (after a fable analysis of the code and current vendor docs; he asked 「按照主流方案设计」 at 00:35:44Z).\n\n## Why (business)\n\nEvery console open/refresh reads the session. When the keyring entry is older than 30 s, the HTTP `/get-session` signer pays 2 extra serial DB reads (pin: `auth-prelude-query-count.pin.test.ts` counts `sys_jwks: 2`), so most real refreshes take the slow path (3 → 5 rounds). Vendors: Auth0 advises 5–10 min verifier caches, `jose` `createRemoteJWKSet` defaults to 10 min with a 30 s cooldown on unknown kid, Entra/Okta 24 h, Google's certs endpoint serves ~7 h `max-age`. None relies on a short cache for emergency revocation.\n\n## Scope\n\n1. `SIGNING_KEY_CACHE_TTL_MS` → read from a deployment env knob `OS_SIGNING_KEY_CACHE_TTL_MS`, default `3600000`; `0` = off (the uncached read, ADR-0127 D6 / ADR-0156 knob shape); a malformed value reads as `0` and warns (same arm as `OS_LOCALIZATION_CACHE_TTL_MS`). Update the docblock that says \"fixed constant, deliberately not a configuration key\" with this ruling.\n2. Decouple `UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS` from the TTL: keep it at 30 s (otherwise an unknown kid would be refused for up to an hour).\n3. Signer self-heal: on a JWT signing failure (the `protectGetSessionJwtHook` failure path in `auth-manager-plugin-assembly.ts`), retire the held keyring (`retireHeldKeyrings`) under the same 30 s floor, so the documented \"delete sys_jwks after an auth-secret change\" fix recovers in ≤30 s, not ≤1 h.\n4. Register the knob in `content/docs/deployment/environment-variables.mdx`, including the revocation runbook: `sys_jwks` has no data-API door, so a key deleted at the database stays in each process's cache up to the bound; emergency removal = delete the row(s) then restart/roll every runtime process (the cache starts empty).\n5. Tests: TTL default/knob/0/malformed, floor independent of TTL, signer re-read on failure honours the floor; existing `signing-key-read-cache.test.ts` and `auth-manager.mcp-verifier-keyring.test.ts` stay green.\n\n## Out of scope\n\n- Enabling better-auth key rotation (`jwks.rotationInterval`, grace) — separate card (needs `expires_at` backfill for existing rows).\n- Cross-replica broadcast: not wanted (keys are immutable rows; dangerous writes are driver-level; hosted runs one container per environment).\n\n## Notes\n\n- Governing text: ADR-0127 D1 (both halves: write seam + TTL bound) and D6 (knob shape); the change keeps both halves, only the bound's value moves. No ADR amendment expected; dev confirms.\n- Not verified: whether hosted kernel idle eviction (`OS_KERNEL_TTL_MS`, 15 min) rebuilds the auth instance (would cap hosted benefit); no hosted measurement yet.\n\nResponsibility: n/a — not a defect card"

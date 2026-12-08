@@ -1,0 +1,35 @@
+{
+  "number": 40308,
+  "kind": "pull_request",
+  "title": "chore(fleet): week of 2026-12-01 sweep — drawer-control menu pin, related-tab header-menu checklist item, os-regen-merge combined-commit reading",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T04:09:20Z",
+  "updated_at": "2026-12-08T05:26:52Z",
+  "closed_at": "2026-12-08T05:26:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T05:26:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40308",
+  "body": "Part of #39766\n\nClause-②: no\nMetadata-protocol: none\nRule-change: none\n\n## 维护者速读\n- 用户无感:三处内部改动——一项界面测试改为确认「更多操作」菜单确实画出来、测试清单新增一条记录页相关列表的列头菜单检查项、合并脚本的提示文字说清何时只能合成一次提交。\n- 为什么做:本周平台车队扫尾卡,一次收掉一批小的遗留卡。\n- 出错会怎样:只影响测试与内部工具,不碰用户数据,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nOne sweep PR for the week's fleet-area card. Rows shipped and skipped:\n\n| Row | Source card | Outcome |\n|:---|:---|:---|\n| json-stdout-purity roster lacks `migrate protocol` | #39119 | **Not edited: already fixed on main.** `'migrate protocol': ['--to', '19']` stands at `packages/cli/test/json-stdout-purity.e2e.test.ts:174` on origin/main e913b3b0d, landed by 1f0da43f1 (PR #39132, the landing for the duplicate card #39051). |\n| drawer-control test does not record whether the More actions menu was drawn | #36433 | **Shipped** (73281588b). `RecordDetailView.harness.test.tsx`: the drawer-control case asserts the More actions trigger exists and opens the menu before it checks for no Refresh entry, so the check cannot pass with no menu to read. |\n| checklist item for the related tab's column-header menu | #36429 | **Shipped** (76176dca6). `records-forms.related-tab-header-menu` in `docs/qa/platform-checklist/areas/records-forms.json`: a header click opens the menu and sorts nothing, a pick keeps every level of the tab's sort, another tab and back keeps it, 「Discard」 resets it, and another record or a reload starts from the default. The two things the host leaves out on purpose are recorded as knownGaps: the tab has no Save, and its Hide column is table-local (the tab passes its grid no onColumnHide). Read from source; no live run made. |\n| `os-regen-merge.sh` rerun path cannot keep main's side and the regeneration as two commits | #36736 | **Shipped** (55ad2834b), the card's \"document it and how to read it\" option. The header names what os-regen's refusal costs (one combined commit, on the plain path and on the rerun path). Step 3's refusal now prints main's side as a tree (`git write-tree` of the staged index), separates os-regen's own refusal from other checks, and says how to read the regeneration alone against that tree. Two self-test cases pin the tree line and the read command. |\n| ADR-0087 registration gate: protocol move and downward rename | #38467 | **Skipped.** Items 3 and 4 need files beyond the gate script and its test (`build-schemas.ts`, the entries README, the ADR); the card also depends on a ruling not yet given. Rolls to next week's card. |\n| ADR-0087 `runtime-member-retyped` predicate 1 roads | #38379 | **Skipped.** Closing a road changes what the gate does, and the card requires the ADR's statement (ADR-0087, \"A type that rests on something unresolved without a trace\", which says the gate compares on these roads) to stay equal to it. That ADR paragraph is a governed path, outside this card's surface. Rolls to next week's card. |\n\nNo changeset: every changed file is unpublished (`scripts/pm/**`, `docs/qa/**`, and a test under the private `@object-ui/app-shell`, whose `files[]` ships only `dist`, `src/styles.css`, README, CHANGELOG and LICENSE). Declared with `skip-changeset`.\n\n## Tests\n\nNo test was added beyond the two self-test cases in `os-regen-merge.sh` and the tightened drawer-control case; the local readings are under Verification.\n\n## Acceptance notes\n\n- In-flight hold: `check-handover --inflight` reports #39886's claim on the directory `docs/qa/platform-checklist/areas/`, which contains `records-forms.json`. `overlap-check` finds no open PR head sharing a file with this branch and a clean merge with origin/main, so there is no textual conflict.\n- The checklist item is read from source at base 79667921; its own history line says no live run has been made.\n\n## Verification\n\nFiles to read first, by risk:\n1. `scripts/pm/os-regen-merge.sh`, the step-3 refusal block in `mode_run()`: the new message branches on which check refused the commit.\n2. `ui/packages/app-shell/src/views/RecordDetailView.harness.test.tsx`, the `embeddedStageReread-36309` drawer case.\n3. `docs/qa/platform-checklist/areas/records-forms.json`, the new `records-forms.related-tab-header-menu` item.\n\nTwo-minute check: `bash scripts/pm/os-regen-merge.sh --self-test` prints every case `ok`, including \"and records main's side as the staged index's tree\".\n\n<details><summary>Local gate readings at 6061a10b0 (the branch merged with origin/main e913b3b0d)</summary>\n\n- `dispatch-gates --commands` derived 49 families from the 3-file change set; all 49 ran locally, each with exit 0 captured before any pipe. `dispatch-gates --ran`: \"49 derived famil(ies) accounted for — 49 run, 0 NOT-MEASURED (a DERIVED zero — all 49 recorded an exit code and none of them is 3)\".\n- `bash scripts/pm/os-regen-merge.sh --self-test`: exit 0 (part of the 49).\n- `pnpm check:platform-checklist` (validator and self-tests): exit 0 (part of the 49).\n- `pnpm --dir ui exec vitest run scripts/`: \"Test Files 172 passed | 2 skipped (174)\", \"Tests 5216 passed | 2 skipped (5218)\", lock verdict command-exit 0.\n- From `ui/`, `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/RecordDetailView.harness.test.tsx`: \"Test Files 1 passed (1)\", \"Tests 102 passed (102)\", lock verdict command-exit 0.\n- No package build: the diff touches no published package. Everything else is CI's run on this PR.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfWWgrLkABDvbRjhAk)_\n"
+}

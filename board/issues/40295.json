@@ -1,0 +1,31 @@
+{
+  "number": 40295,
+  "kind": "issue",
+  "title": "create-objectstack: the blank template ships no permission set, so an invited member cannot open any of the app's objects and the owner has no Export",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T03:15:05Z",
+  "updated_at": "2026-12-08T03:20:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40295",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `template permission set member create-objectstack` 46 hits, `biz_staff blank template` 2 hits — #39501 / #39528 (closed) granted `allowExport` in the example apps' and app-starter's own role sets but left `packages/create-objectstack/src/templates/blank/src/security/index.ts` at `export {};` (still so on origin/main); `blank template member permission is:open` 9 hits, none about this. Same family as #40263 / #40264 (blank template ships without what the Starter has).\n\nGrading: `area:devpath` · Bug · p1 · reach: Console + REST, measured · evidence: measured. Every scaffolded project hits it the moment the owner invites the first employee.\n\n## Problem\nThe blank template's `src/security/index.ts` exports nothing, and the built-in sets (`member_default`, `admin_full_access`) carry no grant on the project's own objects (`<ns>_company`, `<ns>_contact`, `<ns>_article`) and no `allowExport`.\n\nMeasured on the walkthrough project (namespace `smoke_app`):\n1. Owner invites employee A (member position). A signs in: the app's sidebar shows only Tasks and Notes. Opening `/_console/apps/com.example.smoke-app/smoke_app_company` shows 「未找到对象 — 对象\"smoke_app_company\"不存在，或者您无权访问它」 (machine name in the message); `GET /api/v1/data/smoke_app_company` answers `PERMISSION_DENIED`.\n2. The owner (`admin_full_access`) sees 「导入」 on the company list but no Export, until the owner grants themself a set with `allowExport`.\n3. The only way out from the UI is Setup → 岗位与权限 → 权限集 → 新建, which opens the Studio metadata editor, asks for a package, and needs three ticks in a 107-object matrix, then 权限集授权. The first save refused with 「名称必填。」 although the name field was already filled; the second save went through. Granting the set silently signed A out (no message).\n\n`examples/app-starter/src/security/permission-sets.ts` has `biz_staff` (read + export); the blank template, which is what `npm create objectstack` produces and what #36945 made the Starter's content, has nothing.\n\n## Expected\nA freshly scaffolded project lets an invited member work with its business objects and lets the owner export them, without authoring a permission set: the template ships a staff set over its own objects (as app-starter does) bound to the member position, with `allowExport` for the admin side, and `objectstack generate object` keeps it in step or says it does not.\n\n## Business reason\nA small-business owner's first real action after setup is inviting staff; today every staff member lands in an empty app and the owner cannot get their own data out. The fix sits in the template (`packages/create-objectstack/src/templates/blank/src/security/`) plus the CLI scaffold path, a `domain:server` dev seat."
+}

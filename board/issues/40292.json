@@ -1,0 +1,36 @@
+{
+  "number": 40292,
+  "kind": "issue",
+  "title": "skills(automation): teach that a runAs:system child started from a subflow/map step is refused for a run that names no user and lacks the system mark (#40289 review N1)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T02:58:39Z",
+  "updated_at": "2026-12-08T04:57:11Z",
+  "closed_at": "2026-12-08T04:56:31Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40292",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbWk6XwQqVFUjFidjpE\n\nFiling gate: ① (follow-up owed by PR #40289: contract review 7504157366, nit N1; L1 7504140452 advisory A1) · Source: fleet (topic #39760)\nGrade: p2 · reach: named producer: any author who follows the page's own \"Elevate the write\" advice (`examples-flows.md:111`, `SKILL.md:118`) from a record-change flow · evidence: `child-flow-start-admission.ts:65-85, :165, :174, :198-210`; `content/docs/automation/flows.mdx:76`\nDedupe: search `is:issue runAs system subflow child refused skill` (35 hits; open ones: #39842 only, this card's parent work, which leaves the clause out for token room)\n\n## What happens\n\n`skills/objectstack-automation/references/examples-flows.md:111` recommends the `subflow` route to elevate a write. Since PR #39870, a `runAs: 'system'` child that a `subflow` or `map` step starts is refused, whatever its `requiredPermissions`, when the parent run is one of these:\n- a run that began for a guest;\n- a run that names no user and has no server-set system mark (every record-change run);\n- an AI service account;\n- an unreadable user kind.\n\n`flows.mdx:76` states this. The skill page does not, after PR #40289. That PR rewrote the `requiredPermissions` note but had no token room for this clause, and its body says so. An AI that follows the page builds a record-change flow whose system subflow is refused at runtime.\n\n## Expected\n\n- [ ] The page states the rule in one sentence next to the `subflow` elevation advice, or in the `requiredPermissions` note: a system child started from a step is refused for a guest run, a no-user run without the system mark (never a record-change run), and an AI service account.\n- [ ] The note's list of system starters (\"a schedule, a sweep\") also names a door the system principal calls (`flow-start-admission.ts:715-728`), if room allows (nit N2).\n- [ ] The skills token ratchet stays green. Make room inside the same file, with no rule, key or example dropped. If that is impossible, say so in the PR.\n- [ ] An eval case in `skills/objectstack-automation/evals/` covers the refusal, under the skill-evals rules.\n\n## Who acts\n\nZone o2-A2 (repo:objectstack#2) after #40289 merges. Size S. `skills/**` is mandated fable and governed, so os-zhuang merges."
+}

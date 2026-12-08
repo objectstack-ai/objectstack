@@ -2,9 +2,9 @@
   "number": 40261,
   "kind": "pull_request",
   "title": "refactor(plugin-approvals): move the approver-directory bounds and refusals out of approval-service.ts",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-08T01:33:23Z",
-  "updated_at": "2026-12-08T02:06:29Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-08T05:26:52Z",
+  "closed_at": "2026-12-08T05:26:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T05:26:49Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40261",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxYAYBKhcKJpsKLrRu8LCodqv)_\n\nPart of #38665 (step 0a-3b, the second half of 0a-3: pre-class declarations; the class is untouched. Steps 0a-4, 0a-5 and every class-method step stay on the card.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，审批服务内部代码整理，行为不变。\n- 为什么做：审批服务拆分系列的一步，把审批人目录读取的上限、读不到时的拒绝和审批人类型集合挪到独立小文件。\n- 出错会怎样：按团队、岗位、队列找审批人时的拒绝文案或判断可能出错；整包测试全过，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nMove-only, under ruling 7310432861 on #38665. Two new leaf modules beside the service; neither imports `../approval-service.ts`.\n\n| Moved declaration | To |\n|---|---|\n| `OOO_MAX_CHAIN`, `MEMBER_SCREEN_READ_LIMIT`, `HOLDER_PAGE_ROWS`, `CHILD_UNIT_PAGE_ROWS` | `approval-service/approver-directory.ts` |\n| `holderReadRefusal`, `DIRECTORY_REFUSING_APPROVER_TYPES`, `crossOrgFilterReadFailure` | `approval-service/approver-directory.ts` |\n| `ApproverDirectoryUnreadableError` (exported class) | `approval-service/approver-directory.ts` |\n| `GRAPH_APPROVER_TYPES`, `PERSON_APPROVER_TYPES`, `holdsTenantAdminRung`, `ADMIN_RESCUE_GROUP`, `OooSubstitution` | `approval-service/approver-directory.ts` |\n| `APPROVER_EXPRESSION_ROOTS`, `ApproverExpressionContext` (exported type) | `approval-service/approver-directory.ts` |\n| `packageScopedRefusalOf`, `WithdrawnRequestFlow`, `isWithdrawnRequestFlow`, `withdrawnRequestFlowRefusal`, `refusalRemedy` | `approval-service/package-scoped-refusal.ts` |\n\n- `approval-service.ts` re-exports the two names it exported (`ApproverDirectoryUnreadableError`, `ApproverExpressionContext`); `index.ts` is unchanged and still exports `ApproverExpressionContext` through the service file. No new package export. Imports now unused in the service file are dropped: `ORGANIZATION_ADMIN_GRANTS`, `describePackageScopedHolder`, and the `HeldPermissionSets` / `PackageScopedHolder` / `PackageScopedRefusal` type import. 14,465 -> 14,165 lines.\n- `approver-directory.ts` imports `packageScopedRefusalOf` and `refusalRemedy` from `package-scoped-refusal.ts` (the error class reads both).\n- Net growth past a pure move, per file: `approver-directory.ts` +16 (header comment, four imports, blank lines), `package-scoped-refusal.ts` +10 (header comment, two imports); the moved bodies are verbatim except `export` added to the declarations that were file-local.\n- Gates keyed on the moved constants checked: `check-tenant-audit-census`, `check:objectql-double-limit`, `check:system-context-census`, `check:slot-lookup` all exit 0 at this head. No checklist or liveness anchor names a moved symbol. Neither new file touches HTML, so the outlet census needs no row.\n\n## Tests\n\n- New `approval-service-prelude-directory.test.ts` (11 cases): holder-read refusal (scope, reason, `cause`), cross-organization filter failure text, `ApproverDirectoryUnreadableError` (retryable read failure; non-retryable refused name carrying the refusal's remedy; expression approver naming), the organization-administrator rung, the approver-type sets and expression roots, `packageScopedRefusalOf` by shape, `refusalRemedy` with and without a caller package, the withdrawn-flow guard and refusal; and that `approval-service.ts` still exports the same error class.\n- Package suite at head 975b8f0f1: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2` -> Test Files 153 passed (153), Tests 2530 passed (2530).\n- Move only: no tested behaviour changed, so no ablation is owed.\n\n## Acceptance notes\n\n- The moved docblocks keep their `{@link ApprovalService.…}` references verbatim; those names are not in scope in the new modules, so the links do not resolve in an IDE (no gate reads them), as in the earlier steps.\n- `ApprovalRootRun`, `ApprovalRecordRun`, `ApprovalNodeAutoOutcome`, `uid`, `parseJson` (the next declarations in the file) are left for 0a-4 with the run-read helpers they belong to.\n\n## Verification\n\nRead first, by risk: the `ApproverDirectoryUnreadableError` constructor in `approval-service/approver-directory.ts` (its message is what a refused node shows); the import and re-export block of `approval-service.ts`; `package-scoped-refusal.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-service-prelude-directory.test.ts` -> `Tests  11 passed (11)`.\n\n<details><summary>Local gates at head 975b8f0f1</summary>\n\n- Dependency closure `pnpm turbo run build --filter='@objectstack/plugin-approvals^...' --concurrency=2`: 40/40, exit 0.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0 (check:test-typecheck OK).\n- `eslint --no-inline-config` on the touched sources and the new test: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"Run reconciliation — 77 derived, 77 run, 0 NOT-MEASURED, 0 UNRUN.\" Every line exit 0.\n- `check-platform-checklist --changed-from origin/main`: OK, 20 anchors, 0 lost.\n\n</details>\n\nLine budget: 844 changed lines (+520 / -324) across 5 files, under 3,000.\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnu8pxC2sQHEwHYXN5 -->\n"

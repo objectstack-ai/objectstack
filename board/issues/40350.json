@@ -1,0 +1,34 @@
+{
+  "number": 40350,
+  "kind": "pull_request",
+  "title": "fix(auth): a first organization created from a page action lands on its page, not /organizations (#40336)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T06:27:11Z",
+  "updated_at": "2026-12-08T07:36:42Z",
+  "closed_at": "2026-12-08T07:36:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T07:36:40Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40350",
+  "body": "Fixes #40336\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 原来没有任何组织的人，在云端「我的组织」建第一个组织后，会被送回「我的组织」，进不了新组织的「开始使用」页；修好后能直接进入。\n- 原因是控制台还没认出新组织，页面就已经跳转了，「必须有组织」的守卫把人送走；现在守卫会先等控制台读完。\n- 已有组织的人不受影响；如果读取失败，守卫照旧把人送去选组织。\n- 改动只在控制台登录模块，出问题可直接撤回本 PR，不涉及数据。\n\n## What changes\n- `@object-ui/auth` `useServerOrganizationAdoption` (#40210's server-moved re-read) takes a new option, `setOrganizationsLoading`. The provider passes `setIsOrganizationsLoading`. While a re-read runs for a provider that holds **no** active organization, it raises the provider's existing `isOrganizationsLoading`. `RequireOrganization` already waits on that flag, so a page action's `onSuccess` hop that lands mid-read is judged after the answer, not before it.\n- Ownership mirrors #40210's `flagOwner`. A `loadingOwner` ref holds the generation that raised the flag. A later report made while the flag is up takes it over. Only the holder lowers it, in `finally`, so the flag is always lowered, including when the read fails. An older answer settling first does not release a newer read.\n- A provider that already holds an organization is untouched. Its gate passes either way, and a loading flag would only blank the page.\n- No public surface changes: the hook's options type is internal (not exported from `@object-ui/auth`'s index), and `AuthContext` is unchanged.\n\n## Tests\n- New `ui/packages/app-shell/src/console/__tests__/firstOrgHop-40336.test.tsx`. It uses the real `AuthProvider`, the real `createAuthenticatedFetch` data lane and the real `RequireOrganization` under a router, with the server's re-read list answer held open. Cases:\n  - 0-org create then hop: the hop lands, the gate waits, then draws the page, never `/organizations`.\n  - A failed re-read: the gate still redirects to `/organizations`.\n  - Two overlapping reports: the gate waits for the later one, and the flag ends lowered.\n  - Existing-org user: the flag is never raised and the page draws at once.\n- Ablation (fix reverted, test kept): 2 red (the 0-org case and the overlap case), 2 green.\n- `vitest run packages/auth packages/app-shell/src/console`: 380 files, 3677 tests passed.\n- Type-check: `@object-ui/auth` and `@object-ui/app-shell` `type-check`, exit 0.\n- NOT-MEASURED locally: the ADR-0060 ratchet, and the rest of `dispatch-gates --ran`. Left to CI.\n\n## Verification\nLive on the cloud control plane's local stack (cloud main bc2d49b, pin 0702efb2), with `/_console` overlaid by the console built from this branch. Fresh sign-ups with 0 organizations:\n- zh-CN 1280, en 1280 and zh-CN 375: create on 我的组织, then an SPA hop to `page/get_started` (0 full loads). The page shows 「<new org>」已就绪, and the sidebar footer names it.\n- An existing-org user's second create also lands, unchanged.\n- Shots are in the project's shared folder `5533-topic/40336/` (README). Before the fix, the same flow went `get_started → /organizations → 我的组织` (`5533-topic/5539/closing/` 21–22).\n- Not checked: dark theme, ja/es, staging.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbXgqcCncr67HYkJFVd\n\n<!-- signed: repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ -->\n"
+}

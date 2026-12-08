@@ -2,8 +2,8 @@
   "number": 40167,
   "kind": "issue",
   "title": "datasource driver change: the withheld-key-dropped message and a door comment are wrong for the driver-change drop (PR #40141 follow-ups)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T13:26:44Z",
-  "updated_at": "2026-12-07T14:18:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T04:49:38Z",
+  "closed_at": "2026-12-08T04:49:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40167",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbaSL539dajVLXwGuTH\n\nFiling gate: ① (review follow-ups of PR #40141: shipped message text that is wrong for one case) · Source: fleet (L2 notes 7480438145, 7482622791, 7482634770 on PR #40141)\nGrade: area:data · Bug · p3 · reach: read — the `withheld-key-dropped` advisory is returned to the admin on every save that drops a position · evidence: read on main `08f57e2d`\nDedupe: `repo:objectstack-ai/objectstack is:issue \"PR #40141\"` (2 hits, both closed); `withheld-key-dropped is:issue` checked, no open card\n\n## Items\n\n- [ ] `packages/metadata-protocol/src/protocol-credential-carry-forward.ts` (~line 94): the `withheld-key-dropped` message says \"no authoring door accepts it and nothing at runtime reads it\", so \"the row this save wrote holds nothing there\". After PR #40141 the same rule also fires when a datasource changes driver: the old driver's credential was read at runtime, and when the author named a URL the row may hold an author-written value. Reword the message so it is true for the driver-change case.\n- [ ] `packages/services/service-datasource/src/datasource-admin-plugin.ts`, the comment above `metadata.register('datasource', …, withoutPositions(…))`: it predates the driver-change drop and is now stale. `withoutPositions` also no longer only removes positions; its name and doc comment should say what it does.\n\n## Who acts\n\nZone o2-D2 (repo:objectstack#2), or the weekly sweep for area:data. Size XS, domain:server."

@@ -1,0 +1,32 @@
+{
+  "number": 40339,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): a text-only rework is built at the floor tier",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T05:49:52Z",
+  "updated_at": "2026-12-08T07:36:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40339",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB4oAQceMJ3qcerm5CFoXk4J)_\nPart of #39862 (items 1 and 3, build-tier half; items 2 and the review half of 3 stay on the card, see Acceptance notes)\n\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: maintainer, 2026-12-06, in the security seat's session (seat `security@sunhaolin`), carried verbatim in the card body: 「文字返工改用 sonnet，剩用量的方案立车队技能卡」\n\n## 维护者速读\n- 用户能看到什么变化:用户无感;车队派发只改说明文字的返工时,改用下限档模型施工。\n- 为什么做:落实你在安全席会话里的裁决(文字返工改用下限档),替车队省用量。\n- 出错会怎样:若把改了代码的返工误当纯文字,施工质量会降;规则要求一碰代码即停手重定档,本改动可直接撤回。\n- 要你做什么:受治理改动,合并时看一眼。\n\nThe maintainer's ruling, quoted verbatim (2026-12-06, security seat's session, seat `security@sunhaolin`):\n\n> 「文字返工改用 sonnet，剩用量的方案立车队技能卡」\n\n## What changes\n- `.claude/skills/pm-dispatch/references/execution-duties.md`, 〈定档〉: one named row. A **text-only rework** (a rework or follow-up round whose diff touches only comments, docblocks, changesets, test titles and headers, PR text or generated docs, with no change to code, assertions or string literals) is built at the floor tier, effort `medium`. A MANDATORY `--tier` hit still takes the ceiling (the MANDATORY globs are untouched). A diff that turns out to touch code stops the dev, who reports, and the seat re-tiers. The tier is written as the tier WORD; no model name enters the rule.\n- A second row states what the first does not move: a text-only rework on a `security` card or an advisory carrier is also built at the floor tier, while its public-text check (`security-findings.md` section 6) stays with the review and is not lowered with the build tier; code that changes security, permission or tenancy behaviour keeps its `--tier` build tier and its at-tier L2; the high-severity adversarial `xhigh` read and the contract-review tier of decision analyses stay.\n- `scripts/pm/check-skill-line-ratchet.mjs`: the `execution-duties.md` row only, raised 23207 to 23849 (+642, the measured landed bytes), citing the ruling above in the row comment. No other row moves.\n\n## Tests\n<details><summary>Ratchet gate and self-test at head 67a25a89</summary>\n\n- `node scripts/pm/check-skill-line-ratchet.mjs`: exit 0, `execution-duties.md is 23849 bytes (ceiling 23849; headroom 0)`.\n- `node scripts/pm/check-skill-line-ratchet.mjs --self-test`: exit 0, `116 cases pass`.\n</details>\n\n## Acceptance notes\n- **Not in this PR: card item 2 (a text-only delta owes only the at-tier L2 delta, no separate L1 delta pass) and the review half of item 3.** `.claude/skills/pm-dispatch/SKILL.md` section 审核两级 says the L1 review reads the delta after every rework round (「修后读 delta」) and that L2 never replaces L1 (「⛔ 永不替代 L1」). Item 2 written into `contract-review.md` and `l1-review-checklist.md` alone would contradict those two lines, and the skill's own conflict rule (两条细则冲突 ⇒ 按更严的一条行动) would void it. `SKILL.md` is outside this claim's file surface and is a MANDATORY `--tier` path (ceiling build), so the seat routes the remaining half. **Moved:** seat routing record 7507833104 (mailbox #38766) carries it to card #40346, built at the ceiling tier as PR #40365.\n- **Gate that reads the seat record on every head, named per the card:** `scripts/pm/label-write.mjs --handoff` refuses a Tier H or narrowing hand-off unless the newest seat-record comment (the L1 verdict heading read by `seat-record.mjs`) reads ACCEPT and is newer than the head's committer date; H69 in `check-half-states.mjs` reports the same freshness, report-only. Neither is edited. The text for item 2 can hold without editing them: a text-only delta's seat record can be a one-line ACCEPT for the new head that adopts the L2 delta record, with no fresh L1 checklist pass. No gate reads an L1 pass as such. The queue guard (`record-recognisers.mjs`) reads only the L2 record for the current head.\n\n## Verification\n- Read first: (1) the two new rows in 〈定档〉, `execution-duties.md` after the row that starts 无强制行也无点名的卡. The risk is the text-only definition, which must keep code, assertions and string literals out. (2) The `execution-duties.md` row in `check-skill-line-ratchet.mjs`.\n- Two-minute check: `node scripts/pm/check-skill-line-ratchet.mjs` prints `execution-duties.md is 23849 bytes (ceiling 23849; headroom 0)` and exits 0.\n<details><summary>Local derived gates at head 67a25a89</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 41 commands. 40 exited 0. `pnpm --filter @objectstack/lint run check:doc-formula-expressions` first exited 3 (prerequisite: build). After `turbo run build --filter=@objectstack/formula --filter=@objectstack/lint` under the verify lock it exited 0. NOT MEASURED: `node scripts/check-self-test-workflow-commands.mjs`, which exited 1 when its child `check-adr-0087-registration.mjs --self-test` hit spawnSync ETIMEDOUT under shared-box load (load average 9). That child self-test exits 0 when run alone (2m56s). The diff does not touch it, and CI runs the family. `--ran` reconciliation: 41 derived, 40 run, 1 NOT-MEASURED.\n</details>\n\nhttps://claude.ai/code/session_01WGufzj3GTv4Rs5i18r8Q7S\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj3GTv4Rs5i18r8Q7S -->\n"
+}

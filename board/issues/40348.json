@@ -1,0 +1,33 @@
+{
+  "number": 40348,
+  "kind": "pull_request",
+  "title": "refactor(plugin-approvals): move the status-mirror vocabulary and run step-log readers out of approval-service.ts",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T06:25:20Z",
+  "updated_at": "2026-12-08T06:59:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40348",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxYAYBKhcKJpsKLrRu8LCodqv)_\n\nPart of #38665 (step 0a-4a, the first half of 0a-4: pre-class declarations; the class is untouched. 0a-4b, the runs-read ledger and stamp helpers from `RUNS_READ_KEY` through `bodyHoldsNode`, and every later step stay on the card.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，审批服务内部代码整理，行为不变。\n- 为什么做：审批服务拆分系列的一步，把审批状态回写的常量和读取流程运行步骤日志的辅助函数挪到独立小文件。\n- 出错会怎样：审批状态回写或卡住请求的巡检判断可能出错；整包测试全过，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nMove-only, under ruling 7310432861 on #38665 and claim amendment 7507060548. Two new leaf modules beside the service; neither imports `../approval-service.ts`. Built by an isolated os-dev at effort high (the amendment's `effort: high`).\n\n| Moved declaration | To |\n|---|---|\n| `STATUS_NOT_MIRRORED`, `MIRRORED_REQUEST_STATUSES`, `MirrorRequestRef`, `MirrorRefusal`, `REFUSED_MIRROR_TOPIC`, `ABANDONED_APPROVAL_TOPIC`, `FLOW_NOT_CONTINUED_TOPIC`, `ABANDONED_KEY`, `LATER_STEP_NOT_OPENED_KEY` | `approval-service/status-mirror.ts` |\n| `ADVANCING_RUN_STATUSES`, `REACHED_AN_END`, `stopOf`, `loggedAfterEnd`, `RunStepRead` | `approval-service/run-step-log.ts` |\n| `MAX_RUNS_READ_PER_APPROVAL`, `RECONCILER_AGE_BOUND_MS`, `HISTORY_STEPS_KEPT` (all exported) | `approval-service/run-step-log.ts` |\n| `stepLogCut`, `ChildRunRef`, `childRunsOf`, `childOfCorrelation`, `instantOf` | `approval-service/run-step-log.ts` |\n\n- Cut on origin/main 2ae334bc7: from `STATUS_NOT_MIRRORED` (doc comment line 497) through `childOfCorrelation` (line 859), plus `instantOf` (lines 943-946), which `stopOf`, `loggedAfterEnd` and `childRunsOf` call. 0a-4b starts at `RUNS_READ_KEY`.\n- `approval-service.ts` re-exports the three names it exported (`MAX_RUNS_READ_PER_APPROVAL`, `RECONCILER_AGE_BOUND_MS`, `HISTORY_STEPS_KEPT`); `service-automation`'s mention of `MAX_RUNS_READ_PER_APPROVAL` and the tests that import these still resolve. No new package export. Its `ABANDONED_SNAPSHOT_KEY` import is dropped (nothing left in the file reads it; `status-mirror.ts` imports it from `../lifecycle-hooks.js`). 14,174 -> 13,835 lines.\n- Net growth past a pure move: `status-mirror.ts` +11 (header comment, one import, blank lines), `run-step-log.ts` +11 (header comment, blank lines). Moved bodies are verbatim except `export` on formerly file-local declarations; checked by a line-multiset diff of removed against added lines.\n- Census-keyed gates run right after the move: tenant-audit census, system-context census, objectql-double-limit, slot-lookup, query-options-erasure all exit 0. `SYSTEM_CTX` is not in this slice and stays in `approval-service.ts`. Neither new file touches HTML.\n\n## Tests\n\n- New `approval-service-prelude-run-step-log.test.ts`: `Tests  25 passed (25)`. Drives each moved function through its module and pins that `approval-service.ts` still exports the same values.\n- Package suite at head eedba9bf5: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2` -> Test Files 154 passed (154), Tests 2587 passed (2587).\n- Move only: no tested behaviour changed, so no ablation is owed.\n\n## Acceptance notes\n\n- 1,026 changed lines, just over the ruling's ~1,000 target: the move is 366 lines each side; the rest is the 227-line behaviour test, imports and headers. Splitting further would cut the step-log readers away from the run-status sets they read.\n- 0a-4b dependencies, for its holder: `runsReadOf` needs `instantOf` (now in `run-step-log.ts`) and `parseJson` (still in the service file, shared); `runsReadAfter` needs `MAX_RUNS_READ_PER_APPROVAL`; `ApprovalRunRead` needs `ChildRunRef`; `declaredOptionValues` needs `SINGLE_OPTION_TYPES` / `MULTI_OPTION_TYPES`.\n\n## Verification\n\nRead first, by risk: the import and re-export block of `approval-service.ts`; `approval-service/run-step-log.ts` (`stopOf`, `childRunsOf`); `approval-service/status-mirror.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-service-prelude-run-step-log.test.ts` -> `Tests  25 passed (25)`.\n\n<details><summary>Local gates at head eedba9bf5</summary>\n\n- Dependency closure build 40/40, exit 0; full workspace build 125/125 (so `check:dual-build-cjs-loads` could measure).\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0 (check:test-typecheck OK, no new debt).\n- `eslint --no-inline-config` on the four changed .ts files: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"Run reconciliation — 78 derived, 78 run, 0 NOT-MEASURED, 0 UNRUN.\" Every line exit 0.\n- `check-platform-checklist --changed-from origin/main`: OK, 20 anchors, 0 lost.\n\n</details>\n\nLine budget: 1,026 changed lines (+656 / -370) across 5 files, under 3,000.\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnu8pxC2sQHEwHYXN5 -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 40300,
+  "kind": "issue",
+  "title": "Setup › Audit log reads as machine output: setting keys, role API names and raw ids in the Record column, and several rows per save",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T03:17:34Z",
+  "updated_at": "2026-12-08T08:02:59Z",
+  "closed_at": "2026-12-08T08:01:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40300",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `audit log machine names record column` 720 hits (none open about the audit browser), `audit log sys_jwks 404` 21 hits — #39040 (open) owns the `sys_jwks` 404 lookup, so it is left out of this card (the same visit also requests `sys_sharing_rule_backfill` → 404: added there as a comment, not here); #30209 (closed) is the earlier names-not-ids pass on this surface.\n\nGrading: `area:access` · Bug · p2 · reach: Console Setup › 审计日志, measured in zh-Hans · evidence: measured.\n\n## Problem\n- The 记录 column shows `timezone` / `default_country` / `locale` / `password_min_length` instead of the setting labels shown on the settings pages; role changes read 「Jack 庄 → organization_admin_no_bypass / admin_full_access」 and 「Jack 庄 (owner)」; 设置审计记录 / 平台设置审计记录 rows show raw ids (`4c6_jpYgnXgL5HOR`); a system row reads \"Sharing Rule Backfill\" in English.\n- One save writes several rows: changing one auth setting produced 3 (平台设置审计记录 + 配置变更 + 创建 平台设置), saving the mail channel 6, switching one public form off 4–5 (元数据审计 / 系统元数据 / 元数据历史, one 「删除 系统元数据 · 记录不可用」).\n- Coverage gaps seen in the same walk (to verify against the audit policy before changing): restoring a record from the recycle bin left no row, and employee A completing a `sys_task` left no update row, while creates, updates, exports and deletes of the app's records were all there with the actor.\n\n## Expected\nEach row names what changed in the words the owner saw on the screen where they changed it (setting label, position or permission-set label, record title), one user action reads as one entry by default with the internal trail behind a detail toggle, and restore is audited like delete.\n\n## Business reason\nThe audit log is how an owner answers \"who changed this\"; today each answer needs a developer to decode it. Reader: the audit log browser and the label resolver behind it."
+}

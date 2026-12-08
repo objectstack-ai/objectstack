@@ -1,0 +1,31 @@
+{
+  "number": 40362,
+  "kind": "issue",
+  "title": "Triage patrol: long interactive work runs in a child session, and a late or missed fire is named and caught up",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T07:10:32Z",
+  "updated_at": "2026-12-08T07:23:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40362",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed · Source: maintainer, in the triage seat's session, 2026-12-08, verbatim: 「然后基于以上关的卡，你再用fable分析你的分诊技能如何优化。」 and 「这些优化都是 p1 任务」.\nRuling-ref: priority:p1 — the maintainer, 2026-12-08, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`: 「这些优化都是 p1 任务」. Rulings R1–R5 of the analysis were all answered A, verbatim 「同意」: R1 triage closes on its own every class except cost-against-benefit, which stays with the maintainer; R2 the per-PR review follow-up card is dropped (supersedes the 2026-11-15 ruling B); R3 fleet leaf cards on a paused line close with a reopen line, while maintainer-assigned cards and epics are kept; R4 the North Star edge pre-test is added, with the UX rule scoped to ordinary use; R5 a weekly review of at most 30 proposals, in groups of ten.\nGrade: area:fleet · Task · p1 · the fleet decision it changes: whether the hourly first-touch sweep runs on time while triage is busy with the maintainer.\nDedupe: none open on patrol timing; #40158 (closed) added a box check to the hourly patrol.\n\n## 维护者速读\n- 是什么：批量关卡、写分析这类要和你来回很久的活，分诊放到子会话里做，主会话只管整点巡检。开轮时脚本报出距上一轮记录过了多久，超时就在记录里明说「漏了一轮」并把漏掉的时间段补扫。\n- 为什么：今晚分诊一边和你逐批关卡一边巡检，03:10 那一轮被挤到 03:23 之后才做；新卡等首触的时间会跟着拉长。\n- 要你做什么：无。\n\n## What to change\n- `.claude/skills/pm-dispatch/references/lanes/triage.md`: one line. Work expected to hold the session past the next fire (a backlog review, an at-tier analysis, a batch close) runs in a child session or subagent; the patrol session only relays its result.\n- `scripts/pm/round-open.mjs`: print the minutes since this seat's newest round record. Over 75 minutes: print `LATE`; over 120: `MISSED n fire(s)`, with the `--since` value that covers the gap.\n- `.claude/skills/pm-dispatch/references/triage-duties.md` (`:5`): a round that opens `LATE` or `MISSED` says so in the first line of its record and runs the sweep with the printed `--since`.\n\n## Done when\n- `round-open.mjs --self-test` covers on-time, late and missed, with the catch-up window.\n- The rule text names where long work runs, and one round record shows the gap line.\n\n## Source evidence\n- Action log 2026-12-08: round records at 02:20Z (R1678), 03:23–03:30Z (R1679), 04:16Z (R1680), with batch closes at 03:00Z, 03:20Z, 03:50Z and 04:05Z in the same session.\n- The missed 03:10Z fire is the triage seat's own report; that one session doing both jobs caused it is inferred, not measured."
+}

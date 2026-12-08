@@ -1,0 +1,33 @@
+{
+  "number": 40287,
+  "kind": "issue",
+  "title": "pm-dispatch triage: analyse before asking the maintainer, close rare-edge p3 at first touch, catch refused writes, validate areas at filing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T02:41:05Z",
+  "updated_at": "2026-12-08T08:17:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40287",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: **③ a task the maintainer directed** · Source: maintainer, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`, 2026-12-08: 「你评估你的分诊技能如何优化」, then on the six-point assessment 「开卡，p2」.\nGrade: area:fleet · Task · p2. The fleet decisions it changes are listed under each item.\nDedupe: `triage-duties analysis before ask`, `issue-create area`, `close-cards mailbox`: no open card.\n\n## 维护者速读\n- 是什么：把一晚上分诊踩过的 6 个坑写进 pm-dispatch 技能和三个脚本：问维护者前先做 at-tier 分析；极端巧合、重试即好、不出错数据的 p3 首触就提议关卡；写入被拒必须当场发现；开卡门拒收不在 North Star 名单上的 area；关卡门不把席位信箱当成承载 PR；审查积压超过阈值时报维护者。\n- 为什么：今晚分诊两次未经分析就向维护者要裁定（#40216、#40244），一次险些重复记录裁定（#39792）。p3 池 340 张里事后筛出 18 张该关，说明首触时就该关。有 4 次写入被拒没被及时发现，有 6 张卡带着错误的 area 落地。\n- 要你做什么：无，席位改完照常审。\n\n## Evidence (this session, 2026-12-07/08)\n\n1. **Asked the maintainer before an at-tier analysis.**\n   - #40216: triage asked for a widening ruling at first touch (7496299523). Nobody had read prior rulings, and ruling 7403226966 (B, 「原本能改的人全部恢复」) already covered it.\n   - #40244: triage asked about the narration-visible point. The analysis (7502795860) came only after the maintainer asked 「用fable分析了吗」.\n   - Cause: `references/decision-analysis.md` governs cards in the box, but `triage-duties.md` and `lanes/triage.md` hold no rule for an ask triage raises on its own thread. A grep for `decision-analysis` or `拍板` in both files finds nothing on this.\n2. **Rare-edge p3s were kept instead of closed.**\n   - The maintainer's sweep, 5 per batch and each batch approved, closed 18 of 116 p3 bugs and regraded one to p2.\n   - The keep-condition 「用户可见缺陷」 in `triage-duties.md`'s p3 close rule kept cards like cloud#5565 (a same-instant org-name race; a retry succeeds). The maintainer closed it: 「不开发没有任何问题啊」.\n3. **Refused writes went unnoticed.**\n   - #40235 and #40242: refused by the stamp contract, because a past instant was written bare instead of the post-stamped WAS form.\n   - #40245: refused because it was parked in `pm:queue` while assigned. An assigned or claimed card must take `pm:dispatched`.\n   - The doors exit non-zero (label-write exited 2), but the round's own output filter hid the refusal line.\n4. **Seats filed areas outside the eight.**\n   - #40240 had `area:auth` and #40247 had `area:ops`.\n   - Four hosted-only cards missed `area:cloud`: #40235, #40242, #40247 and #40269.\n   - `issue-create.mjs` validates no `area:*`. Only `first-touch-sweep.mjs` reads `northStarAreas`, and it reports after the fact.\n5. **`close-cards.mjs` treats the seat mailbox as a carrier.** #40032, and earlier #39940, #40090, #40146 and #40173, were skipped as \"an open PR references it\" when that PR was the triage mailbox #39280.\n6. **The owed-L2 backlog grew silently.** There were 6 TAKE rows at R1678 as review seats went offline. Triage reports this only in the round record.\n\n## What to change\n\n- [ ] **`references/triage-duties.md` and `lanes/triage.md`, ask discipline:**\n  - Before triage asks the maintainer to rule anything, including a widening flag at first touch or a card's \"please confirm\" line, it first runs `check-prior-rulings` on the card. If a prior ruling covers the case, triage cites it and does not ask.\n  - Otherwise triage runs the at-tier analysis per `decision-analysis.md` and posts it on the card before asking.\n  - Every ask states its analysis status in its first line.\n- [ ] **`triage-duties.md`, p3 close rule:** add the maintainer's standard as a close-condition and narrow the matching keep-condition from 「用户可见缺陷」 to a defect ordinary use hits.\n  - The standard (2026-12-08): reached only by extreme coincidence or a rare edge, one retry or a trivial workaround, no wrong or duplicate data, no security effect.\n  - At first touch, triage proposes the close to the maintainer instead of grading p3 into the pool. Hard keeps stay unchanged.\n- [ ] **`triage-duties.md`, write discipline:**\n  - Every door call is checked by exit code, and a non-zero exit is handled in the same round.\n  - A past instant in a comment is the post-stamped WAS form.\n  - A card with an assignee or a claim is touched into `pm:dispatched`, never `pm:queue`. `first-touch-sweep.mjs` could print the assignee on rows ③ and ⑤ so this is visible.\n- [ ] **`scripts/pm/issue-create.mjs`:** refuse an `area:*` label outside `northStarAreas(docs/NORTH-STAR.md)`, reusing the reader in `first-touch-sweep.mjs`. Add a self-test row.\n- [ ] **`scripts/pm/close-cards.mjs`:** the open-PR skip ignores seat mailbox PRs, identified by the seat registry's mailbox field, not by number. Add a self-test row.\n- [ ] **`lanes/triage.md` push list:** push to the maintainer when owed-L2 TAKE rows reach a threshold the maintainer sets (suggested 5) or an L2 seat goes offline.\n\n## Out of scope\n- Any change to what counts as at-tier evidence (#40248 / PR #40265)."
+}

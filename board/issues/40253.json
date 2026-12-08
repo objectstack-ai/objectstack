@@ -2,9 +2,9 @@
   "number": 40253,
   "kind": "pull_request",
   "title": "test(ui-live): size the master-detail heading wait to the CI runner stall tail",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-08T01:13:29Z",
-  "updated_at": "2026-12-08T01:14:45Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-08T03:40:30Z",
+  "closed_at": "2026-12-08T03:40:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T03:40:28Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40253",
   "body": "Fixes #40075\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只改了界面端到端测试里「主从表单」那一组用例开头等页面标题的时限，从 5 秒放宽到 15 秒。\n- 为什么做：这组用例偶尔在测试机突然卡顿时等不到标题，把无关的改动踢出合并队列；实测页面本身没有变慢。\n- 出错会怎样：只影响测试，不碰产品代码；若放宽后掩盖了真实变慢，可直接撤回这一行，页面变慢仍会体现在用例耗时的中位数上。\n- 要你做的：无。\n\n## What changes\n\n- `ui/e2e/live/master-detail.spec.ts`: the top-level `beforeEach` now waits up to `HEADING_AFTER_GOTO_MS` = 15 s (was Playwright's 5 s default) for the \"New Project + Tasks\" heading after `page.goto`. The constant carries a comment stating the invariant (the budget is sized to the CI runner's stall tail, not to the page's typical load) and the dated reading below, marked as a reading nothing re-derives.\n- No skip, retry, quarantine or `test.fixme`; no product code touched.\n\n## Measurement (read first)\n\nSource: every Live E2E UI job of `ci.yml` I could read from 2026-12-01 to 2026-12-08 (merge_group: 920 jobs of 924 runs; pull_request: 801 jobs of the newest 1,000 runs, 2026-12-03T21Z onward), all on `ubuntu-latest`. The list reporter gives per-test durations only (no step timings; the failure artifacts are unreachable from this container), so the closest proxy for heading-after-goto is the duration of the first test, \"the status select offers only the state the server admits on create\" (context + goto + heading + one select open).\n\n<details><summary>Per-test durations of the five tests that share the beforeEach (passing runs, seconds)</summary>\n\n| test (by name) | n | median | p90 | p99 | p99.9 | max |\n|---|---|---|---|---|---|---|\n| status select offers only the state the server admits | 1721 | 2.80 | 3.50 | 4.50 | 6.18 | 7.1 |\n| Create stores the populated parent | 1722 | 3.10 | 3.60 | 4.00 | 5.39 | 7.5 |\n| Create with a task line stores the child | 1722 | 3.90 | 4.50 | 5.10 | 6.76 | 12.5 |\n| New Invoice form draws its line grid | 1721 | 5.70 | 6.50 | 7.20 | 7.76 | 8.0 |\n| invoice edit form draws its stored lines | 1722 | 4.50 | 5.20 | 5.70 | 6.36 | 6.5 |\n\nFirst test by day (median / p90): 12-01 2.8/3.5 · 12-02 2.9/3.5 · 12-03 2.8/3.5 · 12-04 2.8/3.5 · 12-05 2.8/3.5 · 12-06 2.9/3.5 · 12-07 2.8/3.4. Flat.\n</details>\n\n<details><summary>The misses, and the runner stall around them</summary>\n\nTwo heading misses in 1,722 jobs (8,600 beforeEach runs), both at the beforeEach heading wait:\n\n- merge_group job 146349249927 (the card's): New Invoice test failed in 6.9 s; the two tests before it ran 7.5 s and 12.5 s (+4.4 s and +8.6 s over their medians), the one after +2.0 s, the rest normal.\n- pull_request job 146239407938: the first master-detail test failed in 18.4 s, so `goto` alone took about 12 s before the 5 s wait began; the test before it ran 10.4 s (+6.4 s), the next test ran normally (3.5 s).\n\nPer-job largest single-test excess over its median, passing tests only: median 0.70 s, p90 2.70, p99 4.10, p99.9 5.75, max 8.60 s; jobs with a test 4 s or more over its median: 20, 6 s or more: 2. The two misses are exactly the two jobs ranked first and second by that stall.\n</details>\n\nComparison with the re-measure after the November cold-load fix: that reading was median 1.79 s heading-after-goto on a busy local box, and a CI first-test median of 2.8 s (n=66). The CI median is unchanged at 2.8 s (n=1721), so the cold-load path has not regressed; the misses are transient runner stalls of 6 to 12+ s, which a 5 s budget on top of a ~2 s boot cannot absorb. 15 s covers the largest stall observed plus a normal boot (in the 18.4 s case the stall had ended by the next test, which ran normally), and is the margin this file's batch wait and the sibling live specs' first-paint waits already use.\n\n## Tests\n\n- No behaviour under test changed (a wait budget only), so no ablation.\n- At head 9a1a08d82: `pnpm --dir ui run type-check:e2e` exit 0; `eslint e2e/live/master-detail.spec.ts` exit 0 (0 errors; the 2 warnings are the existing `any` uses outside this diff).\n- The `dispatch-gates --commands` set for this diff is run locally and reconciled with `--ran`; its readings go in the os-dev-report comment on the card. CI families are read from this PR's check-runs.\n\n## Acceptance notes\n\n- Noted, not filed: the two invoice tests inside the nested describe also run the top-level beforeEach (a full cold load of the master-detail page) before navigating to their own page, so each Live E2E run pays two cold loads that those tests never read; the card's own miss was in one of them. Moving them out changes their warm-cache starting state, so it is left as an observation.\n- The failure artifact (screenshot, backend log) could not be read: the agent proxy refuses the artifact blob host.\n- The comment in the spec carries a dated reading, marked as re-derived by nothing; the live figures belong to this PR body.\n\n## Verification\n\nTwo-minute check: open the spec and read the beforeEach; expected: the heading wait passes `timeout: HEADING_AFTER_GOTO_MS` (15 s) and nothing else in the file changed (`git diff origin/main -- ui/e2e/live/master-detail.spec.ts` shows one constant, its comment and the one changed line).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfWWgrLkABDvbRjhAk)_\n"

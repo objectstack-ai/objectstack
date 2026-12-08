@@ -1,0 +1,31 @@
+{
+  "number": 40302,
+  "kind": "issue",
+  "title": "Setup › Mail: the test email is English and unbranded in a zh-Hans deployment",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T03:18:34Z",
+  "updated_at": "2026-12-08T04:13:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40302",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `mail test email english` 140 hits, `\"ObjectStack mail test\"` 17 hits — none open about the test mail's language.\n\nGrading: `area:i18n` · Bug · p3 · reach: Setup › 邮件 → 发送测试邮件, measured · evidence: measured.\n\n## Problem\nDeployment language zh-Hans, brand name 「星海 CRM」. 发送测试邮件 sends subject 「ObjectStack mail test」 and body 「This is a test email from the ObjectStack settings page.」 The sender name already uses the brand. The same page's option 「不发送(仅记录日志,不真正投递)」 uses half-width punctuation, and 「需要填写 SMTP 主机」 appears before any provider is chosen.\n\n## Expected\nThe test mail renders in the deployment language and names the organization's brand, like the invitation mail already does; page copy uses full-width punctuation and asks for a provider first.\n\n## Business reason\nThe test mail is the owner's proof that mail works; an English vendor-branded message reads as misconfiguration. Reader: the mail settings test action."
+}

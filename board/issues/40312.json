@@ -1,0 +1,36 @@
+{
+  "number": 40312,
+  "kind": "pull_request",
+  "title": "docs(marketplace): HotCRM's listing ships a zh-CN translation",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T04:22:33Z",
+  "updated_at": "2026-12-08T05:02:57Z",
+  "closed_at": "2026-12-08T05:02:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T05:02:55Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40312",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8CnY1aqygTgowc6pEE6dewX)_\n\nPart of #39705\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 应用市场手册说「HotCRM 没有 translations」，这是错的：HotCRM 的上架数据带一条 zh-CN 翻译（中文简介、标语、README.zh-CN.md），生产 12-06 已经在用。\n- 手册的 HotCRM 示例改成它真实的上架写法，翻译放进示例里；顺手把示例里过时的业务领域和主页改成现状。\n- 只改这一个文档，不发包，所以没有 changeset。卡片留着：云端那一半等云端座位在生产上复查后再关。\n\n## What changed\n\n`content/docs/deployment/marketplace-handbook.mdx`, the HotCRM worked example:\n\n- Removed the false sentence \"HotCRM carries no `translations`.\" and the invented repair-ticket example after it.\n- The example JSON now follows hotcrm `main` `objectstack.manifest.json`: `tagline`, `businessFunctions: [\"sales\", \"finance\", \"project\"]`, `homepageUrl: https://www.hotcrm.com`, and its `translations.zh-CN` entry (`description` trimmed, `tagline`, `readme: \"README.zh-CN.md\"`). Long `description` and `tags` are noted as trimmed.\n- A short paragraph says what HotCRM ships (one zh-CN entry, no `displayName` there) and keeps the inline-markdown-or-path rule for `readme`.\n\nSource of the shape: hotcrm `objectstack.manifest.json` and `scripts/lib/marketplace-listing.mjs` (`resolveListingTranslations`).\n\n## Not changed\n\nThe cloud half of #39705 needs no code (production resolves on its next deploy).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaLrAWHDo5zDPSxP7K\n"
+}

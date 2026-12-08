@@ -1,0 +1,36 @@
+{
+  "number": 40322,
+  "kind": "pull_request",
+  "title": "fix(app-shell): host 我的组织 page recognised at its package-id address (sign-up redirect loop)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T05:05:32Z",
+  "updated_at": "2026-12-08T05:52:26Z",
+  "closed_at": "2026-12-08T05:52:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T05:52:23Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40322",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8Hmu1vn48VktB2Wh7jYBJDb)_\n\nFixes #40314 — regression of #40229 (objectstack#40181).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 云端新用户点注册验证链接后，不再在「我的组织」和组织列表之间无限跳转，直接停在「我的组织」页；自托管版不变。\n- 修的是上一轮「旧组织页统一跳到云端我的组织」改动带出的回归，它卡住了下一次生产发布。\n- 出错时最坏是又回到跳转循环或停在组织列表页，代码改动小，可直接撤回。\n- 无。\n\n## What changes\n- `isAtHostOrganizations` (the no-organization gate's \"already on the host page\" check) compared the host row's href literally with the router pathname. The cloud control plane's row names its app by name (`/apps/cloud_control/page/organization_switch`), but `AppContent` rewrites the URL to the app's one address (`/apps/PACKAGE_ID/…`, `canonicalAppPathname`, #26183). The check never matched, so `RequireOrganization` sent the person to `/organizations`, which sent them back to the host page, forever.\n- Both sides are now written as the app's one address (`appAddressSegment` over the served apps, the same resolver AppContent uses), case ignored, trailing slash ignored. A segment no served app answers to is compared as-is. `useIsAtHostOrganizations` reads the served apps from `useMetadata()` (the list the target itself is read from); the gate already waits while that list is out (`target === undefined` → splash), so no loop during load.\n- No spec key, no host contract change, no new file (tests extend `hostMenuTarget-40181.test.tsx`). Only caller: `RequireOrganization`.\n\n## Tests\n- New `isAtHostOrganizations — name alias and package id are one address (#40314)`: name-form target vs package-id pathname and the reverse, query/trailing slash/upper case; unrelated paths (bare app, other page, other package, `/home`, no app list) don't match; two apps sharing a name keep their own addresses.\n- New `RequireOrganization — host row by name, URL rewritten to the package id (#40314)`: no organization / none active, at the package-id address → page draws, no redirect.\n- Ablation: with `hostMenuTarget.tsx` reverted to main, 3 of the new tests fail (the alias match and both shell cases); with the fix, 29/29 pass.\n\n## Verification\n<details><summary>local runs</summary>\n\n```\npnpm exec vitest run packages/app-shell/src/console/__tests__/hostMenuTarget-40181.test.tsx :: exit 0 (29 passed)\nfix reverted, same file :: exit 1 (3 failed | 26 passed)\npnpm exec vitest run packages/app-shell/src/__tests__/product-neutral-renderer.ratchet.test.ts packages/app-shell/src/console/ :: exit 0 (325 files, 3092 tests)\npnpm exec tsc --noEmit -p ui/packages/app-shell :: exit 0\nnode scripts/check-nul-bytes.mjs :: exit 0\nNOT-MEASURED live cloud stack sign-up run :: not run in this container (needs cloud stack + verify mail); the shell test reproduces the loop condition at the gate\n```\n</details>\n\nTwo-minute check: run the first command above; then `git stash` the source change and see the three #40314 tests go red.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbZ493tbkw5RYYKnAhv\n"
+}

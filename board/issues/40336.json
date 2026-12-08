@@ -1,0 +1,37 @@
+{
+  "number": 40336,
+  "kind": "issue",
+  "title": "无组织用户创建首个组织后，onSuccess 跳转先于组织采纳，被组织守卫弹回 /organizations",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T05:44:51Z",
+  "updated_at": "2026-12-08T07:37:37Z",
+  "closed_at": "2026-12-08T07:36:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40336",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ\n\nFiling gate: **① defect** of the objectstack#40210 create flow (PR #40218, merged af29db152f). Source: cloud#5539 closing re-check (zone rc-5533 card thread) after the cloud#5585 journey caught it; reproduced locally on cloud main bc2d49b, pin 0702efb2, dist rebuilt, two fresh users with 0 organizations, zh 1280.\nReader: the console shell owner (RequireOrganization / organization adoption).\nDedupe: `RequireOrganization adoption`, `onSuccess navigate organization guard`, `useServerOrganizationAdoption race`: 0 open hits.\nGrade: p2. It blocks cloud#5539 (p2): a person's FIRST organization does not land on its get-started page. No loop; they end on 我的组织 with the new organization listed.\nTopic: objectstack-ai/cloud#5533\n\n## 维护者速读\n- **问题**：没有组织的人创建第一个组织后，动作的 onSuccess 跳转立刻执行，这时控制台还没把新组织设为当前组织（采纳是异步的）。组织守卫看到「没有当前组织」，把人送回 /organizations，云端再转到「我的组织」。已有组织的人不受影响，因为旧的当前组织还在。\n- **做法（建议 A）**：服务端刚切换了当前组织、采纳还没完成时，组织守卫先显示加载态，不急着重定向。\n\n## Where (pin 0702efb2)\n- `ui/packages/app-shell/src/console/ConsoleShell.tsx:480-524` `RequireOrganization`: no active organization + empty list ⇒ redirect to `/organizations`.\n- `ui/packages/auth/src/useServerOrganizationAdoption.ts` (#40218): adopts the server-moved active organization asynchronously after a mutating response.\n- Order observed after 确认: organization_switch → `/apps/cloud_control/page/get_started` (the hop fires) → `/organizations` → organization_switch.\n\n## Fix options\n- **A (recommended)**: `RequireOrganization` draws the loading fallback while a server-moved adoption is pending (the in-flight flag #40218 already keeps), and decides only after it settles.\n- B: the action runner waits for the adoption before running `onSuccess.navigate`. Narrower: covers hops only, not other navigations racing the adoption.\n\n## Acceptance\n- [ ] A user with 0 organizations creates one on a page action with `onSuccess.navigate` to an organization-bound page and lands there, no bounce to `/organizations`. Shell test red with the fix reverted.\n- [ ] A user who already had organizations still lands on the new one's page (no regression).\n- [ ] An adoption that fails or answers no organization still sends a no-organization person to `/organizations` (the guard is not held forever).\n- [ ] After the next cloud pin bump, cloud#5539's create lands on get_started for a first organization (live check, zone).\n\nBlocks: objectstack-ai/cloud#5539"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 40305,
+  "kind": "pull_request",
+  "title": "docs(security): skill and ADR-0066/0055 text follow #40230 (Modify All holder admitted by edit share or queue)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T03:49:56Z",
+  "updated_at": "2026-12-08T05:08:48Z",
+  "closed_at": "2026-12-08T05:07:02Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T05:07:02Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40305",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8P25xyWEHjq1BaNffXx4ZCo)_\n\nFixes #40258\n\n## What changes\n\nText only, following PR #40230 (Fixes #40216, merged 40b59f0885) and maintainer ruling B on #40216 (comment 7502336837).\n\n- `skills/objectstack-data/rules/security.md`: drops \"(an `edit` share or queue gives nothing)\". On `update`, an `edit` share or the queue admits a `modifyAllRecords` holder as any member (no stand-in; transferring a row only those give them needs `allowTransfer`); their other updates still get the stand-in.\n- `docs/adr/0066-unified-authorization-model.md`: the 2026-12-07 note's \"One exception is named and not built\" sentence is replaced in place, and a dated 2026-12-08 note records the change and quotes the replaced sentence.\n- `docs/adr/0055-master-detail-controlled-by-parent.md`: a 2026-12-08 status line and §3 line (ruling B): a Modify All holder whose `edit` share or queue lets them edit a master writes its `controlled_by_parent` details as a member with that share does.\n- `.changeset/40216-modify-all-holder-share-queue-update.md`: **DELIBERATE CORRECTION** of the pending note's `Unchanged` bullet. Before: \"`delete` (a share or a queue never admits a delete, for anyone)\". After: \"`delete` (a share or a queue never admits a delete on the shared record itself, for anyone)\". The note's own Details bullet admits detail deletes under ruling B, so the old sentence was false.\n- `docs/adr/0058-expression-and-predicate-surface.md` D4 (round 2, zone ask): the 2026-12-07 note's Modify All bullet keeps its words with a forward pointer, and a dated 2026-12-08 note says a row an `edit` share or the record's queue gives a `modifyAllRecords` holder gets no stand-in, as for a member; their other rows keep the owner-term stand-in; an owner or queue change on a share/queue-only row takes `allowTransfer`; the #40217 boundary stays as written.\n- `.changeset/40258-data-skill-modify-all-share-queue.md` (new, `@objectstack/skills` patch: Check Changeset asks for it on a `skills/**` change). `.changeset/40215-data-skill-write-policy-only-adds-rows.md`: **DELIBERATE CORRECTION** of bullets 2 and 3 (zone L2 F1), Before/After in the PR comment.\n- `scripts/check-skills-token-ratchet.mjs`: the `security.md` row 5346 → 5374 (+28, pinned at the measurement; 21383 → 21496 bytes, 420 → 422 lines), per the standing ruling 「A:先削重复,余额按实测提高」 (record 6513306068). The replaced parenthetical is the only restatement removed; no other sentence restates this rule. All 14 `SKILL.md` files unchanged.\n\n## Why\n\nThe skill and ADR-0066 still said a Modify All holder's `edit` share or queue gives nothing beside an authored update policy; #40230 made that untrue. ADR-0055 owed the master-detail half of ruling B.\n\n## Verification\n\nRun on the patched tree f2df9efa (round 2 at 3f36b125: check:adr-symbol-anchors, adr-links, adr-anchors, adr-index, doc-anchors, role-word, nul-bytes, doc-authoring all exit 0):\n\n```\nnode scripts/check-skills-token-ratchet.mjs :: exit 0\npnpm check:role-word :: exit 0\npnpm check:doc-anchors :: exit 0\npnpm check:skill-links :: exit 0\npnpm check:skill-identifier-liveness :: exit 0\nnode ui/scripts/check-skill-eval-tokens.mjs :: exit 0\npnpm check:adr-symbol-anchors :: exit 0\npnpm check:adr-links :: exit 0\npnpm check:adr-anchors :: exit 0\npnpm check:adr-index :: exit 0\npnpm check:nul-bytes :: exit 0\npnpm check:doc-authoring :: exit 0\nnode scripts/check-regen-pending.mjs :: exit 0\nNOT-MEASURED packages/qa/scenarios skill-evals vitest :: left to CI\n```\n\nText drafted by a fable os-dev sub-agent at xhigh effort. Tier H (`skills/**`, `docs/adr/**`): os-zhuang approves.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbXfE8HRVemSjfD27gF\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbXfE8HRVemSjfD27gF -->\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 40303,
+  "kind": "issue",
+  "title": "Owner walkthrough small console defects (p3 batch): missing save toasts, stale selection bar, raw ids on detail pages, regressing Getting-started counter, and nine more",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T03:19:06Z",
+  "updated_at": "2026-12-08T04:13:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40303",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `profile save toast` 53 hits, `current session not marked` 1561 hits (first pages: seat and epic cards, none on these items); each line below was checked against the open `console UI loose ends` card #35155 and the area:ux weekly sweep #39768, neither carries them. Batched per filing-gate (small, low-risk, not daily-blocking) for triage to move into the ux sweep.\n\nGrading: `area:ux` · Bug · p3 · reach: Console, each measured once in a zh-Hans session · evidence: measured.\n\n## Items (each: where → what happened → expected)\n- [ ] 账户 → 个人资料: 「保存更改」 and avatar 「应用裁剪」 show no success toast (the org-basics form does) → toast like the other settings forms.\n- [ ] 账户 → 活动会话: four sessions listed, none marked as this browser → mark the current one.\n- [ ] 「开始使用」 counter jumps between pages at the same moment (2/4 → 1/2 → 3/4 → 1/2) and drops a finished step: revoking the only API key took it from 3/4 back to 2/4 → one count, and a step once done stays done.\n- [ ] Setup user detail, 「直接下属」 related list: the button row (邀请用户 / 创建用户 / 平台管理员 / 注册 AI 服务账号) overlaps itself at drawer width → wrap or overflow menu.\n- [ ] Team detail and work-calendar detail show the raw record id as their first row; team list default sort reads 「按 组织 (按 ID) 排序」 → title field first, sort by name.\n- [ ] Edit user → 语言 is free text expecting a tag like `zh-CN` → the same language picker the account page uses.\n- [ ] Sign-in / sign-up pages link 「隐私」「条款」 to objectstack.ai on a self-hosted, branded deployment → organization-configurable or hidden when unset.\n- [ ] Invitation acceptance page names the inviter by email (the previous page said 「Jack 庄」) → display name.\n- [ ] With self sign-up closed the page title still reads 「创建账户」 → title matching the closed state.\n- [ ] Company list: after deleting the selected row, the bulk bar still reads 「已选 1 条 / 编辑 / 删除」 with nothing selected → clear selection with the row.\n- [ ] Bulk bar: multi-select offers 更改负责人 / 删除, single-select only 编辑 / 删除 (更改负责人 disappears) → the same actions for one row.\n- [ ] CSV export headers and option values follow the browser's Accept-Language, not the user or deployment language (no zh header → 「Company Name / Supplier / Finance」) → user's language.\n- [ ] Phone placeholder 「(555) 123-4567」 with deployment country set to China → placeholder from the deployment country.\n- [ ] Setup → 对外表单 names a form by its first section label (「About you」) since a form has no name of its own → a form label, falling back to the object label.\n- [ ] Phone width 390, company list: the floating 「+」 covers the 「⋮」 of the row under it → bottom padding equal to the button.\n- [ ] Setup → 登录方式: 「密钥策略开始时间」 shows 「已修改」 with 「恢复默认」 although nobody edited it (the server records it on first run) → not flagged as modified.\n\n## Business reason\nEach is small, but together they are what an owner meets in the first week; batching keeps them out of the queue while giving the ux sweep one list. Reader: the area:ux weekly sweep seat."
+}

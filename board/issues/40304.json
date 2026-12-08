@@ -1,0 +1,31 @@
+{
+  "number": 40304,
+  "kind": "issue",
+  "title": "Retire the unread `home.template.title` / `home.template.marketplaceDisabled` locale keys (narrowing)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T03:43:42Z",
+  "updated_at": "2026-12-08T04:15:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40304",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbYY5nZ3SZgkSZy5Z17\n\n## 维护者速读\n- 做什么：#39942 作废「从模板开始」后，两个已发布的翻译键不再被读取，但为了不在那张卡里做收窄而保留了。这张卡把它们删掉。\n- 级别 p3：清理项，按「只派 p1/p2」的规则不主动派发，等你点名。\n\n## Reading\n- PR #40267 (merged e913b3b0dc) kept `home.template.title` and `home.template.marketplaceDisabled` in all ten `ui/packages/i18n/src/locales/*.ts` packs, values unchanged and unread. `WorkbenchAllAppsPanel.test.tsx` pins that no app-shell source reads `home.template.`.\n- Both keys ship in published `@object-ui/i18n@18.6.0` (`dist/locales/en.js:3934-3936`, `en.d.ts:3208`), and `TranslationKeys = typeof en`. Removing them is a narrowing.\n\n## What to build\n- Remove both keys from all ten packs, and regenerate zh-Hant with `gen:zh-hant`.\n- Drop the `KEPT_UNREAD` exemption in `WorkbenchAllAppsPanel.test.tsx`.\n- Changeset per precedent `.changeset/pre/39522-shared-view-draft-unused-locale-keys.md`: `Clause-②: no (narrowing)`, `!` in the title, a BREAKING paragraph mapping the old keys to `home.marketplace.install` / `home.marketplace.disabled`, and the `adr-0087: not-required` marker.\n- Narrowing means a contract-review-tier L2 review and a Tier H hand-off to os-zhuang.\n\nRefs #39942. Parent epic #39871."
+}
