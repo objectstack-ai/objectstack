@@ -197,6 +197,52 @@ describe('validate-ai-tool-references', () => {
     expect(findings[0].message).toContain('Did you mean "action_crm_case__close" or "action_crm_task__close"?');
   });
 
+  it('names a third qualified candidate instead of dropping it', () => {
+    const findings = validateAiToolReferences({
+      objects: ['crm_case', 'crm_task', 'crm_deal'].map((name) => ({ name, actions: [exposed('close', 'flow')] })),
+      skills: [{ name: 's', tools: ['close'] }],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain(
+      'Did you mean "action_crm_case__close", "action_crm_task__close" or "action_crm_deal__close"?',
+    );
+  });
+
+  it('keeps a suggestion of several 64-character candidates within 200 characters, counting the ones left out', () => {
+    // Four objects with long names carry an action of the same long bare name:
+    // each qualified name is shortened to 64 characters, and four of them
+    // cannot share one line with the verdict.
+    const action = 'recompute_publication_window_for_region';
+    const objects = [0, 1, 2, 3].map((i) => ({
+      name: `crm_knowledge_article_publish_timestamps_${i}`,
+      actions: [exposed(action, 'flow')],
+    }));
+    const findings = validateAiToolReferences({ objects, skills: [{ name: 's', tools: [action] }] });
+    expect(findings).toHaveLength(1);
+    const { message } = findings[0];
+    expect(message.length, message).toBeLessThanOrEqual(200);
+    const shown = message.match(/"action_[a-z0-9_]+"/g) ?? [];
+    expect(shown.length).toBeGreaterThanOrEqual(1);
+    for (const name of shown) expect(name.length - 2).toBe(AI_TOOL_NAME_MAX_LENGTH);
+    expect(message).toContain(`(+${4 - shown.length} more)?`);
+  });
+
+  it('offers a top-level action its own name beside an object-bound action of the same bare name', () => {
+    // `action_close` is the top-level action's own tool, not an alias of
+    // `action_crm_case__close`, so it is offered as itself.
+    const stack = (tools: string[]) => ({
+      objects: [{ name: 'crm_case', actions: [exposed('close', 'flow')] }],
+      actions: [exposed('close', 'flow')],
+      skills: [{ name: 's', tools }],
+    });
+    const typo = validateAiToolReferences(stack(['action_clos']));
+    expect(typo).toHaveLength(1);
+    expect(typo[0].message).toContain('Did you mean "action_close"?');
+    const wildcard = validateAiToolReferences(stack(['action_*']));
+    expect(wildcard.map((f) => f.rule)).toEqual([AI_SKILL_TOOL_WILDCARD]);
+    expect(wildcard[0].hint).toBe('Replace "action_*" with each tool it stands for: "action_close", "action_crm_case__close"');
+  });
+
   it('offers the qualified name for a near-miss of the legacy spelling, and the legacy claim itself still resolves', () => {
     const objects = [{ name: 'crm_case', actions: [exposed('triage_case', 'flow')] }];
     const typo = validateAiToolReferences({ objects, skills: [{ name: 's', tools: ['action_triage_cse'] }] });
@@ -245,6 +291,23 @@ describe('validate-ai-tool-references', () => {
     expect(findings[0].hint).toBe(
       'Replace "action_*" with each tool it stands for: "action_crm_case__escalate", '
         + '"action_crm_case__triage_case", "action_send_digest"',
+    );
+  });
+
+  it('refuses a wildcard on the legacy prefix, listing the qualified name of each action it matches', () => {
+    // The cloud runtime expands `action_convert_*` over both actions' tools,
+    // so the fix names both, in the qualified spelling, once each.
+    const findings = validateAiToolReferences({
+      objects: [
+        { name: 'crm_lead', actions: [exposed('convert_lead', 'flow'), exposed('convert_contact', 'flow')] },
+        { name: 'crm_note', actions: [exposed('pin', 'flow')] },
+      ],
+      skills: [{ name: 's', tools: ['action_convert_*'] }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[AI_SKILL_TOOL_WILDCARD, 'error']]);
+    expect(findings[0].hint).toBe(
+      'Replace "action_convert_*" with each tool it stands for: "action_crm_lead__convert_contact", '
+        + '"action_crm_lead__convert_lead"',
     );
   });
 
@@ -876,6 +939,26 @@ describe('[#22161] one-line fixes — ai-skill-tool-unresolved', () => {
     for (const f of converted) {
       expect(f.hint, f.rule).not.toContain('\n');
       expect(f.hint.length, `${f.rule}: ${f.hint}`).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it('`os explain ai-skill-tool-wildcard` says why the refusal holds and what the fix line lists', () => {
+    const entry = explainRule(AI_SKILL_TOOL_WILDCARD);
+    expect(entry, 'no `os explain ai-skill-tool-wildcard` entry').toBeDefined();
+    const text = entry!.paragraphs.join('\n');
+    // Each fact is held to the rule by the wildcard cases above.
+    for (const fact of [
+      'refused at error',
+      'names each tool it grants one by one',
+      'refused before it is resolved, whatever it matches',
+      '`action_<object>__<action>`',
+      'the old `action_<action>` spelling stands for the qualified name of each object-bound action',
+      'a top-level action as `action_<name>`',
+      'a platform tool by its registered name',
+      'matches nothing',
+      '`SkillSchema.tools` still parses',
+    ]) {
+      expect(text, `explanation names ${fact}`).toContain(fact);
     }
   });
 

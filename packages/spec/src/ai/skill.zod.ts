@@ -409,8 +409,9 @@ export const SkillSchema = lazySchema(() => strictObject({
    *   (the built-in `actions_executor` subscribes with `action_*`), keep
    *   it. An app (package) skill names each tool it grants one by one, so
    *   an admin can read from it what the skill lets the assistant do: an
-   *   action's qualified `action_<object>__<action>` name or a tool
-   *   record's name. `os validate`, `os lint` and `os build` refuse a
+   *   action's qualified `action_<object>__<action>` name (`action_<name>`
+   *   for a top-level action), a platform tool's registered name
+   *   (`get_record`, `query_records`) or a tool record's name. `os validate`, `os lint` and `os build` refuse a
    *   wildcard in an app skill (`ai-skill-tool-wildcard`), and list the
    *   names it matches. The pattern still parses here because the
    *   platform's skills are written against the same schema.
@@ -464,7 +465,7 @@ export const SkillSchema = lazySchema(() => strictObject({
    * registers that tool. The references are still checked at authoring time in
    * both distributions (`ai-skill-tool-unresolved`).
    */
-  tools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).describe('Tool names belonging to this skill, each named one by one in an app (package) skill: an action\'s qualified `action_<object>__<action>` name or a tool record\'s name (a trailing wildcard such as `action_*` is for platform skills; os validate refuses it in an app skill) — bound by the cloud agent runtime; an MCP server whose prompts `registerSkillPrompts` installs offers the skill only when it serves every tool named here (an `action_` entry also through `run_action`); `mcpPrompt: false` withholds it from MCP whatever this binding'),
+  tools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).describe('Tool names belonging to this skill, each named one by one in an app (package) skill: an action\'s qualified `action_<object>__<action>` name (`action_<name>` for a top-level action), a platform tool\'s registered name (`get_record`, `query_records`) or a tool record\'s name (a trailing wildcard such as `action_*` is for platform skills; os validate refuses it in an app skill) — bound by the cloud agent runtime; an MCP server whose prompts `registerSkillPrompts` installs offers the skill only when it serves every tool named here (an `action_` entry also through `run_action`); `mcpPrompt: false` withholds it from MCP whatever this binding'),
 
   /**
    * Programmatic conditions for skill activation.

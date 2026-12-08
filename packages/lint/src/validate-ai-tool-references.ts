@@ -126,12 +126,24 @@ function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** ` Did you mean "a"?`, or ` Did you mean "a" or "b"?` for two candidates. */
-function didYouMean(names: readonly string[]): string {
-  return names.length === 0 ? '' : ` Did you mean "${names.slice(0, 2).join('" or "')}"?`;
+/**
+ * ` Did you mean "a"?`, ` Did you mean "a" or "b"?`, ` Did you mean "a", "b" or "c"?`
+ * for the first `shown` of `names`, and ` (+N more)` before the question mark
+ * for each candidate left out, so a candidate is never dropped without a word.
+ */
+function didYouMean(names: readonly string[], shown = names.length): string {
+  if (names.length === 0) return '';
+  const quoted = names.slice(0, Math.max(1, shown)).map((n) => `"${n}"`);
+  const rest = names.length - quoted.length;
+  const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
+  return ` Did you mean ${list}${rest > 0 ? ` (+${rest} more)` : ''}?`;
 }
 
-function suggest(target: string, known: Set<string>, actions: MaterialisedActionTools): string {
+/**
+ * The near-miss candidates for an unresolved name, in the spelling this rule
+ * offers; empty when there is none. {@link unresolvedVerdict} words them.
+ */
+function suggest(target: string, known: Set<string>, actions: MaterialisedActionTools): readonly string[] {
   // The high-frequency near-miss first: naming the raw ACTION where the
   // materialised TOOL (`action_<name>`) is meant. Edit distance cannot catch
   // it (the prefix alone is 7 edits), and it is exactly the mistake the
@@ -142,10 +154,10 @@ function suggest(target: string, known: Set<string>, actions: MaterialisedAction
   // `action_<action>` hit is offered as the qualified `action_<object>__<action>`
   // of each object-bound action it aliases (#38951 comment 7372696741, N5).
   for (const prefix of PLATFORM_TOOL_FAMILY_PREFIXES) {
-    if (known.has(`${prefix}${target}`)) return didYouMean(actions.qualifiedOf(`${prefix}${target}`));
+    if (known.has(`${prefix}${target}`)) return actions.qualifiedOf(`${prefix}${target}`);
   }
   const nearest = nearestName(target, known);
-  return nearest === undefined ? '' : didYouMean(actions.qualifiedOf(nearest));
+  return nearest === undefined ? [] : actions.qualifiedOf(nearest);
 }
 
 /**
@@ -279,8 +291,6 @@ interface MaterialisedActionTools {
    * legacy alias of, else the name itself.
    */
   qualifiedOf(name: string): readonly string[];
-  /** Every legacy alias that differs from its action's qualified name. */
-  legacyAliases: ReadonlySet<string>;
 }
 
 function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySet<string>): MaterialisedActionTools {
@@ -301,7 +311,6 @@ function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySe
   for (const name of [...qualifiedNames, ...declaredNames]) byLegacy.delete(name);
   return {
     qualifiedOf: (name) => byLegacy.get(name) ?? [name],
-    legacyAliases: new Set(byLegacy.keys()),
   };
 }
 
@@ -542,18 +551,31 @@ const VERDICT_LINE_BUDGET = 200;
 
 /**
  * [#31531] The verdict for a name that resolves nowhere, with its near-miss
- * suggestion when there is one. Under the qualified action spelling both
- * names may run to 64 characters (`AI_TOOL_NAME_MAX_LENGTH`), which pushes the
- * full sentence past {@link VERDICT_LINE_BUDGET}; only then does the fixed
- * wording shrink. Both names stay whole, since the author acts on both; the
- * ladder the full sentence names is `os explain ai-skill-tool-unresolved`.
+ * candidates when there are any. Under the qualified action spelling every
+ * name may run to 64 characters (`AI_TOOL_NAME_MAX_LENGTH`), and a legacy
+ * `action_<action>` hit offers one qualified name per object that declares the
+ * action, which pushes the full sentence past {@link VERDICT_LINE_BUDGET}.
+ * Then the line shows as many candidates as fit, each under the longest
+ * wording that still holds them, and `(+N more)` for the rest. Every name
+ * shown stays whole, since the author acts on it; the ladder the full
+ * sentence names is `os explain ai-skill-tool-unresolved`.
  */
-function unresolvedVerdict(ref: string, suggestion: string): string {
-  const full =
+function unresolvedVerdict(ref: string, candidates: readonly string[]): string {
+  const wordings = [
     `Tool "${ref}" resolves to no stack, platform or materialised action tool, so the ` +
-    `runtime drops it and the agent cannot call it.${suggestion}`;
-  if (full.length <= VERDICT_LINE_BUDGET) return full;
-  return `Tool "${ref}" resolves to no tool, so the runtime drops it.${suggestion}`;
+      'runtime drops it and the agent cannot call it.',
+    `Tool "${ref}" resolves to no tool, so the runtime drops it.`,
+    `Tool "${ref}" resolves to no tool.`,
+  ];
+  let line = '';
+  for (let shown = candidates.length; shown >= Math.min(1, candidates.length); shown--) {
+    for (const wording of wordings) {
+      line = wording + didYouMean(candidates, shown);
+      if (line.length <= VERDICT_LINE_BUDGET) return line;
+    }
+  }
+  // Only a claim longer than any tool name can be gets here: it stays whole.
+  return line;
 }
 
 /**
@@ -640,11 +662,14 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
       if (!ref) continue;
       if (ref.endsWith('*')) {
         // Refused before it is resolved: whatever it matches, the skill does
-        // not say which tools it grants.
+        // not say which tools it grants. Each match is offered in the spelling
+        // this rule offers, so a legacy `action_<action>` alias stands for the
+        // qualified name of every object-bound action it aliases: the runtime
+        // expands `action_convert_*` over those actions' tools too.
         const prefix = ref.slice(0, -1);
-        const matches = [...universe]
-          .filter((name) => name.startsWith(prefix) && !actionTools.legacyAliases.has(name))
-          .sort();
+        const matches = [
+          ...new Set([...universe].filter((name) => name.startsWith(prefix)).flatMap((name) => actionTools.qualifiedOf(name))),
+        ].sort();
         findings.push({
           severity: 'error',
           rule: AI_SKILL_TOOL_WILDCARD,

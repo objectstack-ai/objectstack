@@ -45,7 +45,7 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
       'path declares no tool record at all), named `action_<object>__<action>` for an action bound to an ' +
       'object (shortened past 64 characters, as `actionToolName` in `@objectstack/spec/ai` spells it) and ' +
       '`action_<name>` for a top-level one; the old `action_<name>` spelling of an object-bound action ' +
-      'still resolves. A trailing-wildcard entry (`action_*`, `crm_*`) resolves to nothing in an app ' +
+      'still resolves. A trailing-wildcard entry (`action_*`, `crm_*`) is not resolved for an app ' +
       'skill: it is refused at error as `ai-skill-tool-wildcard`, whose fix lists the names it matches ' +
       'today, because an app (package) skill names each tool it grants one by one. Only the ' +
       'platform\'s own skills, registered in code by the cloud AI runtime, keep the wildcard.',
@@ -81,5 +81,28 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
       'unresolved names on purpose, since a skill may be authored before its tools exist. Judged ' +
       'over the whole stack by `os validate`, `os lint` and `os build`, never at the runtime publish ' +
       'gate, whose per-write snapshot carries neither `stack.tools` nor `stack.actions`.',
+  ],
+};
+
+export const AI_SKILL_TOOL_WILDCARD_EXPLANATION: RuleExplanation = {
+  rule: 'ai-skill-tool-wildcard',
+  covers: 'why an app skill names each tool it grants',
+  paragraphs: [
+    // Held to the rule by its test: refused at error whatever it matches, a platform skill's schema still parses it.
+    'A trailing-wildcard entry in an app (package) skill\'s `tools` (`action_*`, `crm_*`, `describe_*`) is ' +
+      'refused at error. An app skill names each tool it grants one by one, so an admin can read from the ' +
+      'skill what it lets the assistant do; a wildcard grants whatever matches it now and every tool that ' +
+      'matches it later. The entry is refused before it is resolved, whatever it matches, and it is not ' +
+      'resolved for an app skill.',
+    // Held to the rule by its test: the qualified spelling, the legacy prefix mapped, the matches-nothing arm.
+    'The fix line lists the names the wildcard matches in the stack today, as many as one line holds and then ' +
+      'how many more: an object-bound action by its qualified name, `action_<object>__<action>` (a match on ' +
+      'the old `action_<action>` spelling stands for the qualified name of each object-bound action it ' +
+      'aliases), a top-level action as `action_<name>`, a platform tool by its registered name and a tool ' +
+      'record by its name. A wildcard that matches nothing is answered with the spellings a tool is named by. ' +
+      'Replace the entry with the tools the skill calls, one per entry.',
+    'Judged over the whole stack by `os validate`, `os lint` and `os build`, not at the runtime publish ' +
+      'gate. Not refused: the platform\'s own skills, registered in code by the cloud AI runtime, keep the ' +
+      'wildcard and never pass through those commands; `SkillSchema.tools` still parses the pattern for them.',
   ],
 };
