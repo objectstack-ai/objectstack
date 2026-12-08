@@ -28,7 +28,7 @@ const MARK = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusa
 const REQUEST = { type: 'dashboard', name: 'two_rows_dash' };
 
 /** The registry after a reboot: one served holder of the name, a type read by package. */
-function hostServing(holder: string, readsByPackage = true) {
+function hostServing(holder: string, readsByPackage = true, shipsInCode = false) {
     return {
         engine: {
             registry: {
@@ -39,6 +39,8 @@ function hostServing(holder: string, readsByPackage = true) {
                 getPackageScopedItem: () => undefined,
                 isPackageDisabled: (id: string) => id === DISABLED,
                 getPackage: () => undefined,
+                // A stored row, hydrated, is tenant-authored: no code artifact unless the holder ships one.
+                getArtifactItem: () => (shipsInCode ? { name: REQUEST.name, _packageId: holder } : undefined),
             },
         },
     } as never;
@@ -99,6 +101,13 @@ describe('[#39654] `_env` beside one served holder names every holder the read n
         expect(judge({ answer: { item: { name: REQUEST.name } } })).toBe(refusal);
         expect(judge({ error: Object.assign(new Error('boom'), { code: 'INTERNAL_ERROR' }) })).toBe(refusal);
         expect(namedBy(refusal)).toEqual([ALPHA]);
+    });
+
+    it('CONTROL ([#32183]): a served holder shipping the name in code keeps the unmarked refusal naming it', () => {
+        const refusal = admissionRefusal(hostServing(ALPHA, true, true));
+        expect([refusal.code, refusal.httpStatus, namedBy(refusal), (refusal as unknown as Record<symbol, unknown>)[MARK]])
+            .toEqual(['RESOURCE_CONFLICT', 409, [ALPHA], undefined]);
+        expect((refusal as unknown as Record<symbol, unknown>)[ENVIRONMENT_READ_REFUSAL]).toBeUndefined();
     });
 
     it('CONTROL: a type the registry does not read by package keeps the unmarked refusal naming the served holder', () => {

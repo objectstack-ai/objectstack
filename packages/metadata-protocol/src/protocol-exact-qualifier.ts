@@ -57,7 +57,7 @@ import {
 } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT, readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { disabledHoldersOnlyRefusal, withEveryEnabledHolderNamed } from './protocol-enabled-holders.js';
+import { disabledHoldersOnlyRefusal, holdsOnlyThroughStoredRow, withEveryEnabledHolderNamed } from './protocol-enabled-holders.js';
 import { withEnvironmentRowAdmission } from './protocol-environment-row-beside-shippers.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
@@ -1050,9 +1050,13 @@ export function admitEnvironmentQualifier(
     if (served.length >= 2 && readsByPackage) {
         throw withEnvironmentRowAdmission(refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
     }
-    // [#39654] One served holder: the read naming no package, which judges
-    // the stored rows the registry has not read, names every holder.
-    if (readsByPackage) throw withEveryEnabledHolderNamed(host, request, refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
+    // [#39654] One served holder holding the name only through a stored row:
+    // the read naming no package, which judges the stored rows the registry
+    // has not read, names every holder. A holder shipping it in code keeps
+    // the refusal unmarked ([#32183]).
+    if (readsByPackage && holdsOnlyThroughStoredRow(host, request, served[0]!)) {
+        throw withEveryEnabledHolderNamed(host, request, refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
+    }
     throw refusal;
 }
 

@@ -24,7 +24,7 @@
  * package's row is no remaining overlay and its code no artifact default.
  */
 
-import { pairsOf } from '@objectstack/metadata-core';
+import { isCodeArtifactBody, pairsOf } from '@objectstack/metadata-core';
 import {
     PackageScopedNameRefusedError,
     packageScopedRefusalMessage,
@@ -41,6 +41,7 @@ interface EnabledHolderRegistry {
     getEnvironmentScopedItem?(type: string, name: string, member?: string): unknown;
     packageScopedHoldersOf?(type: string, name: string, callerPackageId?: string | null, options?: { includeDisabledPackages?: boolean }): readonly string[] | undefined;
     isPackageDisabled?(id: string): boolean;
+    getArtifactItem?(type: string, name: string, currentPackageId?: string): unknown;
 }
 
 /**
@@ -130,8 +131,27 @@ export function environmentReadRefusalOf(
 }
 
 /**
+ * [#39654] Whether `holder`, the one package the registry serves a name of,
+ * holds it only through a stored row: it ships no code artifact of the name
+ * (any member of it). Only such a holder can stand beside another enabled
+ * package holding the name through a stored row the registry has not read
+ * (one bare slot after a reboot). A holder shipping the name in code keeps
+ * the admission's own refusal, unmarked ([#32183] CONTROL).
+ */
+export function holdsOnlyThroughStoredRow(
+    host: Pick<ProtocolHost, 'engine'>,
+    request: { type: string; name: string },
+    holder: string,
+): boolean {
+    const registry = host.engine?.registry as EnabledHolderRegistry | undefined;
+    const artifact = registry?.getArtifactItem?.(request.type, request.name, holder);
+    return !(isCodeArtifactBody(artifact) && (artifact as { _packageId?: unknown })._packageId === holder);
+}
+
+/**
  * [#39654, ADR-0150 D5] `_env` beside ONE enabled package the registry
- * serves, of a type the registry reads by package. After a reboot the
+ * serves, holding the name only through a stored row
+ * ({@link holdsOnlyThroughStoredRow}), of a type the registry reads by package. After a reboot the
  * hydrator lays one stored row into the bare slot of a name (the row stored
  * last), so a name two enabled packages hold only as stored rows has one
  * served holder in the registry, while the read naming no package judges the
