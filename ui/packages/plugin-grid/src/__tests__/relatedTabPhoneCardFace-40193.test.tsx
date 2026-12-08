@@ -85,6 +85,16 @@ function expectWraps(card: HTMLElement) {
   const line = partsOf(card)[0].parentElement?.parentElement;
   expect(line).toHaveClass('flex-wrap');
   expect(subtitle).toContainElement(line as HTMLElement);
+  // A separator that would start a wrapped line is clipped: every part leads
+  // with a one-separator-wide (w-3) slot, the line is shifted left by that
+  // width (-ml-3) and the subtitle clips what falls outside (overflow-hidden).
+  expect(line).toHaveClass('-ml-3');
+  expect(subtitle).toHaveClass('overflow-hidden');
+  for (const part of partsOf(card)) {
+    const slot = part.parentElement?.firstElementChild as HTMLElement;
+    expect(slot).not.toBe(part);
+    expect(slot).toHaveClass('w-3', 'shrink-0');
+  }
 }
 
 // ── A list page: the shared card renderer outside any related list ─────────
@@ -102,7 +112,7 @@ const DEALS = [
   { id: 'd1', name: 'Wayne License', account: LONG_ACCOUNT, quantity: 35, probability: 0.6, amount: 35000 },
 ];
 
-function renderListPage(cardTitleField?: string) {
+function renderListPage(cardTitleField?: string, schemaPatch: Record<string, unknown> = {}) {
   const dataSource = {
     find: vi.fn(async () => ({ data: DEALS, total: DEALS.length, hasMore: false, pageSize: 50 })),
     getObjectSchema: async (name: string) => ({
@@ -110,6 +120,7 @@ function renderListPage(cardTitleField?: string) {
       nameField: 'name',
       highlightFields: ['account', 'quantity', 'probability', 'amount'],
       fields: structuredClone(DEAL_FIELDS),
+      ...structuredClone(schemaPatch),
     }),
   } as never;
   return render(
@@ -127,9 +138,9 @@ function renderListPage(cardTitleField?: string) {
   );
 }
 
-async function listPageCard(cardTitleField?: string) {
+async function listPageCard(cardTitleField?: string, schemaPatch?: Record<string, unknown>) {
   setWidth(390);
-  renderListPage(cardTitleField);
+  renderListPage(cardTitleField, schemaPatch);
   await waitFor(() => expect(cards()).toHaveLength(1));
   await waitFor(() => expect(screen.getByTestId('grid-card-amount').textContent).toBe('$35,000.00'));
   expect(document.querySelector('table'), 'the card layout, not the table').toBeNull();
@@ -157,6 +168,27 @@ describe('a list page\'s phone card keeps every subtitle value readable (objects
     const card = await listPageCard('account');
     expect(titleOf(card)).toBe(LONG_ACCOUNT);
     expect(partsOf(card).map((p) => p.textContent)).toEqual(['Quantity 35', 'Probability 60%']);
+  });
+
+  // The name field is a FORMULA reading `name` and `quantity` (objectstack#37010
+  // skips the columns a formula title reads). Once the host titles the card,
+  // the formula no longer titles it, so its reads are not skipped.
+  const FORMULA_NAMED = {
+    nameField: 'label',
+    fields: { ...structuredClone(DEAL_FIELDS), label: { type: 'formula', label: 'Label', returnType: 'text', expression: "record.name + ' x' + string(record.quantity)" } },
+  };
+
+  it('a host title switches off the formula-title skip: the fields the formula reads stay in the subtitle', async () => {
+    const card = await listPageCard('account', FORMULA_NAMED);
+    expect(titleOf(card)).toBe(LONG_ACCOUNT);
+    expect(partsOf(card).map((p) => p.textContent)).toEqual(['Quantity 35', 'Probability 60%']);
+  });
+
+  it('CONTROL: with no host title the formula title still skips the fields it reads', async () => {
+    const card = await listPageCard(undefined, FORMULA_NAMED);
+    const texts = partsOf(card).map((p) => p.textContent);
+    expect(texts).not.toContain('Quantity 35');
+    expect(texts).toContain('Probability 60%');
   });
 
   it('CONTROL: a cardTitleField the object does not have is ignored', async () => {
