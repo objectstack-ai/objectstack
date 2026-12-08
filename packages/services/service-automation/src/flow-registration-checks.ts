@@ -1169,10 +1169,35 @@ export function validateFlowExpressions(
                 // [#34451] Typed with the bound object's field types where the
                 // run's `record` is that object's row (`valueEnvelopeFieldTypes`
                 // above), so the date-text family reaches the envelope — the
-                // same set `objectstack validate` refuses. Thrown, in both
+                // same set `objectstack validate` refuses, less what its
+                // write door alone adds (logged below). Thrown, in both
                 // modes: the envelope faults on every run.
                 if (found.entry.role === 'value') {
-                    for (const refusal of this.valueEnvelopeRefusals(found.value, valueEnvelopeFieldTypes)) {
+                    const envelopeRefusals = this.valueEnvelopeRefusals(found.value, valueEnvelopeFieldTypes);
+                    // [#39107] Ruling 7340768551, option B: the write door
+                    // (`objectstack validate`, the publish gate) refuses a
+                    // date-text fault beside a macro over a date read
+                    // (`flowValueEnvelopeWriteDoor`); a flow stored with one
+                    // keeps loading, and that verdict is LOGGED here so the
+                    // stored flows a later refusal would stop are counted.
+                    // FUNCTIONAL — `warn`: the flow registers and runs as it
+                    // did; the value faults on the rows it always faulted on.
+                    if (advisory && valueEnvelopeFieldTypes && envelopeRefusals.length === 0) {
+                        const atWrite = validateExpression(
+                            'value',
+                            found.value as { dialect?: string; source?: string },
+                            { fieldTypes: valueEnvelopeFieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true },
+                        );
+                        for (const e of atWrite.errors) {
+                            const rewrite = TYPED_VALUE_ENVELOPE_CODES.has(e.code) ? ` ${SHARED_STEPS_REWRITE}` : '';
+                            this.logger.warn(
+                                `[flow '${flowName}'] ${slotWhere}: loaded as stored, but \`objectstack validate\` and a `
+                                + `publish of this flow refuse this value: ${e.message}${rewrite}`,
+                                { source: e.source, code: e.code },
+                            );
+                        }
+                    }
+                    for (const refusal of envelopeRefusals) {
                         // A shape refusal carries no code: of those, only an
                         // envelope naming a dialect other than `cel` is one the
                         // braces rule speaks to (a computed value is a CEL

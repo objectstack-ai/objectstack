@@ -3,7 +3,7 @@
 /**
  * [ADR-0126 §3 regime C, as ADR-0131 D6 amends it] THE ACTIVATION DOOR for the
  * security catalog: `POST /security/_activation/:type/:name`, body
- * `{ enabled?: boolean }`, `:type` one of `position` / `permission`, and — since
+ * `{ enabled: boolean }`, `:type` one of `position` / `permission`, and — since
  * ADR-0131 D6 charts declared sharing rules under regime C — `sharing_rule`, a
  * rule a package declares, read from the sharing-rule service (`sharingRules`)
  * rather than the security catalog; and `webhook`, a webhook a stack declares
@@ -29,7 +29,8 @@
  * ## The spelling, and why it is the action door's
  *
  * Every activation door shares the verb (`POST`), the body
- * (`{ enabled?: boolean }`, {@link readActivationBody}) and the authority
+ * (`{ enabled: boolean }`, `enabled` required — `ActivationRequestSchema`,
+ * {@link readActivationBody}) and the authority
  * ({@link refuseUngrantedActivationAuthoring}, then
  * {@link refuseUngrantedActivationWrite}). The path mirrors the action door,
  * `POST /actions/_activation/:object/:action`: a reserved `_activation` first

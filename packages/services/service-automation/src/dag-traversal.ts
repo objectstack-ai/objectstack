@@ -41,6 +41,7 @@ import {
     type NodeExecutionResult,
     type StepLogEntry,
 } from './engine.js';
+import type { DispatchModule } from './engine-dispatch.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -202,7 +203,7 @@ export interface DagTraversalHost {
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
     readonly nextRunId: AutomationEngine['nextRunId'];
-    readonly noteRunStarted: AutomationEngine['noteRunStarted'];
+    readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly seedRunVariables: AutomationEngine['seedRunVariables'];
     readonly resolveRunContext: AutomationEngine['resolveRunContext'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];

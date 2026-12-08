@@ -183,3 +183,27 @@ describe('[#25235] a flow refused by the scheduled-work policy is released, not 
         expect(loud.warns.some((w) => w.includes(`Flow '${FLOW}' is not armed`) && w.includes('disarming'))).toBe(true);
     });
 });
+
+describe("[#38905 item 2] the missed-run bound and record read one engine's own ledger", () => {
+    it('a ledger attached to one engine leaves another with no bound and nothing it can verify', async () => {
+        const withLedger = engineOn();
+        const without = engineOn(undefined, null);
+
+        expect(withLedger.engine.missedRunLimit()).toBe(DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW);
+        expect(without.engine.missedRunLimit()).toBeNull();
+        expect(await without.engine.recordMissedRun(missed)).toBe('unverifiable');
+        expect(await withLedger.engine.recordMissedRun(missed)).toBe('recorded');
+        expect((await withLedger.engine.listRuns(FLOW)).map((r) => r.status)).toEqual(['missed']);
+        expect(await without.engine.listRuns(FLOW)).toEqual([]);
+    });
+
+    it('a ledger attached after construction is the one judged, and the bound follows the store the engine was given', async () => {
+        const { engine } = engineOn(new InMemorySuspendedRunStore({ maxTerminalRunsPerFlow: 3 }), null);
+        expect(engine.missedRunLimit()).toBeNull();
+        const ledger = new InMemoryFlowDispatchStore();
+        engine.setFlowDispatchStore(ledger);
+        expect(engine.missedRunLimit()).toBe(3);
+        await ledger.claim(KEY);
+        expect(await engine.recordMissedRun(missed)).toBe('dispatched');
+    });
+});

@@ -3620,11 +3620,13 @@ describe('RecordDetailView.embeddedStageReread-36309', () => {
     const { ds } = renderDeal(true);
     await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
     await waitFor(() => expect(stageMenu()).toBeTruthy());
+    // The drawer's header draws its More actions menu (measured), so the
+    // Refresh check below reads an OPEN menu. Without the trigger there would
+    // be nothing to reach, and the check would pass without testing the menu.
     const trigger = moreTrigger();
-    if (trigger) {
-      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-      await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeTruthy());
-    }
+    expect(trigger).toBeTruthy();
+    fireEvent.pointerDown(trigger!, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeTruthy());
     expect(document.querySelector('[data-page-refresh]')).toBeNull();
   });
 
