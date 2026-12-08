@@ -1575,6 +1575,7 @@ const es = {
     viewAll: "Ver todo",
     new: "Nuevo",
     add: "Agregar",
+    addRefusedApiMethod: "Aquí no se pueden vincular registros existentes de {{object}}: la aplicación no permite este tipo de cambio en {{object}}. Pida ayuda a su administrador si lo necesita.",
     comments: "Comentarios",
     searchComments: "Buscar comentarios…",
     addCommentPlaceholder: "Añadir comentario… (Ctrl+Enter para enviar)",

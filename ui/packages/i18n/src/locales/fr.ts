@@ -1579,6 +1579,7 @@ const fr = {
     viewAll: "Tout afficher",
     new: "Nouveau",
     add: "Ajouter",
+    addRefusedApiMethod: "Impossible de lier ici des enregistrements {{object}} existants : l'application n'autorise pas ce type de modification sur {{object}}. Demandez à votre administrateur si vous en avez besoin.",
     comments: "Commentaires",
     searchComments: "Rechercher des commentaires…",
     addCommentPlaceholder: "Ajouter un commentaire… (Ctrl+Entrée pour envoyer)",

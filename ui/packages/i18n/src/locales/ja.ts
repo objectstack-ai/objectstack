@@ -1536,6 +1536,7 @@ const ja = {
     viewAll: "すべて表示",
     new: "新規",
     add: "追加",
+    addRefusedApiMethod: "ここでは既存の{{object}}レコードを関連付けできません：アプリが{{object}}へのこの種の変更を許可していません。必要な場合は管理者に問い合わせてください。",
     activity: "アクティビティ",
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

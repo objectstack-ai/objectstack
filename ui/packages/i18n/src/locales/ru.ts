@@ -1622,6 +1622,7 @@ const ru = {
     viewAll: "Показать все",
     new: "Создать",
     add: "Добавить",
+    addRefusedApiMethod: "Здесь нельзя связать существующие записи «{{object}}»: приложение не разрешает такие изменения для «{{object}}». Обратитесь к администратору, если это нужно.",
     activity: "Активность",
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

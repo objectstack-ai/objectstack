@@ -1693,6 +1693,7 @@ const ar = {
     viewAll: "عرض الكل",
     new: "جديد",
     add: "إضافة",
+    addRefusedApiMethod: "لا يمكن ربط سجلات {{object}} الموجودة هنا: لا يسمح التطبيق بهذا النوع من التغيير على {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
     comments: "التعليقات",
     searchComments: "البحث في التعليقات…",
     addCommentPlaceholder: "أضف تعليقاً… (Ctrl+Enter للإرسال)",

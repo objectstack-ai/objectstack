@@ -1579,6 +1579,7 @@ const pt = {
     viewAll: "Ver tudo",
     new: "Novo",
     add: "Adicionar",
+    addRefusedApiMethod: "Não é possível vincular registros existentes de {{object}} aqui: o aplicativo não permite esse tipo de alteração em {{object}}. Peça ao seu administrador se precisar.",
     comments: "Comentários",
     searchComments: "Pesquisar comentários…",
     addCommentPlaceholder: "Adicionar comentário… (Ctrl+Enter para enviar)",
