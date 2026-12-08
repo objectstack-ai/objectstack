@@ -219,7 +219,7 @@ export default class Deploy extends Command {
     '$ os deploy --confirm-access-upgrade <finding-set>   # self-hosted: confirm the findings the runtime printed',
     '$ os deploy --confirm-upgrade <finding-set>          # confirm the schema findings the refusal printed',
     '$ os deploy --dry-run                                # print the upgrade plan, install nothing',
-    '$ os deploy --json                                   # the plan (self-hosted), the result and any refusal as one JSON document',
+    '$ os deploy --json                                   # the plan, the result and any refusal as one JSON document',
   ];
 
   static override flags = {
@@ -280,13 +280,14 @@ export default class Deploy extends Command {
     // [epic cloud#3652 Q3, #30887] The plan without the install.
     'dry-run': Flags.boolean({
       description:
-        'Self-hosted runtime target: build, print the upgrade plan of the installed version against this build, '
-        + 'say whether the install would stop for a confirmation, and install nothing',
+        'Build, print the upgrade plan of the installed version against this build, say whether the install would '
+        + 'stop for a confirmation, and install nothing. On ObjectOS Cloud it needs a control plane that offers a dry '
+        + 'run (and a package it already knows), and exits non-zero without one',
       default: false,
     }),
     json: Flags.boolean({
       description:
-        'Print one JSON document on stdout (the result, any refusal and, on a self-hosted runtime, the plan); '
+        'Print one JSON document on stdout (the result, any refusal and the plan, where a dry run read one); '
         + 'progress goes to stderr, and a refusal or a failure exits non-zero',
       default: false,
     }),
@@ -443,6 +444,9 @@ export default class Deploy extends Command {
       );
       command.retryCommand = retry;
       command.skipPreview = options.skipPreview === true;
+      // The confirmed re-send reads no plan again: hand it the first one, so
+      // the declared renames still print under its install result.
+      if (command.skipPreview && preview) command.preview = preview;
       try {
         await command.run();
         return { outcome: command.outcome, refusal: command.refusal, stopped: false };

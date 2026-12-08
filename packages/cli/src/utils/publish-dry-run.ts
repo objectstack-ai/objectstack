@@ -31,6 +31,7 @@
 
 import chalk from 'chalk';
 import { printStep } from './format.js';
+import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED } from '@objectstack/metadata-core';
 import { renderUpgradePlan, type SchemaUpgradeRefusal, type SchemaUpgradeRefusalFinding } from './upgrade-plan.js';
 import type { PublishRefusal } from './publish-confirm-upgrade.js';
 
@@ -76,6 +77,14 @@ export interface PublishPreview {
   version: string | null;
   /** Set when the install would stop (Q3): the findings and the token that confirms exactly them. */
   wouldStop: SchemaUpgradeRefusal | undefined;
+  /**
+   * The permission widening the version asks for over the installation's
+   * grant, by kind (`permissions.widened`); `null` when it asks for none. The
+   * install refuses it until it is accepted.
+   */
+  widenedPermissions: Record<string, string[]> | null;
+  /** The readings the control plane could not get from the environment (`environment`, `renames`). */
+  unavailable: string[];
 }
 
 /** Read a 2xx dry-run answer. `undefined` unless it says `dry_run: true`. */
@@ -94,6 +103,13 @@ export function readDryRunAnswer(body: any): PublishPreview | undefined {
     previousVersion: typeof data.previous_version === 'string' ? data.previous_version : null,
     version: typeof data.version === 'string' ? data.version : null,
     wouldStop,
+    widenedPermissions: data.permissions?.requires_reconsent === true && data.permissions?.widened && typeof data.permissions.widened === 'object'
+      ? data.permissions.widened as Record<string, string[]>
+      : null,
+    unavailable: [
+      ...(data.environment_unavailable ? ['environment'] : []),
+      ...(data.renames_unavailable ? ['renames'] : []),
+    ],
   };
 }
 
@@ -106,6 +122,30 @@ export function printPublishPreview(preview: PublishPreview, manifestId: string,
   }
   printStep(`Upgrade plan for ${where}: ${manifestId} ${preview.previousVersion ?? '?'} → ${preview.version ?? '?'}`);
   for (const line of renderUpgradePlan({ plan: preview.plan, environment: preview.environment })) console.log(line);
+  for (const line of permissionLines(preview)) console.log(line);
+  for (const line of unavailableLines(preview)) console.log(line);
+}
+
+/** The permission widening group: each kind with the names the version newly asks for. */
+export function permissionLines(preview: PublishPreview): string[] {
+  const widened = Object.entries(preview.widenedPermissions ?? {}).filter(([, names]) => Array.isArray(names) && names.length > 0);
+  if (widened.length === 0) return [];
+  return [
+    '  Permission widening (the install asks for these beyond what the installation granted)',
+    ...widened.map(([kind, names]) => `    + ${kind}: ${names.join(', ')}`),
+  ];
+}
+
+/** One line per reading the control plane could not get; a missing reading is never shown as zero rows. */
+export function unavailableLines(preview: PublishPreview): string[] {
+  const lines: string[] = [];
+  if (preview.unavailable.includes('environment')) {
+    lines.push("  The environment's own readings (rows held, rows a seed would overwrite) could not be read, so none are shown.");
+  }
+  if (preview.unavailable.includes('renames')) {
+    lines.push('  Whether the environment can carry the declared renames could not be read; the install waits until it can.');
+  }
+  return lines;
 }
 
 /** The renames the package declared (`renamedFrom`) that the install applied, one line each. */
@@ -124,17 +164,17 @@ export function printDeclaredRenames(preview: PublishPreview | undefined): void 
 }
 
 /**
- * The stop the real POST would answer, read off the dry run: the same findings
- * and token, so `os deploy` asks and `--json` reports the stop as it does for
- * the control plane's own refusal — and nothing was sent that could store.
- * Not a refusal the control plane answered, so it carries the dry run's own
- * status and no error code (`details.fromDryRun` says where it came from).
+ * The stop the real POST would answer, read off the dry run: the same status,
+ * code, findings and token, so `os deploy` asks and `--json` reports the stop
+ * exactly as it does for the control plane's own refusal (a script keyed on
+ * `refusal.code` still matches) — and no version or install was sent.
+ * `details.fromDryRun: true` says the dry run predicted it.
  */
 export function previewRefusal(preview: PublishPreview, manifestId: string): PublishRefusal {
   const stop = preview.wouldStop!;
   return {
-    status: 200,
-    code: null,
+    status: 409,
+    code: SCHEMA_UPGRADE_CONFIRMATION_REQUIRED,
     message: `The dry run says the upgrade of ${manifestId} would change stored fields in a way the schema sync does not carry.`,
     details: {
       manifest_id: manifestId,

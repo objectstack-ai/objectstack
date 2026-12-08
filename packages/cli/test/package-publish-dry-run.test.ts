@@ -106,7 +106,14 @@ describe('os package publish --dry-run', () => {
           : json(400, { success: false, error: 'version is required (semver string)' });
       }
       if (body.dry_run === true) {
-        return json(200, { success: true, data: { dry_run: true, previous_version: '1.1.0', version: body.version, plan: { fields: { added: [{ object: 'acme_lead', field: 'score', type: 'number' }], removed: [] } }, verdict: { requires_confirmation: false, findings: [] } } });
+        return json(200, { success: true, data: {
+          dry_run: true, previous_version: '1.1.0', version: body.version,
+          plan: { fields: { added: [{ object: 'acme_lead', field: 'score', type: 'number' }], removed: [] } },
+          verdict: { requires_confirmation: false, findings: [] },
+          environment: null,
+          environment_unavailable: { reason: 'environment_unavailable' },
+          permissions: { requires_reconsent: true, granted: {}, requested: { network: ['api.acme.test'] }, widened: { network: ['api.acme.test'], scopes: [] } },
+        } });
       }
       return json(200, { success: true, data: { id: 'ver_1', version: body.version, installation: { environment_id: body.install_env_id } } });
     }));
@@ -138,7 +145,13 @@ describe('os package publish --dry-run', () => {
     expect(await run([path, '--install', '--env', 'env_acme', '--dry-run']), output.join('\n')).toBeUndefined();
     expect(calls.map((c) => [c.url.replace('http://cloud.test/api/v1/cloud/', ''), c.body?.dry_run ?? null, c.body?.version ?? null]))
       .toEqual([['packages/com.acme.crm/versions', true, null], ['packages/com.acme.crm/versions', true, '1.2.0']]);
-    expect(output.join('\n')).toContain('+ acme_lead.score (number)');
+    const printed = output.join('\n');
+    expect(printed).toContain('+ acme_lead.score (number)');
+    // Card Expected 1's permission-widening group, and a reading the control plane could not get.
+    expect(printed).toContain('Permission widening (the install asks for these beyond what the installation granted)');
+    expect(printed).toContain('+ network: api.acme.test');
+    expect(printed).not.toContain('+ scopes:');
+    expect(printed).toContain("The environment's own readings (rows held, rows a seed would overwrite) could not be read");
   });
 
   it('where NOT offered: only the capability read is sent, exit 1, and it says why', async () => {

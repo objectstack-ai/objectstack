@@ -176,7 +176,7 @@ function stubPlane(options: PlaneOptions = {}): Call[] {
           previous_version: '1.1.0',
           version: body.version,
           plan: options.judgeSchemaUpgrade
-            ? { ...(options.dryRunPlan ?? DRY_RUN_PLAN), suspectedRenames: [{ object: 'acme_lead', field: 'company', type: 'text', candidates: [{ field: 'account_name', type: 'text' }] }], declaredRenames: [] }
+            ? { ...(options.dryRunPlan ?? DRY_RUN_PLAN), suspectedRenames: [{ object: 'acme_lead', field: 'company', type: 'text', candidates: [{ field: 'account_name', type: 'text' }] }] }
             : (options.dryRunPlan ?? DRY_RUN_PLAN),
           environment: { columns: [] },
           verdict: stops
@@ -594,6 +594,26 @@ describe('os deploy — the dev loop with no flags', () => {
 
     expect(dryRuns(calls)).toHaveLength(1);
     expect(versionPosts(calls).map((p) => p.body.confirm_schema_upgrade)).toEqual([HOSTED_VERDICT.findingSet]);
+    // The re-send read no plan again, yet its result still lists the first plan's declared renames.
+    expect(text()).toContain('Renamed (declared by renamedFrom; the values were carried)');
+  });
+
+  it('--json on a Q3 plan read off the dry run: the same refusal status and code as the control plane\'s own, marked fromDryRun', async () => {
+    const calls = stubPlane({ served: live, offersDryRun: true, judgeSchemaUpgrade: true });
+
+    const { exit, stdout } = await deployJson([]);
+
+    expect(exit).toBe(1);
+    expect(versionPosts(calls)).toHaveLength(0);
+    const doc = JSON.parse(stdout);
+    expect(doc).toMatchObject({
+      target: 'cloud',
+      result: 'refused',
+      refusal: { status: 409, code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED', details: { fromDryRun: true, findingSet: HOSTED_VERDICT.findingSet } },
+      confirm: `os deploy --json --env env_acme --confirm-upgrade ${HOSTED_VERDICT.findingSet}`,
+      wouldStop: HOSTED_VERDICT.findings,
+    });
+    expect(doc.plan.suspectedRenames).toHaveLength(1);
   });
 
   it('--dry-run: the plan, exit 0, and nothing written — no package upsert, no version POST', async () => {
