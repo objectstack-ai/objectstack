@@ -870,8 +870,8 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         expect(zhForms.items?.find((f: any) => f.name === 'lead.web_intake')?.label).toBe('网页登记');
         // [#39708] `?object=` narrows every type whose items bind one object,
         // by its own key; it is refused where the items reach no object (and
-        // on the object list), and `?id=` on every type but `app`; an unruled
-        // type answers as before.
+        // on the object list), and `?id=` on every shipped type but `app`; an
+        // unruled type, and a type the platform does not ship, answer as before.
         expect(names((await read('/meta/sharing_rule', { object: 'lead' })).items)).toEqual(['share_leads']);
         expect(names((await read('/meta/tool', { object: 'lead' })).items)).toEqual(['lead_lookup']);
         expect(names((await read('/meta/object_extension', { object: 'case' })).items)).toEqual(['case_ext']);
