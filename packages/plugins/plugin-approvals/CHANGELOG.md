@@ -1,5 +1,182 @@
 # @objectstack/plugin-approvals
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
+  
+  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
+  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
+  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
+  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
+
+### Patch Changes
+
+- 821e3fe: refactor(plugin-approvals): the approval service's action-link page declarations and actor helpers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The ADR-0043 action page's declarations (`ACTION_TOKEN_TTL_MS`, `ActionTokenOutcome`, `actionRedemptionPage` and the page's private helpers) and the helpers that read who is acting off an execution context now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- ee22787: refactor(plugin-approvals): the approval service's approver-directory bounds and refusals move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The approver directory's read bounds, its refusal (`ApproverDirectoryUnreadableError`), the approver-type sets, the expression-approver roots and context (`ApproverExpressionContext`), and the package-scoped refusal helpers now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- fc65ca9: fix(plugin-approvals): a request whose run was in flight across a publish that relabelled its flow names its route and steps by the labels its own requests stored
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an approver or submitter reading an approval request whose run started on a flow's body and was still running when an override of that flow (or an edit) renamed its approval steps and was published.
+  
+  - **Before:** the request's own step label named the step as the body the run ran (the base), but its `flow_route` and `flow_steps` named every step from the body published now, so one read named the step being decided two ways.
+  - **Now:** unless the run is known to have run the body published now (the same content checksum check that decides whether the route says the approval has ended), each step one of the run's requests reached is named by the label that request stored. Steps no request of the run reached yet keep the published body's label. A run that did run the published body is named exactly as before. A reader's translated step label still comes first.
+- 35398d8: feat(plugin-approvals): the approval notification topics carry their texts as catalog keys in eleven languages and declare the variables they send
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator picking an approval topic for a notification preference or template. The texts are shown in the administrator's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
+  
+  - **Before:** the fifteen approval topics registered with the messaging service's topic registry carried English text only, and declared no variables, so a template author was offered the generic variables.
+  - **After:** each topic's name and description, and each variable's description, is a key of the plugin's own translation bundle in its eleven languages, with the English as the fallback. Every topic declares `title`, `body` and `actionUrl`; the four that also go by e-mail (`approval.requested`, `approval.reminder`, `approval.approved`, `approval.rejected`) declare `approvalUrl` as well — exactly the payload members the approval service sends under each.
+  
+  Nothing to do on upgrade.
+- 5a65139: feat(messaging): a notification mail carries the sender's picture inline; an html-only mail gets a text part
+  
+  Clause-②: yes (widening) — widened: `EmailSenderSurface.send` input gains `attachments`, `EmailChannelOptions` gains `getStorage` and `showSenderAvatarToOutsideRecipients`
+  Metadata-protocol: none
+  
+  Who sees it: every recipient of a notification mail whose notice names the person who acted (an approval, a mention, a reply), and every recipient of an html-only mail.
+  
+  - **The sender's picture.** A notification template's html body may place `{{ sender_avatar }}`. The email channel then attaches the acting person's stored profile picture to the message as an inline part and the hole renders an image that references it. Only a PNG, JPEG or GIF of at most 64 KiB, uploaded by that person to this platform's own storage, is attached; anything else (no picture, a picture held as an outside address, a larger file) leaves the hole empty, never a broken image. Outside addresses are never fetched, and the stored file stays private: no public address and no signed link is made.
+  - **Outside recipients.** A recipient outside the notification's organization (a typed address, or a user who is not a member) gets the mail without the picture unless the new Mail Delivery setting "Show the sender's picture to outside recipients" is on. It is off by default.
+  - **Where the hole may sit.** `sender_avatar` is the one platform-built picture hole. A notification template is accepted with it only in the text of an ordinary element, and refused on save, naming it, anywhere else (an attribute value, a title, a textarea). The email-template authoring rule refuses it in the same places. The template preview renders it empty.
+  - **The built-in approval and mention mails** are now html: the picture first, then the body with its line breaks kept, then the link as plain text. A built-in template whose html the save-time check would refuse is now refused when it is registered.
+  - **Text part.** A mail sent with html and no text now gets a plain-text part derived from the html, stored with the sent mail, so a queued or recovered delivery sends the same text. A text the caller gives is sent as given.
+  - **Resend.** An inline part now keeps its content id on Resend, so the image shows instead of arriving as an attachment beside a broken image.
+- 28d9947: fix(types): a write refused under `strictReadonlyWrites` is answered `403 FIELD_NOT_ACCESSIBLE`, not `404 OBJECT_NOT_FOUND`; plus record-lock and audit retention texts
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **@objectstack/types:** the shared data-error classification now reads the engine's `ERR_READONLY_FIELD_REJECTED` refusal by its code and answers `403 FIELD_NOT_ACCESSIBLE`, naming the object and the read-only fields, the same answer the record-file door and the change-owner verb already give it. Before, the engine's sentence quoted the object and said "not", so the unknown-object text heuristic answered `404 OBJECT_NOT_FOUND` ("Object 'X' is not registered"). No public data door passes `strictReadonlyWrites` without translating the refusal itself, so this reaches in-process callers that let the refusal through.
+  - **@objectstack/plugin-approvals:** the data layer's lock read no longer reads a line object's foreign keys a second time for the approval-passage check when none of its masters declares `closedStates` (no such master can be in a passage). Answers are unchanged.
+  - **@objectstack/plugin-audit:** the README now says that a permanent delete (the recycle bin's purge) does not erase the copies of a record's field values in the audit log, the activity feed or notifications, and how long each one lasts.
+  - **@object-ui/plugin-report:** the package README documented `ReportBuilder` as removed in the 9.0 cutover while the package exports it. It now documents the exported builder and its props, including the `emptySource` slot (a host block under the data source picker, handed `pickSource`), and keeps the removal note for the pre-9.0 authoring parts that are really gone (`ScheduleConfig`, `ChartConfig`, the column and grouping editors, the drill-handler helpers).
+- 97244dd: fix(approvals)!: an agent never moves another person's run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches delegated-agent approval or parent-run identity; content/docs/automation/flows.mdx and approvals.mdx teach the rule
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain four optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
+  
+  - **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
+  - **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end (more than 32 parents, one that loops back on a run already read, or one that names a parent that is not parked) is refused, so a person's own agent is refused on a nested run whose parent is not parked, and the person acts in person.
+  - **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation and its own impersonating administrator when it names one. When the engine cannot say who the batch belongs to, a delete an agent made leaves the batch parked.
+  - **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to), `clientId` (the agent client a run that runs as its person's delegation acts through) and `impersonatedBy` (the administrator the run's own context names as impersonating its user). That is the widening half of this change.
+  - **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
+- 4a1e898: fix(approvals)!: a continuation a delegated agent asks for runs as that delegation, or is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the approvals doors answer an OAuth-delegated agent's flow-moving request on that delegation's bounds -->
+  
+  **BREAKING** for an approval request an OAuth-delegated agent recalls, resubmits or sends back: a recall or a resubmit the agent asks for runs the rest of the request's own run on the agent's consented scope intersected with the person's own grants (a parent flow or batch that run wakes is carried by the parent-wake rule), and a send-back the agent asks for is refused `403 PERMISSION_DENIED` before anything is recorded. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person recall, resubmit or send back in person.
+  
+  - **The rule.** A continuation a delegated agent asks for runs as that delegation, or is refused (ADR-0090 D10), as a decision it makes does. `recall` and `resubmit` carry the requester and the delegation on the resume the approvals service owns, so the segment runs as the agent principal on its ceiling, intersected with the person's grants; a stranded recall's replay is bounded the same way. `revise` (send back) cannot be bound to the approver the agent acts for, so it is refused. A decision, recall, resubmit or send-back whose delegation link names no person, or a decision that names no acting user beside its delegation, is refused the same way, never read as made in person.
+  - **The contract.** `ResumeSignal.resumedBy` (`@objectstack/spec/contracts`) now also names the requester of a recall or a resubmit an OAuth-delegated agent asked for, beside the delegation members; its shape is unchanged.
+  - **Unchanged.** A recall, resubmit or send-back the person asks for in person, an AI service account's, a system context's that carries no delegation, and the SLA sweep's; a token action link decides as the slot's person.
+- ce93cf9: fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the exported ApprovalService's cancelForDeletedRecord gains one optional context parameter, and the parent run a delegated act wakes is bounded as that delegation -->
+  
+  **BREAKING** for a flow whose approval sits in a `subflow` child or a `map` item and is decided, recalled or resubmitted through an OAuth-delegated agent, or whose record that agent deletes: when that act ends the child, the parent run's next steps are bounded by the agent's consented scope and by the person's own grants, up the chain. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person act in person.
+  
+  - **The rule.** A child run ended through a delegation wakes its parent bounded as that delegation (ADR-0090 D10), as the child's own segment is: the engine-built parent resume carries the same decider and delegation, so the parent's next segment runs as the agent principal on its ceiling, intersected with the person's grants, and so does every ancestor above it. It holds whether the child is resumed by its own id or through an ancestor's, at any depth, and for a recall that cancels a returned `map` item and wakes its batch. The parent is bounded when the child's ending segment runs as a delegation, whoever resumed that segment; an ending delegation that names no acting user bounds the parent on an empty ceiling. A parent woken bounded whose next steps fail and that is restored stays bounded when its continuation is re-sent. A record delete an OAuth-delegated agent makes that voids a pending `map` item wakes its batch bounded as that delegation too; a delete whose delegation names no person leaves the batch parked. That delete is the widening half of this change: the exported `ApprovalService.cancelForDeletedRecord` accepts an optional execution context, which carries the deleting writer's delegation.
+  - **Another person's run.** An agent never moves another person's run: a parent that belongs to another person than the one the ending delegation acts for continues as its own person on an empty ceiling, not as that delegation.
+  - **Unchanged.** A child whose ending segment runs for its own user, however it was ended; a parent already running as a delegation for the same person, which keeps its own delegation.
+  - **Never wider.** A parent already running as a delegation for the same person keeps its own delegation on the narrower of its own ceiling and the ending act's, whichever agent client ended the child.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

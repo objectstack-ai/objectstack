@@ -96,6 +96,12 @@ import { metaRepresentationCaching } from './meta-representation-validator.js';
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 import { readSingleQueryValue, repeatedQueryParamMessage } from './query-multiplicity.js';
+import {
+    metaListFilterNotServedRefusal,
+    metaListItemObject,
+    metaListObjectBindingType,
+    metaListServesObjectFilter,
+} from './meta-list-object-filter.js';
 
 // ── The ports each transport supplies ─────────────────────────────────────────
 
@@ -2607,7 +2613,7 @@ export interface MetaItemQueryRefusal {
     readonly code: 'VALIDATION_ERROR';
     readonly message: string;
     readonly rule: 'unknown-parameter' | 'repeated-parameter' | 'layered-member' | 'bracketed-parameter' | 'names-on-package'
-        | 'caller-package';
+        | 'caller-package' | 'filter-not-served';
 }
 
 /**
@@ -2900,7 +2906,8 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
  * The bracketed spellings (`param[`…) the list judges with its own located
  * sentence, by the type whose step reads `param`: `package` on every type, at
  * the door's arity step ({@link metaBracketedFilterRefusal}); `id` on `app` and
- * `object` on `view` and [#39612] `form`, in the chain
+ * `object` on `view`, [#39612] `form` and [#39708] every type whose items bind
+ * one object (`metaListServesObjectFilter`, asked of the canonical type), in the chain
  * ({@link refuseBracketedListFilter}).
  * Recognition leaves exactly these to that sentence, which names the one
  * spelling the filter takes; every other bracketed key — `names[]`, `id[]` on a
@@ -2909,7 +2916,7 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
 function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
     if (key.startsWith('package[')) return true;
     if (metaType === 'app' && key.startsWith('id[')) return true;
-    return (metaType === 'view' || metaType === 'form') && key.startsWith('object[');
+    return metaListServesObjectFilter(metaType) && key.startsWith('object[');
 }
 
 /**
@@ -2950,7 +2957,16 @@ export function metaListUnknownParamRefusal(metaType: string, query: unknown): M
     if (metaType === 'package' && Object.prototype.hasOwnProperty.call(query, 'names')) {
         return { status: 400, code: 'VALIDATION_ERROR', message: NAMES_ON_PACKAGE_LIST_MESSAGE, rule: 'names-on-package' };
     }
-    return undefined;
+    // [#39708] `?object=` on a type whose items reach no object (no key of
+    // them names one, and no item they name reaches one, at any depth), or on
+    // the object list, whose items are objects (`META_LIST_OBJECT_FILTER_REFUSED`),
+    // and `?id=` on any ruled type but `app`: admitted by the closed set, read
+    // by no step, so they answered every item. Refused here, before any read,
+    // on both transports, asked of the segment's canonical type. A type whose
+    // items reach objects but not one at one key
+    // (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none of the tables (a
+    // plugin-registered type, a segment that is no type), are left as they were.
+    return metaListFilterNotServedRefusal(metaType, query);
 }
 
 /**
@@ -4638,7 +4654,7 @@ export type MetaListAnswer =
 
 /**
  * [#28548] The list chain's answer to a narrowing filter sent EMPTY — `?id=`
- * on the app list, `?object=` on the view list and [#39612] the form list. Each was read as absent, so a
+ * on the app list, `?object=` on the view list and [#39612] the form list (and [#39708] every list of step 4b). Each was read as absent, so a
  * caller whose name came out blank — who asked for ONE app, or for the views
  * of ONE object — was answered every item it may see: the #27484 class (a
  * blank `$searchFields` read as absent), refused the way that fix refuses it —
@@ -4651,7 +4667,7 @@ export type MetaListAnswer =
  * so each transport's own `catch` shapes it (`RestServer`'s `handleRouteError`,
  * the dispatcher's `errorFromThrown`), as {@link refuseUnknownMetaListType} does.
  */
-function refuseEmptyListFilter(param: 'id' | 'object', names: 'app' | 'object', lists: 'app' | 'view' | 'form'): never {
+function refuseEmptyListFilter(param: 'id' | 'object', names: 'app' | 'object', lists: string): never {
     throwListFilterRefusal(param, param, names, lists, 'got ""', `an empty ${names} name`);
 }
 
@@ -4677,7 +4693,7 @@ function refuseBracketedListFilter(
     query: Readonly<Record<string, unknown>> | undefined,
     param: 'id' | 'object',
     names: 'app' | 'object',
-    lists: 'app' | 'view' | 'form',
+    lists: string,
 ): void {
     const key = bracketedKeyOf(query, param);
     if (key === undefined) return;
@@ -4711,7 +4727,7 @@ function throwListFilterRefusal(
     param: 'id' | 'object',
     key: string,
     names: 'app' | 'object',
-    lists: 'app' | 'view' | 'form',
+    lists: string,
     got: string,
     notAFilter: string,
 ): never {
@@ -4875,6 +4891,18 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *  4a. `form` — `?object=<object>` keeps the forms bound to that object,
  *     sorted by `name` (ADR-0159 D2); [#39612] an EMPTY value or a bracketed
  *     key is refused as step 4 refuses it.
+ *  4b. [#39708] every other type whose items bind ONE object
+ *     (`META_LIST_OBJECT_BINDINGS` in `./meta-list-object-filter.ts`, asked
+ *     of the segment's canonical type, `metaListObjectBindingType`) —
+ *     `?object=<object>` keeps the items bound to that object, in the list's
+ *     order; an EMPTY value or a bracketed key is refused as step 4 refuses
+ *     it. On a type whose items reach no object, at any key or through the
+ *     items they name (and on the object list, whose items are objects),
+ *     `?object=` — and `?id=` on any ruled type but `app` — was refused before
+ *     the read, by the list's recognition step (`metaListFilterNotServedRefusal`);
+ *     a type whose items reach objects but not one at one key
+ *     (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none of the tables,
+ *     read neither step.
  *  5. `doc` — the ADR-0046 locale collapse (the request's own preference; the
  *     `translations` map is dropped whatever the locale).
  *  6. `doc` — the ADR-0046 content slim, unless `?include=content`.
@@ -4998,6 +5026,30 @@ export function createMetaListAnswer(
                 visible = withItems(visible, list
                     .filter((f: any) => f && typeof f === 'object' && f.object === obj)
                     .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))));
+            }
+        }
+
+        // 4b. [#39708] `?object=<object>` on every other type whose items
+        // bind ONE object (`META_LIST_OBJECT_BINDINGS`), asked of the
+        // segment's canonical type, so every spelling the list is read under
+        // narrows alike: keeps the items bound to that object, in the list's
+        // order; an item that binds none, and an object no item names, answer
+        // the empty list. An EMPTY one, and a bracketed spelling of the key,
+        // are refused as step 4 refuses them. A type whose items reach no
+        // object refused the parameter at the list's recognition step, before
+        // any read; an unruled type (`META_LIST_OBJECT_FILTER_UNRULED`), and a
+        // type in none of the tables, reach neither.
+        const objectBoundType = metaListObjectBindingType(metaType);
+        if (objectBoundType !== undefined) {
+            refuseBracketedListFilter(query, 'object', 'object', objectBoundType);
+            if (query?.object === '') refuseEmptyListFilter('object', 'object', objectBoundType);
+            if (typeof query?.object === 'string') {
+                const obj = query.object;
+                const list = listItemsOf(visible);
+                if (list) {
+                    const bound = list.filter((it: unknown) => metaListItemObject(objectBoundType, it) === obj);
+                    if (bound.length !== list.length) visible = withItems(visible, bound);
+                }
             }
         }
 

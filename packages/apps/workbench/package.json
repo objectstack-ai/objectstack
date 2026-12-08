@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/workbench",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "license": "Apache-2.0",
   "description": "ObjectStack Workbench — the built-in everyday app offered to every signed-in person (home, approvals, tasks, notes), packaged as its own ObjectStack app package (ADR-0048: one app per package).",
   "type": "commonjs",
