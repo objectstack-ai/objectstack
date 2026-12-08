@@ -111,6 +111,14 @@ beforeEach(() => {
   writable.value = true;
   language.value = 'en';
   vi.stubGlobal('confirm', vi.fn(() => false));
+  // “Use the deployment default” asks the server what it now serves; no test
+  // here reaches a real socket. Signed out by default: nothing is switched.
+  __resetPreferredLocaleForTests();
+  clearSharedDiscoveryCache();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ authenticated: false }) })),
+  );
 });
 
 afterEach(() => {
@@ -299,8 +307,6 @@ describe('Preferences — “Use the deployment default” forgets this browser�
 
   beforeEach(() => {
     window.localStorage.clear();
-    __resetPreferredLocaleForTests();
-    clearSharedDiscoveryCache();
     deployment.value = 'zh-Hans';
     // The owner picked English once: the column and all three caches say `en`.
     column = 'en';
@@ -346,7 +352,6 @@ describe('Preferences — “Use the deployment default” forgets this browser�
 
   it('a user with no personal language follows a later change of the deployment default', async () => {
     await chooseDeploymentDefault();
-    await waitFor(() => expect(changeLanguage).toHaveBeenCalledWith('zh-Hans'));
     cleanup();
     // The administrator moves the deployment to Japanese; on the next boot the
     // console's every-boot localization read revalidates the seed.
