@@ -20,17 +20,8 @@ import {
   collectTemporaryPasswords,
   type IdentityImportRowResult,
   type IdentityPasswordPolicy,
+  type IdentityRowDelivery,
 } from './identityImport.js';
-
-/** How a created row's person gets in, as the identity endpoint reports it
- *  per row (`rows[].delivery` in `admin-import-users.ts`). */
-export type IdentityRowDelivery = 'email' | 'sms' | 'temporary';
-
-const DELIVERY_FALLBACKS: Record<IdentityRowDelivery, string> = {
-  email: 'Email invitation',
-  sms: 'SMS invitation',
-  temporary: 'One-time password',
-};
 
 const isRowDelivery = (v: unknown): v is IdentityRowDelivery =>
   v === 'email' || v === 'sms' || v === 'temporary';
@@ -46,7 +37,7 @@ export function collectRowDeliveries(
 ): Array<{ row: number; identity: string; delivery: IdentityRowDelivery }> {
   if (!result?.results) return [];
   const out: Array<{ row: number; identity: string; delivery: IdentityRowDelivery }> = [];
-  for (const r of result.results as Array<IdentityImportRowResult & { delivery?: unknown }>) {
+  for (const r of result.results as IdentityImportRowResult[]) {
     if (r?.ok !== false && r?.action === 'created' && isRowDelivery(r.delivery)) {
       out.push({ row: r.row, identity: r.identity ?? `#${r.row}`, delivery: r.delivery });
     }
@@ -135,6 +126,12 @@ export function IdentityImportResultExtra({ serverResult }: { serverResult?: Imp
   const t = useSafeTranslate();
   const deliveries = useMemo(() => collectRowDeliveries(serverResult), [serverResult]);
   if (deliveries.length === 0) return <IdentityImportPasswords serverResult={serverResult} />;
+  // One literal key per kind, so the call-site key gate resolves each one.
+  const deliveryLabels: Record<IdentityRowDelivery, string> = {
+    email: t('console.identityImport.delivery.email', 'Email invitation'),
+    sms: t('console.identityImport.delivery.sms', 'SMS invitation'),
+    temporary: t('console.identityImport.delivery.temporary', 'One-time password'),
+  };
   return (
     <div className="flex w-full flex-col">
       <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-border p-3" data-testid="identity-import-deliveries">
@@ -154,7 +151,7 @@ export function IdentityImportResultExtra({ serverResult }: { serverResult?: Imp
             >
               <span className="truncate">{e.identity}</span>
               <span className={e.delivery === 'temporary' ? 'shrink-0 text-amber-700 dark:text-amber-400' : 'shrink-0 text-muted-foreground'}>
-                {t(`console.identityImport.delivery.${e.delivery}`, DELIVERY_FALLBACKS[e.delivery])}
+                {deliveryLabels[e.delivery]}
               </span>
             </li>
           ))}
