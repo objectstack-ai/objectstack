@@ -158,6 +158,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'an author\'s save at run time naming an adapter the deployment does not mount',
   },
+  '19:meta-list-object-and-id-filter-ruled-per-type': {
+    class: 'deployment',
+    why: 'a query sent to a deployment\'s metadata list door, never stored in a stack',
+  },
   '19:non-pair-custom-arrangement-refused': {
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
