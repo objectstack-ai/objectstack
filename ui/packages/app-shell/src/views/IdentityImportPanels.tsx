@@ -10,7 +10,7 @@ import {
   Label,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@object-ui/components';
-import { Download, KeyRound, ShieldAlert } from 'lucide-react';
+import { Download, KeyRound, Mail, ShieldAlert } from 'lucide-react';
 import type { ImportRecordsResult } from '@object-ui/types';
 import type { ImportWizardProps } from '@object-ui/plugin-grid';
 import { useSafeTranslate } from '@object-ui/i18n';
@@ -18,8 +18,41 @@ import { csvBlob } from '@object-ui/core';
 import {
   buildTemporaryPasswordCsv,
   collectTemporaryPasswords,
+  type IdentityImportRowResult,
   type IdentityPasswordPolicy,
 } from './identityImport.js';
+
+/** How a created row's person gets in, as the identity endpoint reports it
+ *  per row (`rows[].delivery` in `admin-import-users.ts`). */
+export type IdentityRowDelivery = 'email' | 'sms' | 'temporary';
+
+const DELIVERY_FALLBACKS: Record<IdentityRowDelivery, string> = {
+  email: 'Email invitation',
+  sms: 'SMS invitation',
+  temporary: 'One-time password',
+};
+
+const isRowDelivery = (v: unknown): v is IdentityRowDelivery =>
+  v === 'email' || v === 'sms' || v === 'temporary';
+
+/**
+ * Each created row and how its person gets in (pure; exported for tests).
+ * Read from the row's own `delivery`, never inferred: a row without a
+ * temporary password is not thereby invited (`none` creates identity only,
+ * and an invitation whose send failed carries no `delivery` at all).
+ */
+export function collectRowDeliveries(
+  result: ImportRecordsResult | undefined,
+): Array<{ row: number; identity: string; delivery: IdentityRowDelivery }> {
+  if (!result?.results) return [];
+  const out: Array<{ row: number; identity: string; delivery: IdentityRowDelivery }> = [];
+  for (const r of result.results as Array<IdentityImportRowResult & { delivery?: unknown }>) {
+    if (r?.ok !== false && r?.action === 'created' && isRowDelivery(r.delivery)) {
+      out.push({ row: r.row, identity: r.identity ?? `#${r.row}`, delivery: r.delivery });
+    }
+  }
+  return out;
+}
 
 const POLICY_FALLBACKS: Record<IdentityPasswordPolicy, { label: string; hint: string }> = {
   auto: {
@@ -94,10 +127,49 @@ export function IdentityImportOptions({
   );
 }
 
-/** One-shot reveal of the temporary passwords a `temporary`-policy import
- *  returned. They exist only in this component's props (server keeps no
- *  copy); closing the dialog discards them permanently. */
+/** The result step's identity extras: per created row, how its person gets
+ *  in (email invitation, SMS invitation or one-time password), so an owner can
+ *  tell an invited row from one they must hand a password to; then the
+ *  one-shot reveal of the one-time passwords. */
 export function IdentityImportResultExtra({ serverResult }: { serverResult?: ImportRecordsResult }) {
+  const t = useSafeTranslate();
+  const deliveries = useMemo(() => collectRowDeliveries(serverResult), [serverResult]);
+  if (deliveries.length === 0) return <IdentityImportPasswords serverResult={serverResult} />;
+  return (
+    <div className="flex w-full flex-col">
+      <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-border p-3" data-testid="identity-import-deliveries">
+        <div className="flex items-center gap-2">
+          <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <p className="text-xs font-medium">
+            {t('console.identityImport.deliveryTitle', 'How each created user signs in')}
+          </p>
+        </div>
+        <ul className="max-h-40 overflow-auto text-xs">
+          {deliveries.map((e) => (
+            <li
+              key={e.row}
+              className="flex items-center justify-between gap-3 py-0.5"
+              data-testid={`identity-import-delivery-row-${e.row}`}
+              data-delivery={e.delivery}
+            >
+              <span className="truncate">{e.identity}</span>
+              <span className={e.delivery === 'temporary' ? 'shrink-0 text-amber-700 dark:text-amber-400' : 'shrink-0 text-muted-foreground'}>
+                {t(`console.identityImport.delivery.${e.delivery}`, DELIVERY_FALLBACKS[e.delivery])}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <IdentityImportPasswords serverResult={serverResult} />
+    </div>
+  );
+}
+
+/** One-shot reveal of the temporary passwords an import returned (`temporary`
+ *  policy, and `auto` rows with no deliverable channel). They exist only in
+ *  this component's props (server keeps no copy); closing the dialog discards
+ *  them permanently. */
+function IdentityImportPasswords({ serverResult }: { serverResult?: ImportRecordsResult }) {
   const t = useSafeTranslate();
   const entries = useMemo(() => collectTemporaryPasswords(serverResult), [serverResult]);
   if (entries.length === 0) return null;
