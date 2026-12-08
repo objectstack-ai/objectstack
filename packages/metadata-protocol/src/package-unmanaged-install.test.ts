@@ -1652,3 +1652,150 @@ describe('importUnmanagedPackage — a flow calling a sibling flow of the same p
         expect(packages.has('com.example.crm-copy')).toBe(false);
     });
 });
+
+/**
+ * [#40347] Two unmanaged copies of ONE package into one environment at the
+ * same moment (two tabs on the install, a double submit). The "A NEW base"
+ * check is asked first and the base written only after more awaited checks, so
+ * both copies once passed it, both wrote the base, and the one whose item then
+ * failed rolled back by uninstalling the target id — the base the other copy
+ * had just answered success for. The interleavings are driven, not hoped for:
+ * a copy is parked at an await the verb really takes.
+ */
+describe('two concurrent unmanaged copies of one package — the loser never removes the winner\'s base', () => {
+    const TARGET = 'com.example.crm-copy';
+    /** The view the save door refuses (it names no columns): a copy carrying it fails at its second item. */
+    const failingBody = () => crmBody({ views: [{ name: 'crm_lead_bad', label: 'Bad', object: 'crm_lead', viewKind: 'list' }] });
+    const settle = (run: Promise<unknown>) => run.then((value) => ({ value, err: undefined as any }), (err) => ({ value: undefined, err }));
+    const activeRows = (table: (name: string) => Row[]) =>
+        table('sys_metadata').filter((r) => r.package_id === TARGET && r.state === 'active').map((r) => `${r.type}/${r.name}`).sort();
+
+    /**
+     * Park the FIRST call of `member` once it has answered: the answer is taken
+     * (before the other copy writes anything), its continuation waits for
+     * `release` — the window a slow read opens in production.
+     */
+    function parkFirst(protocol: any, member: 'unmanagedImportCollisions' | 'installPackage', when: 'after' | 'before') {
+        const real = protocol[member].bind(protocol);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        let reached!: () => void;
+        const parked = new Promise<void>((resolve) => { reached = resolve; });
+        let calls = 0;
+        protocol[member] = async (...args: unknown[]) => {
+            const first = calls++ === 0;
+            if (first && when === 'before') { reached(); await gate; }
+            const answer = await real(...args);
+            if (first && when === 'after') { reached(); await gate; }
+            return answer;
+        };
+        return { parked, release };
+    }
+
+    it('a copy that passed its checks while another copy installed is refused 409 at its base write; the winner keeps its base and rows', async () => {
+        const { protocol, table, packages, writes } = makeProtocol();
+        const park = parkFirst(protocol, 'unmanagedImportCollisions', 'after');
+        // The loser passed "A NEW base" and its collision read, then stalled;
+        // let through, its failing item would roll back the target id.
+        const loser = settle(protocol.importUnmanagedPackage({ manifest: failingBody() }));
+        await park.parked;
+        const winner = await protocol.importUnmanagedPackage({ manifest: crmBody() });
+        expect(winner.targetPackageId).toBe(TARGET);
+        const winnerRow = packages.get(TARGET);
+        const writesAfterWinner = writes.length;
+
+        park.release();
+        const { err } = await loser;
+
+        expect(packages.get(TARGET)).toBe(winnerRow);
+        expect(activeRows(table)).toEqual(['object/crm_lead', 'view/crm_lead_open']);
+        const envelope = resolveThrownHttpError(err);
+        expect([envelope.status, envelope.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(err.details).toEqual({ targetPackageId: TARGET });
+        expect(writes.length).toBe(writesAfterWinner);
+    });
+
+    it('two copies started together: one installs, the other is refused 409 with nothing written', async () => {
+        const { protocol, table, packages } = makeProtocol();
+        const outcomes = await Promise.all([
+            settle(protocol.importUnmanagedPackage({ manifest: crmBody() })),
+            settle(protocol.importUnmanagedPackage({ manifest: crmBody() })),
+        ]);
+        const answered = outcomes.filter((o) => o.err === undefined);
+        const refused = outcomes.filter((o) => o.err !== undefined);
+        expect(answered).toHaveLength(1);
+        expect(refused).toHaveLength(1);
+        const envelope = resolveThrownHttpError(refused[0]!.err);
+        expect([envelope.status, envelope.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(packages.has(TARGET)).toBe(true);
+        expect(activeRows(table)).toEqual(['object/crm_lead', 'view/crm_lead_open']);
+    });
+
+    it('the id is held while the first copy\'s base write is still in flight — the registry alone does not show it yet', async () => {
+        const { protocol, table, packages } = makeProtocol();
+        // The first copy's install is entered but has not reached the registry write.
+        const park = parkFirst(protocol, 'installPackage', 'before');
+        const first = settle(protocol.importUnmanagedPackage({ manifest: crmBody() }));
+        await park.parked;
+        expect(packages.has(TARGET)).toBe(false);
+
+        const second = await settle(protocol.importUnmanagedPackage({ manifest: crmBody() }));
+        const envelope = resolveThrownHttpError(second.err);
+        expect([envelope.status, envelope.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(second.err.details).toEqual({ targetPackageId: TARGET });
+        expect(second.err.message).toContain('still running');
+
+        park.release();
+        const { value, err } = await first;
+        expect(err).toBeUndefined();
+        expect(value.targetPackageId).toBe(TARGET);
+        expect(activeRows(table)).toEqual(['object/crm_lead', 'view/crm_lead_open']);
+
+        // Settled: the claim is given up, and the id is judged by the registry again.
+        const third = await settle(protocol.importUnmanagedPackage({ manifest: crmBody() }));
+        expect(resolveThrownHttpError(third.err).code).toBe('RESOURCE_CONFLICT');
+        expect(third.err.message).toContain('already exists');
+    });
+
+    it('a failed copy releases the id: the next copy installs', async () => {
+        const { protocol, table, packages } = makeProtocol();
+        const failed = await settle(protocol.importUnmanagedPackage({ manifest: failingBody() }));
+        expect(resolveThrownHttpError(failed.err).code).toBe('INVALID_METADATA');
+        expect(packages.has(TARGET)).toBe(false);
+        const next = await protocol.importUnmanagedPackage({ manifest: crmBody() });
+        expect(next.targetPackageId).toBe(TARGET);
+        expect(activeRows(table)).toEqual(['object/crm_lead', 'view/crm_lead_open']);
+    });
+
+    it('a rollback leaves a base another install re-installed under the id meanwhile, and says so', async () => {
+        const { protocol, engine, packages } = makeProtocol();
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const realSave = protocol.saveMetaItem.bind(protocol);
+            let saves = 0;
+            let otherRow: unknown;
+            protocol.saveMetaItem = async (...args: unknown[]) => {
+                if (saves++ === 0) {
+                    // Another door installs the same id while this copy writes its items.
+                    otherRow = engine.registry.installPackage({ id: TARGET, name: 'Other', namespace: 'crm' }, 'authored');
+                }
+                return realSave(...args);
+            };
+            const { err } = await settle(protocol.importUnmanagedPackage({ manifest: failingBody() }));
+
+            expect(packages.get(TARGET)).toBe(otherRow);
+            // The failed item's own refusal, unchanged; the rollback reports what it left.
+            const envelope = resolveThrownHttpError(err);
+            expect([envelope.status, envelope.code]).toEqual([422, 'INVALID_METADATA']);
+            expect(err.details).toEqual({
+                failedItem: { type: 'view', name: 'crm_lead_bad' },
+                copiedBeforeFailure: 1,
+                rolledBack: false,
+            });
+            expect(err.message).toContain(`the base '${TARGET}' was left in place`);
+            expect(errorLog).toHaveBeenCalledTimes(1);
+        } finally {
+            errorLog.mockRestore();
+        }
+    });
+});
