@@ -96,6 +96,7 @@
     "ai/RecordContextRelatedList",
     "ai/RecordContextRelatedRow",
     "ai/Skill",
+    "ai/SkillAnswerSource",
     "ai/SkillTriggerCondition",
     "ai/SolutionBlueprint",
     "ai/SolutionBlueprintStrict",

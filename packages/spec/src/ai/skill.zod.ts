@@ -261,6 +261,56 @@ function refuseUnboundRecordContext(
   });
 }
 
+/** The tool a skill that declares `answersFrom` binds (the knowledge service's `search_knowledge`). */
+const SEARCH_KNOWLEDGE_TOOL = 'search_knowledge';
+
+/**
+ * One place the text a skill's answers rest on is stored: an object, and the
+ * fields of it that hold that text (see `Skill.answersFrom`).
+ */
+export const SkillAnswerSourceSchema = lazySchema(() => strictObject(
+  {
+    surface: 'this answer source',
+    history: 'This shape is new in 19 and has always been closed.',
+    aliases: { objectName: 'object', field: 'fields' },
+  },
+  {
+    /** The object whose records hold the text. */
+    object: z.string().regex(/^[a-z_][a-z0-9_]*$/).describe('Object whose records hold the text the answers rest on').meta({ title: 'Object' }),
+    /**
+     * Its fields that hold that text. A read that returns the records without
+     * one of these fields (names, numbers, dates) is not a read of the text.
+     */
+    fields: z.array(z.string().regex(/^[a-z_][a-z0-9_]*$/)).min(1).describe('Fields of that object that hold the text; a read without one of them does not count').meta({ title: 'Text Fields' }),
+  },
+));
+export type SkillAnswerSource = z.input<typeof SkillAnswerSourceSchema>;
+
+/**
+ * A skill that declares `answersFrom` binds `search_knowledge`, by name or by
+ * a wildcard that matches it: a held answer is sent back to that tool, so
+ * without it the key could only refuse. Refused here, at parse.
+ */
+function refuseUnboundAnswerSources(
+  skill: { answersFrom?: unknown; tools?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (skill.answersFrom === undefined) return;
+  const bound = Array.isArray(skill.tools) && skill.tools.some((entry) => typeof entry === 'string' && (
+    entry === SEARCH_KNOWLEDGE_TOOL
+    || (entry.endsWith('*') && SEARCH_KNOWLEDGE_TOOL.startsWith(entry.slice(0, -1)))
+  ));
+  if (bound) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['tools'],
+    message:
+      `A skill with \`answersFrom\` sends an answer given without its text back to the \`${SEARCH_KNOWLEDGE_TOOL}\` `
+      + `tool, which this skill does not bind. Add "${SEARCH_KNOWLEDGE_TOOL}" to \`tools\` (or a wildcard that `
+      + 'matches it), or remove `answersFrom`.',
+  });
+}
+
 /**
  * Skill Schema
  *
@@ -556,6 +606,29 @@ export const SkillSchema = lazySchema(() => strictObject({
     'The context pack (ai_context, by its bare name) this skill works from. Requires get_record_context in tools. Over MCP the skill\'s prompt then takes an optional record id and asks the model to read that record through the pack',
   ),
   /**
+   * Where the text this skill's answers rest on is stored, when an answer must
+   * rest on it: a policy, manual or contract assistant, whose subject is the
+   * documents and not the app's records.
+   *
+   * On a turn that carries the skill, the in-product `ask` agent does not give
+   * an answer until the turn has read that text: a `search_knowledge` call, or
+   * a read of a listed object that returns one of its listed fields. A turn
+   * that starts with the schema, or with records of objects outside the app,
+   * is sent to the search instead. Small talk, questions about the assistant,
+   * and a request for nothing but a list or a count are let through.
+   *
+   * It is a rule about evidence, never access: every read still runs as the
+   * caller, under their permissions. Absent: nothing is held, as before.
+   *
+   * **CLOUD-RUNTIME-ONLY.** Over MCP the model is the client's, so there is no
+   * answer to hold and the key is inert. A listed object or field the stack
+   * does not define is reported where skills are validated
+   * (`ai-skill-answers-from-unknown`, `os validate`).
+   */
+  answersFrom: z.array(SkillAnswerSourceSchema).min(1).optional().describe(
+    'Objects and fields that hold the text this skill\'s answers must rest on. The in-product ask agent then gives no answer until the turn has searched the knowledge base or read one of those fields. Requires search_knowledge in tools; read by the cloud agent runtime only',
+  ),
+  /**
    * ADR-0010 §3.7 — Package-level protection envelope. Package
    * authors declare lock policy here, in a code package's source;
    * the loader translates it into the private `_lock` envelope at
@@ -571,7 +644,7 @@ export const SkillSchema = lazySchema(() => strictObject({
   // ADR-0010 — runtime protection envelope (internal — set by loader).
   ...MetadataProtectionFields,
 
-}).superRefine(refuseUnboundRecordContext));
+}).superRefine(refuseUnboundRecordContext).superRefine(refuseUnboundAnswerSources));
 
 export type Skill = z.input<typeof SkillSchema>;
 /** Post-parse shape of {@link Skill} — defaults applied, transforms run (ADR-0122). */

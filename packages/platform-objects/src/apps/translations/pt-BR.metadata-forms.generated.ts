@@ -3482,6 +3482,16 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Pacote de contexto",
         helpText: "Pacote de contexto com o qual esta skill trabalha (seu nome). Requer get_record_context em Ferramentas. Via MCP, o prompt passa a aceitar um ID de registro opcional"
       },
+      answersFrom: {
+        label: "Base das respostas",
+        helpText: "Objetos e campos que contêm o texto em que as respostas devem se basear. O assistente do produto só responde depois de pesquisar ou ler esse texto. Requer search_knowledge em Ferramentas"
+      },
+      "answersFrom.object": {
+        label: "Objeto"
+      },
+      "answersFrom.fields": {
+        label: "Campos de texto"
+      },
       triggerConditions: {
         label: "Condições de ativação",
         helpText: "Condições programáticas (por exemplo, objectName == \"case\")"

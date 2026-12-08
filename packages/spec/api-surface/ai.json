@@ -289,6 +289,8 @@
     "SKILL_TRIGGER_LIST_VALUE_OPERATORS (const)",
     "SKILL_TRIGGER_SCALAR_VALUE_OPERATORS (const)",
     "Skill (type)",
+    "SkillAnswerSource (type)",
+    "SkillAnswerSourceSchema (const)",
     "SkillParsed (type)",
     "SkillSchema (const)",
     "SkillTriggerCondition (type)",
