@@ -88,14 +88,16 @@ const OBJ = 'crm_lead';
 const rule = (name: string, condition: string) => ({ type: 'script', name, message: `${name} refused.`, condition });
 const CAP = rule('name_required', "record.name == ''");
 
-async function boot(opts: { partner?: boolean } = {}) {
+async function boot(opts: { partner?: boolean; storedBase?: boolean } = {}) {
   const engine = new ObjectQL();
   const { driver } = makeMemoryDriver();
   engine.registerDriver(driver, true);
   await engine.init();
   engine.registry.registerObject(sysMetadataObject, 'test-package');
   for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any, 'test-package');
-  engine.registerApp({
+  // `storedBase`: the package ships no object; the test saves it through the door.
+  if (opts.storedBase) (engine.registry as any).installPackage({ id: BASE, name: 'crm', version: '1.0.0', namespace: 'crm' }, 'code');
+  else engine.registerApp({
     id: BASE, name: 'crm', version: '1.0.0', namespace: 'crm', type: 'app',
     objects: [{ name: OBJ, label: 'Lead', fields: { name: { name: 'name', label: 'Name', type: 'text' } }, validations: [CAP] }],
   } as any);
@@ -153,6 +155,24 @@ describe('#39738 — the served object read names each validation rule\'s packag
     const execution = (await protocol.getMetaItemForExecution({ type: 'object', name: OBJ }))?.item;
     expect(execution, 'precondition: the execution face answers').toBeTruthy();
     expect('_validationRuleProvenance' in execution, 'the execution face is not decorated').toBe(false);
+  });
+
+  it('the pending-draft read carries none, where the served read of the same object does', async () => {
+    // A stored object: a code object takes no draft (the save door answers ITEM_LOCKED).
+    const { protocol } = await boot({ partner: true, storedBase: true });
+    const body = { name: OBJ, label: 'Lead', sharingModel: 'public_read_write', fields: { name: { name: 'name', label: 'Name', type: 'text' } }, validations: [CAP] };
+    await protocol.saveMetaItem({ type: 'object', name: OBJ, packageId: BASE, item: body });
+    await protocol.saveMetaItem({ type: 'object', name: OBJ, packageId: BASE, mode: 'draft', item: { ...body, label: 'Lead (draft)' } });
+
+    const served = await servedObject(protocol);
+    expect(served._validationRuleProvenance, 'CONTROL: the served read of this object is decorated').toEqual([
+      { name: 'name_required', packageId: BASE, state: 'active' },
+      { name: 'tax_id_set', packageId: PARTNER, state: 'active' },
+    ]);
+
+    const draft = (await protocol.getMetaItem({ type: 'object', name: OBJ, state: 'draft' }))?.item;
+    expect(draft?.label, 'precondition: the draft read answers the pending draft').toBe('Lead (draft)');
+    expect('_validationRuleProvenance' in draft, 'the pending-draft read is not decorated').toBe(false);
   });
 
   it('a published pair rule is reported as the pair\'s, beside the package\'s', async () => {
