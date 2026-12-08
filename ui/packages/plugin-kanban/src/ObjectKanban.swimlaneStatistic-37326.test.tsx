@@ -393,3 +393,36 @@ describe('a swimlane board handed one page draws no column past the page (object
     expect(source.find).toHaveBeenCalledWith('account', expect.objectContaining({ $filter: { id: { $in: ['a3'] } } }));
   });
 });
+
+/**
+ * objectstack#38261 — a swimlane field holding both an empty text (`''`) and
+ * no value. The swimlane read counts both in one no-value group, and the
+ * column lanes put both in one lane (`laneKeyOf`), so the board buckets both
+ * into the one `Uncategorized` row: each row's count is the records it draws.
+ */
+describe('a swimlane board buckets a stored empty text with the records that have no value (objectstack#38261)', () => {
+  const regions: Array<string | null> = [null, '', 'north', null, '', 'north'];
+  const QUERY: Row[] = regions.map((region, i) => ({
+    id: `open-${i}`, name: `open ${i}`, stage: 'open', amount: i, region,
+  }));
+  // The page: one record of each kind; the query holds two of each.
+  const PAGE = QUERY.slice(0, 3);
+
+  it('draws no row of its own for \'\', and the Uncategorized row counts the two kinds it draws, unmarked', async () => {
+    const source = adapter(QUERY);
+    const { container } = mount(source, undefined, { rows: PAGE });
+    await waitFor(() => expect(source.queryGroupHeaders).toHaveBeenCalledTimes(2));
+    // Two rows: Uncategorized (null and '', 4 in the query) and north (2).
+    await waitFor(() => expect(swimlaneCounts(container)).toEqual(['4', '2']));
+    const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')).map((b) => b.textContent ?? '');
+    expect(rows[0]).toContain('Uncategorized');
+    expect(rows[1]).toContain('north');
+  });
+
+  it('CONTROL: handed every record, the two rows count the cards they draw', async () => {
+    const source = adapter(QUERY);
+    const { container } = mount(source, undefined, { rows: QUERY });
+    await waitFor(() => expect(swimlaneCounts(container)).toEqual(['4', '2']));
+    expect(container.querySelectorAll('[role="listitem"]')).toHaveLength(6);
+  });
+});

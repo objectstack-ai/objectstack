@@ -70,6 +70,19 @@ export interface ForgotPasswordFormLabels {
    * address, so it carries no `{email}` hole.
    */
   noDeliveryDescription?: string;
+  /**
+   * The no-delivery screen's line for the administrator, who has no one to
+   * ask: it introduces {@link noDeliveryAdminCommand}. Defaults to "Are you
+   * the administrator? On the computer that runs the system, run:".
+   */
+  noDeliveryAdminHint?: string;
+  /**
+   * The command shown under {@link noDeliveryAdminHint}: the operator's
+   * password reset, run where the database is. Its address placeholder is
+   * localized, never the typed address. Defaults to
+   * "objectstack user set-password <your email>".
+   */
+  noDeliveryAdminCommand?: string;
 }
 
 export interface ForgotPasswordFormProps {
@@ -240,6 +253,9 @@ export function ForgotPasswordForm({
     noDeliveryDescription:
       labels.noDeliveryDescription ??
       "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
+    noDeliveryAdminHint:
+      labels.noDeliveryAdminHint ?? 'Are you the administrator? On the computer that runs the system, run:',
+    noDeliveryAdminCommand: labels.noDeliveryAdminCommand ?? 'objectstack user set-password <your email>',
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -358,6 +374,14 @@ export function ForgotPasswordForm({
           title={emailDeliveryOff ? l.noDeliveryTitle : l.successTitle}
           description={successMsg}
         />
+        {emailDeliveryOff && (
+          <div data-testid="forgot-password-admin-recovery" className="space-y-2 text-center text-sm text-muted-foreground">
+            <p>{l.noDeliveryAdminHint}</p>
+            <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-xs text-foreground">
+              {l.noDeliveryAdminCommand}
+            </code>
+          </div>
+        )}
         {loginUrl && (
           <p className="text-center text-sm text-muted-foreground">
             <LinkComp href={loginUrl} className={`${AUTH_LINK_CLASS} inline-flex items-center ${AUTH_TOUCH_TARGET_CLASS}`}>
