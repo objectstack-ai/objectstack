@@ -230,8 +230,12 @@
  *
  * DIRECT — up to three writes, each by the tool that owns it, each only when
  * owed: post-stamped as a child (handed `OS_FLEET_TRANSPORT=direct`, so it
- * cannot pick a route of its own), `runLabelWrite` handed THIS run's route,
- * then the `PATCH`.
+ * cannot pick a route of its own), `runLabelWrite` handed THIS run's route
+ * and `closes: true` in-process (the `PATCH` that follows is the same act's
+ * close, so label-write's stateless rule lets the last pm-state go; a plain
+ * `label-write.mjs --remove` cannot say it), then the `PATCH`. A close that
+ * then fails leaves a stateless open card, reported as the HALF-WRITE it is
+ * and resumed by a later run under `--stateless`.
  *
  * ## Exit codes — capture them BEFORE any pipe
  *
@@ -1053,7 +1057,10 @@ export async function runCloseCards(options, deps = {}) {
     (async ({ issue, remove }) => {
       const parsed = parseLabelWriteOptions(['--repo', repo, '--issue', String(issue), '--remove', remove.join(',')]);
       if (!parsed.ok) return { exit: EXIT_USAGE, detail: parsed.error };
-      const res = await runLabelWrite(parsed.options, { log: (line) => record(`      ${line}`), route, send: deps.send });
+      // `closes: true` — this strip's own act closes the card (the `PATCH` below), the stateless rule's third exit.
+      // Without it label-write's step ② judges a lone strip and refuses the last pm-state off an open card. In-process
+      // only: `parseOptions` has no spelling for it. `call: deps.call` is undefined live (label-write's own transport).
+      const res = await runLabelWrite({ ...parsed.options, closes: true }, { log: (line) => record(`      ${line}`), route, send: deps.send, call: deps.call });
       return { exit: res.exit, detail: '' };
     });
 
@@ -1422,6 +1429,8 @@ export async function runCloseCards(options, deps = {}) {
 // quiet. The counts are a FLOOR, never an equality.
 // ---------------------------------------------------------------------------
 
+const DIRECT_STRIP_BATTERY =
+  'the direct strip: the REAL label-write in-process, told `closes: true` — a card carrying exactly one pm-state closes on the direct transport, comment → strip → close, each read back';
 const SELF_TEST_BATTERIES = Object.freeze({
   'the CLI: what a typo must never be allowed to mean': 22,
   'the plan file: one card, one reason, one comment file of its own': 12,
@@ -1443,8 +1452,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay miss: a refused, failed or unconfirmed run is read back, never retried, never fallen back from': 8,
   'the stateless close: `--stateless` closes a card carrying NO pm-state — comment → issue_patch, ONE dispatch': 13,
   'the resume: a half-written close sends only what the board still owes — ⛔ never a second closing comment': 27,
+  [DIRECT_STRIP_BATTERY]: 10,
 });
-const SELF_TEST_BATTERY_FLOOR = 20;
+const SELF_TEST_BATTERY_FLOOR = 21;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -1487,9 +1497,12 @@ export function fakeApi(initial = {}) {
 
   const call = async (path, init = {}) => {
     const method = init.method ?? 'GET';
-    const match = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/timeline|\/comments)?/.exec(path);
+    const match = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/timeline|\/comments|\/labels(?:\/([^/?]+))?)?/.exec(path);
     const number = Number(match?.[1]);
-    const kind = match?.[2] === '/timeline' ? 'timeline' : match?.[2] === '/comments' ? 'comments' : method === 'PATCH' ? 'patch' : 'read';
+    // The label verbs label-write's own step ③ sends (POST `/labels`, DELETE `/labels/{name}`), served so a case can
+    // drive the REAL label write in-process rather than the stub, and read back what it did.
+    const onLabels = match?.[2]?.startsWith('/labels');
+    const kind = match?.[2] === '/timeline' ? 'timeline' : match?.[2] === '/comments' ? 'comments' : onLabels ? (method === 'DELETE' ? 'label-delete' : 'label-add') : method === 'PATCH' ? 'patch' : 'read';
     calls.push({ kind, number, method, path, body: init.body ?? null });
 
     // A `null` in a hook queue is a PASS-THROUGH: that call is served by the
@@ -1516,6 +1529,16 @@ export function fakeApi(initial = {}) {
         all = all.filter((c) => Date.parse(c.updated_at ?? c.created_at) >= since);
       }
       return wrap(200, all.slice((page - 1) * size, page * size));
+    }
+    if (kind === 'label-delete') {
+      const name = decodeURIComponent(match[3] ?? '');
+      if (!card.labels.includes(name)) return wrap(404, { message: 'Label does not exist' });
+      card.labels = card.labels.filter((l) => l !== name);
+      return wrap(200, card.labels.map((n) => ({ name: n })));
+    }
+    if (kind === 'label-add') {
+      card.labels = [...new Set([...card.labels, ...(init.body?.labels ?? [])])];
+      return wrap(200, card.labels.map((n) => ({ name: n })));
     }
     if (kind === 'patch') {
       card.state = init.body?.state ?? card.state;
@@ -1608,11 +1631,17 @@ async function driveOffline(options, initial = {}, stubs = {}) {
         posted.push({ issue, file, exit });
         return { exit, id: 900 + issue, url: null, stored: exit === 0, detail: exit === 0 ? '' : 'stubbed refusal' };
       },
-      labelWrite: async ({ issue, remove }) => {
-        const exit = labelExits.length ? labelExits.shift() : 0;
-        labelled.push({ issue, remove, exit });
-        return { exit, detail: exit === 0 ? '' : 'stubbed label refusal' };
-      },
+      // `realLabelWrite`: no stub — the tool's own label step runs, i.e. label-write's `runLabelWrite` in-process
+      // against this same fake board (handed `deps.call`), refusals and read-back included.
+      ...(stubs.realLabelWrite
+        ? {}
+        : {
+            labelWrite: async ({ issue, remove }) => {
+              const exit = labelExits.length ? labelExits.shift() : 0;
+              labelled.push({ issue, remove, exit });
+              return { exit, detail: exit === 0 ? '' : 'stubbed label refusal' };
+            },
+          }),
     },
   );
   return { res, api, posted, labelled, out, sent, text: out.join('\n') };
@@ -1927,7 +1956,7 @@ export async function selfTest() {
   t('the label step builds options label-write`s own parser accepts', lw.ok && lw.options.remove, ['pm:queue']);
   t('…for the card the step is on', lw.options?.issue, 19325);
   const ownSource = readFileSync(SELF_PATH, 'utf8');
-  t('structural: the label write is handed THIS run\'s route, so one decision serves the direct writes', ownSource.includes('runLabelWrite(parsed.options, { log: (line) => record(`      ${line}`), route, send: deps.send })'));
+  t('structural: the label write is handed THIS run\'s route and the in-process `closes`, so one decision serves the direct writes', ownSource.includes('runLabelWrite({ ...parsed.options, closes: true }, { log: (line) => record(`      ${line}`), route, send: deps.send, call: deps.call })'));
   t('structural: the direct comment child is handed THIS run\'s transport, never left to pick its own', ownSource.includes("env: { ...process.env, [TRANSPORT_ENV]: 'direct' }"));
   t('the pack`s comment is post-stamped`s own relay action, and its strip is label-write`s own relayActions', ((packed) => [packed.actions[0], packed.actions[1]])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 9, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }), reason: 'completed' })), [relayAction({ mode: 'comment', number: 9 }, 'b'), ...relayActions({ issue: 9, labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }) })]);
 
@@ -2094,6 +2123,34 @@ export async function selfTest() {
     const directLabel = await driveOffline({ numbers: [87] }, { cards: QUEUED(87, { comments: [PRIOR_COMMENT(87)] }) }, { labelExits: [4] });
     t('…a DIRECT resume whose strip fails is a HALF-WRITE naming the comment as on the board before this run', [directLabel.res.exit, /LANDED: `comment` \(on the board before this run\) · OUTSTANDING: `label`, `close`/.test(directLabel.text)], [EXIT_HALF_WRITE, true]);
     t('⛔ one card, one dispatch, whatever the residue: every resumed pack above was sent exactly once', [half, queued, deep, gone, failed].map((r) => r.sent.length), [1, 1, 1, 1, 1]);
+  }
+
+  // ── the direct strip: label-write itself, not its stub ────────────────────
+  // Every other direct-transport case stubs the label step, which is how a strip label-write's stateless rule
+  // refuses (the last pm-state off an OPEN card) stayed invisible here: the default mode could not close a card
+  // carrying exactly one pm-state on the direct transport at all.
+  battery(DIRECT_STRIP_BATTERY);
+  {
+    const direct = await driveOffline({ numbers: [101] }, { cards: QUEUED(101) }, { realLabelWrite: true });
+    t('⭐ default mode, direct transport, a card carrying exactly one pm-state: exit 0, closed', [direct.res.exit, direct.res.counts.closed], [EXIT_OK, 1]);
+    t('…the board reads closed under the row`s reason, the state gone and the other labels kept', [direct.api.cards.get(101).state, direct.api.cards.get(101).state_reason, direct.api.cards.get(101).labels], ['closed', 'not_planned', ['tooling']]);
+    t('…comment first, then the strip as label-write`s directed DELETE, then the close — no other write', [direct.posted.length, direct.api.calls.filter((c) => c.method !== 'GET').map((c) => c.kind)], [1, ['label-delete', 'patch']]);
+    t('…label-write`s step ② passed on the in-process `closes`, and its own step ④ read the strip back', [/② stateless — passes on the caller's in-process `closes`/.test(direct.text), /④ 回读 — 1 label\(s\): `tooling`/.test(direct.text)], [true, true]);
+    t('…and the close was read back from the PATCH answer', /#101 → closed not_planned 1001/.test(direct.text));
+
+    const plain = fakeApi({ cards: QUEUED(102) });
+    const plainRun = await runLabelWrite(parseLabelWriteOptions(['--repo', 'objectstack-ai/objectstack', '--issue', '102', '--remove', 'pm:queue']).options, { call: plain.call, route: DIRECT_ROUTE, log: () => {} });
+    t('⭐ the same strip WITHOUT `closes` — a plain `label-write.mjs --remove pm:queue` on an open card — is still refused at step ②, zero writes', [plainRun.exit, plainRun.stoppedAt, plain.calls.filter((c) => c.method !== 'GET').length, plain.cards.get(102).labels], [EXIT_USAGE, 2, 0, ['pm:queue', 'tooling']]);
+
+    const closeDenied = await driveOffline({ numbers: [103] }, { cards: QUEUED(103), hooks: { patch: [{ status: 403, json: { message: 'Resource not accessible' } }] } }, { realLabelWrite: true });
+    t('a close refused after the real strip is the HALF-WRITE it is: exit 4, comment and label landed', [closeDenied.res.exit, /LANDED: `comment`, `label`/.test(closeDenied.text)], [EXIT_HALF_WRITE, true]);
+    t('…the card left open with no pm-state — the shape a later `--stateless` run resumes as the close alone', [closeDenied.api.cards.get(103).state, closeDenied.api.cards.get(103).labels], ['open', ['tooling']]);
+
+    const twoCards = await driveOffline({ numbers: [104, 105] }, { cards: { ...QUEUED(104), ...QUEUED(105, { labels: ['pm:queue'] }) } }, { realLabelWrite: true });
+    t('two cards in one run both close — a card whose ONLY label is its state included', [twoCards.res.exit, twoCards.api.cards.get(104).state, twoCards.api.cards.get(105).state, twoCards.api.cards.get(105).labels], [EXIT_OK, 'closed', 'closed', []]);
+
+    const relayStill = await driveOffline({ numbers: [106] }, { cards: QUEUED(106) }, { route: dispatchRoute(), relay: 'success', realLabelWrite: true });
+    t('the relay transport is untouched: still ONE dispatch, no direct label write', [relayStill.res.exit, relayStill.sent.length, relayStill.api.calls.some((c) => c.kind === 'label-delete')], [EXIT_OK, 1, false]);
   }
 
   // The floor runs BEFORE the verdict, so a success line can only be printed by
