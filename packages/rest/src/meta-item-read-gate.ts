@@ -65,7 +65,7 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
+import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
 import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
@@ -436,12 +436,17 @@ export interface DocsAudience {
     /** Whether the book's OWN audience admits this caller — the gate on the whole tree. */
     admitsBook(book: Book): boolean;
     /**
-     * The per-doc predicate over `corpus`: the doc's effective audience (the
-     * union over the books claiming it; unclaimed or absent from the corpus →
-     * `org`) admits this caller. Build it once per corpus and ask it per doc —
-     * building it resolves every book against the whole corpus.
+     * The per-doc verdicts over `corpus` — the spec's
+     * {@link DocAudienceReader}: a doc's effective audience (the union over
+     * the books claiming it; unclaimed → `org`) admits this caller. A served
+     * doc is asked by its identity ({@link docIdentityOf}: its owning package
+     * and its name), so a package book's claim never reaches the
+     * environment's own doc of the same name; a tree entry or a book's page
+     * by name; a nav `doc` target as the bare address it opens. Build it once
+     * per corpus and ask it per doc — building it resolves every book against
+     * the whole corpus.
      */
-    docReader(corpus: ResolverDoc[]): (docName: unknown) => boolean;
+    docReader(corpus: ResolverDoc[]): DocAudienceReader;
     /**
      * `book` resolved over `docs`, narrowed to the entries this caller may read
      * — exactly the body `GET /meta/book/:name/tree` serves once the book's own
@@ -453,7 +458,7 @@ export interface DocsAudience {
     readableTree(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
-        canRead?: (docName: unknown) => boolean,
+        canRead?: DocAudienceReader,
     ): ResolvedBook;
     /**
      * The book's PAGES this caller may read: the docs `book` claims over
@@ -465,7 +470,7 @@ export interface DocsAudience {
     readablePages(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
-        canRead?: (docName: unknown) => boolean,
+        canRead?: DocAudienceReader,
     ): string[];
 }
 
@@ -621,6 +626,20 @@ export function docCorpusOf(list: readonly any[]): ResolverDoc[] {
 }
 
 /**
+ * [ADR-0046 §6.7] A served doc's identity — the envelope it is served under:
+ * its stamped `_packageId` (absent: the environment's own doc, bound to no
+ * package) and its name. The audience a read gives a doc is that doc's, never
+ * a namesake's: a package book's claim reaches its own package's doc only.
+ */
+function docIdentityOf(doc: any): { name: string; packageId?: string } {
+    const packageId = typeof doc?._packageId === 'string' && doc._packageId.length > 0 ? doc._packageId : undefined;
+    return { name: doc?.name, ...(packageId ? { packageId } : {}) };
+}
+
+/** The reader of the fast path: every doc's effective audience admits the caller. */
+const READS_EVERY_DOC: DocAudienceReader = { name: () => true, doc: () => true, address: () => true };
+
+/**
  * A `getMetaItems` list read that REPORTS a thrown read as `{ fault }`
  * rather than swallowing it. The two docs-audience reads below go through
  * here so each caller chooses HOW an unreadable gate input fails closed —
@@ -770,7 +789,7 @@ export async function resolveDocsAudience(
     books: readonly any[],
 ): Promise<DocsAudience> {
     const {
-        audienceAllows, docAudienceAllows, resolveDocAudiences, resolveBookTree, resolveBookClaimedDocs,
+        audienceAllows, resolveDocAudienceReader, resolveBookTree, resolveBookClaimedDocs,
         deriveImplicitPackageBook,
     } = await import('@objectstack/spec/system');
     const setGated = anyPermissionSetAudience(books);
@@ -781,10 +800,18 @@ export async function resolveDocsAudience(
         needSystemPermissions: capabilityGated,
     });
     const allReadable = caller.authenticated && !gated;
-    const docReader = (corpus: ResolverDoc[]): ((docName: unknown) => boolean) => {
-        if (allReadable) return () => true;
-        const audiences = resolveDocAudiences(books as any, corpus);
-        return (docName: unknown) => docAudienceAllows(audiences.get(docName as string), caller);
+    const docReader = (corpus: ResolverDoc[]): DocAudienceReader => {
+        if (allReadable) return READS_EVERY_DOC;
+        const reader = resolveDocAudienceReader(books as any, corpus, caller);
+        // Untyped stored documents and nav entries reach here: a target that
+        // is not a name names no doc a caller could be served, so it is read
+        // as `org` — the resolver's own default for a doc it has no entry for.
+        const named = (n: unknown): n is string => typeof n === 'string';
+        return {
+            name: (n) => (named(n) ? reader.name(n) : reader.name('')),
+            doc: (d) => (named(d?.name) ? reader.doc(d) : reader.name('')),
+            address: (n) => (named(n) ? reader.address(n) : reader.name('')),
+        };
     };
     return {
         caller,
@@ -803,17 +830,21 @@ export async function resolveDocsAudience(
             // part of the narrowing, not of the tree.
             if (allReadable) return tree;
             const read = canRead ?? docReader(docs);
+            // An entry is the doc THIS book resolved its name to, and the
+            // name's union admits exactly what that doc's own audience does
+            // for a page this book claims (the caller passed the book's own
+            // audience) and for an *Uncategorized* orphan (claimed by no book).
             tree.groups = tree.groups
                 .map((g) => ({
                     ...g,
-                    entries: g.entries.filter((e) => !e.doc || read(e.doc)),
+                    entries: g.entries.filter((e) => !e.doc || read.name(e.doc)),
                 }))
                 .filter((g) => g.entries.some((e) => e.doc || e.href));
             return tree;
         },
         readablePages: (book, docs, canRead) => {
             const read = canRead ?? docReader(docs);
-            return [...resolveBookClaimedDocs(book, docs, book._packageId)].filter((name) => read(name));
+            return [...resolveBookClaimedDocs(book, docs, book._packageId)].filter((name) => read.name(name));
         },
     };
 }
@@ -1587,7 +1618,8 @@ export async function resolveNavDocAudience(
             if (!audience.admitsBook(book)) return false;
             if (docName === undefined) return audience.readablePages(book, corpus, canRead).length > 0;
         }
-        return canRead(docName);
+        // The entry opens the doc at the address its name alone names.
+        return canRead.address(docName);
     };
 }
 
@@ -1907,12 +1939,12 @@ export function createMetaItemReadGate(
         // A doc's effective audience reads its NAME against the books that
         // claim it — never its body — so the verdict is the same for every
         // version of it, and the inputs are resolved once.
-        let reader: Promise<{ caller: AudienceCaller; canRead: (docName: unknown) => boolean }> | undefined;
+        let reader: Promise<{ caller: AudienceCaller; canRead: DocAudienceReader }> | undefined;
         const resolveReader = () => (reader ??= (async () => {
             const books = await fetchAudienceBooks(sources);
             const audience = await resolveDocsAudience(sources, books);
             // No gated book anywhere → org suffices.
-            if (audience.allReadable) return { caller: audience.caller, canRead: () => true };
+            if (audience.allReadable) return { caller: audience.caller, canRead: READS_EVERY_DOC };
             const read = await readDocCorpus(sources);
             if ('fault' in read) throw read.fault;
             return { caller: audience.caller, canRead: audience.docReader(read.items) };
@@ -1922,7 +1954,9 @@ export function createMetaItemReadGate(
             // [#5563] `audience` is read off the DOCUMENT, never an
             // envelope — an envelope's name-less shape would grant everyone.
             const { caller, canRead } = await resolveReader();
-            return canRead(document?.name) ? serve(document) : refuse(docsAudienceRefusal(caller));
+            // The doc is judged as it is SERVED: its own package and its name
+            // ({@link docIdentityOf}), so a namesake's book never opens it.
+            return canRead.doc(docIdentityOf(document)) ? serve(document) : refuse(docsAudienceRefusal(caller));
         };
     }
 
@@ -2105,7 +2139,7 @@ export function createMetaListReadGate(
             if (audience.allReadable) return items;
             // The corpus is the listed docs themselves.
             const canRead = audience.docReader(docCorpusOf(items));
-            return items.filter((d: any) => !!d && typeof d === 'object' && canRead(d.name));
+            return items.filter((d: any) => !!d && typeof d === 'object' && canRead.doc(docIdentityOf(d)));
         };
     }
 

@@ -10,6 +10,7 @@ import {
   audienceAllows,
   resolveBookClaimedDocs,
   resolveDocAudiences,
+  resolveDocAudienceReader,
   docAudienceAllows,
   ResolvedEntrySchema,
   ResolvedGroupSchema,
@@ -524,6 +525,74 @@ describe('resolveDocAudiences — union over claiming books (§6.7)', () => {
   it('an unknown doc (absent from the corpus map) gets the org default', () => {
     expect(docAudienceAllows(undefined, { authenticated: true })).toBe(true);
     expect(docAudienceAllows(undefined, { authenticated: false })).toBe(false);
+  });
+});
+
+describe('resolveDocAudienceReader — a book\'s audience claim reaches only the doc it resolves to (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const NAME = 'shared_doc';
+  const own: ResolverDoc = { name: NAME, label: 'alpha doc', packageId: PKG };
+  const environments: ResolverDoc = { name: NAME, label: 'environment doc' };
+  const pinning = (audience: Book['audience'], packageId?: string, name = 'alpha_manual'): Book & { packageId?: string } => ({
+    name, audience, groups: [{ key: 'start', label: 'Start', pages: [NAME] }], ...(packageId ? { packageId } : {}),
+  });
+  const anonymous = { authenticated: false };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  const orders: Array<[string, ResolverDoc[]]> = [
+    ['package doc listed first', [own, environments]],
+    ['environment doc listed first', [environments, own]],
+  ];
+
+  it.each(orders)('a package book\'s public claim reaches only its own package\'s doc (%s)', (_, corpus) => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], corpus, anonymous);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: null })).toBe(false);
+    // The bare address serves the environment's own doc.
+    expect(reader.address(NAME)).toBe(false);
+    // The book's tree lists its own package's doc, never the namesake.
+    expect(resolveBookTree(pinning('public', PKG), corpus, PKG).groups[0]!.entries).toEqual([
+      { doc: NAME, label: 'alpha doc', description: undefined },
+    ]);
+  });
+
+  it.each(orders)('a package book\'s rule claims its own package\'s doc of a shared name, not the namesake (%s)', (_, corpus) => {
+    const book = { name: 'alpha_manual', audience: 'public' as const, packageId: PKG, groups: [{ key: 'all', label: 'All', include: 'shared_*' }] };
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.doc({ name: NAME })]).toEqual([true, false]);
+    expect(resolveBookTree(book, corpus, PKG).groups[0]!.entries.map((e) => e.label)).toEqual(['alpha doc']);
+  });
+
+  it('the environment\'s own doc, absent from the corpus, is judged as its own: unclaimed, so org', () => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], [own], anonymous);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+  });
+
+  it.each(orders)('an environment book\'s gate on its own doc is not opened by a package book claiming the name (%s)', (_, corpus) => {
+    const books = [pinning('org', PKG), pinning({ permissionSet: 'env_ops' }, undefined, 'env_manual')];
+    const reader = resolveDocAudienceReader(books, corpus, member);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.address(NAME)).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+    // The name's union is the union over both docs, as before.
+    expect(resolveDocAudiences(books, corpus).get(NAME)).toEqual(['org', { permissionSet: 'env_ops' }]);
+    expect(reader.name(NAME)).toBe(true);
+  });
+
+  it('a verdict never admits what the name\'s union refuses', () => {
+    // A package-gated doc served without its stamp is not opened by being unclaimed.
+    const reader = resolveDocAudienceReader([pinning({ permissionSet: 'alpha_ops' }, PKG)], [own], member);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(false);
+    expect(reader.doc({ name: NAME })).toBe(false);
+  });
+
+  it('CONTROL: with no namesake, a package book\'s claim and the bare address read the package\'s doc', () => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], [own], anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.address(NAME), reader.name(NAME)]).toEqual([true, true, true]);
+    // A name the corpus does not hold reads org.
+    expect(reader.address('missing_doc')).toBe(false);
+    expect(resolveDocAudienceReader([], [], member).address('missing_doc')).toBe(true);
   });
 });
 
