@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useAuth } from '@object-ui/auth';
+import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import {
@@ -28,12 +28,25 @@ import { AuthLayout } from './AuthLayout';
 /** A phone (below `sm`) gets the 44 px touch-target floor; wider screens keep 40 px. */
 const PHONE_TARGET_CLASS = 'min-h-[44px] sm:min-h-0';
 
+/** The line under the new-password field stating the served minimum. */
+const RULE_HINT_ID = 'new-password-rule';
+
 export function ResetPasswordPage() {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const token = params.get('token');
   const { resetPassword } = useAuth();
+  // The length rule the server serves (objectstack#40443): stated under the
+  // field and checked before submit; absent, the field keeps the minimum of 8.
+  const { rule } = usePasswordLengthRule();
+  // The check before submit names the served bounds. A server length refusal
+  // means the rule moved since the config was read, so it names no number.
+  const ruleRefusals = passwordDoorRefusalMessages(t, rule);
+  const refusals = passwordDoorRefusalMessages(t);
+  const ruleHint = rule.served
+    ? t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })
+    : undefined;
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -47,6 +60,13 @@ export function ResetPasswordPage() {
           defaultValue: 'Passwords do not match',
         }),
       );
+      return;
+    }
+    const lengthProblem = servedPasswordLengthProblem(newPassword, rule);
+    const lengthRefusal =
+      lengthProblem && ruleRefusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
+    if (lengthRefusal) {
+      toast.error(lengthRefusal);
       return;
     }
     if (!token) {
@@ -71,7 +91,7 @@ export function ResetPasswordPage() {
       const code = (err as Error & { code?: string }).code;
       toast.error(
         t('auth.resetPassword.failed', { defaultValue: 'Reset failed' }),
-        { description: (code && passwordDoorRefusalMessages(t)[code]) || (err as Error).message },
+        { description: (code && refusals[code]) || (err as Error).message },
       );
     } finally {
       setSubmitting(false);
@@ -118,10 +138,16 @@ export function ResetPasswordPage() {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={rule.min}
+                  aria-describedby={ruleHint ? RULE_HINT_ID : undefined}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                 />
+                {ruleHint ? (
+                  <p id={RULE_HINT_ID} className="text-xs text-muted-foreground">
+                    {ruleHint}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="confirm-password">
@@ -135,7 +161,7 @@ export function ResetPasswordPage() {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={rule.min}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                 />

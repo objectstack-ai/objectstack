@@ -153,6 +153,7 @@ import {
   NotificationChannelField,
 } from '../widgets/RegistryRefField';
 import { QuietHoursField } from '../widgets/QuietHoursField';
+import { LocaleTagField } from '../widgets/LocaleTagField';
 
 /* ════════════════════════════════════════════════════════════════════════════
  * Every registered field widget, both hosts
@@ -220,6 +221,7 @@ const WIDGETS: Record<string, ComponentType<any>> = {
   'notification-topic': NotificationTopicField,
   'notification-channel': NotificationChannelField,
   'quiet-hours': QuietHoursField,
+  'locale-tag': LocaleTagField,
 };
 
 /** Option widgets render an "unfillable" placeholder unless offered a list. */

@@ -96,6 +96,15 @@ describe('sys_notification_preference topic / channel help (#25346)', () => {
         expect(templateFields.channel?.maxLength).toBe(64);
     });
 
+    it('the template locale declares the pick-or-type locale input, and nothing else moves (#39660)', () => {
+        // The console suggests the deployment's languages and still takes any
+        // tag; the field stays `text`, bounded 16, with the declared default.
+        expect(templateFields.locale?.widget).toBe('locale-tag');
+        expect(templateFields.locale?.type).toBe('text');
+        expect(templateFields.locale?.maxLength).toBe(16);
+        expect(templateFields.locale?.defaultValue).toBe('en');
+    });
+
     it('quiet_hours declares the quiet-hours widget and stays a json field (#31426)', () => {
         expect(fields.quiet_hours?.widget).toBe('quiet-hours');
         expect(fields.quiet_hours?.type).toBe('json');

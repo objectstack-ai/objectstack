@@ -54,6 +54,8 @@ for i in 1 2 3 4 5; do
 done
 "$REAL_GIT" -C "$up" branch release-x
 "$REAL_GIT" -C "$up" tag v0.0.1
+# file:// serves a blob:none filter only where the upstream allows it.
+"$REAL_GIT" -C "$up" config uploadpack.allowFilter true
 
 # ── the stub: `git fetch` plays the attempt's line of $STUB_PLAN ────────────
 bin="$FIX/bin"
@@ -139,11 +141,15 @@ echo "-- healthy: one attempt, real unshallow, main fetched, no tags"
 run_case healthy ok
 check "healthy exits 0" '[ "$rc" = 0 ]'
 check "healthy takes one attempt" '[ "$attempts" = 1 ]'
-check "healthy fetch args" '[ "$argv1" = "fetch --progress --no-tags --unshallow origin $(head_of main) +refs/heads/main:refs/remotes/origin/main" ]'
+check "healthy fetch args" '[ "$argv1" = "fetch --progress --no-tags --unshallow --filter=blob:none origin $(head_of main) +refs/heads/main:refs/remotes/origin/main" ]'
 check "healthy clone is no longer shallow" '[ "$("$REAL_GIT" -C "$ws" rev-parse --is-shallow-repository)" = false ]'
 check "healthy clone has all 5 commits" '[ "$("$REAL_GIT" -C "$ws" rev-list --count HEAD)" = 5 ]'
 check "healthy fetched no tag" '[ -z "$("$REAL_GIT" -C "$ws" tag)" ]'
-check "healthy prints the History line" 'grep -q "^History: 5 commit(s) behind HEAD, shallow=false, no tags" <<< "$out"'
+check "healthy prints the History line" 'grep -q "^History: 5 commit(s) behind HEAD, shallow=false, promisor=true, no tags" <<< "$out"'
+check "healthy clone made origin a blob:none promisor" '[ "$("$REAL_GIT" -C "$ws" config remote.origin.partialclonefilter)" = blob:none ]'
+check "healthy clone holds no blob of an older commit" '[ "$("$REAL_GIT" -C "$ws" rev-list --objects --missing=print HEAD~4 | grep -c "^?")" = 1 ]'
+check "healthy clone reads an older blob on demand" '[ "$("$REAL_GIT" -C "$ws" show HEAD~4:f)" = 1 ]'
+check "healthy merge-base answers as on a full clone" '[ "$("$REAL_GIT" -C "$ws" merge-base HEAD~4 refs/remotes/origin/main)" = "$("$REAL_GIT" -C "$up" rev-list --max-parents=0 main)" ]'
 check "healthy prints no warning" '! grep -q "::warning::" <<< "$out"'
 check "healthy hands git the low-speed defaults (1000 B/s for 120 s)" '[ "$env1" = "1000 120" ]'
 check "healthy names the bound once" '[ "$(grep -c "^Each attempt ends when it moves under 1000 bytes/s for 120s (curl) or writes nothing for 2s, and is retried.$" <<< "$out")" = 1 ]'
@@ -155,15 +161,16 @@ check "preset hands git the workflow's values" '[ "$env1" = "5 7" ]'
 
 echo "-- a PR into another branch fetches that branch too; a PR into main does not repeat main"
 run_case pr-release ok shallow release-x
-check "PR into release-x adds its refspec" '[ "$argv1" = "fetch --progress --no-tags --unshallow origin $(head_of main) +refs/heads/main:refs/remotes/origin/main +refs/heads/release-x:refs/remotes/origin/release-x" ]'
+check "PR into release-x adds its refspec" '[ "$argv1" = "fetch --progress --no-tags --unshallow --filter=blob:none origin $(head_of main) +refs/heads/main:refs/remotes/origin/main +refs/heads/release-x:refs/remotes/origin/release-x" ]'
 check "PR into release-x has the remote ref" '"$REAL_GIT" -C "$ws" rev-parse -q --verify refs/remotes/origin/release-x > /dev/null'
 run_case pr-main ok shallow main
-check "PR into main fetches main once" '[ "$argv1" = "fetch --progress --no-tags --unshallow origin $(head_of main) +refs/heads/main:refs/remotes/origin/main" ]'
+check "PR into main fetches main once" '[ "$argv1" = "fetch --progress --no-tags --unshallow --filter=blob:none origin $(head_of main) +refs/heads/main:refs/remotes/origin/main" ]'
 
 echo "-- a full clone is not asked to unshallow"
 run_case full ok full
 check "full clone exits 0" '[ "$rc" = 0 ]'
 check "full clone fetch has no --unshallow" '[ "$argv1" = "fetch --progress --no-tags origin $(head_of main) +refs/heads/main:refs/remotes/origin/main" ]'
+check "full clone is not made a promisor" '[ -z "$("$REAL_GIT" -C "$ws" config --get remote.origin.promisor)" ]'
 
 echo "-- #34561: a silent hang is killed with its process group and retried"
 run_case hang-then-ok hang,ok
@@ -187,7 +194,10 @@ check "slow exits 0" '[ "$rc" = 0 ]'
 check "slow takes one attempt" '[ "$attempts" = 1 ]'
 check "slow ran longer than the stall bound" '[ "$elapsed" -ge 4 ]'
 check "slow prints no warning" '! grep -q "::warning::" <<< "$out"'
-check "slow prints one line for its progress phase" '[ "$(grep -c "^Receiving objects:" <<< "$out")" = 1 ]'
+# The stub's five progress updates collapse to one line. Counted on the stub's
+# own spelling: a blob:none pack from file:// prints `remote: Total` between
+# them and real git's closing `Receiving objects: 100%`, which is a second phase line.
+check "slow prints one line for its progress phase" '[ "$(grep -cE "^Receiving objects:  [0-9]0% " <<< "$out")" = 1 ]'
 check "slow names its phase live, once" '[ "$(grep -cE "^fetch-history: \+[0-9]+s Receiving objects$" <<< "$out")" = 1 ]'
 
 echo "-- #34994: a fetch that keeps printing server progress but gets no pack is ended by curl and retried"

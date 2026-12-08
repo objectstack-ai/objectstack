@@ -62,7 +62,10 @@ The scaffolder (`create-objectstack`) does four things:
    package name, the manifest `name`/`displayName`, and a **namespace** derived
    from your project name (`my-app` → `my_app`). Every object in the template is
    renamed to carry that prefix (`my_app_company`), and every reference to it
-   with it, which is what `os validate` later enforces.
+   with it, which is what `os validate` later enforces. It asks which
+   languages the project uses (suggesting your system language) and keeps only
+   those, the first as the default; `--locale zh-Hans,en` answers without the
+   question, and a non-interactive run keeps every language.
 2. **Installs dependencies** (pnpm if available, otherwise npm).
 3. **Installs the AI skills bundle for one coding agent** from the
    `@objectstack/skills` package, at your installed `@objectstack/spec`'s

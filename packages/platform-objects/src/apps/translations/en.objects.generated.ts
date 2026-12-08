@@ -959,7 +959,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Placement Business Unit",
-        help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree."
+        help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree. A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it."
       },
       positions: {
         label: "Placement Positions",
@@ -1055,6 +1055,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "Invite link"
           }
         }
+      },
+      admit_invitation: {
+        label: "Add to Organization Directly",
+        confirmText: "For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. They join this organization with the invitation's role, and the invitation is marked accepted. Their address stays unverified; they get in after signing in again. If no account uses this address yet, use Create User instead.",
+        successMessage: "{{ result.email }} was added to the organization. They get in after signing in again."
       },
       accept_invitation: {
         label: "Accept Invitation",
@@ -1188,7 +1193,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       parent_business_unit_id: {
         label: "Parent Business Unit",
-        help: "The unit this one sits under. Leave empty for a top-level unit. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted."
+        help: "The unit this one sits under. Leave empty for a top-level unit. It cannot be the unit itself or a unit below it. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted."
       },
       timezone: {
         label: "Timezone",

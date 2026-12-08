@@ -117,4 +117,14 @@ export const fr: TranslationData = {
       description: 'Entreprises, contacts et articles d\'aide, avec les tâches et notes de la plateforme dans le menu.',
     },
   },
+  permissions: {
+    blank_member: {
+      label: 'Membres de l\'application de démarrage',
+      description: 'Consulte, crée et modifie les entreprises, contacts et articles d\'aide.',
+    },
+    blank_staff: {
+      label: 'Personnel de l\'application de démarrage',
+      description: 'Consulte et exporte les entreprises, contacts et articles d\'aide.',
+    },
+  },
 };

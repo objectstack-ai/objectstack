@@ -1644,6 +1644,8 @@ const zh = {
     viewAll: '查看全部',
     new: '新建',
     add: '添加',
+    // 相关列表「添加」被拒:对象的 API 不提供关联所用的写入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '这里不能直接关联已有的{{object}}记录：应用不允许对{{object}}做这类修改。如确需关联，请联系管理员。',
     activity: '动态',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -2552,6 +2554,15 @@ const zh = {
       invalidFormat: '{{setting}}的格式不正确。',
       invalidFormatHelp: '{{setting}}的格式不正确。{{help}}',
       invalidFormatPick: '请从列表中选择{{setting}}。',
+      logoUpload: '上传图片',
+      logoUploading: '正在上传…',
+      logoUploadHint: 'PNG、JPG、WebP 或 SVG，不超过 1 MB。',
+      logoUploaded: '已上传。保存后即用作 Logo。',
+      logoRefusedType: '请选择 PNG、JPG、WebP 或 SVG 图片。',
+      logoRefusedSize: 'Logo 不能超过 1 MB。',
+      logoRefusedContent: '此文件的内容与文件名所示的图片类型不符。请选择 PNG、JPG、WebP 或 SVG 图片。',
+      logoUploadFailed: '图片上传失败：{{error}}',
+      logoUploadIncomplete: '上传未完成，Logo 未更改。请重试。',
     },
     firstRunChecklist: {
       title: '完成初始设置',
@@ -3346,6 +3357,11 @@ const zh = {
         twoFactorLocked: '失败次数过多，您的账户已被暂时锁定，请稍后再试。',
         managedPasswordSignIn: "此部署通过其身份提供方登录，这里不能使用密码。请点击上方的身份提供方按钮登录。",
         managedPasswordReset: "此部署通过其身份提供方登录，这里不设置也不重置密码。请在登录页点击身份提供方按钮登录。",
+        invalidOrigin: "本系统不接受从当前页面地址发起的登录。请改用 {{url}} 打开此页面后重试。",
+        invalidOriginNoUrl: "本系统不接受从当前页面地址发起的登录。请使用管理员提供的地址打开本系统后重试。",
+        accountDisabled: "你的账号已被停用，无法登录。请联系管理员重新启用。",
+        passwordTooShort: "该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。",
+        passwordTooLong: "该密码超过了本系统允许的长度。请设置更短的密码。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3405,6 +3421,14 @@ const zh = {
         terms: '条款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 个字符。',
+      tooShort: '密码太短，请至少使用 {{min}} 个字符。',
+      tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
     register: {
       title: '创建账户',
       description: '创建账号，开始搭建。',
@@ -3416,11 +3440,11 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少8个字符）',
+      passwordPlaceholder: '创建密码（至少{min}个字符）',
       confirmPasswordLabel: '确认密码',
       confirmPasswordPlaceholder: '确认您的密码',
       passwordMismatchError: '两次输入的密码不一致',
-      passwordTooShortError: '密码至少需要8个字符',
+      passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
       emailRequiredError: '请输入邮箱地址',
       emailInvalidError: '请输入有效的邮箱地址，例如 name@example.com',
@@ -3451,6 +3475,8 @@ const zh = {
         emailDomainNotAllowed: '该邮箱的域名不允许在此注册，请使用组织邮箱，或联系管理员获取邀请。',
         invitationSentTo: '此邀请发送至 {{email}}，请使用该邮箱注册以接受邀请。',
         invitationAddressOnly: '此邀请只能由收到邀请的邮箱接受，请使用该邮箱注册。',
+        invalidOrigin: "本系统不接受从当前页面地址发起的注册。请改用 {{url}} 打开此页面后重试。",
+        invalidOriginNoUrl: "本系统不接受从当前页面地址发起的注册。请使用管理员提供的地址打开本系统后重试。",
       },
       verifyInbox: {
         title: '请检查您的邮箱',
@@ -4257,6 +4283,7 @@ const zh = {
       relativeMinutesAgo: '{{count}} 分钟前',
       relativeHoursAgo: '{{count}} 小时前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '元数据',
@@ -6165,6 +6192,24 @@ const zh = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重试',
     refresh: '刷新',
+    // objectstack#39833 — 岗位设置页上的岗位成员区块(PositionHoldersSection)。
+    holders: {
+      title: '岗位成员',
+      add: '添加成员',
+      remove: '移除',
+      empty: '此岗位还没有成员。',
+      pickTitle: '选择要分配此岗位的组织成员（已担任此岗位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '邮箱',
+      noMembers: '本组织还没有可分配的成员。',
+      allMembersHold: '本组织的成员都已担任此岗位。',
+      membersFailed: '无法读取本组织的成员。',
+      removeTitle: '将 {{name}} 从此岗位移除？',
+      removeBody: '{{name}} 将不再是此岗位的成员，也不再获得它分配的权限集。之后可以再次添加。',
+      addFailed: '分配失败，请重试。',
+      removeFailed: '移除失败，请重试。',
+      loadFailed: '无法读取岗位成员。',
+    },
   },
   element: {
     number: {

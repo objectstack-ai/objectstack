@@ -959,7 +959,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "配属先ビジネスユニット",
-        help: "承認時に招待されたユーザーが配属されるビジネスユニット。発行者の委任されたサブツリー内にある必要があります。"
+        help: "承認時に招待されたユーザーが配属されるビジネスユニット。発行者の委任されたサブツリー内にある必要があります。保留中の招待の配属先になっているビジネスユニットは、その招待を取り消すか別のユニットに変更するまで削除できません。承認済み、辞退済み、取り消し済み、期限切れの招待は削除を妨げません。"
       },
       positions: {
         label: "配属先ポジション",
@@ -1055,6 +1055,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "招待リンク"
           }
         }
+      },
+      admit_invitation: {
+        label: "組織に直接追加",
+        confirmText: "このアドレス（{{ record.email }}）ですでにアカウントを登録した人が対象です。まず、このアカウントを登録したのが招待した本人であることを確認してください。確認すると、相手は招待のロールでこの組織に参加し、招待は承認済みになります。相手のアドレスは未確認のままで、再度サインインすると組織に入れます。このアドレスのアカウントがまだない場合は、「ユーザーを作成」を使ってください。",
+        successMessage: "{{ result.email }} を組織に追加しました。再度サインインすると組織に入れます。"
       },
       accept_invitation: {
         label: "招待を受諾",
@@ -1188,7 +1193,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       parent_business_unit_id: {
         label: "親ビジネスユニット",
-        help: "組織ツリーの自己参照。null = テナントのルート。子ユニットが残っているユニットは、子ユニットを別の親に付け替えるか削除するまで削除できません。"
+        help: "組織ツリーの自己参照。null = テナントのルート。ユニット自身やその配下のユニットを親にすることはできません。子ユニットが残っているユニットは、子ユニットを別の親に付け替えるか削除するまで削除できません。"
       },
       timezone: {
         label: "タイムゾーン",

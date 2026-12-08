@@ -93,6 +93,7 @@ const REFUSALS: ReadonlyArray<readonly [string, string, string]> = [
   ['tel: (not admitted)', 'tel:+15551234', ' opens with `tel:`, a scheme a url target never opens.'],
   ['vbscript:', 'vbscript:x', ' opens with `vbscript:`, a scheme a url target never opens.'],
   ['ftp:', 'ftp://example.com/f', ' opens with `ftp:`, a scheme a url target never opens.'],
+  ['a scheme spelled like an inherited object member', 'constructor:x', ' opens with `constructor:`, a scheme a url target never opens.'],
   ['a scheme spelled in capitals', 'JavaScript:alert(1)', ' opens with `JavaScript:`, a scheme a url target never opens.'],
   ['http: with no slashes', 'http:example.com', ' opens with `http:` but not `http://`.'],
   ['https: with one slash', 'https:/example.com', ' opens with `https:` but not `https://`.'],

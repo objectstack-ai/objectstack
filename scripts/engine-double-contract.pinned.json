@@ -4432,6 +4432,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/organization-admit-invitation.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/organization-admit-invitation.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/organization-admit-invitation.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/organization-delete.test.ts",
       "verb": "delete",
       "pinned": 1

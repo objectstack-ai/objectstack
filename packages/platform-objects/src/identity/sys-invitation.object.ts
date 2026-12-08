@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { PLATFORM_ADMIN_USERS_GATE } from './platform-admin-action-gate.js';
 import { F } from '@objectstack/spec/shared';
 import {
   BUILTIN_MEMBERSHIP_ROLE_OPTIONS,
@@ -245,6 +246,55 @@ export const SysInvitation = ObjectSchema.create({
       // ADR-0011 identity-actions note, bucket H: human-only, no `ai` block.
       // It answers the accept link, a bearer credential.
     },
+    {
+      // ADR-0093 D1 amendment, "or a platform administrator adds it" (ruling
+      // record 7520317234): the way in for an invitee who already registered
+      // but cannot accept, because accepting needs a verified address and a
+      // deployment without mail verifies none. plugin-auth's
+      // `organization/admit-invitation` adds the account the invitation names
+      // with the invitation's role, organization and team, ends the invitation
+      // `accepted` and runs the follow-up an acceptance runs. It never marks
+      // the address verified, which is why the confirmation asks the
+      // administrator to make sure the account is the person they invited.
+      name: 'admit_invitation',
+      label: 'Add to Organization Directly',
+      icon: 'user-check',
+      // A confirmed addition, not a removal: `primary`, never `danger`.
+      variant: 'primary',
+      // `record`, as `copy_invitation_link`: the record page header carries
+      // it as well as the row menu.
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/organization/admit-invitation',
+      recordIdParam: 'invitationId',
+      // The door's platform-admin gate (ADR-0068), declared where both action
+      // doors read it, as on `sys_member.add_member`, whose mount gate this
+      // door shares.
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      // Offered to the standing the door admits, on the rows
+      // `copy_invitation_link` is offered on: not cloud-managed (the door
+      // refuses there, as accept-invitation is refused), pending, and before
+      // `expires_at` (the door refuses an expired row too). Every pending row
+      // qualifies, account or not: the row cannot know whether an account
+      // uses the address, so the door looks it up when clicked and sends the
+      // administrator to Create User when none does. `has()` and the
+      // `!= null` half as on `copy_invitation_link`.
+      visible: "current_user.isPlatformAdmin == true && features.cloudManaged != true && has(record.status) && record.status == 'pending' && has(record.expires_at) && record.expires_at != null && datetime(record.expires_at) > now()",
+      requiresFeature: 'organization',
+      // ⛔ No `requiresMembershipReach`: the door is gated on platform-admin
+      // standing, not a membership grade, as `add_member` is.
+      confirmText:
+        'For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. '
+        + 'They join this organization with the invitation\'s role, and the invitation is marked accepted. '
+        + 'Their address stays unverified; they get in after signing in again. '
+        + 'If no account uses this address yet, use Create User instead.',
+      // The door answers the admitted address as `email`.
+      successMessage: '{{ result.email }} was added to the organization. They get in after signing in again.',
+      refreshAfter: true,
+      // ADR-0011 identity-actions note: added after the assessment, so in no
+      // bucket and human-only, with no `ai` block, until a ruling assesses it.
+      // It vouches for an address no mail has proven.
+    },
 
     // ── Recipient-side actions (the invited user) ────────────────────
     //
@@ -465,11 +515,17 @@ export const SysInvitation = ObjectSchema.create({
     // Issuance is authorized against the issuer's `adminScope` (ADR-0090
     // D12) by the `invitation-placement` service — an invitation can never
     // place what its issuer could not have assigned directly.
+    //
+    // Keeps the lookup default `set_null`: only a pending, unexpired invitation
+    // carries live placement, and `restrict` cannot be conditioned on status.
+    // plugin-security's `business-unit-pending-invitation-delete-refusal.ts`
+    // refuses the unit's delete (`409 DELETE_RESTRICTED`) while one holds it.
     business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Placement Business Unit',
       required: false,
       description:
-        'Business unit the invitee is placed under on acceptance. Must lie inside the issuer\'s delegated subtree.',
+        'Business unit the invitee is placed under on acceptance. Must lie inside the issuer\'s delegated subtree. ' +
+        'A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it.',
     }),
 
     positions: Field.json({

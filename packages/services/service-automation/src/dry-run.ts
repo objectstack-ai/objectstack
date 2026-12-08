@@ -75,6 +75,7 @@ import {
     type NodeExecutor,
     type StepLogEntry,
 } from './engine.js';
+import type { RunModule } from './engine-run.js';
 import { renderTextSlot } from './builtin/template.js';
 import { isSkippedScopeKey } from './scope-key-segments.js';
 import { renderSaveNoticeMessage } from './builtin/save-notice-node.js';
@@ -126,7 +127,7 @@ export interface DryRunHost {
     readonly getActionDescriptor: AutomationEngine['getActionDescriptor'];
     readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
     readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
-    readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
+    readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
 }
 

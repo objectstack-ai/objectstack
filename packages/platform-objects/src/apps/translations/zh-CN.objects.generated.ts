@@ -959,7 +959,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "分配业务单元",
-        help: "受邀者接受邀请后被分配到的业务单元。必须位于邀请发起人的委派子树内。"
+        help: "受邀者接受邀请后被分配到的业务单元。必须位于邀请发起人的委派子树内。仍有待接受的邀请分配到某个业务单元时，该业务单元无法删除，需先取消这些邀请或改为分配到其他业务单元；已接受、已拒绝、已取消和已过期的邀请不影响删除。"
       },
       positions: {
         label: "分配岗位",
@@ -1055,6 +1055,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "邀请链接"
           }
         }
+      },
+      admit_invitation: {
+        label: "直接加入组织",
+        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。对方的邮箱仍为未验证；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改用“创建用户”。",
+        successMessage: "已将 {{ result.email }} 加入组织。对方重新登录后即可进入。"
       },
       accept_invitation: {
         label: "接受邀请",
@@ -1188,7 +1193,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       parent_business_unit_id: {
         label: "上级业务单元",
-        help: "该单元的上级单元。留空表示顶级单元。仍有下级单元的业务单元无法删除，须先将下级单元改挂到其他上级或删除。"
+        help: "该单元的上级单元。留空表示顶级单元。不能选该单元自己或其下级单元作为上级。仍有下级单元的业务单元无法删除，须先将下级单元改挂到其他上级或删除。"
       },
       timezone: {
         label: "时区",

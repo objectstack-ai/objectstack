@@ -291,7 +291,7 @@ const en = {
         confirm: 'Grant',
         confirming: 'Granting…',
         dismiss: 'Dismiss',
-        confirmedToast: '"{{set}}" is now granted to {{anchor}}.',
+        confirmedToast: '"{{set}}" is now granted to all signed-in users (the Everyone position).',
         dismissedToast: 'Suggestion for "{{set}}" dismissed.',
         guestUnsupported: 'Cannot be granted here: the Guest position takes no sets from accepted suggestions.',
         acceptedState: '"{{set}}" was accepted for all signed-in users (the Everyone position).',

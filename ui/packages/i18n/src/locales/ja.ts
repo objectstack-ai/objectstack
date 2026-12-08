@@ -1536,6 +1536,7 @@ const ja = {
     viewAll: "すべて表示",
     new: "新規",
     add: "追加",
+    addRefusedApiMethod: "ここでは既存の{{object}}レコードを関連付けできません：アプリが{{object}}へのこの種の変更を許可していません。必要な場合は管理者に問い合わせてください。",
     activity: "アクティビティ",
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -2654,6 +2655,15 @@ const ja = {
       invalidFormat: "{{setting}} の形式が正しくありません。",
       invalidFormatHelp: "{{setting}} の形式が正しくありません。{{help}}",
       invalidFormatPick: "{{setting}} は一覧から選んでください。",
+      logoUpload: '画像をアップロード',
+      logoUploading: 'アップロード中…',
+      logoUploadHint: 'PNG、JPG、WebP、SVG（1 MB まで）',
+      logoUploaded: 'アップロードしました。保存するとロゴとして使われます。',
+      logoRefusedType: 'PNG、JPG、WebP、SVG のいずれかの画像を選んでください。',
+      logoRefusedSize: 'ロゴは 1 MB 以下にしてください。',
+      logoRefusedContent: 'このファイルの内容は、ファイル名が示す画像形式と一致しません。PNG、JPG、WebP、SVG のいずれかの画像を選んでください。',
+      logoUploadFailed: '画像をアップロードできませんでした: {{error}}',
+      logoUploadIncomplete: 'アップロードが完了しなかったため、ロゴは変更されていません。もう一度お試しください。',
     },
     firstRunChecklist: {
       title: "システムの準備",
@@ -3221,6 +3231,11 @@ const ja = {
         twoFactorLocked: "失敗した試行が多すぎるため、アカウントが一時的にロックされています。しばらくしてからもう一度お試しください。",
         managedPasswordSignIn: "このデプロイは ID プロバイダー経由でサインインするため、ここではパスワードを使用できません。上の ID プロバイダーのボタンからサインインしてください。",
         managedPasswordReset: "このデプロイは ID プロバイダー経由でサインインするため、ここではパスワードの設定やリセットは行いません。サインインページの ID プロバイダーのボタンからサインインしてください。",
+        invalidOrigin: "このシステムは、このページを開いたアドレスからのサインインを受け付けていません。{{url}} でこのページを開いて、もう一度お試しください。",
+        invalidOriginNoUrl: "このシステムは、このページを開いたアドレスからのサインインを受け付けていません。管理者から案内されたアドレスで開いて、もう一度お試しください。",
+        accountDisabled: "アカウントが無効になっているため、サインインできません。再度有効にするよう管理者に依頼してください。",
+        passwordTooShort: "このパスワードは、このシステムの最小文字数より短いです。より長いパスワードを設定するか、最小文字数を管理者に確認してください。",
+        passwordTooLong: "このパスワードは、このシステムで使用できる長さを超えています。より短いパスワードを設定してください。",
         invalidCredentials: "メールアドレスまたはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、リセットするとすぐにサインインできます。",
         invalidCredentialsNoMail: 'メールアドレスまたはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、管理者にリセットを依頼してください。',
         emailNotVerified: "サインインする前にメールアドレスを確認してください。",
@@ -3284,6 +3299,14 @@ const ja = {
         terms: "利用規約",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}文字以上で入力してください。",
+      tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
+      tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
     register: {
       title: "アカウントを作成",
       description: "情報を入力して始めましょう",
@@ -3295,11 +3318,11 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（8文字以上）",
+      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
       confirmPasswordLabel: "パスワード確認",
       confirmPasswordPlaceholder: "パスワードを再入力",
       passwordMismatchError: "パスワードが一致しません",
-      passwordTooShortError: "パスワードは8文字以上必要です",
+      passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
       emailRequiredError: 'メールアドレスを入力してください',
       emailInvalidError: 'name@example.com のようなメールアドレスを入力してください',
@@ -3330,6 +3353,8 @@ const ja = {
         emailDomainNotAllowed: "このメールアドレスのドメインはここでの登録が許可されていません。組織のメールアドレスを使用するか、管理者に招待を依頼してください。",
         invitationSentTo: "この招待は {{email}} 宛てに送信されました。招待を承諾するには、そのアドレスで登録してください。",
         invitationAddressOnly: "この招待は送信先のアドレスでのみ承諾できます。そのアドレスで登録してください。",
+        invalidOrigin: "このシステムは、このページを開いたアドレスからの登録を受け付けていません。{{url}} でこのページを開いて、もう一度お試しください。",
+        invalidOriginNoUrl: "このシステムは、このページを開いたアドレスからの登録を受け付けていません。管理者から案内されたアドレスで開いて、もう一度お試しください。",
       },
       verifyInbox: {
         title: "受信箱を確認してください",
@@ -4122,6 +4147,7 @@ const ja = {
       relativeMinutesAgo: "{{count}}分前",
       relativeHoursAgo: "{{count}}時間前",
       relativeDaysAgo: "{{count}}日前",
+      changeJoiner: "、",
       viewAll: "すべての活動を表示",
     },
     metadata: {
@@ -6120,6 +6146,23 @@ const ja = {
     notFound: "「{{name}}」はこの一覧にありません。",
     retry: "再試行",
     refresh: "更新",
+    holders: {
+      title: "役職の保持者",
+      add: "保持者を追加",
+      remove: "削除",
+      empty: "この役職の保持者はまだいません。",
+      pickTitle: "この役職を割り当てる組織メンバーを選択してください（すでにこの役職を保持している人は表示されません）",
+      nameColumn: "名前",
+      emailColumn: "メールアドレス",
+      noMembers: "この組織には割り当てられるメンバーがまだいません。",
+      allMembersHold: "この組織のメンバーは全員すでにこの役職を保持しています。",
+      membersFailed: "この組織のメンバーを読み込めませんでした。",
+      removeTitle: "{{name}} をこの役職から削除しますか？",
+      removeBody: "{{name}} はこの役職を保持しなくなり、この役職が付与する権限セットも受け取らなくなります。後で再び追加できます。",
+      addFailed: "割り当てに失敗しました。もう一度お試しください。",
+      removeFailed: "削除に失敗しました。もう一度お試しください。",
+      loadFailed: "この役職の保持者を読み込めませんでした。",
+    },
   },
   element: {
     number: {

@@ -231,6 +231,11 @@ const STUDIO_EN: Record<string, string> = {
   'perm.readOnly': 'Read-only (this metadata type has no runtime write channel)',
   'perm.readOnly.hint':
     'The metadata-type registry declares both allowEnvironmentOverlay and allowRuntimeCreate false for this type, so the platform accepts no runtime write for it. Edit the source artifact and redeploy, or ask an operator for the documented OS_METADATA_WRITABLE escape hatch, which opens only the sets no package ships, never a set a package ships.',
+  // objectstack#39472 — the matrix's lock reason on a read-only package Studio
+  // customizes: a base set takes no in-place edit, so the reason names the
+  // copy ("Save as new", `perm.clone.action`), never a customization save.
+  'perm.readOnly.customizableHint':
+    'Installed permission set — it stays as installed and is not edited in place. “Save as new” makes an editable copy in this environment’s customization.',
   // objectui#12183 — the WALL, a third reason: under `isolated` / `group` the
   // security catalog is the platform operator's, and the doors refuse a
   // tenant's write of a set whatever it holds. Its hint is the catalog's own
@@ -3692,7 +3697,7 @@ const STUDIO_EN: Record<string, string> = {
   // open (objectstack#37565; objectstack#38150 retired the package-less
   // scope this opened, and its name with it).
   'engine.studio.notFound.allMetadata': 'Open loose flows',
-  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
+  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick one from the menu on the left.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
   'engine.studio.slot.collapse': 'Hide the right panel',
