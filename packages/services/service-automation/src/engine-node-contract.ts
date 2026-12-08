@@ -22,7 +22,7 @@ import type { StepLogEntry } from './engine-run-log.js';
  * The branch a `decision` node reports when it DECLARED `config.conditions` and
  * none of them matched — "fall through to the declared fallback".
  *
- * Two spellings claim it in {@link AutomationEngine.traverseNext}: an out-edge
+ * Two spellings claim it in `RunModule#traverseNext`: an out-edge
  * literally `label`led `'default'` (the historical, documented spelling) and an
  * out-edge marked `isDefault: true` (the BPMN default flow, canonical since
  * #4414). A decision that declares NO conditions reports no branch at all — it

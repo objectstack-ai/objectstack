@@ -65,13 +65,17 @@ import {
     type SuspensionReleaseReason,
 } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { RunModule } from './engine-run.js';
 
 /**
- * The members the moved bodies read, each typed as the member itself, so a
- * renamed or respelled member is a compile error: an engine member off
- * `AutomationEngine`, and a member the node-type registry owns (#38905 item 3)
- * off `ExtensionsModule`. Each function takes the `Pick` of the members its
- * own body reads, and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
+ * The members the moved bodies read. Each is typed off the class that owns it,
+ * by an indexed access, so a renamed or respelled member is a compile error: an
+ * engine member off `AutomationEngine`, a member the node-type registry owns
+ * (#38905 item 3) off `ExtensionsModule`, and a run member (the run log writer,
+ * the traversal, the refused-run finish and the child-run credit) off
+ * `RunModule` (#38905 item 4), which also calls {@link cancelRun} with its own
+ * members. Each function takes the `Pick` of the members its own body reads,
+ * and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
@@ -104,7 +108,7 @@ export interface RunResumeHost {
     readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
     readonly journalConsumedSuspension: AutomationEngine['journalConsumedSuspension'];
     readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
-    readonly recordLog: AutomationEngine['recordLog'];
+    readonly recordLog: RunModule['recordLog'];
     readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
     readonly claimAdvance: AutomationEngine['claimAdvance'];
     readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
@@ -115,7 +119,7 @@ export interface RunResumeHost {
     readonly resuming: AutomationEngine['resuming'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
-    readonly creditChildRun: AutomationEngine['creditChildRun'];
+    readonly creditChildRun: RunModule['creditChildRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly watchLateBranches: AutomationEngine['watchLateBranches'];
     readonly buildSubflowResumeSignal: AutomationEngine['buildSubflowResumeSignal'];
@@ -123,9 +127,9 @@ export interface RunResumeHost {
     readonly cloneVariablesAtPause: AutomationEngine['cloneVariablesAtPause'];
     readonly resolveDecisionSegmentContext: AutomationEngine['resolveDecisionSegmentContext'];
     readonly executeNode: ExtensionsModule['executeNode'];
-    readonly traverseNext: AutomationEngine['traverseNext'];
+    readonly traverseNext: RunModule['traverseNext'];
     readonly bubbleToParent: AutomationEngine['bubbleToParent'];
-    readonly finishRefusedRun: AutomationEngine['finishRefusedRun'];
+    readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly failAncestors: AutomationEngine['failAncestors'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
     readonly recoverStoredFlow: AutomationEngine['recoverStoredFlow'];
@@ -953,7 +957,7 @@ export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' |
     return null;
 }
 
-/** The body of {@link AutomationEngine.creditChildRun}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#creditChildRun`, moved unedited; that method's docblock is its contract. */
 export function creditChildRun(
     steps: StepLogEntry[],
     nodeId: string,

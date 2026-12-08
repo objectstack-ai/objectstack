@@ -464,3 +464,41 @@ describe('AutomationEngine — the start condition is the loop mechanism, the br
         spy.mockRestore();
     });
 });
+
+describe('AutomationEngine — the guard is per engine (#38905 item 4)', () => {
+    it("a run another engine holds for the same flow and record does not trip this engine's breaker", async () => {
+        const outer = new AutomationEngine(createTestLogger());
+        const other = new AutomationEngine(createTestLogger());
+        const body = (type: string) => ({
+            name: 'looping_flow', label: 'Looping', type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'act', type, label: 'Act' },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [
+                { id: 'e1', source: 'start', target: 'act' },
+                { id: 'e2', source: 'act', target: 'end' },
+            ],
+        });
+        const ctx = () => ({ record: { id: 'case-1' }, object: 'crm_case', event: 'record-after-update' }) as any;
+        let otherResult: any;
+        let otherRan = 0;
+        other.registerNodeExecutor({ type: 'touch', async execute() { otherRan += 1; return { success: true }; } });
+        other.registerFlow('looping_flow', body('touch'));
+        // While `outer` holds `looping_flow::case-1`, the same flow and record
+        // run on `other`: a second engine's active set is its own.
+        outer.registerNodeExecutor({
+            type: 'cross',
+            async execute() {
+                otherResult = await other.execute('looping_flow', ctx());
+                return { success: true };
+            },
+        });
+        outer.registerFlow('looping_flow', body('cross'));
+
+        expect((await outer.execute('looping_flow', ctx())).success).toBe(true);
+        expect(otherResult?.output?.reason).toBeUndefined();
+        expect(otherRan).toBe(1);
+    });
+});

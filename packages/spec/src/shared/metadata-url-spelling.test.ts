@@ -331,6 +331,28 @@ describe('the second verdict: not a metadata type AT ALL', () => {
   });
 });
 
+describe('a name the map inherits from Object.prototype is not a spelling of anything', () => {
+  // `constructor`, `toString`, `__proto__` … are not keys of the map, but `in`
+  // and a bare index both answer for them, so such a segment read as a
+  // recognised spelling, skipped the unknown-type refusal and failed further in
+  // with a 500 / 503. Every door that folds a type shares these three verdicts.
+  const INHERITED = Object.getOwnPropertyNames(Object.prototype);
+
+  it('INSTRUMENT CONTROL — the probe names really are reachable on the map without being its own keys', () => {
+    expect(INHERITED).toEqual(expect.arrayContaining(['constructor', 'toString', '__proto__', 'hasOwnProperty']));
+    for (const name of INHERITED) {
+      expect(Object.prototype.hasOwnProperty.call(META_URL_TO_SINGULAR, name), name).toBe(false);
+      expect(name in META_URL_TO_SINGULAR, name).toBe(true);
+    }
+  });
+
+  it.each(INHERITED)('`%s` folds to itself, and is refused as an unknown type', (name) => {
+    expect(canonicalMetaUrlType(name)).toBe(name);
+    expect(unrecognisedMetaTypeRefusal(name)).toEqual({ type: name });
+    expect(metaUrlSpellingRefusal(name)).toBeNull();
+  });
+});
+
 describe('the manifest map keeps its own job', () => {
   it('gains no `fields` collection, so the authoring lint advertises none', () => {
     // `kernel/metadata-authoring-lint.ts` iterates `PLURAL_TO_SINGULAR` to
