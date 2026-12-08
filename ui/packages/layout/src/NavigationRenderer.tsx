@@ -76,7 +76,7 @@ import {
 } from '@object-ui/components';
 import type { NavigationItem, NavigationEntryItem, KeyedI18nLabel } from '@object-ui/types';
 import { isElementApiDataSourceShape } from '@object-ui/react';
-import { isServerPath } from '@object-ui/core';
+import { classifyNavItemUrl, isServerPath } from '@object-ui/core';
 import { NavTargetLink } from './NavTargetLink';
 // Aliased on import, following PR #4169's convention (as `AppSchemaRenderer`
 // does): this file has its OWN `resolveLabel` over the KEYED vocabulary, and
@@ -1210,11 +1210,15 @@ export function resolveHref(
       // `reports` route; a named report its own route.
       return { href: item.reportName ? `${basePath}/report/${item.reportName}` : `${basePath}/reports`, external: false };
     case 'url': {
+      // An app navigation address opens only http, https, mailto or an in-app
+      // path (`classifyNavItemUrl`, the spec's `UrlNavItemSchema.url` rule).
+      // Any other stored value resolves to no link, in every opener.
+      if (classifyNavItemUrl(item.url) === null) return { href: '#', external: false };
       const external = item.target === '_blank';
       // A server path in the same tab is a full-page load, by the url action's
       // own rule (objectstack#40204).
       if (!external && isServerPath(item.url)) return { href: item.url as string, external, server: true };
-      return { href: item.url ?? '#', external };
+      return { href: item.url as string, external };
     }
     case 'component': {
       // Phase 3b: `componentRef` is colon-joined (e.g. `metadata:resource`).

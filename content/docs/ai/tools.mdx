@@ -84,7 +84,10 @@ shortened to its head plus a hash, so take the exact spelling from
 `actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
 hand. The older `action_<action>` spelling of an object-bound Action still
 resolves, but to every exposed Action of that name, whatever its object.
-`action_*` keeps its meaning: every exposed Action.
+A skill your app ships names each of those tools, one entry per tool:
+`os validate` refuses a trailing wildcard such as `action_*` there
+(`ai-skill-tool-wildcard`) and lists the names to write in its place. Only the
+platform's own skills subscribe with `action_*`, to every exposed Action.
 
 The full walkthrough — including the three conditions that decide whether
 an action's tool exists at all — is in
@@ -210,8 +213,19 @@ tools (`MCP_FILE_TOOL_NAMES` in `@objectstack/spec/system`):
    is object-bound (its older `action_<action>` spelling resolves too), and
    `action_<action>` when it is top-level.
 
-A trailing wildcard matches every member of that universe sharing the prefix, so
-`action_*` subscribes a skill to all of the app's exposed Actions at once.
+**Each entry names one tool.** A skill your app or package ships lists the
+tools it grants one by one, so an admin can read from the skill what it lets
+the assistant do. `os validate`, `os lint` and `os build` refuse a trailing
+wildcard (`action_*`, `describe_*`) in such a skill, at error
+(`ai-skill-tool-wildcard`), whatever it matches. The fix line lists the names
+the wildcard matches in the stack today, an object-bound Action as
+`action_<object>__<action>`: replace the entry with the tools the skill calls,
+one per entry.
+
+The wildcard stays a platform-skill pattern. The platform's own skills are
+registered in code by the in-product runtime and never pass through those
+commands; one of them subscribes to every exposed Action with `action_*`,
+matching each tool whose name starts with the prefix.
 
 **Agents do not name tools.** `agent.tools` was removed in protocol 17: it was
 the one seam that let an agent reach a tool no skill of its surface declared.

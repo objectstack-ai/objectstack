@@ -85,3 +85,31 @@ describe('The ActivityFeed panel draws a field change as the record tab does (ob
     expect(whats()).toEqual([row.summary]);
   });
 });
+
+describe('the changes of one row are joined with the reading language\'s own separator', () => {
+  // The measured line joined two changes with a half-width `; ` inside an
+  // otherwise Chinese sentence: 「状态： 待办 → 完成; 完成时间： 空 → …」.
+  const twoChanges = {
+    ...served('j1', 'sys_task', 'title', 'Title', 'Old', 'New'),
+    metadata: JSON.stringify({
+      summary_message: {
+        key: 'fieldChanges',
+        object: 'sys_task',
+        changes: [
+          { field: 'title', from: { text: 'Old' }, to: { text: 'New' } },
+          { field: 'notes_html', from: { text: '∅' }, to: { text: '<p>hello</p>' } },
+        ],
+      },
+    }),
+  };
+
+  it('zh-CN joins them with the full-width semicolon', () => {
+    renderPanel('zh-CN', [item(twoChanges)]);
+    expect(whats()).toEqual(['标题： Old → New；备注： 空 → hello']);
+  });
+
+  it('en keeps the semicolon and a space', () => {
+    renderPanel('en', [item(twoChanges)]);
+    expect(whats()).toEqual(['Title: Old → New; Notes: Empty → hello']);
+  });
+});

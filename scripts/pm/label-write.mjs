@@ -12,7 +12,19 @@
  *   node scripts/pm/label-write.mjs --issue PR --comment-file verdict.md --land
  *   node scripts/pm/label-write.mjs --issue PR --comment-file request.md --handoff
  *   node scripts/pm/label-write.mjs --issue PR --handoff --dry-run   # the per-round H43/H48 reading, zero writes
+ *   node scripts/pm/label-write.mjs --preflight round-plan.txt   # a round's planned writes judged, zero writes
  *   node scripts/pm/label-write.mjs --self-test          # offline, no network at all
+ *
+ * ## `--preflight FILE` — `label-write.preflight.mjs`
+ *
+ * FILE holds a round's planned label-write, post-stamped and issue-create command lines, one per line; each is
+ * judged by its act's own refusals, every refusal printed at once, and ⛔ nothing is sent. Exit 0 every row would
+ * go out; 2 one or more refused; 3 none refused but a row was not judged. That module's header is the authority.
+ *
+ * ## The round's write ledger
+ *
+ * With `PM_WRITE_LEDGER` set, every invocation appends one line through `withWriteLedger` (`round-open.write-ledger.mjs`,
+ * re-exported by `round-open.mjs`; that header is the authority); unset, nothing changes.
  *
  * ## Why this file exists
  *
@@ -502,6 +514,9 @@ import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, sizeLimbFire
 import { quoteLine, readClause2Line } from './clause2-line.mjs';
 import { DOGFOOD_LANE_APP, DOGFOOD_LANE_CHECK, DOGFOOD_LANE_CHECK_PAGE_CAP, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict, readDogfoodLane } from './land-dogfood-lane.mjs';
 import { RELAY_COMMENT_AUTHOR } from './fleet-write/ops.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
+import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } from './label-write.preflight.mjs';
+export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, narrowedReading, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict } from './check-governed-queue-guard.mjs';
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
@@ -534,6 +549,7 @@ import {
   substitutionSummary,
 } from './post-stamped.mjs';
 // The zone claim's scope gate (header: `--comment-file`'s zone claim): its reads and verdicts live in their own module.
+import { BLOCKER_GRADE_BATTERY, blockerGradeSelfTest, noteUnfoldedBlockers, raiseBlockerGrades } from './label-write.blocker-grade.mjs';
 import { GRADE_KEY, SCOPE_GRADE_PREFIX, SCOPE_MATCH_KEY, SCOPE_SUPERSEDE_PAGE_CAP, SCOPE_SUPERSEDE_PAGE_SIZE, SCOPE_RECORD_KEY, SCOPE_RULE_PATH, SCOPE_WORDS_KEY, ZONE_KEY, ZONE_SCOPE_KEY, claimZoneReading, gradeLineMiss, parentRefOf, parseRecordRef, parseScopeMatch, scopeCovers, zoneScopeGate } from './zone-scope.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -1411,6 +1427,7 @@ const USAGE = [
   `                                  --resume-from BRANCH@SHA|${RESUME_FROM_NONE} [--repo OWNER/NAME] [--dry-run] [--json]`,
   '  node scripts/pm/label-write.mjs --issue N [label/assignee flags] --comment-file PATH [--tier-evidence PATH] [--land] [--dry-run] [--json]',
   '  node scripts/pm/label-write.mjs --issue PR --comment-file PATH --handoff [--dry-run] [--json]   (--dry-run may omit the file)',
+  '  node scripts/pm/label-write.mjs --preflight FILE   (a round\'s planned label-write, post-stamped and issue-create rows judged, none sent; every refusal at once)',
   '  node scripts/pm/label-write.mjs --self-test',
   '',
   `  --release reclaims a SILENT claim: ${RELEASE_FROM} → ${RELEASE_TO}, every assignee cleared, behind the \`Release:\``,
@@ -1607,8 +1624,11 @@ export async function runLabelWrite(options, deps = {}) {
   if (options.commentFile || options.handoff) {
     const readText = deps.readText ?? ((p) => readFileSync(p, 'utf8'));
     const handoffDeps = { tierReading: deps.tierReading, recognisers: deps.recognisers, approvers: deps.approvers, gitReader: deps.gitReader };
-    return foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
+    const folded = await foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
+    // A landed `pm:blocked` fold raises each lower fleet-set blocker grade (`label-write.blocker-grade.mjs`).
+    return raiseBlockerGrades({ folded, options, repo, issue, labels, card: read.json, read: (path) => doCall('blocker-read', path, {}), strokeDeps: { call, send, route, now: clock, readText }, lw: { runLabelWrite, parseOptions, EXIT_OK, EXIT_PREREQUISITE, HAND_SET_RULE_PATH }, record, stamp });
   }
+  noteUnfoldedBlockers({ options, repo, issue, labels, card: read.json, record, stamp });
 
   const fallbackBody = patchFallbackBody({ labelTarget: labels.target, assigneeTarget: assignees.target });
 
@@ -2735,6 +2755,8 @@ export function fakeBoard(initial = {}) {
     // The card's issue events (the hand-set grade read). A fixture that names none is a board the FLEET labelled:
     // one bot `labeled` event per label it carries, so only a fixture that says so has a grade set by hand.
     events: initial.events ?? null,
+    // The card's timeline rows (`zone-scope.mjs`'s blocker route reads its `cross-referenced` events), paged as GitHub does.
+    timeline: [...(initial.timeline ?? [])],
     serverNow: initial.serverNow ?? null,
     // 'issue' (default) | 'pull' | 'unreadable' — what step ①'s card object says the target is.
     kind: initial.kind ?? 'issue',
@@ -2824,6 +2846,8 @@ export function fakeBoard(initial = {}) {
       const page = Number(query.get('page') ?? 1);
       return wrap(200, all.slice((page - 1) * size, page * size));
     }
+    const timelinePage = /\/issues\/\d+\/timeline\?per_page=(\d+)&page=(\d+)$/u.exec(path);
+    if (timelinePage) return wrap(200, board.timeline.slice((timelinePage[2] - 1) * timelinePage[1], timelinePage[2] * timelinePage[1]));
     if (op === 'comment-read') {
       const id = Number(path.slice(path.lastIndexOf('/') + 1));
       const c = board.comments.find((x) => x.id === id);
@@ -3138,6 +3162,7 @@ const REAL_TRANSPORT_BATTERY = "the real transport: a comment-bearing stroke (a 
 const KIND_BATTERY = 'the kind rule: no pm state added to a pull request, no `pm:awaiting-merge` added to an issue, a removal never refused, an unreadable kind refused — on both write paths, before the transport';
 const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrowing)` arm lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
+const PREFLIGHT_BATTERY = 'the round\'s writes: `--preflight FILE` judges every planned row by its act\'s own refusals and sends nothing, and a run under PM_WRITE_LEDGER appends its ledger line';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
 const ZONE_SCOPE_BATTERY = "the zone claim's scope gate: a claim stroke carrying `Area:` folds only when the cited scope record — read by repository + comment id, the newest for its zone and account on its seat post, a `pm:seat` thread whose title names the claim's own seat — covers the card's live labels or parent or lists it, and the claim's `Grade:` is the card's live grade; a miss or a missing record line is exit 2 with zero writes naming the record, the labels and the maintainer's words; an unread record is exit 3; a claim with no `Area:` line is unchanged";
@@ -3168,11 +3193,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   [HANDOFF_BATTERY]: 81,
+  [PREFLIGHT_BATTERY]: 11,
   // Raised 30 → 35 with the seat-post check: a record off any seat post, on another seat's post, an unread post, a
   // later non-record that supersedes nothing, and the page cap's remedy.
   [ZONE_SCOPE_BATTERY]: 35,
+  // Added with the blocker grade raise and the zone scope's blocker route (label-write.blocker-grade.mjs).
+  [BLOCKER_GRADE_BATTERY]: 29,
 });
-const SELF_TEST_BATTERY_FLOOR = 20;
+// 21: each side of the merge raised 19 → 20 for its own battery (the zone scope on main, the preflight here).
+const SELF_TEST_BATTERY_FLOOR = 21;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -3852,6 +3881,10 @@ export async function selfTest() {
     const lease = readFileSync(new URL(SCOPE_RULE_PATH, REPO_ROOT), 'utf8');
     t('↔ the zone procedure text names every key this gate reads, so a rename on either side reds here', [ZONE_KEY, SCOPE_RECORD_KEY, GRADE_KEY, ZONE_SCOPE_KEY, SCOPE_WORDS_KEY, SCOPE_MATCH_KEY].map((k) => lease.includes(`\`${k}:`)), [true, true, true, true, true, true]);
   }
+
+  // ── the blocker grade on the `pm:blocked` stroke, and a blocker in the zone scope (`label-write.blocker-grade.mjs`) ──
+  battery(BLOCKER_GRADE_BATTERY);
+  await blockerGradeSelfTest(t, { runLabelWrite, parseOptions, refuseHandSetGrade, hasRulingRef, hasGradeRuling, EXIT_OK, EXIT_PREREQUISITE, EXIT_READ_BACK_MISMATCH, HAND_SET_RULE_PATH, HAND_SET_RULE });
 
   // ── the `--land` dogfood battery gate ────────────────────────────────────
   battery(HAND_SET_BATTERY);
@@ -4563,6 +4596,90 @@ export async function selfTest() {
     t('the skill\'s hand-off line points at this ONE command, the per-round reader (execution-duties 四件读数器) at its dry run, and the author-assign rule it enforces is still the skill\'s', [skill.includes('label-write.mjs --handoff'), perRound.includes('四件读数器:每 PR 跑 `label-write.mjs --issue PR --handoff --dry-run`'), skill.includes('作者是审批人 ⇒ `assign` 它'), skill.includes('Tier S 不交人')], [true, true, true, true]);
   }
 
+  // ── the round's write ledger and `--preflight FILE` ──────────────────────
+  battery(PREFLIGHT_BATTERY);
+  {
+    const PSIG = 'triage@hotlong · hotlong · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const files = {
+      '/plan/stamp.md': `${PSIG}\nTriage: lands in area:fleet · touched 2026-12-08T01:10Z`,
+      '/plan/clean.md': `${PSIG}\nTriage: lands in area:fleet · touched {{NOW}}`,
+    };
+    const readText = (p) => {
+      if (p in files) return files[p];
+      throw new Error(`ENOENT: no such file, open '${p}'`);
+    };
+    const HAND = [{ event: 'labeled', label: { name: 'priority:p3' }, actor: { login: 'hotlong', type: 'User' }, performed_via_github_app: null, created_at: '2026-12-01T00:00:00Z' }];
+    const boards = () => ({
+      40245: fakeBoard({ number: 40245, labels: ['pm:dispatched', 'area:ai'], assignees: ['os-bob'] }),
+      35769: fakeBoard({ number: 35769, labels: ['pm:queue', 'priority:p3'], events: HAND }),
+      7: fakeBoard({ number: 7, labels: ['pm:queue'] }),
+    });
+    const drive = async (plan) => {
+      const b = boards();
+      const call = (path, init) => b[Number(path.match(/\/issues\/(\d+)/u)?.[1])].call(path, init);
+      const r = await runPreflight(plan, { call, route: DIRECT_ROUTE, readText, now: () => new Date('2026-12-08T09:00:00Z') });
+      return { ...r, writes: Object.values(b).flatMap((x) => x.calls).filter((c) => c.method !== 'GET').length, text: r.lines.join('\n') };
+    };
+    const TONIGHT = [
+      '# the three refusals of one night, planned before the round writes',
+      'post-stamped --comment=40235 --file=/plan/stamp.md',
+      'node scripts/pm/label-write.mjs --issue 40245 --add pm:queue --remove pm:dispatched',
+      'label-write --issue 35769 --add priority:p2 --remove priority:p3',
+      'label-write --issue 7 --add domain:skills',
+      '',
+    ].join('\n');
+    const night = await drive(TONIGHT);
+    t('⭐ the Done-when: a bare past stamp, `pm:queue` on an assigned card and a hand-set grade without `Ruling-ref:` are ALL refused in one run, exit 2, the clean row passing', [night.exit, night.rows.map((r) => r.verdict)], [EXIT_USAGE, ['refused', 'refused', 'refused', 'pass']]);
+    t('…each refusal is the act\'s own text: the stamp contract, the parked-holder rule, the hand-set rule naming the grade marker', [(night.rows[0]?.lines ?? []).join(' ').includes('stamp-contract'), (night.rows[1]?.lines ?? []).join(' ').includes(PARKED_RULE), (night.rows[2]?.lines ?? []).join(' ').includes(HAND_SET_RULE) && (night.rows[2]?.lines ?? []).join(' ').includes(GRADE_RULING_MARK)], [true, true, true]);
+    t('⛔ nothing is sent: zero non-GET calls on every board, and the summary says so with every refused row listed', [night.writes, night.text.includes('⛔ nothing sent'), night.text.includes('PREFLIGHT: 3 refused · 0 not judged · 1 pass, of 4.')], [0, true, true]);
+    const mixed = await drive(['label-write --issue nope', 'close-cards --plan p.json', 'post-stamped --comment=1', 'label-write --issue 7 --add x --preflight q'].join('\n'));
+    t('a row that does not parse, a post-stamped row with no --file and a nested --preflight are refused; a close-cards row is NOT judged and names its own dry run', [mixed.exit, mixed.rows.map((r) => r.verdict), String(mixed.rows[1]?.lines?.[0]).includes('close-cards.mjs --dry-run')], [EXIT_USAGE, ['refused', PREFLIGHT_UNREAD, 'refused', 'refused'], true]);
+    const dirIc = mkdtempSync(join(tmpdir(), 'label-write-preflight-'));
+    try {
+      writeFileSync(join(dirIc, 't.md'), 'a title\n', 'utf8');
+      writeFileSync(join(dirIc, 'b.md'), `${PSIG}\n\nA body.\n`, 'utf8');
+      const ic = await drive([`issue-create --repo o/r --title-file ${join(dirIc, 't.md')} --body-file ${join(dirIc, 'b.md')}`, `issue-create --repo o/r --title-file ${join(dirIc, 't.md')}`].join('\n'));
+      t('an issue-create row is judged by its own --dry-run in a child: a whole filing passes, one with no body is refused by its own words', [ic.rows.map((r) => r.verdict), (ic.rows[1]?.lines ?? []).join(' ').includes('a body is required')], [['pass', 'refused'], true]);
+    } finally {
+      rmSync(dirIc, { recursive: true, force: true });
+    }
+    const clean = await drive(['label-write --issue 7 --add domain:skills', 'post-stamped --comment=7 --file=/plan/clean.md'].join('\n'));
+    const unread = await drive('close-cards --plan p.json');
+    t('a plan where every row would go out is exit 0; one with an unjudged row and no refusal is exit 3, ⛔ never a pass', [clean.exit, clean.text.includes('Every row would go out as planned'), unread.exit], [EXIT_OK, true, EXIT_PREREQUISITE]);
+    t('the plan grammar: `node`, a path and `.mjs` are dropped; blank and `#` lines are no row', [parsePreflightLine('node scripts/pm/post-stamped.mjs --comment=1')?.tool, parsePreflightLine('  # note'), parsePreflightLine('')], ['post-stamped', null, null]);
+    const hushed = async (argv) => {
+      const err = console.error;
+      console.error = () => {};
+      try {
+        return await main(argv);
+      } finally {
+        console.error = err;
+      }
+    };
+    t('the CLI: --preflight with no file, or beside another flag, is usage; it is never parsed as a label write', [await hushed(['--preflight']), await hushed(['--preflight', 'p.txt', '--issue', '7'])], [EXIT_USAGE, EXIT_USAGE]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'label-write-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      const child = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--issue', '7', '--add', 'x'], { encoding: 'utf8', env: { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' } });
+      const row = (() => {
+        try {
+          return JSON.parse(readFileSync(ledger, 'utf8').trim());
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: a run with PM_WRITE_LEDGER set appends tool, target, exit, class and the refusal\'s first line', [child.status, row.tool, row.target, row.exit, row.class, row.prescription], [EXIT_PREREQUISITE, 'label-write', 'o/r#7', EXIT_PREREQUISITE, 'prerequisite', 'label-write: PREREQUISITE NOT MET — no GITHUB_TOKEN / GH_TOKEN in the environment.']);
+      t('…a dry run and a preflight are booked dry (not counted as writes); a usage line has no target', [ledgerSpec(['--issue', '7', '--add', 'x', '--dry-run']).dryRun, ledgerSpec(['--preflight', 'p']).dryRun, ledgerSpec(['--issue', 'x']).target], [true, true, null]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readFileSync(SELF_PATH, 'utf8');
+    // The re-execs: `main`'s here, and `--preflight`'s in its sibling module.
+    const preflightSource = readFileSync(new URL('./label-write.preflight.mjs', import.meta.url), 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and every re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), [own, preflightSource].map((s) => (s.match(/return ledgerDelegated\(relayed\);/gu) ?? []).length), /function\s+withWriteLedger\b/u.test(own)], [true, [1, 1], false]);
+  }
+
   // ── the floor, BEFORE the verdict ────────────────────────────────────────
   const declared = Object.keys(SELF_TEST_BATTERIES);
   const floor = [];
@@ -4642,12 +4759,22 @@ function rearmThroughProxy(args) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// `--preflight FILE` lives in `label-write.preflight.mjs`, handed what this file owns.
+// ---------------------------------------------------------------------------
+
+const preflight = preflightFor({ parseOptions, runLabelWrite, runRelease, rearmThroughProxy, USAGE, TOKEN, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE, EXIT_HANDOFF_OWED });
+export const { preflightRow, runPreflight } = preflight;
+const { preflightMain } = preflight;
+
 export async function main(argv) {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE);
     return EXIT_OK;
   }
   if (argv.includes('--self-test')) return selfTest();
+  const preflightAt = argv.findIndex((a) => a === '--preflight' || a.startsWith('--preflight='));
+  if (preflightAt >= 0) return preflightMain(argv, preflightAt);
 
   const parsed = parseOptions(argv);
   if (!parsed.ok) {
@@ -4665,7 +4792,7 @@ export async function main(argv) {
   }
 
   const relayed = rearmThroughProxy(argv);
-  if (relayed !== null) return relayed;
+  if (relayed !== null) return ledgerDelegated(relayed);
 
   const result = parsed.options.release ? await runRelease(parsed.options, {}) : await runLabelWrite(parsed.options, {});
   if (parsed.options.json) {
@@ -4694,8 +4821,20 @@ export async function main(argv) {
   return result.exit;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`). A function, ⛔ never a
+ * top-level constant: some exits are imported across the dispatch/post-stamped cycle and are not initialised at load. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_READ_BACK_MISMATCH]: 'read-back-mismatch', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed', [EXIT_HANDOFF_OWED]: 'handoff-owed' });
+
+/** The ledger line's target and dry-run flag for one command line: `owner/name#N`, or null when it does not parse. */
+export function ledgerSpec(argv) {
+  const preflight = argv.some((a) => a === '--preflight' || a.startsWith('--preflight='));
+  const parsed = preflight ? null : parseOptions(argv);
+  return { tool: 'label-write', argv, exits: ledgerExits(), dryRun: preflight || Boolean(parsed?.options?.dryRun), target: parsed?.ok ? `${parsed.options.repo}#${parsed.options.issue}` : null };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\n✗ label-write self-test: selfTest() returned without reaching its verdict, so no success line was\n' +

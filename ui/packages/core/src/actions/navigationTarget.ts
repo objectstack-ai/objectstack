@@ -50,6 +50,33 @@ export function classifyNavigationTarget(url: unknown): NavigationTargetKind | n
 }
 
 /**
+ * What a `type: 'url'` app navigation entry's `url` may open: the same answer
+ * as {@link classifyNavigationTarget}, minus a `./` path.
+ *
+ * An app navigation address opens only an `http://` or `https://` URL, a
+ * `mailto:` address, or an in-app path that starts with a single `/`. A `./`
+ * path is outside it: an entry is drawn on every page, so a path relative to
+ * the page the member is on would open a different address from each one. A
+ * `${…}` template answers `null` too, as it does above: nothing interpolates a
+ * navigation url.
+ *
+ * The spec half is `appNavUrlRefusal` (`@objectstack/spec`,
+ * `ui/navigation-target.ts`), mounted on `UrlNavItemSchema.url`, which refuses
+ * the same set at publish. This is the console half, so an address stored
+ * before that refusal existed is never opened either. Every navigation opener
+ * reaches it through `@object-ui/layout`'s `resolveHref`: the sidebar row, the
+ * phone bottom bar, the `nav:menu` block, the design-mode menu, pinned rows,
+ * the search results page, the command palette and Studio's app preview.
+ * ⛔ No opener keeps a scheme list of its own, and a change to the set is made
+ * on both sides, never on one.
+ */
+export function classifyNavItemUrl(url: unknown): NavigationTargetKind | null {
+  const kind = classifyNavigationTarget(url);
+  if (kind === 'path' && (url as string).startsWith('./')) return null;
+  return kind;
+}
+
+/**
  * The rooted paths the SERVER answers, not the console's router: `/api/…`,
  * `/_auth/…` and `/_account/…`.
  *

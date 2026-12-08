@@ -3421,6 +3421,14 @@ const zh = {
         terms: '条款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 个字符。',
+      tooShort: '密码太短，请至少使用 {{min}} 个字符。',
+      tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
     register: {
       title: '创建账户',
       description: '创建账号，开始搭建。',
@@ -3432,11 +3440,11 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少8个字符）',
+      passwordPlaceholder: '创建密码（至少{min}个字符）',
       confirmPasswordLabel: '确认密码',
       confirmPasswordPlaceholder: '确认您的密码',
       passwordMismatchError: '两次输入的密码不一致',
-      passwordTooShortError: '密码至少需要8个字符',
+      passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
       emailRequiredError: '请输入邮箱地址',
       emailInvalidError: '请输入有效的邮箱地址，例如 name@example.com',
@@ -4275,6 +4283,7 @@ const zh = {
       relativeMinutesAgo: '{{count}} 分钟前',
       relativeHoursAgo: '{{count}} 小时前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '元数据',

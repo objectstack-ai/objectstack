@@ -105,19 +105,40 @@ export async function rollBackUnmanagedImport(
         failed: { type: string; name: string };
         copiedCount: number;
         actor?: string;
+        /**
+         * [#40347] Is the base still the one this import wrote? Asked once,
+         * before the uninstall: a base another install has re-installed under
+         * the id meanwhile is that install's, and is left in place. Absent:
+         * the base is this import's.
+         */
+        ownsBase?: () => boolean;
     },
 ): Promise<Error> {
-    const { sourcePackageId, targetPackageId, failed, copiedCount, actor } = context;
+    const { sourcePackageId, targetPackageId, failed, copiedCount, actor, ownsBase } = context;
     let residue: string | undefined;
-    try {
-        const outcome = await this.deletePackage({ packageId: targetPackageId, ...(actor ? { actor } : {}) });
-        if (outcome.failedCount > 0) {
-            residue = `${outcome.failedCount} of its items could not be removed`;
+    let replaced = false;
+    if (ownsBase !== undefined && !ownsBase()) {
+        replaced = true;
+        residue = 'another install re-installed that package id while this install ran, so the base is no longer '
+            + `this install's to remove, and the ${copiedCount} item(s) it wrote there remain`;
+    } else {
+        try {
+            const outcome = await this.deletePackage({ packageId: targetPackageId, ...(actor ? { actor } : {}) });
+            if (outcome.failedCount > 0) {
+                residue = `${outcome.failedCount} of its items could not be removed`;
+            }
+        } catch (rollbackError) {
+            residue = `the uninstall failed: ${clientFacingFailureText(rollbackError, 'uninstall failed')}`;
         }
-    } catch (rollbackError) {
-        residue = `the uninstall failed: ${clientFacingFailureText(rollbackError, 'uninstall failed')}`;
     }
-    if (residue !== undefined) {
+    if (replaced) {
+        console.error(
+            `[protocol.importUnmanagedPackage] the unmanaged install of '${sourcePackageId}' failed and its base `
+            + `'${targetPackageId}' was NOT removed (${residue}): the environment still holds what it copied while `
+            + `the install answered failure. Review the package '${targetPackageId}' and delete the copied items it `
+            + 'should not hold.',
+        );
+    } else if (residue !== undefined) {
         console.error(
             `[protocol.importUnmanagedPackage] the unmanaged install of '${sourcePackageId}' failed and its base `
             + `'${targetPackageId}' was NOT fully removed (${residue}): the environment still holds a partial copy `
@@ -126,7 +147,9 @@ export async function rollBackUnmanagedImport(
     }
     const rolledBack = residue === undefined
         ? `the new base '${targetPackageId}' was removed, so nothing of the package remains`
-        : `the new base '${targetPackageId}' could NOT be fully removed (${residue}) — uninstall it to finish`;
+        : replaced
+            ? `the base '${targetPackageId}' was left in place (${residue}) — review it before you install again`
+            : `the new base '${targetPackageId}' could NOT be fully removed (${residue}) — uninstall it to finish`;
     return Object.assign(
         new Error(
             `The unmanaged install of '${sourcePackageId}' was rolled back: ${failed.type} '${failed.name}' could not `

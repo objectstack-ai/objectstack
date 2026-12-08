@@ -3965,13 +3965,22 @@ const en = {
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
         // objectstack#40296 — the origin check's `INVALID_ORIGIN` (`{{url}}` is the served
         // `features.publicBaseUrl`), an administrator's bare `BANNED_USER`, and the server's
-        // password-length bounds, which are not served, so no number is named.
+        // password-length bounds when the server serves none (a served bound reads
+        // `auth.passwordRule.*`, which names it — objectstack#40443), so no number is named.
         invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
         invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
         accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
+    },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: 'Use at least {{min}} characters.',
+      tooShort: 'This password is too short. Use at least {{min}} characters.',
+      tooLong: 'This password is too long. Use at most {{max}} characters.',
     },
     register: {
       title: 'Create an account',
@@ -3984,11 +3993,12 @@ const en = {
       emailLabel: 'Email',
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
-      passwordPlaceholder: 'Create a password (min. 8 characters)',
+      // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
+      passwordPlaceholder: 'Create a password (min. {min} characters)',
       confirmPasswordLabel: 'Confirm Password',
       confirmPasswordPlaceholder: 'Confirm your password',
       passwordMismatchError: 'Passwords do not match',
-      passwordTooShortError: 'Password must be at least 8 characters',
+      passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
       nameRequiredError: 'Enter your name',
       emailRequiredError: 'Enter your email address',
@@ -4895,6 +4905,9 @@ const en = {
       relativeMinutesAgo: '{{count}}m ago',
       relativeHoursAgo: '{{count}}h ago',
       relativeDaysAgo: '{{count}}d ago',
+      // Between the changes of one row on the activity feeds. Per-locale because
+      // list punctuation is a locale property, as `bulkFailureJoiner` says.
+      changeJoiner: '; ',
     },
     metadata: {
       label: 'Metadata',

@@ -305,7 +305,7 @@ export function waitOfPausedRun(run: Pick<SuspendedRun, 'activeMs'>, elapsedMs: 
 /**
  * [#15223] The terminal states a run can be RECORDED in — the durable
  * run-history vocabulary, declared ONCE because three sites have to agree on
- * it: the writer ({@link AutomationEngine.recordLog}'s terminal predicate),
+ * it: the writer (`RunModule#recordLog`'s terminal predicate),
  * the reader (`ObjectStoreSuspendedRunStore`'s row gate) and the stored
  * column (`sys_automation_run.status`, whose `Field.select` options and
  * retention `onlyWhen` scope enumerate the same members). A second copy of
@@ -350,7 +350,7 @@ export interface RunRecord {
      * The terminal state this run reached, as the engine observed it.
      *
      * [#15223] This declared `'completed' | 'failed'` — TWO members — while
-     * {@link AutomationEngine.recordLog}'s own terminal predicate admitted
+     * `RunModule#recordLog`'s own terminal predicate admitted
      * FOUR and `ExecutionStatus` (`@objectstack/spec`) declared them all.
      * Both ends folded: the write mapped everything that was not `completed`
      * to `failed`, and the read mapped everything that was not `failed` to
@@ -409,7 +409,7 @@ export interface RunRecord {
     nodeId?: string;
     /**
      * [#10101] The ACTING context's tenant (`AutomationContext.tenantId`),
-     * copied onto the record by {@link AutomationEngine.recordLog} — the ruled
+     * copied onto the record by `RunModule#recordLog` — the ruled
      * FALLBACK for the persisted `organization_id`, never the primary. The
      * primary is the SUBJECT record's own organization, which the DB-backed
      * store resolves from {@link RunRecord.triggerRecord} through the shared
@@ -453,7 +453,7 @@ export interface RunRecord {
      */
     triggerRecord?: Record<string, unknown>;
     /**
-     * Bounded per-node step log (see {@link AutomationEngine.compactStepsForHistory}),
+     * Bounded per-node step log (see `RunModule#compactStepsForHistory`),
      * so "which node blew up?" survives a restart. Optional — history rows
      * written before this field existed have none.
      */
