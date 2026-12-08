@@ -65,6 +65,9 @@ const STORE: Record<string, any[]> = {
         { name: 'global_help', type: 'url' },
         // A bundle-collected action carries its owner as `object`.
         { name: 'qualify', object: 'lead', type: 'script' },
+        // [#40385] The placeholder owners of an object-less action: the canonical `global`, the legacy `*`.
+        { name: 'global_search', objectName: 'global', type: 'url' },
+        { name: 'legacy_help', object: '*', type: 'url' },
     ],
     ai_context: [{ name: 'lead_brief', object: 'lead' }, { name: 'account_brief', object: 'account' }],
     assignment_rule: [{ name: 'route_leads', object: 'lead' }, { name: 'route_accounts', object: 'account' }],
@@ -685,5 +688,28 @@ describe('[#40386] a type whose items state their objects in their own keys narr
             expect({ status: answer.status, code: answer.code, storeRead: answer.storeRead }, type)
                 .toEqual({ status: 400, code: 'VALIDATION_ERROR', storeRead: false });
         }
+    });
+});
+
+describe('[#40385] an action\'s placeholder owner (`global`, `*`) is no object, as the platform\'s other owner readers read it', () => {
+    it('metaListItemObject reads `global` and `*` as no object, and the first owner an action states decides', () => {
+        expect(metaListItemObject('action', { objectName: 'global' })).toBeUndefined();
+        expect(metaListItemObject('action', { objectName: '*' })).toBeUndefined();
+        expect(metaListItemObject('action', { object: 'global' })).toBeUndefined();
+        expect(metaListItemObject('action', { object: '*' })).toBeUndefined();
+        // As `actionObjectOf` / `boundObjectOf` read it: a placeholder `objectName` does not fall through to `object`.
+        expect(metaListItemObject('action', { objectName: 'global', object: 'lead' })).toBeUndefined();
+        // Only the action's owner is a placeholder: another type's `object` is read verbatim.
+        expect(metaListItemObject('webhook', { object: 'global' })).toBe('global');
+    });
+
+    it('GET /meta/action?object=global and ?object=* answer the empty list; the placeholder actions stay in the unfiltered list', async () => {
+        for (const object of ['global', '*']) {
+            const answer = await list('action', { object });
+            expect({ status: answer.status, names: answer.names }, object).toEqual({ status: 200, names: [] });
+        }
+        expect((await list('action')).names).toEqual(expect.arrayContaining(['global_search', 'legacy_help', 'global_help']));
+        // control: a real object's list is unchanged.
+        expect((await list('action', { object: 'lead' })).names).toEqual(['convert', 'qualify']);
     });
 });

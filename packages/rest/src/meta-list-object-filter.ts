@@ -320,10 +320,22 @@ export function metaListObjectBindingType(metaType: string): string | undefined 
 }
 
 /**
+ * [#40385] The owners an action spells when it belongs to no object: the
+ * runtime's canonical `'global'` and the legacy `'*'`. The platform's other
+ * readers of an action's owner read them as no object (`isObjectLessActionKey`
+ * in `@objectstack/objectql`, `actionObjectOf` in
+ * `@objectstack/metadata-protocol`, `boundObjectOf` in `@objectstack/metadata`).
+ */
+const OBJECT_LESS_ACTION_OWNERS: ReadonlySet<string> = new Set(['global', '*']);
+
+/**
  * The object `item` binds under {@link META_LIST_OBJECT_BINDINGS}' path for
  * `metaType` (asked of its canonical type), or `undefined` when it binds none
  * (or the type is not there). An `action` that states no `objectName` is read
- * at `object` ({@link OBJECT_BINDING_FALLBACKS}).
+ * at `object` ({@link OBJECT_BINDING_FALLBACKS}); [#40385] the first owner an
+ * action states decides, and a placeholder owner (`'global'`, `'*'`) is no
+ * object, as the platform's other readers of an action's owner read it
+ * ({@link OBJECT_LESS_ACTION_OWNERS}).
  */
 export function metaListItemObject(metaType: string, item: unknown): string | undefined {
     const type = canonical(metaType);
@@ -335,7 +347,9 @@ export function metaListItemObject(metaType: string, item: unknown): string | un
             if (!at || typeof at !== 'object') { at = undefined; break; }
             at = (at as Record<string, unknown>)[key];
         }
-        if (typeof at === 'string' && at !== '') return at;
+        if (typeof at === 'string' && at !== '') {
+            return type === 'action' && OBJECT_LESS_ACTION_OWNERS.has(at) ? undefined : at;
+        }
     }
     return undefined;
 }
