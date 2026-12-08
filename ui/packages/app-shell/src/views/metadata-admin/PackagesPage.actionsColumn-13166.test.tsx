@@ -20,6 +20,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// PackagesPage's create form reaches `celAuthoring`'s `import('@objectstack/lint')`:
+// paid at collection, never inside a clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/lint';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
