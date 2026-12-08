@@ -277,6 +277,7 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
       calls.push({ url, body });
       const ok = (data: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, data }) }) as any;
+      if (url.endsWith('/api/v1/cloud/environments')) return ok({ environments: [{ id: 'env_only', display_name: 'Only', status: 'active' }] });
       if (!url.endsWith('/versions')) return ok({ id: 'pkg_1', created: false, visibility: 'org' });
       if (body.confirm_schema_upgrade === VERDICT.findingSet) {
         return ok({ id: 'ver_1', version: body.version, listing_status: 'draft', installation: { environment_id: body.install_env_id, installation_id: 'inst_1' } });
@@ -371,8 +372,73 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
     const printed = [...output, ...written].join('\n');
     expect(printed).not.toContain(SECRET);
     expect(printed).toContain(
-      `os package publish ${path} --install --env env_acme --server http://cloud.test -n notes --confirm-upgrade ${VERDICT.findingSet}`,
+      `os package publish ${path} --install --server http://cloud.test -n notes --env env_acme --confirm-upgrade ${VERDICT.findingSet}`,
     );
+  });
+
+  // N5: the retry names the environment that refused, however it was resolved —
+  // the confirming token names no environment, so an unpinned retry could land elsewhere.
+  describe('the retry is pinned to the environment that refused', () => {
+    const prev = { home: process.env.HOME, profile: process.env.USERPROFILE, envId: process.env.OS_ENVIRONMENT_ID };
+    let home = '';
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), 'package-publish-30887-home-'));
+      process.env.HOME = home;
+      process.env.USERPROFILE = home;
+      delete process.env.OS_ENVIRONMENT_ID;
+    });
+    afterEach(async () => {
+      for (const [key, value] of [['HOME', prev.home], ['USERPROFILE', prev.profile], ['OS_ENVIRONMENT_ID', prev.envId]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await rm(home, { recursive: true, force: true });
+    });
+
+    it('the organization\'s only environment, resolved without --env, is named in the retry', async () => {
+      const path = await artifact();
+      const calls = stubJudgingCloud();
+
+      expect(await run([path, '--install'])).toBe(1);
+
+      expect(calls.find((c) => c.url.endsWith('/versions'))!.body.install_env_id).toBe('env_only');
+      expect(output.join('\n')).toContain(`os package publish ${path} --install --env env_only --confirm-upgrade ${VERDICT.findingSet}`);
+    });
+
+    it('an environment from $OS_ENVIRONMENT_ID is named in the retry', async () => {
+      const path = await artifact();
+      stubJudgingCloud();
+      process.env.OS_ENVIRONMENT_ID = 'env_from_var';
+
+      expect(await run([path, '--install'])).toBe(1);
+
+      expect(output.join('\n')).toContain(`os package publish ${path} --install --env env_from_var --confirm-upgrade ${VERDICT.findingSet}`);
+    });
+
+    it('a typed --env is named once, as the environment that refused', async () => {
+      const path = await artifact();
+      stubJudgingCloud();
+
+      expect(await run([path, '--env=env_acme', '--install'])).toBe(1);
+
+      const printed = output.join('\n');
+      expect(printed).toContain(`os package publish ${path} --install --env env_acme --confirm-upgrade ${VERDICT.findingSet}`);
+      expect(printed).not.toContain('--env=env_acme');
+    });
+  });
+
+  it('the retry builder keeps a `--` tail verbatim and a kept boolean\'s --no- form', () => {
+    const flags: Record<string, RetryFlagSpec> = {
+      wait: { type: 'boolean', allowNo: true },
+      token: { type: 'option', char: 't' },
+      env: { type: 'option' },
+    };
+    const keep = new Set(['wait', 'env']);
+    expect(retryCommandOf('os deploy', ['--no-wait', '-t', 'k1', '--', '--token', 'not a flag'], flags, keep))
+      .toBe("os deploy --no-wait -- --token 'not a flag'");
+    // A boolean off the keep list is dropped in either spelling, and takes no value with it.
+    expect(retryCommandOf('os deploy', ['--no-wait', 'pos', '--env', 'e1'], flags, new Set(['env'])))
+      .toBe('os deploy pos --env e1');
   });
 
   it('the retry builder keeps only allowlisted flags, drops a dropped flag WITH its value, and keeps positionals', () => {
