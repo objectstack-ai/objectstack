@@ -3968,7 +3968,9 @@ command first checks that the control plane reads the dry-run key, with a
 request no control plane can store anything for; one that does not (an older
 control plane) gets no dry run, prints no plan, and its refusal is the stop.
 `--dry-run` builds, prints the plan and whether the install would stop, and
-exits `0` without registering, publishing or installing anything; where the
+says when the install would be refused because the version asks for
+permissions beyond the installation's grant (nothing installs until that
+widening is accepted); it exits `0` without registering, publishing or installing anything; where the
 control plane offers no dry run it says so and exits `1`. It addresses the
 package by its manifest id, so a package the control plane does not know yet
 (a first deploy) has no plan to read, and `--dry-run` exits `1` there too.
@@ -4047,6 +4049,7 @@ stderr. A refusal or a failure exits `1`; a dry run or a live install exits `0`.
 | `package` | `{ manifestId, version, installedVersion }` from the dry run, or from the control plane's refusal or install |
 | `plan`, `environment` | The dry-run reading, verbatim: the runtime's, or the control plane's where it offers one; `null` where it does not, its refusal carrying the findings and not the plan |
 | `wouldStop` | The schema findings the install asks to confirm: on a runtime previewed from the plan (`[]`: none; `null`: not read); on ObjectOS Cloud the dry run's under `--dry-run` (`[]`: none), else the ones the stop listed, and `null` when the install was not stopped |
+| `permissions` | ObjectOS Cloud only: the permissions this version asks for beyond what the installation granted, by kind (`{ objects: [...] }`), as the control plane's dry run read them. The install is refused until that widening is accepted. `null`: none asked for, or no dry run was read (always `null` on a runtime) |
 | `refusal` | The refusal, verbatim: `{ status, code, message, details }`. A schema stop read off the control plane's dry run carries the same `409` / `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`, findings and token as the control plane's own refusal, with `details.fromDryRun: true` |
 | `confirm` | The command that confirms exactly the refused (or, under `--dry-run`, previewed) findings, when there is a schema upgrade stop: on ObjectOS Cloud `os deploy --env <environment> --confirm-upgrade <token>` (with the target flags you typed, never `--token`) |
 | `error` | What stopped the deploy, when something did |
@@ -4376,7 +4379,9 @@ version or install is sent, and lists the renames declared with `renamedFrom`
 under the install result. It checks first, with a request no control plane can
 store anything for, that the control plane reads the dry-run key; an older one
 gets no dry run, and its refusal is the stop. `--install --dry-run` prints the
-plan and stops, registering, publishing and installing nothing.
+plan and stops, registering, publishing and installing nothing; when the version
+asks for permissions beyond the installation's grant it says the install would
+be refused until that widening is accepted, instead of saying it would apply.
 
 **Options:**
 

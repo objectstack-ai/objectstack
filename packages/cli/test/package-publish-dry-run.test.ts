@@ -93,7 +93,7 @@ describe('os package publish --dry-run', () => {
     return path;
   }
 
-  function stub(offers: boolean): Array<{ url: string; body: any }> {
+  function stub(offers: boolean, { widened = true }: { widened?: boolean } = {}): Array<{ url: string; body: any }> {
     const calls: Array<{ url: string; body: any }> = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: any = {}) => {
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
@@ -112,7 +112,9 @@ describe('os package publish --dry-run', () => {
           verdict: { requires_confirmation: false, findings: [] },
           environment: null,
           environment_unavailable: { reason: 'environment_unavailable' },
-          permissions: { requires_reconsent: true, granted: {}, requested: { network: ['api.acme.test'] }, widened: { network: ['api.acme.test'], scopes: [] } },
+          permissions: widened
+            ? { requires_reconsent: true, granted: {}, requested: { network: ['api.acme.test'] }, widened: { network: ['api.acme.test'], scopes: [] } }
+            : { requires_reconsent: false, granted: {}, requested: {}, widened: {} },
         } });
       }
       return json(200, { success: true, data: { id: 'ver_1', version: body.version, installation: { environment_id: body.install_env_id } } });
@@ -152,6 +154,19 @@ describe('os package publish --dry-run', () => {
     expect(printed).toContain('+ network: api.acme.test');
     expect(printed).not.toContain('+ scopes:');
     expect(printed).toContain("The environment's own readings (rows held, rows a seed would overwrite) could not be read");
+    // The publish route sends no consent, so a widening is refused (PERMISSION_RECONSENT_REQUIRED): never "would apply".
+    expect(printed).toContain('The install would be refused');
+    expect(printed).not.toContain('without asking');
+  });
+
+  it('where offered, no widening and no stop: says the install would apply without asking', async () => {
+    const path = await artifact();
+    stub(true, { widened: false });
+    expect(await run([path, '--install', '--env', 'env_acme', '--dry-run']), output.join('\n')).toBeUndefined();
+    const printed = output.join('\n');
+    expect(printed).toContain('Dry run: the install would apply this plan without asking');
+    expect(printed).not.toContain('Permission widening');
+    expect(printed).not.toContain('The install would be refused');
   });
 
   it('where NOT offered: only the capability read is sent, exit 1, and it says why', async () => {

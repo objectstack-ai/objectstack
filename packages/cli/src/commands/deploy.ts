@@ -192,6 +192,8 @@ export interface DeployDocument {
   plan: unknown;
   environment: unknown;
   wouldStop: Array<{ kind?: string; describe?: string }> | null;
+  /** The permission widening the control plane's dry run read (kind → names), which the install refuses until accepted; `null`: none read or none asked for. */
+  permissions: Record<string, string[]> | null;
   refusal: { status: number; code: string | null; message: string; details: unknown } | null;
   confirm: string | null;
   error: string | null;
@@ -460,7 +462,7 @@ export default class Deploy extends Command {
       }
     };
     const planOf = (): Partial<DeployDocument> => (preview
-      ? { plan: preview.plan, environment: preview.environment }
+      ? { plan: preview.plan, environment: preview.environment, permissions: preview.widenedPermissions }
       : {});
 
     const refusalOf = (refusal: PublishRefusal | undefined): Partial<DeployDocument> => {
@@ -496,7 +498,7 @@ export default class Deploy extends Command {
         wouldStop: wouldStop ? wouldStop.findings : [],
         confirm: wouldStop ? withFlagsBeforeTail(retry, ['--confirm-upgrade', wouldStop.findingSet]) : null,
       });
-      if (!flags.json) printSuccess(`Dry run: nothing was published or installed into ${where}. Run \`os deploy\` without --dry-run to deploy it.`);
+      if (!flags.json) printSuccess(`Dry run: nothing was published or installed into ${where}.${wouldStop || preview.widenedPermissions ? '' : ' Run `os deploy` without --dry-run to deploy it.'}`);
       return;
     }
 
@@ -704,6 +706,7 @@ function deployDocument(fields: Partial<DeployDocument> & Pick<DeployDocument, '
     plan: null,
     environment: null,
     wouldStop: null,
+    permissions: null,
     refusal: null,
     confirm: null,
     error: null,

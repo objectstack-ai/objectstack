@@ -71,6 +71,8 @@ interface PlaneOptions {
   offersDryRun?: boolean;
   /** The plan the dry run answers (default {@link DRY_RUN_PLAN}). */
   dryRunPlan?: Record<string, unknown>;
+  /** The permission widening the dry run answers (`permissions.widened`); absent ⇒ none asked for. */
+  dryRunWidened?: Record<string, string[]>;
 }
 
 /** A version POST that would store a version: not the capability read (no version), not a dry run. */
@@ -179,6 +181,9 @@ function stubPlane(options: PlaneOptions = {}): Call[] {
             ? { ...(options.dryRunPlan ?? DRY_RUN_PLAN), suspectedRenames: [{ object: 'acme_lead', field: 'company', type: 'text', candidates: [{ field: 'account_name', type: 'text' }] }] }
             : (options.dryRunPlan ?? DRY_RUN_PLAN),
           environment: { columns: [] },
+          permissions: options.dryRunWidened
+            ? { requires_reconsent: true, granted: {}, requested: options.dryRunWidened, widened: options.dryRunWidened }
+            : { requires_reconsent: false, granted: {}, requested: {}, widened: {} },
           verdict: stops
             ? { requires_confirmation: true, findings: HOSTED_VERDICT.findings, findingSet: HOSTED_VERDICT.findingSet, confirmWith: { body: { confirm_schema_upgrade: HOSTED_VERDICT.findingSet } } }
             : { requires_confirmation: false, findings: [], findingSet: HOSTED_VERDICT.findingSet },
@@ -647,6 +652,18 @@ describe('os deploy — the dev loop with no flags', () => {
     });
     expect(doc.plan.suspectedRenames).toHaveLength(1);
     expect(doc.wouldStop).toEqual(HOSTED_VERDICT.findings);
+    expect(doc.permissions).toBeNull();
+  });
+
+  it('--dry-run --json with a permission widening: `permissions` carries it, so `planned` does not read as clean', async () => {
+    const calls = stubPlane({ served: live, offersDryRun: true, dryRunWidened: { network: ['api.acme.test'] } });
+
+    const { exit, stdout } = await deployJson(['--dry-run']);
+
+    expect(exit).toBeUndefined();
+    expect(versionPosts(calls)).toHaveLength(0);
+    const doc = JSON.parse(stdout);
+    expect(doc).toMatchObject({ result: 'planned', wouldStop: [], permissions: { network: ['api.acme.test'] } });
   });
 
   // ── #30887 L2 B1: the retry and `confirm` carry the run's own target, never its key ──

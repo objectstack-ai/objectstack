@@ -941,9 +941,18 @@ export default class PackagePublish extends Command {
           console.log('');
           printWarning('The install would stop here: it renames or retypes stored fields without carrying their values.');
           for (const line of lines) console.log(line);
-        } else {
+        }
+        if (preview.widenedPermissions) {
+          // The publish route sends no consent, so a widening is refused
+          // (PERMISSION_RECONSENT_REQUIRED) whatever the schema verdict says.
+          console.log('');
+          printWarning('The install would be refused: this version asks for the permissions listed above beyond what the installation granted. Nothing installs until someone accepts that widening for the installation.');
+        }
+        if (!preview.wouldStop && !preview.widenedPermissions) {
           console.log('');
           printSuccess(`Dry run: the install would apply this plan without asking. Nothing was published or installed.`);
+        } else {
+          printStep('Dry run: nothing was published or installed.');
         }
         return;
       }
