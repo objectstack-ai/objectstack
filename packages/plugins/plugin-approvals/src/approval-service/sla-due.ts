@@ -17,7 +17,7 @@ import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
  * milliseconds, so the deadline does not skip nights, weekends or holidays.
  * This is the one runtime site that turns the declared number into a
  * wall-clock deadline; the sweep and the `sla_due_at` read projection both
- * reach it through {@link ApprovalService.slaDeadline}, and
+ * reach it through `ApprovalService.slaDeadline`, and
  * `approval-service-sla-calendar-clock.test.ts` pins the clock (a request
  * opened Friday 17:00 with `timeoutHours: 4` is due Friday 21:00; a 168-hour
  * deadline spans the weekend; a DST transition changes nothing, because the
