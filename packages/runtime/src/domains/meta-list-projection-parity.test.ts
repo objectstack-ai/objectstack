@@ -198,11 +198,14 @@ const STORE: Record<string, any[]> = {
     tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
     webhook: [{ name: 'lead_changed', label: 'Lead changed', object: 'lead' }, { name: 'case_changed', label: 'Case changed', object: 'case' }],
     hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }, { name: 'on_case', object: 'case' }],
-    // Unruled: a field row's object is on its stored name; a cube names its
-    // base in `sql`; a pull job, a skill, an agent and a queue reach theirs
-    // through a mapping, a context pack, skills and positions.
-    agent: [{ name: 'helper', label: 'Helper', skills: ['lead_skill'] }],
+    // [#40386] Read by each item's own statement: a cube by its bare-name base
+    // in `sql` (a statement base states none); a translation bundle by the
+    // keys of its `objects`.
     analytics_cube: [{ name: 'lead_cube', sql: 'lead' }, { name: 'won_cube', sql: 'select * from opportunity' }],
+    // Unruled: a field row's object is on its stored name; a pull job, a
+    // skill, an agent and a queue reach theirs through a mapping, a context
+    // pack, skills and positions.
+    agent: [{ name: 'helper', label: 'Helper', skills: ['lead_skill'] }],
     queue: [{ name: 'intake', label: 'Intake', members: [{ type: 'position', value: 'sales_rep' }] }],
     field: [{ name: 'lead.score', label: 'Score', type: 'number' }, { name: 'rating', label: 'Rating', type: 'text' }],
     job: [{ name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep', label: 'Sweep' }],
