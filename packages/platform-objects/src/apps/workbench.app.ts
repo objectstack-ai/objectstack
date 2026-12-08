@@ -56,12 +56,16 @@ export const WORKBENCH_APP: App = {
       componentRef: 'workbench:home',
       icon: 'home',
     },
-    // 审批 — the Approvals Inbox component, not the raw
-    // `sys_approval_request` grid: only the approvals REST path attaches the
-    // viewer block the decision actions read (see Account's
-    // `nav_account_approvals` for the full argument). Gated on the approvals
-    // SERVICE, which also mounts the route the inbox reads; without it the
-    // entry is dropped server-side (`filterAppForUser`, ADR-0057 D10).
+    // 审批 — the platform's one Approvals menu entry (the Account app has none
+    // since objectstack#39886). The Approvals Inbox component, not the raw
+    // `sys_approval_request` grid: every decision action on that object is
+    // gated on the served `record.viewer` block, which only the approvals REST
+    // path attaches (`attachViewers()`), never the generic data API, so the
+    // object route could only list rows an approver cannot act on (#7234;
+    // pinned by `approvals-nav-entry.test.ts`). The ref is the component
+    // registry KEY, never a console path (objectui#2763). Gated on the
+    // approvals SERVICE, which also mounts the route the inbox reads; without
+    // it the entry is dropped server-side (`filterAppForUser`, ADR-0057 D10).
     {
       id: 'nav_workbench_approvals',
       type: 'component',

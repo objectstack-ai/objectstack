@@ -1,5 +1,269 @@
 # @object-ui/console
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 8e8b136: fix: small UX sweep — Setup paths in the Studio refusal, the no-mail password notice and the home-currency refusals; one pair read for a renamed object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@object-ui/i18n`, `@object-ui/console`, `@object-ui/auth`**: four sentences named a Setup place that is no longer there, or skipped its group. The App Studio access refusal ("Setup → Permission Set Assignment") now names `Setup → Access & Sharing → Permission Set Assignment`; the forgot-password notice of a deployment that sends no mail ("from Setup → Users") names `Setup → Users & Organization → Users`; the first-run checklist's external-assistant row ("Setup → AI & Embedder") names `Setup → Apps & AI → AI Model Service`; and the cloud welcome page's timezone line ("Settings → Localization") names `Setup → Company Settings → Language & Region`. All eleven languages follow, in the words that language's Setup menu shows, with one exception: Traditional Chinese, whose pack is converted from Simplified Chinese, writes 權限與共享, 應用與 AI and 語言與區域 where its Setup menu shows 權限與共用, 應用程式與 AI and 語言與地區. The English fallbacks in the console and the auth form follow.
+  - **`@objectstack/objectql`**: the refusal of a write that needs a home currency, and the `home_currency_unset` and `rate_missing` remedies of the home-amount recompute report, named "Localization → Default currency" and "Setup → Exchange Rates". They now name `Setup → Company Settings → Language & Region → Default currency` and `Setup → Currency & Units → Exchange Rates`.
+  - **`@objectstack/rest`**: the by-name read of an object whose `.custom` arrangement changes a tab title and that renames the object's label without a plural asked the pair's catalog twice. It asks once, as the list read already did. What is served is unchanged.
+- b9be251: fix(i18n): a `zh-CN` reader gets a package's `zh-Hans` translations — one bundle per language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every Chinese (or Japanese, Spanish …) workspace running a package whose translations are written under the platform locale table's tag (`zh-Hans`, `ja`, `es`), which is what the rule asks for: `zh-Hans` is the write tag, `zh-CN` a read alias. The Starter is one.
+  
+  - **Before:** the i18n providers held each code as its own bundle. The platform plugins push `zh-CN`, a package ships `zh-Hans`, and the console asks `GET /api/v1/i18n/translations/zh-CN`, so it got the platform's strings and none of the package's: the Starter showed Companies / Company Name in a 简体中文 workspace. A package copy installed unmanaged (its translations stored as `translation` rows) was hit the same way. `GET /api/v1/i18n/locales` listed one language under two codes (`zh-CN` beside `zh-Hans`, `ja-JP` beside `ja`).
+  - **Now:** `FileI18nAdapter` and the kernel's in-memory provider hold a bundle under the table tag of its code (`platformLocaleTagOf`), static and authored layers alike, and read every request the same way. `zh-CN`, `zh`, `zh-Hans` and `zh-Hans-CN` read one merged bundle; `t()` answers the same. The fold is the table's, so it also joins `en-US` to `en` and `pt` to `pt-BR`. When two spellings carry the same key, the later load wins in the static layer, and in the authored layer the spelling listed later wins; authored text still beats static text. A code the table does not know (`fr-CA`, `th`) keeps its own bundle.
+  - `GET /api/v1/i18n/locales` (`toLocaleDescriptors`) lists one entry per language, by its table tag; `isDefault` marks the default's language. The descriptor shape is unchanged; a code a client sends is still accepted in any spelling the table reads.
+  - `II18nService.getLocales()` on the in-repo providers reports loaded locales by table tag (`zh-Hans`, `ja`, `es`); a declared `i18n.supportedLocales` is still reported as written.
+  - The authored-language rule (#15711: a request for the language the inline labels are written in walks no fallback chain) compares languages, not spellings. A stack declaring `defaultLocale: 'zh-CN'` (or `sourceLocale`) now negotiates a `zh-CN` request to the held `zh-Hans`, and that request still answers the authored label rather than the declared `fallbackLocale`'s row. Likewise an `en-US` request on a stack whose `sourceLocale` is `en` reads the inline English even when no `en` pack is held; a tag the table does not map (`en-GB`) still walks the chain. The console's flow-label chain (`loadLanguage`) applies the same comparison against `sourceLocale`, which `GET /api/v1/i18n/locales` still reports as declared.
+  - The `objectstack-i18n` skill teaches the table tag as the write tag.
+- ec852d7: feat(plugin-auth): the email-verification mail carries a 6-digit code beside the link
+  
+  Clause-②: yes
+  Metadata-protocol: semantic
+  
+  Who sees it: anyone who signs up, or asks for a new verification mail, on a deployment that requires email verification. The link keeps working as before; the code lets a person verify on a device other than the one that holds the mail.
+  
+  - **The mail.** `auth.verify_email` now shows a 6-digit code below the button, with the same expiry as the link (one hour by default), in all four built-in locales. The template takes a new required variable, `verificationCode`, and an optional `expiresInMinutes`. A deployment that overrides `auth.verify_email` keeps its own copy, which shows no code until it adds `{{verificationCode}}`. A caller that sends the built-in `auth.verify_email` itself, without passing `verificationCode`, is now refused with `MISSING_VARIABLES`; pass the code, or send the link with a template of its own.
+  - **The verify page.** The Console's "check your inbox" page has a code field. It reads digits only (pasting `305 417` or `305-417` works) and sends the code on the sixth digit. A correct code verifies the address and signs the person in, landing where the link would have. A wrong, expired or exhausted code is said in the UI language and the field clears. The resend button waits 60 seconds after every send and shows the countdown.
+  - **The server.** `GET /api/v1/auth/verify-email?email=…&code=…` redeems a code. The code is a short alias of the link: a correct one is answered by the same verification door as the link, with every check the link gets (lockouts, two-factor, sign-in after verification). Only a keyed hash of the code is stored, compared in constant time. An address may check at most five codes in any hour; the fifth wrong one ends the code for that hour, and a spent allowance stays spent for up to two hours (with the default one-hour link expiry the code has expired by then; a longer expiry lets it be checked again, still at most five an hour). The count is kept per address in rows of its own, apart from the code: a resend never resets it, also when a check is in flight, and a link that expires sooner than an hour does not end it. A code past its expiry, a malformed code, or an address that holds no code takes no attempt. A correct code works once, also when two checks carrying it arrive together.
+  - **Rate limit.** Where better-auth's rate limiter is on (production by default), code requests to `/verify-email` are limited to 10 a minute per client address, counted before a code is read and apart from link clicks. Link clicks keep the limit they had, so many people behind one address can still use their links, and they never use up the codes' count. A deployment's own `rateLimit.customRules['/verify-email']` still wins, for codes and links alike, each counted on its own.
+  - **New error codes** (`@objectstack/plugin-auth` in the error-code ledger): `VERIFICATION_CODE_INVALID` (400; also for an address that holds no code, and for a malformed code), `VERIFICATION_CODE_EXPIRED` (400), `VERIFICATION_CODE_ATTEMPTS_EXHAUSTED` (429).
+  - **Email-change confirmations carry no code.** The mail that confirms a new address now uses its own template, `auth.confirm_email_change` (link only, four locales). Until now it used `auth.verify_email`, so a deployment that customised `auth.verify_email` for that mail as well should copy its customisation to `auth.confirm_email_change`.
+- b37e2a0: fix(console): the sign-up names what creating the account agrees to, the first-run checklist's one line offers the rows it counts, and an empty marketplace offers a way on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a person signing up, and a first-time administrator on a new environment (objectstack-ai/objectstack#39869).
+  
+  - **The consent line on the sign-up.** Under the 「Create account」 button the console's register page now says what creating the account agrees to, with the terms of service and the privacy policy as links: one translated sentence per set of links the server's auth config serves (`features.termsUrl`, `features.privacyUrl`), and no line when it serves none. The footer keeps its links. `@object-ui/auth`: `RegisterForm` takes an optional `consent` node, drawn right under its submit button; unset, the form is unchanged.
+  - **The create-organization dialog** now says what creating it does: the organization is the team's shared space, and creating it also sets up its environment, where the team's apps and data live (`workspace.createDescription`, every pack). The first organization's name is still prefilled from a work e-mail's domain.
+  - **The first-run checklist's one line.** Above Home's no-apps page, with two rows left or fewer, the checklist folds to one line that listed only the rows left while its progress counted every row (「2 of 4 done」 beside two rows). The line now also offers 「Show completed (n)」, which opens the whole card with the done rows drawn; hiding them there folds it back to the line.
+  - **An empty marketplace.** Where the catalog lists no approved app, the page now offers 「New blank app」 under its sentence, the build door of the 「Add app」 list, to the viewers that list admits. A filter that matches nothing is unchanged.
+  - `@object-ui/i18n`: `auth.register.consent.*` and `marketplace.emptyNextStep` in every pack; `workspace.createDescription` reworded in every pack.
+- b8fb35a: feat(console): every sign-in lands by one order, with the workbench after the last app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in user, on a desktop and on a phone, after sign-in and whenever they open `/` or `/home`.
+  
+  - **One order at every width.** `/` and `/home` resolve the landing the same way on a desktop and on a phone: the app the product declares `isDefault`, then the first app a permission set the user holds marks `default_on`, then the app they last used, then the workbench (`com.objectstack.workbench`), then the first product app they can see. Only a user with none of those sees the no-apps page at `/home`. A deep link still wins: sign-in returns to the address it captured.
+  - **New users land on the workbench**, never on Setup and never on an empty page. Existing users keep landing in the app they last used.
+  - **`isDefault` and `default_on` now win over the last app.** Before, the last app came first on both widths, and `default_on` came before `isDefault`.
+  - **A workbench a permission set hides is skipped**: that user lands in the first product app they can see.
+  - **On a phone**, several apps and no record used to open the app list at `/home`; that address now resolves like `/`. A phone also reads `default_on` now, and chooses only among the apps the user's permission sets show.
+  - The chrome's Home affordances (the logo, the sidebar's Home row) follow the same order from 768 px up; on a phone they name the declared landing or `/home`, which resolves the order. In `@object-ui/app-shell`, `resolveDesktopHomePath` is renamed `resolveHomePath`.
+- f652abc: feat(plugin-chatbot): the composer's accept list, size limit and refusal notice on the `/core` entry; the workbench ask box refuses a file in the composer's words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: everyone who attaches a file in the ask box under the workbench greeting.
+  
+  - **Workbench ask box:** a picked file the AI drawer's composer would refuse (a type it does not take, or over its 10 MB limit) is now refused in the box too, with the composer's amber notice naming the files; the other files of the pick still attach. Sending the question, or the notice's close button, clears it. The box reads the composer's accept list and size limit instead of keeping its own copy.
+  - **Developer note:** `@object-ui/plugin-chatbot/core` now exports `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and the `ComposerAttachmentRefusal` type (all already exported from the package root), plus the new `sortComposerFiles(files, { acceptedFileTypes, maxFileSize })`, which sorts a native file pick the way `PromptInput` does and returns the refusals ready for the notice's `report`. A host can import them without loading the chat UI.
+- 4bdc776: feat(console): each person chooses where a sign-in starts — the workbench or the app they used last
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in user who is served the workbench, on the Account app's Preferences page, and wherever they land after sign-in.
+  
+  - **A new choice on Preferences: 「When you sign in」 — "The workbench" or "The app I used last".** It is kept per person and per organization, on one `sys_user_preference` row (`ui.landing`, holding `workbench` or `last_app`), so it follows them to every device. With no choice stored the page checks where the person lands today: "The app I used last" while they have one, else "The workbench".
+  - **Both landing readers honour it.** `/` and `/home` (`resolveLandingPath`) and the chrome's Home (`resolveHomePath`, read by `useHomePath`) apply one order: a deep link, the product's `isDefault` app, a held permission set's `default_on` app, then the person's choice — "The workbench" puts the workbench ahead of the last app, "The app I used last" (or no choice) keeps the last app first — and then the first product app. A workbench the person is not served cannot be honoured, so the last app still follows it.
+  - **The choice rides the console's one preference read**, now six keys and the record-state prefix; `/` waits for it as it waits for the last app (at most two seconds), so a person who chose the workbench is not landed in their last app by a late read.
+  - The choice is not offered to a person whose permission sets do not serve the workbench: it could not change where they land.
+  - In `@object-ui/app-shell`: `resolveHomePath` takes the choice as an optional fourth argument; `useLandingPreference`, the `LandingPreference` type and `WORKBENCH_APP_PACKAGE_ID` are exported.
+- a817739: feat(console): the account menu's language becomes one row opening a language dialog, and browser preferences move to an Account Preferences page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person, in the account menu (the avatar at the foot of the sidebar, and the phone's top bar).
+  
+  - **Before:** the account menu ended in a Preferences block: a theme toggle, a language globe with its own dropdown, and the in-app alert and desktop notification switches; on the desktop it also showed the product name with its Preview / Beta chip. The profile page carried a separate language card.
+  - **Now:** the menu has one 「Language」 row (icon and label, no current value) right after Connect an AI Assistant. Choosing it opens a language dialog: three columns from 768 px and one below, each language named in its own script with its English name underneath, the current language checked (a `zh-CN` session checks 简体中文). The order is fixed whatever the interface language: 简体中文, 繁體中文, English, 日本語, 한국어, then the rest by English name, Arabic last. With unsaved edits on the page, any pick asks first; Cancel keeps the language, the edits and the dialog. A pick closes the dialog and switches the interface.
+  - The Account app has a new **Preferences** page (`nav_account_preferences`, `account:preferences_card`) right after Profile. **This account**: the language, including "Use the deployment default", read-only with a reason where the administrator manages it. **This browser**: theme, in-app alerts and desktop notifications.
+  - The profile page no longer has a language card.
+  - The product name with its Preview / Beta chip moved to the help menu, still driven by the platform stage.
+  - The sign-in page's globe is unchanged, apart from listing languages in the same order.
+  - Every locale pack carries the new strings, and every Account app pack the Preferences label.
+- d89b4a4: fix(components): the selected sidebar row is a neutral gray, with no brand bar or brand text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone using the left sidebar of any app, in light and dark themes.
+  
+  - **Before:** the selected row had a brand-tinted background, brand-coloured text and a 2px brand bar on its leading edge.
+  - **Now:** the selected row has a plain gray background a step deeper than the hover gray, and keeps the ordinary text colour; its icon tile keeps its own colour. Hovering the selected row does not change it, and the keyboard focus ring is unchanged. Both stylesheets that carried the old rule (`@object-ui/components` and the console's own) carry the new one.
+- 2ac80ad: fix(console): the first frame of a page load is the product's logo on a cold start and the console's empty shell on an app route, with no database icon anywhere
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens or refreshes the console.
+  
+  - **Cold start** (a first open, sign-in, any route outside an app, and `/` or `/home` before any app has been opened in this browser or on a phone): the first frame is the product's logo, centred, with nothing written under it. The logo is the deployment's `branding.logoUrl` when one is configured (remembered from the last load, so it is there from the first frame), else the ObjectOS mark. A short progress bar appears under it only once the frame has been on screen for 300 ms, and it moves only when a real boot step lands: the session read, the organization list, and the decision of where the boot goes. It never loops.
+  - **Warm start on an app route** (`/apps/...`): the first frame, drawn before any script arrives, is the console's empty shell: the sidebar (or the phone's top bar), the top bar and the route's skeleton, grey bars only. It names no app and shows no app colour, so a different person signing in on the same browser sees nothing of the last one's apps. The shell React draws next has the same boxes.
+  - **No database icon.** The old pre-load splash and the loading screen both drew a database icon; neither does now.
+  - **The app root remembers its landing's shape.** Opening an app's root records which kind of view its landing opened (a list, a record, a page, a dashboard or the workbench home), one word in local storage. On the next load, from 768 px up, an app's root and `/` and `/home` (which land in an app's root) draw that shape from the first frame, in the static frame and in every frame React draws after it, so the screen keeps one shape until the content lands. A phone's app root is its menu and keeps its own frame.
+  - **The docs portal waits inside its frame.** While a docs page's code loads, the portal's frame stays up with a page-shaped skeleton in it instead of the full-screen loading screen. The loading screen stays only where no frame is drawn (a shared-record link, the developer harness pages).
+  - **Dark theme on the first frame.** The pre-load frame read the theme from a storage key the console never writes, so a user who chose dark explicitly on a light OS saw a light first frame. It now reads the console's own key.
+- 5a81496: perf(console): a returning visit asks the shell's permissions, app lists and app bundle while the page is still loading
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in person reopening the console on an app route, `/` or `/home`.
+  
+  - **Before:** `GET /auth/me/permissions`, `GET /meta/app` and the URL's `GET /meta/app/APP/bundle` left only after the session check had answered and the console had rendered far enough to ask; `GET /me/apps` waited one more wave, for the permissions answer.
+  - **Now:** the page asks all four while it is still parsing, beside the session check, and the console takes each answer instead of asking again. Measured locally under a 300 ms network: the four answers land about 600 ms sooner and the first list rows paint about 200 ms sooner; every read still goes out once.
+  - The console takes an early answer only when its own request would have been the same one: same URL, Bearer, language, tenant header and session user, a plain `GET`, within a minute. Any difference costs a request, never a wrong answer. A session check that answers signed out or fails aborts the early reads, so nothing of them is used.
+  - The console now sets `<html lang>` to the language it boots in before it first renders, so the boot's first requests carry that language instead of `en`, and keeps it (`os:boot:lang` in `localStorage`) for the next load's early reads.
+- 9d6ba38: perf(console): a returning visit asks the app's translations and the locale list while the page is still loading
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in person reopening the console, on any route.
+  
+  - **Before:** `GET /i18n/translations/LANG` and `GET /i18n/locales` left only once the console had rendered and its session check had answered.
+  - **Now:** the page asks both while it is still parsing, beside the session check, in the language the console last booted in, and the console takes each answer instead of asking again. Every read still goes out once.
+  - The same rules as the shell's early reads apply: the console takes an early answer only when its own request is the same one (URL, Bearer, language, tenant header, session user, a plain `GET`, within a minute), and a session check that answers signed out or fails aborts them. A language changed since the last load costs one request, never a wrong answer.
+- adfb29e: fix(console): the fallback locale's translations are fetched when a flow label is first read, not on every boot
+  
+  Clause-②: yes (widening) — `@object-ui/i18n` adds the exports `setDeclaredFlowsFetcher` and `DeclaredFlowsFetcher`, an optional `addResourceBundle` member on the exported `TranslationResourceReader`, and an optional `deferred` member on the exported `DeclaredFlowsFallback`
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in Console user whose language is not the stack's authored language, on a stack that declares a translation fallback chain (for example `fallbackChain: ['en']`).
+  
+  - **Before:** every boot in such a language also fetched the whole bundle of each fallback locale (`GET /api/v1/i18n/translations/en`) beside its own, though only the `flows` group of that bundle is ever read, and only on pages that name a flow.
+  - **Now:** the boot fetches only the active language's bundle and records the declared chain. The first time a page reads a flow label in that language, the Console fetches each fallback locale once and adds its `flows` group to the loaded translations; the labels already on screen re-render with the fallback text. A page that names no flow never asks for it. Which text a flow label shows is unchanged.
+  - `@object-ui/i18n` adds `setDeclaredFlowsFetcher` and the optional `deferred` member of `DeclaredFlowsFallback`, through which a host defers the fallback locales to the first `activeFlowsBundle` read. A host that lays the fallback groups in `bundles` as before is unaffected.
+- 58db454: perf(app-shell): the approval panels and the action parameters dialog load when first used, not with the console
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone opening the console, on every first page load.
+  
+  - **Before:** the record page's Approvals panel (`record:approvals`), an approval request's decision panel (`record:approval_decision`) and the dialog that asks an action for its parameters were all part of the console's first download, although none of them is on screen until a record page shows one or an action asks.
+  - **Now:** both panels stay registered under the same types with the same metadata, and each loads on the first node that draws it; the parameters dialog loads right after the frame draws. Measured on one build: the first load drops by 17,101 gzipped bytes (1,876,999 to 1,859,898). What each panel and the dialog show and do is unchanged; a panel's first draw waits for its module.
+- 2a04f4d: perf(console): the first load no longer carries the Markdown renderer or other lazily used framework and component modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone opening the console, on every first page load.
+  
+  - **Before:** the `framework`, `ui-components` and `infrastructure` chunks took every module of their packages, so a module the console reaches only through `import()` was downloaded on every page load anyway. The biggest case was the Markdown renderer: `MarkdownContent` sat in `ui-components`, and its import of `react-markdown` made the whole `vendor-react-markdown` chunk part of the first load.
+  - **Now:** each of those chunks takes only modules the first screen reaches statically; the rest load with the lazy feature that uses them. Measured on one build against `main`: the first load drops from 1,929,718 to 1,868,437 gzipped bytes (−61,281), and `vendor-react-markdown` leaves it. Nothing the first screen draws moves.
+  - The console's eager-closure budget is lowered with it (aggregate ceiling 2,249,000 → 2,224,277; the `framework` and `ui-components` rows by the bytes each chunk lost), and its chunk-membership check now judges only landings in the first load: a framework or component module that left for a lazy chunk is named in the verdict rather than counted as a stray.
+- 4e8b349: fix(console): a record page's in-place field editor keeps an 8px corner, an input's border is the neutral border grey, a date editor is as wide as its calendar, and its quick picks share one quiet style
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a field in place on a record page, in the light and the dark theme.
+  
+  - **Corner.** The console's stylesheet no longer gives a popover the 20px corner: a popover keeps its own 8px corner, like a menu, so the 6px search box and rows inside it are concentric. Every popover of the console changes the same way. The bottom drawer keeps its rounded top.
+  - **Input border.** An input's border (`--input`) is the theme's `--border` in both themes, the same neutral grey as the popover's border, not the stock blue-grey.
+  - **Width.** The in-place editor is as wide as the value it covers only where it takes the value's place: a typed input (text, number and the other typed faces) and a multi-line text. A calendar, an option list and the other pickers are drawn at their own width, with the 12rem floor kept, so the date editor hugs its calendar instead of leaving an empty band beside it.
+  - **Quick picks.** Today, tomorrow, next week and no date under the calendar are one style: text buttons in the muted colour, a background on hover only, 28px high and spread across the row. Below the `sm` breakpoint they keep the 44px touch height.
+- 6c06a7d: The console's own accent is the brand indigo again: `243 75% 59%` in light mode and `239 84% 67%` in dark, the colour of the product mark, the default `brandColor` and the PWA theme colour. It shows wherever no app colour applies: sign-in, the boot splash, pages with no active app, and apps that set no `branding.primaryColor`. White text on it reads 6.18:1 in light mode (was 3.97:1) and 4.43:1 in dark (was 3.03:1). The boot splash's inline progress-bar colour now matches the sheet, and a test keeps the two equal.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 39f28e8: feat(components): the component library's own theme carries the console's look, and the console's stylesheet overrides no component
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone rendering `@object-ui/components` with only the library stylesheet (it now looks like the console), and console users, for whom the look stays the same except where noted below (objectstack-ai/objectstack#40006).
+  
+  - **Baseline tokens in the library sheet.** `packages/components/src/index.css` now carries the radius scale (`--radius` 0.875rem, `--radius-md` 0.5rem, `--radius-sm` 0.375rem), the neutral light and dark palette, an input border equal to every other border, an opaque sidebar grey (light `240 12% 97.2%`, the colour the translucent sidebar showed; dark `240 6% 11%`), the system UI body font with its tracking, thin scrollbars drawn from `--muted-foreground`, a selection wash of `--primary`, and one overlay elevation token, `--shadow-overlay` (utility `shadow-overlay`). The library sheet's own `--radius-lg: 0.75rem` and `Inter` stack are gone, so `rounded-lg` follows `--radius` as in the console.
+  - **The primitives carry their own look**, as declared patches (`scripts/shadcn-local-patches.mjs`): the checkbox is a 4px-corner square; the drawer and the side sheet dim the page with `DRAWER_OVERLAY_SURFACE` (35% black, no blur) instead of 80% black; the bottom drawer has a 1.25rem top corner; popover, hover card, select, context menu and dropdown menu draw `shadow-overlay`. `cn` knows `shadow-overlay` as a shadow, so a call site's own `shadow-*` still replaces it.
+  - **The console sheet** keeps its base token block (the same baseline, held equal to the library's by a test), its `@source` lines and its navigation rule. The "iOS theme" layer is deleted: no frosted top bar or sidebar (both opaque), no global popper shadow, no press-shrink on buttons, no forced green switch (switches use the primary colour), no slider-thumb override, no class-list-keyed drawer backdrop. A test refuses `!important` and any `[role=` / `[data-radix-` selector in that sheet.
+  - **The brand accent** (`--primary`, `--ring`, `--sidebar-primary`, `--sidebar-ring`) is defined once per mode, in the console's base token block; its colour is unchanged (iOS blue).
+  - `@object-ui/app-shell`: the press-shrink rule on shadcn buttons (`scale(0.97)`) is removed. `@object-ui/runner` and the `@object-ui/cli` app template declare `--shadow-overlay` in their `@theme`, so the library's menus keep an elevation there.
+- 81c37c2: feat(fields): time, code, JSON and location fields edit with the platform's own controls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a `time` field, or edits or reads a `code`, `json` or `location` field, in a record form, an action dialog, a grid cell or a record page's in-place editor.
+  
+  - **Time.** A text box showing the time as the record page writes it (`2:30 pm`, `下午2:30`) replaces the browser's time input, whose clock followed the computer's language rather than the console's. Type a time and press Enter or leave the box: `9:5` is 09:05, `930` is 09:30, `2:30 pm` is 14:30. Text that is not a time is not saved; the box is marked and says how to type it. A clock button opens hour and minute lists, the same ones the date-and-time picker shows under its calendar; in a grid cell those lists show under the box already. The saved value is unchanged: `HH:mm`, or `HH:mm:ss` when the stored time had seconds, which an edit keeps. The picker loads with the date picker, not on the console's first load.
+  
+  - **Code and JSON.** Both fields use one code box: the text is coloured for its language (`json`, `javascript`, `typescript`, `sql`, `python`, `html`, `css`, `yaml`, `bash`; any other language shows plain text), in 13px monospace. The box opens 3 lines tall when empty and grows with the content up to 16 lines; past that it scrolls. Tab indents by two spaces (each selected line when the selection spans lines) and Shift+Tab outdents. Enter is a new line; in a record page's in-place editor, Ctrl/Cmd+Enter saves. The read-only face is the same box, coloured, without the text area; a record page now reads `code` and `json` values through it too, instead of as wrapped prose and a one-line compact JSON. Copying a value is unchanged. In the in-place editor the box is at least 28rem wide.
+  - **JSON formats on leaving the box.** Valid JSON is rewritten with a two-space indent when the box loses focus (`{"a":1}` becomes a block). Invalid text stays as typed, with the existing "Invalid JSON" message, and nothing is written.
+  - **Location.** Two boxes side by side, latitude then longitude, each named and hinted by its coordinate. A pair typed or pasted into either box (`31.23, 121.47`) fills both, and a comma typed after the latitude moves on to the longitude. The range refusal and its message are unchanged, shown under the pair. A "Use my location" button fills both boxes from the device where the browser can locate, and is hidden where it cannot. The saved value is unchanged: `{ lat, lng }`, with any stored `altitude` and `accuracy` kept.
+  - **Loading.** The highlighter loads the first time a code box is shown, in a chunk of its own; it is not part of the console's first load. Until it arrives, and if it cannot be fetched, the text shows plain and edits as before.
+- d4e6020: feat(fields): a rich text field is edited as formatted text with a toolbar, not as HTML tags
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone filling in or editing a `richtext` field in a record form (and in the form's fullscreen editor).
+  
+  - **`richtext` opens a formatted editor.** One toolbar row: bold, italic, strikethrough, heading 2, heading 3, bulleted list, numbered list, quote, inline code, link, clear formatting. Typing, bold, lists and links work without seeing a tag. The editor (TipTap) loads in its own chunk when a form first draws such a field, never in the first page load.
+  - **What it saves is what the read face shows.** The editor writes only elements the read sanitizer keeps, and is seeded with the sanitizer's output, so a saved value renders on the record page the way it was edited. Opening a value and leaving it writes nothing.
+  - **Nothing stored is lost.** A stored value with markup the editor cannot keep (a table, an image, a styled span, a comment) opens in the HTML source editor with a one-line notice, and saving it keeps that markup.
+  - **Paste and keys.** Pasted text keeps basic formatting; pasted or dropped images are dropped (there is no upload path here). Ctrl/Cmd+Enter is left to the host rather than written as a line break. The field's `rows`, `placeholder`, `maxLength` (typing past it is stopped; the counter is unchanged) and `label` apply to the editor.
+  - **Unchanged.** `markdown` and `html` fields keep their source editor. The list grid's cell panel keeps the source editor for all three types; it is the new `RichTextSourceField` export of `@object-ui/fields`.
+  - `@object-ui/i18n`: the toolbar's labels and the source-mode notice, in all 11 languages (`fields.richText.editor.*`).
+  - `@object-ui/console`: the editor and its packages (TipTap, ProseMirror) get their own lazy chunk, `fields-rich-editor`, so the console's first load does not carry them.
+- 7cd7e58: fix(console): on a phone, opening the environment lands on the workbench home, not its menu list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens an environment on a phone (below 768 px) and lands on the workbench, such as a new person on their first sign-in.
+  
+  - **Before.** The workbench's app root on a phone draws the app's menu list (Home, Approvals, Tasks, Notes; objectstack#35881), so the first screen was that list, while a desktop opened on the workbench home (greeting, ask AI, awaiting approval, tasks, notifications).
+  - **Now.** On a phone the landing goes on to the workbench home, the same screen a desktop opens on. 「‹」 on the home still opens the menu list.
+  - **Unchanged.** Desktop widths. Every other app the landing chooses (the declared default, a `default_on` app, the last app, the first product app) still opens on its menu page on a phone. A workbench served with no home entry (an administrator removed it) opens on its menu as before.
+- d2d30c6: fix(console): charts draw again on dashboards, pages and chart reports
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens a dashboard, page or report with a chart in the Console.
+  
+  - **Before:** a chart showed "Something went wrong" with "kt is not iterable" (the name varies by build) where the chart should be. A recent change moved Console modules that the first screen does not use out of the first download. Some of those modules then landed in the dashboard plugin's chunk, and the dashboard plugin and the shared validators chunk imported each other. A page that loaded the dashboard plugin first read a value before it was defined.
+  - **Now:** those modules go to their own lazy chunks (`framework-lazy`, `ui-components-lazy`, `infrastructure-lazy`), which import no plugin chunk, so no two lazy chunks import each other. The first download is unchanged in size (within a kilobyte).
+  - Nothing to do on upgrade.
+- 3fd287b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup › Audit log now reads as a record of what people did. The Record column names a setting by its section and label (for example "Locale & region · Default time zone"), a granted permission set or position by its label, and a member by name; the stored id stays in the cell's tooltip and is still shown when nothing better resolves. The browser opens with the `recent` view's exclusions applied, so one setting save shows one row; a "Show internal trail" switch lists the store and history rows again. The `recent` view now also hides the metadata store (`sys_metadata`) and its history (`sys_metadata_history`); `sys_metadata_audit` stays listed.
+  
+  A recycle-bin restore is now written to the audit log as a `restore` row (ADR-0148 D2), one per restored record, with the recycle-bin entry id in its metadata. `restore` returns to the `sys_audit_log.action` options, appended last, and is readable through the same gate as create, update and delete. The sharing rule backfill object ("Sharing Rule Backfill") now has a Chinese name in zh-CN and zh-Hant.
+- 0defe10: feat(console): a profile picture is cropped to a small square before upload, and notification channels are named in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person on their profile page and their notification settings page, and administrators writing a notification template.
+  
+  - **Profile picture.** Picking a photo no longer uploads it as it is. A crop dialog opens with a square box the person drags into place; the picture is then shrunk in the browser to at most 256 × 256 px and stored as JPEG. A stored avatar is now a few kilobytes, small enough for a notification mail to carry the sender's picture inline (a mail leaves out a picture over 64 KiB). Pictures stored before this stay as they are until they are replaced. Cancelling the crop changes nothing.
+  - **The crop dialog speaks the reader's language.** Its title, help line, size and rotation readouts and buttons were English literals; every locale pack now carries them. An image field's own crop is unchanged otherwise: the dialog keeps a square box and a size cap only when asked. On a phone its Cancel and Apply buttons now sit on one row above the rotate button instead of crowding into it.
+  - **Notification settings.** The channel columns read 站内 / 邮件 / 短信 / 推送 (and their equivalents in every locale) instead of `inbox` / `email` / `sms` / `push`; a channel no pack names keeps its id. A channel the deployment has not set up now draws its switches off as well as disabled, next to the existing 「未配置」 note: nothing is sent there, whatever the stored preference says. The source word beside each switch (默认 / Default …) no longer breaks one character per line in a narrow column.
+  - **Notification template and preference forms.** The channel picker names each channel the same way, its id beside the name; the value saved is still the id.
+  - **Outside-recipient avatar setting.** Its help no longer says members "always" see the sender's picture: they see it whenever there is one.
+- @objectstack/sdui-parser@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

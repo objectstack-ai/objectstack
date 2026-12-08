@@ -133,6 +133,14 @@ export interface RegisterFormProps {
    * drawn there.
    */
   consent?: React.ReactNode;
+  /**
+   * A block drawn right under the header's description, above the social
+   * buttons and the fields: what the page wants a visitor to read before
+   * filling the form in, e.g. what the account being created gets
+   * (objectstack#40020). The host composes it; the form only places it.
+   * Unset, nothing is drawn there and the header stands as before.
+   */
+  intro?: React.ReactNode;
 }
 
 /** The confirm field's own error line, named by its `aria-describedby`. */
@@ -230,6 +238,7 @@ export function RegisterForm({
   errorMessages,
   turnstileSiteKey,
   consent,
+  intro,
 }: RegisterFormProps) {
   const { signUp, isLoading } = useAuth();
   const [name, setName] = useState('');
@@ -324,13 +333,26 @@ export function RegisterForm({
     }
   };
 
+  const header = (
+    <AuthFormHeader
+      icon={hideIcon ? undefined : (icon ?? <DefaultUserPlusIcon />)}
+      title={title}
+      description={description}
+    />
+  );
+
   return (
     <div className="mx-auto flex w-full flex-col justify-center space-y-7 sm:w-[400px]">
-      <AuthFormHeader
-        icon={hideIcon ? undefined : (icon ?? <DefaultUserPlusIcon />)}
-        title={title}
-        description={description}
-      />
+      {intro ? (
+        // The intro belongs to the header it follows: a closer gap than the
+        // column's between the header and the form.
+        <div className="space-y-5">
+          {header}
+          <div data-testid="register-intro">{intro}</div>
+        </div>
+      ) : (
+        header
+      )}
 
       <div className="space-y-5">
         {/* Unset labels stay `undefined` here, so the component's own English

@@ -319,7 +319,7 @@ export function waitOfPausedRun(run: Pick<SuspendedRun, 'activeMs'>, elapsedMs: 
  * is here now: this list may only enumerate values something can write, and
  * until lane 2 of the #14945 ruling landed, nothing could — the spec declared
  * the member and `executeNode` returned on every `end` node without reading its
- * config. {@link AutomationEngine.executeNode} now produces it, so all three
+ * config. `ExtensionsModule#executeNode` now produces it, so all three
  * sites widen together, in this change. ⛔ A refusal is NOT a failure: nothing
  * threw, the flow evaluated successfully and said no, and the authored reason
  * rides beside the status as `refusalMessage` rather than in `error`.
