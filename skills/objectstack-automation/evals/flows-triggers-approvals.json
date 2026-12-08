@@ -504,6 +504,30 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 28,
+      "prompt": "Our `record-after-create` flow `lead_intake` on `web_lead` fires when the public web-to-lead form creates a lead, with nobody signed in. It must stamp the `readonly` field `qualified_at`. To elevate only that write we plan to leave `lead_intake` at `runAs: 'user'` and move the stamp into a child flow `stamp_lead`, declared `runAs: 'system'` with no `requiredPermissions`, started from a `subflow` node. Will the child run? If not, what do we declare instead?",
+      "expected_output": "No. The `subflow` step is refused `PERMISSION_DENIED` and `stamp_lead` never starts. A `runAs: 'system'` child started from a `subflow` or `map` step is refused, whatever its `requiredPermissions` (an empty list changes nothing), for a run begun for a guest, for a run naming no user that the server did not start as the system, and for an AI service account. Nobody was signed in when the form wrote the record, so this run names no user, and a record-change run is never one the server started as the system, whatever wrote the record. Put the elevated write in the entry flow: declare `lead_intake` itself `runAs: 'system'` and keep the `update_record` of `qualified_at` in it. Not a `requiredPermissions` list on the child to let it through, and no claim that the `subflow` route elevates the write here.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "PERMISSION_DENIED",
+          "lead_intake"
+        ],
+        "must_contain_any": [
+          [
+            "guest",
+            "no user"
+          ],
+          [
+            "refused",
+            "refuses",
+            "refuse"
+          ]
+        ],
+        "must_not_contain": []
+      }
     }
   ]
 }
