@@ -3470,6 +3470,16 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Pack de contexte",
         helpText: "Pack de contexte sur lequel s'appuie cette compétence (son nom). Nécessite get_record_context dans Outils. Via MCP, le prompt accepte alors un ID d'enregistrement facultatif"
       },
+      answersFrom: {
+        label: "Source des réponses",
+        helpText: "Objets et champs contenant le texte sur lequel les réponses doivent reposer. L'assistant intégré ne répond alors qu'après avoir recherché ou lu ce texte. Nécessite search_knowledge dans les outils"
+      },
+      "answersFrom.object": {
+        label: "Objet"
+      },
+      "answersFrom.fields": {
+        label: "Champs de texte"
+      },
       triggerConditions: {
         label: "Conditions de déclenchement",
         helpText: "Conditions programmatiques (par ex. objectName == \"case\")"

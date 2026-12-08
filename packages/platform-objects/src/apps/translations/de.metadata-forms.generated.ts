@@ -3470,6 +3470,16 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Kontextpaket",
         helpText: "Kontextpaket, mit dem dieser Skill arbeitet (sein Name). Erfordert get_record_context unter Tools. Über MCP nimmt der Prompt dann eine optionale Datensatz-ID an"
       },
+      answersFrom: {
+        label: "Antwortgrundlage",
+        helpText: "Objekte und Felder mit dem Text, auf dem die Antworten beruhen müssen. Der Assistent im Produkt antwortet dann erst, wenn er diesen Text durchsucht oder gelesen hat. Erfordert search_knowledge unter Tools"
+      },
+      "answersFrom.object": {
+        label: "Objekt"
+      },
+      "answersFrom.fields": {
+        label: "Textfelder"
+      },
       triggerConditions: {
         label: "Auslösebedingungen",
         helpText: "Programmatische Bedingungen (z. B. objectName == \"case\")"

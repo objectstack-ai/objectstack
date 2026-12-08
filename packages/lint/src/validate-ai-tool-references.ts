@@ -83,6 +83,9 @@ export const AI_SKILL_CONTEXT_UNKNOWN = 'ai-skill-context-unknown';
 /** [ADR-0160 D1 advisory, point 1] A skill reads packs without naming one, on an object with several. */
 export const AI_SKILL_CONTEXT_OMITTED = 'ai-skill-context-omitted';
 
+/** A skill's `answersFrom` names an object or a field the stack does not define. */
+export const AI_SKILL_ANSWERS_FROM_UNKNOWN = 'ai-skill-answers-from-unknown';
+
 export type AiToolRefSeverity = 'error' | 'warning';
 
 export interface AiToolRefFinding {
@@ -469,6 +472,58 @@ export function validateAiSkillContext(stack: AnyRec): AiToolRefFinding[] {
   return findings;
 }
 
+/**
+ * {@link AI_SKILL_ANSWERS_FROM_UNKNOWN}, a `warning`: an `answersFrom` entry
+ * names an object the stack does not define, or a field that object does not
+ * have. No read can then count for it, so reading the records it meant still
+ * sends the turn to the search. An object a dependency package ships is not in
+ * the stack, hence a warning.
+ */
+export function validateAiSkillAnswersFrom(stack: AnyRec): AiToolRefFinding[] {
+  const findings: AiToolRefFinding[] = [];
+  if (!stack || typeof stack !== 'object') return findings;
+  const skills = recordsOf(stack.skills);
+  if (!skills.some((s) => Array.isArray(s.answersFrom))) return findings;
+  const fieldsOf = new Map<string, Set<string>>();
+  for (const object of recordsOf(stack.objects)) {
+    const name = strName(object.name);
+    if (!name) continue;
+    const fields = object.fields;
+    fieldsOf.set(name, new Set(
+      Array.isArray(fields)
+        ? recordsOf(fields).map((f) => strName(f.name)).filter((n): n is string => n !== undefined)
+        : fields && typeof fields === 'object' ? Object.keys(fields) : [],
+    ));
+  }
+  skills.forEach((skill, si) => {
+    const skillName = strName(skill.name) ?? `#${si}`;
+    recordsOf(skill.answersFrom).forEach((entry, ei) => {
+      const object = strName(entry.object);
+      if (!object) return;
+      const where = `skill "${skillName}" · answersFrom`;
+      const path = `skills[${si}].answersFrom[${ei}]`;
+      const known = fieldsOf.get(object);
+      if (!known) {
+        findings.push({
+          severity: 'warning', rule: AI_SKILL_ANSWERS_FROM_UNKNOWN, where, path: `${path}.object`,
+          message: `Object '${object}' is not in this stack, so no read of it counts as reading the answer's text.${suggestName(object, fieldsOf.keys())}`,
+          hint: 'Name an object the stack defines (check the spelling), or one a dependency package ships',
+        });
+        return;
+      }
+      (Array.isArray(entry.fields) ? entry.fields : []).forEach((field, fi) => {
+        if (typeof field !== 'string' || known.has(field)) return;
+        findings.push({
+          severity: 'warning', rule: AI_SKILL_ANSWERS_FROM_UNKNOWN, where, path: `${path}.fields[${fi}]`,
+          message: `Object '${object}' has no field '${field}', so no read can return it.${suggestName(field, known)}`,
+          hint: 'Name the field that holds the text',
+        });
+      });
+    });
+  });
+  return findings;
+}
+
 /** The longest verdict line this rule prints (the one-line verdicts of #22161). */
 const VERDICT_LINE_BUDGET = 200;
 
@@ -607,5 +662,6 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
   }
 
   findings.push(...validateAiSkillContext(stack));
+  findings.push(...validateAiSkillAnswersFrom(stack));
   return findings;
 }

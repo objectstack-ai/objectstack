@@ -3470,6 +3470,16 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Пакет контекста",
         helpText: "Пакет контекста, с которым работает этот навык (его имя). Требует get_record_context в инструментах. Через MCP промпт тогда принимает необязательный ID записи"
       },
+      answersFrom: {
+        label: "Основа ответов",
+        helpText: "Объекты и поля с текстом, на который должны опираться ответы. Встроенный ассистент не отвечает, пока не выполнит поиск по этому тексту или не прочитает его. Требуется search_knowledge в инструментах"
+      },
+      "answersFrom.object": {
+        label: "Объект"
+      },
+      "answersFrom.fields": {
+        label: "Текстовые поля"
+      },
       triggerConditions: {
         label: "Условия активации",
         helpText: "Программные условия (например, objectName == \"case\")"

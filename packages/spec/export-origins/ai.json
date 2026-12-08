@@ -286,6 +286,8 @@
     "SKILL_TRIGGER_LIST_VALUE_OPERATORS": "src/ai/skill.zod.ts#SKILL_TRIGGER_LIST_VALUE_OPERATORS (const)",
     "SKILL_TRIGGER_SCALAR_VALUE_OPERATORS": "src/ai/skill.zod.ts#SKILL_TRIGGER_SCALAR_VALUE_OPERATORS (const)",
     "Skill": "src/ai/skill.zod.ts#Skill (type)",
+    "SkillAnswerSource": "src/ai/skill.zod.ts#SkillAnswerSource (type)",
+    "SkillAnswerSourceSchema": "src/ai/skill.zod.ts#SkillAnswerSourceSchema (const)",
     "SkillParsed": "src/ai/skill.zod.ts#SkillParsed (type)",
     "SkillSchema": "src/ai/skill.zod.ts#SkillSchema (const)",
     "SkillTriggerCondition": "src/ai/skill.zod.ts#SkillTriggerCondition (type)",

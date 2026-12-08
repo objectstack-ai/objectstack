@@ -3470,6 +3470,16 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名称）。工具中须包含 get_record_context。通过 MCP 调用时，提示词可额外接收一个可选的记录 ID"
       },
+      answersFrom: {
+        label: "作答依据",
+        helpText: "存放作答依据原文的对象和字段。设置后，产品内助手在检索或读过这些原文之前不会给出答复。工具中须包含 search_knowledge"
+      },
+      "answersFrom.object": {
+        label: "对象"
+      },
+      "answersFrom.fields": {
+        label: "原文字段"
+      },
       triggerConditions: {
         label: "触发条件",
         helpText: "程序化条件（如 objectName == \"case\"）"

@@ -3470,6 +3470,16 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Context",
         helpText: "Context pack this skill works from (its name). Requires get_record_context in Tools. Over MCP the prompt then takes an optional record id"
       },
+      answersFrom: {
+        label: "Answers From",
+        helpText: "Objects and fields that hold the text the answers must rest on. The in-product assistant then gives no answer before it has searched or read that text. Requires search_knowledge in Tools"
+      },
+      "answersFrom.object": {
+        label: "Object"
+      },
+      "answersFrom.fields": {
+        label: "Text Fields"
+      },
       triggerConditions: {
         label: "Trigger Conditions",
         helpText: "Programmatic conditions (e.g., objectName == \"case\")"
