@@ -3,6 +3,8 @@
 - 本文与他处点名分诊之条(定级复审、摘 `pm:retriage`、约定③ 等)即分诊座位全部职责。
 - fire 开局只按名加载互斥检查所需工具(`ToolSearch` 只用 `select:`),有活才加载其余;空转轮 ~4 万 token 以内。
 - 两级盘点:小时轮以 `since` 窗口读增量,锚 = 座位贴上份收班简报的时间戳。
+- 开轮设 `PM_WRITE_LEDGER`(本轮新文件);轮次记录贴 `round-open.mjs --writes` 所印 `Writes:` 行,⛔ 不手敲。
+- 开轮跑 `round-open.mjs --gap`(`--seat` 本席,`--post` 座位贴):距上份轮次记录 >75 分钟 `LATE`、>120 分钟 `MISSED n fire(s)`,本轮记录首行照写,sweep 用所印 `--since`。
 - 查重缓存住席内:新会话全量拉,其后 `since` 增量;⛔ 不建分支、不共享、不依赖备份。
 - 每日一 fire 跑两仓全量对账(`objectstack-ai/objectstack`、`objectstack-ai/cloud`)并归集日频职责;
 - 选层按 fire 时刻 ⛔ 不用计数器,简报写明层;cloud 卡首触与逾 4 h 兜底照 `lanes/cloud.md`。
@@ -13,6 +15,7 @@
 - 每轮两仓 `check-owed-reviews.mjs --decisions` 的 `ruled` 卡记裁决 id 与龄;车道信箱缺该 id 的 `Notify: ruling` 才代敲;两轮仍在入当轮唯一推维护者;维护者于本席会话所裁自出箱。
 - UTC 3 倍数时轮次记录报 24h 流量:卡新建/关闭/净增,合并 PR 数,open p1,引 L2 审核新卡数;每周一报 `label:lean-close` 按 `Closed-as:` 类计关卡数与其中被重开数,两周重开逾一成 ⇒ 推维护者。
 - 精简复查每卡四判一:`close`(经 `close-cards.mjs`)、`fold`(并入具名卡)、`raise`(升级)、`keep`(留 `Kept open ·` 记录)。
+- 关卡带 `--pending-post` 座位贴:被跳过的已批准关卡入待关清单;每轮跑 `close-cards.mjs --retry-pending`,`Writes:` 行旁报余数,逾 48h 连跳过理由推维护者。
 - 析取 ①全裸(无 `pm:*`/`needs-user-decision`/`area:*`);② `pm:queue` 无 `area:*`(仅多车道仓);
 - ③ `area:*` 无 pm-state;④ `pm:queue`+`area:*` 无 `priority:*`;②③④ 只取 `updated_at` 早于 ~2min。
 - 排除 `tracking`、`status:parked`、全部 `pm:seat` 贴、`qa-run` 与 `eval-run` 记录。
