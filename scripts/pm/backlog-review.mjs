@@ -850,7 +850,7 @@ export const DUTIES_PHRASES = Object.freeze([
 const SELF_TEST_BATTERIES = Object.freeze({
   "the imports and the rule text: close-cards' classes are read, never re-spelled, and the duty names this file": 6,
   'the population: every open p3, and a p2 only when nobody but triage touched it for the idle window': 7,
-  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 15,
+  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 16,
   'the signals: parent, Restart-when, merged PRs, paths, If-never-done, Source and gate': 14,
   'evidence: the close class each machine signal points at, listed first': 8,
   'the Paused lines block: read from live triage posts, matched by label or epic, a malformed item named': 11,
@@ -983,6 +983,8 @@ export async function selfTest() {
     t('⭐ kept: a grade a person set (the label events read through readKeepSignals)', reasonOf(r, handSet), 'kept: hand-set-grade');
     t('⭐ kept: the child of an open pm:epic (the parent read)', reasonOf(r, epicChild), 'kept: epic-child');
     t('⭐ an open PR referencing it excludes; a pm:mailbox PR does not', [reasonOf(r, openPr), reasonOf(r, mailbox)], ['an open PR references it', 'CANDIDATE']);
+    const bodyKept = await one([card(['priority:p3'], { body: 'Source: maintainer — 「做」' })]);
+    t('a kept class the body or thread shows is judged before the timeline and keep reads are bought', [bodyKept.excluded[0]?.reason, bodyKept.reads.timelines, bodyKept.reads.keepSignals], ['kept: maintainer-source', 0, 0]);
     const groups = exclusionGroups(r);
     t('the groups are printed in the declared order with their cards', [groups[0].reason, groups[0].refs, groups.reduce((s, g) => s + g.refs.length, 0)], ['assigned', [`#${assigned.number}`], r.excluded.length]);
   }
