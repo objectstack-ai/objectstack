@@ -26,6 +26,9 @@ import {
   type FixedReadLeafName,
 } from '@objectstack/spec/data';
 import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
+// The comparison operators a JSON-stored column cannot answer as a scalar,
+// asked by {@link assertNoScalarComparisonOnJsonStoredField}.
+import { JSON_COLUMN_INCOMPATIBLE_OPERATORS } from '@objectstack/core';
 // [ADR-0053 D-D1, amended 2026-09-30 — #5930 step 3] The shared lowering, run
 // at the entry of {@link compileScopedFilterToSql}, after the placeholders
 // resolve and before any clause is compiled.
@@ -1789,6 +1792,7 @@ function compileField(field: string, value: unknown, qAlias: string, params: unk
   // column's storage form, like `$eq` below; the null test reads it as stored.
   if (value === null) return `${col} IS NULL`;
   if (typeof value !== 'object' || value instanceof Date) {
+    assertNoScalarComparisonOnJsonStoredField('$eq', value, field, opts);
     return `${comparisonColumn(col, field, opts)} = ${bindComparand(params, field, value, opts)}`;
   }
   // The implicit spelling of the equality slot {@link assertNoListInEqualitySlot}
@@ -2535,6 +2539,39 @@ function assertNoListInEqualitySlot(field: string, spec: unknown): void {
   );
 }
 
+/**
+ * A read-scope leaf on a field the caller DECLARED multi-valued or JSON-stored
+ * ({@link ReadScopeCompileOptions.declaredValueShape}, the population
+ * {@link membershipMatch} reads) compiles with membership semantics
+ * (`$contains` / `$notContains` / `$empty`) or is refused, in this module's one
+ * envelope, before anything binds. It never compiles as a plain scalar
+ * comparison. The operators are `@objectstack/core`'s
+ * `JSON_COLUMN_INCOMPATIBLE_OPERATORS`, the set the `where` door and the SQL
+ * driver refuse on such a column; the engine path refuses the same leaf.
+ *
+ * Not refused, because they compare no value: the null comparand of `$eq` /
+ * `$ne` (a null test) and an empty `$in` (the ruled constant; an empty `$nin`
+ * keeps its own refusal at its arm). A host that names no declaration is not
+ * judged, as at {@link membershipMatch}.
+ */
+function assertNoScalarComparisonOnJsonStoredField(
+  op: string,
+  val: unknown,
+  field: string,
+  opts: ReadScopeCompileOptions,
+): void {
+  if (!JSON_COLUMN_INCOMPATIBLE_OPERATORS.has(op)) return;
+  if ((op === '$eq' || op === '$ne') && val === null) return;
+  if ((op === '$in' || op === '$nin') && Array.isArray(val) && val.length === 0) return;
+  if (!isJsonStoredShape(opts.declaredValueShape?.(field))) return;
+  throw readScopeCompileError(
+    `[read-scope-sql] "${op}" on "${field}" compares a scalar against a field declared multi-valued or ` +
+      `JSON-stored — a read scope on such a field is a membership test ($contains / $notContains / $empty), ` +
+      `so it is refused rather than compiled as a scalar comparison (fail-closed). The producer to fix is ` +
+      `whoever BUILT this read scope — never the caller of this query.`,
+  );
+}
+
 function compileOperator(
   col: string,
   op: string,
@@ -2549,6 +2586,7 @@ function compileOperator(
   // passes none. The null tests and the text arms read the column as stored.
   const vcol = (): string => comparisonColumn(col, field, opts);
   const vbind = (v: unknown): string => bindComparand(params, field, v, opts);
+  assertNoScalarComparisonOnJsonStoredField(op, val, field, opts);
   switch (op) {
     // [#19975] `val` is never a list here: {@link assertNoListInEqualitySlot}
     // refused one at {@link compileField}, before this emitter runs.
