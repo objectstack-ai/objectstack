@@ -231,7 +231,10 @@ describe('inline-edit type coverage — every type has exactly one decision (#42
     expect(byBucket).toEqual({
       excluded: [
         'auto_number', 'autonumber', 'composite', 'filter-condition', 'formula',
-        'grid', 'notification-channel', 'notification-topic',
+        'grid',
+        // objectstack#39660: the language-tag picker, a widget hint over `text`.
+        'locale-tag',
+        'notification-channel', 'notification-topic',
         'object', 'object-ref', 'password',
         // objectui#7611: the registry-name pickers, widget hints like
         // `object-ref` — and their fillable arm's two keys above

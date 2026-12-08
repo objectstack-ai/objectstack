@@ -127,12 +127,221 @@ function rowsOf(ctx: any): Record<string, unknown>[] {
   return rows.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row));
 }
 
+// ── The assignee's notice (`task.assigned`) ──────────────────────────────
+
+/**
+ * The topic a person's in-app notice is sent under when a task is assigned
+ * to them by someone else. ONE constant: every sender and the topic
+ * registration read it from here.
+ *
+ * The string is shared with app flows that already send under it — the
+ * showcase's `showcase_task_assigned_notify` flow (on its own
+ * `showcase_task`) uses `task.assigned` too — so one preference row mutes
+ * both: the topic is what a person mutes, not who sent it.
+ */
+export const TASK_ASSIGNED_NOTIFICATION_TOPIC = 'task.assigned';
+
+/**
+ * The assignee's notice in English, ids of the `messages` face: the notice's
+ * title, and the texts that describe {@link TASK_ASSIGNED_NOTIFICATION_TOPIC}
+ * to a person picking a topic in their notification preferences. The title
+ * rides `keyedText`, so the messaging service renders it per recipient, in
+ * the assignee's own language, at delivery; the English is the literal it
+ * delivers whenever a key cannot be rendered.
+ *
+ * The entries in every shipped locale live in `@objectstack/service-messaging`'s
+ * bundle (`translations/messages.ts`), which spreads these strings as its `en`
+ * entries, so the two cannot drift: this package cannot depend on
+ * service-messaging (which depends on it).
+ *
+ * Title hole: `{{task}}`, the task's title.
+ */
+export const TASK_ASSIGNED_NOTIFICATION_TEXT = {
+  taskAssignedTitle: 'You have been assigned a task: {{task}}',
+  taskAssignedTopicLabel: 'Task assigned to you',
+  taskAssignedTopicDescription: 'Someone created a task for a person, or handed a task to them; the new assignee is told, unless they assigned it to themselves.',
+  taskAssignedTopicTitleVariable: "The notice's title, naming the task",
+  taskAssignedTopicTaskTitleVariable: "The task's title",
+  taskAssignedTopicRecordIdVariable: "The task's id",
+} as const;
+
+/** The `messages.<id>` text of {@link TASK_ASSIGNED_NOTIFICATION_TEXT}, its fallback the English entry. */
+function taskAssignedTopicText<Id extends keyof typeof TASK_ASSIGNED_NOTIFICATION_TEXT>(id: Id) {
+  return { key: `messages.${id}` as const, fallback: TASK_ASSIGNED_NOTIFICATION_TEXT[id] };
+}
+
+/**
+ * {@link TASK_ASSIGNED_NOTIFICATION_TOPIC} as the messaging service's topic
+ * registry describes it, so a person finds it (and can mute it) in their
+ * notification preferences: the name, the one sentence on when it fires, and
+ * the payload members {@link notifyTaskAssignee} sends. `MessagingServicePlugin`
+ * registers this constant beside its own topics (the Change Owner precedent);
+ * that call is where its shape is checked against the registry's descriptor.
+ */
+export const TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR = {
+  topic: TASK_ASSIGNED_NOTIFICATION_TOPIC,
+  label: taskAssignedTopicText('taskAssignedTopicLabel'),
+  description: taskAssignedTopicText('taskAssignedTopicDescription'),
+  variables: [
+    { name: 'title', description: taskAssignedTopicText('taskAssignedTopicTitleVariable') },
+    { name: 'taskTitle', description: taskAssignedTopicText('taskAssignedTopicTaskTitleVariable') },
+    { name: 'recordId', description: taskAssignedTopicText('taskAssignedTopicRecordIdVariable') },
+  ],
+} as const;
+
+/**
+ * The `messaging` service member the notice is sent through (ADR-0030's single
+ * ingress), declared structurally: this package takes no dependency on
+ * `@objectstack/service-messaging`.
+ */
+export interface TaskAssignedMessaging {
+  emit(input: {
+    topic: string;
+    audience: string[];
+    severity?: 'info';
+    source?: { object: string; id: string };
+    actorId?: string;
+    organizationId?: string;
+    payload?: Record<string, unknown>;
+    keyedText?: { titleKey: string; params: Record<string, string> };
+  }): Promise<unknown>;
+}
+
+/** The logger slice the notice reports a failed send to. */
+export interface WorkHookLogger {
+  warn(message: string, meta?: Record<string, unknown>): void;
+}
+
+/** What {@link installWorkObjectHooks} takes beyond the engine and the package id. */
+export interface WorkObjectHookOptions {
+  /**
+   * The `messaging` service, resolved when a notice is sent (never at install:
+   * the service may register after this package starts). Absent, no notice
+   * hook is installed; answering `undefined`, the notice is skipped.
+   */
+  getMessaging?: () => TaskAssignedMessaging | undefined;
+  logger?: WorkHookLogger;
+}
+
+function idOf(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = String(value);
+  return s.length > 0 ? s : null;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/**
+ * The person to tell about one written task, or `null` for nobody: the
+ * assignee, when the write gave the task one (a create with an assignee, an
+ * update that changed it) and that person is not the one writing. A create
+ * that names no assignee takes the field's `current_user` default — the
+ * writer — so it tells nobody. An update that leaves `assignee_id` out, or
+ * writes the value it already held, is not a reassignment; with no pre-image
+ * to compare against, a write that names an assignee is taken as one.
+ */
+export function taskAssigneeToNotify(
+  event: 'afterInsert' | 'afterUpdate',
+  written: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  previous: Record<string, unknown> | undefined,
+  actorId: string | null,
+): string | null {
+  let assignee: string | null;
+  if (event === 'afterInsert') {
+    assignee = idOf(after?.assignee_id ?? written?.assignee_id);
+  } else {
+    if (!written || !Object.prototype.hasOwnProperty.call(written, 'assignee_id')) return null;
+    assignee = idOf(after && Object.prototype.hasOwnProperty.call(after, 'assignee_id') ? after.assignee_id : written.assignee_id);
+    if (previous && idOf(previous.assignee_id) === assignee) return null;
+  }
+  if (assignee === null || assignee === actorId) return null;
+  return assignee;
+}
+
+/**
+ * Send the assignee's notice through the messaging service: one in-app notice
+ * that opens the task (`source` is the task, which the service turns into the
+ * task's record link), honouring the assignee's notification preferences
+ * (the service's own filter), its title in the assignee's language. Never
+ * fails the write: the task is saved, and a send the deployment cannot make
+ * is reported once per failure as a `warn`.
+ */
+async function notifyTaskAssignee(
+  messaging: TaskAssignedMessaging | undefined,
+  input: { taskId: string; taskTitle: string; assigneeId: string; actorId: string | null; organizationId: string | null },
+  logger?: WorkHookLogger,
+): Promise<void> {
+  if (!messaging || typeof messaging.emit !== 'function') return;
+  const { taskId, taskTitle, assigneeId, actorId, organizationId } = input;
+  try {
+    await messaging.emit({
+      topic: TASK_ASSIGNED_NOTIFICATION_TOPIC,
+      audience: [assigneeId],
+      severity: 'info',
+      source: { object: 'sys_task', id: taskId },
+      ...(actorId ? { actorId } : {}),
+      ...(organizationId ? { organizationId } : {}),
+      payload: {
+        title: TASK_ASSIGNED_NOTIFICATION_TEXT.taskAssignedTitle.replace('{{task}}', () => taskTitle),
+        taskTitle,
+        recordId: taskId,
+      },
+      keyedText: { titleKey: 'messages.taskAssignedTitle', params: { task: taskTitle } },
+    });
+  } catch (err) {
+    try {
+      logger?.warn('[platform-objects] the task assignee was not notified: the messaging service refused the notice', {
+        taskId,
+        error: (err as Error)?.message ?? String(err),
+      });
+    } catch {
+      /* a logger fault must not fail the write */
+    }
+  }
+}
+
+/** One after-write context of `sys_task`, read into the notice's inputs, or `null` when nobody is told. */
+function assignmentNoticeOf(event: 'afterInsert' | 'afterUpdate', ctx: any) {
+  const session = recordOf(ctx?.session);
+  // A replay that suppresses record-change automation (a package's seed) is
+  // not someone handing work to a person.
+  if (session?.skipTriggers === true || session?.skipAutomations === true) return [];
+  const actorId = idOf(session?.userId);
+  const previous = recordOf(ctx?.previous);
+  const written = rowsOf(ctx);
+  const results = Array.isArray(ctx?.result) ? ctx.result : [ctx?.result];
+  const notices: Array<{ taskId: string; taskTitle: string; assigneeId: string; actorId: string | null; organizationId: string | null }> = [];
+  const count = Math.max(written.length, results.length);
+  for (let i = 0; i < count; i++) {
+    const after = recordOf(results[i]);
+    const data = written[i] ?? (event === 'afterInsert' ? after : undefined);
+    const assigneeId = taskAssigneeToNotify(event, data, after, previous, actorId);
+    if (!assigneeId) continue;
+    const taskId = idOf(after?.id ?? (event === 'afterUpdate' ? ctx?.input?.id ?? previous?.id : data?.id));
+    if (!taskId) continue;
+    const title = after?.title ?? data?.title ?? previous?.title;
+    notices.push({
+      taskId,
+      taskTitle: typeof title === 'string' ? title : '',
+      assigneeId,
+      actorId,
+      organizationId: idOf(after?.organization_id ?? previous?.organization_id ?? session?.organizationId),
+    });
+  }
+  return notices;
+}
+
 /**
  * Install the `sys_task` completion stamp and the `sys_note` heading on the
  * engine, under `packageId` (so an uninstall or a re-bind removes them with
- * the package's other hooks).
+ * the package's other hooks). With `getMessaging`, also the assignee's notice
+ * ({@link TASK_ASSIGNED_NOTIFICATION_TOPIC}): an after-insert and an
+ * after-update hook on `sys_task`.
  */
-export function installWorkObjectHooks(engine: WorkHookEngine, packageId: string): void {
+export function installWorkObjectHooks(engine: WorkHookEngine, packageId: string, options: WorkObjectHookOptions = {}): void {
   for (const event of ['beforeInsert', 'beforeUpdate'] as const) {
     engine.registerHook(
       event,
@@ -149,6 +358,25 @@ export function installWorkObjectHooks(engine: WorkHookEngine, packageId: string
         for (const row of rowsOf(ctx)) stampNoteHeading(event, row, previous);
       },
       { object: 'sys_note', packageId },
+    );
+  }
+  const { getMessaging, logger } = options;
+  if (typeof getMessaging !== 'function') return;
+  for (const event of ['afterInsert', 'afterUpdate'] as const) {
+    engine.registerHook(
+      event,
+      async (ctx: any) => {
+        const notices = assignmentNoticeOf(event, ctx);
+        if (notices.length === 0) return;
+        let messaging: TaskAssignedMessaging | undefined;
+        try {
+          messaging = getMessaging();
+        } catch {
+          messaging = undefined;
+        }
+        for (const notice of notices) await notifyTaskAssignee(messaging, notice, logger);
+      },
+      { object: 'sys_task', packageId },
     );
   }
 }

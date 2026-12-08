@@ -875,6 +875,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   const walled = useWalledCatalogReadOnly(type);
   const walledReadOnly = walled && !readOnly && typeTierOpen;
   const writable = canWriteByType && !readOnly && canAuthor && !walled;
+  // objectstack#39472 — the host gate's reason on a read-only package Studio
+  // customizes (the area host's `pairCreate`). A base permission set has no
+  // in-place customize, so the reason says the set stays as installed and
+  // "Save as new" makes the editable copy, never that an edit is saved here.
+  const hostPackageCustomizable = readOnly && areaHost?.pairCreate === true;
   // objectui#7611 — does the server hold this set at all? `false` only when the
   // layered read answered the not-found shape (no effective, code or overlay
   // layer): a name nobody has saved yet, which this editor's first Save creates.
@@ -2305,7 +2310,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   const lockReason = writable
     ? null
     : readOnly
-      ? t('engine.studio.pkg.readonlyHint')
+      ? t(hostPackageCustomizable ? 'perm.readOnly.customizableHint' : 'engine.studio.pkg.readonlyHint')
       : walledReadOnly
         ? tFormat('engine.catalog.readOnly.walled', locale, {
             type: translateMetadataType(type, locale, entry?.label ?? type),

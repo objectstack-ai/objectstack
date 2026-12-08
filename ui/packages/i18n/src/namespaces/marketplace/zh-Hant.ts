@@ -278,7 +278,7 @@ const zhHant = {
         confirm: '授予',
         confirming: '授予中…',
         dismiss: '忽略',
-        confirmedToast: '「{{set}}」已授予 {{anchor}}。',
+        confirmedToast: '「{{set}}」已授予所有已登入使用者（Everyone 職位）。',
         dismissedToast: '已忽略「{{set}}」的建議。',
         guestUnsupported: '此處無法授予：Guest 職位的權限集不由已接受的建議派生。',
         acceptedState: '「{{set}}」已為所有已登入使用者（Everyone 職位）接受。',

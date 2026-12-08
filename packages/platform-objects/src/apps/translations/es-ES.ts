@@ -274,5 +274,6 @@ export const esES: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'Usuario' },
     sys_organization_detail: { label: 'Organización' },
+    workbench_home: { label: 'Inicio' },
   },
 };
