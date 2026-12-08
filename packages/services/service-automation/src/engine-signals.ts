@@ -15,7 +15,7 @@ import type { ScreenSpec } from '@objectstack/spec/contracts';
 import { resolveBundleLocale } from '@objectstack/spec/system';
 
 /**
- * Internal sentinel thrown by {@link AutomationEngine.executeNode} when a node
+ * Internal sentinel thrown by `ExtensionsModule#executeNode` when a node
  * signals `suspend`. It unwinds the synchronous DAG recursion up to
  * `execute()` / `resume()`, which converts it into a persisted continuation
  * rather than a failed run. (Not exported — callers see `status: 'paused'`.)
@@ -41,7 +41,7 @@ export function isSuspendSignal(err: unknown): err is FlowSuspendSignal {
 }
 
 /**
- * [#15788] Internal sentinel thrown by {@link AutomationEngine.executeNode}
+ * [#15788] Internal sentinel thrown by `ExtensionsModule#executeNode`
  * when a node REFUSES (#14945 ruling 2′, lane 2). Two producers, one signal:
  * an `end` node declaring `outcome: 'refused'` (#15788), and any executor that
  * returns {@link NodeExecutionResult.refuse} — `subflow` (#18110) and `map`

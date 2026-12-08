@@ -148,7 +148,7 @@
         },
         "waitEventConfig": {
           "status": "live",
-          "evidence": "packages/services/service-automation/src/engine.ts"
+          "evidence": "packages/services/service-automation/src/builtin/wait-node.ts"
         },
         "boundaryConfig": {
           "status": "live",

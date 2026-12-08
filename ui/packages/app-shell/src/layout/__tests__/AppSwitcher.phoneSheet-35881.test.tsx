@@ -2,8 +2,9 @@
 
 /**
  * objectstack#35881 — on a phone the app pill opens the app list as a bottom
- * sheet: 「Current app」 checked, then 「Other apps」 with Setup last, and a
- * search box that narrows both. A pick closes the sheet and switches by the
+ * sheet, and a search box narrows it. objectstack#39886 — the list is flat, in
+ * the desktop switcher's order (the workbench first, Setup last), with the
+ * current app checked and highlighted where it sits. A pick closes the sheet and switches by the
  * app's one address (`appAddressSegment`, objectstack#29024). The list is
  * `PhoneAppList`, the same one a phone's `/home` draws as a page.
  */
@@ -12,6 +13,23 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type { ReactNode } from 'react';
+
+type MockProps = Record<string, unknown> & { children?: ReactNode; onClick?: () => void; className?: string };
+
+// The desktop dropdown drawn inline, so the parity case below can read its
+// rows without driving Radix's pointer events; the phone's Sheet stays real.
+vi.mock('@object-ui/components', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  DropdownMenu: (p: MockProps) => <div>{p.children}</div>,
+  DropdownMenuTrigger: (p: MockProps) => <div>{p.children}</div>,
+  DropdownMenuContent: (p: MockProps) => <div data-testid="app-switcher-menu">{p.children}</div>,
+  DropdownMenuItem: ({ onClick, children, asChild: _asChild, className: _c, ...rest }: MockProps) => (
+    <div data-menu-row="" onClick={onClick} {...rest}>{children}</div>
+  ),
+  DropdownMenuLabel: (p: MockProps) => <div {...p} />,
+  DropdownMenuSeparator: () => <hr />,
+}));
 
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => <span /> }));
 vi.mock('@object-ui/i18n', async () => {
@@ -75,10 +93,11 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('the phone app pill opens the app list as a bottom sheet (objectstack#35881)', () => {
-  it('current app checked first, then the other apps with Setup last', () => {
+  it('one flat list with Setup last, the current app checked; no group headings', () => {
     renderSwitcher();
     const sheet = openSheet();
-    expect(sheet.getByText('Current app')).toBeInTheDocument();
+    expect(sheet.queryByText('Current app')).toBeNull();
+    expect(sheet.queryByText('Other apps')).toBeNull();
     expect(sheet.getByTestId('phone-app-row-crm')).toHaveAttribute('aria-current', 'true');
     const rows = sheet.getAllByRole('button').filter((b) => b.dataset.testid?.startsWith('phone-app-row-'));
     expect(rows.map((b) => b.dataset.testid)).toEqual([
@@ -87,6 +106,27 @@ describe('the phone app pill opens the app list as a bottom sheet (objectstack#3
       'phone-app-row-r6_board',
       'phone-app-row-setup',
     ]);
+  });
+
+  it('the current app keeps its place in the order, highlighted there (objectstack#39886)', () => {
+    render(
+      <MemoryRouter>
+        <AppSwitcher activeAppName="r6_board" onAppChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    const sheet = openSheet();
+    const rows = sheet.getAllByRole('button').filter((b) => b.dataset.testid?.startsWith('phone-app-row-'));
+    expect(rows.map((b) => b.dataset.testid)).toEqual([
+      'phone-app-row-crm',
+      'phone-app-row-r6_app',
+      'phone-app-row-r6_board',
+      'phone-app-row-setup',
+    ]);
+    expect(rows.filter((b) => b.getAttribute('aria-current') === 'true').map((b) => b.dataset.testid)).toEqual([
+      'phone-app-row-r6_board',
+    ]);
+    expect(sheet.getByTestId('phone-app-row-r6_board').className).toContain('bg-primary/5');
+    expect(sheet.getByTestId('phone-app-row-crm').className).not.toContain('bg-primary/5');
   });
 
   it('search narrows the list; nothing left says so', () => {
@@ -123,6 +163,46 @@ describe('the phone app pill opens the app list as a bottom sheet (objectstack#3
     renderSwitcher();
     expect(screen.queryByTestId('app-switcher-sheet')).toBeNull();
     expect(screen.queryByTestId('phone-app-list-sheet')).toBeNull();
+    expect(screen.getByTestId('app-switcher-menu')).toBeInTheDocument();
+  });
+});
+
+describe('desktop and phone list the same apps in the same order (objectstack#39886)', () => {
+  /** The desktop dropdown's apps top to bottom: its app rows, then its 「Settings」 row (Setup). */
+  function desktopOrder(): string[] {
+    viewport.phone = false;
+    renderSwitcher();
+    const menu = within(screen.getByTestId('app-switcher-menu'));
+    const names = menu
+      .getAllByTestId(/^app-switcher-row-/)
+      .map((el) => el.dataset.testid!.replace('app-switcher-row-', ''));
+    if (menu.queryByTestId('app-switcher-settings')) names.push('setup');
+    cleanup();
+    return names;
+  }
+
+  function phoneOrder(): string[] {
+    viewport.phone = true;
+    renderSwitcher();
+    const names = openSheet()
+      .getAllByRole('button')
+      .filter((b) => b.dataset.testid?.startsWith('phone-app-row-'))
+      .map((b) => b.dataset.testid!.replace('phone-app-row-', ''));
+    cleanup();
+    return names;
+  }
+
+  it('without the workbench', () => {
+    const desktop = desktopOrder();
+    expect(desktop).toEqual(['crm', 'r6_app', 'r6_board', 'setup']);
+    expect(phoneOrder()).toEqual(desktop);
+  });
+
+  it('with the workbench, served last', () => {
+    apps = [...apps, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' }];
+    const desktop = desktopOrder();
+    expect(desktop).toEqual(['workbench', 'crm', 'r6_app', 'r6_board', 'setup']);
+    expect(phoneOrder()).toEqual(desktop);
   });
 });
 
@@ -140,7 +220,7 @@ describe('the workbench is the first app of the phone list (objectstack#39885)',
     apps = [...apps, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' }];
   });
 
-  it('from inside another app: the workbench first, above the current app', () => {
+  it('from inside another app: the workbench first, then the apps in order', () => {
     renderSwitcher();
     const sheet = openSheet();
     expect(rowIds(sheet)).toEqual([

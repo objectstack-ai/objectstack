@@ -66,13 +66,16 @@ import {
     type AdvanceClaim,
 } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link ResumeFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
- * assigns.
+ * of them, and no other. Each is typed AS the member it reads (an indexed
+ * access on its class), so a change to a member's signature is a change here
+ * too: an engine member is typed off `AutomationEngine`, and
+ * `resolveCanonicalDescriptor`, which the node-type registry owns (#38905 item
+ * 3), is typed off `ExtensionsModule`. `readonly` members are the getters; the
+ * others are fields a body assigns.
  */
 export interface ResumeHost {
     readonly buildSubflowResumeSignal: AutomationEngine['buildSubflowResumeSignal'];
@@ -87,7 +90,7 @@ export interface ResumeHost {
     readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
     readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
     readonly logger: AutomationEngine['logger'];
-    readonly resolveCanonicalDescriptor: AutomationEngine['resolveCanonicalDescriptor'];
+    readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'];
     readonly resolveResumeTarget: AutomationEngine['resolveResumeTarget'];
     readonly resumeInternal: AutomationEngine['resumeInternal'];
     readonly store: AutomationEngine['store'];

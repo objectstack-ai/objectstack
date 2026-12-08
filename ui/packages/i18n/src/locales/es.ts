@@ -3445,6 +3445,8 @@ const es = {
       phoneSuccessDescription: "Tu contraseña ha sido restablecida. Ahora puedes iniciar sesión con tu nueva contraseña.",
       noDeliveryTitle: "Aquí no se puede enviar un enlace de restablecimiento por correo",
       noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace para restablecer la contraseña puede llegarle. Pida ayuda a un administrador: puede establecerle una nueva contraseña en Configuración → Usuarios y organización → Usuarios.",
+      noDeliveryAdminHint: "¿Es usted el administrador? En el equipo donde se ejecuta el sistema, ejecute:",
+      noDeliveryAdminCommand: "objectstack user set-password <su correo>",
     },
     resetPassword: {
       title: "Establecer nueva contraseña",
@@ -3495,6 +3497,8 @@ const es = {
       or: "O",
       // objectui#3546 slice three.
       resendUnavailable: "Puede que el envío de correos no esté configurado en este sistema. Contacte soporte si el problema persiste.",
+      noDeliveryTitle: "Aquí no se puede enviar un correo de verificación",
+      noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace de verificación puede llegarle. Pida ayuda a un administrador: debe crear su cuenta o admitirla.",
     },
     setup: {
       welcomeTitle: "Bienvenido a ObjectStack",
@@ -4174,8 +4178,6 @@ const es = {
     },
     appSwitcher: {
       switchApplication: "Cambiar de aplicación",
-      currentApp: "Aplicación actual",
-      otherApps: "Otras aplicaciones",
       yourApps: "Tus aplicaciones",
       searchApps: "Buscar aplicaciones…",
       noAppsMatch: "Ninguna aplicación coincide",

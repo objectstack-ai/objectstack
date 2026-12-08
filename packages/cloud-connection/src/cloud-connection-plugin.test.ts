@@ -928,7 +928,7 @@ describe('[#32083] GET /install-namespace — the control plane\'s default names
         const { ctx, fireKernelReady } = makeCtx({ rawApp, services: services(opts.userId, opts.environmentId === undefined ? ENV : opts.environmentId) });
         const fetchSpy = vi.fn(async (_url: string, _init?: RequestInit) => (opts.answer
             ? opts.answer()
-            : new Response(JSON.stringify({ success: true, data: { namespace: 'crm_copy' } }), { status: 200 })));
+            : new Response(JSON.stringify({ success: true, data: { target_namespace: 'baihebiz' } }), { status: 200 })));
         vi.stubGlobal('fetch', fetchSpy);
         await new CloudConnectionPlugin({ controlPlaneUrl: 'http://cloud.test', controlPlaneApiKey: opts.apiKey ?? 'svc-key' }).start(ctx as any);
         await fireKernelReady();
@@ -1005,7 +1005,19 @@ describe('[#32083] GET /install-namespace — the control plane\'s default names
     // ── preservation pins: what the control plane received, and its answer unchanged ──
 
     it('asks the control plane for this host\'s environment with the service credential, and relays its answer unchanged', async () => {
-        const answer = { success: true, data: { namespace: 'crm_copy', packageId: 'pkg/1', source: 'grant' } };
+        // The control plane's real answer shape: the namespace is `data.target_namespace`.
+        const answer = {
+            success: true,
+            data: {
+                package_id: 'pkg/1',
+                environment_id: ENV,
+                package_version_id: 'pv_1',
+                app_code: 'biz',
+                customer_code: 'baihe',
+                customer_code_fixed: false,
+                target_namespace: 'baihebiz',
+            },
+        };
         const { drive, fetchSpy } = await mount({
             userId: 'user-1',
             answer: async () => new Response(JSON.stringify(answer), { status: 200 }),

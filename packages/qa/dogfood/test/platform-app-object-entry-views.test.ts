@@ -388,7 +388,10 @@ describe('the merged Setup and Account apps are booted whole', () => {
   it('the objects that declare only caller-scoped list views are exactly these', () => {
     // Each can meet (a) only with a new unscoped view, which is triage's call,
     // so the set is pinned exactly and (b) holds every entry naming one of them.
-    expect(ONLY_CALLER_SCOPED).toEqual(['sys_inbox_message', 'sys_member']);
+    // objectstack#39886 took Account's Notifications entry out (the bell and
+    // the workbench own that page), so no merged entry names the inbox object
+    // any more and the set is one object, not two.
+    expect(ONLY_CALLER_SCOPED).toEqual(['sys_member']);
   });
 });
 

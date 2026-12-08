@@ -3488,6 +3488,8 @@ const zh = {
       phoneSuccessDescription: '您的密码已重置，现在可以使用新密码登录了。',
       noDeliveryTitle: '此处无法通过邮件发送重置链接',
       noDeliveryDescription: '此部署不发送邮件，因此密码重置链接无法送达。请联系管理员：管理员可以在“系统设置 → 用户与组织 → 用户”中为你设置新密码。',
+      noDeliveryAdminHint: '你就是管理员？请在运行本系统的电脑上执行：',
+      noDeliveryAdminCommand: 'objectstack user set-password <你的邮箱>',
     },
     setPassword: {
       title: '设置一个备用密码',
@@ -3552,6 +3554,8 @@ const zh = {
       or: '或',
       // objectui#3546 slice three.
       resendUnavailable: '本系统可能未配置邮件发送服务。如果问题持续存在，请联系支持。',
+      noDeliveryTitle: '此处无法发送验证邮件',
+      noDeliveryDescription: '此部署不发送邮件，因此验证链接无法送达。请联系管理员：需要由管理员为你创建账号，或准许你的账号加入。',
     },
     setup: {
       welcomeTitle: '欢迎使用 ObjectStack',
@@ -4209,8 +4213,6 @@ const zh = {
   layout: {
     appSwitcher: {
       switchApplication: '切换应用',
-      currentApp: '当前应用',
-      otherApps: '其他应用',
       yourApps: '你的应用',
       searchApps: '搜索应用…',
       noAppsMatch: '没有匹配的应用',

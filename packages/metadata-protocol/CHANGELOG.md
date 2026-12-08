@@ -1,5 +1,170 @@
 # @objectstack/metadata-protocol
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 726956e: fix(metadata-protocol): a stored object extension row that a field rule narrowed after it was stored now registers at boot, and the boot names the upgrade entry to follow
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  Skills-docs: none — no skill teaches what the boot does with a stored extension row; the two upgrade entries carry the new sentence
+  
+  A stored `object_extension` row whose body the current `ObjectExtensionSchema` refuses (written in Studio before a `FieldSchema` narrowing such as `field-precision-zero-refused` or `field-option-value-repeated-refused`) was skipped at boot, so every field the extension adds disappeared from the object with only a `warn` that the row failed to hydrate. Such a row now registers, as a stored `object` row does: the refused field is kept as stored, every other field and the extension's own defaults (`priority`) as the schema parses them. The boot logs one `error`-level `[metadata_spec_invalid]` line naming the row and its package, each refused path with the upgrade entry that narrowed it, the consequence and the fix (Studio, or `PUT /api/v1/meta/object_extension/NAME`). Writes stay gated: the next save or publish of the row is refused with 422 until it is corrected. The two upgrade entries' text now says so. A row with no object to extend (no `extend`) is still refused.
+- c385d91: feat(metadata): a save can say it is a create (`createOnly`), and the door refuses it over an item of that name in the package, published or draft
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating an item in App Studio, and any client of `PUT /api/v1/meta/:type/:name` that creates.
+  
+  - **Before:** a create sent the first-write pin (`If-None-Match: *`), which the door refuses only when a row of the SAME lifecycle is there. A create saves a draft, so a published item of the same name with no pending draft passed it, and the publish that followed replaced the live item. A permission set's holders lost their grants at once, with no notice.
+  - **Now:** `SaveMetaItemRequestSchema` has an optional `createOnly` key. With `createOnly: true` the save is refused `409 METADATA_CONFLICT` (the existing conflict envelope, with the held row's `currentVersion`), and nothing is written, when the name already has a row in the target package in either lifecycle: the published item or a pending draft. A same-named item in ANOTHER package is not judged by this check (ADR-0150 D2/D9); other gates may still refuse that create. The write is pinned as a first write, so a row of the same lifecycle stored between the check and the write is refused by the store's own lock. The check also runs again inside the write's transaction, which refuses a row of the other lifecycle stored in between when the database isolates that transaction serializably; under a weaker isolation level (PostgreSQL's default READ COMMITTED) a row of the other lifecycle committed between that re-read and the insert is not seen. Beside a string `parentVersion` a create is refused `409` either way: by this check when the name has a row, otherwise by the ordinary version conflict.
+  - **On the wire:** `?createOnly=true` on `PUT /api/v1/meta/:type/:name`, on `RestServer` and on the runtime dispatcher alike. It takes `true` or `false`, exactly; any other value is refused `400 VALIDATION_ERROR`, never read as either. `@objectstack/client`'s `meta.saveItem` options and `@object-ui/data-objectstack`'s `MetadataClientSaveOptions` carry it as `createOnly`. The Studio create page and the object and flow create dialogs send it.
+  - **Unchanged:** without `createOnly` (or with `false`) a save behaves exactly as before. `If-None-Match: *` still means "no row of this lifecycle", so an edit's first draft over a published item still saves.
+
+### Patch Changes
+
+- e112ad1: fix(metadata-protocol): the boot census no longer tells an author to delete a sealed row the delete door refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: operators reading the boot line `metadata_sealed_overlay_unserved` for an environment that holds a package-less stored row of a name a code package ships, on a type whose overlay does not merge at read and whose package-less delete the kernel refuses. On an environment kernel that is `hook`, `job`, `queue`, `agent`, `sharing_rule`, `assignment_rule`, `api` and the other sealed types with no override channel, and a `flow`, `action`, `doc` or `mapping` row with no single customization package to name. On a host-config kernel (one serving no environment) it is `hook`, `flow`, `action`, `doc` and `mapping`; there `job`, `queue`, `sharing_rule`, `assignment_rule`, `agent` and `api` allow no runtime creation, the delete removes their row, and their line is unchanged.
+  
+  - **Before:** the line ended "then delete the stored row; otherwise delete the stored row". For those rows that delete (`DELETE /api/v1/meta/TYPE/NAME` naming no package) answers `403 NOT_OVERRIDABLE`, sealed against removal, so the remedy named an act the server refuses.
+  - **Now:** for such a row the line says it is sealed against removal as well, stays at rest and is served by no read, and needs no delete; to keep the change, re-express it as a new item under a new name or ship it as a new version of the package that ships the name. The census asks the same predicates the delete decides by on the kernel it runs on, so it prescribes no delete the server refuses. A row the delete does remove (`page`, `app`, `dataset`, `book`, `skill`, and on a host-config kernel the six types above that allow no runtime creation) keeps the remedy it had, word for word.
+- 9ae4bae: fix(metadata-protocol): after a reboot, the environment address's refusal names every package that holds the name, not only one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: administrators of an environment where two enabled packages each hold a stored copy of the same metadata name (no package ships it in code), reading it at the environment's address (`GET /api/v1/meta/TYPE/_env/NAME`).
+  
+  - **Before:** after a restart the read was refused `409 RESOURCE_CONFLICT` naming only one of the two packages (the one whose copy was stored last), while the read naming no package named both. An administrator reading the refusal took it that one package held the name and addressed the wrong one.
+  - **Now:** the refusal names both packages, in sorted order, as the read naming no package does, before and after a restart. A disabled package is still never named.
+  - A name a package ships in code is refused exactly as before.
+  - A name one package holds only as a stored copy is still refused naming that package wherever the read naming no package serves that package's item (or one no package states), and no item that was refused at the environment's address is now served there. Where that read finds no item at all, the environment's address now answers the same `404`, as it already did beside a disabled package.
+- 9499c29: fix(metadata-protocol): a rollback of an `object_extension` name two packages hold is refused, as its twin `picklist_extension` already is
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or public export changes; what narrows is the rollback door's answer for a name two packages hold, and the refused request has no rewritten form, because no request to that door can say whose row a version is restored into -->
+  
+  Who sees it: an administrator, or a script or AI agent, rolling back an object extension (`POST /api/v1/meta/object_extension/NAME/rollback`) of an object that more than one package extends, for example the customer's `.custom` package and a partner package that both add fields to the same installed object.
+  
+  **BREAKING** for that rollback: it answered `200` and restored the version into the row the by-name read serves, which could be the other package's row, so one package's fields or rules could replace the other's. It now answers `409 RESOURCE_CONFLICT` naming every package that holds the name, and nothing is written.
+  
+  - **Before:** an `object_extension` name is stored as one row per writing package, and its versions are numbered across all of those rows. The type takes no `package` selector on history or rollback, so a version number did not say whose row it belonged to, and a bare rollback could write one package's version into another package's row.
+  - **After:** while two or more packages hold an active row of the name, the rollback is refused before anything is read or written, naming each package. With one holder (or after the other package's row is deleted) the rollback restores as before. `picklist_extension` answers the same way, through the same check.
+  - History is unchanged: a history read of such a name answers every holder's versions in one sequence, and a `package` selector on it is still refused `400 VALIDATION_ERROR`.
+  - To return one package's extension to an earlier version, save the fields and rules it had then as a draft of that package's item, naming the package, and publish it.
+- 389b4f9: fix: the stored pass renames a customer's unsuffixed validation rule in a `.custom` object extension to `NAME__c`, and the install-local door asks the rule-name judge before any write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a deployment whose `.custom` package's object extension stored a validation rule before the save door required the `__c` suffix on it (Studio's Validations tab on an installed object, or the metadata API).
+  
+  - **Before:** such a rule kept its old name. Under a package rule's name it was left out of the object and did not run, and every later save of the extension (Studio's Fields tab included) answered `400 VALIDATION_ERROR` until someone renamed each rule by hand.
+  - **Now:** `os migrate meta --stored` (and `POST /api/v1/meta/migrate-stored`) lists each such rule as a rename `NAME` → `NAME__c`, and `--apply` re-saves the row through the save door, so the customer's rule runs again under its new name and the extension saves again. Only rows bound to a `.custom` package are renamed; a vendor package's rows and authored source are untouched. A rule whose new name would clash with a package rule or another rule of the extension, or whose name already ends in `__c` and is a package rule's, is listed as a TODO and left as stored. A second run renames nothing. A translation key or report that spells the old rule name is not rewritten.
+  - `POST /api/v1/marketplace/install-local` refuses a `.custom` package whose extension rule carries a package rule's name or no `__c` suffix with `422 VALIDATION_ERROR` before anything is written, one row per rule in `details.refusals`, as it already does for the `__c` field reservation. Before, the refusal came from the save door item by item, after the earlier items of an existing pair were written.
+  - A `.custom` package installed as a built artifact no longer replaces a package rule by name in the rule set a tenant's copy of that rule is compared with.
+- c9a2c40: fix(spec,metadata-protocol,service-datasource): a datasource save that changes the driver no longer stores the old driver's credential
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin who edits a datasource that still holds an inline credential from before the write door refused one (a legacy `config.password`, or a password inside a URL), and re-points it at another driver, in Setup or through `PUT /api/v1/meta/datasource/...`.
+  
+  - **Before:** a read withholds that credential, and the save puts back whatever the read withheld. With a new driver the save stored the old driver's credential on the new driver's `config`, while the Setup door built the live pool without it. The row and the pool disagreed, and the next restart connected the new driver with a credential meant for the old one.
+  - **Now:** when the driver changes (a legacy spelling of the same driver, such as `postgresql` for `postgres`, is no change), the save drops every withheld `config` position of the stored row and names each drop on its answer (`withheld-key-dropped`), a URL sent back exactly as the read served it included. A URL sent back as served is stored as served, without the old password; a withheld slot such as `config.password` is stored without the key. The Setup door relays the drop as `droppedWithheldKeys`, and its live registry entry holds the same `config` as the stored row. An edit that keeps the driver keeps the stored credential, as before.
+  - `MetadataCarryForwardRetirement` (from `@objectstack/spec/kernel`) takes an optional second argument, the stored body the save replaces. Existing retirements that take one argument keep working.
+- e1c84d2: fix(metadata-protocol): two saves of one metadata name on PostgreSQL take turns, so a create can no longer land beside a draft or published row saved at the same moment
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: a Studio or API create (`createOnly: true`) racing another save of the same name in the other lifecycle (a draft against a published create, or the reverse) on PostgreSQL.
+  
+  - **Before:** the create re-read both lifecycles inside its transaction, but at PostgreSQL's default isolation (READ COMMITTED) a row of the other lifecycle committed between that re-read and the insert was not seen. Both saves answered success and both rows stayed: measured on PostgreSQL 16 with two interleaved creates of one name.
+  - **After:** every put of a name, and a create's check before it reads, first takes a transaction-scoped lock on the name (`pg_advisory_xact_lock`, keyed by type and name). The second writer waits for the first to finish and then sees its row: a create is refused with the existing `409 METADATA_CONFLICT` and its audit row; a plain save lands after it, as it would have in that order. A create of the same name in another package still saves.
+  
+  The lock ends with its transaction, so nothing is released by hand. SQLite needs none (it serializes writers itself); MySQL is not covered by this change.
+- c20f591: Clause-②: no
+  Metadata-protocol: none
+  
+  The refusals that send an administrator to copy a packaged permission set (or any item an override cannot reach) now name the action by its common name, "Save as new", instead of "New similar". The `NOT_OVERRIDABLE` lock refusal's guidance (`userMessage`) names it in the caller's language: "另存为新权限集" in Chinese (Traditional in Traditional characters), and the usual "Save As" wording elsewhere (「名前を付けて保存」, "다른 이름으로 저장", «Guardar como», « Enregistrer sous », „Speichern unter“, "Salvar como", «Сохранить как», "حفظ باسم"), where it used to leave the English label untranslated. The diagnostic `message`, the permission-set row of the packaged-base remedies and the declared-override remedy for a type the metadata door creates read "Save as new" too. Wording only: no code, status, route or key changes.
+- c1b635a: fix(metadata-protocol): two overlapping package publishes that share names queue instead of one failing with a database deadlock
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone on PostgreSQL who publishes two packages (or one package twice) at the same moment, when both batches contain drafts of the same two or more names.
+  
+  - **Before:** each publish locked a name only as it promoted that draft, in the order the store listed the drafts. Two publishes reaching their shared names in opposite orders waited on each other, PostgreSQL aborted one with `40P01` (deadlock detected), and that publish failed with nothing promoted.
+  - **After:** a package publish locks every name of its batch before its first promotion, in one fixed order shared by every publish. The second publish waits for the first to commit and then lands.
+- Updated dependencies [80ff391]
+- Updated dependencies [736cb26]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [78ec104]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [5a65139]
+- Updated dependencies [28d9947]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/lint@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+  - @objectstack/sdui-parser@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes
