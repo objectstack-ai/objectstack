@@ -30,8 +30,19 @@
  *      `action_<action>` spelling of an object-bound action resolves too
  *      (`legacyActionToolName`), because the cloud runtime still resolves it.
  *
- * Trailing-wildcard entries (`action_*`, `foo_*`) resolve when ANY member of
- * that universe matches the prefix.
+ * A trailing-wildcard entry (`action_*`, `foo_*`) is REFUSED, at `error`
+ * ({@link AI_SKILL_TOOL_WILDCARD}; #38951 comment 7506563293, ruling 2): an app
+ * (package) skill names each tool it grants, so an admin can read from the
+ * skill what it lets the assistant do. One by one means an action's qualified
+ * `action_<object>__<action>` spelling or a tool record's name, and the fix
+ * line lists the names the entry matches today. Platform skills keep the
+ * wildcard, and that is decided by WHERE a skill is read, not by a key: the
+ * subject of this rule is the `skills` an app or package project authors
+ * (`os validate`, `os lint`, `os build` run it over that stack), while a
+ * platform skill is registered in code by the cloud AI runtime at boot (the
+ * built-in `actions_executor` subscribes with `action_*`) and never passes
+ * through here. `SkillSchema.tools` still parses the wildcard for that reason.
+ * The legacy unqualified `action_<action>` claim is NOT refused here.
  *
  * A name that resolves can still cost a skill its MCP prompt. The MCP door
  * offers a skill with `instructions` only on a connection that serves every
@@ -42,7 +53,7 @@
  * connection's `prompts/list` without a word at runtime, so this rule says so
  * at authoring time, by a verdict that names the tool.
  *
- * Severity is **warning** (ADR-0078 advisory-first ratchet), not error,
+ * Severity of an unresolved name is **warning** (ADR-0078 advisory-first ratchet), not error,
  * because the universe has a known blind spot: a runtime plugin outside the
  * registry can legitimately register tools no static analysis can see, and
  * the runtime deliberately tolerates unresolved names (skills may be authored
@@ -75,9 +86,15 @@ import {
   type PackageScopedResolution,
 } from '@objectstack/metadata-core';
 
-import { packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { nearestName, packagesOf, recordsOf, suggestName } from './object-graph.js';
 
 export const AI_SKILL_TOOL_UNRESOLVED = 'ai-skill-tool-unresolved';
+/**
+ * A trailing-wildcard entry in an app (package) skill's `tools`, refused at
+ * `error` (#38951 comment 7506563293, ruling 2). See the header for why the
+ * platform's own skills, which keep the wildcard, never reach this rule.
+ */
+export const AI_SKILL_TOOL_WILDCARD = 'ai-skill-tool-wildcard';
 /** [ADR-0160 D8] A skill's `context` names no context pack. */
 export const AI_SKILL_CONTEXT_UNKNOWN = 'ai-skill-context-unknown';
 /** [ADR-0160 D1 advisory, point 1] A skill reads packs without naming one, on an object with several. */
@@ -86,7 +103,10 @@ export const AI_SKILL_CONTEXT_OMITTED = 'ai-skill-context-omitted';
 export type AiToolRefSeverity = 'error' | 'warning';
 
 export interface AiToolRefFinding {
-  /** Always `warning` — see the header for why this rule starts advisory. */
+  /**
+   * `error` for a wildcard in an app skill ({@link AI_SKILL_TOOL_WILDCARD});
+   * `warning` for every other verdict — see the header for why those advise.
+   */
   severity: AiToolRefSeverity;
   /** Diagnostic rule id. */
   rule: string;
@@ -106,17 +126,28 @@ function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-function suggest(target: string, known: Set<string>): string {
+/** ` Did you mean "a"?`, or ` Did you mean "a" or "b"?` for two candidates. */
+function didYouMean(names: readonly string[]): string {
+  return names.length === 0 ? '' : ` Did you mean "${names.slice(0, 2).join('" or "')}"?`;
+}
+
+function suggest(target: string, known: Set<string>, actions: MaterialisedActionTools): string {
   // The high-frequency near-miss first: naming the raw ACTION where the
-  // materialised TOOL (`action_<name>`) is meant. Edit distance cannot catch
-  // it (the prefix alone is 7 edits), and it is exactly the mistake the
-  // ADR-0109 default path invites from authors who know their action names.
+  // materialised TOOL is meant. Edit distance cannot catch it (the prefix
+  // alone is 7 edits), and it is exactly the mistake the ADR-0109 default
+  // path invites from authors who know their action names. The tool offered is
+  // spec's `actionToolName`: `action_<object>__<action>` for an object-bound
+  // action, never the legacy `action_<action>` alias (#38951 comment
+  // 7372696741, N5).
+  const byAction = actions.byActionName.get(target);
+  if (byAction) return didYouMean(byAction);
   // Rule-local knowledge (the tool-family prefixes), not the shared helper's
-  // business — it stays here and wraps `suggestName` for everything else.
+  // business — it stays here and wraps `nearestName` for everything else.
   for (const prefix of PLATFORM_TOOL_FAMILY_PREFIXES) {
-    if (known.has(`${prefix}${target}`)) return ` Did you mean "${prefix}${target}"?`;
+    if (known.has(`${prefix}${target}`)) return didYouMean(actions.qualifiedOf(`${prefix}${target}`));
   }
-  return suggestName(target, known);
+  const nearest = nearestName(target, known);
+  return nearest === undefined ? '' : didYouMean(actions.qualifiedOf(nearest));
 }
 
 /**
@@ -235,6 +266,53 @@ function collectToolUniverse(stack: AnyRec): Set<string> {
   });
 
   return universe;
+}
+
+/**
+ * The materialised action tools under the spelling this rule OFFERS an author
+ * (a near-miss suggestion, the names a refused wildcard stands for): spec's
+ * `actionToolName`, so `action_<object>__<action>` for an object-bound action.
+ * The legacy `action_<action>` alias still resolves ({@link actionToolNames})
+ * and is never offered.
+ */
+interface MaterialisedActionTools {
+  /** A raw action name → the tool name of each materialising action of that name. */
+  byActionName: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The names to offer for a resolvable name: the qualified names it is the
+   * legacy alias of, else the name itself.
+   */
+  qualifiedOf(name: string): readonly string[];
+  /** Every legacy alias that differs from its action's qualified name. */
+  legacyAliases: ReadonlySet<string>;
+}
+
+function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySet<string>): MaterialisedActionTools {
+  const byActionName = new Map<string, string[]>();
+  const byLegacy = new Map<string, string[]>();
+  eachDeclaredAction(stack, (action, name, objectName) => {
+    if (!materialisesAsTool(action)) return;
+    const tool = actionToolName({ name, objectName });
+    const tools = byActionName.get(name) ?? [];
+    if (!tools.includes(tool)) tools.push(tool);
+    byActionName.set(name, tools);
+    const legacy = legacyActionToolName({ name });
+    // A legacy spelling that is also a top-level action's own name, a tool
+    // record or a platform tool is a name in its own right, not an alias.
+    if (legacy === tool) return;
+    const qualified = byLegacy.get(legacy) ?? [];
+    if (!qualified.includes(tool)) qualified.push(tool);
+    byLegacy.set(legacy, qualified);
+  });
+  for (const tools of byActionName.values()) {
+    for (const tool of tools) byLegacy.delete(tool);
+  }
+  for (const name of declaredNames) byLegacy.delete(name);
+  return {
+    byActionName,
+    qualifiedOf: (name) => byLegacy.get(name) ?? [name],
+    legacyAliases: new Set(byLegacy.keys()),
+  };
 }
 
 /**
@@ -504,6 +582,42 @@ function unexposedVerdict(ref: string, action: string): string {
 }
 
 /**
+ * [#38951 comment 7506563293, ruling 2] The verdict for a trailing-wildcard
+ * entry in an app (package) skill. It names the entry; `where` names the skill.
+ */
+function wildcardVerdict(ref: string): string {
+  return (
+    `Tool family "${ref}" is a wildcard, and an app skill names each tool it grants one by one, so an admin ` +
+    'can read what the skill lets the assistant do'
+  );
+}
+
+/**
+ * The fix for a refused wildcard: the names it matches today, in the spelling
+ * this rule offers (`MaterialisedActionTools`), as many as fit in one line of
+ * at most {@link VERDICT_LINE_BUDGET} characters, then how many more; or, when
+ * it matches nothing, the two spellings a tool is named by.
+ */
+function wildcardFix(ref: string, matches: readonly string[]): string {
+  if (matches.length === 0) {
+    return (
+      `Replace "${ref}" with each tool the skill calls: an action's qualified name ` +
+      '(`action_<object>__<action>`) or a tool record\'s name'
+    );
+  }
+  const head = `Replace "${ref}" with each tool it stands for: `;
+  const shown: string[] = [];
+  for (let i = 0; i < matches.length; i++) {
+    const rest = matches.length - (i + 1);
+    const line = head + [...shown, matches[i]].map((m) => `"${m}"`).join(', ') + (rest > 0 ? `, and ${rest} more` : '');
+    if (line.length > VERDICT_LINE_BUDGET && shown.length > 0) break;
+    shown.push(matches[i]);
+  }
+  const more = matches.length - shown.length;
+  return head + shown.map((m) => `"${m}"`).join(', ') + (more > 0 ? `, and ${more} more` : '');
+}
+
+/**
  * Validate every `skill.tools[]` reference in a stack, and each skill's
  * context-pack reference ({@link validateAiSkillContext}). Returns findings
  * (empty = clean).
@@ -515,17 +629,12 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
   const shared = collectToolUniverse(stack);
   const withMcpDoorTools = new Set<string>([...shared, ...MCP_DOOR_TOOL_NAMES]);
   const unexposedActions = collectUnexposedActionTools(stack);
-
-  const resolves = (ref: string, universe: ReadonlySet<string>): boolean => {
-    if (ref.endsWith('*')) {
-      const prefix = ref.slice(0, -1);
-      for (const name of universe) {
-        if (name.startsWith(prefix)) return true;
-      }
-      return false;
-    }
-    return universe.has(ref);
-  };
+  const declaredNames = new Set<string>([...PLATFORM_PROVIDED_TOOL_NAMES, ...MCP_DOOR_TOOL_NAMES]);
+  for (const tool of recordsOf(stack.tools)) {
+    const n = strName(tool.name);
+    if (n) declaredNames.add(n);
+  }
+  const actionTools = collectMaterialisedActionTools(stack, declaredNames);
 
   const skills = recordsOf(stack.skills);
   for (let si = 0; si < skills.length; si++) {
@@ -539,7 +648,24 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
     for (let ti = 0; ti < refs.length; ti++) {
       const ref = strName(refs[ti]);
       if (!ref) continue;
-      if (resolves(ref, universe)) {
+      if (ref.endsWith('*')) {
+        // Refused before it is resolved: whatever it matches, the skill does
+        // not say which tools it grants.
+        const prefix = ref.slice(0, -1);
+        const matches = [...universe]
+          .filter((name) => name.startsWith(prefix) && !actionTools.legacyAliases.has(name))
+          .sort();
+        findings.push({
+          severity: 'error',
+          rule: AI_SKILL_TOOL_WILDCARD,
+          where: `skill "${skillName}" · tools`,
+          path: `skills[${si}].tools[${ti}]`,
+          message: wildcardVerdict(ref),
+          hint: wildcardFix(ref, matches),
+        });
+        continue;
+      }
+      if (universe.has(ref)) {
         // A name the in-product agents serve and no MCP connection does: the
         // skill resolves, and is withheld from every MCP `prompts/list`.
         if (projected && ASK_TOOLS_THE_MCP_DOOR_LACKS.has(ref)) {
@@ -559,15 +685,14 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
         continue;
       }
 
-      const isPattern = ref.endsWith('*');
-      // A name (or family) the MCP door serves, on a skill its owner keeps out
-      // of MCP: it would resolve for the same skill offered there, so the
-      // verdict says that instead of calling the name fictional.
-      const mcpOnly = !overMcp && resolves(ref, withMcpDoorTools);
+      // A name the MCP door serves, on a skill its owner keeps out of MCP: it
+      // would resolve for the same skill offered there, so the verdict says
+      // that instead of calling the name fictional.
+      const mcpOnly = !overMcp && withMcpDoorTools.has(ref);
       // The distinct, high-frequency case: the action EXISTS but never
       // materialises. "Fictional name" and "real action that isn't exposed"
       // need different fixes, so they get different messages.
-      const unexposed = isPattern ? undefined : unexposedActions.get(ref);
+      const unexposed = unexposedActions.get(ref);
 
       findings.push({
         severity: 'warning',
@@ -578,14 +703,11 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
         // names the skill); the resolution ladder, when an action materialises
         // as a tool and why it only warns are `os explain ai-skill-tool-unresolved`.
         message: mcpOnly
-          ? `${isPattern ? 'Tool family' : 'Tool'} "${ref}" resolves only for a skill offered over MCP, and ` +
+          ? `Tool "${ref}" resolves only for a skill offered over MCP, and ` +
             `this skill sets \`mcpPrompt: false\`, so the in-product agents it runs in have no such tool`
-          : isPattern
-            ? `Tool family "${ref}" matches no tool this stack can resolve, so the subscription ` +
-              `contributes zero tools at runtime`
-            : unexposed
-              ? unexposedVerdict(ref, unexposed)
-              : unresolvedVerdict(ref, suggest(ref, universe)),
+          : unexposed
+            ? unexposedVerdict(ref, unexposed)
+            : unresolvedVerdict(ref, suggest(ref, universe, actionTools)),
         // [#22161] One remedy line per arm. That a UI-only action stays
         // human-driven by design, the ADR-0109 default path, the family
         // prefixes the runtime materialises (written out there and held to
