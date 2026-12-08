@@ -137,7 +137,8 @@ function boot() {
         getMetaItems: vi.fn(async ({ type }: any) => JSON.parse(JSON.stringify(STORE[canonicalMetaUrlType(type)] ?? []))),
     };
     const rest: any = new RestServer(mockServer() as any, protocol as any, {} as any);
-    rest.resolveExecCtx = async () => ({ userId: 'u_admin', isSystem: false, systemPermissions: ['manage_metadata', 'studio.access'] });
+    // `manage_platform_settings` reaches the datasource and external catalog lists, which are gated before the filter.
+    rest.resolveExecCtx = async () => ({ userId: 'u_admin', isSystem: false, systemPermissions: ['manage_metadata', 'studio.access', 'manage_platform_settings'] });
     rest.registerRoutes();
     const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type');
     const list = async (type: string, query: Record<string, string> = {}) => {
