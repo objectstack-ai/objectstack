@@ -14,7 +14,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, type ReactElement } from 'react';
 
 import { PageActionAddressContext } from '@object-ui/components';
 import { ActionProvider, PredicateScopeProvider, SchemaRenderer } from '@object-ui/react';
@@ -72,7 +72,7 @@ function Page({ nodesFor, provide = true }: { nodesFor: (page: string) => Nodes;
   return provide ? <PageActionAddressContext.Provider value={address}>{body}</PageActionAddressContext.Provider> : body;
 }
 
-function renderAt(entries: string[], nodes: Nodes | ((page: string) => Nodes), provide = true, extra?: JSX.Element) {
+function renderAt(entries: string[], nodes: Nodes | ((page: string) => Nodes), provide = true, extra?: ReactElement) {
   const nodesFor = typeof nodes === 'function' ? nodes : () => nodes;
   return render(
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
