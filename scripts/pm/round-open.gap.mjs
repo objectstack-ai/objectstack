@@ -15,7 +15,13 @@
  * once and prints the minutes since the newest round record this seat signed (`ROUND_RECORD_HEADING` after its
  * signature), `LATE` past `LATE_AFTER_MINUTES`, `MISSED n fire(s)` past `MISSED_AFTER_MINUTES`, and on either the
  * `--since` that covers the gap: the newest record's own time, the end of the last round that swept. The rule line
- * (`triage-duties.md`, pinned by `GAP_PHRASES`) has a late round say so on its record's first line and sweep from it.
+ * (`triage-duties.md`, pinned by `GAP_PHRASES`) has a late round say so and sweep from it.
+ *
+ * ⛔ WHERE the token goes is part of the contract (`LATE_TOKEN_PLACE`): on the FIRST LINE UNDER the record's
+ * `## RN round record` heading, never above it. Both recognisers — post-stamped's `isTriageRoundRecord`, which
+ * holds a record to its `Writes:` line, and `roundGap` here — read the heading as the first line after the
+ * signature, so a token line above the heading makes the record invisible to both: post-stamped no longer holds
+ * it to `Writes:`, and the next `--gap` reads the older record and says `MISSED` again.
  */
 
 import { readFileSync } from 'node:fs';
@@ -26,8 +32,10 @@ import { ROUND_RECORD_HEADING } from './round-open.write-ledger.mjs';
 
 export const LATE_AFTER_MINUTES = 75;
 export const MISSED_AFTER_MINUTES = 120;
+/** Where a late round's token goes on its record — `gapText` prints it, the rule line says it (`GAP_PHRASES`). */
+export const LATE_TOKEN_PLACE = '`## RN round record` 标题下首行';
 /** The rule line this mode answers; the self-test pins each phrase in the file that writes it, numbers included. */
-export const GAP_PHRASES = Object.freeze(['`round-open.mjs --gap`', `>${LATE_AFTER_MINUTES} 分钟 \`LATE\``, `>${MISSED_AFTER_MINUTES} 分钟 \`MISSED`, '`--since`']);
+export const GAP_PHRASES = Object.freeze(['`round-open.mjs --gap`', `>${LATE_AFTER_MINUTES} 分钟 \`LATE\``, `>${MISSED_AFTER_MINUTES} 分钟 \`MISSED`, LATE_TOKEN_PLACE, '`--since`']);
 /** A seat as it signs (`readSignatureLine`): any `LANE@ACCOUNT`, the triage lane included; an old `LANE#N` reads too. */
 const SIGNED_SEAT = /^[a-z][a-z0-9:#._-]*(?:@[a-z0-9][a-z0-9-]*|#[1-9][0-9]*)$/u;
 
@@ -60,7 +68,7 @@ export function gapReading({ ROUND_MINUTES, EXIT_CLEAR, EXIT_USAGE, EXIT_PREREQU
     const what = `${g.minutes} min since ${g.record.heading} (comment ${g.record.id} · ${at(g.record.at)})`;
     if (g.verdict === 'on-time') return `round-gap: ON TIME — ${what}.`;
     const token = g.verdict === 'late' ? 'LATE' : `MISSED ${g.fires} fire(s)`;
-    return `round-gap: ${token} — ${what}. Say \`${token}\` on this round record's first line, and sweep the gap: node scripts/pm/first-touch-sweep.mjs --since=${g.since}`;
+    return `round-gap: ${token} — ${what}. Say \`${token}\` on the first line UNDER this round record's \`## RN round record\` heading (⛔ never above it: the record would read as no record), and sweep the gap: node scripts/pm/first-touch-sweep.mjs --since=${g.since}`;
   }
 
   /** `--gap --seat LANE@ACCOUNT --post N [--repo] [--now ISO] [--fixture FILE] [--json]`. Exit 0 read, 2 usage, 3 post unread, 4 no record. */

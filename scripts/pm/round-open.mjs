@@ -120,7 +120,7 @@ import {
   writesLine,
   writesReader,
 } from './round-open.write-ledger.mjs';
-import { GAP_PHRASES, LATE_AFTER_MINUTES, MISSED_AFTER_MINUTES, gapReading } from './round-open.gap.mjs';
+import { GAP_PHRASES, LATE_AFTER_MINUTES, LATE_TOKEN_PLACE, MISSED_AFTER_MINUTES, gapReading } from './round-open.gap.mjs';
 export {
   ROUND_RECORD_HEADING,
   WRITES_KEY,
@@ -140,7 +140,7 @@ export {
   withWriteLedger,
   writesLine,
 };
-export { GAP_PHRASES, LATE_AFTER_MINUTES, MISSED_AFTER_MINUTES };
+export { GAP_PHRASES, LATE_AFTER_MINUTES, LATE_TOKEN_PLACE, MISSED_AFTER_MINUTES };
 
 const REPO_ROOT = new URL('../../', import.meta.url);
 
@@ -677,7 +677,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
   'the CLI: usage, exits and the footer': 9,
   'the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals': 16,
-  'the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since': 10,
+  'the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since': 12,
 });
 const SELF_TEST_BATTERY_FLOOR = 8;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -954,6 +954,12 @@ export async function selfTest() {
     const missedLine = gapText(missed, { seat: T, post: 39279 });
     t('the MISSED line opens with the token the record repeats and prints the sweep with that --since', [missedLine.startsWith('round-gap: MISSED 2 fire(s) — 190 min since R1678 round record'), missedLine.endsWith(`node scripts/pm/first-touch-sweep.mjs --since=${missed.since}`)], [true, true]);
     t('the LATE line names LATE and the sweep; the on-time line names no sweep', [gapText(late, { seat: T, post: 1 }).startsWith('round-gap: LATE — 80 min'), gapText(late, { seat: T, post: 1 }).includes('--since='), gapText(on, { seat: T, post: 1 }).includes('--since')], [true, true, false]);
+    // A late round's own record: the token on the first line UNDER the heading is read by both recognisers; above it, by neither.
+    const lateRec = (above, writes = 'Writes: 0 · refused: 0') => c(above ? `${SIGT}\n\nLATE — 80 min since R1678\n## R1700 round record\n\n${writes}` : `${SIGT}\n\n## R1700 round record\nLATE — 80 min since R1678\n\n${writes}`, 2);
+    const under = roundGap({ rows: [...thread(82), lateRec(false)], seat: T, nowMs: NOW });
+    const above = roundGap({ rows: [...thread(82), lateRec(true)], seat: T, nowMs: NOW });
+    t('⭐ a LATE record with the token on the first line under its heading is a round record: post-stamped holds it to `Writes:`, and the next --gap reads it (on time)', [isTriageRoundRecord(lateRec(false).body), roundRecordWritesRefusal(lateRec(false, '- **Mutex:** clear').body)?.kind, under.verdict, under.record.heading], [true, 'missing', 'on-time', 'R1700 round record']);
+    t('⛔ the token on a line ABOVE the heading hides the record from both: no `Writes:` hold, and --gap reads the older record (LATE again); the LATE line names the place', [isTriageRoundRecord(lateRec(true).body), roundRecordWritesRefusal(lateRec(true, '- **Mutex:** clear').body), above.verdict, above.record.heading, gapText(late, { seat: T, post: 1 }).includes('on the first line UNDER this round record\'s `## RN round record` heading'), GAP_PHRASES.includes(LATE_TOKEN_PLACE)], [false, null, 'late', 'R1678 round record', true, true]);
     t('no record of this seat on the post is `none`, never on time', [roundGap({ rows: [rec(5, 10, `triage@os-warren · os-warren · ${OTHER}`)], seat: T, nowMs: NOW }).verdict, roundGap({ rows: [], seat: T, nowMs: NOW }).verdict], ['none', 'none']);
     const fx = { issues: [], comments: { 39279: thread(190) } };
     const cli = quiet(main)(['--gap', '--seat', T, '--post', '39279'], { get: fixtureGet(fx, REPO), nowMs: NOW });
