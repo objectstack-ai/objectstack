@@ -6145,6 +6145,23 @@ const de = {
     notFound: "„{{name}}“ ist nicht in dieser Liste.",
     retry: "Erneut versuchen",
     refresh: "Aktualisieren",
+    holders: {
+      title: "Positionsinhaber",
+      add: "Inhaber hinzufügen",
+      remove: "Entfernen",
+      empty: "Diese Position hat noch keine Inhaber.",
+      pickTitle: "Wählen Sie Mitglieder der Organisation, denen diese Position zugewiesen wird (wer sie bereits innehat, ist nicht aufgeführt)",
+      nameColumn: "Name",
+      emailColumn: "E-Mail",
+      noMembers: "Diese Organisation hat noch keine Mitglieder, die zugewiesen werden können.",
+      allMembersHold: "Alle Mitglieder dieser Organisation haben diese Position bereits inne.",
+      membersFailed: "Die Mitglieder dieser Organisation konnten nicht gelesen werden.",
+      removeTitle: "{{name}} aus dieser Position entfernen?",
+      removeBody: "{{name}} hat diese Position dann nicht mehr inne und erhält die Berechtigungssätze nicht mehr, die sie vergibt. Sie können die Person später wieder hinzufügen.",
+      addFailed: "Die Zuweisung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      removeFailed: "Das Entfernen ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      loadFailed: "Die Inhaber dieser Position konnten nicht gelesen werden.",
+    },
   },
   element: {
     number: {
