@@ -28,6 +28,7 @@
 import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useLastApp } from '../context/LastAppProvider.js';
+import { useLandingPreference } from '../context/LandingPreferenceProvider.js';
 import { usePhoneViewport } from './usePhoneViewport.js';
 import { useServedApps, useServedAppsSettled } from './useLauncherApps.js';
 import {
@@ -50,6 +51,8 @@ export function useHomePath(): string {
   const { apps } = useMetadata();
   const phone = usePhoneViewport();
   const { lastApp } = useLastApp();
+  // objectstack#39887 — the person's choice between the workbench and the last app.
+  const { landing } = useLandingPreference();
   // Never an app the member's permission sets hide (`/me/apps`), the same
   // narrowing the landing reads — the workbench included.
   const served = useServedApps((apps ?? []) as DeclaredHomeApp[]);
@@ -63,5 +66,5 @@ export function useHomePath(): string {
   // hook cannot tell which apps a set hides, so it names `/home`, whose route
   // resolves the same order once the answer is held.
   if (!settled) return HOME_LAUNCHER_PATH;
-  return resolveHomePath(served, lastApp, tabPermissions);
+  return resolveHomePath(served, lastApp, tabPermissions, landing);
 }

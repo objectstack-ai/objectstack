@@ -4729,6 +4729,11 @@ const ar = {
       accountDescription: 'لغة الواجهة والإشعارات والرسائل المرسلة إليك، أينما سجّلت الدخول.',
       browserTitle: 'هذا المتصفح',
       browserDescription: 'محفوظة في هذا المتصفح فقط. يحتفظ كل متصفح أو جهاز آخر بإعداداته الخاصة.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'عند تسجيل الدخول',
+      landingDescription: 'المكان الذي تبدأ منه بعد تسجيل الدخول إلى هذه المؤسسة. يتقدّم التطبيق الافتراضي الذي يحدده المسؤول.',
+      landingWorkbench: 'منضدة العمل',
+      landingLastApp: 'آخر تطبيق استخدمته',
     },
   },
   report: {

@@ -4697,6 +4697,11 @@ const zhHant = {
       accountDescription: '介面以及發給您的通知和訊息所使用的語言，在任何地方登入都生效。',
       browserTitle: '本瀏覽器',
       browserDescription: '只儲存在這個瀏覽器裡，其他瀏覽器或裝置各自儲存。',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: '登入後進入',
+      landingDescription: '登入這個組織後從哪裡開始。管理員指定的預設應用優先。',
+      landingWorkbench: '工作臺',
+      landingLastApp: '上次使用的應用',
     },
   },
   organizations: {

@@ -4439,6 +4439,11 @@ const fr = {
       accountDescription: 'La langue de l\'interface et des notifications et messages qui vous sont envoyés, où que vous vous connectiez.',
       browserTitle: 'Ce navigateur',
       browserDescription: 'Conservé dans ce navigateur uniquement. Un autre navigateur ou appareil garde ses propres réglages.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'Après la connexion',
+      landingDescription: 'Où vous commencez après vous être connecté à cette organisation. Une application d’accueil définie par votre administrateur passe en premier.',
+      landingWorkbench: 'L’espace de travail',
+      landingLastApp: 'La dernière application utilisée',
     },
   },
   report: {

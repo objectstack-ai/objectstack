@@ -4697,6 +4697,11 @@ const zh = {
       accountDescription: '界面以及发给您的通知和消息所使用的语言，在任何地方登录都生效。',
       browserTitle: '本浏览器',
       browserDescription: '只保存在这个浏览器里，其他浏览器或设备各自保存。',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: '登录后进入',
+      landingDescription: '登录这个组织后从哪里开始。管理员指定的默认应用优先。',
+      landingWorkbench: '工作台',
+      landingLastApp: '上次使用的应用',
     },
   },
   organizations: {
