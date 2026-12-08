@@ -433,6 +433,23 @@
  * passed with a step ② line saying the new grade will read as the fleet's own. That costs one
  * comments read (from the oldest fleet grade event minus the window), only when a carried grade reads as the fleet's;
  * a read that does not answer is refused, never passed — the same rule as an unread events list.
+ *
+ * ## The open ask — `pm:dispatched` is not written under a question nobody has answered
+ *
+ * A question to the maintainer written in a topic's body held nothing: its execution card, already assigned, was
+ * touched into `pm:dispatched` and its pull request merged before any ruling was on record. `ASK_RULE_PATH` now
+ * holds every execution card under an open ask in `pm:blocked`, assigned or claimed alike. So a write that ADDS
+ * `pm:dispatched` to an open issue is asked at step ② (`dispatchAskHold`, `check-pr-ruling-ref.mjs` — the phrase
+ * roster, the mention rule and what a ruling on record is are that file's, CALLED here and ⛔ never re-spelled): the
+ * card's own body from step ①'s read, and its parent topic (`parent_issue_url`, one extra GET, only when the card
+ * names one). A card that asks, or sits in the decision box, with no ruling record on it — its thread read through
+ * the record leg's trusted authors, one more read, only then — REFUSES the write (exit 2, zero writes), naming
+ * `pm:blocked` with a `Blocked-by:` line as the legal route. A read that does not answer is refused, never passed.
+ * The way through once the maintainer has answered is the rule's own: the ruling recorded on the card that asks, or
+ * the claim folded into the write (`--comment-file`) with a `Ruling-ref:` line quoting him (a grade mark,
+ * `Ruling-ref: priority:pN`, is about the grade and cites no answer). Every other write — `pm:blocked`, a regrade, a
+ * release, anything on a pull request — is not asked and costs no read. ⛔ This is the seat's label door and claims
+ * nothing about the others.
  */
 
 import process from 'node:process';
@@ -477,6 +494,8 @@ import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, sizeLimbFire
 import { quoteLine, readClause2Line } from './clause2-line.mjs';
 import { DOGFOOD_LANE_APP, DOGFOOD_LANE_CHECK, DOGFOOD_LANE_CHECK_PAGE_CAP, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict, readDogfoodLane } from './land-dogfood-lane.mjs';
 import { RELAY_COMMENT_AUTHOR } from './fleet-write/ops.mjs';
+// The open ask (header): the hold, its phrase roster and its ruling-record reading, CALLED from their one file.
+import { ASK_RULE_PATH, ASK_RULE_PHRASES, dispatchAskHold, foldedAskRuling } from './check-pr-ruling-ref.mjs';
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, narrowedReading, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict } from './check-governed-queue-guard.mjs';
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
@@ -1544,6 +1563,27 @@ export async function runLabelWrite(options, deps = {}) {
     }
     if (named) record(`[${stamp()}] ② grade — ${render(grades)} changes under the comment's \`${RULING_REF_KEY}\` line, which names ${render(written) || 'no new grade'}: from here it reads as the maintainer's (${HAND_SET_RULE_PATH}).`);
     else record(`[${stamp()}] ② grade — ${render(grades)} was set by the fleet (its newest \`labeled\` event carries an app or a bot actor)${rulingRef ? `; the comment's \`${RULING_REF_KEY}\` line names no grade this write sets, so ${render(written)} will read as the fleet's own — a grade on the maintainer's word opens it ${written.map((g) => `\`${RULING_REF_KEY} ${g}\``).join(' / ')}` : ''}.`);
+  }
+
+  // The open ask (header) — asked only of a write that puts `pm:dispatched` on an open issue; every read is the hold's.
+  {
+    let folded = '';
+    try {
+      folded = options.commentFile ? (deps.readText ?? ((p) => readFileSync(p, 'utf8')))(options.commentFile) : '';
+    } catch {
+      folded = ''; // an unreadable comment file cites nothing here; the fold below reports the file itself
+    }
+    const askGet = async (path) => {
+      const r = await doCall(/\/comments\?/u.test(path) ? 'comments-list' : 'card-read', path, {});
+      return { status: r.status, json: r.json };
+    };
+    const ask = await dispatchAskHold({ repo, issue, card: read.json, isPull: targetKind.kind === KIND_PULL, current: currentLabels, target: labels.target, foldedRuling: foldedAskRuling(folded), get: askGet });
+    if (ask.refusal) {
+      record(`[${stamp()}] ② REFUSED — ${ask.refusal}`);
+      record(`[${stamp()}] ⛔ NOTHING WAS WRITTEN.`);
+      return result(EXIT_USAGE, { stoppedAt: 2, refusal: ask.refusal });
+    }
+    if (ask.asked) record(`[${stamp()}] ② ask — ${ask.note}`);
   }
 
   // ── `--comment-file`: the comment (and `--land`) folded into this ONE stroke, RELAY-ONLY (header) ──
@@ -2685,6 +2725,10 @@ export function fakeBoard(initial = {}) {
     // The base branch's sha as `GET /pulls/{n}` answers it — what `--handoff` hands the PASS reader as its base ref.
     baseSha: initial.baseSha ?? null,
     cards: { ...(initial.cards ?? {}) },
+    // The open ask's reads: the card's own `parent_issue_url`, and OTHER cards as `GET /issues/{n}` answers them
+    // (`issues`: number → issue object). A number no fixture names is answered as before, with this board's card.
+    parentIssueUrl: initial.parentIssueUrl ?? null,
+    issues: { ...(initial.issues ?? {}) },
     commits: { ...(initial.commits ?? {}) },
     pullFiles: [...(initial.pullFiles ?? [{ filename: 'scripts/pm/fixture.mjs', status: 'modified' }])],
     changedFiles: initial.changedFiles ?? null,
@@ -2809,6 +2853,9 @@ export function fakeBoard(initial = {}) {
         assignees: board.assignees.map((login) => ({ login })),
       });
     }
+    if (op === 'card-read' && Number(path.match(/\/issues\/(\d+)$/)?.[1]) in board.issues) {
+      return wrap(200, board.issues[Number(path.match(/\/issues\/(\d+)$/)[1])]);
+    }
     if (op === 'card-read') {
       // The two members `readTargetKind` reads, shaped as GitHub's issues endpoint answers them.
       const kindMembers =
@@ -2825,6 +2872,7 @@ export function fakeBoard(initial = {}) {
         state: board.state,
         labels: board.labels.map((name) => ({ name })),
         assignees: board.assignees.map((login) => ({ login })),
+        ...(board.parentIssueUrl === null ? {} : { parent_issue_url: board.parentIssueUrl }),
       });
     }
     if (op === 'label-add') {
@@ -3046,6 +3094,7 @@ const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrow
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
+const OPEN_ASK_BATTERY = 'the open ask: `pm:dispatched` on a card whose own body or parent topic asks the maintainer, with no ruling on record, is refused at step ② with zero writes, naming `pm:blocked`; a recorded ruling, a folded `Ruling-ref:` and every other write pass';
 const SELF_TEST_BATTERIES = Object.freeze({
   'the re-exec guard: the name this tool sets, and the patrol name that must not silence it': 11,
   'the arithmetic: union, difference, and the two idempotent no-ops': 12,
@@ -3072,8 +3121,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   [HANDOFF_BATTERY]: 81,
+  [OPEN_ASK_BATTERY]: 14,
 });
-const SELF_TEST_BATTERY_FLOOR = 19;
+const SELF_TEST_BATTERY_FLOOR = 20;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -3962,6 +4012,43 @@ export async function selfTest() {
     const sends = own.match(/\bsend\(packed\.payload, \{[^}]*\}/gu) ?? [];
     t('structural: every send from this file hands sendFleetWrite the read-back judge, so it never imports one under this file\'s top-level await', [sends.length, sends.every((call) => call.includes('judge: readBackJudge()'))], [3, true]);
     t('…and its ④ read-back prints after it, the release comment found by its stored bytes', [rel.text.includes('④ MATCHES — released'), rel.res?.comment === releaseBoard.board.comments.at(-1)?.id], [true, true], rel.text.slice(-600));
+  }
+
+  // ── the open ask ─────────────────────────────────────────────────────────
+  battery(OPEN_ASK_BATTERY);
+  {
+    // The measured case: an execution card under a topic whose body asks the maintainer to confirm.
+    const TOPIC_URL = 'https://api.github.com/repos/objectstack-ai/objectstack/issues/40244';
+    const topic = (extra = {}) => ({ number: 40244, state: 'open', html_url: 'https://github.com/objectstack-ai/objectstack/issues/40244', labels: [{ name: 'pm:epic' }, { name: 'area:ai' }], body: '与原约定不同的一点:本专题让旁白在步骤里可见,请维护者在评审时确认。', ...extra });
+    const RULING = { id: 7511929181, user: { login: RELAY_COMMENT_AUTHOR }, created_at: '2026-12-08T09:10:34Z', updated_at: '2026-12-08T09:10:34Z', body: 'triage@os-example · os-example · session_01EXAMPLE0000000000000000\n\n## Ruling: A\n\n> 选过了,就是 A' };
+    const under = (extra = {}) => ({ number: 40245, labels: ['priority:p2', 'area:ai'], assignees: ['os-example'], body: 'Part of the topic.', parentIssueUrl: TOPIC_URL, issues: { 40244: topic() }, cards: { 40244: [] }, ...extra });
+    const ARGV = ['--repo', 'objectstack-ai/objectstack', '--issue', '40245'];
+    const writes = (run) => run.fake.calls.filter((c) => c.method !== 'GET').length;
+    const refused = await driveOffline([...ARGV, '--add', 'pm:dispatched'], under());
+    t('⭐ `pm:dispatched` on an assigned card whose parent topic asks, with no ruling on record, is REFUSED at step ② — exit 2, zero writes', [refused.exit, refused.res.stoppedAt, writes(refused), refused.text.includes('⛔ NOTHING WAS WRITTEN.')], [EXIT_USAGE, 2, 0, true]);
+    t('⭐ …naming `pm:blocked` with its `Blocked-by:` line as the legal route, quoting the ask and the rule and where it lives', ['`pm:blocked`', '`Blocked-by: #N`', '请维护者在评审时确认', ASK_RULE_PATH, ASK_RULE_PHRASES[1], 'whether or not it is assigned or claimed'].filter((x) => !refused.text.includes(x)), []);
+    t('…on two reads beyond step ①: the parent topic, then its thread', refused.fake.calls.map((c) => c.path.replace('/repos/objectstack-ai/objectstack', '')), ['/issues/40245', '/issues/40244', '/issues/40244/comments?per_page=100&page=1']);
+    const blocked = await driveOffline([...ARGV, '--add', 'pm:blocked', '--clear-assignees'], under());
+    t('⭐ the legal route lands: `pm:blocked` with the assignee cleared is not asked, reads nothing more, and matches on read-back', [blocked.exit, blocked.fake.board.labels.includes('pm:blocked'), blocked.fake.board.assignees, blocked.fake.calls.some((c) => c.path.includes('/issues/40244'))], [EXIT_OK, true, [], false]);
+    const ruled = await driveOffline([...ARGV, '--add', 'pm:dispatched'], under({ cards: { 40244: [RULING] } }));
+    t('⭐ once the ruling is recorded on the topic by the fleet, the same write lands', [ruled.exit, ruled.fake.board.labels.includes('pm:dispatched'), ruled.text.includes('② ask — no open ask')], [EXIT_OK, true, true]);
+    const stranger = await driveOffline([...ARGV, '--add', 'pm:dispatched'], under({ cards: { 40244: [{ ...RULING, user: { login: 'someone-else' } }] } }));
+    t('⛔ a `Ruling` comment from an account the record leg does not trust answers nothing: still refused', [stranger.exit, writes(stranger)], [EXIT_USAGE, 0]);
+    const boxed = await driveOffline([...ARGV, '--add', 'pm:dispatched'], under({ issues: { 40244: topic({ labels: [{ name: 'pm:epic' }, { name: 'needs-user-decision' }], body: 'A topic whose body asks nothing.' }) } }));
+    t('⭐ a parent topic in the decision box with no ruling holds the card with no phrase in its body at all', [boxed.exit, boxed.text.includes('is in the decision box (`needs-user-decision`)')], [EXIT_USAGE, true]);
+    const ownAsk = await driveOffline(['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--add', 'pm:dispatched', '--remove', 'pm:queue', '--assign', 'os-example'], { labels: ['pm:queue', 'priority:p2'], body: '## Proposed (needs the maintainer\'s pick of values)\n\n`rotationInterval` 90 days.' });
+    t('⭐ a card whose OWN body asks is refused too — the claim that would dispatch it', [ownAsk.exit, writes(ownAsk), ownAsk.text.includes('own body asks the maintainer')], [EXIT_USAGE, 0, true]);
+    const mention = await driveOffline(['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--add', 'pm:dispatched', '--remove', 'pm:queue', '--assign', 'os-example'], { labels: ['pm:queue', 'priority:p2'], body: 'The sweep flags 「请维护者…确认」 and "please confirm" while no `needs-user-decision` is on the card.' });
+    t('control: a card that only MENTIONS such phrases is dispatched, on no read beyond step ①', [mention.exit, mention.fake.board.labels.includes('pm:dispatched'), mention.fake.calls.filter((c) => c.method === 'GET' && !c.path.endsWith('/issues/7')).length], [EXIT_OK, true, 0]);
+    const unread = await driveOffline([...ARGV, '--add', 'pm:dispatched'], under({ cards: {} }));
+    t('⛔ a thread that cannot be read shows no ruling: refused, never passed', [unread.exit, unread.text.includes('its thread could not be read')], [EXIT_USAGE, true]);
+    const regrade = await driveOffline([...ARGV, '--add', 'priority:p1', '--remove', 'priority:p2'], under({ labels: ['pm:dispatched', 'priority:p2', 'area:ai'] }));
+    t('a write that leaves `pm:dispatched` where it was (a regrade) is not asked: the parent is never read', [regrade.exit, regrade.fake.calls.some((c) => c.path.includes('/issues/40244'))], [EXIT_OK, false]);
+    const CLAIM = '/tmp/self-test/claim-ask.md';
+    const foldedRun = await driveOffline([...ARGV, '--add', 'pm:dispatched', '--comment-file', CLAIM], under(), { files: { [CLAIM]: 'repo:objectstack@os-example · os-example · session_01EXAMPLE0000000000000000\n\nClaim: PM loop round 1\nRuling-ref: 「选过了,就是 A」 — the maintainer, the triage thread, 2026-12-08\n' } });
+    t('a claim folded with a `Ruling-ref:` line quoting the answer is not refused by the hold, and the parent is not read', [foldedRun.text.includes('② ask — the folded comment carries a `Ruling-ref:` line'), foldedRun.text.includes('while an ask to the maintainer is open'), foldedRun.fake.calls.some((c) => c.path.includes('/issues/40244'))], [true, false, false]);
+    t('⛔ …while a grade mark, `Ruling-ref: priority:pN`, cites no answer to the ask', [foldedAskRuling('sig\nRuling-ref: priority:p1 — the maintainer, 2026-12-08: 「这些都是 p1」'), foldedAskRuling('sig\nRuling-ref: 「就是 A」 — the maintainer, 2026-12-08'), foldedAskRuling('see Ruling-ref: x'), foldedAskRuling('')], [false, true, false, false]);
+    t('the rule the refusal quotes is in the file it names (a reworded rule reds here)', ASK_RULE_PHRASES.filter((x) => !readFileSync(new URL(ASK_RULE_PATH, REPO_ROOT), 'utf8').includes(x)), []);
   }
 
   // ── `--handoff` ──────────────────────────────────────────────────────────

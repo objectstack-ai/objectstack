@@ -370,7 +370,8 @@ export function renderPullVerdict(number, v) {
 // Reads — `get(path)` answers `{ status, json }` and is injected, so the self-test drives every branch
 // ---------------------------------------------------------------------------
 
-const TRUSTED_AUTHORS = recordTrustedAuthors(RELAY_COMMENT_AUTHOR);
+/** The authors a ruling comment is read from. Built at call time: `label-write.mjs` imports this file inside an import cycle. */
+const trustedAuthors = () => recordTrustedAuthors(RELAY_COMMENT_AUTHOR);
 
 /** A card's comments from the authors the record leg trusts, or null when the thread was not read whole. */
 export async function readTrustedThread({ get, repo, number }) {
@@ -379,7 +380,7 @@ export async function readTrustedThread({ get, repo, number }) {
     const r = await get(`/repos/${repo}/issues/${number}/comments?per_page=${PAGE_SIZE}&page=${page}`);
     if (r.status !== 200 || !Array.isArray(r.json)) return null;
     rows.push(...r.json);
-    if (r.json.length < PAGE_SIZE) return rows.filter((row) => recordAuthorTrusted(row, TRUSTED_AUTHORS));
+    if (r.json.length < PAGE_SIZE) return rows.filter((row) => recordAuthorTrusted(row, trustedAuthors()));
   }
   return null;
 }
@@ -434,6 +435,18 @@ export async function judgePull({ get, repo, number }) {
 // ---------------------------------------------------------------------------
 
 const tick = (s) => `\`${s}\``;
+
+/** The grade a `Ruling-ref:` line opens with (`Ruling-ref: priority:pN`, `filing-gate.md`): a ruling on the grade, not on an ask. */
+const GRADE_MARK = /^[\s`'"*]*priority:[A-Za-z0-9_-]+/iu;
+
+/**
+ * Does a comment folded into a write cite the maintainer's answer — a line that opens `Ruling-ref:`, states
+ * something, and is not a grade mark? The claim that dispatches a card after a ruling carries one. Pure.
+ */
+export function foldedAskRuling(text) {
+  const key = `${RULING_REF_KEY}:`;
+  return String(text ?? '').split(/\r?\n/u).some((line) => line.startsWith(key) && line.slice(key.length).trim() !== '' && !GRADE_MARK.test(line.slice(key.length)));
+}
 
 /**
  * Would this write put `pm:dispatched` on a card under an ask nobody has answered on record? Asked only of a write
