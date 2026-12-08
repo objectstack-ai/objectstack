@@ -6,8 +6,8 @@
  * switches apps. The viewer's apps, the current one checked and the
  * workbench first when the viewer is offered it, with a search
  * field above them once there are more than {@link APP_MENU_SEARCH_FROM}; the
- * Setup app sits among them for the viewers the server serves it to; and, for
- * the viewers who may build, 「Add app」 at the foot (build with AI or in
+ * Setup app last among them (`appSwitcherOrder`, objectstack#39886) for the
+ * viewers the server serves it to; and, for the viewers who may build, 「Add app」 at the foot (build with AI or in
  * Studio, start from a template, the marketplace).
  *
  * objectstack#36485 — and the door into the design mode (`designMode.tsx`,
