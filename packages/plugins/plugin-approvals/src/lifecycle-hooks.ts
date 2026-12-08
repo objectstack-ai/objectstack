@@ -38,7 +38,8 @@
  * dialect: privilege in this codebase is judged by the ADR-0095 vocabulary
  * (`permissions` / `positions` / derived posture), never by a string comparison
  * against `'admin'` (ADR-0090 D3 bans the `role` spelling outright). See
- * {@link file://./approval-service.ts} `isOverrideActor` for the one predicate.
+ * {@link file://./approval-service/approval-actors.ts} `ApprovalActors.isOverrideActor`
+ * for the one predicate.
  *
  * ## Step 2 is per-row, and it covers PREDICATE writes (#4778)
  *

@@ -3612,6 +3612,14 @@ const ar = {
         terms: "الشروط",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "استخدم {{min}} أحرف على الأقل.",
+      tooShort: "كلمة المرور هذه قصيرة جدًا. استخدم {{min}} أحرف على الأقل.",
+      tooLong: "كلمة المرور هذه طويلة جدًا. استخدم {{max}} حرفًا كحد أقصى.",
+    },
     register: {
       title: "إنشاء حساب",
       description: "أدخل معلوماتك للبدء",
@@ -3623,11 +3631,11 @@ const ar = {
       emailLabel: "البريد الإلكتروني",
       emailPlaceholder: "name@example.com",
       passwordLabel: "كلمة المرور",
-      passwordPlaceholder: "إنشاء كلمة مرور (8 أحرف على الأقل)",
+      passwordPlaceholder: "إنشاء كلمة مرور ({min} أحرف على الأقل)",
       confirmPasswordLabel: "تأكيد كلمة المرور",
       confirmPasswordPlaceholder: "أكّد كلمة المرور",
       passwordMismatchError: "كلمتا المرور غير متطابقتين",
-      passwordTooShortError: "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل",
+      passwordTooShortError: "يجب أن تتكون كلمة المرور من {min} أحرف على الأقل",
       nameRequiredError: 'أدخل اسمك',
       emailRequiredError: 'أدخل بريدك الإلكتروني',
       emailInvalidError: 'أدخل بريدًا إلكترونيًا مثل name@example.com',

@@ -17,7 +17,7 @@ import { decisionDelegationOf, type ApprovalDecisionDelegation } from './decisio
  * that it named a pending approver, never that it was the caller. That was
  * called tolerable on an audit row — but the same unchecked value was the
  * authorization key, so it was in fact impersonation, and #3800 closed it:
- * {@link ApprovalService.resolveActor} now pins the actor to an identity the
+ * `ApprovalActors.resolveActor` (`approval-actors.ts`) now pins the actor to an identity the
  * server can prove belongs to the caller. This helper stays the separate,
  * stricter answer for a DATA WRITE, which wants the bare human id and never a
  * `type:value` slot literal or a machine sentinel.

@@ -151,6 +151,7 @@ import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { KIND_ISSUE, KIND_RULE_AWAITING_MERGE_PR_ONLY, classifyHttp, refuseKindLabels } from './label-write.mjs';
 import { NORTH_STAR_AREA_RULE, NORTH_STAR_PATH, NORTH_STAR_REPOS, northStarAreas, readNorthStarFile } from './first-touch-sweep.mjs';
 import { EXIT_WRITE_PACE_REFUSED, isWriteMethod, noteResponse, paceWrite, releaseWriteLease } from './write-pace.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const API = 'https://api.github.com';
@@ -534,6 +535,7 @@ export async function relayMissProbe({ route, send, pace }) {
 // Self-test — offline: a fake platform, injected file reads, no network.
 // ---------------------------------------------------------------------------
 
+const LEDGER_BATTERY = "the round's write ledger: with PM_WRITE_LEDGER set, ONE line per invocation through round-open.mjs's writer";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the arguments: files not argv for prose, exactly one title source, a repo shape': 10,
   'the payload: title trimmed to one line, labels and assignees de-duplicated, nothing invented': 5,
@@ -546,8 +548,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
   'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes, or on the declared line where the host keeps none — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched':12,
   "the North Star areas: on a board it governs, an area:* its table does not list, or a second one, is refused before any request by first-touch-sweep's own reader; one listed area, no area and another board pass, and an unreadable table is a prerequisite": 13,
+  [LEDGER_BATTERY]: 3,
 });
-const SELF_TEST_BATTERY_FLOOR = 11;
+const SELF_TEST_BATTERY_FLOOR = 12;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -946,6 +949,30 @@ export async function selfTest() {
     rmSync(dir, { recursive: true, force: true });
   }
 
+  battery(LEDGER_BATTERY);
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'issue-create-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      writeFileSync(join(dir, 't.md'), 'a title\n', 'utf8');
+      const env = { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' };
+      const noBody = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--title-file', join(dir, 't.md')], { encoding: 'utf8', env });
+      const row = (() => {
+        try {
+          return JSON.parse(readReal(ledger, 'utf8').trim().split('\n')[0]);
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: a refused filing appends tool, target (`owner/name#new` — no number exists yet), exit, class and the refusal\'s first line', [noBody.status, row.tool, row.target, row.exit, row.class, String(row.prescription).includes('a body is required')], [EXIT_USAGE, 'issue-create', 'o/r#new', EXIT_USAGE, 'refused', true]);
+      t('…a dry run is booked dry', ledgerSpec(['--repo', 'o/r', '--dry-run']).dryRun, true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readReal(SELF_PATH, 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and the re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), /return ledgerDelegated\(rearmed\);/u.test(own), /function\s+withWriteLedger\b/u.test(own)], [true, true, false]);
+  }
+
   // ── the floor, BEFORE the verdict ─────────────────────────────────────────
   const declared = Object.keys(SELF_TEST_BATTERIES);
   const floor = [];
@@ -1054,15 +1081,26 @@ export async function main(argv) {
     return EXIT_OK;
   }
   const rearmed = rearmThroughProxy(argv);
-  if (rearmed !== null) return rearmed;
+  if (rearmed !== null) return ledgerDelegated(rearmed);
   const result = await createIssue(plan);
   for (const line of result.lines) console.error(line);
   if (opts.json && result.number !== null) console.log(JSON.stringify({ number: result.number, html_url: result.url, author: result.author, repo: plan.repo, transport: result.transport ?? null, relay_run: result.relay?.run?.url ?? null }));
   return result.exitCode;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`); a function, as imported exits are. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_READ_BACK_MISMATCH]: 'read-back-mismatch', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed', [EXIT_WRITE_PACE_REFUSED]: 'write-pace-refused' });
+
+/** The ledger line for one command line: the target is `owner/name#new` — the number exists only once the card does. */
+export function ledgerSpec(argv, env = process.env) {
+  const opts = parseArgs(argv);
+  const repo = opts.repo ? String(opts.repo).trim() : resolveSweepRepo(env).repo;
+  return { tool: 'issue-create', argv, exits: ledgerExits(), dryRun: Boolean(opts.dryRun), target: `${repo}#new` };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\n✗ issue-create self-test: selfTest() returned without reaching its verdict, so no success line was\n' +

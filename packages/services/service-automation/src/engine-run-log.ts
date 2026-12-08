@@ -301,7 +301,7 @@ export interface StepLogEntry {
     metrics?: ExecutionStepMetrics;
     /**
      * #4354: the gate that closed in front of this node, on a `skipped` step.
-     * Written by {@link AutomationEngine.traverseNext} when a conditional
+     * Written by `RunModule#traverseNext` when a conditional
      * out-edge evaluates false — the shape #4347 could not surface: a loop-body
      * edge that never opened left no trace at all, so a sweep that nudged
      * nobody looked exactly like a sweep with nobody to nudge.
@@ -456,7 +456,7 @@ export interface ExecutionLogEntry {
     refusalMessage?: string;
     /**
      * #4354: what the run did, folded out of the FULL step log by
-     * {@link AutomationEngine.recordLog} — before history compaction, so a
+     * `RunModule#recordLog` — before history compaction, so a
      * 5000-iteration loop's counts are exact even though only 200 of its steps
      * are persisted.
      */

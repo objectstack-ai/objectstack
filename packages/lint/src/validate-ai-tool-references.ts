@@ -287,10 +287,20 @@ function collectToolUniverse(stack: AnyRec): Set<string> {
  */
 interface MaterialisedActionTools {
   /**
-   * The names to offer for a resolvable name: the qualified names it is the
-   * legacy alias of, else the name itself.
+   * The names to offer for a resolvable name an author CLAIMED exactly: the
+   * qualified names it is the legacy alias of, else the name itself. A legacy
+   * spelling that is also a name of its own (a top-level action's tool, a tool
+   * record, a platform tool) is that one tool, and is offered as itself.
    */
   qualifiedOf(name: string): readonly string[];
+  /**
+   * The names to offer for a resolvable name a WILDCARD reached. The runtime
+   * expands a wildcard over every tool its prefix reaches, so a legacy
+   * spelling that is also a name of its own stands for both: its own tool and
+   * the qualified name of each object-bound action it is the legacy alias of.
+   * Any other name answers as {@link qualifiedOf} does.
+   */
+  reachedBy(name: string): readonly string[];
 }
 
 function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySet<string>): MaterialisedActionTools {
@@ -308,9 +318,16 @@ function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySe
     if (!qualified.includes(tool)) qualified.push(tool);
     byLegacy.set(legacy, qualified);
   });
-  for (const name of [...qualifiedNames, ...declaredNames]) byLegacy.delete(name);
+  // The alias map is kept whole: an exact claim on a name of its own is that
+  // one tool, a wildcard that reaches it is also every action it aliases.
+  const ownNames = new Set<string>([...qualifiedNames, ...declaredNames]);
   return {
-    qualifiedOf: (name) => byLegacy.get(name) ?? [name],
+    qualifiedOf: (name) => (ownNames.has(name) ? [name] : (byLegacy.get(name) ?? [name])),
+    reachedBy: (name) => {
+      const aliased = byLegacy.get(name);
+      if (aliased === undefined) return [name];
+      return ownNames.has(name) ? [name, ...aliased] : aliased;
+    },
   };
 }
 
@@ -665,10 +682,12 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
         // not say which tools it grants. Each match is offered in the spelling
         // this rule offers, so a legacy `action_<action>` alias stands for the
         // qualified name of every object-bound action it aliases: the runtime
-        // expands `action_convert_*` over those actions' tools too.
+        // expands `action_convert_*` over those actions' tools too. A match
+        // that is also a name of its own (`action_close` beside
+        // `crm_case.close`) stands for both (`reachedBy`).
         const prefix = ref.slice(0, -1);
         const matches = [
-          ...new Set([...universe].filter((name) => name.startsWith(prefix)).flatMap((name) => actionTools.qualifiedOf(name))),
+          ...new Set([...universe].filter((name) => name.startsWith(prefix)).flatMap((name) => actionTools.reachedBy(name))),
         ].sort();
         findings.push({
           severity: 'error',

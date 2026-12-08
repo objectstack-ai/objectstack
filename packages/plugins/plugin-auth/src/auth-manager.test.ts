@@ -3214,6 +3214,9 @@ describe('AuthManager', () => {
         enabled: true,
         disableSignUp: false,
         requireEmailVerification: true,
+        // The served password length range: better-auth's defaults here.
+        minPasswordLength: 8,
+        maxPasswordLength: 128,
       });
 
       // Should include features

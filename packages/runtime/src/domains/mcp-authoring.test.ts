@@ -442,12 +442,19 @@ describe('the read tools answer from the metadata protocol\'s public reads', () 
     expect(refused.body.error).toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
   });
 
-  it('an inherited member\'s name, which the fold answers no string for, reaches the protocol as the string sent', async () => {
+  // [#35120] An inherited member's name is an unknown type: the fold looks a
+  // spelling up among its own keys only, so it answers the string sent, and the
+  // list refuses it as it refuses `no_such_type`, before any protocol read.
+  // The item read hands that string to the protocol, whose read refuses it.
+  it('an inherited member\'s name is refused by the list as an unknown type; the item read hands the protocol the string sent', async () => {
     const { authoring, calls } = admitted();
-    await call(authoring, 'list_metadata_items', { type: 'constructor', state: 'active' });
+    for (const type of ['constructor', 'toString', '__proto__']) {
+      const refused = await call(authoring, 'list_metadata_items', { type, state: 'active' });
+      expect(refused.isError, type).toBe(true);
+      expect(refused.body.error, type).toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+    }
     await call(authoring, 'get_metadata_item', { type: 'toString', name: 'lead_intake', state: 'active' });
     expect(calls).toEqual([
-      ['getMetaItems', { type: 'constructor' }],
       ['getMetaItem', { type: 'toString', name: 'lead_intake' }],
     ]);
   });
@@ -1530,14 +1537,14 @@ describe('done when: an OAuth author saves an app-crm flow draft with no routabl
     expect((await call(authoring, 'list_drafts', { package: STUDIO_BASE })).body.drafts.map((d: any) => d.name)).toEqual(['crm_opportunity_notes']);
   });
 
-  it('an inherited member\'s name as `type`, which the fold keeps as sent, is refused and writes nothing', async () => {
+  it('an inherited member\'s name as `type` is refused 400 as an unknown type and writes nothing', async () => {
     const protocol = await realProtocol();
     const { authoring } = await authorThroughDomain({ protocol });
     for (const type of ['constructor', 'toString']) {
-      // Refused, not written. The status is the protocol's answer for such a name,
-      // not pinned here: its own fold reads a plain object (Acceptance notes).
+      // [#35120] Refused as any unknown type is, and not written.
       const saved = await call(authoring, 'save_metadata_draft', { type, name: 'crm_opportunity_followup', item: unroutable, package: STUDIO_BASE });
       expect(saved.isError, `${type}: ${JSON.stringify(saved.body)}`).toBe(true);
+      expect(saved.body.error, type).toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
       expect(saved.body.saved, type).toBeUndefined();
       const discarded = await call(authoring, 'delete_metadata_draft', { type, name: 'crm_opportunity_followup', package: STUDIO_BASE });
       expect(discarded.isError, `${type}: ${JSON.stringify(discarded.body)}`).toBe(true);
