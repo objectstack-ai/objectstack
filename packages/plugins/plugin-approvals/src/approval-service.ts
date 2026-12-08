@@ -376,6 +376,10 @@ export { ACTION_TOKEN_TTL_MS, actionRedemptionPage } from './approval-service/ac
 export type { ActionTokenOutcome } from './approval-service/action-page.js';
 export { ApproverDirectoryUnreadableError } from './approval-service/approver-directory.js';
 export type { ApproverExpressionContext } from './approval-service/approver-directory.js';
+// ADR-0157 (D2, D9) cites the wall-clock deadline as this file's `slaDueAt`:
+// it lives in its leaf module and is re-exported here, where the sweep and the
+// `sla_due_at` read projection reach it through `ApprovalService.slaDeadline`.
+export { slaDueAt } from './approval-service/sla-due.js';
 
 /**
  * System-elevated context for this service's own metadata reads and writes.
