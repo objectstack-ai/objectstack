@@ -43,7 +43,7 @@
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, Logger, RunListResult } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
-import { getRunFlowChecksum, RUN_FLOW_CHECKSUM_CONTEXT_KEY, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
+import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -384,7 +384,8 @@ export class RunModule {
         // [ADR-0162 item 7] The run's root run: itself, or its parent's.
         stampRootRun(runContext, { runId, flowName, startedAt });
         // The body this run runs, by content: its own, never its parent's.
-        stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
+        const flowChecksum = this.flowChecksumOf(flow);
+        stampRunFlowChecksum(runContext, runId, flowChecksum);
         // [#40462] The context this leg's TERMINAL records are written with:
         // the caller's, carrying the stamp just written on the run's own copy.
         // The stamp is what the record's `flowChecksum` (and so
@@ -394,10 +395,8 @@ export class RunModule {
         // the stamp is carried: the record's other context-derived columns
         // (organization fallback, trigger record) keep their caller-context
         // reading, and the caller's object is not written.
-        const terminalContext: AutomationContext = {
-            ...(context ?? {}),
-            [RUN_FLOW_CHECKSUM_CONTEXT_KEY]: (runContext as Record<string, unknown>)[RUN_FLOW_CHECKSUM_CONTEXT_KEY],
-        };
+        const terminalContext: AutomationContext = { ...(context ?? {}) };
+        stampRunFlowChecksum(terminalContext, runId, flowChecksum);
 
         try {
             // Find the start node
