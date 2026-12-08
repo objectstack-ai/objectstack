@@ -9,4 +9,4 @@ Metadata-protocol: none
 
 **BREAKING** for a caller of `POST /api/v1/automation/:name/toggle` that sends an empty body, no body or `null`: that request used to switch the flow on and now answers `400 VALIDATION_FAILED` naming `enabled` (`required`), and the flow is not touched. Send `{ "enabled": true }` to switch it on (`{ "enabled": false }` to switch it off), as `client.automation.toggle` already does.
 
-- **Unchanged.** A body carrying `enabled: true` or `enabled: false`, the SDK's `client.automation.toggle(name, enabled)`, and the `_activation` doors for actions, positions and permissions, which still read an empty body as "enable".
+- **Unchanged.** A body carrying `enabled: true` or `enabled: false`, and the SDK's `client.automation.toggle(name, enabled)`. The `_activation` doors for actions, positions and permissions follow the same rule in this release (see the activation switch's own note).

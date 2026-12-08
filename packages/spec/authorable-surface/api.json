@@ -8,6 +8,7 @@
     "api/AckMessage:success",
     "api/AckMessage:timestamp",
     "api/AckMessage:type",
+    "api/ActivationRequest:enabled",
     "api/AiAgentCapabilities:authoring",
     "api/AiAgentCapabilities:canvas",
     "api/AiAgentCapabilities:debug",

@@ -4,6 +4,8 @@
   "entries": {
     "AckMessage": "api/AckMessage",
     "AckMessageSchema": "api/AckMessage",
+    "ActivationRequest": "api/ActivationRequest",
+    "ActivationRequestSchema": "api/ActivationRequest",
     "AiAgentCapabilities": "api/AiAgentCapabilities",
     "AiAgentCapabilitiesSchema": "api/AiAgentCapabilities",
     "AiAgentChatRequest": "api/AiAgentChatRequest",

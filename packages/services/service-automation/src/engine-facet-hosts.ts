@@ -16,7 +16,6 @@
  */
 
 import type { AutomationEngine } from './engine.js';
-import type { DispatchHost } from './engine-dispatch-facet.js';
 import type { ExtensionsHost } from './engine-extensions-facet.js';
 import type { FlowSlotsHost } from './engine-flow-slots-facet.js';
 import type { RegistrationHost } from './engine-registration-facet.js';
@@ -50,7 +49,6 @@ export class FacetHost<H> {
     }
 }
 
-export const dispatchHost = new FacetHost<DispatchHost>('DispatchFacet');
 export const extensionsHost = new FacetHost<ExtensionsHost>('ExtensionsFacet');
 export const flowSlotsHost = new FacetHost<FlowSlotsHost>('FlowSlotsFacet');
 export const registrationHost = new FacetHost<RegistrationHost>('RegistrationFacet');

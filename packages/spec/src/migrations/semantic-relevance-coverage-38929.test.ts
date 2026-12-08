@@ -422,6 +422,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
       'flow-sequential-branch-durable-pause-refused',
+      'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'publish-refuses-flows-that-save-and-do-not-run',
       'publish-refuses-metadata-the-runtime-ignores',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
