@@ -320,6 +320,13 @@
  *   `node scripts/pm/close-cards.mjs … > /tmp/cc.log 2>&1; EXIT=$?; tail -40 /tmp/cc.log`
  */
 
+// The self-test's read of a GOVERNED file, declared so a card editing it derives
+// this family (`dispatch-gates.mjs` `declaredSelfTestReads`; the row is
+// `GOVERNED_READ_FLOOR` in `dispatch-gates.data.mjs`). The derivation grades it
+// against the read the self-test really performs, so it cannot be satisfied by
+// deleting either half.
+// dispatch-gates: self-test-reads .claude/skills/pm-dispatch/references/triage-duties.md -- the pending-retry battery pins the rule line in triage-duties.md (the `--pending-post` seat post, the `close-cards.mjs --retry-pending` retry each round, the push past the pending-alert hours), so a change to that line is judged here
+
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

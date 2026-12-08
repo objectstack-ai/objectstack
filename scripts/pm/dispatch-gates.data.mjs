@@ -539,6 +539,16 @@ export const COMPOUND_ANCHOR_LEDGER = [
  * module equal to the skill is the mcp package's single-source pin test,
  * which reads the skill and is re-run by an edit to it through that
  * package's cross-package test inputs, not by a gate family.
+ *
+ * ## The ninth row: the pending-retry rule line's spelling pin
+ *
+ * `scripts/pm/close-cards.mjs` reads the pm-dispatch references'
+ * `triage-duties.md` in its self-test, to pin the rule line that names the
+ * `--pending-post` seat post, the `--retry-pending` retry each round and the
+ * pending-alert hours — the fifth row's population claim, on a governed file a
+ * card can edit. Its self-test literal is relative to the module and sits in a
+ * masked body, so no hint covers it; it is DECLARED (`self-test-reads`), so a
+ * card touching that file derives `check:pm-close-cards`.
  */
 export const GOVERNED_READ_FLOOR = Object.freeze([
   Object.freeze({ script: 'scripts/check-commit-card-trailers.mjs', file: '.claude/agents/os-dev.md', declared: false }),
@@ -575,6 +585,11 @@ export const GOVERNED_READ_FLOOR = Object.freeze([
   Object.freeze({
     script: 'scripts/pm/record-recognisers.mjs',
     file: '.claude/skills/pm-dispatch/SKILL.md',
+    declared: true,
+  }),
+  Object.freeze({
+    script: 'scripts/pm/close-cards.mjs',
+    file: '.claude/skills/pm-dispatch/references/triage-duties.md',
     declared: true,
   }),
 ]);
