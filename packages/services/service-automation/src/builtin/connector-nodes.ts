@@ -162,7 +162,6 @@ export function registerConnectorNodes(engine: AutomationEngine, ctx: PluginCont
             const verdict = judgeConnectorInput(
                 findConnectorActionInputSchema(engine, cfg.connectorId, cfg.actionId, packageId),
                 input,
-                { refuseUndeclaredKeys: true },
             );
             if (verdict) {
                 return {

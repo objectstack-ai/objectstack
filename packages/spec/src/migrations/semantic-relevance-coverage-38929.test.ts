@@ -307,6 +307,7 @@ const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-
 const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-rule-option-label-refused',
+  'display-rule-option-label-refused',
   'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',
@@ -418,6 +419,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
       'flow-sequential-branch-durable-pause-refused',
+      'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'publish-refuses-flows-that-save-and-do-not-run',
       'publish-refuses-metadata-the-runtime-ignores',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',

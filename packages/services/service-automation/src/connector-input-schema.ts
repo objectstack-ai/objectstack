@@ -15,11 +15,13 @@
  * enforced is what was shown. Each door words its own refusal around the
  * sentence {@link judgeConnectorInput} returns.
  *
- * [#33553] A door may also ask for the keys the schema does not declare
- * ({@link ConnectorInputJudgeOptions.refuseUndeclaredKeys}): the
- * `connector_action` node does, so a key left in `connectorConfig.input` by a
- * connector or action switch is refused at run time instead of being sent to
- * the provider. See {@link declaredKeysOf} for which schemas declare their keys.
+ * [#33553, #34151] The keys the schema does not declare are refused too, by
+ * every door alike (maintainer ruling 6896271476): the `connector_action` node,
+ * so a key left in `connectorConfig.input` by a connector or action switch is
+ * refused at run time instead of being sent to the provider, and the pull door
+ * (#33894), including the watermark parameter it adds itself. There is no
+ * option to leave it off, so a third door inherits it without remembering to.
+ * See {@link declaredKeysOf} for which schemas declare their keys.
  */
 
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
@@ -43,17 +45,6 @@ export interface ConnectorInputVerdict {
     textForScalar: boolean;
     /** [#33553] A key the schema does not declare was found — the door appends {@link UNDECLARED_KEY_HINT}. */
     undeclaredKey: boolean;
-}
-
-/** How a door asks {@link judgeConnectorInput} to judge. */
-export interface ConnectorInputJudgeOptions {
-    /**
-     * [#33553] Also refuse every key of an object the schema declares its keys
-     * for ({@link declaredKeysOf}) that is not one of them, at every level the
-     * walk reaches. Off by default: a door that sends only keys it adds itself
-     * leaves it off until its own authors are told.
-     */
-    refuseUndeclaredKeys?: boolean;
 }
 
 /**
@@ -99,13 +90,11 @@ export function findConnectorActionInputSchema(
 export function judgeConnectorInput(
     inputSchema: unknown,
     input: unknown,
-    options: ConnectorInputJudgeOptions = {},
 ): ConnectorInputVerdict | undefined {
     const found: InputSchemaViolations = {
         lines: [],
         textForScalar: false,
         undeclaredKey: false,
-        refuseUndeclaredKeys: options.refuseUndeclaredKeys === true,
     };
     collectInputSchemaViolations(inputSchema, input, '', found);
     if (found.lines.length === 0) return undefined;
@@ -123,8 +112,6 @@ interface InputSchemaViolations {
     lines: string[];
     textForScalar: boolean;
     undeclaredKey: boolean;
-    /** The door's {@link ConnectorInputJudgeOptions.refuseUndeclaredKeys}. */
-    readonly refuseUndeclaredKeys: boolean;
 }
 
 /** How many declared keys an undeclared-key violation lists before it summarises the rest as a count. */
@@ -213,7 +200,7 @@ function matchesType(type: string, value: unknown, kind: string): boolean {
  * MCP server's `tools/list` entry (any draft), or a code connector's literal.
  * A keyword outside the subset (`$ref`, `oneOf`/`anyOf`/`allOf`, `enum`,
  * `format`, bounds, …) never refuses a call: the remote still judges those,
- * as it did before. [#33553] With `refuseUndeclaredKeys`, a key an object
+ * as it did before. [#33553] A key an object
  * schema does not declare ({@link declaredKeysOf}) is refused at the level it
  * appears, and those keywords only ever read a key set as open. A missing piece is the narrow
  * direction on purpose — a call this check refuses is one the declared
@@ -272,7 +259,7 @@ function collectInputSchemaViolations(schema: unknown, value: unknown, path: str
         // appears, naming what is declared there. `undefined` is absent (it
         // has no JSON spelling, so it is never sent); every other value —
         // `null` included — would reach the provider.
-        const declared = out.refuseUndeclaredKeys ? declaredKeysOf(schema) : undefined;
+        const declared = declaredKeysOf(schema);
         if (declared) {
             const known = new Set(declared);
             for (const key of Object.keys(record)) {

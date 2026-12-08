@@ -358,13 +358,35 @@ describe('the activation door\'s own contract', () => {
         expect(h.setActionActive).not.toHaveBeenCalled();
     });
 
-    it('an empty body ENABLES — the documented legacy shape of this door', async () => {
+    // A body that names no direction used to read as "enable", so a script whose
+    // direction serialised away switched an action an admin had turned off
+    // back on. `enabled` is required (`ActivationRequestSchema`, spec).
+    it.each([
+        ['an empty object', {}],
+        ['no body at all', undefined],
+        ['a null body', null],
+        ['`enabled` explicitly undefined', { enabled: undefined }],
+    ])('%s is refused 400 VALIDATION_FAILED on `enabled` (`required`), and nothing is switched', async (_label, body) => {
         const h = boot('single');
 
-        const res = await h.dispatcher.handleActions(`/_activation/${OBJECT}/${ACTION}`, 'POST', {}, TENANT_ADMIN());
+        const res = await h.dispatcher.handleActions(`/_activation/${OBJECT}/${ACTION}`, 'POST', body, TENANT_ADMIN());
 
-        expect(statusOf(res)).toBe(200);
-        expect(h.setActionActive).toHaveBeenCalledWith({ name: ACTION, packageId: 'crm', active: true }, expect.anything());
+        expect(statusOf(res)).toBe(400);
+        expect(codeOf(res)).toBe('VALIDATION_FAILED');
+        expect((res as any)?.response?.body?.error?.details?.fields).toMatchObject([{ field: 'enabled', code: 'required' }]);
+        expect(h.setActionActive).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL — an explicit `enabled` still switches the action, both ways', async () => {
+        const h = boot('single');
+
+        const on = await h.dispatcher.handleActions(`/_activation/${OBJECT}/${ACTION}`, 'POST', { enabled: true }, TENANT_ADMIN());
+        expect(statusOf(on)).toBe(200);
+        expect(h.setActionActive).toHaveBeenLastCalledWith({ name: ACTION, packageId: 'crm', active: true }, expect.anything());
+
+        const off = await h.dispatcher.handleActions(`/_activation/${OBJECT}/${ACTION}`, 'POST', { enabled: false }, TENANT_ADMIN());
+        expect(statusOf(off)).toBe(200);
+        expect(h.setActionActive).toHaveBeenLastCalledWith({ name: ACTION, packageId: 'crm', active: false }, expect.anything());
     });
 
     it('an UNDECLARED action is 404, and writes no row', async () => {

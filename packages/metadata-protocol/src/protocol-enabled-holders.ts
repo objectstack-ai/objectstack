@@ -24,7 +24,7 @@
  * package's row is no remaining overlay and its code no artifact default.
  */
 
-import { pairsOf } from '@objectstack/metadata-core';
+import { isCodeArtifactBody, pairsOf } from '@objectstack/metadata-core';
 import {
     PackageScopedNameRefusedError,
     packageScopedRefusalMessage,
@@ -41,6 +41,7 @@ interface EnabledHolderRegistry {
     getEnvironmentScopedItem?(type: string, name: string, member?: string): unknown;
     packageScopedHoldersOf?(type: string, name: string, callerPackageId?: string | null, options?: { includeDisabledPackages?: boolean }): readonly string[] | undefined;
     isPackageDisabled?(id: string): boolean;
+    getArtifactItem?(type: string, name: string, currentPackageId?: string): unknown;
 }
 
 /**
@@ -127,6 +128,64 @@ export function environmentReadRefusalOf(
         };
         return new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
     };
+}
+
+/**
+ * [#39654] Whether `holder`, the one package the registry serves a name of,
+ * holds it only through a stored row: it ships no code artifact of the name
+ * (any member of it). Only such a holder can stand beside another enabled
+ * package holding the name through a stored row the registry has not read
+ * (one bare slot after a reboot). A holder shipping the name in code keeps
+ * the admission's own refusal, unmarked ([#32183] CONTROL).
+ */
+export function holdsOnlyThroughStoredRow(
+    host: Pick<ProtocolHost, 'engine'>,
+    request: { type: string; name: string },
+    holder: string,
+): boolean {
+    const registry = host.engine?.registry as EnabledHolderRegistry | undefined;
+    const artifact = registry?.getArtifactItem?.(request.type, request.name, holder);
+    return !(isCodeArtifactBody(artifact) && (artifact as { _packageId?: unknown })._packageId === holder);
+}
+
+/**
+ * [#39654, ADR-0150 D5] `_env` beside ONE enabled package the registry
+ * serves, holding the name only through a stored row
+ * ({@link holdsOnlyThroughStoredRow}), of a type the registry reads by package. After a reboot the
+ * hydrator lays one stored row into the bare slot of a name (the row stored
+ * last), so a name two enabled packages hold only as stored rows has one
+ * served holder in the registry, while the read naming no package judges the
+ * stored rows and refuses naming both. The admission reads the registry
+ * alone, so its refusal named that one package, as if it alone held the name.
+ *
+ * `refusal` (the admission's, naming the registry's holder) is marked with
+ * the admission's `marker` (its `DISABLED_HOLDERS_ONLY_REFUSAL` key: the
+ * `_env` doors read it as "ask the read naming no package") and carries the
+ * judgment under {@link ENVIRONMENT_READ_REFUSAL}: when that read refuses
+ * naming packages, `_env` is refused naming every enabled one among them, in
+ * the sorted order {@link environmentReadRefusalOf} names them; when it
+ * serves an item (the holder's, or one no package states) or fails with no
+ * refusal, `refusal` stands, as before. Where that read withholds the name
+ * (no item) the doors admit `_env`, which answers that read's 404, as for
+ * every refusal carrying the mark. Returns `refusal`.
+ *
+ * FROM (`main` c524352c, measured before the change, both registration
+ * orders, both save orders): after a reboot `_env` answered `409` naming only
+ * the package whose row was stored last, while the read naming no package
+ * named both.
+ */
+export function withEveryEnabledHolderNamed(
+    host: Pick<ProtocolHost, 'engine'>,
+    request: { type: string; name: string },
+    refusal: PackageScopedNameRefusedError,
+    marker: symbol,
+): PackageScopedNameRefusedError {
+    const restate = environmentReadRefusalOf(host, request, []);
+    const judge = (outcome: EnvironmentReadOutcome): PackageScopedNameRefusedError =>
+        (outcome.error !== undefined ? restate(outcome) : undefined) ?? refusal;
+    Object.defineProperty(refusal, marker, { value: true });
+    Object.defineProperty(refusal, ENVIRONMENT_READ_REFUSAL, { value: judge });
+    return refusal;
 }
 
 /**

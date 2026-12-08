@@ -5617,10 +5617,10 @@ export class SchemaRegistry {
 
   /** [#39536] A stored `picklist_extension` row's `replace` / `refusal` / `withdraw` / `extenders` request of its package's contribution to a list (`PicklistsFacet.storedPicklistExtension`, whose docblock is the contract). */ storedPicklistExtension<R extends StoredPicklistExtensionRequest>(request: R): StoredPicklistExtensionAnswer<R> { return PicklistsFacet.storedPicklistExtension.call(picklistsHost.of(this), request) as StoredPicklistExtensionAnswer<R>; }
   /**
-   * The resolved options of a picklist — its own, then every extension's, in
-   * registration order — or `undefined` when the name reaches no list.
-   * Extensions held for an unregistered list resolve nothing on their own: a
-   * list exists only once its owner declares it.
+   * The resolved options of a picklist — its own, then every extension's in
+   * registration order, a DISABLED package's withheld (kept registered) — or
+   * `undefined` when the name reaches no list; extensions held for a list no
+   * owner declares yet resolve nothing on their own.
    *
    * [ADR-0150 D3/D4, child E6] The name is resolved by R's package-scoped
    * resolver from `callerPackageId`, the package that WROTE the reference: its

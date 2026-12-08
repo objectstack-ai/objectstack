@@ -3518,6 +3518,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // `readonlyWhen` and `visibleWhen` and each option's `visibleWhen`, on an
   // object's fields and on the fields an extension entry adds. One entry, so
   // the doors and commands above are its doors and commands too.
+  //
+  // [#39792] Ruling 7500722162 (option A): the same entry judges the display
+  // rules under a third id (`display-rule-option-label`): object and field
+  // `uiReadonlyWhen`, `settledWhen`, `fieldGroups[].visibleWhen` (object and
+  // extension entry) and a `master_detail` field's `inlineColumns[]`
+  // `readonlyWhen` / `requiredWhen`, whose `parent.F` reads the header's
+  // options; and a field rule's `parent.F` under its own id. No new entry.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

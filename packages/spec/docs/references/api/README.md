@@ -46,6 +46,7 @@ stay there).
 
 ## More
 
+- [Activation Api](activation-api.md) — `packages/spec/src/api/activation-api.zod.ts`
 - [Ai Answer](ai-answer.md) — `packages/spec/src/api/ai-answer.zod.ts`
 - [Ai Turn Stop](ai-turn-stop.md) — `packages/spec/src/api/ai-turn-stop.zod.ts`
 - [App Bundle](app-bundle.md) — `packages/spec/src/api/app-bundle.zod.ts`

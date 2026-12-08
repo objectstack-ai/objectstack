@@ -12,6 +12,7 @@
 // that imports `./engine.js` read what they read.
 
 import type { FlowNodeParsed, ActionDescriptor, ExecutionStepMetrics } from '@objectstack/spec/automation';
+import { FLOW_DECISION_DEFAULT_BRANCH_LABEL } from '@objectstack/spec/automation';
 import type { AutomationContext, ScreenSpec } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -27,8 +28,12 @@ import type { StepLogEntry } from './engine-run-log.js';
  * #4414). A decision that declares NO conditions reports no branch at all — it
  * has nothing to fall through *from*, and inventing a label for it is what made
  * every decision node in the repo emit an unclaimable `'default'`.
+ *
+ * [#36584] The word itself is the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`
+ * (`@objectstack/spec/automation`), the one a drawing reads, imported rather
+ * than spelled a second time here.
  */
-export const DEFAULT_BRANCH_LABEL = 'default';
+export const DEFAULT_BRANCH_LABEL = FLOW_DECISION_DEFAULT_BRANCH_LABEL;
 
 // ─── Node Executor Interface (Plugin Extension Point) ───────────────
 
