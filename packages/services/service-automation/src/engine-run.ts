@@ -43,7 +43,7 @@
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, Logger, RunListResult } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
-import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
+import { getRunFlowChecksum, RUN_FLOW_CHECKSUM_CONTEXT_KEY, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -385,6 +385,19 @@ export class RunModule {
         stampRootRun(runContext, { runId, flowName, startedAt });
         // The body this run runs, by content: its own, never its parent's.
         stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
+        // [#40462] The context this leg's TERMINAL records are written with:
+        // the caller's, carrying the stamp just written on the run's own copy.
+        // The stamp is what the record's `flowChecksum` (and so
+        // `getRunFlowChecksum`) is read from, and the caller's context never
+        // carries it, so a run that ended without pausing recorded no body.
+        // The resume writes from the persisted run context, which does. Only
+        // the stamp is carried: the record's other context-derived columns
+        // (organization fallback, trigger record) keep their caller-context
+        // reading, and the caller's object is not written.
+        const terminalContext: AutomationContext = {
+            ...(context ?? {}),
+            [RUN_FLOW_CHECKSUM_CONTEXT_KEY]: (runContext as Record<string, unknown>)[RUN_FLOW_CHECKSUM_CONTEXT_KEY],
+        };
 
         try {
             // Find the start node
@@ -560,7 +573,7 @@ export class RunModule {
                     trigger: buildRunTrigger(context),
                     steps,
                     output,
-                }, context);
+                }, terminalContext);
             } catch (bookkeeping) {
                 // #4632 verdict: DURABILITY, so `error` — the caller is told
                 // the truthful thing (the run completed), which is exactly
@@ -657,7 +670,7 @@ export class RunModule {
                     runId, flowName, flowVersion: flow.version,
                     startedAt, durationMs: Date.now() - startTime, waitMs: 0,
                     steps, flow, variables,
-                    refusalMessage: err.message, context,
+                    refusalMessage: err.message, context: terminalContext,
                 });
             }
             // A node asked to suspend the run (ADR-0019 durable pause). Snapshot
@@ -769,7 +782,7 @@ export class RunModule {
                 trigger: buildRunTrigger(context),
                 steps,
                 error: errorMessage,
-            }, context);
+            }, terminalContext);
             } catch (bookkeeping) {
                 // #4632 verdict: DURABILITY, so `error` — the caller is told a
                 // truthful thing (the run failed, with the node's own text),
