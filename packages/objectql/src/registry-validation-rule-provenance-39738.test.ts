@@ -19,10 +19,10 @@
  *     serialisation of the body carries it.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SERVED_VALIDATION_RULE_PROVENANCE, servedValidationRuleProvenanceOf } from '@objectstack/metadata-protocol';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { SERVED_VALIDATION_RULE_PROVENANCE, servedValidationRuleProvenanceOf, type ValidationRuleProvenance } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from './registry.js';
-import { SERVED_VALIDATION_RULE_PROVENANCE as WRITTEN_UNDER } from './registry-pair-validation-rules.js';
+import { SERVED_VALIDATION_RULE_PROVENANCE as WRITTEN_UNDER, type ValidationRuleProvenance as WrittenShape } from './registry-pair-validation-rules.js';
 
 const OBJ = 'crm_account';
 const BASE = 'com.acme.crm';
@@ -115,6 +115,8 @@ describe('#39738 — each served rule names the package the fold took it from', 
 
   it('the fold writes under the very symbol the served object read reads', () => {
     expect(WRITTEN_UNDER).toBe(SERVED_VALIDATION_RULE_PROVENANCE);
+    // The entry shape is spelled on both sides too (ADR-0076 D2 keeps the import out of `core`).
+    expectTypeOf<WrittenShape>().toEqualTypeOf<ValidationRuleProvenance>();
   });
 
   it('CONTROL: an unknown object answers undefined', () => {

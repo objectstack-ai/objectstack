@@ -14,7 +14,6 @@
 
 import { EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '@objectstack/spec/data';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
-import type { ValidationRuleProvenance } from '@objectstack/metadata-protocol';
 import { stableStringify, validationRuleName, type ObjectContributor } from './registry-top-level.js';
 
 /**
@@ -86,6 +85,19 @@ export function reportHeldPairRules(
  * symbol; `registry-validation-rule-provenance-39738.test.ts` pins them equal.
  */
 export const SERVED_VALIDATION_RULE_PROVENANCE: unique symbol = Symbol.for('objectstack.servedValidationRuleProvenance');
+
+/**
+ * [#39738] `ValidationRuleProvenance` of `@objectstack/metadata-protocol`, spelled
+ * here for the same reason as the symbol: no import of that package, a
+ * type-only one included, may sit in the lean `core` closure (ADR-0076 D2,
+ * `core-boundary.ratchet.test.ts`). The provenance test pins the two types equal.
+ */
+export interface ValidationRuleProvenance {
+  readonly name: string;
+  readonly packageId?: string;
+  readonly state: 'active' | 'held';
+  readonly heldBy?: string;
+}
 
 /**
  * [#39738] What the fold did with each rule name, recorded as it merges:
