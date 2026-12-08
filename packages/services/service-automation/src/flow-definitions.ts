@@ -48,9 +48,9 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * the triggers and bindings as what its two read accessors answer; that module
  * calls {@link getFlowRuntimeStates} and the two provider bodies with its own
  * state, and hands the first the engine's flow map as the read-only view it
- * holds. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
+ * holds. The parked-run read the toggle takes is typed off `SuspensionModule`
+ * (#38905 item 5), which owns the parked runs. Each function takes the `Pick`
+ * of the members its own body reads, and the class passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
