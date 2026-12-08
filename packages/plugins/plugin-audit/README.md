@@ -389,6 +389,21 @@ every row rather than deleting it, and reports the object as `archive-pending` �
 compliance ledger is never dropped unarchived. So on a deployment with no archive
 datasource, the practical behaviour is: **nothing is ever deleted, and the table grows.**
 
+### A purge does not erase these copies
+
+A permanent delete (`permanent: true`, the recycle bin's purge, ADR-0148) removes the
+record and its recycle-bin entry. It does not erase the copies of the record's field values
+that this plugin and the notification pipeline already wrote. Each one lasts until its own
+retention, set by the object's `lifecycle.retention` (ADR-0057):
+
+| Copy | Object | How long it lasts |
+| ---- | ------ | ----------------- |
+| Audit log, including field-level old → new values | `sys_audit_log` | 90 days hot, then archived and kept for 7 years; with no `archive` datasource, never deleted (above) |
+| Activity feed | `sys_activity` | 14 days |
+| Notifications | `sys_notification` (the event → delivery → inbox pipeline) | 90 days |
+
+So a purge is not a privacy erasure of the record's data.
+
 ## Where the rows live
 
 `sys_audit_log` (`lifecycle.class: 'audit'`) and `sys_activity` (`lifecycle.class:

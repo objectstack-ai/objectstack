@@ -2694,6 +2694,28 @@ an `--apply` run alike. The list changes no row, no count and no exit code. Wher
 a node meant every branch, declare `mode: 'inclusive'` on it; declaring `mode`
 either way takes it off the list.
 
+**A second list it never writes: permission-set entries whose View All or
+Modify All stopped reading fields at protocol 19.** Before protocol 19,
+`viewAllRecords` and `modifyAllRecords` also opened every field of the object;
+from 19 they widen records only. A stored permission set takes that new meaning
+as it stands, by ruling, and no pass rewrites it. So the report lists each
+`objects` entry (the `'*'` entry included) that carries View All or Modify All
+and no `viewAllFields` under `viewAllFieldsReview`: the set's name, its scope
+(organization or env-wide, package, draft), the object entry and which of the
+two bits it holds. Beside Modify All, each of the set's own field rows that
+protocol 19 narrows is printed under the entry with its protocol-18 and
+protocol-19 answer and the choice. Like `decisionModeReview`, the list is
+read-only: it changes no row, no count and no exit code, on a preview and an
+`--apply` run alike. Where the set's holders should still read every field of
+that object, add `viewAllFields: true` to the entry through the metadata API
+(Studio's permission matrix has no control for it). Beside Modify All the set's
+own `readable: false` rows now bind and no edit is restored: grant one with an
+explicit `editable: true` field row. Declaring `viewAllFields` either
+way takes the entry off the list. Under `--json` it is the `viewAllFieldsReview`
+array (entries carry `id`, `name`, `organizationId`, `packageId`, `state`,
+`object`, `bits` and, when any, `ownFieldRows`), and an empty array when the
+database has no `sys_metadata` table.
+
 **Flows are covered, and cost one extra plugin.** A flow canonicalizes at the
 automation engine, whose registration checks judge a plugin node against the
 *live* node registry, so this run boots the automation engine — in an

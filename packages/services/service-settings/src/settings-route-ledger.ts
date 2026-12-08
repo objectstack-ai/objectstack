@@ -84,4 +84,6 @@ export const SETTINGS_ROUTE_LEDGER: readonly SettingsRouteLedgerEntry[] = [
     note: 'what a production deployment keeps on its own disk by default, for administrators (manage_platform_settings) — the Console home and System Overview notice' },
   { route: 'POST /api/settings/deployment/notice/hide', family: 'settings', disposition: 'server-only',
     note: 'an administrator acknowledges the current notice; writes a config_change row to sys_audit_log, refused where no audit log is mounted' },
+  { route: 'GET /api/v1/branding/logo', family: 'branding-logo', disposition: 'public',
+    note: 'anonymous by design: the image bytes of the uploaded logo branding.logo_url names, and of no other file, for the sign-in page, the loading screen and og:image (branding-logo-door.ts); mounted beside the family, at a fixed path, outside its anonymous floor' },
 ];

@@ -111,7 +111,8 @@ Two things the bits do **not** override, regardless of the OWD:
   applicability domain and are not narrowed by the baseline. Record sharing
   still answers them: where their admin set carries no `modifyAllRecords`
   (`organization_admin_no_bypass`, granted on a deployment with no wall
-  between organizations), they delete only the rows they own or manage of an
+  between organizations, and on a walled one that declares
+  `suppressUnboundedOrgAdminGrant`), they delete only the rows they own or manage of an
   owned `public_read_write` object, exactly as on a `private` one. Grant
   `modifyAllRecords` on the object, or `admin_full_access`, to let them
   clean up colleagues' rows.
@@ -261,10 +262,40 @@ for the first six, once per **matched record** for `field`:
 | `queue` | The members of an ownership queue, named by its machine name — one an installed app declares, or one of the organization's own `sys_queue` records — re-materialised when the queue's membership moves. It shares the rule's matching records with the queue's people; it does **not** park records in the queue, which only the record's `queue` column does ([Queues and assignment rules](/docs/automation/queues-and-assignment-rules)) |
 | `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here (maintainer ruling 2026-09-02, objectstack#14103). Expanded once per matched record by the sharing-rule executor (objectstack#15072), and re-materialised when the record's own write changes that field |
 
+A share or a sharing rule widens which records its recipient reaches; it never
+grants the object. The recipient also needs read on the object, which only a
+permission set grants, and sharing never does. A recipient without it is
+shared nothing they can open: on Setup's share detail and sharing-rule pages,
+such a recipient is marked "Cannot open" followed by the object's name, and the
+mark names the remedy: assign them a permission set that grants read on the
+object. The
+[access explain](/docs/permissions/explain) page answers the same question for
+any user and object.
+
 A criteria `condition` must be compilable by the CEL → filter pushdown
 compiler. A condition the compiler cannot lower is **skipped and logged —
 never seeded as a permissive match-all** (ADR-0049): a bad condition
 under-shares rather than over-shares.
+
+A criteria that compares a choice field with one of its option **labels** is
+refused when the rule is saved, because the records hold the option's
+**value**: a label matches no record, so the rule would share nothing, or,
+negated, share every record. It is judged on a `select`, `radio`,
+`multiselect` or `checkboxes` field of the rule's own object (a top-level
+field, not a dotted path) that has an inline `options` list, is not
+`readonly` and is not bound to a shared `picklist`. The comparands judged are
+bare equality, `$eq`, `$ne`, `$in` and `$nin` on a single-value field, and
+`$contains` / `$notContains` on a multi-value one, at any depth under `$and`,
+`$or` and `$not`. Not refused: a label that is also some option's value, a
+literal that is neither a value nor a label (stored values may lie outside
+the options), and the ordering, range, pattern and null operators. The
+refusal is `VALIDATION_FAILED` (400) and its sentence names each field, the
+label and the value to write instead. Setup's form and the `/data` door answer
+it with a `fields` entry under `criteria_json` (code `invalid_option`);
+`POST /api/v1/sharing/rules` answers the same code and sentence, without
+`fields`. A criteria is judged on insert, and on an update only when the
+criteria changes, so a rule saved earlier with a label can still be switched
+off.
 
 ### Rule administration requires `manage_sharing` (ADR-0111 D6)
 

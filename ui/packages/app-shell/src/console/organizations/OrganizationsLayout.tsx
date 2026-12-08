@@ -13,12 +13,26 @@ import { useNavigationContext } from '../../context/NavigationContext.js';
 import { AppHeader } from '../../layout/AppHeader.js';
 import { CONSOLE_TOP_BAR } from '../../layout/consoleTopBar.js';
 import { CONSOLE_FULL_HEIGHT } from '../../layout/chromeBannerHost.js';
+import { HostOrganizationsGate } from '../hostMenuTarget.js';
 
 interface OrganizationsLayoutProps {
   children: React.ReactNode;
 }
 
+/**
+ * Where the host serves its own organization entries (cloud-managed, or the
+ * host's own organization menu), the page is not drawn: the gate sends the
+ * person to the host's organizations page (objectstack#40181).
+ */
 export function OrganizationsLayout({ children }: OrganizationsLayoutProps) {
+  return (
+    <HostOrganizationsGate>
+      <LegacyOrganizationsLayout>{children}</LegacyOrganizationsLayout>
+    </HostOrganizationsGate>
+  );
+}
+
+function LegacyOrganizationsLayout({ children }: OrganizationsLayoutProps) {
   const { setContext } = useNavigationContext();
 
   useEffect(() => {

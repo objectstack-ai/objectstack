@@ -19,6 +19,7 @@
  * is `settings-routes.api-key-account-posture.pin.test.ts`'s.
  */
 
+import { BRANDING_LOGO_DOOR_PATH } from './branding-logo-door.js';
 import { describe, expect, it } from 'vitest';
 import { ObjectKernel, hashApiKey } from '@objectstack/core';
 import type { IHttpRequest, IHttpResponse, IHttpServer, RouteHandler } from '@objectstack/spec/contracts';
@@ -105,7 +106,8 @@ const FAR = '2999-01-01T00:00:00.000Z';
 describe('[#23367] settings family — a key its lifecycle refuses answers its own 403 and code', () => {
   it('a revoked key is refused 403 API_KEY_REVOKED on every mounted route', async () => {
     const { http } = await bootPlugin({ revoked: true });
-    for (const route of http.routes) {
+    // The branding logo door is anonymous by design, outside the family.
+    for (const route of http.routes.filter((r) => r.path !== BRANDING_LOGO_DOOR_PATH)) {
       const answer = await drive(route, KEY);
       expect(answer.status, `${route.verb} ${route.path}`).toBe(403);
       expect(answer.body?.success).toBe(false);
@@ -130,7 +132,8 @@ describe('[#23367] settings family — a key its lifecycle refuses answers its o
 
   it('an unknown key is no lifecycle refusal: the anonymous floor answers the generic 401', async () => {
     const { http } = await bootPlugin({});
-    for (const route of http.routes) {
+    // The branding logo door is anonymous by design, outside the family.
+    for (const route of http.routes.filter((r) => r.path !== BRANDING_LOGO_DOOR_PATH)) {
       const answer = await drive(route, 'osk_never_issued');
       expect(answer.status, `${route.verb} ${route.path}`).toBe(401);
       expect(answer.body?.error?.code).toBe('UNAUTHENTICATED');

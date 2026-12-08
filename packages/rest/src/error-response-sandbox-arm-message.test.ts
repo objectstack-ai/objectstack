@@ -393,6 +393,12 @@ describe('#14704 · the single `/data` door never ships the QuickJS wrapper out 
                     code: 'INVALID_FIELD',
                     why: 'the same `!isSandboxOrigin` clause as the arm above, for the same reason.',
                 },
+                {
+                    code: 'ERR_READONLY_FIELD_REJECTED',
+                    why: 'carries the same `!isSandboxOrigin` clause as `OBJECT_NOT_FOUND`, so a sandboxed '
+                        + 'producer declaring this code passes the arm and reaches the unwrap door, as it did '
+                        + 'before the arm existed.',
+                },
             ];
 
             /** The whole region asked BEFORE the unwrap door: the shared classification plus the arms below the consult. */
@@ -476,6 +482,12 @@ describe('#14704 · the single `/data` door never ships the QuickJS wrapper out 
                 code: 'OBJECT_NOT_FOUND',
                 why: 'ships a FIXED sentence, never `error.message`, and carries #14541\'s `!isSandboxOrigin` '
                     + 'clause besides — no wrapper can reach the wire through it.',
+            },
+            {
+                code: 'ERR_READONLY_FIELD_REJECTED',
+                why: 'builds its sentence from the refusal\'s `fields` names, never `error.message`, and carries '
+                    + 'the `!isSandboxOrigin` clause besides. The scan sees `error.message` only in the leading '
+                    + 'comment of the `OBJECT_NOT_FOUND` arm that follows it.',
             },
             {
                 code: 'INVALID_FIELD',

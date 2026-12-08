@@ -26,6 +26,7 @@ import {
 import { AdapterProvider, useAdapter } from '../providers/AdapterProvider.js';
 import { withSettleSignal } from '../observability/settleSignal.js';
 import { MetadataProvider, useMetadata } from '../providers/MetadataProvider.js';
+import { useHostOrganizationsTarget, useIsAtHostOrganizations } from './hostMenuTarget.js';
 import { useAppObjectScopePrefetch } from './appObjectScope.js';
 import { appRouteSegment } from '../utils/appRoute.js';
 import { SETUP_APP_PACKAGE_ID, SETUP_APP_NAME } from './setupApp.js';
@@ -488,9 +489,21 @@ export function RequireOrganization({ children }: { children: ReactNode }) {
       .catch(() => { if (!cancelled) setMultiOrgEnabled(false); });
     return () => { cancelled = true; };
   }, [getAuthConfig]);
+  // objectstack#40181 — the host's own organizations page (a console route on
+  // the cloud control plane) is where `/organizations` sends a person there,
+  // so it is let through without an active organization, as the legacy list
+  // was; redirecting it would loop between the two.
+  const hostOrganizations = useHostOrganizationsTarget();
+  const atHostOrganizations = useIsAtHostOrganizations(hostOrganizations);
   if (isOrganizationsLoading) return <LoadingFallback />;
   const orgList = organizations ?? [];
   const orgFeatureEnabled = orgList.length > 0 || !!activeOrganization;
+  const wouldRedirect =
+    !activeOrganization && (orgFeatureEnabled || (orgList.length === 0 && multiOrgEnabled !== false));
+  if (wouldRedirect) {
+    if (hostOrganizations === undefined) return <LoadingFallback />;
+    if (atHostOrganizations) return <>{children}</>;
+  }
   // `RedirectWithSplash` at every DECIDE below, not a bare `<Navigate>`
   // (objectui#6378 / #6507): this gate renders `LoadingFallback` while it waits
   // (one line up), and a bare redirect renders null — so the splash the user is
