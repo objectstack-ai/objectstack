@@ -196,6 +196,10 @@ export {
     wantsMetaItemLayers,
     metaCallerPackageQuery,
 } from './meta-item-read-gate.js';
+// [#39708] …and the per-type ruling of the list's `?object=` filter: the types
+// whose items bind one object and the key that binds it, read by the census in
+// `@objectstack/runtime` that holds both transports' lists equal.
+export { META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED } from './meta-list-object-filter.js';
 export type {
     MetaCallerPackageProtocol,
     MetaActionProjection,

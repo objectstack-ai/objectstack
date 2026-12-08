@@ -13,7 +13,7 @@
  * which may register after the caller. So the run met it, at the region
  * boundary, as the named refusal in `region-suspension-refusal.ts` (#18881),
  * the first time the child suspended. The engine now reads it here, over the
- * flows it holds, and {@link AutomationEngine.activateFlowTrigger} declines to
+ * flows it holds, and `ExtensionsModule#activateFlowTrigger` declines to
  * arm such a caller. The run-time refusal stays as the second door.
  *
  * Where the child suspends is the #28840 reading ({@link suspendingNode}): a

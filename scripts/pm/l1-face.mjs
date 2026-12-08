@@ -28,7 +28,9 @@
  *      shared parser (`check-half-states.mjs`, registered in `check-closing-keyword-parity.mjs`), ⛔ no fourth;
  *   4. `/contents/…/package.json?ref=HEAD` walking up from each changed path to its nearest manifest, memoised per
  *      directory (`private: true` is unpublished; anything else ships), and each `.changeset/*.md` in the diff, read
- *      with `check-changeset-no-major.mjs`' `entriesIn` (⛔ no fifth copy of the entry regex);
+ *      with `check-changeset-no-major.mjs`' `entriesIn` (⛔ no fifth copy of the entry regex). A `ui/.changeset/*.md`
+ *      entry is read too, and never clears a package: the root changesets config does not read that directory
+ *      (`ui/AGENTS.md`), so the flag names the entry and says to move it to the root `.changeset/`;
  *   5. `/git/blobs/SHA` for every `+0/-0` file: NUL bytes and lines, the blob's own answer.
  *
  * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs`, the dogfood markers by
@@ -72,7 +74,7 @@ import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
 import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
-import { fixtureReaders, gitLsRemote, readPrState } from './pr-state.mjs';
+import { fixtureReaders, gitLsRemote, newestRunPerName, readPrState } from './pr-state.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -323,8 +325,11 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   else {
     const parts = [];
     let verdict = OK;
+    // The newest run of each name, as pr-state judges every other check: a superseded red under a newer green of the
+    // same name (a guard re-run by a body edit, in a new suite on the same head) is not this head's floor verdict.
+    const newest = newestRunPerName(tap.runs).kept;
     for (const name of FLOOR_CHECKS) {
-      const runs = tap.runs.filter((r) => r.name === name);
+      const runs = newest.filter((r) => r.name === name);
       const done = runs.filter((r) => r.status === 'completed');
       if (runs.length === 0) {
         parts.push(`${name}: absent at ${short(head)}`);
@@ -344,7 +349,7 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   else if (checks.kind === 'empty') item('all-checks', NOT_MEASURED, `no check-run on ${short(head)} yet`);
   else {
     const failed = checks.other.filter((o) => o.conclusion !== 'neutral');
-    const text = `${checks.success} success · ${checks.expected_skips} expected-skip name(s) · ${checks.unexpected_skips.length} unexpected skip${checks.unexpected_skips.length ? ` (${checks.unexpected_skips.join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${checks.pending.length} pending${checks.pending.length ? ` (${checks.pending.join(', ')})` : ''}`;
+    const text = `${checks.success} success · ${checks.expected_skips} expected-skip name(s) · ${checks.unexpected_skips.length} unexpected skip${checks.unexpected_skips.length ? ` (${checks.unexpected_skips.join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${checks.pending.length} pending${checks.pending.length ? ` (${checks.pending.join(', ')})` : ''}${checks.superseded?.length ? ` · ${checks.superseded.length} superseded run(s) dropped, the newest of each name judged` : ''}`;
     item('all-checks', failed.length || checks.unexpected_skips.length ? FLAG : checks.pending.length ? NOT_MEASURED : OK, `at ${short(head)} (pr-state) — ${text}`);
   }
   {
@@ -371,6 +376,9 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   const exit = items.some((i) => i.verdict === NOT_MEASURED) ? EXIT_INCOMPLETE : items.some((i) => i.verdict === FLAG) ? EXIT_FLAGGED : EXIT_OK;
   return { number, repo, head, title: pr.title ?? '', stateLine: state.line, items, owed, exit };
 }
+
+/** A changeset-shaped file in `ui/.changeset/`, the directory the root changesets config does not read. */
+export const UI_CHANGESET_DIR_ENTRY = /^ui\/\.changeset\/[^/]+\.md$/;
 
 /** The published-package changeset item and the empty-changeset item. */
 function changesetItems({ repo, head, files, labels, get, item }) {
@@ -433,15 +441,35 @@ function changesetItems({ repo, head, files, labels, get, item }) {
     if (entries.length === 0) empty.push(f.filename);
     for (const e of entries) declared.add(e.pkg);
   }
+  // `ui/.changeset/` holds objectui's entries from before the merge, which the root config does not read (`ui/AGENTS.md`,
+  // `docs/releases-maintenance.md`: new frontend changesets go in the root `.changeset/`). An entry there declares
+  // nothing for the release, so it never clears a package; it is read only so the flag can name it and say where it goes.
+  const stray = files.filter((f) => UI_CHANGESET_DIR_ENTRY.test(f.filename) && !/\/README\.md$/i.test(f.filename) && f.status !== 'removed');
+  const strayNames = new Map();
+  for (const f of stray) {
+    const r = get(`/repos/${repo}/contents/${encodePath(f.filename)}?ref=${head}`);
+    const text = r.ok ? decode(r.value)?.toString('utf8') : null;
+    if (text === null || text === undefined) {
+      setGap ??= `${f.filename} did not read (${r.ok ? 'no base64 content' : r.error})`;
+      continue;
+    }
+    for (const e of entriesIn(text)) strayNames.set(e.pkg, [...(strayNames.get(e.pkg) ?? []), f.filename]);
+  }
+  const strayAdded = stray.filter((f) => f.status === 'added').map((f) => f.filename);
+  const strayNote = (list) => {
+    const named = list.filter((o) => strayNames.has(o.name));
+    return named.length ? ` — ${named.map((o) => `${o.name} is named only in ${strayNames.get(o.name).map((x) => `\`${x}\``).join(', ')}`).join('; ')}, which \`changeset version\` does not read (the root config reads \`.changeset/\` alone): move the entry to the root \`.changeset/\`` : '';
+  };
   const skip = labels.includes(SKIP_CHANGESET_LABEL);
   const published = [...owners.values()].filter((o) => o.published);
   const missing = published.filter((o) => !declared.has(o.name));
   const who = (list) => list.map((o) => `${o.name} (${o.dir}, ${o.files} file(s)${o.through.size ? `, through private ${[...o.through].join(', ')}` : ''})`).join(', ');
   if (walkGap || setGap) item('changeset', NOT_MEASURED, walkGap ?? setGap);
+  else if (missing.length === 0 && strayAdded.length) item('changeset', FLAG, `new entr${strayAdded.length === 1 ? 'y' : 'ies'} under \`ui/.changeset/\` (${strayAdded.map((x) => `\`${x}\``).join(', ')}), which \`changeset version\` does not read — new frontend changesets go in the root \`.changeset/\`: move ${strayAdded.length === 1 ? 'it' : 'them'} there`);
   else if (published.length === 0) item('changeset', OK, `no published package touched${owners.size ? ` (unpublished: ${[...owners.values()].map((o) => o.name).join(', ')})` : ''}${skip ? ` · \`${SKIP_CHANGESET_LABEL}\`` : ''}`);
   else if (missing.length === 0) item('changeset', OK, `every published package touched has a changeset entry: ${who(published)}`);
-  else if (skip) item('changeset', FLAG, `\`${SKIP_CHANGESET_LABEL}\` carries ${who(missing)} — flagged, not judged: whether those files ship (\`files[]\`) and the tests/docs-only premise are the reviewer's`);
-  else item('changeset', FLAG, `published package(s) touched with no changeset entry and no \`${SKIP_CHANGESET_LABEL}\`: ${who(missing)}`);
+  else if (skip) item('changeset', FLAG, `\`${SKIP_CHANGESET_LABEL}\` carries ${who(missing)} — flagged, not judged: whether those files ship (\`files[]\`) and the tests/docs-only premise are the reviewer's${strayNote(missing)}`);
+  else item('changeset', FLAG, `published package(s) touched with no changeset entry and no \`${SKIP_CHANGESET_LABEL}\`: ${who(missing)}${strayNote(missing)}`);
   if (setGap) item('empty-changeset', NOT_MEASURED, setGap);
   else item('empty-changeset', empty.length ? FLAG : OK, empty.length ? `empty changeset(s) — this repo takes the \`${SKIP_CHANGESET_LABEL}\` label, never an empty changeset: ${empty.join(', ')}` : `${sets.length} changeset(s) in the diff, none empty`);
 }
@@ -605,10 +633,10 @@ export function main(argv, deps = {}) {
 const SELF_TEST_BATTERIES = Object.freeze({
   'the rule text: every phrase this file is built from is in the file that writes it': 3,
   'PR shape and the card relation: the first line, the shared parser, other open cards': 12,
-  'scope and changeset: the release path, published packages, empty changesets': 10,
+  'scope and changeset: the release path, published packages, empty changesets': 12,
   'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 6,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
-  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 13,
+  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
   '+0/-0: the blob decides': 5,
   'the face and the CLI: the unread footer, exits and usage': 8,
 });
@@ -718,6 +746,13 @@ export function selfTest() {
     t('⭐ a private manifest nested inside a published package does not hide it: the published one owns the path, named through the private one', [v(scaffold, 'changeset'), at(scaffold, 'changeset').evidence], [FLAG, 'published package(s) touched with no changeset entry and no `skip-changeset`: create-objectstack (packages/create, 1 file(s), through private objectstack-blank)']);
     const scaffoldSet = touched([file('packages/create/src/templates/blank/src/a.ts'), file('.changeset/x.md', { status: 'added' })], { contents: { ...nest, '.changeset/x.md': '---\n"create-objectstack": patch\n---\n\nScaffold.\n' } });
     t('…and a changeset entry naming the published package clears it; naming only the nested private one does not', [v(scaffoldSet, 'changeset'), v(touched([file('packages/create/src/templates/blank/src/a.ts'), file('.changeset/x.md', { status: 'added' })], { contents: { ...nest, '.changeset/x.md': '---\n"objectstack-blank": patch\n---\n\nx\n' } }), 'changeset')], [OK, FLAG]);
+    const uiNest = { 'ui/packages/i18n/package.json': JSON.stringify({ name: '@object-ui/i18n', version: '1.0.0' }), 'ui/package.json': JSON.stringify({ name: 'object-ui', private: true }) };
+    const uiEntry = '---\n"@object-ui/i18n": patch\n---\n\nCopy.\n';
+    const uiOnly = touched([file('ui/packages/i18n/src/a.ts'), file('ui/.changeset/39710-x.md', { status: 'added' })], { contents: { ...uiNest, 'ui/.changeset/39710-x.md': uiEntry } });
+    t('⭐ a `ui/.changeset/` entry never clears a package — the root config does not read that directory — and the flag names the entry and where it goes', [v(uiOnly, 'changeset'), ['@object-ui/i18n is named only in `ui/.changeset/39710-x.md`', '`changeset version` does not read', 'move the entry to the root `.changeset/`'].every((x) => at(uiOnly, 'changeset').evidence.includes(x))], [FLAG, true]);
+    const uiBoth = touched([file('ui/packages/i18n/src/a.ts'), file('.changeset/39710-x.md', { status: 'added' }), file('ui/.changeset/39710-x.md', { status: 'added' })], { contents: { ...uiNest, '.changeset/39710-x.md': uiEntry, 'ui/.changeset/39710-x.md': uiEntry } });
+    const uiRoot = touched([file('ui/packages/i18n/src/a.ts'), file('.changeset/39710-x.md', { status: 'added' })], { contents: { ...uiNest, '.changeset/39710-x.md': uiEntry } });
+    t('a root entry clears a ui package; a NEW `ui/.changeset/` file beside it still flags as misplaced; a pre-merge one edited in place does not', [v(uiRoot, 'changeset'), v(uiBoth, 'changeset'), at(uiBoth, 'changeset').evidence.includes('new entry under `ui/.changeset/`'), v(touched([file('ui/packages/i18n/src/a.ts'), file('.changeset/39710-x.md', { status: 'added' }), file('ui/.changeset/39710-x.md')], { contents: { ...uiNest, '.changeset/39710-x.md': uiEntry, 'ui/.changeset/39710-x.md': uiEntry } }), 'changeset')], [OK, FLAG, true, OK]);
     const empty = touched([file('.changeset/x.md', { status: 'added' })], { contents: { '.changeset/x.md': '---\n---\n\nNothing.\n' } });
     t('⭐ an empty changeset flags — this repo takes the label', v(empty, 'empty-changeset'), FLAG);
     const memoAsked = faceReaders(fixture({ files: { 7: [file('scripts/pm/a.mjs'), file('scripts/pm/b.mjs')] } }), REPO);
@@ -743,6 +778,9 @@ export function selfTest() {
     t('⭐ a failed floor check flags', v(read(fixture(runs(run('Lint & Repo Gates', 'failure'), run('TypeScript Type Check')))), 'floor-checks'), FLAG);
     t('⭐ a floor check still running is not measured, never ok', v(read(fixture(runs(run('Lint & Repo Gates', null, 'in_progress'), run('TypeScript Type Check')))), 'floor-checks'), NOT_MEASURED);
     t('a floor check absent while nothing is pending flags', v(read(fixture(runs(run('TypeScript Type Check'), run('Test Core')))), 'floor-checks'), FLAG);
+    const timed = (name, conclusion, started, id) => ({ ...run(name, conclusion), started_at: started, completed_at: started.replace(':00Z', ':30Z'), id });
+    const healed = read(fixture(runs(timed('Lint & Repo Gates', 'failure', '2026-11-28T23:26:00Z', 1), timed('Lint & Repo Gates', 'success', '2026-11-28T23:33:00Z', 2), run('TypeScript Type Check'))));
+    t('⭐ a superseded red under a newer green of the same name: both check items judge the newest (pr-state\'s reading), the reverse order flags', [v(healed, 'floor-checks'), v(healed, 'all-checks'), at(healed, 'all-checks').evidence.includes('1 superseded run(s) dropped'), v(read(fixture(runs(timed('Lint & Repo Gates', 'success', '2026-11-28T23:26:00Z', 1), timed('Lint & Repo Gates', 'failure', '2026-11-28T23:33:00Z', 2), run('TypeScript Type Check')))), 'floor-checks')], [OK, OK, true, FLAG]);
     const skip = read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Build Docs', 'skipped'), run('Lint UI', 'skipped'))));
     t('⭐ every other check is pr-state\'s judgement: an expected skip passes, an unexpected one flags', [v(skip, 'all-checks'), at(skip, 'all-checks').evidence.includes('1 unexpected skip (Lint UI)')], [FLAG, true]);
     t('a pending check leaves all-checks not measured', v(read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Test Core', null, 'queued')))), 'all-checks'), NOT_MEASURED);
