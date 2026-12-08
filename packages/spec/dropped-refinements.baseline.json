@@ -134,6 +134,11 @@
         "schema"
       ]
     },
+    "ai/Tool": {
+      "sites": [
+        ""
+      ]
+    },
     "api/AiSavedQuestion": {
       "sites": [
         "source.filter.lazy"
@@ -242,6 +247,7 @@
         "manifest.sharingRules.element.sharedWith",
         "manifest.skills.element",
         "manifest.skills.element.triggerConditions.element",
+        "manifest.tools.element",
         "manifest.translations.element",
         "manifest.translations.element.valueType.flows.valueType.errorMessage",
         "manifest.translations.element.valueType.flows.valueType.notices.valueType.message",
@@ -427,6 +433,7 @@
         "data.options[1].manifest.sharingRules.element.sharedWith",
         "data.options[1].manifest.skills.element",
         "data.options[1].manifest.skills.element.triggerConditions.element",
+        "data.options[1].manifest.tools.element",
         "data.options[1].manifest.translations.element",
         "data.options[1].manifest.translations.element.valueType.flows.valueType.errorMessage",
         "data.options[1].manifest.translations.element.valueType.flows.valueType.notices.valueType.message",
@@ -611,6 +618,7 @@
         "options[1].manifest.sharingRules.element.sharedWith",
         "options[1].manifest.skills.element",
         "options[1].manifest.skills.element.triggerConditions.element",
+        "options[1].manifest.tools.element",
         "options[1].manifest.translations.element",
         "options[1].manifest.translations.element.valueType.flows.valueType.errorMessage",
         "options[1].manifest.translations.element.valueType.flows.valueType.notices.valueType.message",
@@ -721,6 +729,7 @@
         "data.packages.element.options[1].manifest.sharingRules.element.sharedWith",
         "data.packages.element.options[1].manifest.skills.element",
         "data.packages.element.options[1].manifest.skills.element.triggerConditions.element",
+        "data.packages.element.options[1].manifest.tools.element",
         "data.packages.element.options[1].manifest.translations.element",
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.errorMessage",
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.notices.valueType.message",
