@@ -31,7 +31,9 @@
  * `~/.claude/projects`, and a sub-agent's turns leave no file): `review-transcript-from-events.mjs` exports one review
  * sub-agent's turns from the session's saved `list_events` pages — one `assistant` entry per turn, the served model
  * and the tool names only — refusing a run the pages do not hold whole (no start or completion, a tool count off the
- * harness's own) or one a fallback event touches. This script judges that file like any other.
+ * harness's own, the hand-back the completion names absent, an event naming the run it cannot read) with
+ * `incomplete:`, and one a fallback event touches or a turn under another spawning call with `rerun:`. This script
+ * judges that file like any other.
  *
  * JSON Lines, one entry per line. An entry with `type: 'assistant'` is one model turn: `message.model` is the
  * model that SERVED it, `requestedModel` the one the harness asked for and `advisorModel` the one it consults

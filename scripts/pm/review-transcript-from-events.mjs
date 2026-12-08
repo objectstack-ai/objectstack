@@ -33,24 +33,44 @@
  *   - `system`, `subtype: 'task_started'`: `task_id` (= the agent id) and `tool_use_id` (the parent's `Agent` call);
  *   - `assistant` with `agent_id` = the agent: one sub-agent turn — `message.model` is the SERVED model,
  *     `message.content[]` its blocks, `parent_tool_use_id` the spawning call;
- *   - `system`, `subtype: 'task_notification'`: `task_id`, `status: 'completed'` — the run finished;
+ *   - `system`, `subtype: 'task_notification'`: `task_id`, `status: 'completed'` — the run finished; `handback`
+ *     (`'send'`) and `handback_report.toolUseId` — the hand-back was sent, by that `tool_use` id; `usage.tool_uses` —
+ *     the same count as the parent's `<usage>` (measured equal);
  *   - the parent's `user` event (no `agent_id`) carrying the `tool_result` for that `tool_use_id`: its text ends with
  *     a harness-written `<usage>…tool_uses: N…</usage>`. Measured `N = 1` for a run of one `Bash` call plus its
  *     `SubagentHandback` call, so the hand-back is NOT counted;
  *   - `system` events whose `subtype` names a fallback (the connector documents `model_fallback` and
  *     `model_refusal_fallback`).
  *
- * ## Refusals — exit 1, one reason line
+ * ## Refusals — exit 1, one reason line, led by its remedy
  *
- *   - a page that cannot be read, does not parse, or is not a `list_events` answer;
- *   - no `task_started` for the agent, or one naming two different spawning calls;
- *   - no `task_notification` for the agent with `status: 'completed'`;
- *   - the parent's `tool_result` for the spawning call, or its `tool_uses: N`, not found; or the agent's `tool_use`
- *     blocks (`SubagentHandback` excluded) not exactly N — the pages do not hold the whole run;
- *   - an agent turn whose `parent_tool_use_id` names another call;
- *   - zero turns of the agent;
- *   - a `system` event whose `subtype` contains `fallback`, or that carries the harness's fallback notice, when it
- *     names this agent OR falls inside the run window (`task_started` … `task_notification`, by `created_at`).
+ * `incomplete:` — the pages do not hold the whole run, or cannot be read or saved. The ONLY refusal that opens
+ * `--declared` (contract-review.md: 「不全或不能才 `--declared`」):
+ *
+ *   - a page that cannot be read, does not parse, or is not a `list_events` answer; an `--out` that cannot be written;
+ *   - an event that cannot be read as `{created_at, KIND: {internal_anthropic_catchall}}` while it carries the agent
+ *     id or the spawning call's id;
+ *   - no `task_started` for the agent; no `task_notification` for it with `status: 'completed'`; either one with a
+ *     `created_at` that does not parse;
+ *   - the parent's `tool_result` for the spawning call, or its `tool_uses: N`, not found; the notification's
+ *     `usage.tool_uses` (when present) not N; or the agent's `tool_use` blocks (`SubagentHandback` excluded) not
+ *     exactly N;
+ *   - the notification says a hand-back was sent (`handback` set, or a `handback_report`) and the pages hold no turn
+ *     of the agent whose `tool_use` id is `handback_report.toolUseId` — or, with no id, no `SubagentHandback` call;
+ *   - an `assistant` event under the spawning call (`parent_tool_use_id`) that names no `agent_id`;
+ *   - zero turns of the agent.
+ *
+ * `rerun:` — the pages show the run may have left the tier; the review sub-agent is rerun at it (「判拒即子代理重跑」):
+ *
+ *   - `task_started` events naming two different spawning calls, or an agent turn whose `parent_tool_use_id` names
+ *     another call;
+ *   - a `system` event whose `subtype` contains `fallback`, or that carries the harness's fallback notice outside the
+ *     fields that quote content (`prompt`, `description`, `handback_report`, `summary` — a review quoting the notice
+ *     must not refuse itself), when it names this agent, falls inside the run window (`task_started` …
+ *     `task_notification`, by `created_at`), or has a `created_at` that does not parse.
+ *
+ * With every check above passing, the export holds every turn the harness counted plus the hand-back the
+ * notification names: `verify-review-tier.mjs` then judges the whole run.
  *
  * ## Output — `--out`
  *
@@ -95,17 +115,17 @@ function stringsOf(value, out = []) {
 
 /**
  * Parse one saved page's text into its events. Pure.
- * @returns {{ ok: true, events: object[] } | { ok: false, reason: string }}
+ * @returns {{ ok: true, events: object[] } | { ok: false, remedy: 'incomplete', reason: string }}
  */
 export function parsePage(text, label = 'a page') {
   let page;
   try {
     page = JSON.parse(String(text ?? ''));
   } catch {
-    return { ok: false, reason: `${label} is not JSON — save the list_events answer whole, as the harness wrote it` };
+    return { ok: false, remedy: REMEDY_INCOMPLETE, reason: `${label} is not JSON — save the list_events answer whole, as the harness wrote it` };
   }
   const data = page?.ccr?.data;
-  if (!Array.isArray(data)) return { ok: false, reason: `${label} is not a list_events answer (no ccr.data array)` };
+  if (!Array.isArray(data)) return { ok: false, remedy: REMEDY_INCOMPLETE, reason: `${label} is not a list_events answer (no ccr.data array)` };
   return { ok: true, events: data };
 }
 
@@ -126,14 +146,22 @@ export function readEvent(event) {
   return { kind, uuid: typeof inner.uuid === 'string' ? inner.uuid : null, at, time: Date.parse(at), body };
 }
 
-/** Merge pages: dedupe by uuid (first seen wins), order by created_at (ties keep page order). Pure. */
+/**
+ * Merge pages: dedupe by uuid (first seen wins), order by created_at (ties keep page order). Pure. An entry
+ * `readEvent` cannot read is kept aside on the result's `unreadable` array, so the export can refuse one that names
+ * the agent or its spawning call rather than skip it.
+ */
 export function mergeEvents(pages) {
   const seen = new Set();
   const out = [];
+  const unreadable = [];
   for (const events of pages) {
     for (const raw of events) {
       const ev = readEvent(raw);
-      if (ev === null) continue;
+      if (ev === null) {
+        unreadable.push(raw);
+        continue;
+      }
       if (ev.uuid !== null) {
         if (seen.has(ev.uuid)) continue;
         seen.add(ev.uuid);
@@ -142,7 +170,27 @@ export function mergeEvents(pages) {
     }
   }
   const t = (e) => (Number.isNaN(e.time) ? Number.POSITIVE_INFINITY : e.time);
-  return out.sort((a, b) => t(a) - t(b) || a.order - b.order);
+  const sorted = out.sort((a, b) => t(a) - t(b) || a.order - b.order);
+  sorted.unreadable = unreadable;
+  return sorted;
+}
+
+/**
+ * The two remedies a refusal names. `incomplete:` — the pages do not hold the whole run, or cannot be read or saved:
+ * the one refusal that opens `--declared`. `rerun:` — the pages show the run may have left the tier (a fallback, a
+ * turn under another spawning call): the review sub-agent is rerun at the tier.
+ */
+export const REMEDY_INCOMPLETE = 'incomplete';
+export const REMEDY_RERUN = 'rerun';
+const incomplete = (reason) => ({ ok: false, remedy: REMEDY_INCOMPLETE, reason });
+const rerun = (reason) => ({ ok: false, remedy: REMEDY_RERUN, reason });
+
+/** Fields a system event carries that QUOTE content (the spawn prompt, the hand-back): never searched for the notice. */
+const QUOTED_FIELDS = new Set(['prompt', 'description', 'handback_report', 'summary']);
+
+/** Every string of a system event outside its quoted fields. */
+function unquotedStrings(body) {
+  return stringsOf(Object.entries(body).filter(([k]) => !QUOTED_FIELDS.has(k)).map(([, v]) => v));
 }
 
 /** The text of a tool_result block's content, string or text blocks. */
@@ -154,36 +202,53 @@ function toolResultText(block) {
 }
 
 /**
- * Export one agent's turns from merged events. Pure.
+ * Export one agent's turns from merged events. Pure. Every refusal names its remedy (`REMEDY_INCOMPLETE` or
+ * `REMEDY_RERUN`).
  * @param {ReturnType<typeof mergeEvents>} events
  * @param {string} agent the sub-agent's id (`task_id` / `agent_id`)
- * @returns {{ ok: true, lines: string[], turns: number, toolUses: number } | { ok: false, reason: string }}
+ * @returns {{ ok: true, lines: string[], turns: number, toolUses: number }
+ *   | { ok: false, remedy: 'incomplete' | 'rerun', reason: string }}
  */
 export function exportAgentTranscript(events, agent) {
-  if (typeof agent !== 'string' || agent === '') return { ok: false, reason: 'no agent id was given' };
+  if (typeof agent !== 'string' || agent === '') return incomplete('no agent id was given');
   const sys = (e, subtype) => e.kind === 'system' && e.body.subtype === subtype && e.body.task_id === agent;
 
   const started = events.filter((e) => sys(e, 'task_started'));
-  if (started.length === 0) return { ok: false, reason: 'no task_started event names the agent — the pages do not hold the start of its run, or the id is not a sub-agent of this session' };
+  if (started.length === 0) return incomplete('no task_started event names the agent — the pages do not hold the start of its run, or the id is not a sub-agent of this session');
   const spawnIds = [...new Set(started.map((e) => e.body.tool_use_id))];
   if (spawnIds.length !== 1 || typeof spawnIds[0] !== 'string' || spawnIds[0] === '') {
-    return { ok: false, reason: 'the agent\'s task_started events do not name exactly one spawning call — one run cannot be told apart' };
+    return rerun('the agent\'s task_started events do not name exactly one spawning call — one run cannot be told apart');
   }
   const spawn = spawnIds[0];
 
+  for (const raw of events.unreadable ?? []) {
+    if (stringsOf(raw).some((s) => s === agent || s === spawn)) {
+      return incomplete('an event naming the agent or its spawning call cannot be read — the pages do not hold the run whole');
+    }
+  }
+
   const done = events.filter((e) => sys(e, 'task_notification') && e.body.status === 'completed');
-  if (done.length === 0) return { ok: false, reason: 'no task_notification with status completed names the agent — the run did not finish, or the pages stop before it did' };
+  if (done.length === 0) return incomplete('no task_notification with status completed names the agent — the run did not finish, or the pages stop before it did');
 
   const from = started[0].time;
   const to = done[done.length - 1].time;
-  const inWindow = (e) => !Number.isNaN(e.time) && !Number.isNaN(from) && !Number.isNaN(to) && e.time >= from && e.time <= to;
+  if (Number.isNaN(from) || Number.isNaN(to)) {
+    return incomplete('the run\'s task_started or task_notification carries no readable created_at — its window cannot be placed');
+  }
+  const inWindow = (e) => e.time >= from && e.time <= to;
   for (const e of events) {
     if (e.kind !== 'system') continue;
     const subtype = typeof e.body.subtype === 'string' ? e.body.subtype : '';
-    const fallback = /fallback/i.test(subtype) || stringsOf(e.body).some((s) => FALLBACK_NOTICE.test(s));
+    const fallback = /fallback/i.test(subtype) || unquotedStrings(e.body).some((s) => FALLBACK_NOTICE.test(s));
     if (!fallback) continue;
-    if (e.body.task_id === agent || e.body.agent_id === agent || inWindow(e)) {
-      return { ok: false, reason: 'a model-fallback system event names the agent or falls inside its run — the run may have left the tier it was spawned at' };
+    if (e.body.task_id === agent || e.body.agent_id === agent) {
+      return rerun('a model-fallback system event names the agent — the run may have left the tier it was spawned at');
+    }
+    if (Number.isNaN(e.time)) {
+      return rerun('a model-fallback system event carries no readable created_at — it cannot be placed outside the run');
+    }
+    if (inWindow(e)) {
+      return rerun('a model-fallback system event falls inside the run — the run may have left the tier it was spawned at');
     }
   }
 
@@ -198,42 +263,68 @@ export function exportAgentTranscript(events, agent) {
       const m = USAGE_TOOL_USES.exec(toolResultText(block));
       if (!m) continue;
       const n = Number(m[1]);
-      if (expected !== null && expected !== n) return { ok: false, reason: 'the parent holds two tool results for the spawning call with different tool_uses counts' };
+      if (expected !== null && expected !== n) return incomplete('the parent holds two tool results for the spawning call with different tool_uses counts');
       expected = n;
     }
   }
-  if (!resultFound) return { ok: false, reason: 'the parent\'s tool_result for the spawning call is not in the pages — its harness-written tool_uses count cannot be read' };
-  if (expected === null) return { ok: false, reason: 'the parent\'s tool_result for the spawning call carries no tool_uses count in a usage block' };
+  if (!resultFound) return incomplete('the parent\'s tool_result for the spawning call is not in the pages — its harness-written tool_uses count cannot be read');
+  if (expected === null) return incomplete('the parent\'s tool_result for the spawning call carries no tool_uses count in a usage block');
+  for (const e of done) {
+    const n = e.body.usage?.tool_uses;
+    if (n !== undefined && n !== expected) {
+      return incomplete('the completed task_notification\'s usage.tool_uses differs from the parent\'s tool_result count — the run cannot be counted');
+    }
+  }
 
   const lines = [];
+  const toolUseIds = new Set();
+  let handbacks = 0;
   let toolUses = 0;
   for (const e of events) {
-    if (e.kind !== 'assistant' || e.body.agent_id !== agent) continue;
+    if (e.kind !== 'assistant') continue;
     const parent = e.body.parent_tool_use_id;
+    if (e.body.agent_id !== agent) {
+      if (parent === spawn && typeof e.body.agent_id !== 'string') {
+        return incomplete('a turn under the spawning call names no agent — it cannot be told whose turn it is');
+      }
+      continue;
+    }
     if (parent !== undefined && parent !== null && parent !== spawn) {
-      return { ok: false, reason: 'a turn of the agent names another spawning call — two runs share the id' };
+      return rerun('a turn of the agent names another spawning call — two runs share the id');
     }
     const message = e.body.message ?? {};
-    const content = (Array.isArray(message.content) ? message.content : [])
-      .filter((c) => c?.type === 'tool_use' && typeof c.name === 'string')
-      .map((c) => ({ type: 'tool_use', name: c.name }));
+    const blocks = (Array.isArray(message.content) ? message.content : []).filter((c) => c?.type === 'tool_use' && typeof c.name === 'string');
+    for (const c of blocks) {
+      if (typeof c.id === 'string') toolUseIds.add(c.id);
+      if (c.name === HANDBACK_TOOL) handbacks += 1;
+    }
+    const content = blocks.map((c) => ({ type: 'tool_use', name: c.name }));
     toolUses += content.filter((c) => c.name !== HANDBACK_TOOL).length;
     const out = { type: 'assistant', message: { ...(typeof message.model === 'string' ? { model: message.model } : {}), content } };
     lines.push(JSON.stringify(out));
   }
-  if (lines.length === 0) return { ok: false, reason: 'the pages hold no turn of the agent — nothing shows which model served it' };
+  if (lines.length === 0) return incomplete('the pages hold no turn of the agent — nothing shows which model served it');
   if (toolUses !== expected) {
-    return { ok: false, reason: `the pages hold ${toolUses} tool call(s) of the agent (hand-back excluded) but the harness counted ${expected} — the pages do not hold the whole run` };
+    return incomplete(`the pages hold ${toolUses} tool call(s) of the agent (hand-back excluded) but the harness counted ${expected} — the pages do not hold the whole run`);
+  }
+  for (const e of done) {
+    const reportId = e.body.handback_report?.toolUseId;
+    const sent = typeof e.body.handback === 'string' && e.body.handback !== '';
+    if (typeof reportId === 'string' && reportId !== '') {
+      if (!toolUseIds.has(reportId)) return incomplete('the completed notification names the hand-back call, but the pages hold no turn of the agent making it — the pages do not hold the whole run');
+    } else if ((sent || (e.body.handback_report ?? null) !== null) && handbacks === 0) {
+      return incomplete(`the completed notification says a hand-back was sent, but the pages hold no ${HANDBACK_TOOL} call of the agent — the pages do not hold the whole run`);
+    }
   }
   return { ok: true, lines, turns: lines.length, toolUses };
 }
 
 /**
- * Read page files, export the agent, write `out`. Never throws: every failure is a refusal.
- * @returns {{ ok: true, turns: number, toolUses: number } | { ok: false, reason: string }}
+ * Read page files, export the agent, write `out`. Never throws: every failure is a refusal naming its remedy.
+ * @returns {{ ok: true, turns: number, toolUses: number } | { ok: false, remedy: 'incomplete' | 'rerun', reason: string }}
  */
 export function exportFromFiles(pageFiles, agent, out) {
-  if (!Array.isArray(pageFiles) || pageFiles.length === 0) return { ok: false, reason: 'no page file was given' };
+  if (!Array.isArray(pageFiles) || pageFiles.length === 0) return incomplete('no page file was given');
   const pages = [];
   for (let i = 0; i < pageFiles.length; i += 1) {
     const label = `page ${i + 1}`;
@@ -241,7 +332,7 @@ export function exportFromFiles(pageFiles, agent, out) {
     try {
       text = readFileSync(pageFiles[i], 'utf8');
     } catch (err) {
-      return { ok: false, reason: `${label} could not be read (${err?.code ?? 'read error'})` };
+      return incomplete(`${label} could not be read (${err?.code ?? 'read error'})`);
     }
     const page = parsePage(text, label);
     if (!page.ok) return page;
@@ -252,16 +343,22 @@ export function exportFromFiles(pageFiles, agent, out) {
   try {
     writeFileSync(out, `${verdict.lines.join('\n')}\n`, 'utf8');
   } catch (err) {
-    return { ok: false, reason: `the --out file could not be written (${err?.code ?? 'write error'})` };
+    return incomplete(`the --out file could not be written (${err?.code ?? 'write error'})`);
   }
   return { ok: true, turns: verdict.turns, toolUses: verdict.toolUses };
 }
 
-/** The one-line verdict a caller prints. ⛔ No model identifier, no path. */
+/**
+ * The one-line verdict a caller prints. ⛔ No model identifier, no path. A refusal leads with its remedy:
+ * `incomplete:` (the one that opens `--declared`) or `rerun:` (rerun the review sub-agent at the tier).
+ */
 export function verdictText(verdict) {
-  return verdict.ok
-    ? `review-transcript-from-events: PASS — exported ${verdict.turns} assistant turn(s) of the agent, ${verdict.toolUses} tool call(s) matching the harness count; judge it with verify-review-tier.mjs.`
-    : `review-transcript-from-events: REFUSED — ${verdict.reason}.`;
+  if (verdict.ok) {
+    return `review-transcript-from-events: PASS — exported ${verdict.turns} assistant turn(s) of the agent, ${verdict.toolUses} tool call(s) matching the harness count; judge it with verify-review-tier.mjs.`;
+  }
+  const remedy = verdict.remedy === REMEDY_INCOMPLETE ? REMEDY_INCOMPLETE : REMEDY_RERUN; // unnamed ⇒ the safe remedy
+  const tail = remedy === REMEDY_RERUN ? 'rerun the review sub-agent at the tier' : 'only this refusal opens --declared';
+  return `review-transcript-from-events: REFUSED — ${remedy}: ${verdict.reason} (${tail}).`;
 }
 
 /** Parse argv. @returns {{ ok: true, agent: string, out: string, pages: string[] } | { ok: false }} */
@@ -304,12 +401,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'round trip: verify-review-tier passes an at-tier export and refuses an off-tier one': 4,
   'refuses: the run is not bracketed by a start and a completion': 5,
   'refuses: the tool calls do not match the harness count': 6,
-  'refuses: a fallback event naming the agent or inside its run, and only there': 5,
+  'refuses: a fallback event naming the agent or inside its run, and only there': 7,
+  'refuses: the hand-back the notification names is missing, or its usage count differs': 6,
+  'refuses: an unreadable time, an unattributed turn, an unreadable event naming the run': 7,
+  'remedy: every refusal leads with incomplete or rerun, and only incomplete opens --declared': 5,
   'refuses: a page that cannot be read, parsed or recognised, and zero turns': 5,
   'output: no model identifier, no path and no content in any verdict line or export': 3,
   'cli: arguments, exit codes and the written file': 5,
 });
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 11;
 
 function selfTest() {
   const TIER = CONTRACT_REVIEW_TIER;
@@ -346,7 +446,13 @@ function selfTest() {
     ...extra,
   });
   const handback = (s, model) => turn(s, model, [HANDBACK_TOOL]);
-  const notified = (s, status = 'completed', task = AGENT) => ev('system', s, { subtype: 'task_notification', task_id: task, status, tool_use_id: SPAWN, summary: SECRET });
+  // The measured completion: `handback: 'send'`, `handback_report.toolUseId` = the hand-back's tool_use id, and
+  // `usage.tool_uses` = the parent's count.
+  const HANDBACK_ID = `t-${HANDBACK_TOOL}`;
+  const notified = (s, status = 'completed', task = AGENT, n = 2, extra = {}) => ev('system', s, {
+    subtype: 'task_notification', task_id: task, status, tool_use_id: SPAWN, summary: SECRET,
+    handback: 'send', handback_report: { text: SECRET, toolUseId: HANDBACK_ID }, usage: { tool_uses: n, duration_ms: 5 }, ...extra,
+  });
   const result = (s, n, spawn = SPAWN) => ev('user', s, { parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: spawn, content: [{ type: 'text', text: `${SECRET}\nagentId: ${AGENT}\n<usage>subagent_tokens: 10\ntool_uses: ${n}\nduration_ms: 5</usage>` }] }] } });
   const run = (model = TIER, n = 2, opts = {}) => [
     parentSpawn(1),
@@ -355,7 +461,7 @@ function selfTest() {
     turn(3, model, ['Read']),
     turn(4, opts.second ?? model, ['Bash']),
     handback(5, model),
-    notified(6),
+    notified(6, 'completed', AGENT, n),
     result(6, n),
   ];
   const exp = (pages, agent = AGENT) => exportAgentTranscript(mergeEvents(pages), agent);
@@ -447,6 +553,99 @@ function selfTest() {
   t('⛔ a system event carrying the harness fallback notice inside the window refuses', !exp([[...run(), fb(4, 'notice', { text: 'This agent switched to another model because its earlier model could not be used.' })]]).ok);
   t('control: a fallback for another agent, outside the window, does not refuse', exp([[...run(), fb(40, 'model_fallback', { task_id: 'another-agent' })]]).ok);
   t('control: an ordinary system event inside the window (task_updated) does not refuse', exp([[...run(), fb(5, 'task_updated', { task_id: AGENT })]]).ok);
+  const NOTICE = 'This agent switched to another model because its earlier model could not be used.';
+  t('control: the notice quoted in task_started.prompt or description, inside the window, does not refuse', (() => {
+    const events = run();
+    events[1] = ev('system', 2, { subtype: 'task_started', task_id: AGENT, tool_use_id: SPAWN, prompt: `review this: ${NOTICE}`, description: NOTICE });
+    return exp([events]).ok;
+  })());
+  t('control: the notice quoted in the notification\'s summary or handback_report does not refuse', (() => {
+    const events = run();
+    events[6] = notified(6, 'completed', AGENT, 2, { summary: NOTICE, handback_report: { text: NOTICE, toolUseId: HANDBACK_ID } });
+    return exp([events]).ok;
+  })());
+
+  battery('refuses: the hand-back the notification names is missing, or its usage count differs');
+  const noHandback = run().filter((e) => !(e.assistant && e.assistant.internal_anthropic_catchall.message.content.some((c) => c.name === HANDBACK_TOOL)));
+  t('⭐ the sample with its SubagentHandback turn removed refuses (the count alone would pass it)', (() => {
+    const v = exp([noHandback]);
+    return noHandback.length === 7 && !v.ok && v.remedy === REMEDY_INCOMPLETE && v.reason.includes('hand-back');
+  })());
+  t('a handback_report.toolUseId no turn of the agent carries refuses, even beside a hand-back under another id', (() => {
+    const events = run();
+    events[6] = notified(6, 'completed', AGENT, 2, { handback_report: { text: SECRET, toolUseId: 'toolu_not_in_pages' } });
+    return !exp([events]).ok;
+  })());
+  t('handback: send with no report id refuses with no SubagentHandback call, and passes with one', (() => {
+    const bare = { handback: 'send', handback_report: undefined };
+    const without = noHandback.map((e) => (e.system?.internal_anthropic_catchall?.subtype === 'task_notification' ? notified(6, 'completed', AGENT, 2, bare) : e));
+    const withIt = run().map((e) => (e.system?.internal_anthropic_catchall?.subtype === 'task_notification' ? notified(6, 'completed', AGENT, 2, bare) : e));
+    return !exp([without]).ok && exp([withIt]).ok;
+  })());
+  t('control: a notification naming no hand-back does not require one', (() => {
+    const quiet = { handback: undefined, handback_report: undefined };
+    const events = noHandback.map((e) => (e.system?.internal_anthropic_catchall?.subtype === 'task_notification' ? notified(6, 'completed', AGENT, 2, quiet) : e));
+    return exp([events]).ok;
+  })());
+  t('a notification usage.tool_uses that differs from the parent\'s count refuses', (() => {
+    const events = run();
+    events[6] = notified(6, 'completed', AGENT, 5);
+    const v = exp([events]);
+    return !v.ok && v.reason.includes('usage.tool_uses');
+  })());
+  t('control: a notification with no usage block still exports on the parent\'s count', (() => {
+    const events = run();
+    events[6] = notified(6, 'completed', AGENT, 2, { usage: undefined });
+    return exp([events]).ok;
+  })());
+
+  battery('refuses: an unreadable time, an unattributed turn, an unreadable event naming the run');
+  const timed = (e, createdAt) => ({ ...e, created_at: createdAt });
+  t('⛔ a fallback event naming no agent with a created_at that does not parse refuses', (() => {
+    const v = exp([[...run(), timed(fb(4, 'model_fallback'), 'not-a-time')]]);
+    return !v.ok && v.remedy === REMEDY_RERUN;
+  })());
+  t('a fallback event with no created_at at all refuses', (() => {
+    const e = fb(4, 'model_refusal_fallback');
+    delete e.created_at;
+    return !exp([[...run(), e]]).ok;
+  })());
+  t('a task_started or a completed task_notification whose created_at does not parse refuses', (() => {
+    const a = run();
+    a[1] = timed(a[1], 'garbage');
+    const b = run();
+    b[6] = timed(b[6], '');
+    return !exp([a]).ok && !exp([b]).ok;
+  })());
+  t('an assistant event under the spawning call with no agent_id refuses', (() => {
+    const orphan = ev('assistant', 4, { parent_tool_use_id: SPAWN, message: { model: OTHER, content: [{ type: 'tool_use', id: 'x', name: 'Bash' }] } });
+    const v = exp([[...run(), orphan]]);
+    return !v.ok && v.reason.includes('names no agent');
+  })());
+  t('an event readEvent cannot read that carries the agent id refuses', !exp([[...run(), { created_at: at(4), assistant: { uuid: 'bad-1', agent_id: AGENT } }]]).ok);
+  t('an event readEvent cannot read that carries the spawning call\'s id refuses', !exp([[...run(), { created_at: at(4), assistant: { uuid: 'bad-2', parent_tool_use_id: SPAWN }, extra: 1 }]]).ok);
+  t('control: an unreadable event naming neither is skipped', exp([[...run(), { created_at: at(4), status: { uuid: 'bad-3' } }]]).ok);
+
+  battery('remedy: every refusal leads with incomplete or rerun, and only incomplete opens --declared');
+  t('a missing page (count off) is incomplete:', (() => {
+    const v = exp([run(TIER, 3)]);
+    return !v.ok && v.remedy === REMEDY_INCOMPLETE && verdictText(v).includes('REFUSED — incomplete: ');
+  })());
+  t('a fallback inside the run is rerun:', (() => {
+    const v = exp([[...run(), fb(4, 'model_fallback')]]);
+    return !v.ok && v.remedy === REMEDY_RERUN && verdictText(v).includes('REFUSED — rerun: ');
+  })());
+  t('a turn under another spawning call is rerun:', (() => {
+    const events = run();
+    events[3] = ev('assistant', 3, { agent_id: AGENT, parent_tool_use_id: 'toolu_other', message: { model: TIER, content: [{ type: 'tool_use', id: 'r', name: 'Read' }] } });
+    const v = exp([events]);
+    return !v.ok && v.remedy === REMEDY_RERUN;
+  })());
+  t('an unreadable page and an unwritable --out are incomplete:', (() => {
+    const v = exportFromFiles(['/nonexistent-page-for-the-self-test.json'], AGENT, '/nonexistent-dir-for-the-self-test/o.jsonl');
+    return !v.ok && v.remedy === REMEDY_INCOMPLETE && !parsePage('x').ok && parsePage('x').remedy === REMEDY_INCOMPLETE;
+  })());
+  t('a refusal naming no remedy prints the safe one, rerun:', verdictText({ ok: false, reason: 'r' }).includes('rerun: '));
 
   battery('refuses: a page that cannot be read, parsed or recognised, and zero turns');
   t('a page that is not JSON refuses', !parsePage('{"ccr":').ok);
@@ -456,7 +655,7 @@ function selfTest() {
     return p.ok && p.events.length === 8;
   })());
   t('zero turns of the agent refuses', (() => {
-    const v = exp([[started(2), notified(6), result(6, 0)]]);
+    const v = exp([[started(2), notified(6, 'completed', AGENT, 0, { handback: undefined, handback_report: undefined }), result(6, 0)]]);
     return !v.ok && v.reason.includes('no turn');
   })());
   t('no agent id refuses', !exportAgentTranscript(mergeEvents([run()]), '').ok);
