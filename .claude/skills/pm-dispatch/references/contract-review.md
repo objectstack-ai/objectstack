@@ -39,7 +39,8 @@
 - ④ 设计判断欠 schema、governed 规则文本、收窄三面:逐 `hits` 文件判改动对所引代码与
   验收场景是否成立,ADR 另判首个消费者与执行计划;①–④ 合称完整 L2,余面同形无 ④。
 - 实质 head 各欠一轮完整 L2,发现逐条定 must-fix/should-fix/nit(无碍正确与契约);有前两级才由
-  原 L2 审核者读 delta;仅 nit 即终轮,记接受的偏差、转后续卡(`filing-gate.md`)或只改散文面。
+  原 L2 审核者读 delta;仅 nit 即终轮,逐项照 `filing-gate.md` 四出路:(1) 本 PR 改,限散文面;(2) 接受的偏差记
+  `## Acceptance notes`;(3) 清扫卡一行;(4) 带 `reach:` 的 ① 类缺陷或用户可见效应才立卡。
 - 另记作者:PR `user.login` 非 `objectstack-fleet[bot]` ⇒ ③ 注点名该 login(脱中继写),落地前读。
 - ③ 恒查(席位自读同):SQL 可下推处新增 id 物化或应用内 join 无因由 ⇒ 记发现(AGENTS.md)。
 - 简报从 `record-recognisers.mjs --brief-template` 起稿:只读条款与输入集内建,⛔ 不删 ⛔ 行。
