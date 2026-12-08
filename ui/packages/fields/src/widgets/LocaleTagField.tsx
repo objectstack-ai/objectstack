@@ -104,8 +104,6 @@ export function LocaleTagField({
   readonly,
   className,
   error,
-  inCell: _inCell,
-  onCommit: _onCommit,
   ...props
 }: FieldWidgetComponentProps<string>) {
   const ctx = React.useContext(SchemaRendererContext);
