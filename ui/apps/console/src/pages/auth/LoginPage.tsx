@@ -436,6 +436,8 @@ export function LoginPage() {
   // this visitor's sign-up: lead with creating the owner account.
   const firstOwner = offerSignUp && !invitationRedirect && ownerProbe.noOwner;
   const emailDelivery = authConfig?.features?.emailDelivery;
+  // A refused origin names the served address to open instead (objectstack#40296).
+  const publicBaseUrl = authConfig?.features?.publicBaseUrl;
   // objectstack#32992 — an `access_denied` return from the control plane's
   // identity provider: switch account and back to the console, where the page
   // can name them (`accessDeniedExits`).
@@ -548,6 +550,7 @@ export function LoginPage() {
                 registerUrl={offerSignUp && !invitationRedirect && !firstOwner ? registerUrl : undefined}
                 redirect={redirect}
                 emailDelivery={emailDelivery}
+                publicBaseUrl={publicBaseUrl}
               />
               <InvitationLinkHint offer={signUpOffer} />
               {/* The row signs in with email and password: with that sign-in
@@ -557,7 +560,7 @@ export function LoginPage() {
               {devSeedAdmin
                 && authConfig?.emailPassword?.enabled !== false
                 && authConfig?.features?.localSignIn !== 'off' ? (
-                <DevAdminRow seed={devSeedAdmin} emailDelivery={emailDelivery} />
+                <DevAdminRow seed={devSeedAdmin} emailDelivery={emailDelivery} publicBaseUrl={publicBaseUrl} />
               ) : null}
             </>
           )}
@@ -670,7 +673,15 @@ const WrenchIcon = () => (
  * a hidden element. Only the email is shown, as the chip's tooltip. A seed
  * reported without a password gets the row with the email and no chip.
  */
-function DevAdminRow({ seed, emailDelivery }: { seed: DevSeedAdmin; emailDelivery?: boolean }) {
+function DevAdminRow({
+  seed,
+  emailDelivery,
+  publicBaseUrl,
+}: {
+  seed: DevSeedAdmin;
+  emailDelivery?: boolean;
+  publicBaseUrl?: string;
+}) {
   const { t } = useObjectTranslation();
   const { signIn } = useAuth();
   const [pending, setPending] = useState(false);
@@ -692,7 +703,7 @@ function DevAdminRow({ seed, emailDelivery }: { seed: DevSeedAdmin; emailDeliver
     } catch (err) {
       const authError = err instanceof Error ? err : new Error(String(err));
       const code = (authError as Error & { code?: string }).code;
-      setError((code && signInRefusalMessages(t, { emailDelivery })[code]) || authError.message);
+      setError((code && signInRefusalMessages(t, { emailDelivery, publicBaseUrl })[code]) || authError.message);
       setPending(false);
     }
   };
@@ -795,10 +806,12 @@ function LoginFormCard({
   registerUrl,
   redirect,
   emailDelivery,
+  publicBaseUrl,
 }: {
   registerUrl?: string;
   redirect: string | null;
   emailDelivery?: boolean;
+  publicBaseUrl?: string;
 }) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
@@ -842,7 +855,7 @@ function LoginFormCard({
       linkComponent={RouterLink}
       // Server refusal `code` → localized end-user text: the one map both
       // login pages pass, owned by `@object-ui/app-shell` (objectui#11058).
-      errorMessages={signInRefusalMessages(t, { emailDelivery })}
+      errorMessages={signInRefusalMessages(t, { emailDelivery, publicBaseUrl })}
       labels={{
         emailLabel: t('auth.login.emailLabel', { defaultValue: 'Email' }),
         emailPlaceholder: t('auth.login.emailPlaceholder', { defaultValue: 'name@example.com' }),

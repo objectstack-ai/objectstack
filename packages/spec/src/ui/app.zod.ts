@@ -13,6 +13,7 @@ import { ProtectionSchema } from '../shared/protection.zod';
 import { requiredOneOf } from '../shared/refinement-projection';
 import { checkAiChatNavParams, checkAppSingleAiChatEntry } from './ai-chat-nav-params.zod';
 import { checkAppNavGroupRenamedFrom } from './app-nav-group-renamed-from';
+import { appNavUrlRefusal } from './navigation-target';
 
 /*
  * ── Unknown-key strictness (#4001 app step, PR B) ───────────────────────────
@@ -759,14 +760,34 @@ export const PageNavItemSchema = lazySchema(() => strictObject(navItemSurface('p
   params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the page context'),
 }));
 
+/** The subject every refusal of a navigation entry's `url` opens with. */
+const NAV_URL_SUBJECT = "A `type: 'url'` navigation entry's `url`";
+
 /**
  * 4. URL Navigation Item
- * Navigates to an external or absolute URL.
+ * Navigates to an external URL or an in-app path.
+ *
+ * **What `url` may open** is a closed set, judged at parse by
+ * `appNavUrlRefusal` (`navigation-target.ts`, which carries the grammar and
+ * names the console's half): an `http://` or `https://` URL, a `mailto:`
+ * address, or an in-app path that starts with a single `/`. Every other value
+ * is refused at publish with the rule and the fix, and the console opens no
+ * stored value outside the set.
  */
 export const UrlNavItemSchema = lazySchema(() => strictObject(navItemSurface('url'), {
   ...BaseNavItemSchema.shape,
   type: z.literal('url'),
-  url: z.string().describe('Target external URL'),
+  url: z
+    .string()
+    .superRefine((value, ctx) => {
+      const refusal = appNavUrlRefusal(value, NAV_URL_SUBJECT);
+      if (refusal !== undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, message: refusal });
+    })
+    .describe(
+      'Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with '
+      + 'a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a '
+      + 'template are refused.',
+    ),
   target: z.enum(['_self', '_blank']).default('_self').describe('Link target window'),
 }));
 

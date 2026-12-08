@@ -182,7 +182,7 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     role: 'caller-user-id',
     why: 'already-acted probe, person half: did the CALLER act on it (`uid` is the resolved caller\'s user id)',
   },
-  'approval-service.ts · rowFromAction · row.actor_id': {
+  'approval-service/rows.ts · rowFromAction · row.actor_id': {
     count: 1,
     role: 'display',
     why: 'the action-log DTO carries the person as stored',

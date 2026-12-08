@@ -37,7 +37,7 @@ const ar = {
       confirm: "منح",
       confirming: "جارٍ المنح…",
       dismiss: "تجاهل",
-      confirmedToast: "تم الآن منح «{{set}}» إلى {{anchor}}.",
+      confirmedToast: "تم الآن منح «{{set}}» لجميع المستخدمين المسجّلين (موضع Everyone).",
       dismissedToast: "تم تجاهل اقتراح «{{set}}».",
       guestUnsupported: "لا يمكن المنح هنا: لا تُشتق مجموعات موضع Guest من الاقتراحات المقبولة.",
       acceptedState: "تم قبول «{{set}}» لجميع المستخدمين المسجّلين (موضع Everyone).",

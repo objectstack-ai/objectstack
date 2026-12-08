@@ -87,6 +87,7 @@ import {
   ACTIVITY_KIND_KEY,
   ACTIVITY_MILESTONE_KIND,
   ACTIVITY_TEXT_SOURCES_KEY,
+  omitPlatformMaintainedColumns,
   type ActivityTextSources,
 } from './activity-field-redaction.js';
 import type { LedgerRecordWriteAction } from './audit-log-field-redaction.js';
@@ -2628,6 +2629,15 @@ export function installAuditWriters(
       });
     }
 
+    // The activity row's change is the ledger's without the columns the
+    // platform maintains (`omitPlatformMaintainedColumns`, the one list): the
+    // feeds draw this row, and a `__search` companion stamped by the write is
+    // no change a person made. Every summary below is composed from these two,
+    // so the change, its code, its sentence and the stamped `changed_fields`
+    // agree. The ledger row above keeps the column.
+    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object));
+    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object));
+
     // [#6656] Masked, but computed fields KEPT: `recordLabel` reads the
     // object's title field, and an object titled by a text formula would
     // otherwise degrade to the bare id (#5504 names that exact symptom). The
@@ -2748,13 +2758,13 @@ export function installAuditWriters(
         const showsValues = changeValuesShownFor(getObjectDef(ctx.object));
         const lookupTitles = await resolveLookupTitles(
           api,
-          planTrackedLookupReads(summaryFields, oldValue, newValue, showsValues),
+          planTrackedLookupReads(summaryFields, activityOld, activityNew, showsValues),
         );
         const tracked = renderTrackedChangeSummary(
           ctx.object,
           summaryFields,
-          oldValue,
-          newValue,
+          activityOld,
+          activityNew,
           writeLocale,
           showsValues,
           lookupTitles,
@@ -2769,7 +2779,7 @@ export function installAuditWriters(
           const named = renderChangedFieldsSummary(
             ctx.object,
             summaryFields,
-            newValue,
+            activityNew,
             writeLocale,
             label,
             activitySummaryMaxLength(),
@@ -2813,8 +2823,8 @@ export function installAuditWriters(
       mirrorsActivity && impersonatedBy ? await resolveActorSnapshot(api, impersonatedBy) : NO_ACTOR_SNAPSHOT;
 
     const activityMetadata = {
-      old: oldValue,
-      new: newValue,
+      old: activityOld,
+      new: activityNew,
       ...(impersonatedBy
         ? {
             [IMPERSONATED_BY_KEY]: impersonatedBy,
