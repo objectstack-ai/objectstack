@@ -122,4 +122,14 @@ export const ptBR: TranslationData = {
       description: 'Empresas, contatos e artigos de ajuda, com as tarefas e notas da plataforma no menu.',
     },
   },
+  permissions: {
+    blank_member: {
+      label: 'Membros do aplicativo inicial',
+      description: 'Consulta, cria e edita empresas, contatos e artigos de ajuda.',
+    },
+    blank_staff: {
+      label: 'Equipe do aplicativo inicial',
+      description: 'Consulta e exporta empresas, contatos e artigos de ajuda.',
+    },
+  },
 };

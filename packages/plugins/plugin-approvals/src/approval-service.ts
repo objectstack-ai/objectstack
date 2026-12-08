@@ -341,6 +341,10 @@ import {
   slaDueAt,
   slaDueRefusalOf,
 } from './approval-service/sla-due.js';
+import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
+import { RECORD_DELETE_CANCEL_LIMIT, VOIDED_RUN_CHAIN_MAX_HOPS } from './approval-service/limits.js';
+import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
+import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
 export {
   HISTORY_STEPS_KEPT,
   MAX_RUNS_READ_PER_APPROVAL,
@@ -377,10 +381,15 @@ export { ACTION_TOKEN_TTL_MS, actionRedemptionPage } from './approval-service/ac
 export type { ActionTokenOutcome } from './approval-service/action-page.js';
 export { ApproverDirectoryUnreadableError } from './approval-service/approver-directory.js';
 export type { ApproverExpressionContext } from './approval-service/approver-directory.js';
+export type { ApprovalRootRun, ApprovalRecordRun, ApprovalNodeAutoOutcome } from './approval-service/node-runs.js';
 // ADR-0157 (D2, D9) cites the wall-clock deadline as this file's `slaDueAt`:
 // it lives in its leaf module and is re-exported here, where the sweep and the
 // `sla_due_at` read projection reach it through `ApprovalService.slaDeadline`.
 export { slaDueAt } from './approval-service/sla-due.js';
+// ADR-0162 cites the stored-label rule beside this file's `runStepRecord` as
+// `#runStoredLabel`: it lives in its leaf module and is re-exported here, where
+// the class names a run's route and steps with it.
+export { runStoredLabel } from './approval-service/run-step-record.js';
 
 /**
  * System-elevated context for this service's own metadata reads and writes.
@@ -393,93 +402,6 @@ export { slaDueAt } from './approval-service/sla-due.js';
  * provoked it.
  */
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
-
-/**
- * [decision 6840464379] The objects whose definition this service serves, as
- * their `schemaReadDelegate`, to the callers its door admits
- * ({@link ApprovalService.authorizeSchemaRead}). Both declare
- * `schemaReadDelegate: 'approvals'`; the service refuses every other name.
- */
-const SCHEMA_READ_DELEGATED_OBJECTS: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_approval_action']);
-
-/**
- * One read of the participant rule ({@link ApprovalService.participantProbes}):
- * the table, its filter, the column holding the request id, and whether the
- * filter already carries the caller's organization.
- */
-interface ParticipantProbe {
-  object: 'sys_approval_approver' | 'sys_approval_request' | 'sys_approval_action';
-  where: Record<string, unknown>;
-  key: 'id' | 'request_id';
-  orgScoped: boolean;
-}
-
-/**
- * [#13568] Bound on the pending requests one deleted record can carry into
- * {@link ApprovalService.cancelForDeletedRecord}.
- *
- * Not a safety valve like `lifecycle-hooks.ts`' `PENDING_LOCK_LIMIT` — that one
- * fails a WRITE closed when it cannot decide row by row, and there is no such
- * decision here: the delete has already landed, and going over the bound
- * cancels fewer rows rather than refusing anything. It exists so a pathological
- * row set cannot turn one delete into an unbounded write loop. In practice a
- * record carries one pending request (`sys_approval_request`'s own guard on
- * submit), so this is two orders of magnitude of headroom over the real shape.
- */
-const RECORD_DELETE_CANCEL_LIMIT = 200;
-
-/**
- * [#37763] Bound on the walk {@link ApprovalService.voidedRunChain} takes down
- * a chain of parked runs, so a corrupt correlation cannot loop it. Equal to the
- * engine's own bound on a run's links to its parents (`MAX_DERIVATION_HOPS` in
- * service-automation's `root-run.ts`): a chain the engine can place is one
- * this walk can read.
- */
-const VOIDED_RUN_CHAIN_MAX_HOPS = 32;
-
-/**
- * [ADR-0162 Execution item 7] The root run of a run, as the automation service
- * hands it to a node (`AutomationEngine.rootRunOf`, its `RootRun`): mirrored
- * here because this plugin deliberately does not depend on service-automation.
- * A request records the id and the start ({@link ApprovalService.openNodeRequest}).
- */
-export interface ApprovalRootRun {
-  /** The root run's id; the request's own `flow_run_id` when its run is the root. */
-  runId: string;
-  /** The key the automation service files the root run's flow under. */
-  flowName: string;
-  /** The object the root run was started on (with or without a record id); `null` for a root run that names none. */
-  object: string | null;
-  /** When the root run started (ISO 8601). */
-  startedAt: string;
-}
-
-/**
- * [ADR-0162 Execution item 7] The run that carries a run's record, as the
- * automation service hands it (`AutomationEngine.recordRunOf`, its
- * `RecordRun`): the root run, or a `map` item run whose item is a record.
- * Mirrored for the reason {@link ApprovalRootRun} is.
- */
-export interface ApprovalRecordRun {
-  /** The record run's id. */
-  runId: string;
-  /** The object the record run names (with or without a record id); `null` when it names none. */
-  object: string | null;
-  /** The id of the record it carries; `null` for a run on no record. */
-  recordId: string | null;
-}
-
-/**
- * Non-request outcome of {@link ApprovalService.openNodeRequest}: the node
- * resolved an empty approver slate and its `onEmptyApprovers: 'auto_approve'`
- * policy waved it through (#3447 P2). No `sys_approval_request` row exists —
- * nobody was ever asked — so the node must complete down its `approve` edge
- * instead of suspending.
- */
-export interface ApprovalNodeAutoOutcome {
-  autoApproved: true;
-  reason: 'empty_approvers';
-}
 
 /**
  * The stored row request `requestId` names inside `tenantOrg` (every
@@ -580,26 +502,6 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
     throw new Error('[approvals] no request visibility source is registered for this ApprovalService instance');
   }
   return source;
-}
-
-/**
- * [#38837] What a request's run recorded, for naming its route and steps
- * (`ApprovalService.runStepRecord`): its request rows, the label each stored
- * for its node, and whether the run provably ran the body armed now.
- */
-interface RunStepRecord {
-  rows: any[];
-  stored: Map<string, string>;
-  ranArmed: boolean;
-}
-
-/**
- * [#38837] The label a request of the run stored for `nodeId`, served first
- * only while the run is not known to have run the armed body; `undefined`
- * otherwise, so a run that did is named by the armed node as before.
- */
-function runStoredLabel(run: RunStepRecord | undefined, nodeId: string): string | undefined {
-  return run && !run.ranArmed ? run.stored.get(nodeId) : undefined;
 }
 
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
