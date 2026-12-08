@@ -14,6 +14,10 @@ import {
   stampTaskCompletion,
   stampNoteHeading,
   firstLineOf,
+  taskAssigneeToNotify,
+  TASK_ASSIGNED_NOTIFICATION_TOPIC,
+  TASK_ASSIGNED_NOTIFICATION_TEXT,
+  TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR,
 } from './index.js';
 
 const NOW = '2026-11-24T12:00:00.000Z';
@@ -288,11 +292,189 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
     const engine = { registerHook: (event: string, _h: unknown, options?: any) => registered.push({ event, options }) };
     const { ctx } = makeCtx({ objectql: engine });
     await new PlatformObjectsPlugin().start(ctx);
-    expect(registered.filter((r) => r.options?.packageId === WORK_OBJECTS_MANIFEST.id)).toHaveLength(4);
+    // The four before-write stamps, and the assignee's notice on sys_task:
+    // start always hands the hooks a messaging getter, resolved per write.
+    expect(registered.filter((r) => r.options?.packageId === WORK_OBJECTS_MANIFEST.id).map((r) => `${r.event}:${r.options?.object}`).sort()).toEqual([
+      'afterInsert:sys_task',
+      'afterUpdate:sys_task',
+      'beforeInsert:sys_note',
+      'beforeInsert:sys_task',
+      'beforeUpdate:sys_note',
+      'beforeUpdate:sys_task',
+    ]);
+  });
+
+  it('start resolves messaging when a task is written, not at start: a service registered later is the one used', async () => {
+    const hooks: Array<{ event: string; handler: (ctx: any) => Promise<void> | void; options?: any }> = [];
+    const engine = { registerHook: (event: string, handler: any, options?: any) => hooks.push({ event, handler, options }) };
+    const services: Record<string, unknown> = { objectql: engine };
+    const { ctx } = makeCtx(services);
+    // No messaging at start: boot does not fail.
+    await expect(new PlatformObjectsPlugin().start(ctx)).resolves.toBeUndefined();
+    const emitted: any[] = [];
+    services.messaging = { emit: async (input: unknown) => { emitted.push(input); return { delivered: 1, enqueued: 0 }; } };
+    const afterInsert = hooks.find((h) => h.event === 'afterInsert' && h.options?.object === 'sys_task')!;
+    await afterInsert.handler({
+      event: 'afterInsert',
+      input: { data: { title: 'Call Acme', assignee_id: 'u_a' } },
+      result: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      session: { userId: 'u_owner' },
+    });
+    expect(emitted.map((e) => [e.topic, e.audience])).toEqual([[TASK_ASSIGNED_NOTIFICATION_TOPIC, ['u_a']]]);
   });
 
   it('start is a no-op for the hooks on a kernel without an engine', async () => {
     const { ctx } = makeCtx();
     await expect(new PlatformObjectsPlugin().start(ctx)).resolves.toBeUndefined();
+  });
+});
+
+describe('the task assignee notice (task.assigned)', () => {
+  function fakeEngine() {
+    const hooks: Array<{ event: string; handler: (ctx: any) => void | Promise<void>; options?: { object?: string; packageId?: string } }> = [];
+    return {
+      hooks,
+      registerHook(event: string, handler: (ctx: any) => void | Promise<void>, options?: { object?: string; packageId?: string }) {
+        hooks.push({ event, handler, options });
+      },
+      async fire(event: string, object: string, ctx: any) {
+        for (const h of hooks) if (h.event === event && h.options?.object === object) await h.handler({ event, ...ctx });
+      },
+    };
+  }
+  function spyMessaging() {
+    const emitted: any[] = [];
+    return { emitted, messaging: { emit: async (input: any) => { emitted.push(input); return { delivered: 1, enqueued: 0 }; } } };
+  }
+  function installed(getMessaging?: () => any, logger?: { warn: (m: string, meta?: any) => void }) {
+    const engine = fakeEngine();
+    installWorkObjectHooks(engine, 'pkg.work', { ...(getMessaging ? { getMessaging } : {}), ...(logger ? { logger } : {}) });
+    return engine;
+  }
+  const OWNER = { userId: 'u_owner', organizationId: 'org_1' };
+
+  it('is installed only with a messaging getter: an after-insert and an after-update hook on sys_task, under the package id', () => {
+    const { messaging } = spyMessaging();
+    const engine = installed(() => messaging);
+    expect(engine.hooks.map((h) => `${h.event}:${h.options?.object}:${h.options?.packageId}`).sort()).toEqual([
+      'afterInsert:sys_task:pkg.work',
+      'afterUpdate:sys_task:pkg.work',
+      'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_task:pkg.work',
+      'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_task:pkg.work',
+    ]);
+  });
+
+  it('a task created for someone else tells that person, with a notice that opens the task', async () => {
+    const { emitted, messaging } = spyMessaging();
+    const engine = installed(() => messaging);
+    await engine.fire('afterInsert', 'sys_task', {
+      input: { data: { title: 'Call Acme', assignee_id: 'u_a' } },
+      result: { id: 't1', title: 'Call Acme', assignee_id: 'u_a', organization_id: 'org_1' },
+      session: OWNER,
+    });
+    expect(emitted).toEqual([{
+      topic: TASK_ASSIGNED_NOTIFICATION_TOPIC,
+      audience: ['u_a'],
+      severity: 'info',
+      // The record the messaging service turns into the notice's link (`/sys_task/t1`).
+      source: { object: 'sys_task', id: 't1' },
+      actorId: 'u_owner',
+      organizationId: 'org_1',
+      payload: { title: 'You have been assigned a task: Call Acme', taskTitle: 'Call Acme', recordId: 't1' },
+      keyedText: { titleKey: 'messages.taskAssignedTitle', params: { task: 'Call Acme' } },
+    }]);
+    // Every payload member is a variable the topic declares, and every variable is sent.
+    expect(Object.keys(emitted[0].payload).sort()).toEqual(TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR.variables.map((v) => v.name).sort());
+    // The literal is the English entry, its hole filled.
+    expect(emitted[0].payload.title).toBe(TASK_ASSIGNED_NOTIFICATION_TEXT.taskAssignedTitle.replace('{{task}}', 'Call Acme'));
+  });
+
+  it('a reassignment tells the new assignee', async () => {
+    const { emitted, messaging } = spyMessaging();
+    const engine = installed(() => messaging);
+    await engine.fire('afterUpdate', 'sys_task', {
+      input: { id: 't1', data: { assignee_id: 'u_b' } },
+      previous: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      result: { id: 't1', title: 'Call Acme', assignee_id: 'u_b' },
+      session: OWNER,
+    });
+    expect(emitted.map((e) => [e.audience, e.source])).toEqual([[['u_b'], { object: 'sys_task', id: 't1' }]]);
+  });
+
+  it('tells nobody when the writer assigns the task to themselves, on create (the current_user default) or on update', async () => {
+    const { emitted, messaging } = spyMessaging();
+    const engine = installed(() => messaging);
+    await engine.fire('afterInsert', 'sys_task', {
+      input: { data: { title: 'Mine' } },
+      result: { id: 't1', title: 'Mine', assignee_id: 'u_owner' },
+      session: OWNER,
+    });
+    await engine.fire('afterUpdate', 'sys_task', {
+      input: { id: 't2', data: { assignee_id: 'u_owner' } },
+      previous: { id: 't2', title: 'Taken back', assignee_id: 'u_a' },
+      result: { id: 't2', title: 'Taken back', assignee_id: 'u_owner' },
+      session: OWNER,
+    });
+    expect(emitted).toEqual([]);
+  });
+
+  it('tells nobody when an update leaves the assignee as it was, or does not write it', async () => {
+    const { emitted, messaging } = spyMessaging();
+    const engine = installed(() => messaging);
+    await engine.fire('afterUpdate', 'sys_task', {
+      input: { id: 't1', data: { assignee_id: 'u_a', status: 'in_progress' } },
+      previous: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      result: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      session: OWNER,
+    });
+    await engine.fire('afterUpdate', 'sys_task', {
+      input: { id: 't1', data: { title: 'Call Acme today' } },
+      previous: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      result: { id: 't1', title: 'Call Acme today', assignee_id: 'u_a' },
+      session: OWNER,
+    });
+    expect(emitted).toEqual([]);
+  });
+
+  it('tells nobody on an unassignment, or on a seed replay that suppresses record-change automation', async () => {
+    const { emitted, messaging } = spyMessaging();
+    const engine = installed(() => messaging);
+    await engine.fire('afterUpdate', 'sys_task', {
+      input: { id: 't1', data: { assignee_id: null } },
+      previous: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      result: { id: 't1', title: 'Call Acme', assignee_id: null },
+      session: OWNER,
+    });
+    await engine.fire('afterInsert', 'sys_task', {
+      input: { data: { title: 'Seeded', assignee_id: 'u_a' } },
+      result: { id: 't9', title: 'Seeded', assignee_id: 'u_a' },
+      session: { isSystem: true, skipTriggers: true },
+    });
+    expect(emitted).toEqual([]);
+  });
+
+  it('a kernel with no messaging service, or a refused send, never fails the write; the refusal is said', async () => {
+    const warns: string[] = [];
+    const absent = installed(() => { throw new Error("service 'messaging' not registered"); });
+    await expect(absent.fire('afterInsert', 'sys_task', {
+      input: { data: { title: 'Call Acme', assignee_id: 'u_a' } },
+      result: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      session: OWNER,
+    })).resolves.toBeUndefined();
+    const refusing = installed(() => ({ emit: async () => { throw new Error('outbox down'); } }), { warn: (m) => warns.push(m) });
+    await expect(refusing.fire('afterInsert', 'sys_task', {
+      input: { data: { title: 'Call Acme', assignee_id: 'u_a' } },
+      result: { id: 't1', title: 'Call Acme', assignee_id: 'u_a' },
+      session: OWNER,
+    })).resolves.toBeUndefined();
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toContain('not notified');
+  });
+
+  it('taskAssigneeToNotify: with no pre-image, a write that names another assignee is a reassignment', () => {
+    expect(taskAssigneeToNotify('afterUpdate', { assignee_id: 'u_b' }, undefined, undefined, 'u_owner')).toBe('u_b');
+    expect(taskAssigneeToNotify('afterUpdate', { assignee_id: 'u_owner' }, undefined, undefined, 'u_owner')).toBeNull();
   });
 });
