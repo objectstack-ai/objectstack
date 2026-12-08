@@ -6299,6 +6299,23 @@ const es = {
     notFound: "\"{{name}}\" no está en esta lista.",
     retry: "Reintentar",
     refresh: "Actualizar",
+    holders: {
+      title: "Titulares del puesto",
+      add: "Añadir titular",
+      remove: "Quitar",
+      empty: "Nadie ocupa este puesto todavía.",
+      pickTitle: "Seleccione los miembros de la organización a los que asignar este puesto (quienes ya lo ocupan no aparecen)",
+      nameColumn: "Nombre",
+      emailColumn: "Correo electrónico",
+      noMembers: "Esta organización aún no tiene miembros que asignar.",
+      allMembersHold: "Todos los miembros de esta organización ya ocupan este puesto.",
+      membersFailed: "No se pudieron leer los miembros de esta organización.",
+      removeTitle: "¿Quitar a {{name}} de este puesto?",
+      removeBody: "{{name}} dejará de ocupar este puesto y de recibir los conjuntos de permisos que concede. Puede volver a añadirlo más adelante.",
+      addFailed: "No se pudo asignar. Inténtelo de nuevo.",
+      removeFailed: "No se pudo quitar. Inténtelo de nuevo.",
+      loadFailed: "No se pudieron leer los titulares de este puesto.",
+    },
   },
   element: {
     number: {

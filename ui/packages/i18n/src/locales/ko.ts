@@ -6134,6 +6134,23 @@ const ko = {
     notFound: "\"{{name}}\"은(는) 이 목록에 없습니다.",
     retry: "다시 시도",
     refresh: "새로 고침",
+    holders: {
+      title: "직책 보유자",
+      add: "보유자 추가",
+      remove: "제거",
+      empty: "아직 이 직책을 보유한 사람이 없습니다.",
+      pickTitle: "이 직책을 할당할 조직 구성원을 선택하세요(이미 이 직책을 보유한 사람은 목록에 없습니다)",
+      nameColumn: "이름",
+      emailColumn: "이메일",
+      noMembers: "이 조직에는 아직 할당할 구성원이 없습니다.",
+      allMembersHold: "이 조직의 모든 구성원이 이미 이 직책을 보유하고 있습니다.",
+      membersFailed: "이 조직의 구성원을 읽을 수 없습니다.",
+      removeTitle: "{{name}}을(를) 이 직책에서 제거할까요?",
+      removeBody: "{{name}}은(는) 더 이상 이 직책을 보유하지 않으며 이 직책이 부여하는 권한 집합도 받지 않습니다. 나중에 다시 추가할 수 있습니다.",
+      addFailed: "할당하지 못했습니다. 다시 시도하세요.",
+      removeFailed: "제거하지 못했습니다. 다시 시도하세요.",
+      loadFailed: "이 직책의 보유자를 읽을 수 없습니다.",
+    },
   },
   element: {
     number: {
