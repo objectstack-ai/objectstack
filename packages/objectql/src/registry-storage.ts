@@ -49,6 +49,7 @@ export interface StorageHost {
   readonly objectContributors: SchemaRegistry['objectContributors'];
   readonly objectKeysByShortName: SchemaRegistry['objectKeysByShortName'];
   readonly packageEnabledListeners: SchemaRegistry['packageEnabledListeners'];
+  readonly packageInstalledListeners: SchemaRegistry['packageInstalledListeners'];
   readonly packageUninstalledListeners: SchemaRegistry['packageUninstalledListeners'];
 }
 
@@ -153,6 +154,32 @@ export class StorageFacet {
         console.error(
           `[Registry] package "${id}" was enabled, but a listener bringing state derived from it current failed `
             + `(${(err as Error)?.message ?? err}) — that state may still read as it did while the package was disabled.`,
+        );
+      }
+    }
+  }
+
+  /** The body of `SchemaRegistry#onPackageInstalled`; the method's docblock there is its contract. */
+  static onPackageInstalled(this: Pick<StorageHost, 'packageInstalledListeners'>, listener: (packageId: string) => void): () => void {
+    this.packageInstalledListeners.add(listener);
+    return () => { this.packageInstalledListeners.delete(listener); };
+  }
+
+  /**
+   * [#40387] Tell every {@link onPackageInstalled} listener. Never throws: the
+   * body has registered, so a throwing listener must not read as a refused
+   * registration to the door that installed it. It is logged at `error`
+   * instead, because that listener's state now disagrees with the holders this
+   * registry serves while everything looks healthy.
+   */
+  static announcePackageInstalled(this: Pick<StorageHost, 'packageInstalledListeners'>, id: string): void {
+    for (const listener of this.packageInstalledListeners) {
+      try {
+        listener(id);
+      } catch (err) {
+        console.error(
+          `[Registry] package "${id}" was installed, but a listener bringing state derived from the holders of its names current failed `
+            + `(${(err as Error)?.message ?? err}) — that state may still read as it did before the package arrived, until the next restart.`,
         );
       }
     }
