@@ -1,0 +1,42 @@
+{
+  "zh-Hans": {
+    "label": "入门示例成员",
+    "description": "查看、新建并编辑公司、联系人与知识文章。"
+  },
+  "zh-Hant": {
+    "label": "入門範例成員",
+    "description": "查看、新建並編輯公司、聯絡人與知識文章。"
+  },
+  "es": {
+    "label": "Miembros de la aplicación de inicio",
+    "description": "Consulta, crea y edita empresas, contactos y artículos de ayuda."
+  },
+  "ar": {
+    "label": "أعضاء تطبيق البداية",
+    "description": "يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها."
+  },
+  "fr": {
+    "label": "Membres de l'application de démarrage",
+    "description": "Consulte, crée et modifie les entreprises, contacts et articles d'aide."
+  },
+  "pt-BR": {
+    "label": "Membros do aplicativo inicial",
+    "description": "Consulta, cria e edita empresas, contatos e artigos de ajuda."
+  },
+  "ru": {
+    "label": "Участники стартового приложения",
+    "description": "Просмотр, создание и изменение компаний, контактов и справочных статей."
+  },
+  "de": {
+    "label": "Starter-App-Mitglieder",
+    "description": "Liest, erstellt und bearbeitet Unternehmen, Kontakte und Hilfeartikel."
+  },
+  "ja": {
+    "label": "スターターのメンバー",
+    "description": "会社、連絡先、ヘルプ記事を閲覧・作成・編集します。"
+  },
+  "ko": {
+    "label": "스타터 구성원",
+    "description": "회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다."
+  }
+}

@@ -29,10 +29,12 @@ const REPO_ROOT = path.resolve(PKG_ROOT, '..', '..');
 const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx');
 const INDEX_TS = path.join(PKG_ROOT, 'src', 'index.ts');
 
-const TEMPLATE_DESCRIPTION_CONFIG =
-  'Companies, contacts and help articles, with tasks and notes from the platform in the menu.';
+const TEMPLATE_DESCRIPTION_CONFIG = 'An empty app, with tasks and notes from the platform in the menu.';
 const TEMPLATE_DESCRIPTION_MANIFEST =
-  'ObjectStack environment that starts with companies, contacts and help articles, with tasks and notes from the platform in the menu.';
+  'An empty ObjectStack environment, with tasks and notes from the platform in the menu.';
+// The Starter's objects and seeds have one source, the example package; the
+// Starter is the Blank's shell with it laid over (starter-compose.ts).
+const STARTER_APP = path.join(REPO_ROOT, 'examples', 'app-starter');
 
 let tmp: string;
 let projectDir: string;
@@ -43,7 +45,7 @@ beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-desc-'));
   printed = execFileSync(
     TSX,
-    [INDEX_TS, 'support-desk', '--template', 'blank', '--skip-install', '--skip-skills'],
+    [INDEX_TS, 'support-desk', '--template', 'starter', '--skip-install', '--skip-skills'],
     { cwd: tmp, stdio: 'pipe', encoding: 'utf8' },
   ).replace(/\u001b\[[0-9;]*m/g, '');
   projectDir = path.join(tmp, 'support-desk');
@@ -130,8 +132,8 @@ describe('scaffolded project description (#9263)', () => {
 // `src/data/`. So the next object added to the template fails this until the
 // summary in index.ts names it.
 describe('the scaffolder\'s closing summary names every object the template ships', () => {
-  const OBJECTS_DIR = path.join(PKG_ROOT, 'src', 'templates', 'blank', 'src', 'objects');
-  const DATA_INDEX = path.join(PKG_ROOT, 'src', 'templates', 'blank', 'src', 'data', 'index.ts');
+  const OBJECTS_DIR = path.join(STARTER_APP, 'src', 'objects');
+  const DATA_INDEX = path.join(STARTER_APP, 'src', 'data', 'index.ts');
 
   /** The printed block: the lines after the heading, up to the first blank line. */
   function summaryBlock(): string {
@@ -167,8 +169,8 @@ describe('the scaffolder\'s closing summary names every object the template ship
   it('names each template object in the printed Template line too', () => {
     // The line comes from the template registry's description, printed before
     // the files are written; it describes the same tree, so it is held to it.
-    const line = printed.split('\n').find((l) => l.trim().startsWith('Template: blank'));
-    expect(line, 'the scaffolder no longer prints "Template: blank — …"').toBeDefined();
+    const line = printed.split('\n').find((l) => l.trim().startsWith('Template: starter'));
+    expect(line, 'the scaffolder no longer prints "Template: starter — …"').toBeDefined();
     for (const label of templateObjectLabels()) {
       expect(line, `the Template line does not name ${label}, an object the template ships`).toMatch(
         new RegExp(`\\b${label}\\b`, 'i'),

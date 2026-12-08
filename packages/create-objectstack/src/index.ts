@@ -3,11 +3,14 @@
 /**
  * create-objectstack — scaffold a new ObjectStack environment.
  *
- * One template source: the bundled `blank` template. It lives at
+ * Two templates, one shell. `blank` is the bundled template at
  * `dist/templates/blank/` (copied from `src/templates/blank/` by tsup
- * `onSuccess`) and is cloned via recursive fs copy, which also restores the
- * placeholder names npm strips at publish (see TEMPLATE_FILE_ALIASES). Always
- * available offline.
+ * `onSuccess`), cloned via recursive fs copy, which also restores the
+ * placeholder names npm strips at publish (see TEMPLATE_FILE_ALIASES).
+ * `starter` (the default) is that shell with the platform's Starter app laid
+ * over it from its one source, the example package the build copies to
+ * `dist/starter-app/` (starter-compose.ts). Always available
+ * offline.
  *
  * There used to be a second category — remote content templates (`todo`,
  * `compliance`, `content`, `contracts`, `procurement`) fetched as a tarball
@@ -83,7 +86,8 @@ import {
   findStalePackageIdentity,
   stripRetiredManifestKeys,
 } from './rewrite-identity.js';
-import { lookupTemplate, templateNames } from './template-registry.js';
+import { DEFAULT_TEMPLATE, TEMPLATES, lookupTemplate, templateNames } from './template-registry.js';
+import { composeStarter, findStarterCollisions } from './starter-compose.js';
 import { readResolvedCliVersion, pinRuntimeImage } from './runtime-image.js';
 import { summarizeTree, describeEntry } from './created-summary.js';
 import {
@@ -104,6 +108,7 @@ import { checkProjectName, describeInvalidProjectName } from './package-name.js'
 import {
   applyLocaleChoice,
   askLocales,
+  askUntilAccepted,
   parseLocaleList,
   readTemplateLocales,
   suggestLocale,
@@ -507,6 +512,27 @@ function isInteractive(): boolean {
 
 const ALL_LOCALES_WORD = 'all';
 
+// The template question: each template by number or name, the recommended
+// one first and taken by an empty answer.
+async function askTemplateChoice(): Promise<string | null> {
+  const names = templateNames();
+  console.log(chalk.bold('  How should this project start?'));
+  Object.values(TEMPLATES).forEach((info, i) => {
+    console.log(`    ${i + 1}. ${chalk.white(info.label.padEnd(28))}${chalk.dim(info.description)}`);
+  });
+  return askUntilAccepted(
+    { input: process.stdin, output: process.stdout, say: (line) => console.log(line), refuse: printError },
+    `  Template [1]: `,
+    (answer) => {
+      if (answer === '') return names[0];
+      const byNumber = /^\d+$/.test(answer) ? names[Number(answer) - 1] : undefined;
+      const picked = byNumber ?? names.find((n) => n === answer.toLowerCase());
+      if (!picked) printError(`Not a template: ${answer}. Answer ${names.map((_, i) => i + 1).join(' or ')}.`);
+      return picked;
+    },
+  );
+}
+
 function describeLocales(locales: readonly string[], available: readonly TemplateLocale[]): string {
   if (locales.length === available.length) return `${locales.join(', ')} (all), default ${locales[0]}`;
   return `${locales.join(', ')}, default ${locales[0]}`;
@@ -521,8 +547,7 @@ const program = new Command()
   .argument('[name]', 'Environment name (defaults to current directory name)')
   .option(
     '-t, --template <template>',
-    `Template: ${templateNames().join(', ')}`,
-    'blank',
+    `Template: ${templateNames().join(', ')}. Asked on a terminal when absent; ${DEFAULT_TEMPLATE} otherwise`,
   )
   .option(
     '--locale <tags>',
@@ -535,14 +560,19 @@ const program = new Command()
   // rejection is still a diagnosed failure, never an unhandled one.
   .action(async (
     name: string | undefined,
-    options: { template: string; locale?: string; skipInstall?: boolean; skipSkills?: boolean },
+    options: { template?: string; locale?: string; skipInstall?: boolean; skipSkills?: boolean },
   ) => {
     console.log('');
     for (const line of renderVersionBanner(readCliVersion())) console.log(line);
 
     printHeader('New Environment');
 
-    const lookup = lookupTemplate(options.template);
+    // A run that names no template is asked on a terminal, after every
+    // refusal that needs no answer; anywhere else it gets the Starter, the
+    // project every run got before the question existed.
+    const askTemplate = options.template === undefined && isInteractive();
+    options.template ??= DEFAULT_TEMPLATE;
+    let lookup = lookupTemplate(options.template);
     if (lookup.kind !== 'found') {
       if (lookup.kind === 'retired') {
         // A returning user typed a name that used to work. Say what happened to
@@ -559,7 +589,7 @@ const program = new Command()
       console.log(chalk.dim(`  Available: ${templateNames().join(', ')}`));
       process.exit(1);
     }
-    const template = lookup.template;
+    let template = lookup.template;
 
     const cwd = process.cwd();
     const projectName = name || path.basename(cwd);
@@ -634,7 +664,7 @@ const program = new Command()
 
     printKV('Environment', projectName);
     printKV('Namespace', namespace);
-    printKV('Template', `${options.template} — ${template.description}`);
+    if (!askTemplate) printKV('Template', `${options.template} — ${template.description}`);
     printKV('Directory', targetDir);
     if (availableLocales.length > 0 && !askLanguages) printKV('Languages', describeLocales(locales, availableLocales));
     console.log('');
@@ -662,9 +692,16 @@ const program = new Command()
       // the refusal leaves the directory exactly as it was. Without it a run
       // with no name in an existing project replaced its README.md and
       // package.json and exited 0.
+      // Before the template question, the Starter's files are checked: they
+      // are every file either answer writes.
       const collisions = targetWasEmpty
         ? []
-        : findTemplateCollisions(bundledTemplateDir(template.source.dir), targetDir);
+        : [
+            ...new Set([
+              ...findTemplateCollisions(bundledTemplateDir(template.source.dir), targetDir),
+              ...(template.starterApp ? findStarterCollisions(BUNDLED_TEMPLATES_DIR, targetDir) : []),
+            ]),
+          ];
       if (collisions.length > 0) {
         printError(
           `Directory is not empty and the template would overwrite ${collisions.length} existing ` +
@@ -678,6 +715,21 @@ const program = new Command()
           ),
         );
         process.exit(1);
+      }
+
+      if (askTemplate) {
+        const answer = await askTemplateChoice();
+        if (!answer) {
+          console.log('');
+          printError('Cancelled. Nothing was written.');
+          process.exit(130);
+        }
+        options.template = answer;
+        lookup = lookupTemplate(options.template);
+        if (lookup.kind === 'found') template = lookup.template;
+        console.log('');
+        printKV('Template', `${options.template} — ${template.description}`);
+        console.log('');
       }
 
       if (askLanguages) {
@@ -700,7 +752,12 @@ const program = new Command()
 
       fs.mkdirSync(targetDir, { recursive: true });
 
-      const createdFiles = loadBundled(template.source.dir, targetDir);
+      const createdFiles = new Set(loadBundled(template.source.dir, targetDir));
+      if (template.starterApp) {
+        for (const file of composeStarter(BUNDLED_TEMPLATES_DIR, targetDir)) createdFiles.add(file);
+        // The Blank's files in a directory the Starter replaced are gone.
+        for (const file of createdFiles) if (!fs.existsSync(path.join(targetDir, file))) createdFiles.delete(file);
+      }
 
       rewriteProjectIdentity(targetDir, projectName, namespace, pm);
       if (availableLocales.length > 0) applyLocaleChoice(targetDir, locales);
@@ -710,7 +767,7 @@ const program = new Command()
       // a list printed here cannot name anything either of them creates,
       // which is precisely how the previous summary came to omit AGENTS.md,
       // both lockfiles and ~1.9 MB of agent instructions.
-      printSuccess(`Template files written (${createdFiles.length})`);
+      printSuccess(`Template files written (${createdFiles.size})`);
       console.log('');
 
       // Hoisted: the skills step below reads its catalog out of what this
@@ -775,17 +832,21 @@ const program = new Command()
       console.log('');
 
       // What the project holds on day one, so the first `dev` run is not a
-      // surprise: the bundled template's companies, contacts and help articles
-      // (the platform's Starter app, as source) with the sample articles it
-      // seeds, and the platform's tasks and notes in its menu.
-      // `blank-template-starter-parity.test.ts` holds these lines to the
-      // template's tree, and `scaffold-description.test.ts` holds the printed
-      // block to the template's object files: an object added there fails it
-      // until a line here names it.
+      // surprise. The Starter: the platform's Starter app as source, with its
+      // sample rows and its dashboard, and the platform's tasks and notes in
+      // its menu; the Blank: the menu alone. `scaffold-description.test.ts`
+      // holds the Starter's block to its object files: an object added there
+      // fails it until a line here names it.
       console.log(chalk.bold('  Your project starts with:'));
-      console.log(chalk.dim('    Companies and Contacts   src/objects/, with their lists in src/views/'));
-      console.log(chalk.dim('    Articles                 src/objects/ and src/views/, with sample help articles in src/data/'));
-      console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/main.app.ts"));
+      if (template.starterApp) {
+        console.log(chalk.dim('    Companies and Contacts   src/objects/, with their lists in src/views/ and sample rows in src/data/'));
+        console.log(chalk.dim('    Articles                 src/objects/ and src/views/, with sample help articles in src/data/'));
+        console.log(chalk.dim('    Overview                 a dashboard of companies and contacts, in src/dashboards/'));
+        console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/starter.app.ts"));
+      } else {
+        console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/main.app.ts"));
+        console.log(chalk.dim('    No objects of your own yet: add one with `npx objectstack generate object NAME`'));
+      }
       console.log('');
 
       console.log(chalk.bold('  Next steps:'));

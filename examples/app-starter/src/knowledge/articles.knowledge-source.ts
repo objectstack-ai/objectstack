@@ -3,7 +3,7 @@
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 
 /**
- * The published help articles, searchable by meaning (ADR-0161 K4).
+ * The published help articles, searchable by meaning.
  *
  * Served only where knowledge retrieval is enabled. A deployment with no
  * embedder holds this source unserved: it builds no index, sends nothing

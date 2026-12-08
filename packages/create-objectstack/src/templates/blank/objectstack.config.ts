@@ -9,9 +9,11 @@ import * as skills from './src/skills';
 import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
-import { articles } from './src/data';
-import { translationBundle } from './src/translations';
-import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source';
+// Sample rows, knowledge sources and translations are not directories
+// `objectstack generate` writes into; their barrels are read the same way.
+import * as data from './src/data/index.js';
+import * as knowledge from './src/knowledge/index.js';
+import * as translations from './src/translations/index.js';
 
 // Every value a barrel exports, as the list a stack key takes: typed by what
 // the barrel exports, and an empty list while it exports nothing yet.
@@ -29,8 +31,8 @@ export default defineStack({
     namespace: 'blank',
     version: '0.1.0',
     type: 'app',
-    name: 'Blank Starter',
-    description: 'Companies, contacts and help articles, with tasks and notes from the platform in the menu.',
+    name: 'Blank',
+    description: 'An empty app, with tasks and notes from the platform in the menu.',
     // Protocol compatibility range: the metadata-protocol major this app is
     // authored against. The runtime checks it before it loads anything, so a
     // runtime outside the range refuses this app at the boundary with the exact
@@ -87,20 +89,16 @@ export default defineStack({
   permissions: exportsOf(permissions),
   datasets: exportsOf(datasets),
 
-  // The sample rows are listed by name, not wired as a directory:
-  // `objectstack generate` writes no seed, so a seed you add is loaded once
-  // you list it here too.
-  //
   // Sample rows (src/data/): each boot inserts a row that is missing and
-  // leaves one that exists as it is.
-  data: [articles],
+  // leaves one that exists as it is. A list written in place, so a seed kept
+  // outside src/data/ can be listed beside them.
+  data: [...Object.values(data)],
 
-  // The help articles as a knowledge source (src/knowledge/), listed by name
-  // like the sample rows. It needs no entry in `requires`: the source itself
-  // brings the knowledge service, which serves it only once an embedder
-  // provider is saved in Settings and the server restarted. Until then the
-  // source is held, and nothing is indexed or sent anywhere.
-  knowledgeSources: [ArticlesKnowledge],
+  // Knowledge sources (src/knowledge/). One needs no entry in `requires`: the
+  // source itself brings the knowledge service, which serves it only once an
+  // embedder provider is saved in Settings and the server restarted. Until
+  // then the source is held, and nothing is indexed or sent anywhere.
+  knowledgeSources: Object.values(knowledge),
 
   // The languages chosen when this project was created, written out: the
   // Console's language menu offers only the languages listed here, and
@@ -114,9 +112,9 @@ export default defineStack({
     fallbackLocale: 'en',
   },
 
-  // The translations (src/translations/, one file per language), listed by
-  // name like the sample rows: `objectstack generate` writes the source
-  // language only, so a label it adds is untranslated until you add it to
-  // each language's file — `pnpm i18n:check` lists what is missing.
-  translations: [translationBundle],
+  // The translations (src/translations/, one file per language, put into one
+  // bundle): `objectstack generate` writes the source language only, so a
+  // label it adds is untranslated until you add it to each language's file —
+  // `pnpm i18n:check` lists what is missing.
+  translations: Object.values(translations),
 });

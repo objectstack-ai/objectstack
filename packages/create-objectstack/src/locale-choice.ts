@@ -118,7 +118,9 @@ export function parseLocaleList(input: string, available: readonly TemplateLocal
     if (!tag) unknown.push(word);
     else if (!locales.includes(tag)) locales.push(tag);
   }
-  if (unknown.length > 0 || locales.length === 0) return { ok: false, unknown: unknown.length ? unknown : [input] };
+  // No word at all (`--locale ,`) is refused with nothing to name: the caller
+  // says the list names no language rather than quoting the separators.
+  if (unknown.length > 0 || locales.length === 0) return { ok: false, unknown };
   return { ok: true, locales };
 }
 
@@ -286,8 +288,10 @@ function rewriteReadmeLanguages(
   const after = md.slice(start + 1).search(/^## /m);
   const end = after < 0 ? md.length : start + 1 + after;
 
-  // The example of a language to add back: one this project dropped.
-  const example = dropped[0] ?? { tag: 'ja', ident: 'ja' };
+  // The example of a language to add back: one this project dropped. With
+  // none dropped (every language, in another order) there is nothing to add
+  // back, and the steps are left out rather than name a language it has.
+  const example = dropped[0];
   const copyFrom = locales.includes(SOURCE_LOCALE) ? `${SOURCE_LOCALE}.translation.ts` : `${locales[0]}.translation.ts`;
   const hasSource = locales.includes(SOURCE_LOCALE);
   const one = locales.length === 1;
@@ -321,17 +325,21 @@ function rewriteReadmeLanguages(
         'every label is translated.',
     ),
     '',
-    ...wrapParagraph(`To add another language the platform ships (\`${example.tag}\`, …):`),
-    '',
-    ...wrapParagraph(
-      `1. Copy \`${copyFrom}\` in \`src/translations/\` to \`${example.tag}.translation.ts\`, ` +
-        `rename its export to \`${example.ident}\` and translate its labels. Add its import and ` +
-        'its entry to `src/translations/index.ts`.',
-      '   ',
-    ),
-    ...wrapParagraph(`2. Add its tag (\`'${example.tag}'\`) to \`supportedLocales\` in \`objectstack.config.ts\`.`, '   '),
-    '3. Run `pnpm i18n:check` and `pnpm validate`.',
-    '',
+    ...(example
+      ? [
+          ...wrapParagraph(`To add another language the platform ships (\`${example.tag}\`, …):`),
+          '',
+          ...wrapParagraph(
+            `1. Copy \`${copyFrom}\` in \`src/translations/\` to \`${example.tag}.translation.ts\`, ` +
+              `rename its export to \`${example.ident}\` and translate its labels. Add its import and ` +
+              'its entry to `src/translations/index.ts`.',
+            '   ',
+          ),
+          ...wrapParagraph(`2. Add its tag (\`'${example.tag}'\`) to \`supportedLocales\` in \`objectstack.config.ts\`.`, '   '),
+          '3. Run `pnpm i18n:check` and `pnpm validate`.',
+          '',
+        ]
+      : []),
     '',
   ].join('\n');
   fs.writeFileSync(readmePath, md.slice(0, start) + section + md.slice(end));
@@ -413,6 +421,28 @@ export async function askLocales(
   io.say('    Only these are generated; the first is the default. Comma-separated, or "all".');
   const width = Math.max(...available.map((l) => l.tag.length)) + 2;
   for (const { tag } of available) io.say(`    ${tag.padEnd(width)}${nativeLanguageName(tag)}`);
+  return askUntilAccepted(io, `  Languages [${suggestion}]: `, (answer) => {
+    const verdict = parseLocaleList(answer || suggestion, available);
+    if (verdict.ok) return verdict.locales;
+    io.refuse(
+      verdict.unknown.length > 0
+        ? `Not a language this template ships: ${verdict.unknown.join(', ')}`
+        : 'Name at least one language, or "all".',
+    );
+    return undefined;
+  });
+}
+
+/**
+ * Ask `prompt` until `accept` takes the trimmed answer (it refuses one by
+ * returning `undefined`, after saying why). `null` when the person cancels
+ * (Ctrl+C, Ctrl+D) or the input ends: the caller writes nothing.
+ */
+export async function askUntilAccepted<T>(
+  io: QuestionIO,
+  prompt: string,
+  accept: (answer: string) => T | undefined,
+): Promise<T | null> {
   const rl = createInterface({ input: io.input, output: io.output, terminal: Boolean((io.input as { isTTY?: boolean }).isTTY) });
   // Ctrl+C on a terminal emits SIGINT on the interface; closing it rejects the
   // pending question with the same AbortError the end of input does.
@@ -422,14 +452,12 @@ export async function askLocales(
   const closed = new Promise<null>((resolve) => rl.once('close', () => resolve(null)));
   try {
     for (;;) {
-      const asked = rl.question(`  Languages [${suggestion}]: `);
+      const asked = rl.question(prompt);
       asked.catch(() => undefined); // its rejection is read below, or lost to the close
       const raw = await Promise.race([asked, closed]);
       if (raw === null) return null;
-      const answer = raw.trim();
-      const verdict = parseLocaleList(answer || suggestion, available);
-      if (verdict.ok) return verdict.locales;
-      io.refuse(`Not a language this template ships: ${verdict.unknown.join(', ')}`);
+      const accepted = accept(raw.trim());
+      if (accepted !== undefined) return accepted;
     }
   } catch (err) {
     if (isAbort(err)) return null;

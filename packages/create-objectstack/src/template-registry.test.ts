@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import {
   TEMPLATES,
   RETIRED_TEMPLATES,
+  DEFAULT_TEMPLATE,
   lookupTemplate,
   templateNames,
 } from './template-registry.js';
@@ -23,9 +24,12 @@ import {
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('template catalog', () => {
-  it('offers exactly the bundled blank template', () => {
-    expect(templateNames()).toEqual(['blank']);
+  it('offers the Starter app first, then the empty Blank, both from the bundled shell', () => {
+    expect(templateNames()).toEqual(['starter', 'blank']);
+    expect(DEFAULT_TEMPLATE).toBe('starter');
+    expect(TEMPLATES.starter).toMatchObject({ source: { kind: 'bundled', dir: 'blank' }, starterApp: true });
     expect(TEMPLATES.blank.source).toEqual({ kind: 'bundled', dir: 'blank' });
+    expect(TEMPLATES.blank.starterApp).toBeUndefined();
   });
 
   // The defect this card fixes, stated as the invariant that would have caught
