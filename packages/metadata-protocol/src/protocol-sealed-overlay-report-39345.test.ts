@@ -10,9 +10,11 @@
  *     delete — the delete naming no package is refused while the holder
  *     ships the name (pinned on a booted kernel in
  *     `packages/runtime/src/domains/meta-sealed-leftover-doc-39345.test.ts`);
- *  2. [#39652] a row the delete door refuses (`packagedBaseRefusal`, e.g. a
- *     `hook`) is told it stays at rest with no delete prescribed; a row the
- *     door removes (a merge-at-read type) keeps its remedy word for word;
+ *  2. [#39652] a row whose package-less delete `deleteMetaItem` refuses on
+ *     the kernel it runs on (`refusesPackagelessRemoval`: a `hook` on both
+ *     kernels, a `job` on an environment kernel only) is told it stays at rest
+ *     with no delete prescribed; a row the delete removes (a merge-at-read
+ *     type; a `job` on a host-config kernel) keeps its remedy word for word;
  *  3. {@link sealedOverlayRowOf} finds the holder only in that one cell: a
  *     type with no override channel, two enabled holders, a writable holder
  *     and no holder each answer the bare row; a disabled second holder does
