@@ -275,6 +275,17 @@ export interface IdentityImportDeps {
    */
   getMetaItem?(ref: { type: string; name: string }): Promise<any>;
   phoneNumberEnabled(): boolean;
+  /**
+   * Can an email row take the invite path — does mail actually LEAVE this
+   * deployment right now? Wire it to `AuthManager.isEmailDeliveryLive()`, the
+   * one deliverability rule the sign-up gate, the served `emailDelivery` flag
+   * and the invitation outcome read: the wired service's own `isConfigured()`,
+   * asked per request. ⛔ Not "is an email service object wired"
+   * (`isEmailServiceAvailable()` / `hasEmailTransport()`): that is true on
+   * every default boot, whose stock transport logs instead of sending, so
+   * `auto` would never fall back to a one-time password and `invite` would
+   * never refuse up front — every row "invited", nobody able to sign in.
+   */
   emailServiceAvailable(): boolean;
   /**
    * #2780 — can phone-only rows take the SMS-invite path? True when the
@@ -709,6 +720,9 @@ export async function runAdminImportUsers(
   if (matchBy === 'phone' && !deps.phoneNumberEnabled()) {
     return fail(400, 'PHONE_NOT_ENABLED', 'matchBy "phone" requires the phoneNumber auth plugin (auth.plugins.phoneNumber)');
   }
+  // Reachability by email is LIVE delivery (see the dep's doc), so on a
+  // deployment whose mail does not leave, `auto` hands email rows a one-time
+  // password and `invite` is refused below.
   const emailInviteOk = deps.emailServiceAvailable();
   const smsInviteOk = deps.smsInviteAvailable();
   if (policy === 'invite' && !emailInviteOk && !smsInviteOk) {

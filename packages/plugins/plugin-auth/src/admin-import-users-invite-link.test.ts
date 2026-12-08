@@ -86,6 +86,8 @@ async function bootManager(): Promise<{ manager: AuthManager; sent: SentMail[] }
   } as never);
   const sent: SentMail[] = [];
   manager.setEmailService({
+    // Mail leaves this deployment: the import invites only where delivery is live.
+    isConfigured: () => true,
     sendTemplate: async (input: SentMail) => {
       sent.push(input);
       return { status: 'sent' };

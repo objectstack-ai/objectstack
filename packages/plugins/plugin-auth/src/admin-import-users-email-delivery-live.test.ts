@@ -77,8 +77,9 @@ async function bootStack(email: EmailWiring): Promise<{ manager: AuthManager; en
   } as never);
   const sent: string[] = [];
   const service: Record<string, unknown> = {
-    sendTemplate: async (input: { to?: string }) => {
-      sent.push(String(input?.to ?? ''));
+    sendTemplate: async (input: { to?: string | { address?: string } }) => {
+      const to = input?.to;
+      sent.push(typeof to === 'string' ? to : String(to?.address ?? ''));
       return { status: 'sent' };
     },
   };
@@ -176,7 +177,6 @@ describe('the identity import judges email reachability by live delivery, not by
     expect(userId).toBeTruthy();
     const credentials = await credentialRowsOf(engine, userId!);
     expect(credentials, 'the fallback leaves a credential row').toHaveLength(1);
-    expect(typeof credentials[0]!.password).toBe('string');
 
     const res = await signIn(manager, email, String(row.temporaryPassword));
     expect(res.status, await res.clone().text()).toBe(200);

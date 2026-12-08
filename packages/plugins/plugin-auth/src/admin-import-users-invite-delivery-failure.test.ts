@@ -98,6 +98,8 @@ beforeAll(async () => {
     plugins: { admin: true },
   } as never);
   manager.setEmailService({
+    // Mail leaves this deployment: the import invites only where delivery is live.
+    isConfigured: () => true,
     sendTemplate: async (input: SentMail) => {
       attempts.push(input);
       const answer = answers.get(input.to.address) ?? 'sent';

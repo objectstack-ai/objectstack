@@ -106,6 +106,8 @@ async function bootManager(emailAndPassword?: Record<string, unknown>): Promise<
   let gate: Promise<void> | undefined;
   let onEntered: (() => void) | undefined;
   manager.setEmailService({
+    // Mail leaves this deployment: the import invites only where delivery is live.
+    isConfigured: () => true,
     sendTemplate: async (input: SentMail) => {
       if (input.template === 'auth.account_invitation' && gate) {
         onEntered?.();
