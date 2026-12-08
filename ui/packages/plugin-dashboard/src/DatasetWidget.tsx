@@ -111,7 +111,7 @@ import {
 import { DrillDownDrawer, type DrillDownNotice } from './DrillDownDrawer';
 import { DatasetQueryCoalescerContext } from './datasetQueryBatch';
 import { metricDrillFilter, readMeasureDrillScope } from './metricDrill';
-import { sharedMeasureDrillScope, scopeDrillFilter } from './measureDrill';
+import { sharedMeasureDrillScope, scopeDrillFilter, nestWidgetFilterPaths } from './measureDrill';
 import { measuredFieldsOf } from './drillConditions';
 import { specDefaultWidgetType } from './widgetDispatch';
 import { DASHBOARD_WIDGET_MULTI_MEASURE_TYPES } from '@objectstack/spec/ui';
@@ -1516,6 +1516,12 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const canDrill = !!drillObject
     && (drillDims.length > 0 || !!drillRanges?.length)
     && datasetDrillPathsResolvable(drillDims, dimensionFields);
+  // objectstack#40381 — the widget filter as the drill list reads it: a
+  // `relationship.field` key the dataset query served through `include` is
+  // written as the nested-relation condition, as a path dimension is. A path
+  // that cannot be written so opens the localized notice instead of a list
+  // that refuses its own query (`nestWidgetFilterPaths`).
+  const drillWidgetFilter = nestWidgetFilterPaths(runtimeFilter);
   // objectstack-ai/objectstack#30615 — a drill stands for the MEASURES the
   // clicked mark or cell shows: a chart mark its series' measure, a cross-tab
   // cell its column's, a table row every measure it holds. It opens only when
@@ -1536,7 +1542,11 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       ...measuredFieldsOf(scope),
     ]));
     const request = ++drillRequest.current;
-    const scopedFilter = scopeDrillFilter(runtimeFilter, scope);
+    if (drillWidgetFilter.status === 'unavailable') {
+      setDrill({ title: drillTitle, notice: 'unavailable' });
+      return;
+    }
+    const scopedFilter = scopeDrillFilter(drillWidgetFilter.filter, scope);
     // A dimension whose field is a `relationship.field` path drills as one
     // nested-relation condition (`{ account: { owner: VALUE } }`), which the
     // server matches in the database; no related id is read here. Each hop's
@@ -1661,19 +1671,25 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // chart and table drills open. `null` means the list could not be proven
     // to match the number (see `./metricDrill`), and the tile then offers no
     // click at all: its markup stays exactly the no-click markup.
+    // A widget filter whose relationship path cannot be written nested
+    // (objectstack#40381) opens the localized notice on a tile that would
+    // otherwise drill, never a list that refuses its own query.
+    const tileMeasureScope = readMeasureDrillScope(state, tileMeasure);
     const tileDrillFilter = metricDrillFilter({
       object: drillObject,
-      measureScope: readMeasureDrillScope(state, tileMeasure),
-      runtimeFilter,
+      measureScope: tileMeasureScope,
+      runtimeFilter: drillWidgetFilter.status === 'resolved' ? drillWidgetFilter.filter : undefined,
       ranges: drillRanges?.[0],
     });
-    const openTileDrill = tileDrillFilter
-      ? () => setDrill({
-        filter: tileDrillFilter,
-        title: heading?.title || measureLabel,
-        columns: measuredFieldsOf(readMeasureDrillScope(state, tileMeasure)),
-      })
-      : undefined;
+    const openTileDrill = !tileDrillFilter
+      ? undefined
+      : drillWidgetFilter.status === 'unavailable'
+        ? () => setDrill({ title: heading?.title || measureLabel, notice: 'unavailable' })
+        : () => setDrill({
+          filter: tileDrillFilter,
+          title: heading?.title || measureLabel,
+          columns: measuredFieldsOf(tileMeasureScope),
+        });
     const tileDrillProps = openTileDrill
       ? {
           role: 'button' as const,
