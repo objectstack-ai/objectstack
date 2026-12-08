@@ -324,12 +324,10 @@ export interface ExpressionRefusalParams {
    * its object). Every param is that comparison's own, wherever else the
    * source faults the Timestamp typing first (`'Due: ' + record.due_date ==
    * 'x' && record.due_date < record.title` names `<`): `operator` is its
-   * operator — an ordering, or the `==` / `!=` the #32595 walk keeps where a
-   * date field is equated with such a counterpart beside a fault the Timestamp
-   * typing meets (`'Due: ' + record.due_date == 'x' && record.due_date ==
-   * record.title`); `operands` are its operand types as the
-   * Timestamp typing spells them (`google.protobuf.Timestamp > string`); and
-   * `reference` is its text counterpart as written, present only where that
+   * operator, always an ordering (`<` `<=` `>` `>=`) — an equality of a date
+   * field with text is never served this code (#38959 remainder (b));
+   * `operands` are its operand types as the Timestamp typing spells them
+   * (`google.protobuf.Timestamp > string`); and `reference` is its text counterpart as written, present only where that
    * counterpart is a text field read (`record.title`, an index read by its
    * member spelling, a bare `title` in a flow condition) — absent for computed
    * text (`isoDate(today())`), whatever other text field the source reads.
