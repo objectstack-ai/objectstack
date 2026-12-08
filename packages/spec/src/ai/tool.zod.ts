@@ -35,7 +35,11 @@ import {
 // ==========================================
 
 /**
- * Keys REMOVED from `ToolSchema`'s shape — the rejection carries the upgrade
+ * Keys `ToolSchema`'s shape does not declare, each with the prescription its
+ * strict refusal carries (`strictObject`'s `guidance` slot, which takes any
+ * undeclared key). Most rows are keys REMOVED from the shape; `effect` is not
+ * one of those but a policy key that has not joined yet (its row says so).
+ * The rejection carries the upgrade
  * prescription, because the parse error is the one channel every consumer bumping
  * `@objectstack/spec` is guaranteed to hit (pattern of `object.zod.ts`'s
  * `UNKNOWN_KEY_GUIDANCE`, ADR-0049 enforce-or-remove). A key retired in place is
@@ -214,6 +218,14 @@ const ToolBindingInputValueSchema = lazySchema(() => z.union([
 ], { error: () => `Invalid binding input value: ${SCALAR_CONSTANT_RULE}` })
   .describe('Where one input of the target comes from: a scalar constant, { param: NAME }, or { context: "current_user" }'));
 
+/**
+ * `binding.input`: the target's inputs, each mapped to its source. Its KEYS
+ * are not judged at parse: whether a key names a real input of the target,
+ * and whether `recordId` is an input a binding may fix or map at all ("Not
+ * decided by this amendment" point 17), is the tool-record door's to decide
+ * and enforce, since only that door resolves the target. Until it does, any
+ * non-empty key parses, `recordId` included, and that is no ruling on it.
+ */
 const ToolBindingInputSchema = lazySchema(() => z
   .record(z.string().min(1), ToolBindingInputValueSchema)
   .describe('Inputs of the target, each mapped to its source. Holds no expression, template or condition: a mapping that needs one binds a flow'));
@@ -273,10 +285,18 @@ const BINDINGLESS_TOOL_PRESCRIPTION =
 
 /**
  * Whether a record is the platform's own: a record the metadata service's
- * platform registration stamped (`_provenance: 'platform'`, set only by
- * `register(…, { origin: 'platform' })` and refused or stripped at every
- * other door). The boot mirror of the platform's own tools is such a record,
- * so it stands outside the authored-record rules below by provenance (A4).
+ * platform registration stamped (`_provenance: 'platform'`, written only by
+ * `register(…, { origin: 'platform' })`). Such a record stands outside the
+ * authored-record rules below by provenance (A4); the boot mirror of the
+ * platform's own tools is meant to be one, once it registers with that origin.
+ *
+ * Where the stamp is trusted: the doors that store a record strip it (the save
+ * door before its parse, every store write but the platform registration) or
+ * refuse it (the artifact door); the stack parse refuses it on every tool
+ * record a stack carries (`tool-platform-stamp.ts`), so `defineStack`,
+ * `os validate` and `os build` never let it waive these rules. A bare parse of
+ * one record, `defineTool` included, trusts it: this schema must, or the
+ * stored platform rows it exempts would be refused when read back.
  */
 function isPlatformToolRecord(record: { _provenance?: unknown }): boolean {
   return record._provenance === 'platform';
@@ -398,9 +418,12 @@ function refineToolRecord(
  *
  * A record names the action or flow it runs, and a record without one is
  * refused at parse with the ruled prescription. The platform's own records —
- * the boot mirror of the tools the platform registers, stamped
- * `_provenance: 'platform'` by the metadata service's platform registration —
- * stand outside that rule and the reserved-name rule by provenance. No tool
+ * records the metadata service's platform registration stamps
+ * `_provenance: 'platform'` — stand outside that rule and the reserved-name
+ * rule by provenance; the stack parse refuses the stamp on an authored record
+ * ({@link isPlatformToolRecord} says where it is trusted). `defineTool` is the
+ * authoring constructor and applies every rule: a platform tool definition is
+ * not built through it. No tool
  * record runs yet: the tool-record door that resolves a binding is the next
  * card of ADR-0109's M2, and until it ships the describe text below keeps
  * saying so (A1, "Docs follow the runtime").
@@ -511,6 +534,11 @@ export type Tool = z.input<typeof ToolSchema>;
  *       status: { type: 'string', enum: ['pending', 'shipped', 'delivered'] },
  *     },
  *     required: ['customerId'],
+ *   },
+ *   binding: {
+ *     type: 'flow',
+ *     name: 'search_orders',
+ *     input: { customer_id: { param: 'customerId' }, status: { param: 'status' } },
  *   },
  * });
  * ```

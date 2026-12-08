@@ -84,6 +84,7 @@ import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-
 import { PermissionSetSchema, findHierarchyScopeGrants } from './security/permission.zod';
 import { judgePermissionSetOwnerBinding } from './security/permission-set-owner-binding';
 import { judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from './kernel/collection-item-owner-stamp';
+import { refuseAuthoredToolPlatformStamp } from './ai/tool-platform-stamp';
 import { CapabilityDeclarationSchema } from './security/capabilities';
 import { SharingRuleSchema } from './security/sharing.zod';
 import { QueueSchema } from './security/queue.zod';
@@ -2410,6 +2411,7 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
 }).superRefine(applyApiEndpointGates)
   .superRefine(applyPermissionSetOwnerBindingGate)
   .superRefine(applyCollectionItemOwnerStampGate)
+  .superRefine(refuseAuthoredToolPlatformStamp)
   .superRefine(applyControlledByParentExtensionGate));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;

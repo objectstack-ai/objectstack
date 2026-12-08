@@ -4,6 +4,7 @@ import {
   defineTool,
   type Tool,
 } from './tool.zod';
+import { composeStacks, defineStack, ObjectStackDefinitionSchema } from '../stack.zod';
 
 describe('ToolSchema', () => {
   it('should accept minimal tool', () => {
@@ -410,5 +411,71 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f' }, [key]: key === 'effect' ? 'read' : true });
     expect(issues[0]!.code).toBe('unrecognized_keys');
     expect(issues[0]!.message).toContain(`\`tool.${key}\``);
+  });
+});
+
+// ── The same rules through the stack parse (`defineStack`, `os validate`,
+// `os build`) ── A stack's `tools` are judged by `ToolSchema`, so a bindingless
+// record is refused at its position in the stack. And the stack refuses a tool
+// record that carries `_provenance: 'platform'` (`tool-platform-stamp.ts`): the
+// exemption that stamp buys in `ToolSchema` is the platform registration's
+// alone, so an authored stack never validates green on it.
+
+describe('a stack\'s tool records (ADR-0109 amendment A4)', () => {
+  const manifest = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, name: id, namespace: 'crm', version: '1.0.0', type: 'app' as const, ...extra,
+  });
+  const record = {
+    name: 'qualify_lead',
+    label: 'Qualify Lead',
+    description: 'Qualifies a lead',
+    parameters: { type: 'object', properties: {} },
+  };
+  const bound = { ...record, binding: { type: 'flow', name: 'lead_qualification' } };
+  const issuesOf = (stack: unknown) => {
+    const result = ObjectStackDefinitionSchema.safeParse(stack);
+    return result.success ? [] : result.error.issues.map((i) => [i.path.join('.'), i.message] as const);
+  };
+
+  it('refuses a bindingless record at `tools[0].binding`, naming both forms', () => {
+    const issues = issuesOf({ manifest: manifest('com.acme.crm'), tools: [record] });
+    expect(issues.map(([path]) => path)).toEqual(['tools.0.binding']);
+    expect(issues[0]![1]).toContain("type: 'action'");
+    expect(issues[0]![1]).toContain("type: 'flow'");
+    // CONTROL: the same record with a binding parses.
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [bound] })).toEqual([]);
+  });
+
+  it('refuses `_provenance: \'platform\'` on a tool record at that key, in the artifact door\'s words', () => {
+    // Bindingless and under a platform tool's name: `ToolSchema` alone exempts
+    // it, so the stamp's refusal is the only issue the stack raises.
+    const forged = { ...record, name: 'query_records', _provenance: 'platform' };
+    expect(ToolSchema.safeParse(forged).success).toBe(true);
+    const issues = issuesOf({ manifest: manifest('com.acme.crm'), tools: [forged] });
+    expect(issues).toEqual([[
+      'tools.0._provenance',
+      "tool 'query_records' carries _provenance: 'platform': 'platform' is set only by the metadata "
+        + "service's own platform registration; remove `_provenance` from the item (the door stamps the "
+        + 'provenance itself).',
+    ]]);
+    // A bound record under its own name is refused for the stamp too.
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [{ ...bound, _provenance: 'platform' }] })
+      .map(([path]) => path)).toEqual(['tools.0._provenance']);
+    // CONTROL: any other provenance is an authored record, judged by `ToolSchema` alone.
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [{ ...bound, _provenance: 'package' }] })).toEqual([]);
+  });
+
+  it('refuses the stamp on a tool record inside a `packages[]` body, at that body\'s position', () => {
+    const artifact = (stamp?: string) => composeStacks([
+      defineStack({ manifest: manifest('com.acme.crm'), tools: [{ ...bound, ...(stamp ? { _provenance: stamp } : {}) }] } as never, { strict: false }),
+      defineStack({ manifest: manifest('com.acme.orders', { type: 'module' }) } as never),
+    ], { manifest: 'preserve' }) as unknown as { packages: Array<{ manifest: { id: string } }> } & Record<string, unknown>;
+    const stamped = artifact('platform');
+    const at = stamped.packages.findIndex((p) => p.manifest.id === 'com.acme.crm');
+    const paths = issuesOf(stamped).map(([path]) => path);
+    expect(paths).toContain(`packages.${at}.manifest.tools.0._provenance`);
+    expect(paths.every((path) => path.endsWith('tools.0._provenance'))).toBe(true);
+    // CONTROL: the same artifact without the stamp parses.
+    expect(issuesOf(artifact())).toEqual([]);
   });
 });
