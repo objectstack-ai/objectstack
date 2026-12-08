@@ -4,7 +4,13 @@
 # from the directory it makes them in (packages/spec). Each answer is printed;
 # file contents are printed as a sha256 so a missing or unreadable blob shows as
 # a different line. Run from the clone root.
+#
+#   bash spec-readers.sh anchor   # resolveSurfaceBase + verifyCommittedSurfaceBase
+#   bash spec-readers.sh tag      # retiredAtTombstoneDatingTag (fetches the tag at
+#                                 # depth 1, which re-grafts a complete clone shallow
+#                                 # at the tag commit, so readers.sh runs it last)
 set -uo pipefail
+MODE=${1:-anchor}
 cd packages/spec || exit 1
 DIR=authorable-surface
 
@@ -18,6 +24,7 @@ keys_at() { # rev -> "files=<n> sha256=<...> status=<ok|fail>"
   rm -f /tmp/spec-readers.$$
 }
 
+if [ "$MODE" = anchor ]; then
 # resolveSurfaceBase()
 tip=$(git rev-parse --verify --quiet 'origin/main^{commit}')
 if [ -z "$tip" ]; then
@@ -49,6 +56,8 @@ echo "probeAncestry(baseRev, tip): $(probe "$base" "$tip")"
 echo "probeAncestry(baseRev, anchor): $(probe "$base" "${anchor:-$tip}")"
 echo "probeAncestry(anchor, baseRev): $(probe "${anchor:-$tip}" "$base")"
 echo "keys at baseRev: $(keys_at "$base")"
+exit 0
+fi
 
 # retiredAtTombstoneDatingTag()
 major=$(node -e 'process.stdout.write(String(parseInt(require("./package.json").version,10)-1))')

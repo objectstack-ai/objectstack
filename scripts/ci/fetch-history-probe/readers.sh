@@ -15,6 +15,9 @@
 #   i18n.out  check:i18n-drift: merge-base discovery + git cat-file --batch
 #   spec.out  spec-readers.sh (spec build's anchor reads)
 #
+# Order: the Test UI / Type Check UI readers and spec's anchor first, on the
+# history the fetch left (those jobs have no deepen guard); then the Test Core
+# selection, whose script deepens a shallow clone itself; the tag read last.
 # Wall seconds per reader go to OUT/timings.txt (not compared).
 #
 #   CASE_EVENT=merge_group|pull_request|push CASE_PR_BASE_REF CASE_PINNED_BASE
@@ -29,23 +32,6 @@ export TURBO_TELEMETRY_DISABLED=1 TURBO_NO_UPDATE_NOTIFIER=1 DO_NOT_TRACK=1 TURB
 EV=$CASE_EVENT
 t() { local name=$1; shift; local s e; s=$(date +%s.%N); "$@"; local rc=$?; e=$(date +%s.%N)
   printf '%s %.1f exit=%s\n' "$name" "$(echo "$e - $s" | bc)" "$rc" >> "$OUT/timings.txt"; return $rc; }
-
-# 1. Test Core selection (test-plan and every test shard)
-sel() {
-  OS_SHARD_EVENT_NAME=$EV OS_SHARD_PR_BASE_REF=${CASE_PR_BASE_REF:-} OS_SHARD_PR_PINNED_BASE_SHA=${CASE_PINNED_BASE:-} \
-    OS_SHARD_MERGE_GROUP_BASE_SHA=${CASE_MG_BASE:-} OS_SHARD_PUSH_BEFORE_SHA=${CASE_PUSH_BEFORE:-} RUNNER_TEMP=$RT \
-    bash scripts/ci/select-shard-packages.sh > "$OUT/select/log" 2>&1
-  echo "exit=$?" >> "$OUT/select/log"
-  cp "$RT/turbo-ls.json" "$OUT/select/turbo-ls.json" 2> /dev/null
-  cp "$RT/changed-files.txt" "$OUT/select/changed-files.txt" 2> /dev/null
-}
-t select sel
-plan() {
-  : > "$OUT/plan.out"
-  node scripts/ci/plan-test-core-shards.mjs "$RT/turbo-ls.json" --exclude @objectstack/dogfood --github-output "$OUT/plan.out" > "$OUT/plan.log" 2>&1
-  echo "exit=$?" >> "$OUT/plan.log"
-}
-t plan plan
 
 # 2. Test UI select (test-ui-plan and every test-ui leg), as the step computes it
 uisel() {
@@ -93,7 +79,29 @@ i18n() {
 t i18n i18n
 
 # 6. spec build's anchor reads
-t spec bash -c "bash '$HERE/spec-readers.sh' > '$OUT/spec.out' 2>&1"
+t spec bash -c "bash '$HERE/spec-readers.sh' anchor > '$OUT/spec.out' 2>&1"
+
+# 1. Test Core selection (test-plan and every test shard)
+sel() {
+  OS_SHARD_EVENT_NAME=$EV OS_SHARD_PR_BASE_REF=${CASE_PR_BASE_REF:-} OS_SHARD_PR_PINNED_BASE_SHA=${CASE_PINNED_BASE:-} \
+    OS_SHARD_MERGE_GROUP_BASE_SHA=${CASE_MG_BASE:-} OS_SHARD_PUSH_BEFORE_SHA=${CASE_PUSH_BEFORE:-} RUNNER_TEMP=$RT \
+    bash scripts/ci/select-shard-packages.sh > "$OUT/select/log" 2>&1
+  echo "exit=$?" >> "$OUT/select/log"
+  cp "$RT/turbo-ls.json" "$OUT/select/turbo-ls.json" 2> /dev/null
+  cp "$RT/changed-files.txt" "$OUT/select/changed-files.txt" 2> /dev/null
+}
+t select sel
+plan() {
+  : > "$OUT/plan.out"
+  node scripts/ci/plan-test-core-shards.mjs "$RT/turbo-ls.json" --exclude @objectstack/dogfood --github-output "$OUT/plan.out" > "$OUT/plan.log" 2>&1
+  echo "exit=$?" >> "$OUT/plan.log"
+}
+t plan plan
+
+# 7. spec build's tombstone-tag read, last: its depth-1 tag fetch re-grafts the
+# clone shallow at the tag commit (measured), which would change every reader
+# after it.
+t spec-tag bash -c "bash '$HERE/spec-readers.sh' tag > '$OUT/spec-tag.out' 2>&1"
 
 # Informational (the script's own closing line): not compared.
 echo "commits=$(git rev-list --count HEAD) shallow=$(git rev-parse --is-shallow-repository) promisor=$(git config remote.origin.promisor || echo no)" > "$OUT/history.info"
