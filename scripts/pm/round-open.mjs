@@ -9,6 +9,7 @@
  *                                  [--post N] [--intake area:fleet,epic:#N] [--round-minutes 60] [--repo OWNER/NAME]
  *                                  [--json] [--fixture FILE] [--now ISO]
  *   node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round's `Writes: N · refused: M (…)` line
+ *   node scripts/pm/round-open.mjs --gap --seat LANE@ACCOUNT --post N   # minutes since the newest round record; LATE / MISSED
  *   node scripts/pm/round-open.mjs --self-test          # offline, no network at all
  *
  * ## The round's write ledger (section below) lives here too
@@ -610,11 +611,15 @@ export function readWriteLedger(text) {
 }
 
 const shortTarget = (t) => String(t ?? '(no target)').replace(new RegExp(`^${DEFAULT_SWEEP_REPO.replace(/[./]/gu, '\\$&')}(?=#)`, 'u'), '');
-/** A reason as it may stand in a round record: no stamp (post-stamped would read it as typed), no brace token, no less-than. */
-const safeReason = (s) => {
-  const flat = String(s ?? 'no line printed').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z?/gu, 'TIME').replace(/[{}]/gu, '').replace(/</gu, '‹').replace(/>/gu, '›');
-  return flat.length > WRITES_REASON_CHARS ? `${flat.slice(0, WRITES_REASON_CHARS - 1)}…` : flat;
+/**
+ * Text as it may stand in a seat record a writer posts: no stamp (post-stamped would read it as typed), no brace token,
+ * no less-than, one line, clipped to `max`. Shared with close-cards' pending list. Pure.
+ */
+export const safeRecordText = (s, max = WRITES_REASON_CHARS) => {
+  const flat = String(s ?? 'no line printed').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z?/gu, 'TIME').replace(/[{}]/gu, '').replace(/</gu, '‹').replace(/>/gu, '›').replace(/\s+/gu, ' ');
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
+const safeReason = (s) => safeRecordText(s);
 
 /** The round record's line: writes (dry runs excluded), then every write that did not exit 0, each with its class and reason. Pure. */
 export function writesLine(rows = []) {
@@ -719,6 +724,99 @@ export function writesMain(argv, deps = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// The round gap — minutes since this seat's newest round record, and a late or missed fire named
+// ---------------------------------------------------------------------------
+//
+// A patrol session held by long interactive work fires late or not at all, and nothing said so: the 03:10Z fire of
+// 2026-12-08 ran after 03:23Z, with the batch closes it waited on in the same session. `--gap` reads the seat post
+// once and prints the minutes since the newest round record this seat signed (`ROUND_RECORD_HEADING` after its
+// signature), `LATE` past `LATE_AFTER_MINUTES`, `MISSED n fire(s)` past `MISSED_AFTER_MINUTES`, and on either the
+// `--since` that covers the gap: the newest record's own time, the end of the last round that swept. The rule line
+// (`triage-duties.md`, pinned by `GAP_PHRASES`) has a late round say so on its record's first line and sweep from it.
+
+export const LATE_AFTER_MINUTES = 75;
+export const MISSED_AFTER_MINUTES = 120;
+export const TRIAGE_DUTIES_PATH = '.claude/skills/pm-dispatch/references/triage-duties.md';
+/** The rule line this mode answers; the self-test pins each phrase in the file that writes it, numbers included. */
+export const GAP_PHRASES = Object.freeze(['`round-open.mjs --gap`', `>${LATE_AFTER_MINUTES} 分钟 \`LATE\``, `>${MISSED_AFTER_MINUTES} 分钟 \`MISSED`, '`--since`']);
+/** A seat as it signs (`readSignatureLine`): any `LANE@ACCOUNT`, the triage lane included; an old `LANE#N` reads too. */
+const SIGNED_SEAT = /^[a-z][a-z0-9:#._-]*(?:@[a-z0-9][a-z0-9-]*|#[1-9][0-9]*)$/u;
+
+/** This seat's newest round record on the post's thread, and the verdict against `nowMs`. Pure. */
+export function roundGap({ rows = [], seat, nowMs, roundMinutes = ROUND_MINUTES }) {
+  let record = null;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const sig = readSignatureLine(String(row?.body ?? ''));
+    if (!sig || signedSeatId(sig).toLowerCase() !== seat) continue;
+    const first = stripSignatureLine(row.body).split(/\r?\n/u).find((l) => l.trim() !== '') ?? '';
+    if (!ROUND_RECORD_HEADING.test(first) || stampOf(row) === null) continue;
+    if (record === null || stampOf(row) >= stampOf(record.row)) record = { row, heading: first.trim().replace(/^#+\s*/u, '') };
+  }
+  if (record === null) return { verdict: 'none' };
+  const at = stampOf(record.row);
+  const minutes = Math.floor((nowMs - at) / 60_000);
+  const verdict = minutes > MISSED_AFTER_MINUTES ? 'missed' : minutes > LATE_AFTER_MINUTES ? 'late' : 'on-time';
+  const fires = verdict === 'missed' ? Math.max(1, Math.floor(minutes / roundMinutes) - 1) : 0;
+  return { verdict, minutes, fires, since: iso(at).replace(/:\d\d\.\d{3}Z$/u, 'Z'), record: { id: record.row.id ?? null, at, heading: record.heading } };
+}
+
+/** The first line `--gap` prints: the token a late round's record repeats, then the sweep it runs. Pure. */
+export function gapText(g, { seat, post }) {
+  if (g.verdict === 'none') return `round-gap: NO ROUND RECORD — #${post} carries no \`## RN round record\` signed by ${seat}; the gap is not measured.`;
+  const what = `${g.minutes} min since ${g.record.heading} (comment ${g.record.id} · ${at(g.record.at)})`;
+  if (g.verdict === 'on-time') return `round-gap: ON TIME — ${what}.`;
+  const token = g.verdict === 'late' ? 'LATE' : `MISSED ${g.fires} fire(s)`;
+  return `round-gap: ${token} — ${what}. Say \`${token}\` on this round record's first line, and sweep the gap: node scripts/pm/first-touch-sweep.mjs --since=${g.since}`;
+}
+
+/** `--gap --seat LANE@ACCOUNT --post N [--repo] [--now ISO] [--fixture FILE] [--json]`. Exit 0 read, 2 usage, 3 post unread, 4 no record. */
+export function gapMain(argv, deps = {}) {
+  const o = { repo: DEFAULT_SWEEP_REPO, seat: null, post: null, nowMs: null, fixture: null, json: false };
+  for (let i = 0; i < argv.length; i++) {
+    const eq = /^(--[a-z-]+)=(.*)$/.exec(argv[i]);
+    const flag = eq ? eq[1] : argv[i];
+    const take = () => String((eq ? eq[2] : argv[++i]) ?? '');
+    if (flag === '--gap' && !eq) continue;
+    if (flag === '--json' && !eq) o.json = true;
+    else if (flag === '--repo') o.repo = take();
+    else if (flag === '--seat') o.seat = take().toLowerCase();
+    else if (flag === '--post') o.post = take().replace(/^#/u, '');
+    else if (flag === '--fixture') o.fixture = take();
+    else if (flag === '--now') o.nowMs = Date.parse(take());
+    else {
+      console.error(`round-open: \`${argv[i]}\` is not an argument --gap takes`);
+      return EXIT_USAGE;
+    }
+  }
+  const bad = !SIGNED_SEAT.test(o.seat ?? '') ? `--seat must be the seat as it signs, LANE@ACCOUNT (e.g. triage@hotlong), got \`${o.seat}\`` : !/^[1-9][0-9]*$/u.test(o.post ?? '') ? `--post must be the seat post's number, got \`${o.post}\`` : !/^[\w.-]+\/[\w.-]+$/u.test(o.repo) ? `--repo must be OWNER/NAME, got \`${o.repo}\`` : o.nowMs !== null && !Number.isFinite(o.nowMs) ? '--now must be an ISO time' : null;
+  if (bad) {
+    console.error(`round-open: ${bad}`);
+    return EXIT_USAGE;
+  }
+  let get = deps.get ?? ghApi;
+  let nowMs = o.nowMs ?? deps.nowMs ?? Date.now();
+  if (o.fixture) {
+    let fixture;
+    try {
+      fixture = JSON.parse((deps.read ?? ((p) => readFileSync(p, 'utf8')))(o.fixture));
+    } catch (e) {
+      console.error(`round-open: --fixture \`${o.fixture}\` could not be read as JSON (${e.message})`);
+      return EXIT_USAGE;
+    }
+    get = fixtureGet(fixture, o.repo);
+    if (o.nowMs === null && fixture.now) nowMs = Date.parse(fixture.now);
+  }
+  const thread = readAllPages(`/repos/${o.repo}/issues/${o.post}/comments`, { get });
+  if (!thread.ok) {
+    console.error(`round-open: PREREQUISITE NOT MET — the seat post #${o.post}'s thread could not be read (${thread.error}); the gap is not measured.`);
+    return EXIT_PREREQUISITE;
+  }
+  const g = roundGap({ rows: thread.value, seat: o.seat, nowMs });
+  console.log(o.json ? JSON.stringify({ seat: o.seat, post: Number(o.post), ...g }, null, 2) : gapText(g, { seat: o.seat, post: o.post }));
+  return g.verdict === 'none' ? EXIT_INCOMPLETE : EXIT_CLEAR;
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
@@ -729,6 +827,7 @@ const USAGE = [
   '                                 [--intake area:NAME,epic:#N] [--round-minutes N] [--repo OWNER/NAME]',
   '                                 [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round record\'s `Writes:` line, read off PM_WRITE_LEDGER',
+  `  node scripts/pm/round-open.mjs --gap --seat LANE@ACCOUNT --post N [--now ISO] [--json]   # minutes since the newest round record: LATE >${LATE_AFTER_MINUTES}, MISSED >${MISSED_AFTER_MINUTES}`,
   '  node scripts/pm/round-open.mjs --self-test',
   '',
   '  --seat    this executing seat (repo:NAME@ACCOUNT, epic:#N@ACCOUNT; an old repo:NAME#N or epic:#N#k still reads); the director and the review chains hold no round mutex.',
@@ -792,6 +891,7 @@ export function parseArgs(argv) {
 
 export function main(argv, deps = {}) {
   if (argv.includes('--writes')) return writesMain(argv, deps);
+  if (argv.includes('--gap')) return gapMain(argv, deps);
   const parsed = parseArgs(argv);
   if (parsed.error) {
     console.error(`round-open: ${parsed.error}`);
@@ -842,8 +942,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
   'the CLI: usage, exits and the footer': 9,
   'the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals': 16,
+  'the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since': 10,
 });
-const SELF_TEST_BATTERY_FLOOR = 7;
+const SELF_TEST_BATTERY_FLOOR = 8;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -1099,6 +1200,40 @@ export async function selfTest() {
     const cli = quiet(main)(['--writes', '--ledger', L], { read: reads(JSON.stringify(rows[0])) });
     const noLedger = quiet(main)(['--writes'], { env: {} });
     t('the CLI: `--writes --ledger FILE` prints the line (exit 0); with no ledger named it is usage (2)', [cli.code, cli.out, noLedger.code], [EXIT_CLEAR, 'Writes: 1 · refused: 1 (#40245 refused: REFUSED — parked and assigned)', EXIT_USAGE]);
+  }
+
+  battery('the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since');
+  {
+    const T = 'triage@hotlong';
+    const SIGT = `${T} · hotlong · ${ME}`;
+    const rec = (n, min, sig = SIGT) => c(`${sig}\n\n## R${n} round record\n\nWrites: 0 · refused: 0`, min);
+    const thread = (newest) => [rec(1677, newest + 130), c(`${SIGT}\n\nTriage: lands in area:fleet`, newest - 5 > 0 ? newest - 5 : 0), rec(1678, newest), rec(1699, 1, `triage@os-warren · os-warren · ${OTHER}`)];
+    const gapAt = (newest) => roundGap({ rows: thread(newest), seat: T, nowMs: NOW });
+    const on = gapAt(60);
+    const late = gapAt(80);
+    const missed = gapAt(190);
+    t('⭐ on time: 60 min since the newest record of THIS seat (another triage seat\'s newer record and a non-record comment ignored)', [on.verdict, on.minutes, on.fires, on.record.heading], ['on-time', 60, 0, 'R1678 round record']);
+    t('the edges: 75 min is on time, 76 is LATE; 120 is LATE, 121 is MISSED 1 fire', [gapAt(75).verdict, gapAt(76).verdict, gapAt(120).verdict, gapAt(121).verdict, gapAt(121).fires], ['on-time', 'late', 'late', 'missed', 1]);
+    t('⭐ LATE at 80 min, no fire counted missed', [late.verdict, late.minutes, late.fires], ['late', 80, 0]);
+    t('⭐ MISSED at 190 min: 2 fires, and the covering --since is the newest record\'s own time', [missed.verdict, missed.fires, missed.since], ['missed', 2, ago(190).replace(/:\d\d\.\d{3}Z$/u, 'Z')]);
+    const missedLine = gapText(missed, { seat: T, post: 39279 });
+    t('the MISSED line opens with the token the record repeats and prints the sweep with that --since', [missedLine.startsWith('round-gap: MISSED 2 fire(s) — 190 min since R1678 round record'), missedLine.endsWith(`node scripts/pm/first-touch-sweep.mjs --since=${missed.since}`)], [true, true]);
+    t('the LATE line names LATE and the sweep; the on-time line names no sweep', [gapText(late, { seat: T, post: 1 }).startsWith('round-gap: LATE — 80 min'), gapText(late, { seat: T, post: 1 }).includes('--since='), gapText(on, { seat: T, post: 1 }).includes('--since')], [true, true, false]);
+    t('no record of this seat on the post is `none`, never on time', [roundGap({ rows: [rec(5, 10, `triage@os-warren · os-warren · ${OTHER}`)], seat: T, nowMs: NOW }).verdict, roundGap({ rows: [], seat: T, nowMs: NOW }).verdict], ['none', 'none']);
+    const fx = { issues: [], comments: { 39279: thread(190) } };
+    const cli = quiet(main)(['--gap', '--seat', T, '--post', '39279'], { get: fixtureGet(fx, REPO), nowMs: NOW });
+    const none = quiet(main)(['--gap', '--seat', 'triage@nobody', '--post', '39279'], { get: fixtureGet(fx, REPO), nowMs: NOW });
+    const down = quiet(main)(['--gap', '--seat', T, '--post', '39279'], { get: fixtureGet({ comments: { 39279: null } }, REPO), nowMs: NOW });
+    t('the CLI: --gap reads the post and prints the MISSED line (exit 0); no record is INCOMPLETE (4); an unread post is PREREQUISITE (3)', [cli.code, cli.out.startsWith('round-gap: MISSED 2 fire(s)'), none.code, down.code], [EXIT_CLEAR, true, EXIT_INCOMPLETE, EXIT_PREREQUISITE]);
+    const usage = [quiet(main)(['--gap', '--post', '1']).code, quiet(main)(['--gap', '--seat', T]).code, quiet(main)(['--gap', '--seat', T, '--post', '1', '--bogus']).code];
+    t('usage: no --seat, no --post, or an unknown flag is exit 2', usage, [EXIT_USAGE, EXIT_USAGE, EXIT_USAGE]);
+    let duties = '';
+    try {
+      duties = readFileSync(new URL(TRIAGE_DUTIES_PATH, REPO_ROOT), 'utf8');
+    } catch {
+      duties = '';
+    }
+    t('⭐ the rule line is in triage-duties.md, thresholds included: a changed 75 or 120 on either side is red', GAP_PHRASES.filter((ph) => !duties.includes(ph)), []);
   }
 
   const failed = cases.filter((x) => !x.ok);
