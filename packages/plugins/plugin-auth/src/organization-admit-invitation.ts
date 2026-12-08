@@ -252,9 +252,14 @@ export async function runOrganizationAdmitInvitation(
     // 3. Compensate, as the vendor's accept route does, then answer the verdict.
     await releaseClaim(adapter as InvitationAdapter, byId, deps.logger);
     const answer = mapAuthApiError(error, 'organization/admit-invitation failed', deps.logger);
-    const code = (answer.body as { error?: { code?: string } }).error?.code;
-    if (code === ALREADY_A_MEMBER_CODE) {
-      return refused(answer.status, ALREADY_A_MEMBER_CODE, ADMIT_INVITATION_MESSAGES.alreadyMember);
+    const envelope = (answer.body as { error?: { code?: string; message?: string } }).error;
+    // The vendor's verdict keeps its code and status; only its sentence is
+    // replaced, so the administrator is told how to clear the row.
+    if (envelope?.code === ALREADY_A_MEMBER_CODE) {
+      return {
+        status: answer.status,
+        body: { ...answer.body, error: { ...envelope, message: ADMIT_INVITATION_MESSAGES.alreadyMember } },
+      };
     }
     return answer;
   }

@@ -22,6 +22,8 @@
  *     diff rather than as silently-exposed auth surface.
  */
 
+// Pays the first load of the egress module at collection, not inside a clocked test.
+import '@objectstack/core/egress';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { AuthManager } from './auth-manager';
 import { AUTH_ROUTE_LEDGER, BETTER_AUTH_MOUNTED_SURFACE } from './auth-route-ledger';

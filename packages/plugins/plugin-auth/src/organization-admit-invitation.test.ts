@@ -17,6 +17,8 @@
  * console shows it to the administrator as the refusal.
  */
 
+// Pays the first load of the egress module at collection, not inside a clocked test.
+import '@objectstack/core/egress';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { Hono } from 'hono';
@@ -106,8 +108,8 @@ const createMemoryEngine = () => {
     },
     async find(name: string, q: any = {}) {
       let out = rows(name).filter((r) => matches(r, q.where));
-      if (q.offset) out = out.slice(q.offset);
-      if (q.limit) out = out.slice(0, q.limit);
+      if (typeof q.offset === 'number') out = out.slice(q.offset);
+      if (typeof q.limit === 'number') out = out.slice(0, q.limit);
       return out.map((r) => project(r, q.fields));
     },
     async count(name: string, q: any = {}) {
