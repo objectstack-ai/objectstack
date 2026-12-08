@@ -55,7 +55,9 @@
  *    `.custom` copy the fold holds because a package ships a rule under its
  *    name (`{ name, packageId, state: 'held', heldBy }`, the copy does not
  *    run). Absent when no package extends the object: every served rule is
- *    then the owner's. Never on a pending draft's body (`_draft: true`): a
+ *    then the owner's. Also absent for a field-restricted caller whose mask
+ *    leaves no entry, which happens only when that caller is served no
+ *    validation rule. Never on a pending draft's body (`_draft: true`): a
  *    draft is not folded, so the list would not describe its `validations`.
  *    A field-restricted (`project`) caller is served the entries that match
  *    the `validations` they are served: an `active` entry goes with the rule
