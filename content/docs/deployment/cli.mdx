@@ -3953,10 +3953,27 @@ command always names the environment that refused, with the `--server`,
 `--token`: the token confirms the findings, not an environment, so a re-run
 without `--env` could install them somewhere they were never shown. On a terminal (so also under the `d`
 key) it asks `Deploy anyway, accepting each finding as listed? [y/N]` instead;
-yes publishes the same version again with the refusal's token. The control
-plane previews only a version it already stores, and a deploy publishes a new
-one, so on ObjectOS Cloud there is no plan to print before the install and
-`--dry-run` is refused.
+yes publishes the same version again with the refusal's token.
+
+**The plan prints first, where the control plane offers a dry run.** Before the
+install, the deploy asks the control plane for a dry run of it: the same
+publish, judged the same way, storing nothing. Its plan is printed grouped by
+change (objects and fields added and removed, renames declared with
+`renamedFrom` as `old → new`, suspected renames, type changes, seed datasets,
+and the permissions the version asks for beyond the installation's grant), the
+stop above is read off it before any version or install is sent (the package's
+catalog row is still registered first, as before), and
+after the install the declared renames are listed under the result. The
+command first checks that the control plane reads the dry-run key, with a
+request no control plane can store anything for; one that does not (an older
+control plane) gets no dry run, prints no plan, and its refusal is the stop.
+`--dry-run` builds, prints the plan and whether the install would stop, and
+says when the install would be refused because the version asks for
+permissions beyond the installation's grant (nothing installs until that
+widening is accepted); it exits `0` without registering, publishing or installing anything; where the
+control plane offers no dry run it says so and exits `1`. It addresses the
+package by its manifest id, so a package the control plane does not know yet
+(a first deploy) has no plan to read, and `--dry-run` exits `1` there too.
 
 | Flag | Env equivalent | Purpose |
 |---|---|---|
@@ -3968,7 +3985,7 @@ one, so on ObjectOS Cloud there is no plan to print before the install and
 | `--confirm-global-uniques` | — | Self-hosted target only: confirm the app's installation-wide `unique` constraints are genuinely platform-wide when the runtime's refusal asks (as [`os package install`](#os-package-install)). Refused when the target is ObjectOS Cloud |
 | `--confirm-access-upgrade <token>` | — | Self-hosted target only: confirm the upgrade's access findings with the finding-set token the runtime's refusal printed (as [`os package install`](#os-package-install)). Refused when the target is ObjectOS Cloud |
 | `--confirm-upgrade <token>` | — | Confirm the upgrade's schema findings (a suspected rename, a type change that is not safe) with the finding-set token the refusal printed: the self-hosted runtime's (as [`os package install`](#os-package-install)) or the control plane's (as [`os package publish --install`](#os-package-publish)) |
-| `--dry-run` | — | Self-hosted target only: build, print the upgrade plan, say whether the install would stop for a confirmation, and install nothing. Refused when the target is ObjectOS Cloud, before anything is built or sent |
+| `--dry-run` | — | Build, print the upgrade plan, say whether the install would stop for a confirmation, and install nothing. On ObjectOS Cloud it needs a control plane that offers a dry run, and exits `1` without one |
 | `--json` | — | Print one JSON document on stdout (see below); progress goes to stderr |
 
 `os package publish` stays the command for a **release**: it publishes the
@@ -4030,10 +4047,11 @@ stderr. A refusal or a failure exits `1`; a dry run or a live install exits `0`.
 | `url` | The runtime's URL, or the control plane's |
 | `result` | `planned` (`--dry-run`), `installed`, `refused` or `failed` |
 | `package` | `{ manifestId, version, installedVersion }` from the dry run, or from the control plane's refusal or install |
-| `plan`, `environment` | The runtime's dry-run reading, verbatim; `null` on ObjectOS Cloud, whose refusal carries the findings and not the plan |
-| `wouldStop` | The schema findings the install asks to confirm: on a runtime previewed from the plan (`[]`: none; `null`: not read); on ObjectOS Cloud the ones its refusal listed, and `null` when the install was not refused with a schema stop |
-| `refusal` | The refusal, verbatim: `{ status, code, message, details }` |
-| `confirm` | The command that confirms exactly the refused findings, when the refusal is a schema upgrade stop: on ObjectOS Cloud `os deploy --env <environment> --confirm-upgrade <token>` (with the target flags you typed, never `--token`) |
+| `plan`, `environment` | The dry-run reading, verbatim: the runtime's, or the control plane's where it offers one; `null` where it does not, its refusal carrying the findings and not the plan |
+| `wouldStop` | The schema findings the install asks to confirm: on a runtime previewed from the plan (`[]`: none; `null`: not read); on ObjectOS Cloud the dry run's under `--dry-run` (`[]`: none), else the ones the stop listed, and `null` when the install was not stopped |
+| `permissions` | ObjectOS Cloud only: the permissions this version asks for beyond what the installation granted, by kind (`{ objects: [...] }`), as the control plane's dry run read them. The install is refused until that widening is accepted. `null`: none asked for, or no dry run was read (always `null` on a runtime) |
+| `refusal` | The refusal, verbatim: `{ status, code, message, details }`. A schema stop read off the control plane's dry run carries the same `409` / `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`, findings and token as the control plane's own refusal, with `details.fromDryRun: true` |
+| `confirm` | The command that confirms exactly the refused (or, under `--dry-run`, previewed) findings, when there is a schema upgrade stop: on ObjectOS Cloud `os deploy --env <environment> --confirm-upgrade <token>` (with the target flags you typed, never `--token`) |
 | `error` | What stopped the deploy, when something did |
 
 ```bash
@@ -4309,6 +4327,7 @@ os package publish dist/objectstack.json --visibility org --note "first cut"
 os package publish --env env_abc123 --install             # publish, then install into an environment
 os package publish --install                              # into the active environment (os environments switch)
 os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed
+os package publish --install --dry-run   # print the upgrade plan for the environment; publish nothing
 OS_CLOUD_URL=http://localhost:4000 os package publish     # against a local control plane
 ```
 
@@ -4354,6 +4373,16 @@ active environment or your organization's only one: the token names no
 environment.
 Nothing is published, so the confirmed run publishes the same version.
 
+Where the control plane offers a dry run of the install, `--install` prints the
+upgrade plan first, grouped by change, reads the stop off it before any
+version or install is sent, and lists the renames declared with `renamedFrom`
+under the install result. It checks first, with a request no control plane can
+store anything for, that the control plane reads the dry-run key; an older one
+gets no dry run, and its refusal is the stop. `--install --dry-run` prints the
+plan and stops, registering, publishing and installing nothing; when the version
+asks for permissions beyond the installation's grant it says the install would
+be refused until that widening is accepted, instead of saying it would apply.
+
 **Options:**
 
 | Flag | Env equivalent | Purpose |
@@ -4370,6 +4399,7 @@ Nothing is published, so the confirmed run publishes the same version.
 | `--env <id>` | `OS_ENVIRONMENT_ID` | Environment to install the new version into. Defaults to the environment [`os environments switch`](#cloud-environments) — or `os environments create --activate` — recorded **for this control plane** in `~/.objectstack/cloud.json`, then to your organization's only environment |
 | `--install` | — | Install the new version after publishing, into `--env` or the environment it defaults to. With no environment to name — none, several, or a list the control plane would not give — it exits `1` **before publishing anything**, naming how to pass one |
 | `--confirm-upgrade <token>` | — | With `--install`: confirm the upgrade's schema findings (a suspected rename, a type change that is not safe) with the finding-set token the control plane's refusal printed. Without `--install` it is refused before anything is sent |
+| `--dry-run` | — | With `--install`: print the upgrade plan the install would apply to the environment, and stop. Nothing is registered, published or installed. Needs a control plane that offers a dry run and already knows the package (not a first publish); without either it exits `1`, having sent only the capability check. Without `--install` it is refused before anything is sent |
 | `--seed-sample-data` | — | Include sample data in that auto-install |
 | `--pre-release` | — | Mark the version as a pre-release (also inferred — see below) |
 | `--submit` | — | Submit the new version for marketplace review. Needs the package's visibility to be `marketplace` (already stored, or set with `--visibility marketplace`) and a complete listing |

@@ -170,7 +170,8 @@ describe('#18265: the active environment publish installs into', () => {
 
   /** The body of the `POST .../versions` call, which carries `install_env_id`. */
   function versionBody(calls: Call[]): any {
-    const call = calls.find((c) => c.url.endsWith('/versions'));
+    // The version write: not the dry-run capability read (`{ dry_run: true }`, no version; utils/publish-dry-run.ts).
+    const call = calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined);
     expect(
       call,
       'the publish never reached POST /versions -- the fixture broke before the behaviour '
