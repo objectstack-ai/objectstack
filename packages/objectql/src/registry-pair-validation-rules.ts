@@ -69,7 +69,10 @@ export function reportHeldPairRules(
         `"${contrib.packageId}" adds validation rule "${ruleName}", a name ${holder ? `package "${holder}"` : 'a package'} ` +
         'ships a rule under. A customer rule never replaces or switches off a package rule, so the package\'s rule ' +
         'is enforced and the customization\'s copy does not run, while the object serves normally. To keep the ' +
-        `customer's rule, rename it to ${rename} and save the extension again.`,
+        `customer's rule, rename it to ${rename} and save the extension again` +
+        (isExtensionFieldName(ruleName)
+          ? '.'
+          : ', or run `os migrate meta --stored --apply`, which renames each such stored rule.'),
     );
   }
 }

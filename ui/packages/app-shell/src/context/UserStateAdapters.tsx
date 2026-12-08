@@ -37,7 +37,13 @@ import type { UserDataAdapter, UserPreferenceFamily } from '@object-ui/data-obje
 // on that declaration (objectui#6349, batch 9).
 export type { UserDataAdapter };
 
-export type UserStateKind = 'favorites' | 'recent' | 'flowPaletteRecents' | 'lastApp' | 'sidebarSections';
+export type UserStateKind =
+  | 'favorites'
+  | 'recent'
+  | 'flowPaletteRecents'
+  | 'lastApp'
+  | 'sidebarSections'
+  | 'landing';
 
 interface UserStateAdaptersValue {
   favorites: UserDataAdapter<any> | null;
@@ -50,6 +56,11 @@ interface UserStateAdaptersValue {
    * (`ui.sidebar.sections`, `SidebarSectionsProvider`).
    */
   sidebarSections: UserDataAdapter<any> | null;
+  /**
+   * objectstack#39887 — where a sign-in starts, the workbench or the last app
+   * (`ui.landing`, `LandingPreferenceProvider`).
+   */
+  landing: UserDataAdapter<any> | null;
   /**
    * objectstack#25883 — the per-object record-page state (`ui.record.<object>`),
    * a key FAMILY rather than one list: one row per object, loaded together by
@@ -74,6 +85,7 @@ const ReadCtx = createContext<UserStateAdaptersValue>({
   flowPaletteRecents: null,
   lastApp: null,
   sidebarSections: null,
+  landing: null,
   recordState: null,
 });
 const WriteCtx = createContext<AttachApi | null>(null);
@@ -89,6 +101,7 @@ export function UserStateAdaptersProvider({ children }: { children: ReactNode })
     flowPaletteRecents: null,
     lastApp: null,
     sidebarSections: null,
+    landing: null,
     recordState: null,
   });
 

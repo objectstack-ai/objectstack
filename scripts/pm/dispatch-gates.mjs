@@ -488,6 +488,7 @@ import {
   CHANGE_KIND_ROWS,
   UI_SCRIPTS_SUITE_ROOTS,
   SPEC_MIGRATION_ENTRY_ROOTS,
+  SPEC_EXPORT_ORIGINS_PIN_ROOTS,
   SERVED_KEY_SET_DECLARATIONS,
   SERVED_KEY_SET_PINS,
   MANDATORY_TIER_GLOB_ROWS,
@@ -510,6 +511,7 @@ export {
   GENERATED_MODULE_SOURCES,
   UI_SCRIPTS_SUITE_ROOTS,
   SPEC_MIGRATION_ENTRY_ROOTS,
+  SPEC_EXPORT_ORIGINS_PIN_ROOTS,
   SERVED_KEY_SET_DECLARATIONS,
   SERVED_KEY_SET_PINS,
 };
@@ -12353,6 +12355,16 @@ export function readBySpecMigrationEntryConsumers(path, roots = SPEC_MIGRATION_E
   return triggerListCovers(roots, path.replace(/^\.\//, '')) !== null;
 }
 
+/**
+ * Does this input path sit under an input the spec package's export-origins pin reads?
+ *
+ * The same reader again, over `SPEC_EXPORT_ORIGINS_PIN_ROOTS`: the spec manifest, the spec source tree and the
+ * export-origins artifact, in CI's own `paths:` language — not the build config, not the scripts beside the pin.
+ */
+export function readBySpecExportOriginsPin(path, roots = SPEC_EXPORT_ORIGINS_PIN_ROOTS) {
+  return triggerListCovers(roots, path.replace(/^\.\//, '')) !== null;
+}
+
 /** The script whose self-test holds its routing table equal to the `merge=os-regen` lines of `.gitattributes`. */
 export const OS_REGEN_MERGE_SCRIPT = 'scripts/pm/os-regen-merge.sh';
 /**
@@ -12988,6 +13000,7 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'liveness-cited-file': (path) => citedByALivenessRow(path),
   'ui-scripts-suite-input': (path) => readByUiScriptsSuite(path),
   'spec-migration-entry': (path) => readBySpecMigrationEntryConsumers(path),
+  'spec-export-origins-input': (path) => readBySpecExportOriginsPin(path),
   'os-regen-merge-input': (path) => changesOsRegenRouting(path),
   // One per served key-set pin, each bound to the types and nested schemas its test holds.
   ...servedKeySetPredicates(),

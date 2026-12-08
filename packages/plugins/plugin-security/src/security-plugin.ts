@@ -661,6 +661,18 @@ interface RlsFilterOptions {
    */
   dropPlatformOwnershipFloor?: boolean;
   /**
+   * [#40216] For a Modify All holder whose by-id `update` had its floor
+   * replaced ({@link dropPlatformOwnershipFloor}): the declared write
+   * authority, asked again with the bypass withheld and at the holder's own
+   * depth, answered `allow` for this row, so record access alone (the owner,
+   * an `edit` share, the record's queue) admits it. Beside an authored update
+   * policy the row is then admitted whole, as a member without the bit is
+   * admitted on the same basis (ruling of record 7403226966, B), and its
+   * defaulted post-image check is inert likewise. Read only for a holder; the
+   * bypass itself stays out (ADR-0066 ①). See `modify-all-holder-record-access.ts`.
+   */
+  modifyAllRecordAccess?: boolean;
+  /**
    * [commit 6feac910b] The caller VOUCHES that ADR-0055's master gate
    * ({@link SecurityPlugin.assertControlledByParentWrite}, step 2.8) runs on
    * this exact operation, for this exact principal, after this filter is

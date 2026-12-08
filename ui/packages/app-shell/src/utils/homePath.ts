@@ -119,6 +119,14 @@ export function isProductApp(app: { name?: unknown; _packageId?: unknown }): boo
 export type MergedTabPermissions = Readonly<Record<string, string>>;
 
 /**
+ * The person's landing choice (`ui.landing`, objectstack#39887): `workbench`
+ * starts at the workbench ahead of the last app; `last_app` keeps the last
+ * app first. The one spelling: `LandingPreferenceProvider` re-exports it, and
+ * this module stays free of React.
+ */
+export type LandingPreference = 'workbench' | 'last_app';
+
+/**
  * Where "home" is, at every width — the landing order (objectstack#39872,
  * the workbench epic's final design):
  *
@@ -130,6 +138,12 @@ export type MergedTabPermissions = Readonly<Record<string, string>>;
  *      visible app (existing users keep landing where they worked);
  *   4. else the workbench (`com.objectstack.workbench`), while the list
  *      carries it visible — new users, and anyone with no last app;
+ *
+ *   The person's own choice (`ui.landing`, objectstack#39887) comes after
+ *   steps 1 and 2 and orders 3 and 4: `workbench` puts the workbench ahead of
+ *   the last app, `last_app` or no choice keeps them as listed. A workbench the
+ *   member is not served cannot be honoured, so the last app still follows it.
+ *
  *   5. else the first visible PRODUCT app — the landing of a member whose
  *      permission sets hide the workbench, and of a server that ships none;
  *      never a platform built-in such as Setup (objectui#4048);
@@ -142,7 +156,7 @@ export type MergedTabPermissions = Readonly<Record<string, string>>;
  * `apps` is the list the member's permission sets show (`/me/apps`, applied
  * by `useServedApps` before this is called), so a set-hidden app — the
  * workbench included — is simply absent. `tabPermissions` absent (no answer
- * held) skips step 2.
+ * held) skips step 2. `landing` absent or `null` is "no choice".
  *
  * The same answer `/` and `/home` redirect to (`resolveLandingPath` in
  * apps/console), so a Home affordance and the post-login landing cannot
@@ -152,6 +166,7 @@ export function resolveHomePath(
   apps: readonly DeclaredHomeApp[] | null | undefined,
   lastApp: string | null | undefined,
   tabPermissions?: MergedTabPermissions | null,
+  landing?: LandingPreference | null,
 ): string {
   const list = (apps ?? []).filter((a): a is DeclaredHomeApp & { name: string } => Boolean(a?.name));
   const declared = resolveDeclaredHomePath(apps);
@@ -161,9 +176,10 @@ export function resolveHomePath(
     : undefined;
   if (defaultOn) return `/apps/${appAddressSegment(apps, defaultOn)}`;
   const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
-  if (last) return `/apps/${appAddressSegment(apps, last)}`;
   const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_APP_PACKAGE_ID);
-  if (workbench) return `/apps/${appAddressSegment(apps, workbench)}`;
+  const ordered = landing === 'workbench' ? [workbench, last] : [last, workbench];
+  const next = ordered.find((a): a is DeclaredHomeApp & { name: string } => Boolean(a));
+  if (next) return `/apps/${appAddressSegment(apps, next)}`;
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   return first ? `/apps/${appAddressSegment(apps, first)}` : HOME_LAUNCHER_PATH;
 }

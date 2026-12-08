@@ -105,7 +105,7 @@ export const ja: TranslationData = {
     },
   },
   apps: {
-    biz_app: { label: 'スターター', description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。' },
+    biz_app: { label: '入門アプリ', description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。' },
   },
   datasets: {
     biz_company_metrics: {

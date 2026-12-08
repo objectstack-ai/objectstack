@@ -179,7 +179,7 @@ export default class I18nExtract extends Command {
 
   static override examples = [
     '$ os i18n extract',
-    '$ os i18n extract --locales=zh-CN,ja-JP,es-ES',
+    '$ os i18n extract --locales=zh-Hans,ja,es',
     '$ os i18n extract --filter="^sys_" --out=./src/translations',
     '$ os i18n extract --fill=default --out=./src/translations',
     '$ os i18n extract --json',

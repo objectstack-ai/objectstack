@@ -305,9 +305,10 @@ export interface MarketplaceDetailResponse {
  * network failure, a CORS refusal, an abort) rejects with whatever `fetch`
  * threw, which has no `status`. `MarketplacePage` tells the two apart by that
  * member, because only the second is a question of being online
- * (objectui#11688).
+ * (objectui#11688). Exported for the browse reads kept in their own modules
+ * (`startScenarios.ts`), so every one of them reads a failure the same way.
  */
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'omit',
     headers: { 'Accept': 'application/json', ...(init?.headers || {}) },

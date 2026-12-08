@@ -1,16 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#37269 — both producers of a review link reach a permission
- * set's draft review.
+ * objectstack#37269 — a review link reaches a permission set's draft review.
  *
- * The two producers write `?review=1` for any draft item, a permission set
- * included, and name no package:
- *  - the Packages page's per-draft link (`PackageDetailSheet`, rendered here
- *    for real with a permission-set draft), to `APP/metadata/TYPE/NAME?review=1`,
- *    which Setup's metadata route sends on to Studio (`SetupMetadataRoute` in
- *    `AppContent.tsx`, re-stated below from the same two helpers; the route
- *    itself is pinned in `AppContent.setupMetadataStudio-28578.test.tsx`);
+ * The producer writes `?review=1` for any draft item, a permission set
+ * included, and names no package. There were two; the Packages page's
+ * per-draft link retired with the page's development face (objectstack#37401).
+ * Setup's metadata route (`SetupMetadataRoute` in `AppContent.tsx`, re-stated
+ * below from the same two helpers; the route itself is pinned in
+ * `AppContent.setupMetadataStudio-28578.test.tsx`) still sends a bookmarked
+ * `APP/metadata/TYPE/NAME?review=1` on to Studio:
  *  - the chat's 「Review N change(s)」 (`DraftReviewNavigator` in
  *    `AppContent.tsx`), which navigates to `setupMetadataStudioPath(item,
  *    'review=1')`, called here with the same arguments.
@@ -86,7 +85,6 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { t } from '../metadata-admin/i18n';
 import { registerMetadataResource } from '../metadata-admin/registry';
 import { PermissionMatrixEditPage } from '../metadata-admin/PermissionMatrixEditor';
-import { PackageDetailSheet, type InstalledPackageRow } from '../metadata-admin/PackagesPage';
 import { StudioMetadataArea } from './StudioMetadataArea';
 import { setupMetadataRest, setupMetadataStudioPath } from './setupMetadataRedirect';
 
@@ -100,14 +98,6 @@ window.matchMedia = ((query: string) => ({
   removeListener: () => {},
   dispatchEvent: () => false,
 })) as unknown as typeof window.matchMedia;
-
-const PACKAGE_ROW: InstalledPackageRow = {
-  manifest: { id: PKG, name: 'Acme CRM', version: '1.0.0', type: 'app' },
-  enabled: true,
-  status: 'installed',
-  source: 'authored',
-  writable: true,
-};
 
 function respond(body: unknown) {
   const text = JSON.stringify(body);
@@ -149,10 +139,7 @@ function mount(start: string) {
         <Route
           path="/apps/setup/component/packages"
           element={
-            <>
-              <PackageDetailSheet pkg={PACKAGE_ROW} appBase="/apps/setup" open onOpenChange={() => {}} onChanged={() => {}} />
-              <ChatReview type="permission" name={SET} />
-            </>
+            <ChatReview type="permission" name={SET} />
           }
         />
         <Route path="/apps/setup/metadata/*" element={<SetupMetadataRoute />} />
@@ -204,12 +191,9 @@ async function expectSetReview() {
   await waitFor(() => expect(where()).toBe(SET_ON_ALL_LEG));
 }
 
-describe('both producers of a review link reach a permission set\'s draft review (objectstack#37269)', () => {
-  it('the Packages page\'s per-draft link opens the matrix with the review shown', async () => {
-    mount('/apps/setup/component/packages');
-    const link = await screen.findByRole('link', { name: new RegExp(SET) }, { timeout: 8000 });
-    expect(link).toHaveAttribute('href', `/apps/setup/metadata/permission/${SET}?review=1`);
-    fireEvent.click(link);
+describe('a review link reaches a permission set\'s draft review (objectstack#37269)', () => {
+  it('a bookmarked Setup review address opens the matrix with the review shown', async () => {
+    mount(`/apps/setup/metadata/permission/${SET}?review=1`);
     await expectSetReview();
   });
 

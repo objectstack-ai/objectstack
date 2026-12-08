@@ -29,6 +29,7 @@ import { ElementButtonPropsSchema } from './component.zod';
 const INLINE_FIELDS = [
   'type', 'name', 'label', 'target', 'openIn', 'method', 'params', 'bodyExtra',
   'description', 'confirmText', 'successMessage', 'errorMessage', 'refreshAfter', 'opensInNewTab',
+  'onSuccess',
 ] as const;
 
 /** Reach the inner object through the preprocess → object → refine chain. */
@@ -72,9 +73,14 @@ describe('InlineActionSchema is derived from ActionSchema, not restated', () => 
     };
     const parsed = ActionSchema.safeParse(body);
     expect(parsed.success, JSON.stringify((parsed as { error?: unknown }).error)).toBe(true);
-    for (const key of INLINE_FIELDS) {
+    // `onSuccess` is refused beside a `url` action (its own executor scope),
+    // so it rides an `api` body of its own below.
+    for (const key of INLINE_FIELDS.filter((k) => k !== 'onSuccess')) {
       expect(parsed.data, `ActionSchema dropped "${key}"`).toHaveProperty(key);
     }
+    const api = ActionSchema.safeParse({ name: 'create', label: 'Create', type: 'api', target: '/t', onSuccess: { navigate: '/x' } });
+    expect(api.success, JSON.stringify((api as { error?: unknown }).error)).toBe(true);
+    expect(api.data, 'ActionSchema dropped "onSuccess"').toHaveProperty('onSuccess');
   });
 
   it('excludes every registry-only concern', () => {
@@ -493,5 +499,57 @@ describe('element:button declares its action', () => {
     expect(issue, JSON.stringify((r as { error: z.ZodError }).error.issues)).toBeDefined();
     expect(issue!.code).toBe('invalid_type');
     expect(issue!.message).toContain('bodyExtra');
+  });
+});
+
+describe('InlineActionSchema — `onSuccess` names where a create lands (objectstack#40210)', () => {
+  // The page button that creates an organization (cloud's 「创建组织」) must land
+  // the person on the new organization's page. ActionSchema's hop, picked: the
+  // same block, the same refusals.
+  const create = {
+    type: 'api',
+    target: '/api/v1/auth/organization/create',
+    params: [{ name: 'name', label: 'Name', type: 'text', required: true }],
+  };
+
+  it('an api action may declare `onSuccess.navigate` reading the response', () => {
+    const r = InlineActionSchema.safeParse({ ...create, onSuccess: { navigate: '/apps/cloud_control/page/get_started?org=${result.id}' } });
+    expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+    // `openIn` is materialized to its declared default, as on a registered action.
+    expect((r.data as { onSuccess?: unknown }).onSuccess).toEqual({
+      navigate: '/apps/cloud_control/page/get_started?org=${result.id}',
+      openIn: 'self',
+    });
+  });
+
+  it('the block is the registered action\'s: an unknown member is refused, not dropped', () => {
+    const r = InlineActionSchema.safeParse({ ...create, onSuccess: { navigate: '/x', delayMs: 10 } });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues.some((i) => i.code === 'unrecognized_keys')).toBe(true);
+  });
+
+  it('the scheme guard holds: a javascript: hop is refused', () => {
+    const r = InlineActionSchema.safeParse({ ...create, onSuccess: { navigate: 'javascript:alert(1)' } });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues.some((i) => i.path.join('.') === 'onSuccess.navigate')).toBe(true);
+  });
+
+  it('beside an executor whose success carries no result, the registered action\'s refusal', () => {
+    const inline = InlineActionSchema.safeParse({ type: 'url', target: '/somewhere', onSuccess: { navigate: '/x' } });
+    const registered = ActionSchema.safeParse({ name: 'go', label: 'Go', type: 'url', target: '/somewhere', onSuccess: { navigate: '/x' } });
+    expect(inline.success).toBe(false);
+    expect(registered.success).toBe(false);
+    const inlineIssue = inline.error!.issues.find((i) => i.path.join('.') === 'onSuccess');
+    const registeredIssue = registered.error!.issues.find((i) => i.path.join('.') === 'onSuccess');
+    expect(inlineIssue).toBeDefined();
+    // One rule, one wording: only the subject differs.
+    expect(inlineIssue!.message.replace(/^An inline /, 'A ')).toBe(registeredIssue!.message);
+  });
+
+  it('a script action may not declare both `onSuccess` and `opensInNewTab: true`', () => {
+    const r = InlineActionSchema.safeParse({ type: 'script', target: 'run_it', opensInNewTab: true, onSuccess: { navigate: '/x' } });
+    expect(r.success).toBe(false);
+    const issue = r.error!.issues.find((i) => i.path.join('.') === 'onSuccess');
+    expect(issue!.message).toContain('two post-success destinations');
   });
 });

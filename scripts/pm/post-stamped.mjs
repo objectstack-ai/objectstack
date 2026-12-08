@@ -2383,7 +2383,8 @@ export function recordLineRefusalText(rows) {
  * line cannot be written, or `null` when it can. The name is the seat's own declaration and AGENTS.md keeps the model
  * identifier out of the comment, so the evidence stays local: `--tier-evidence=PATH` names the transcript of the run
  * that reviewed or analysed (a sub-agent's output file, or a session's own) and `verify-review-tier.mjs` must pass on
- * it (every turn served at the tier, no fallback). ⛔ The path and every model identifier stay out of the comment, and
+ * it (every turn served at the tier, no fallback). On a host that keeps no transcript, the file is the export
+ * `review-transcript-from-events.mjs` writes from the session's saved event pages, read here like any other. ⛔ The path and every model identifier stay out of the comment, and
  * out of this refusal too. A text naming another tier, and every text that is neither a record nor an analysis, are
  * untouched. Reads the evidence file and nothing else.
  *

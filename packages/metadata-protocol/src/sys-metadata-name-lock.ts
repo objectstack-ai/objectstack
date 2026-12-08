@@ -47,7 +47,11 @@
  * - Every dialect but PostgreSQL. SQLite (and the drivers on it) serializes
  *   writers in the database file. MySQL has no transaction-scoped named lock
  *   (`GET_LOCK` is session-scoped and would outlive the transaction on a
- *   pooled connection), so it is not covered here.
+ *   pooled connection), so it is not covered here. On MySQL two creates of one
+ *   name in two lifecycles can therefore both land: a known MySQL limit (ruled
+ *   on #40196), documented as a dialect caveat in
+ *   `content/docs/data-modeling/drivers.mdx` ("Concurrent metadata creates of
+ *   one name").
  *
  * ## One writer, several names: one order ([#40196])
  *
@@ -102,6 +106,8 @@ export async function lockMetadataName(
 ): Promise<boolean> {
     const { driver, options } = legacyOrganizationRowsRead(engine, 'sys_metadata', context);
     if (options.transaction === undefined) return false;
+    // MySQL takes no lock here (see "Where it is a no-op"): its concurrent
+    // same-name creates are a documented dialect caveat, not a gap to fill.
     if (dialectOfDriver(driver as Parameters<typeof dialectOfDriver>[0]) !== 'postgres') return false;
     const execute = (driver as { execute?: (sql: string, params?: unknown[], opts?: unknown) => Promise<unknown> }).execute;
     if (typeof execute !== 'function') return false;

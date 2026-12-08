@@ -18,11 +18,13 @@ import { useAdapter } from '@object-ui/react';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import type { ExpectedEntry } from '@objectstack/lint';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
+import { fetchListedPackageManifests } from './packages-io.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import {
   buildTranslationRows,
   countUntranslated,
   readDeclaredStack,
+  withPackageManifests,
   writeTranslationAt,
   type DeclaredStackClient,
   type TranslationRow,
@@ -57,6 +59,14 @@ const KIND_KEYS = new Set([
   'book',
 ]);
 
+/**
+ * Kinds labelled by a string the editor already has: a package's own name and
+ * description rows read as the group they sit in (软件包 / Packages).
+ */
+const KIND_LABEL_KEYS: Readonly<Record<string, string>> = {
+  package: 'engine.translationPreview.category.packages',
+};
+
 export interface StudioTranslationTableProps {
   /** The package whose declarations are listed. */
   packageId: string;
@@ -85,12 +95,16 @@ function useDefaultReaders(packageId: string) {
       // A `.custom` pair is read with the code package it customizes, whose declarations it translates.
       const base = customizationBasePackageId(packageId);
       const packageIds = base ? [base, packageId] : [packageId];
-      const { stack } = await readDeclaredStack(client as unknown as DeclaredStackClient, packageIds, onProgress);
+      const [{ stack }, manifests] = await Promise.all([
+        readDeclaredStack(client as unknown as DeclaredStackClient, packageIds, onProgress),
+        // The package's own name and description rows; a failed list read leaves them out, not the table.
+        fetchListedPackageManifests().catch(() => new Map()),
+      ]);
       // The linter stays out of the console's eager closure (the console build
       // asserts it): it loads when a translation item is opened, as
       // `capabilityLint.ts` loads it on publish.
       const { collectExpectedEntries } = await import('@objectstack/lint');
-      return collectExpectedEntries(stack);
+      return collectExpectedEntries(withPackageManifests(stack, manifests, packageIds));
     },
     [client, packageId],
   );
@@ -278,9 +292,13 @@ function TranslationGroup({
   readOnly: boolean;
   onValue: (path: readonly string[], value: string) => void;
 }): React.ReactElement {
-  const [group, item = ''] = groupKey.split('.');
-  // The item's own label row names it, as the package declares it.
-  const named = rows.find((row) => row.path.length === 3 && row.path[2] === 'label')?.sourceText;
+  // The item is everything after the group: a package's manifest id carries dots of its own.
+  const dot = groupKey.indexOf('.');
+  const group = dot === -1 ? groupKey : groupKey.slice(0, dot);
+  const item = dot === -1 ? '' : groupKey.slice(dot + 1);
+  // The item's own label row names it, as the package declares it; a package is named by its `name`.
+  const nameKey = group === 'packages' ? 'name' : 'label';
+  const named = rows.find((row) => row.path.length === 3 && row.path[2] === nameKey)?.sourceText;
   const missing = rows.filter((row) => row.status === 'missing').length;
   return (
     <section data-testid="studio-translation-group" data-group={groupKey} className="rounded-md border">
@@ -324,7 +342,9 @@ function TranslationRowView({
   readOnly: boolean;
   onValue: (path: readonly string[], value: string) => void;
 }): React.ReactElement {
-  const kindKey = KIND_KEYS.has(row.kind) ? `engine.studio.translationTable.kind.${row.kind}` : null;
+  const kindKey = KIND_KEYS.has(row.kind)
+    ? `engine.studio.translationTable.kind.${row.kind}`
+    : (KIND_LABEL_KEYS[row.kind] ?? null);
   const statusLabel = t(`engine.studio.translationTable.status.${row.status}`, locale);
   return (
     <tr data-testid="studio-translation-row" data-key={row.key} data-state={row.status} className="border-t first:border-t-0">

@@ -27,6 +27,7 @@ import {
   readTranslationAt,
   referencedObjects,
   translatableEntries,
+  withPackageManifests,
   writeTranslationAt,
   type DeclaredStackClient,
 } from './translationTable';
@@ -221,5 +222,45 @@ describe('readDeclaredStack', () => {
     const objects = stack.objects as Doc[];
     expect(objects.map((o) => o.name)).toEqual(['crm_account', 'acme_note', 'sys_user']);
     expect(objects[1]!.fields).toEqual({ body: { type: 'text', label: 'Body' } });
+  });
+});
+
+describe("the package's own name and description", () => {
+  const manifests = new Map([
+    ['com.acme.service', { manifest: { id: 'com.acme.service', name: 'Field Service', description: 'Repairs on site', version: '1.0.0', dependencies: { x: '1' } } }],
+  ]);
+
+  it('the walk offers a row for each, keyed by the manifest id, once the manifest is beside the declarations', () => {
+    const without = buildTranslationRows(collectExpectedEntries(STACK), {}, null, 'zh-Hans');
+    expect(without.some((row) => row.group === 'packages')).toBe(false);
+
+    const stack = withPackageManifests(STACK, manifests, ['com.acme.service']);
+    const rows = buildTranslationRows(collectExpectedEntries(stack), {}, null, 'zh-Hans');
+    const pkg = rows.filter((row) => row.group === 'packages');
+    expect(pkg.map((row) => [row.key, row.kind, row.sourceText, row.status])).toEqual([
+      ['packages.com.acme.service.name', 'package', 'Field Service', 'missing'],
+      ['packages.com.acme.service.description', 'package', 'Repairs on site', 'missing'],
+    ]);
+    // The declarations' rows are unchanged by it.
+    expect(rows.length - pkg.length).toBe(without.length);
+  });
+
+  it('a saved value writes into the packages group and reads back as translated here', () => {
+    const stack = withPackageManifests(STACK, manifests, ['com.acme.service']);
+    const entries = collectExpectedEntries(stack);
+    const name = buildTranslationRows(entries, {}, null, 'zh-Hans').find((row) => row.key === 'packages.com.acme.service.name')!;
+    const draft = writeTranslationAt({ locale: 'zh-Hans' }, name.path, '现场服务');
+    expect(draft).toEqual({ locale: 'zh-Hans', packages: { 'com.acme.service': { name: '现场服务' } } });
+    const after = buildTranslationRows(entries, draft, null, 'zh-Hans').find((row) => row.key === name.key)!;
+    expect(after.status).toBe('here');
+    expect(after.value).toBe('现场服务');
+  });
+
+  it('hands over only the identity and display text, and skips a package the list does not name', () => {
+    const stack = withPackageManifests({}, manifests, ['com.acme.service', 'com.acme.unlisted']);
+    expect(stack).toEqual({
+      packages: [{ manifest: { id: 'com.acme.service', name: 'Field Service', description: 'Repairs on site' } }],
+    });
+    expect(withPackageManifests(STACK, manifests, ['com.acme.unlisted'])).toBe(STACK);
   });
 });

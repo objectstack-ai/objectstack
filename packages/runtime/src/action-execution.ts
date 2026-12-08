@@ -5522,9 +5522,10 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
     // shares (`action-dispatch.ts`), under the AI posture: the REST door's
     // gates in the REST door's order (an undeclared name `404`, D4 `403`, the
     // ADR-0126 §8 consult, the owner gate, the type and availability checks,
-    // ADR-0104), plus the three AI-door rules — the fail-closed `sys_*`
-    // exposure (#27681), the `ai.exposed` opt-in (#2849 / ADR-0011) and the
-    // `ai.requiresConfirmation` gate (#15942 / #16293) — and this door's
+    // ADR-0104), plus the four AI-door rules — the fail-closed `sys_*`
+    // exposure (#27681), the `ai.exposed` opt-in (#2849 / ADR-0011), the
+    // deployment feature gate (#40235) and the `ai.requiresConfirmation`
+    // gate (#15942 / #16293) — and this door's
     // invokability check. A refusal is thrown with its `code` + `status`
     // (+ `details`), so the ADR-0112 envelope survives the bridge
     // (`resolveThrownHttpError`), and a refused call runs nothing and writes

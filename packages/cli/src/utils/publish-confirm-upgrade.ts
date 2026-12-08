@@ -17,16 +17,18 @@
  * token as {@link CONFIRM_UPGRADE_BODY_KEY} installs. A plan with no finding
  * (additions, declared renames) installs with no question.
  *
- * The refusal carries the verdict's findings, not the whole plan, and the
- * control plane previews only a version it already stores, so a version this
- * command is about to publish has no hosted plan to print first. What is
- * printed here is what the refusal carries, through the shared printer
- * (`utils/upgrade-plan.ts`), so the hosted and the self-hosted stop read the
- * same.
+ * The refusal carries the verdict's findings, not the whole plan. Where the
+ * control plane offers a dry run of the install (cloud#5409), the plan is read
+ * and printed first and the stop is read off it (`utils/publish-dry-run.ts`);
+ * where it does not, what is printed is what the refusal carries. Both go
+ * through the shared printer (`utils/upgrade-plan.ts`), so the hosted and the
+ * self-hosted stop read the same.
  */
 
 import { printError } from './format.js';
-import { readSchemaUpgradeRefusal, renderSchemaUpgradeRefusal, type SchemaUpgradeRefusal } from './upgrade-plan.js';
+import { readSchemaUpgradeRefusal, renderSchemaUpgradeRefusal, shellWord, type SchemaUpgradeRefusal } from './upgrade-plan.js';
+
+export { withFlagsBeforeTail } from './upgrade-plan.js';
 
 /**
  * The key the hosted install doors read the confirmation from
@@ -70,11 +72,6 @@ export function printPublishSchemaUpgradeStop(refusal: SchemaUpgradeRefusal, ret
   for (const line of lines) console.log(line);
 }
 
-/** One argv word as a shell reads it back: quoted only when it has to be. */
-function shellWord(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
-}
-
 /** What the retry builder needs to know of one oclif flag: whether it takes a value, its short form. */
 export interface RetryFlagSpec {
   type: 'option' | 'boolean';
@@ -114,10 +111,11 @@ export function retryCommandOf(
   const byChar = new Map<string, string>();
   for (const [name, spec] of Object.entries(flags)) if (spec.char) byChar.set(spec.char, name);
   const kept: string[] = [];
+  let tail: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i];
     if (word === '--') {
-      kept.push(...argv.slice(i).map(shellWord));
+      tail = argv.slice(i).map(shellWord);
       break;
     }
     if (!word.startsWith('-') || word === '-') {
@@ -142,5 +140,6 @@ export function retryCommandOf(
     if (spec?.type === 'option' && inline === undefined && i + 1 < argv.length) words.push(argv[++i]);
     if (name && spec && keep.has(name)) kept.push(...words.map(shellWord));
   }
-  return [prefix, ...kept, ...append.map(shellWord)].join(' ');
+  // `append` goes before a `--` tail: after it, `--env X` would parse as positionals.
+  return [prefix, ...kept, ...append.map(shellWord), ...tail].join(' ');
 }
