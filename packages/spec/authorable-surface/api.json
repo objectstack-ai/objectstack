@@ -16,6 +16,7 @@
     "api/AiAgentChatRequest:context",
     "api/AiAgentChatRequest:messages",
     "api/AiAgentChatRequest:options",
+    "api/AiAgentChatRequest:streamRounds",
     "api/AiAgentSummary:capabilities",
     "api/AiAgentSummary:label",
     "api/AiAgentSummary:name",

@@ -4649,6 +4649,10 @@ const en = {
       otherWays: 'Or start another way',
       setup: 'Finish setting up your organization in System Settings',
     },
+    // objectstack#39942 — the 「All apps」 panel's group of the platform's own apps (Setup, Studio).
+    allApps: {
+      platform: 'Platform',
+    },
     ask: {
       placeholder: 'Ask about your data, or have AI do something for you…',
       send: 'Ask',
@@ -4724,9 +4728,15 @@ const en = {
       noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
       inStudio: 'New blank app',
     },
+    // Released keys kept unread (objectstack#39942 retired the template entry); their retirement is its own card.
     template: {
       title: 'Start with a template',
       marketplaceDisabled: 'This runtime has no app marketplace configured, so there are no templates to install here.',
+    },
+    // The marketplace door of 「Add app」, and why it is withheld where no marketplace is mounted.
+    marketplace: {
+      install: 'Install from Marketplace',
+      disabled: 'This runtime has no app marketplace configured, so there is nothing to install here.',
     },
     open: 'Open',
     loading: 'Loading…',
@@ -4735,7 +4745,7 @@ const en = {
     welcomeAdminDescriptionNoAi: 'Set up your first application from the Administration menu on the left.',
     noAppsTitle: 'No applications yet',
     noAppsDescription: 'The system is being set up — apps your admin shares with you will show up here.',
-    noAppsAddDescription: 'Build your first app, or start from a template or the app marketplace.',
+    noAppsAddDescription: 'Build your first app, or install one from the app marketplace.',
     askAI: 'Ask AI',
     recoveryReminder: {
       message: 'Set a recovery password so you can still sign in if single sign-on is ever unavailable.',

@@ -3924,6 +3924,9 @@ const ko = {
       otherWays: '다른 방법으로 시작',
       setup: '시스템 설정에서 조직 초기 설정 완료하기',
     },
+    allApps: {
+      platform: "플랫폼",
+    },
     ask: {
       placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
       send: '질문하기',
@@ -3943,11 +3946,15 @@ const ko = {
       title: "템플릿으로 시작",
       marketplaceDisabled: "이 런타임에는 앱 마켓플레이스가 구성되어 있지 않아 여기에서 설치할 템플릿이 없습니다.",
     },
+    marketplace: {
+      install: "앱 마켓플레이스에서 설치",
+      disabled: "이 런타임에는 앱 마켓플레이스가 구성되어 있지 않아 여기에서 설치할 앱이 없습니다.",
+    },
     welcomeAdminDescriptionNoBuild: "왼쪽 관리 메뉴에서 첫 애플리케이션을 설정하세요. 데이터가 쌓이면 AI 어시스턴트가 살펴보는 것을 도와줍니다.",
     welcomeAdminDescriptionNoAi: "왼쪽 관리 메뉴에서 첫 애플리케이션을 설정하세요.",
     noAppsTitle: "아직 애플리케이션이 없습니다",
     noAppsDescription: "시스템을 준비하고 있습니다 — 관리자가 공유한 앱이 여기에 표시됩니다.",
-    noAppsAddDescription: "첫 앱을 만들거나, 템플릿이나 앱 마켓플레이스에서 시작하세요.",
+    noAppsAddDescription: "첫 앱을 만들거나 앱 마켓플레이스에서 설치하세요.",
     askAI: "AI에게 질문",
     recoveryReminder: {
       message: "싱글 사인온을 사용할 수 없을 때도 로그인할 수 있도록 복구 비밀번호를 설정하세요.",

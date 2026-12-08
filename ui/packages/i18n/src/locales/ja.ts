@@ -3926,6 +3926,9 @@ const ja = {
       otherWays: 'ほかの方法で始める',
       setup: 'システム設定で組織の初期設定を完了する',
     },
+    allApps: {
+      platform: "プラットフォーム",
+    },
     ask: {
       placeholder: 'データについて質問したり、AI に作業を頼んだり…',
       send: '質問する',
@@ -3945,11 +3948,15 @@ const ja = {
       title: "テンプレートから始める",
       marketplaceDisabled: "このランタイムにはアプリマーケットプレイスが設定されていないため、ここからインストールできるテンプレートはありません。",
     },
+    marketplace: {
+      install: "アプリマーケットプレイスからインストール",
+      disabled: "このランタイムにはアプリマーケットプレイスが設定されていないため、ここからインストールできるアプリはありません。",
+    },
     welcomeAdminDescriptionNoBuild: "左の管理メニューから最初のアプリケーションを設定してください。データが入ると、AI アシスタントが分析を手伝えます。",
     welcomeAdminDescriptionNoAi: "左の管理メニューから最初のアプリケーションを設定してください。",
     noAppsTitle: "アプリケーションがまだありません",
     noAppsDescription: "システムを準備中です — 管理者が共有したアプリがここに表示されます。",
-    noAppsAddDescription: "最初のアプリを作成するか、テンプレートやアプリマーケットプレイスから始めましょう。",
+    noAppsAddDescription: "最初のアプリを作成するか、アプリマーケットプレイスからインストールしましょう。",
     askAI: "AI に質問",
     recoveryReminder: {
       message: "シングルサインオンが利用できないときでもサインインできるよう、リカバリーパスワードを設定してください。",

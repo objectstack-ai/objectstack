@@ -4003,6 +4003,9 @@ const fr = {
       otherWays: 'Ou commencer autrement',
       setup: 'Terminer la configuration de votre organisation dans les paramètres système',
     },
+    allApps: {
+      platform: "Plateforme",
+    },
     ask: {
       placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
       send: 'Demander',
@@ -4022,11 +4025,15 @@ const fr = {
       title: "Partir d'un modèle",
       marketplaceDisabled: "Aucune place de marché d'applications n'est configurée pour ce runtime : il n'y a donc aucun modèle à installer ici.",
     },
+    marketplace: {
+      install: "Installer depuis la place de marché",
+      disabled: "Aucune place de marché d'applications n'est configurée pour ce runtime : il n'y a donc aucune application à installer ici.",
+    },
     welcomeAdminDescriptionNoBuild: "Configurez votre première application depuis le menu Administration à gauche. Une fois les données en place, l'assistant IA pourra vous aider à les explorer.",
     welcomeAdminDescriptionNoAi: "Configurez votre première application depuis le menu Administration à gauche.",
     noAppsTitle: "Aucune application pour l'instant",
     noAppsDescription: "Le système est en cours de configuration — les applications partagées par votre administrateur apparaîtront ici.",
-    noAppsAddDescription: "Créez votre première application, ou partez d'un modèle ou de la place de marché.",
+    noAppsAddDescription: "Créez votre première application, ou installez-en une depuis la place de marché.",
     askAI: "Demander à l'IA",
     recoveryReminder: {
       message: "Définissez un mot de passe de secours afin de pouvoir vous connecter même si l'authentification unique est indisponible.",

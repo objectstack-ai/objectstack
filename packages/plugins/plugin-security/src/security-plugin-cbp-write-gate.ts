@@ -116,6 +116,7 @@ import {
 } from './errors.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
+import { resolveModifyAllRecordAccess } from './security-plugin-sharing-verdicts.js';
 
 /**
  * [ADR-0055] Which leg of the master-detail write check a refusal came from,
@@ -1278,9 +1279,23 @@ export async function assertMasterRowEditable(
         permissionSets,
       )) === 'allow'
     : false;
+  // [#40216] A Modify All holder's update of the master: does record access
+  // alone admit it, as the by-id write of the master asks (step 2.7)?
+  const modifyAllRecordAccess = dropPlatformOwnershipFloor
+    ? await resolveModifyAllRecordAccess.call(
+        this,
+        'update',
+        rel.master,
+        String(masterId),
+        context,
+        permissionSets,
+        (await this.getObjectSecurityMeta(rel.master)).isPrivate,
+      )
+    : false;
   const masterWriteFilter = await this.computeRlsFilter(permissionSets, rel.master, 'update', context, {
     dropPlatformOwnershipFloor,
     masterGateCoversThisWrite: !delegatedWrite && this.declaresControlledByParent(rel.master),
+    modifyAllRecordAccess,
   });
   // [ADR-0090 D10] On the DELEGATOR's pass of a delegated write — `context`
   // is the delegator's own (no delegation link) while `opCtx` carries the

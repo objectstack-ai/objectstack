@@ -4061,6 +4061,9 @@ const zh = {
       otherWays: '或者用其他方式开始',
       setup: '到系统设置完成组织的初始设置',
     },
+    allApps: {
+      platform: '平台',
+    },
     ask: {
       placeholder: '问问你的数据，或让 AI 帮你做事…',
       send: '提问',
@@ -4123,6 +4126,10 @@ const zh = {
       title: '从模板开始',
       marketplaceDisabled: '本运行时未配置应用市场，因此这里没有可安装的模板。',
     },
+    marketplace: {
+      install: '从应用市场安装',
+      disabled: '本运行时未配置应用市场，因此这里没有可安装的应用。',
+    },
     open: '打开',
     loading: '加载中…',
     welcome: '用 AI 搭建你的业务系统',
@@ -4130,7 +4137,7 @@ const zh = {
     welcomeAdminDescriptionNoAi: '从左侧的「管理」菜单创建你的第一个应用。',
     noAppsTitle: '还没有应用',
     noAppsDescription: '系统正在准备中——管理员共享给你的应用会显示在这里。',
-    noAppsAddDescription: '搭建你的第一个应用，或者从模板、应用市场开始。',
+    noAppsAddDescription: '搭建你的第一个应用，或者从应用市场安装。',
     askAI: '问 AI',
     recoveryReminder: {
       message: '建议设置一个备用密码，这样即使单点登录不可用，你仍能直接登录。',

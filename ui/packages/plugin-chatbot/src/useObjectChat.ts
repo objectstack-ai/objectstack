@@ -18,6 +18,7 @@ import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
+import { withoutNarration } from './chat/roundNarration';
 import { useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
@@ -968,10 +969,12 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         const req = withTurnId({
           id,
           body: { ...bodyRef.current, ...reqBody },
-          messages,
+          messages: withoutNarration(messages),
           trigger,
           messageId,
         });
+        // objectstack#40245 — this client can take a round's text back.
+        (req.body as Record<string, unknown>).streamRounds = true;
         stoppedTurn.recordSent(req.body);
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.

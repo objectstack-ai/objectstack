@@ -44,10 +44,10 @@ describe('@objectstack/spec/browser-safe', () => {
   it('serves the names the console first load reads (positive control: the list is not empty)', () => {
     // A barrel that silently exported nothing would pass the identity loop
     // below vacuously; these are names the card names.
-    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField']) {
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST']) {
       expect(names).toContain(name);
     }
-    expect(names.length).toBeGreaterThanOrEqual(80);
+    expect(names.length).toBeGreaterThanOrEqual(83);
   });
 
   it.each(names)('%s is the same object its home subpath serves', (name) => {
@@ -101,5 +101,20 @@ describe('@objectstack/spec/browser-safe', () => {
     expect(Data.isContextToken('current_user_id')).toBe(true);
     expect(Data.ContextTokenPlaceholderSchema.safeParse('{current_user_id}').success).toBe(true);
     expect(Data.ContextTokenSchema.safeParse('nobody').success).toBe(false);
+  });
+
+  it('the moved filter AST helpers still answer through ./data, and the schema over the vocabulary still parses', () => {
+    expect(Data.isFilterAST(['and', ['a', '=', 1], ['b', '>', 2]])).toBe(true);
+    expect(Data.isFilterAST([1, 2, 3])).toBe(false);
+    expect(Data.parseFilterAST(['and', ['priority', '=', 'high'], ['status', 'is_empty', true]])).toEqual({
+      $and: [{ priority: 'high' }, { status: { $empty: true } }],
+    });
+    expect(Data.parseFilterAST({ status: 'active' })).toEqual({ status: 'active' });
+    expect(Data.canonicalAstOperator('greater_than')).toBe('>');
+    // The shape door still refuses through the moved lowering.
+    expect(() => Data.parseFilterAST(['stage', 'in', 'open'])).toThrow();
+    // `FilterArraySchema` keeps reading the vocabulary from the zod-free module.
+    expect(Data.FilterArraySchema.safeParse(['amount', 'gte', 5]).success).toBe(true);
+    expect(Data.FilterArraySchema.safeParse(['amount', 'roughly', 5]).success).toBe(false);
   });
 });
