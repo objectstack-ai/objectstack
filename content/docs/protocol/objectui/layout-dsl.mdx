@@ -682,8 +682,10 @@ Note the spellings: `objectName` and `relationshipField` (not `object` /
   declares no `mode`; its `columns` is either an array of **field-name strings** or
   an array of `ListColumn` objects (`field` required, plus `label`, `width`,
   `align`, `hidden`, `sortable`, `summary`, …) — one spelling per list, never a mix.
-  Neither spelling carries a column `type`, `editable` or `formula`: those are
-  properties of the field on the child object — not of the list that displays it.
+  Neither spelling carries `editable` or `formula`, and a `ListColumn`'s `type` is
+  only a renderer override for display (e.g. `"currency"`, `"date"`): the field's
+  data type, editability and formula are properties of the field on the child
+  object — not of the list that displays it.
   **Removed rather than implemented.**
 
   Inline editing does exist, one component over: `record:details` declares
