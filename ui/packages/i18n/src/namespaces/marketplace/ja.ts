@@ -33,7 +33,7 @@ const ja = {
       confirm: "付与",
       confirming: "付与しています…",
       dismiss: "閉じる",
-      confirmedToast: "「{{set}}」を {{anchor}} に付与しました。",
+      confirmedToast: "「{{set}}」をサインイン済みの全ユーザー（Everyone ポジション）に付与しました。",
       dismissedToast: "「{{set}}」の提案を閉じました。",
       guestUnsupported: "ここでは付与できません。Guest ポジションのセットは承認された提案から導出されません。",
       acceptedState: "「{{set}}」は、サインイン済みの全ユーザー（Everyone ポジション）向けに承認されています。",
