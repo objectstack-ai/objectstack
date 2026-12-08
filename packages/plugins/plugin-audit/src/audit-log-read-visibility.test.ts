@@ -140,7 +140,7 @@ describe('ledgerRowAboutNoRecordWhere', () => {
       $and: [
         { $or: [{ record_id: null }, { record_id: '' }] },
         { action: { $ne: null } },
-        { action: { $nin: ['', 'create', 'update', 'delete', 'read'] } },
+        { action: { $nin: ['', 'create', 'update', 'delete', 'read', 'restore'] } },
       ],
     });
     expect(ledgerRowAboutNoRecordWhere()).not.toBe(ledgerRowAboutNoRecordWhere());
@@ -165,6 +165,19 @@ describe('installAuditLogReadVisibility — the bounded probe (an engine that ca
         { object_name: 'sys_session', record_id: { $in: ['s1'] } },
         OUTSIDE,
       ],
+    });
+  });
+
+  it('a recycle-bin restore row is gated by its record like a delete: an unreadable record hides it', async () => {
+    const { mw } = install({
+      scan: () => [
+        { id: 'l1', action: 'restore', object_name: 'crm_case', record_id: 'c1' },
+        { id: 'l2', action: 'restore', object_name: 'crm_case', record_id: 'c2' },
+      ],
+      readable: { crm_case: ['c1'] },
+    });
+    expect((await read(mw)).where).toEqual({
+      $or: [{ object_name: 'crm_case', record_id: { $in: ['c1'] } }, OUTSIDE],
     });
   });
 
