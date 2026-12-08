@@ -813,7 +813,8 @@ describe("the root ci.yml's Test UI job wires the selector fail-open (objectui#1
     expect(step).toContain('PR_BASE_REF: ${{ github.event.pull_request.base.ref }}');
     expect(step).toContain('run: bash scripts/ci/fetch-history.sh');
     const body = fetchHistoryScript();
-    expect(body).toContain('deepen=(--unshallow)');
+    // objectstack#40427: the unshallow is blobless; the history readers' answers are byte-identical (probe report 7516430536).
+    expect(body).toContain('deepen=(--unshallow --filter=blob:none)');
     expect(body).toContain('fetch_once fetch --progress --no-tags ${deepen[@]+"${deepen[@]}"} origin "$head" "${refspecs[@]}"');
     expect(body).toContain("refspecs=('+refs/heads/main:refs/remotes/origin/main')");
     expect(body).toContain('refspecs+=("+refs/heads/$PR_BASE_REF:refs/remotes/origin/$PR_BASE_REF")');

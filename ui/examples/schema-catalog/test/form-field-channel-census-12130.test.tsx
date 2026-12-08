@@ -434,7 +434,7 @@ const DECLARED_BY_12130: Readonly<Record<string, readonly string[]>> = {
   // widget that spreads its props onto its control apply it too, which no
   // recorder sees. The effects file measures where it lands, type by type.
   className: [
-    'checkboxes', 'currency', 'filter-condition', 'multiselect', 'object-ref', 'password',
+    'checkboxes', 'currency', 'filter-condition', 'locale-tag', 'multiselect', 'object-ref', 'password',
     'percent', 'queue-ref', 'radio', 'rating', 'recipient-picker', 'shareable-object-ref', 'tags',
   ],
 };

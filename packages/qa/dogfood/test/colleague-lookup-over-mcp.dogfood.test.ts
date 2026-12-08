@@ -40,6 +40,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { SysUser } from '@objectstack/platform-objects/identity';
+import { declaresOptions } from '@objectstack/formula';
 import { assertArmed, armedWhen } from './armed.js';
 
 const TASK = 'colmcp_task';
@@ -47,6 +48,8 @@ const USER = 'sys_user';
 const SYS = { context: { isSystem: true } } as const;
 const SYSTEM_OBJECT_REFUSAL = 'is a system object and is not exposed via MCP';
 type Row = Record<string, any>;
+/** The member `query_records` names an option value's label in, beside the value. */
+const LABEL_SUFFIX = '__label';
 const rowsOf = (r: any): Row[] =>
   (Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : Array.isArray(r?.value) ? r.value : Array.isArray(r?.data) ? r.data : []);
 
@@ -292,8 +295,31 @@ describe('a member\'s agent finds a colleague through the read-only sys_user ove
     const consoleRows = rowsOf(await res.json());
     const agentRows = await queryUsers(member(), { limit: 50 });
     expect(idsOf(agentRows)).toEqual(idsOf(consoleRows));
-    const fieldsOf = (rows: Row[], id: string) => Object.keys(rows.find((r) => String(r.id) === id) ?? {}).sort();
+    const rowOf = (rows: Row[], id: string): Row => rows.find((r) => String(r.id) === id) ?? {};
+    // `query_records` names each option value in words beside it, under
+    // `KEY__label`: a reading aid on the stored value, never a data field of
+    // its own. The data fields are compared without those companions, and the
+    // companions are pinned below: each one sits beside a served option field
+    // of the same base name and holds that option's declared label.
+    const fieldsOf = (rows: Row[], id: string) =>
+      Object.keys(rowOf(rows, id)).filter((k) => !k.endsWith(LABEL_SUFFIX)).sort();
     expect(fieldsOf(agentRows, uid.colleague)).toEqual(fieldsOf(consoleRows, uid.colleague));
+    const agentRow = rowOf(agentRows, uid.colleague);
+    const companions = Object.keys(agentRow).filter((k) => k.endsWith(LABEL_SUFFIX)).sort();
+    const declared = SysUser.fields as Record<string, { options?: Array<{ value: unknown; label: string }> }>;
+    for (const companion of companions) {
+      const base = companion.slice(0, -LABEL_SUFFIX.length);
+      expect(Object.prototype.hasOwnProperty.call(agentRow, base), companion).toBe(true);
+      expect(declaresOptions(declared[base]), companion).toBe(true);
+      const option = declared[base]?.options?.find((o) => String(o.value) === String(agentRow[base]));
+      expect(agentRow[companion], companion).toBe(option?.label);
+    }
+    // The colleague's served option fields with a stored value each carry one.
+    const optionFieldsWithValue = Object.keys(agentRow)
+      .filter((k) => !k.endsWith(LABEL_SUFFIX) && declaresOptions(declared[k]) && agentRow[k] != null)
+      .sort();
+    expect(optionFieldsWithValue).toEqual(expect.arrayContaining(['principal_kind', 'source']));
+    expect(companions).toEqual(optionFieldsWithValue.map((k) => `${k}${LABEL_SUFFIX}`));
     // The served directory set the PR states, read off the live row: the
     // `Admin` group is the only thing withheld.
     // Read off the declaration, never listed here: every declared field

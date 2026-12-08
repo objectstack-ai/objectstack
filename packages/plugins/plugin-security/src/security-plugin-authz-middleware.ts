@@ -334,7 +334,7 @@ type UserFacingDenialKey =
  * of the catalog ladder, and the translated-label rung of
  * {@link fieldEditDenialMessage}. Resolved per call.
  */
-function denialTranslator(
+export function denialTranslator(
   ctx: PluginContext,
 ): ((key: string, loc: string, params?: Record<string, unknown>) => string) | undefined {
   try {
@@ -377,7 +377,7 @@ function denialTranslator(
  * its translations over (no `getLocales` / `getTranslations`), and one that
  * throws: a misbehaving i18n service must not turn a 403 into a 500.
  */
-function denialLabels<T extends ObjectLike>(ctx: PluginContext, doc: T, locale: string): T {
+export function denialLabels<T extends ObjectLike>(ctx: PluginContext, doc: T, locale: string): T {
   try {
     const i18n = ctx.getService<II18nService>('i18n');
     if (!i18n || typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return doc;

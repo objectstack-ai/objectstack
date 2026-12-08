@@ -104,7 +104,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "业务单元",
-        help: "分配级 BU 锚点：此岗位分配适用的范围。作为 readScope/writeScope 的深度锚点、委派管理边界和审计事实。为空 = 未锚定（遗留/租户级）；委派管理员必须将分配锚定在其子树内。"
+        help: "分配级 BU 锚点：此岗位分配适用的范围。作为 readScope/writeScope 的深度锚点、委派管理边界和审计事实。为空 = 未锚定（遗留/租户级）；委派管理员必须将分配锚定在其子树内。仍锚定着岗位分配的业务单元无法删除，需先将这些分配移到其他业务单元或删除。"
       },
       organization_id: {
         label: "组织",

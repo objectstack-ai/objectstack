@@ -77,7 +77,7 @@ export function isServiceNotRegisteredError(err: unknown, name: string): boolean
  * a restart — the tail of every "no embedder" answer below.
  */
 const EMBEDDER_SETTINGS_REMEDY =
-  'under Settings → AI & Embedder, then restart the server: the embedder settings are read when it starts';
+  'under Setup → Apps & AI → AI Model Service, then restart the server: the embedder settings are read when it starts';
 
 /** The `ai.embedder_*` keys a complete provider needs, named in the "not saved" answer. */
 const EMBEDDER_REQUIRED_KEYS =

@@ -101,6 +101,8 @@ type Site = 'last' | { trailing: number; why: string } | { exception: Exception 
 const SITES: Record<string, Site> = {
   // The fillable `notification-topic` / `notification-channel` arm: "Use «text»".
   'packages/fields/src/widgets/RegistryRefField.tsx': 'last',
+  // The `locale-tag` language picker: "Use «text»" for a typed tag (objectstack#39660).
+  'packages/fields/src/widgets/LocaleTagField.tsx': 'last',
   // The command palette's "Create «text» as OBJECT" rows, below every result.
   'packages/app-shell/src/chrome/CommandPalette.tsx': {
     trailing: 1,
