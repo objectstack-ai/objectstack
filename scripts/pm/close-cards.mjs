@@ -332,7 +332,7 @@ import {
 // here is re-exported, so an importer of this file reads them unchanged.
 import { CLOSED_AS_SHAPE, KEPT_CLASSES, LEAN_CLOSE_CLASSES, LEAN_CLOSE_LABEL, MAINTAINER_ONLY_CLASSES, closedAsRefusal, judgeKeptClasses, keepReasons, keepSignalsReader, readClosedAs, rulingRefQuote } from './close-cards.lean-close.mjs';
 import { FLEET_BOT_LOGIN } from './check-handover.mjs';
-import { PENDING_ALERT_HOURS, PENDING_HEADING, PENDING_RESOLVED_HEADING, PENDING_RESOLVED_KEY, PENDING_ROW_KEY, PENDING_TRUSTED_AUTHORS, PENDING_WITHDRAWN, parsePendingPost, pendingFlow, pendingRowRefusal, postRef, readPendingList } from './close-cards.pending.mjs';
+import { PENDING_ALERT_HOURS, PENDING_HEADING, PENDING_RESOLVED_HEADING, PENDING_RESOLVED_KEY, PENDING_ROW_KEY, PENDING_TRUSTED_AUTHORS, PENDING_WITHDRAWN, SEAT_KEY, parsePendingPost, pendingFlow, pendingRowRefusal, postRef, readPendingList } from './close-cards.pending.mjs';
 export {
   CLOSED_AS_KEY,
   CLOSED_AS_SHAPE,
@@ -359,6 +359,7 @@ export {
   PENDING_ROW_KEY,
   PENDING_TRUSTED_AUTHORS,
   PENDING_WITHDRAWN,
+  SEAT_KEY,
   approvingWords,
   parsePendingPost,
   pendingRowRefusal,
@@ -590,6 +591,7 @@ export function parseCliOptions(argv) {
     retryPending: false,
     withdrawPending: [],
     session: null,
+    seat: null,
   };
   let expectStateGiven = false;
   let skipFlagGiven = false;
@@ -629,6 +631,7 @@ export function parseCliOptions(argv) {
     else if (flag === '--retry-pending' && inline === null) opts.retryPending = true;
     else if (flag === '--withdraw-pending') withdrawRaw.push(value() ?? '');
     else if (flag === '--session') opts.session = value() ?? '';
+    else if (flag === '--seat') opts.seat = value() ?? '';
     else if (RETIRED_FLAGS.includes(flag)) {
       return {
         ok: false,
@@ -646,6 +649,7 @@ export function parseCliOptions(argv) {
     if (extra.length > 0) return { ok: false, error: `\`--withdraw-pending\` takes no ${extra.join(', ')}: it drops rows from the pending list and closes nothing.` };
     if (pendingPostRaw === null) return { ok: false, error: '`--withdraw-pending` needs `--pending-post [OWNER/NAME#]N`, the seat post the list lives on' };
     if (!new RegExp(`^${SEAT_SESSION_ID.source}$`, 'u').test(String(opts.session ?? ''))) return { ok: false, error: '`--withdraw-pending` needs `--session SESSION`, this session: the resolved block is re-signed by the session that posts it' };
+    if (!SEAT_KEY.test(String(opts.seat ?? ''))) return { ok: false, error: '`--withdraw-pending` needs `--seat LANE@ACCOUNT`, this run\'s seat: a seat withdraws only its own rows' };
   } else if (opts.retryPending) {
     // ⛔ The retry re-drives each row in the mode it was recorded under, with the open-PR skip ON: a flag that could
     // change either is refused by name, so no spelling closes a row around the skip that held it.
@@ -653,10 +657,11 @@ export function parseCliOptions(argv) {
     if (extra.length > 0) return { ok: false, error: `\`--retry-pending\` takes no ${extra.join(', ')}: each row carries its own comment, reason and mode, and the open-PR skip stays ON — ⛔ no row is closed around a skip.` };
     if (pendingPostRaw === null) return { ok: false, error: '`--retry-pending` needs `--pending-post [OWNER/NAME#]N`, the seat post the list lives on' };
     if (!new RegExp(`^${SEAT_SESSION_ID.source}$`, 'u').test(String(opts.session ?? ''))) return { ok: false, error: '`--retry-pending` needs `--session SESSION`, this session: each stored comment is re-signed by the session that posts it' };
-  } else if (opts.session !== null) {
-    return { ok: false, error: '`--session` is `--retry-pending`\'s and `--withdraw-pending`\'s: a plan row\'s comment already carries its signature' };
+    if (!SEAT_KEY.test(String(opts.seat ?? ''))) return { ok: false, error: '`--retry-pending` needs `--seat LANE@ACCOUNT`, this run\'s seat: a seat retries only its own rows' };
+  } else if (opts.session !== null || opts.seat !== null) {
+    return { ok: false, error: '`--session` and `--seat` are `--retry-pending`\'s and `--withdraw-pending`\'s: a plan row\'s comment already carries its signature' };
   }
-  if (!opts.plan && !opts.retryPending && withdrawRaw.length === 0) return { ok: false, error: '--plan FILE is required — one row per card, `N|REASON|COMMENT-FILE` (or `--retry-pending --pending-post N --session SESSION`)' };
+  if (!opts.plan && !opts.retryPending && withdrawRaw.length === 0) return { ok: false, error: '--plan FILE is required — one row per card, `N|REASON|COMMENT-FILE` (or `--retry-pending --pending-post N --seat LANE@ACCOUNT --session SESSION`)' };
   if (opts.retryPending || withdrawRaw.length > 0) opts.expectState = null;
   else if (opts.stateless) {
     // ⛔ Two modes, never both: `--expect-state` names the ONE state a card
@@ -712,8 +717,8 @@ const USAGE = [
   '  node scripts/pm/close-cards.mjs --repo OWNER/NAME --plan FILE',
   '                                  [--expect-state pm:queue | --stateless] [--no-skip-pr-referenced]',
   '                                  [--pending-post [OWNER/NAME#]N] [--dry-run]',
-  '  node scripts/pm/close-cards.mjs --retry-pending --pending-post [OWNER/NAME#]N --session SESSION [--dry-run]',
-  '  node scripts/pm/close-cards.mjs --withdraw-pending [OWNER/NAME#]N … --pending-post [OWNER/NAME#]N --session SESSION [--dry-run]',
+  '  node scripts/pm/close-cards.mjs --retry-pending --pending-post [OWNER/NAME#]N --seat LANE@ACCOUNT --session SESSION [--dry-run]',
+  '  node scripts/pm/close-cards.mjs --withdraw-pending [OWNER/NAME#]N … --pending-post [OWNER/NAME#]N --seat LANE@ACCOUNT --session SESSION [--dry-run]',
   '  node scripts/pm/close-cards.mjs --self-test',
   '',
   '  ⛔ Invoke it from the REPO ROOT with nothing in front of `node` — no `cd … &&` compound. A session',
@@ -737,7 +742,8 @@ const USAGE = [
   `                   retriage) leaves it; else the stored comment, re-signed by --session, runs as a plan row with`,
   `                   the open-PR skip ON, and a row still held stays. Prints \`Pending: N · over ${PENDING_ALERT_HOURS}h: M\`.`,
   '                   Only blocks the relay or an approver posted, under a seat signature, are read; a kept-class',
-  '                   skip is never recorded (it holds no approval).',
+  '                   skip is never recorded (it holds no approval), and a row that meets one later is dropped.',
+  '  --seat LANE@ACCOUNT  this run\'s seat (--retry-pending, --withdraw-pending): another seat\'s blocks are ignored.',
   '  --withdraw-pending N  drop that row (repeatable): its approval was withdrawn. It leaves as `withdrawn`;',
   '                   the card is untouched. A card not on the list refuses the call, nothing written.',
   '  --dry-run        re-read every card and its thread and print what would be sent — under the relay,',
@@ -1664,7 +1670,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [KEPT_CLASSES_BATTERY]: 16,
   [LEDGER_BATTERY]: 3,
   [PENDING_BATTERY]: 18,
-  [PENDING_TRUST_BATTERY]: 18,
+  [PENDING_TRUST_BATTERY]: 21,
 });
 const SELF_TEST_BATTERY_FLOOR = 25;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -2541,6 +2547,7 @@ export async function selfTest() {
     const OLD = 'session_01OLDSESSIONXXXXXXXXXXXX';
     const NEW = 'session_01NEWSESSIONXXXXXXXXXXXX';
     const SIG = (session = OLD) => `triage@hotlong · hotlong · ${session}`;
+    const SEAT = 'triage@hotlong';
     const SROW = (issue, extra = {}) => ROW(issue, { text: `${SIG()}\n${ROW_TEXT(issue)}`, ...extra });
     // A function: a fixture's `comments` array is the board's own, so a shared literal would carry one case's blocks into the next.
     const SEAT_POST_OF = () => ({ [POST.number]: { state: 'open', labels: ['pm:seat'], assignees: [], timeline: [], comments: [] } });
@@ -2568,13 +2575,13 @@ export async function selfTest() {
     // ── the retry after the blocker clears: closes the card, re-signed, and the row leaves ──
     const board = rec.api;
     board.cards.get(601).timeline = [CROSS_REF(777, 'closed')];
-    const retry = await driveOffline({ post: POST, session: NEW }, {}, { api: board, retry: true, files: rec.files });
+    const retry = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: board, retry: true, files: rec.files });
     const closingComment = retry.posted.find((p) => p.issue === 601);
     const resolvedBlock = pendingWrites(retry)[0];
     t('⭐ the blocker cleared: --retry-pending closes the card through the normal door and the row leaves the list', [retry.res.exit, board.cards.get(601).state, board.cards.get(601).state_reason, listOf(board).rows.length, retry.text.includes('Pending: 0 · over 48h: 0')], [EXIT_OK, 'closed', 'not_planned', 0, true]);
     t('…the stored comment is re-signed by THIS session, never posted under the session that recorded it', [String(closingComment?.text).split('\n')[0], String(closingComment?.text).includes(OLD)], [SIG(NEW), false]);
     t('…and ONE resolved block says why it left, under the retrying session\'s signature', [String(resolvedBlock?.text).split('\n')[0], /Pending-resolved: \{"issue":601,.*"outcome":"closed"/u.test(String(resolvedBlock?.text)), judgeBody(resolvedBlock?.text ?? '', { mode: 'comment' }, SELF_TEST_NOW).ok], [SIG(NEW), true, true]);
-    const again = await driveOffline({ post: POST, session: NEW }, {}, { api: board, retry: true });
+    const again = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: board, retry: true });
     t('a second retry finds the list empty and writes nothing', [again.res.exit, again.posted.length, again.text.includes('Pending: 0')], [EXIT_OK, 0, true]);
 
     // ── a card that gained an assignee in between is dropped with a note, not closed ──
@@ -2583,7 +2590,7 @@ export async function selfTest() {
     b2.cards.get(611).assignees = ['os-bob'];
     b2.cards.get(611).timeline = [CROSS_REF(777, 'closed')];
     b2.cards.get(631).state = 'closed';
-    const retry2 = await driveOffline({ post: POST, session: NEW }, {}, { api: b2, retry: true, files: rec2.files });
+    const retry2 = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: b2, retry: true, files: rec2.files });
     const patched = b2.calls.filter((c) => c.kind === 'patch').map((c) => c.number);
     t('⭐ gained an assignee: NOT closed, no comment on it, the row DROPPED with a note naming the new state', [b2.cards.get(611).state, patched.includes(611), retry2.posted.some((p) => p.issue === 611), retry2.text.includes('#611 DROPPED — the card changed state'), retry2.text.includes('assignees os-bob')], ['open', false, false, true, true]);
     t('…a card still held stays pending (the open-PR skip ran ON); a card closed by another act leaves as `closed`, never patched', [b2.cards.get(621).state, patched.includes(621), retry2.text.includes('pending #621'), retry2.text.includes('#631 CLOSED — closed by another act'), patched.includes(631), listOf(b2).rows.map((r) => r.issue)], ['open', false, true, true, false, [621]]);
@@ -2591,7 +2598,7 @@ export async function selfTest() {
 
     // ── the 48h push, the list reader, and the CLI ──
     const rec3 = await driveOffline({ rows: [SROW(641)], pendingPost: POST }, { cards: { ...HELD(641), ...SEAT_POST_OF() } }, { now: () => SELF_TEST_NOW - 49 * 3_600_000 });
-    const retry3 = await driveOffline({ post: POST, session: NEW, dryRun: true }, {}, { api: rec3.api, retry: true, files: rec3.files });
+    const retry3 = await driveOffline({ post: POST, seat: SEAT, session: NEW, dryRun: true }, {}, { api: rec3.api, retry: true, files: rec3.files });
     t('a row pending 49h is named for the maintainer push; a dry retry writes nothing', [retry3.text.includes('Pending: 1 · over 48h: 1 (#641) — push each to the maintainer with its skip reason'), retry3.posted.length], [true, 0]);
     const C = (id, at, body, login = FLEET_BOT_LOGIN) => ({ id, created_at: at, user: { login }, body: `${SIG()}\n${body}` });
     const SIGNED = Buffer.from(`${SIG()}\n${ROW_TEXT(1)}`, 'utf8').toString('base64');
@@ -2603,7 +2610,7 @@ export async function selfTest() {
       C(4, '2026-12-04T00:00:00Z', `Some other comment\n${PENDING_ROW_KEY} ${R({ issue: 9 })}`),
     ], { reasons: CLOSE_REASONS });
     t('the reader: a card recorded twice keeps its newest row and its OLDEST time; a resolved card leaves; a row outside a block is none; a broken row is named', [read.rows.map((r) => [r.issue, r.skip, r.since === Date.parse('2026-12-01T00:00:00Z')]), read.unreadable.length], [[[1, 'second', true]], 1]);
-    const S = ['--session', NEW];
+    const S = ['--session', NEW, '--seat', SEAT];
     const cli = (args) => parseCliOptions(args);
     t('⛔ the CLI: --retry-pending needs --pending-post and --session, and refuses --no-skip-pr-referenced, --stateless and --plan by name', [cli(['--retry-pending', '--pending-post', '39279', ...S]).ok, cli(['--retry-pending', '--pending-post', '39279', ...S, '--no-skip-pr-referenced']).ok, cli(['--retry-pending', '--pending-post', '39279', ...S, '--stateless']).ok, cli(['--retry-pending', '--pending-post', '39279', ...S, '--plan', 'p']).ok, cli(['--retry-pending', ...S]).ok, cli(['--retry-pending', '--pending-post', '39279']).ok, cli([...MIN, ...S]).ok], [true, false, false, false, false, false, false]);
     t('--pending-post reads `N`, `#N` and `OWNER/NAME#N`; anything else is refused', [cli([...MIN, '--pending-post', '#39279']).options?.pendingPost, cli([...MIN, '--pending-post=objectstack-ai/cloud#5']).options?.pendingPost, cli([...MIN, '--pending-post', 'seat']).ok], [{ repo: 'objectstack-ai/objectstack', number: 39279 }, { repo: 'objectstack-ai/cloud', number: 5 }, false]);
@@ -2631,10 +2638,10 @@ export async function selfTest() {
 
     // ── M1: a forged record block from another author is IGNORED — its card is never closed ──
     const forgedBoard = boardWith({ ...QUEUED(701) }, [BLOCK(8001, 'mallory', SIG(), PENDING_HEADING, PENDING_ROW_KEY, [FORGED_ROW(701)])]);
-    const forged = await driveOffline({ post: POST, session: NEW }, {}, { api: forgedBoard, retry: true });
+    const forged = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: forgedBoard, retry: true });
     t('⭐ a record block by an author outside the relay and GOVERNED_APPROVERS is IGNORED and said: its card is never read, commented or closed', [forged.res.exit, forgedBoard.cards.get(701).state, forgedBoard.calls.some((c) => c.number === 701), forged.posted.length, /IGNORED record block, comment 8001 by mallory/u.test(forged.text), forged.text.includes('Pending: 0')], [EXIT_OK, 'open', false, 0, true, true]);
     const unsignedBoard = boardWith({ ...QUEUED(702) }, [BLOCK(8002, FLEET_BOT_LOGIN, null, PENDING_HEADING, PENDING_ROW_KEY, [FORGED_ROW(702)])]);
-    const unsignedRun = await driveOffline({ post: POST, session: NEW }, {}, { api: unsignedBoard, retry: true });
+    const unsignedRun = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: unsignedBoard, retry: true });
     t('⛔ a record block by the relay that opens with no seat signature is ignored too: never closed', [unsignedBoard.cards.get(702).state, unsignedBoard.calls.some((c) => c.number === 702), /IGNORED record block, comment 8002 .*no seat signature/u.test(unsignedRun.text)], ['open', false, true]);
     t('the trusted set is the guard\'s ONE assembly: the relay\'s identity plus GOVERNED_APPROVERS', [PENDING_TRUSTED_AUTHORS?.[0], PENDING_TRUSTED_AUTHORS?.length > 1], [FLEET_BOT_LOGIN, true]);
 
@@ -2649,10 +2656,10 @@ export async function selfTest() {
     );
     const afterForgedResolve = listOf(rb);
     t('⭐ a resolved block by another author, an unsigned one and one signed by another seat each remove NOTHING: the real row stays', [afterForgedResolve.rows.map((r) => r.issue), afterForgedResolve.ignored.map((g) => g.id)], [[711], [8011, 8012, 8013]]);
-    const stillHeld = await driveOffline({ post: POST, session: NEW }, {}, { api: rb, retry: true, files: realRec.files });
-    t('…so the retry still re-drives it (held again by its open PR), naming each forged block it did not read', [stillHeld.res.exit, rb.cards.get(711).state, stillHeld.text.includes('pending #711'), /IGNORED resolve block, comment 8011 by mallory/u.test(stillHeld.text), /IGNORED resolve block, comment 8013 .*recorded by `triage@hotlong`/u.test(stillHeld.text)], [EXIT_OK, 'open', true, true, true]);
+    const stillHeld = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: rb, retry: true, files: realRec.files });
+    t('…so the retry still re-drives it (held again by its open PR), naming each forged block it did not read', [stillHeld.res.exit, rb.cards.get(711).state, stillHeld.text.includes('pending #711'), /IGNORED resolve block, comment 8011 by mallory/u.test(stillHeld.text), /IGNORED resolve block, comment 8013 .*not this run's seat `triage@hotlong`/u.test(stillHeld.text)], [EXIT_OK, 'open', true, true, true]);
     rb.cards.get(711).timeline = [CROSS_REF(777, 'closed')];
-    const realResolve = await driveOffline({ post: POST, session: NEW }, {}, { api: rb, retry: true, files: realRec.files });
+    const realResolve = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: rb, retry: true, files: realRec.files });
     t('…and once its blocker clears it closes and leaves through the seat\'s OWN resolved block', [realResolve.res.exit, rb.cards.get(711).state, listOf(rb).rows.length], [EXIT_OK, 'closed', 0]);
 
     // ── M1: a trusted, signed block's row with a bad reason, mode or repo is REFUSED, never closed ──
@@ -2660,7 +2667,7 @@ export async function selfTest() {
       { ...QUEUED(721), ...QUEUED(722), ...QUEUED(723), ...QUEUED(724) },
       [BLOCK(8021, FLEET_BOT_LOGIN, SIG(), PENDING_HEADING, PENDING_ROW_KEY, [FORGED_ROW(721, { reason: 'wontfix' }), FORGED_ROW(722, { mode: 'pm:bogus' }), FORGED_ROW(723, { repo: 'evil' }), FORGED_ROW(724, { comment: B64(`review@os-bob · os-bob · ${OLD}\n${ROW_TEXT(724)}`) })])],
     );
-    const bad = await driveOffline({ post: POST, session: NEW }, {}, { api: badBoard, retry: true });
+    const bad = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: badBoard, retry: true });
     t('⭐ a row whose reason is no close reason, whose mode is no pm-state, whose repo is not OWNER/NAME, or whose comment another seat signed is REFUSED by name: no card read, none closed', [bad.res.exit, [721, 722, 723, 724].map((n) => badBoard.cards.get(n).state), badBoard.calls.some((c) => [721, 722, 723, 724].includes(c.number)), bad.res.refused?.map((r) => r.issue), bad.text.includes('Pending: 0 · over 48h: 0 · refused: 4')], [EXIT_OK, ['open', 'open', 'open', 'open'], false, [721, 722, 723, 724], true]);
     t('…each refusal names what failed', [/#721 .*`wontfix` is not a close reason/u, /#722 .*mode `pm:bogus`/u, /#723 .*repo `evil` is not OWNER\/NAME/u, /#724 .*not signed by the block's seat/u].map((re) => re.test(bad.text)), [true, true, true, true]);
     t('pendingRowRefusal: a valid row passes; with no reason vocabulary handed in, every row is refused', [pendingRowRefusal(FORGED_ROW(1), { reasons: CLOSE_REASONS }), typeof pendingRowRefusal(FORGED_ROW(1), {}), pendingRowRefusal({ ...FORGED_ROW(1), mode: 'stateless' }, { reasons: CLOSE_REASONS })], [null, 'string', null]);
@@ -2671,6 +2678,14 @@ export async function selfTest() {
     t('⭐ a kept-class skip is NOT recorded (no approval to retry), and said; the ordinary held row beside it is', [keptRec.res.exit, keptRec.res.skips.map((sk) => sk.issue), listOf(keptRec.api).rows.map((r) => r.issue), /#731 NOT recorded — a kept-class skip is no approval/u.test(keptRec.text)], [EXIT_OK, [731, 732], [732], true]);
     const keptOnly = await driveOffline({ rows: [SROW(733)], pendingPost: POST }, { cards: { ...QUEUED(733, { body: KEPT_GATE }), ...SEAT_POST_OF() } });
     t('…a run whose only skip is kept writes nothing to the seat post', [keptOnly.res.exit, keptOnly.posted.filter((p) => p.pending).length], [EXIT_OK, 0]);
+    // The matrix judges the open PR before the kept classes, so a kept card behind an open PR IS recorded; once the PR
+    // is gone the re-drive's skip is kept, and the row must leave — never closed, never left to reach the 48h push.
+    const keptHeld = await driveOffline({ rows: [SROW(761)], pendingPost: POST }, { cards: { ...QUEUED(761, { body: KEPT_GATE, timeline: [CROSS_REF(777, 'open')] }), ...SEAT_POST_OF() } });
+    const kh = keptHeld.api;
+    const khRecorded = listOf(kh).rows.map((r) => r.issue);
+    kh.cards.get(761).timeline = [CROSS_REF(777, 'closed')];
+    const khRetry = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: kh, retry: true, files: keptHeld.files });
+    t('⭐ a kept card recorded behind an open PR is DROPPED once the PR is gone: the kept class named, not closed, not remaining, off the list', [khRecorded, khRetry.res.exit, kh.cards.get(761).state, kh.calls.some((c) => c.kind === 'patch' && c.number === 761), khRetry.posted.some((p) => p.issue === 761), khRetry.res.remaining?.map((r) => r.issue), khRetry.res.resolved?.map((r) => [r.issue, r.outcome]), /#761 DROPPED — the card is in a kept class \(maintainer-source\)/u.test(khRetry.text), listOf(kh).rows.length, khRetry.text.includes('Pending: 0 · over 48h: 0')], [[761], EXIT_OK, 'open', false, false, [], [[761, 'dropped']], true, 0, true]);
 
     const mixed = await driveOffline({ rows: [SROW(751), ROW(752, { text: `review@os-bob · os-bob · ${OLD}\n${ROW_TEXT(752)}` })], pendingPost: POST }, { cards: { ...HELD(751), ...HELD(752), ...SEAT_POST_OF() } });
     t('⛔ the record path keeps the reader\'s binding: a held row whose comment another seat signed is NOT recorded under this block\'s seat, and said', [listOf(mixed.api).rows.map((r) => r.issue), listOf(mixed.api).refused.length, /#752 NOT recorded — its comment is not signed by the block's seat `triage@hotlong`/u.test(mixed.text)], [[751], 0, true]);
@@ -2679,16 +2694,26 @@ export async function selfTest() {
     const wRec = await driveOffline({ rows: [SROW(741), SROW(742)], pendingPost: POST }, { cards: { ...HELD(741), ...HELD(742), ...SEAT_POST_OF() } });
     const wb = wRec.api;
     const callsBefore = wb.calls.length;
-    const withdrawn = await driveWithdraw({ post: POST, session: NEW, withdraw: [{ repo: POST.repo, number: 741 }] }, wb);
+    const withdrawn = await driveWithdraw({ post: POST, seat: SEAT, session: NEW, withdraw: [{ repo: POST.repo, number: 741 }] }, wb);
     const wBlock = withdrawn.posted[0];
     t('⭐ --withdraw-pending drops the row: ONE resolved block `withdrawn`, signed by the seat re-signed by this session; the card is not read or touched', [withdrawn.res.exit, listOf(wb).rows.map((r) => r.issue), String(wBlock?.text).split('\n')[0], /Pending-resolved: \{"issue":741,.*"outcome":"withdrawn"/u.test(String(wBlock?.text)), wb.calls.slice(callsBefore).some((c) => c.number === 741), wb.cards.get(741).state], [EXIT_OK, [742], SIG(NEW), true, false, 'open']);
     t('…the block passes the real writer\'s judge', judgeBody(wBlock?.text ?? '', { mode: 'comment' }, SELF_TEST_NOW).ok, true);
-    const typo = await driveWithdraw({ post: POST, session: NEW, withdraw: [{ repo: POST.repo, number: 742 }, { repo: POST.repo, number: 749 }] }, wb);
+    const typo = await driveWithdraw({ post: POST, seat: SEAT, session: NEW, withdraw: [{ repo: POST.repo, number: 742 }, { repo: POST.repo, number: 749 }] }, wb);
     t('⛔ a withdrawal naming a card not on the list refuses the WHOLE call: exit 2, nothing written, the listed row stays', [typo.res.exit, typo.posted.length, listOf(wb).rows.map((r) => r.issue), typo.text.includes('#749 not on the pending list')], [EXIT_USAGE, 0, [742], true]);
-    const wdry = await driveWithdraw({ post: POST, session: NEW, withdraw: [{ repo: POST.repo, number: 742 }], dryRun: true }, wb);
+    const wdry = await driveWithdraw({ post: POST, seat: SEAT, session: NEW, withdraw: [{ repo: POST.repo, number: 742 }], dryRun: true }, wb);
     t('a dry withdrawal writes nothing', [wdry.res.exit, wdry.posted.length, wdry.text.includes('WOULD be resolved')], [EXIT_OK, 0, true]);
     const W = ['--withdraw-pending', '742', '--pending-post', '39279'];
     t('⛔ the CLI: --withdraw-pending needs --pending-post and --session, and refuses --retry-pending, --plan and a mode by name', [cli([...W, ...S]).ok, cli([...W, ...S]).options?.withdrawPending, cli(['--withdraw-pending', '742', ...S]).ok, cli(W).ok, cli([...W, ...S, '--retry-pending']).ok, cli([...W, ...S, '--plan', 'p']).ok, cli([...W, ...S, '--stateless']).ok, cli([...W, ...S, '--withdraw-pending', 'x']).ok], [true, [{ repo: 'objectstack-ai/objectstack', number: 742 }], false, false, false, false, false, false]);
+    // ── a second seat: its signed block is never read, retried or withdrawn by this seat ──
+    const OTHER = (session = OLD) => `review@os-bob · os-bob · ${session}`;
+    const otherBoard = boardWith({ ...QUEUED(771) }, [BLOCK(8031, FLEET_BOT_LOGIN, OTHER(), PENDING_HEADING, PENDING_ROW_KEY, [FORGED_ROW(771, { comment: B64(`${OTHER()}\n${ROW_TEXT(771)}\nRuling-ref: the maintainer: 「关」`) })])]);
+    const otherOwn = readPendingList(otherBoard.cards.get(POST.number).comments, { reasons: CLOSE_REASONS, seat: 'review@os-bob' }).rows.map((r) => r.issue);
+    const otherRetry = await driveOffline({ post: POST, seat: SEAT, session: NEW }, {}, { api: otherBoard, retry: true });
+    const otherWithdraw = await driveWithdraw({ post: POST, seat: SEAT, session: NEW, withdraw: [{ repo: POST.repo, number: 771 }] }, otherBoard);
+    t('⭐ a block another seat signed is IGNORED by this seat: its card never read or closed, its row not withdrawable here — and still its own seat\'s row', [otherOwn, otherRetry.res.exit, otherBoard.cards.get(771).state, otherBoard.calls.some((c) => c.number === 771), otherRetry.posted.length, /IGNORED record block, comment 8031 .*signed by seat `review@os-bob`, not this run's seat `triage@hotlong`/u.test(otherRetry.text), otherRetry.text.includes('Pending: 0'), otherWithdraw.res.exit, otherWithdraw.posted.length], [[771], EXIT_OK, 'open', false, 0, true, true, EXIT_USAGE, 0]);
+    const noSeat = await driveOffline({ post: POST, session: NEW }, {}, { api: otherBoard, retry: true });
+    const noSeatW = await driveWithdraw({ post: POST, session: NEW, withdraw: [{ repo: POST.repo, number: 771 }] }, otherBoard);
+    t('⛔ a retry or withdrawal naming no seat reads nothing and writes nothing; the CLI refuses both without --seat', [noSeat.res.exit, noSeat.posted.length, noSeatW.res.exit, noSeatW.posted.length, cli(['--retry-pending', '--pending-post', '39279', '--session', NEW]).ok, cli(['--withdraw-pending', '742', '--pending-post', '39279', '--session', NEW]).ok, cli(['--retry-pending', '--pending-post', '39279', '--session', NEW, '--seat', 'nope']).ok], [EXIT_USAGE, 0, EXIT_USAGE, 0, false, false, false]);
     t('the rule line names the withdrawal and the kept-class exclusion', ['`--withdraw-pending`', '保留类'].filter((ph) => !duties.includes(ph)), []);
   }
 
@@ -2817,7 +2842,7 @@ export async function main(argv) {
     }
     const rearmed = rearmThroughProxy(argv);
     if (rearmed !== null) return ledgerDelegated(rearmed);
-    return (await runWithdrawPending({ post: options.pendingPost, session: options.session, withdraw: options.withdrawPending, dryRun: options.dryRun }, {})).exit;
+    return (await runWithdrawPending({ post: options.pendingPost, seat: options.seat, session: options.session, withdraw: options.withdrawPending, dryRun: options.dryRun }, {})).exit;
   }
   if (options.retryPending) {
     if (!TOKEN) {
@@ -2826,7 +2851,7 @@ export async function main(argv) {
     }
     const rearmed = rearmThroughProxy(argv);
     if (rearmed !== null) return ledgerDelegated(rearmed);
-    const retried = await runRetryPending({ post: options.pendingPost, session: options.session, dryRun: options.dryRun }, {});
+    const retried = await runRetryPending({ post: options.pendingPost, seat: options.seat, session: options.session, dryRun: options.dryRun }, {});
     return retried.exit;
   }
 

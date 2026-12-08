@@ -46,6 +46,10 @@
  * tool has just said it does not close that card on the fleet's word, so the
  * row holds no approval to retry — it is said, and stays off the list. Only a
  * row held by the ordinary matrix (an open PR, an assignee, a state) is one.
+ * A row recorded that way can still meet a kept class later (the matrix judges
+ * the open PR before the kept classes): when the re-drive's skip is kept, the
+ * row leaves as `dropped` with the class named — ⛔ never closed, never left
+ * pending to reach the 48h push.
  *
  * The seat post is a public thread anyone can comment on, so the list binds
  * every block to its writer before a row is read (the convention
@@ -59,6 +63,9 @@
  * reason or mode fails the check the plan path makes (`pendingRowRefusal`:
  * `OWNER/NAME`, a close reason, `stateless` or a pm-state label). A resolved
  * row removes a card only when its block's seat is the seat that recorded it.
+ * `--retry-pending` and `--withdraw-pending` name THIS run's seat (`--seat
+ * LANE@ACCOUNT`), and a block signed by any other seat is IGNORED, by name: a
+ * seat never reads, retries or withdraws another seat's rows.
  *
  * `--withdraw-pending [OWNER/NAME#]N --pending-post N --session S` drops a row
  * whose approval was withdrawn: the row must be on the list (one that is not
@@ -94,6 +101,8 @@ export const PENDING_TRUSTED_AUTHORS = recordTrustedAuthors(FLEET_BOT_LOGIN);
 /** The outcome a `--withdraw-pending` row leaves the list with. */
 export const PENDING_WITHDRAWN = 'withdrawn';
 const REPO_SLUG = /^[\w.-]+\/[\w.-]+$/u;
+/** A run's own seat as `--seat` spells it: `LANE@ACCOUNT` (a lane may carry a colon, `repo:objectstack`). */
+export const SEAT_KEY = /^[\w.:-]+@[\w.-]+$/u;
 
 // `close-cards.mjs`'s own two one-liners, spelled again here: importing them would close a module cycle.
 const labelNamesOf = (raw) => (Array.isArray(raw) ? raw : []).map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean);
@@ -153,9 +162,11 @@ export function pendingRowRefusal(row, { reasons } = {}) {
  * does not parse is `unreadable`, a block by another author or unsigned is
  * `ignored`, a row failing `pendingRowRefusal` or signed by another seat is
  * `refused` — each named, never dropped silently. `reasons` is required (the
- * door's `CLOSE_REASONS`). Pure.
+ * door's `CLOSE_REASONS`). With `seat` (`LANE@ACCOUNT`, the run's own), a block
+ * signed by another seat is `ignored` too. Pure.
  */
-export function readPendingList(comments = [], { trusted = PENDING_TRUSTED_AUTHORS, reasons } = {}) {
+export function readPendingList(comments = [], { trusted = PENDING_TRUSTED_AUTHORS, reasons, seat: own = null } = {}) {
+  const ownSeat = own ? String(own).toLowerCase() : null;
   const events = [];
   const unreadable = [];
   const ignored = [];
@@ -176,6 +187,10 @@ export function readPendingList(comments = [], { trusted = PENDING_TRUSTED_AUTHO
       continue;
     }
     const seat = seatKeyOf(sig);
+    if (ownSeat && seat !== ownSeat) {
+      ignored.push({ id, kind, login: c.user.login, why: `signed by seat \`${seat}\`, not this run's seat \`${ownSeat}\`` });
+      continue;
+    }
     const key = kind === 'record' ? PENDING_ROW_KEY : PENDING_RESOLVED_KEY;
     for (const line of linesOf(body)) {
       if (!line.startsWith(key)) continue;
@@ -243,7 +258,7 @@ const cardRef = (repo, issue, home) => `${repo === home ? '' : repo}#${issue}`;
  */
 export function pendingFlow({ RETRIAGE_LABEL, CLOSE_REASONS, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE, EXIT_HALF_WRITE, EXIT_PLATFORM_REFUSAL, closeRows, postStampedChild, rest, readThread }) {
   /** The list as this flow reads it: the door's close reasons, the guard's trusted authors. */
-  const readList = (comments) => readPendingList(comments, { reasons: CLOSE_REASONS });
+  const readList = (comments, seat) => readPendingList(comments, { reasons: CLOSE_REASONS, seat });
 
   /**
    * The card state a row was approved under: open or not, its assignees, its
@@ -366,7 +381,11 @@ export function pendingFlow({ RETRIAGE_LABEL, CLOSE_REASONS, EXIT_OK, EXIT_USAGE
   }
 
   /** The route and the list, read once for `--retry-pending` and `--withdraw-pending`; `{ exit }` when either is not read. */
-  async function readListOnce({ post, call, deps, say }) {
+  async function readListOnce({ post, seat, call, deps, say }) {
+    if (!SEAT_KEY.test(String(seat ?? ''))) {
+      say(`close-cards: USAGE — the pending list is read for ONE seat, named \`LANE@ACCOUNT\` (got \`${String(seat ?? '').slice(0, 80)}\`). ⛔ Nothing was read and nothing was written.`);
+      return { exit: EXIT_USAGE };
+    }
     const route = deps.route ?? (await resolveRoute(process.env));
     if (route.error) {
       say(`close-cards: PREREQUISITE NOT MET — ${route.error}. ⛔ Nothing was read and nothing was written.`);
@@ -377,7 +396,7 @@ export function pendingFlow({ RETRIAGE_LABEL, CLOSE_REASONS, EXIT_OK, EXIT_USAGE
       say(`close-cards: PREREQUISITE NOT MET — the pending list on ${postRef(post)} could not be read (${thread.reason === 'not-exhausted' ? 'still full pages at the cap' : `HTTP ${thread.res?.status}`}). ⛔ Nothing was written.`);
       return { exit: thread.verdict === 'refusal' ? EXIT_PLATFORM_REFUSAL : EXIT_PREREQUISITE };
     }
-    const list = readList(thread.events);
+    const list = readList(thread.events, seat);
     sayListReading(list, say);
     return { route, list };
   }
@@ -401,10 +420,10 @@ export function pendingFlow({ RETRIAGE_LABEL, CLOSE_REASONS, EXIT_OK, EXIT_USAGE
       lines.push(line);
       emit(line);
     };
-    const { post, session, dryRun = false } = options;
+    const { post, seat, session, dryRun = false } = options;
     const done = (exit, extra = {}) => ({ exit, lines, ...extra });
     say(`close-cards --retry-pending: ${dryRun ? 'DRY RUN — nothing will be written. ' : ''}the pending list on ${postRef(post)} · the open-PR skip stays ON · ⛔ no row is closed around a skip.`);
-    const read = await readListOnce({ post, call, deps, say });
+    const read = await readListOnce({ post, seat, call, deps, say });
     if (read.exit !== undefined) return done(read.exit);
     const { route, list } = read;
     const resolved = [];
@@ -465,7 +484,9 @@ export function pendingFlow({ RETRIAGE_LABEL, CLOSE_REASONS, EXIT_OK, EXIT_USAGE
         remaining.push(row);
         continue;
       }
+      const keptNow = res.skips[0]?.kept;
       if (res.closed.length > 0) leave('closed', `closed \`${row.reason}\` by --retry-pending, comment ${res.closed[0].comment ?? '(no id)'}`);
+      else if (Array.isArray(keptNow) && keptNow.length > 0) leave('dropped', `the card is in a kept class (${keptNow.join(', ')}) — not closed: it closes \`not_planned\` only on the maintainer's quoted word`);
       else remaining.push({ ...row, held: res.skips[0]?.why ?? (dryRun ? 'would close on a live retry' : row.skip) });
     }
     const writeExit = await writeResolved({ resolved, post, session, dryRun, transport: route.transport, tempFile, say, deps });
@@ -491,10 +512,10 @@ export function pendingFlow({ RETRIAGE_LABEL, CLOSE_REASONS, EXIT_OK, EXIT_USAGE
       lines.push(line);
       emit(line);
     };
-    const { post, session, withdraw = [], dryRun = false } = options;
+    const { post, seat, session, withdraw = [], dryRun = false } = options;
     const done = (exit, extra = {}) => ({ exit, lines, ...extra });
     say(`close-cards --withdraw-pending: ${dryRun ? 'DRY RUN — nothing will be written. ' : ''}the pending list on ${postRef(post)} · ⛔ no card is touched, only its row leaves.`);
-    const read = await readListOnce({ post, call, deps, say });
+    const read = await readListOnce({ post, seat, call, deps, say });
     if (read.exit !== undefined) return done(read.exit);
     const found = withdraw.map((w) => ({ w, row: read.list.rows.find((r) => r.repo === w.repo && r.issue === w.number) ?? null }));
     const missing = found.filter((f) => f.row === null);
