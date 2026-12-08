@@ -1134,7 +1134,7 @@
       "title": "Header-level conditional rules: visibleWhen / requiredWhen / readonlyWhen on invoice fields, enforced on BOTH ends",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1174,9 +1174,9 @@
           "evidence": "refusal response + count check"
         },
         {
-          "clause": "readonlyWhen locks the client AND the server drops the change: tax_rate renders read-only on an edit form whose Status is Paid (steps[4]: a stored-paid invoice has no edit form), and a direct PATCH to it is silently DISCARDED — the persisted value must be unchanged on re-read (stripReadonlyWhenFields semantics: keep, not reject)",
+          "clause": "readonlyWhen locks the client AND the server refuses the change: tax_rate renders read-only on an edit form whose Status is Paid (steps[4]: a stored-paid invoice has no edit form), and a direct PATCH to the stored-paid INV-1003 is refused whole with 409 RECORD_LOCKED, because the showcase invoice declares closedStates { status: ['paid'] } (ADR-0162), which is judged before the field-level readonlyWhen strip — the persisted value must be unchanged on re-read",
           "oracle": "api",
-          "verify": "GET before, PATCH tax_rate 99, GET after — before == after; note: a 200 on the PATCH is expected, the ORACLE is the unchanged re-read",
+          "verify": "GET before, PATCH tax_rate 99, GET after — the PATCH answers 409 with code RECORD_LOCKED and before == after; a 200 on the PATCH (the field-strip answer from before the closed state) is a FAIL, as is any persisted change",
           "evidence": "the two reads + the PATCH"
         },
         {
@@ -1192,7 +1192,7 @@
           "evidence": "both row-menu screenshots"
         },
         {
-          "clause": "the client and server evaluate ONE rule, not two: the same predicate that blocked the form blocks the API, and the field the client locked is the field the server strips",
+          "clause": "the client and server evaluate ONE rule, not two: the same predicate that blocked the form blocks the API, and the field the client locked is a field the server does not let land (on a paid invoice, refused whole by the closed-state lock, clause 3)",
           "oracle": "api",
           "verify": "cross-check clauses 1↔2 and 3: no case where the form blocks but the API accepts (or vice versa)",
           "evidence": "the paired form + API results"
@@ -1200,7 +1200,7 @@
       ],
       "negative": [
         "a direct API POST of a 'sent' invoice without issued_on that succeeds is a FAIL (client-only enforcement)",
-        "a PATCH to tax_rate on a paid invoice that leaves its status paid, whose new value PERSISTS, is a FAIL — silent acceptance of a locked field is the defect this rule exists to stop. A write that also moves status off paid is not this case: readonlyWhen is judged on the record the write lands on (the stored row merged with the change, packages/objectql/src/validation/rule-validator.ts#stripReadonlyWhenFields), so {status: 'sent', tax_rate: X} persists X by design (QA run #27438)",
+        "a PATCH to tax_rate on a paid invoice whose new value PERSISTS is a FAIL — silent acceptance of a locked field is the defect this rule exists to stop. On the showcase a caller's write to a paid invoice is refused whole with 409 RECORD_LOCKED (closedStates, ADR-0162), a write that also moves status off paid included: the lock reads the STORED status, so {status: 'sent', tax_rate: X} is refused as well. Only a system context (the seed, runAs: 'system' automation) writes a paid invoice; the readonlyWhen strip on the merged record (packages/objectql/src/validation/rule-validator.ts#stripReadonlyWhenFields, QA run #27438) is reached only past that lock",
         "a Delete affordance on a paid invoice row is a FAIL even if clicking it would error later"
       ],
       "traps": [
@@ -1210,7 +1210,7 @@
       ],
       "automated": {
         "kind": "e2e",
-        "ref": "objectui: e2e/live/required-when-submit.spec.ts (acceptance[0]: a requiredWhen-required Issued On blocks submit with its field error) + e2e/live/field-conditional-rules.spec.ts (acceptance[0]'s required marker and acceptance[3], on the New Invoice dialog as Status flips: Issued On's required marker, and paid_on mounted, and required, only at paid). Neither pins acceptance[2]'s client lock: on that New dialog the spec asserts the OPPOSITE at paid, tax_rate enabled and no read-only field group, because the server exempts INSERT from readonlyWhen and the create form follows it (objectui#13436); the lock lives on an edit form of a paid invoice, which no pin drives. Both read the DOM through Playwright locators with no screenshot step: their wait for visibility is what stands in for the render-first order acceptance[0] and [3]'s dom oracle asks for, so a run citing them says so. packages/qa/dogfood/test/invoice-conditional-rules-server.dogfood.test.ts, at the REST data door of the showcase as shipped, pins acceptance[1] and negative[0] (a sent invoice with no issued_on is 400 VALIDATION_FAILED with exactly issued_on required and nothing is stored; the draft twin and a dated sent invoice are 201), acceptance[2]'s server half and negative[1] (a tax_rate PATCH on the seeded paid INV-1003 answers 200 and the re-read is unchanged; the same PATCH on a draft persists) and acceptance[5]'s API half. acceptance[2]'s client lock (an edit form of a paid invoice), acceptance[4] and negative[2] (the row-action menu) stay live browser legs with no pin, which no HTTP pin reaches; the row-action spec cited here until revision 3 was dropped (history, revision 3)"
+        "ref": "objectui: e2e/live/required-when-submit.spec.ts (acceptance[0]: a requiredWhen-required Issued On blocks submit with its field error) + e2e/live/field-conditional-rules.spec.ts (acceptance[0]'s required marker and acceptance[3], on the New Invoice dialog as Status flips: Issued On's required marker, and paid_on mounted, and required, only at paid). Neither pins acceptance[2]'s client lock: on that New dialog the spec asserts the OPPOSITE at paid, tax_rate enabled and no read-only field group, because the server exempts INSERT from readonlyWhen and the create form follows it (objectui#13436); the lock lives on an edit form of a paid invoice, which no pin drives. Both read the DOM through Playwright locators with no screenshot step: their wait for visibility is what stands in for the render-first order acceptance[0] and [3]'s dom oracle asks for, so a run citing them says so. packages/qa/dogfood/test/invoice-conditional-rules-server.dogfood.test.ts, at the REST data door of the showcase as shipped, pins acceptance[1] and negative[0] (a sent invoice with no issued_on is 400 VALIDATION_FAILED with exactly issued_on required and nothing is stored; the draft twin and a dated sent invoice are 201), acceptance[2]'s server half and negative[1] (a tax_rate PATCH on the seeded paid INV-1003 answers 409 RECORD_LOCKED and the re-read is unchanged; the same PATCH on a draft persists) and acceptance[5]'s API half. acceptance[2]'s client lock (an edit form of a paid invoice), acceptance[4] and negative[2] (the row-action menu) stay live browser legs with no pin, which no HTTP pin reaches; the row-action spec cited here until revision 3 was dropped (history, revision 3)"
       },
       "source": [
         "examples/app-showcase/src/data/objects/invoice.object.ts#userActions (the B2 rules + userActions gating, with server-semantics comments)",
@@ -1271,6 +1271,12 @@
           "date": "2026-11-15",
           "change": "steps[1] names the date input's typed text format and the save's door, POST /api/v1/batch (the invoice form is a master-detail form), and steps[7] reads paid_on's absence on INV-1004, because steps[1]-[2] leave INV-1002 sent. QA run #33861, ledger row 133. No clause changed. Ledger 6896511848 of the v18.5.0 sweep anchor #33761, carried by batch-A card #33963; read at base 895783a1.",
           "ref": "#33990"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-08",
+          "change": "acceptance[2] (clause and verify), acceptance[5]'s clause, negative[1] and automated.ref re-worded to the closed-state answer. PR #38917 made a paid showcase invoice a declared closed state (closedStates { status: ['paid'] }, ADR-0162), judged before the readonlyWhen strip, so a direct tax_rate PATCH on INV-1003 answers 409 RECORD_LOCKED where it answered 200 with the field dropped, and a write moving status off paid is refused too; invoice-conditional-rules-server.dogfood.test.ts was re-pointed to RECORD_LOCKED by that PR. The client lock (an edit form with Status set to Paid) is unchanged. Read at base 2e3666d3",
+          "ref": "#38987"
         }
       ]
     },

@@ -73,8 +73,11 @@ export const WITHHELD_KEY_DROPPED = 'withheld-key-dropped';
  * stored row, or the code layer a first save starts from (#20552).
  *
  * `message` names the key and never its value, and it is true of every case
- * that reaches here: a stored value, a cleared one (`null`, `''`), and a
- * first save over the code layer, whose new row never held the key.
+ * that reaches here: a stored value, a cleared one (`null`, `''`), a first
+ * save over the code layer, whose new row never held the key, and a datasource
+ * save that changed `driver` (the old driver's credential was read at runtime,
+ * and the row may hold a value the author wrote there, such as a new URL), so
+ * it claims neither that nothing read the value nor that the row is empty there.
  */
 export function droppedWithheldKeyNotices(args: {
     type: string;
@@ -90,8 +93,10 @@ export function droppedWithheldKeyNotices(args: {
         where: `${singular} "${args.name}"`,
         path: root + dotted.split('.').map((segment) => (/^(0|[1-9][0-9]*)$/.test(segment) ? `[${segment}]` : `.${segment}`)).join(''),
         message:
-            `this save did not carry '${dotted}' forward: the read withholds that position and no save keeps it `
-            + '(no authoring door accepts it and nothing at runtime reads it), so the row this save wrote holds nothing there.',
+            `this save did not carry the stored value at '${dotted}' forward: the read withholds that position, and `
+            + 'a save keeps it only while it is still the credential the item runs with (it is not when no authoring door '
+            + 'accepts the key, or when the save changed the driver it belonged to), so the row this save wrote holds '
+            + 'only what the save itself sent there.',
         hint:
             'Nothing to restore if it was a leftover inline secret. If the item still needs that credential, store '
             + 'the secret outside the metadata and name it through the declared reference (a connector\'s '

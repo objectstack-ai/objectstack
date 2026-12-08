@@ -153,6 +153,13 @@ describe('run-step-log.ts: stepLogCut', () => {
     expect(stepLogCut({ summary: summary(3) }, steps, true)).toBe('its history keeps 2 of the 3 steps it logged');
   });
 
+  it('counts a skipped step as a logged step, on every node of the summary', () => {
+    const steps: RunStepRead[] = [{ nodeId: 'a' }, { nodeId: 'b' }];
+    expect(stepLogCut({ summary: { nodes: [{ runs: 1, skipped: 0 }, { runs: 0, skipped: 2 }] } }, steps, true))
+      .toBe('its history keeps 2 of the 3 steps it logged');
+    expect(stepLogCut({ summary: { nodes: [{ runs: 0, skipped: 2 }] } }, steps, true)).toBeUndefined();
+  });
+
   it("the engine's own compaction past HISTORY_STEPS_KEPT is not a cut", () => {
     const kept: RunStepRead[] = Array.from({ length: HISTORY_STEPS_KEPT }, (_, i) => ({ nodeId: `n${i}` }));
     expect(stepLogCut({ summary: summary(HISTORY_STEPS_KEPT + 50) }, kept, true)).toBeUndefined();
