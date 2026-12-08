@@ -79,6 +79,13 @@
  * relay's identity and `GOVERNED_APPROVERS`), because anyone may comment on a public board. A thread that cannot
  * be read shows no record: ⛔ never read as answered.
  *
+ * The shapes are the charter's (`lanes/director.md`: the ruling comment opens `Ruling: …`, the body gains
+ * `Ruled: COMMENT_ID …`). Measured on the live board, 2026-12-08: the ten cards that left the box in 24 hours each
+ * carried a ruling comment, and all ten opened another way (`Ruled: A — …`, `Ruling · STAMP`, `Maintainer
+ * ruling …`), which this reader, the half-state patrol and the hourly decisions list all read as no record. ⛔ No
+ * second, looser recogniser is added here: one that cleared those shapes would disagree with every other reader
+ * of the same card. The round line lists them and prints `ROUND_RECORD_SHAPE`, the shape to re-post in.
+ *
  * ## Exit codes — capture them BEFORE any pipe
  *
  *   0  nothing is held, or every held pull request carries its `Ruling-ref:` line; `--round`: the read is whole
@@ -111,6 +118,7 @@ import {
   governingCardRuling,
   partOfTargets,
   proxyRearmPlan,
+  readSignatureLine,
   resolveSweepRepo,
   rulingInBox,
 } from './check-half-states.mjs';
@@ -147,8 +155,12 @@ export const PAGE_SIZE = 100;
 export const THREAD_PAGE_CAP = 10;
 /** A pull request's body may name at most this many cards before the read is refused as unbounded. */
 export const LINKED_CARD_CAP = 40;
-/** `--round` walks at most this many pages of each listing; a full last page is INCOMPLETE. */
-export const ROUND_PAGE_CAP = 10;
+/**
+ * `--round` walks at most this many pages of each listing; a full last page is INCOMPLETE. Measured on the live
+ * board, 2026-12-08: 1,000 issue events reach back between three and eight hours, so ten pages could not cover the
+ * gap between two patrols; fifty reach about a day.
+ */
+export const ROUND_PAGE_CAP = 50;
 
 // ---------------------------------------------------------------------------
 // The phrase roster — pure
@@ -549,18 +561,37 @@ export async function sweepAsks({ issues = [], pulls = [], repo, excluded = [], 
 export const ROUND_LINE_KEY = 'decisions without a record';
 
 /**
+ * The seat that held a card's thread: the signer of the newest signed comment on it, else of its body, else null.
+ * Every seat writes through one relay account, so the account that moved a label or opened a pull request names
+ * no seat; the signature line a seat's comment opens with does. Pure.
+ */
+export function threadHolder(card, thread) {
+  for (const row of [...(thread ?? [])].reverse()) {
+    const sig = readSignatureLine(row?.body);
+    if (sig) return `${sig.lane}@${sig.account}`;
+  }
+  const sig = readSignatureLine(card?.body);
+  return sig ? `${sig.lane}@${sig.account}` : null;
+}
+
+/**
  * The triage round's line (header): inside the window, every card that LEFT the decision box, and every merged
  * pull request that was held (its 速读 asks, or a card it names or that card's parent asks or is in the box), where
  * the card carries no ruling record. Returns `{ misses, complete, why, prerequisite? }`; `misses` are
- * `{ card, how, who }`. Report-only: ⛔ nothing is written, the knock is the round's.
+ * `{ card, how, who }`, `who` being the seat to knock (`threadHolder`). Report-only: ⛔ nothing is written, the
+ * knock is the round's.
  */
 export async function roundMisses({ get, repo, sinceMs }) {
   const why = [];
   const misses = new Map();
+  const held = new Map();
   const recordOn = async (number, card) => {
     const thread = await readTrustedThread({ get, repo, number });
-    return thread === null ? undefined : askAnswer(card, thread);
+    if (thread === null) return undefined;
+    held.set(number, threadHolder(card, thread));
+    return askAnswer(card, thread);
   };
+  const whoOf = (number, login) => held.get(number) ?? `${login} (the card carries no seat signature)`;
   const add = (number, how, who) => {
     if (!misses.has(number)) misses.set(number, { card: number, how, who });
   };
@@ -591,7 +622,7 @@ export async function roundMisses({ get, repo, sinceMs }) {
     if (c.status === 'absent' || inBox(c.card)) continue;
     const record = await recordOn(number, c.card);
     if (record === undefined) why.push(`the thread of #${number} could not be read`);
-    else if (record === null) add(number, `left the decision box at ${String(e.created_at).slice(0, 16)}Z with no ruling record`, e.actor?.login ?? 'an unread actor');
+    else if (record === null) add(number, `left the decision box at ${String(e.created_at).slice(0, 16)}Z with no ruling record`, whoOf(number, e.actor?.login ?? 'an unread actor'));
   }
 
   // ② a held pull request merged: closed pulls by last update, newest first.
@@ -636,11 +667,16 @@ export async function roundMisses({ get, repo, sinceMs }) {
     for (const s of deciding.length ? deciding : briefAsks ? subjects : []) {
       const record = await recordOn(s.number, s.card);
       if (record === undefined) why.push(`the thread of #${s.number} could not be read`);
-      else if (record === null) add(s.number, `its execution pull request #${p.number} merged at ${String(p.merged_at).slice(0, 16)}Z with no ruling record on the card`, p.user?.login ?? 'an unread author');
+      else if (record === null) add(s.number, `its execution pull request #${p.number} merged at ${String(p.merged_at).slice(0, 16)}Z with no ruling record on the card`, whoOf(s.number, p.user?.login ?? 'an unread author'));
     }
   }
   return { misses: [...misses.values()].sort((a, b) => a.card - b.card), complete: why.length === 0, why };
 }
+
+/** What `--round` prints under a non-empty list: the shape a record is read in (header: a ruling record). */
+export const ROUND_RECORD_SHAPE =
+  'A ruling record is a comment whose first content line opens `Ruling:` (lanes/director.md), or a body line `Ruled: COMMENT_ID …`. ' +
+  'A ruling written in any other shape is read by no patrol, so its card is listed here until the record is re-posted in that shape.';
 
 /** The line the round record carries: zero, or the list. Pure. */
 export function renderRoundLine(r) {
@@ -773,6 +809,7 @@ export async function main(argv, deps = {}) {
       return EXIT_PREREQUISITE;
     }
     out(renderRoundLine(r));
+    if (r.misses.length > 0) out(`  ${ROUND_RECORD_SHAPE}`);
     return r.complete ? EXIT_OK : EXIT_INCOMPLETE;
   }
   let named;
@@ -842,7 +879,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the event: which pull requests a run judges, and what an unread answer means': 12,
   'the dispatch hold: pm:dispatched under an open ask is refused, pm:blocked is the route': 12,
   'the sweep row: asks outside the decision box, their execution cards and their pull requests': 9,
-  'the round line: decisions without a record, zero or the list': 8,
+  'the round line: decisions without a record, zero or the list': 10,
   'the replay: the topic, its execution card and its pull request, as fixtures': 8,
 });
 const SELF_TEST_BATTERY_FLOOR = 10;
@@ -1055,12 +1092,18 @@ export async function selfTest() {
     const empty = await round(boardOf({ extra: { ...events([]), ...pullsPage([]) } }));
     t('⭐ a window with nothing in it reads zero, complete', [renderRoundLine(empty), empty.complete], ['decisions without a record: 0', true]);
     const merged = await round(boardOf({ issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
-    t('⭐ a held pull request merged with no ruling record on the card that asks is listed, naming who to knock', renderRoundLine(merged), 'decisions without a record: 1 — #40244 (its execution pull request #40277 merged at 2026-12-08T03:11Z with no ruling record on the card; knock os-example)');
+    t('⭐ a held pull request merged with no ruling record on the card that asks is listed, naming who to knock', renderRoundLine(merged), 'decisions without a record: 1 — #40244 (its execution pull request #40277 merged at 2026-12-08T03:11Z with no ruling record on the card; knock os-example (the card carries no seat signature))');
+    const SEAT_LINE = 'repo:objectstack@os-example · os-example · session_01ExampleExampleExample00';
+    const signed = (id, at, text) => ({ id, created_at: at, user: { login: 'objectstack-fleet[bot]', type: 'Bot' }, body: `${SEAT_LINE}\n\n${text}` });
+    const heldBy = await round(boardOf({ issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() }, threads: { 40244: [signed(1, '2026-12-08T01:00:00Z', 'Decision analysis posted.')] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
+    t('⭐ the knock names the seat that signed the card\'s thread, never the relay account that made the move', [heldBy.misses.map((m) => m.who), threadHolder({ body: `${SEAT_LINE}\n\nA card.` }, []), threadHolder({ body: 'A card.' }, [])], [['repo:objectstack@os-example'], 'repo:objectstack@os-example', null]);
+    const offShape = await round(boardOf({ issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() }, threads: { 40244: [signed(2, '2026-12-08T02:00:00Z', 'Ruled: A — build the card as written.')] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
+    t('⛔ a ruling comment that opens another way than the charter shape is still listed (no looser reader here), and the shape to re-post in is printed', [offShape.misses.map((m) => m.card), ['`Ruling:`', '`Ruled: COMMENT_ID …`'].filter((x) => !ROUND_RECORD_SHAPE.includes(x))], [[40244], []]);
     const recorded = await round(boardOf({ issues: { 40245: child(), 40244: topic() }, threads: { 40244: [RULING_COMMENT] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
     t('…and is not once the ruling is recorded on that card', renderRoundLine(recorded), 'decisions without a record: 0');
     const unlabeled = { event: 'unlabeled', label: { name: 'needs-user-decision' }, created_at: '2026-12-08T05:00:00Z', actor: { login: 'os-example' }, issue: { number: 50 } };
     const leftBox = await round(boardOf({ issues: { 50: card(50, ['pm:queue'], { body: 'A decision card.' }) }, extra: { ...events([unlabeled]), ...pullsPage([]) } }));
-    t('⭐ a card that left the decision box with no ruling record is listed', renderRoundLine(leftBox), 'decisions without a record: 1 — #50 (left the decision box at 2026-12-08T05:00Z with no ruling record; knock os-example)');
+    t('⭐ a card that left the decision box with no ruling record is listed', renderRoundLine(leftBox), 'decisions without a record: 1 — #50 (left the decision box at 2026-12-08T05:00Z with no ruling record; knock os-example (the card carries no seat signature))');
     const ruled = await round(boardOf({ issues: { 50: card(50, ['pm:queue'], { body: 'A decision card.\n\nRuled: 7511929181 · 2026-12-08T04:59Z · A' }) }, extra: { ...events([unlabeled]), ...pullsPage([]) } }));
     t('…and is not when it left with one, or went back into the box', [renderRoundLine(ruled), renderRoundLine(await round(boardOf({ issues: { 50: card(50, ['needs-user-decision']) }, extra: { ...events([unlabeled]), ...pullsPage([]) } })))], ['decisions without a record: 0', 'decisions without a record: 0']);
     const old = await round(boardOf({ issues: { 50: card(50, ['pm:queue']) }, extra: { ...events([{ ...unlabeled, created_at: '2026-12-07T23:00:00Z' }]), ...pullsPage([{ ...mergedPull, merged_at: '2026-12-07T22:00:00Z', updated_at: '2026-12-08T01:00:00Z' }]) } }));
