@@ -43,6 +43,7 @@ import {
 } from './engine.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { RunModule } from './engine-run.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -178,11 +179,15 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
 }
 
 /**
- * The members the moved bodies read, each typed as the member itself, so a
- * renamed or respelled member is a compile error: an engine member off
- * `AutomationEngine`, `noteRunStarted` off `DispatchModule` (#38905 item 2),
- * and `executeNode` and the executor registry it reads off `ExtensionsModule`
- * (#38905 item 3), which calls {@link executeNode} with its own state. Each
+ * The members the moved bodies read. Each is typed off the class that owns
+ * it, by an indexed access, so a renamed or respelled member is a compile
+ * error: an engine member off `AutomationEngine`, `noteRunStarted` off
+ * `DispatchModule` (#38905 item 2), `executeNode` and the executor registry it
+ * reads off `ExtensionsModule` (#38905 item 3), which calls
+ * {@link executeNode} with its own state, and a run member (the traversal, a
+ * node's timeout race, the run id, the run log writer and the refused-run
+ * finish) off `RunModule` (#38905 item 4), which calls {@link traverseNext},
+ * {@link runRegion} and {@link executeWithoutRetry} with its own members. Each
  * function takes the `Pick` of the members its own body reads, and its caller
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. Fields go by value: each
@@ -193,11 +198,11 @@ export interface DagTraversalHost {
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
-    readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
+    readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'];
-    readonly traverseNext: AutomationEngine['traverseNext'];
+    readonly traverseNext: RunModule['traverseNext'];
     readonly logger: AutomationEngine['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
@@ -206,13 +211,13 @@ export interface DagTraversalHost {
     readonly flows: AutomationEngine['flows'];
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
-    readonly nextRunId: AutomationEngine['nextRunId'];
+    readonly nextRunId: RunModule['nextRunId'];
     readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly seedRunVariables: AutomationEngine['seedRunVariables'];
     readonly resolveRunContext: AutomationEngine['resolveRunContext'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
-    readonly recordLog: AutomationEngine['recordLog'];
-    readonly finishRefusedRun: AutomationEngine['finishRefusedRun'];
+    readonly recordLog: RunModule['recordLog'];
+    readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
@@ -680,7 +685,7 @@ export async function executeNode(
     await this.traverseNext(node, flow, variables, context, steps);
 }
 
-/** The body of {@link AutomationEngine.traverseNext}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#traverseNext`, moved unedited; that method's docblock is its contract. */
 export async function traverseNext(
     this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun'>,
     node: FlowNodeParsed,
@@ -1078,7 +1083,7 @@ export async function runRegion(
     return regionSteps;
 }
 
-/** The body of {@link AutomationEngine.executeWithTimeout}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#executeWithTimeout`, moved unedited; that method's docblock is its contract. */
 export async function executeWithTimeout(
     promise: Promise<NodeExecutionResult>,
     timeoutMs: number,
@@ -1407,7 +1412,7 @@ export function startConditionHolds(
     return this.evaluateCondition(condExpr, variables, context);
 }
 
-/** The body of {@link AutomationEngine.executeWithoutRetry}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#executeWithoutRetry`, moved unedited; that method's docblock is its contract. */
 export async function executeWithoutRetry(
     this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'noteRunStarted' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage' | 'watchLateBranches'>,
     flowName: string,
@@ -1537,7 +1542,7 @@ export async function executeWithoutRetry(
         // above in `execute()` — the retry path's own completion site, and
         // the one where the consequence was measured worst. This method IS
         // a retry attempt (it is only ever reached from
-        // {@link retryExecution}), so a `failed` answer here does not just
+        // `RunModule#retryExecution`), so a `failed` answer here does not just
         // mislead a caller: it is read by the loop that drives this method,
         // which re-enters it for the next attempt. An attempt whose every
         // node SUCCEEDED and whose only failure was its own history write
@@ -1733,7 +1738,7 @@ export async function executeWithoutRetry(
         //
         // ⚠️ Fixing `execute()` alone would NOT have closed it, and the
         // reachability is the opposite way round from #16274's: this method
-        // is only ever entered from {@link retryExecution}, which
+        // is only ever entered from `RunModule#retryExecution`, which
         // `execute()`'s catch reaches AFTER its own failed row. So a store
         // that starts refusing mid-run (the first row lands, the driver's
         // connection then drops) puts the throw in THIS arm and nowhere

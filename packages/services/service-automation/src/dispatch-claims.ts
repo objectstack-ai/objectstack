@@ -51,7 +51,7 @@ export interface DispatchClaimsHost {
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
 }
 
-/** The body of {@link AutomationEngine.nextRunId}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#nextRunId`, moved unedited; that method's docblock is its contract. */
 export function nextRunId(): string {
     const g = globalThis as { crypto?: { randomUUID?: () => string } };
     const rand = g.crypto?.randomUUID
