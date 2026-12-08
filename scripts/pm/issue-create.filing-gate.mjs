@@ -28,8 +28,9 @@
  *
  * ## What it deliberately does not judge
  *
- *   - A body with NO `Source:` value is not read as fleet here, though the rule text grades it so:
- *     the door refuses what the card says of itself, and triage's first touch sets a missing source.
+ *   - Only a body that SAYS `Source: fleet` is read as fleet. One stating no source, or a word
+ *     outside the rule's three, is graded fleet by the rule text and is not refused here: the door
+ *     refuses what the card says of itself, and triage's first touch corrects the source.
  *   - Only the label decides p3; a grade written in prose is not a label.
  *   - (b) does not ask for the evidence after the value; triage's audit reads that.
  *   - (c) reads the gate line alone: a quotation on a later line is prose, not the line's source.
@@ -37,7 +38,7 @@
  */
 
 /** A title naming the per-PR review follow-up LIST card — the plural is the list. */
-export const REVIEW_FOLLOW_UP_LIST_TITLE = /\breview\s+follow-?ups\s+of\s+PR\b/iu;
+export const REVIEW_FOLLOW_UP_LIST_TITLE = /\breview\s+follow[-\s]?ups\s+of\s+PR\b/iu;
 
 /** The four outcomes of a review item, in the rule text's order; only the fourth is a card. */
 export const REVIEW_ITEM_OUTCOMES = Object.freeze([
@@ -84,7 +85,7 @@ export function filingSource(body) {
   return m ? m[1].toLowerCase() : null;
 }
 
-const GATE_THREE_LINE = /^[ \t]*Filing gate[ \t]*[:：][ \t`*_]*③.*$/mu;
+const GATE_THREE_LINE = /^[ \t]*Filing gate[ \t]*[:：][ \t`*_]*③.*$/imu;
 const QUOTED_WORD = /「[^「」]*[^\s「」][^「」]*」/u;
 
 /** (a) The per-PR list card, by its title. */
