@@ -1250,6 +1250,18 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   // area. The user's own selection is kept whenever it is still visible, and
   // restored semantics for `?tab=` (`defaultTab`) are unchanged.
   const [selectedValue, setSelectedValue] = React.useState<string | undefined>(defaultValue);
+  // A requested tab that is not visible yet (its `visibleWhen` waits on a
+  // scope still loading — current_user capabilities, record facts) stays
+  // PENDING: it is selected the first time it appears, unless the user picked
+  // a tab before then. A tab that never appears leaves the fallback in place.
+  // The automatic switch is not a user choice, so it does not call onTabChange.
+  const [pendingTab, setPendingTab] = React.useState<string | undefined>(
+    requestedDefault && defaultValue !== requestedDefault ? requestedDefault : undefined,
+  );
+  if (pendingTab !== undefined && itemsWithValue.some((it) => it.value === pendingTab)) {
+    setPendingTab(undefined);
+    setSelectedValue(pendingTab);
+  }
   const activeValue =
     (selectedValue && itemsWithValue.some((it) => it.value === selectedValue)
       ? selectedValue
@@ -1308,6 +1320,7 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     <Tabs
       value={activeValue}
       onValueChange={(v) => {
+        setPendingTab(undefined);
         setSelectedValue(v);
         onTabChange?.(v);
       }}
