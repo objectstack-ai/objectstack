@@ -299,6 +299,7 @@ const CENSUS: CensusCase[] = [
     ...([
         ['body not an object', 'garbage', [{ field: '(body)', code: 'invalid_type' }]],
         ['unknown key', { enable: false }, [{ field: 'enable', code: 'unknown_field' }]],
+        ['`enabled` missing', {}, [{ field: 'enabled', code: 'required' }]],
         ['`enabled` not a boolean', { enabled: 'false' }, [{ field: 'enabled', code: 'invalid_type' }]],
     ] as const).map(([label, body, rows]): CensusCase => ({
         site: `activation-gate.ts readActivationBody — ${label}`,
