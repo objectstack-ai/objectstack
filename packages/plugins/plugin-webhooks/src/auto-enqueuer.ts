@@ -237,7 +237,9 @@ interface CachedSubscription {
     deploymentWide?: boolean;
     /**
      * [#8069] Set when a credential this subscription needs could not be
-     * recovered. The subscription stays CACHED — that is the change — but every
+     * recovered, or [#34098] when the stored `sys_webhook` row carries the
+     * retired HTTP method GET (`retiredMethodParkReason`); the text names which.
+     * The subscription stays CACHED — that is the change — but every
      * event it matches is written to `sys_http_delivery` as a parked `dead` row
      * carrying this text, instead of being discarded with nothing to find.
      *
@@ -799,7 +801,8 @@ export class AutoEnqueuer {
      * the next recorded delivery for that webhook; each further lost event is
      * kept at `debug` with its `eventId`.
      *
-     * For a PARKED subscription it is worse still: the durable record is the
+     * For a PARKED subscription (an unresolvable credential, or [#34098] a
+     * stored row on the retired method GET) it is worse still: the durable record is the
      * only trace this event ever existed, so losing the write puts us back
      * exactly where #8069 started, silently.
      *
@@ -846,7 +849,7 @@ export class AutoEnqueuer {
         }
         const message =
             `[webhook-auto-enqueuer] could not record the undeliverable event for webhook `
-            + `'${sub.name}' — the subscription is parked for an unresolvable credential, and this `
+            + `'${sub.name}' — the subscription is parked (${sub.parkedReason}), and this `
             + `event is now DISCARDED WITH NO TRACE in sys_http_delivery — the very loss a parked `
             + `subscription's dead row exists to prevent. Most likely cause: the enqueue callback was `
             + `wired directly to `

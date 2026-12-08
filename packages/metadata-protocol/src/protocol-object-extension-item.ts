@@ -30,6 +30,11 @@
  *    registered anyway (ADR-0087: reads diagnose, never drop), with
  *    {@link storedObjectExtensionRefusals} naming why for the boot log.
  *
+ * [#39698] The type is not package-slotted, so its versions are numbered
+ * across every writing package's row of a name: the rollback door refuses a
+ * name two packages hold, with its twin `picklist_extension`
+ * (`refuseAmbiguousExtensionRollback`, `protocol-extension-rollback-refusal.ts`).
+ *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link OBJECT_EXTENSION_ITEM_SCHEMA}), with the
  * envelope every other type's 422 carries. What the gate here adds is the
