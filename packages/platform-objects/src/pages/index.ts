@@ -2,3 +2,4 @@
 
 export { SysOrganizationDetailPage } from './sys-organization.page.js';
 export { SysUserDetailPage } from './sys-user.page.js';
+export { WorkbenchHomePage } from './workbench-home.page.js';

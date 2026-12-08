@@ -19,7 +19,7 @@ import { attestFreshDatastore } from './system/migration-flag.js';
 import { SysTask } from './work/sys-task.object.js';
 import { SysNote } from './work/sys-note.object.js';
 import { WORK_OBJECT_SHARING_RULES } from './work/sharing-rules.js';
-import { installWorkObjectHooks } from './work/hooks.js';
+import { installWorkObjectHooks, type TaskAssignedMessaging } from './work/hooks.js';
 import type {
   II18nService,
   IObjectQLEngine,
@@ -331,7 +331,22 @@ export class PlatformObjectsPlugin {
       engine = undefined;
     }
     if (engine && typeof engine.registerHook === 'function') {
-      installWorkObjectHooks(engine as Parameters<typeof installWorkObjectHooks>[0], WORK_OBJECTS_MANIFEST.id);
+      // The assignee's notice (`task.assigned`) goes through the messaging
+      // service (ADR-0030's single ingress), resolved when a task is written,
+      // not here: messaging may register after this plugin starts, and a
+      // kernel without it saves tasks and tells nobody. This package cannot
+      // depend on service-messaging (which depends on it).
+      const getMessaging = (): TaskAssignedMessaging | undefined => {
+        try {
+          return ctx?.getService?.('messaging');
+        } catch {
+          return undefined;
+        }
+      };
+      installWorkObjectHooks(engine as Parameters<typeof installWorkObjectHooks>[0], WORK_OBJECTS_MANIFEST.id, {
+        getMessaging,
+        ...(ctx?.logger ? { logger: ctx.logger } : {}),
+      });
     }
 
     // ── Fresh-datastore attestation (#3438, ADR-0104 2026-07-30) ────────

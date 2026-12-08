@@ -274,7 +274,9 @@ describe('objectstack#34094 — the prompt and the toasts name the set by its la
 
     fireEvent.click(within(row).getByTestId('suggested-binding-confirm-crm_user'));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
-    expect(successTexts()[0]).toBe('«marketplace.suggestedBindings.confirmedToast» {"set":"CRM user","anchor":"everyone"}');
+    // objectstack#39472 — the toast's copy names the Everyone position in
+    // words; the machine anchor is no longer handed to it.
+    expect(successTexts()[0]).toBe('«marketplace.suggestedBindings.confirmedToast» {"set":"CRM user"}');
     expect(row).toHaveTextContent('«marketplace.suggestedBindings.acceptedState» {"set":"CRM user"}');
 
     fireEvent.click(within(row).getByTestId('suggested-binding-revoke-crm_user'));

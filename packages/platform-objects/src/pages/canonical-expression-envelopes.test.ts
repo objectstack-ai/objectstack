@@ -175,6 +175,26 @@ const UNMAPPED_TYPE_EXEMPTIONS: Readonly<Record<string, string>> = {
   'security:effective-access':
     'the user page\'s Permission Sets tab, above the grant list (@object-ui/app-shell): the widget takes no props '
     + 'and reads the bound sys_user record, so its authored `properties` is `{}` and holds no expression key',
+  // The workbench home's blocks (`workbench_home`): each is drawn by the
+  // workbench's own block registry in @object-ui/app-shell from the home's
+  // shared reading, takes no props, and is authored with `properties: {}`.
+  ...Object.fromEntries(
+    [
+      'workbench:greeting',
+      'workbench:ask',
+      'workbench:apps',
+      'workbench:today',
+      'workbench:recent',
+      'workbench:start',
+      'workbench:drafts',
+      'workbench:activity',
+      'workbench:connect-assistant',
+    ].map((type) => [
+      type,
+      'a workbench home block (@object-ui/app-shell): it takes no props and draws from the home\'s one '
+        + 'reading, so its authored `properties` is `{}` and holds no expression key',
+    ]),
+  ),
 };
 
 /** The authored node at an audit path such as `regions[0].components[2].properties.items[10].children[0]`. */

@@ -58,20 +58,20 @@ const SERVER_MESSAGE = {
 type RefusalCode = keyof typeof SERVER_MESSAGE;
 
 /** A signed-out visitor; `/sign-up/email` answers 403 with `{ code, message }`. */
-function refusingServer(code: string, message: string): typeof fetch {
+function refusingServer(code: string, message: string, config: unknown = {}): typeof fetch {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   return (async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.includes('/sign-up/email')) return json(403, { code, message });
-    if (url.endsWith('/config')) return json(200, {});
+    if (url.endsWith('/config')) return json(200, config);
     return json(200, null);
   }) as typeof fetch;
 }
 
 /** Submit the zh form against a server that refuses with `code`; return the banner text. */
-async function submitRefused(code: string, message: string): Promise<string> {
-  const client = createAuthClient({ baseURL: AUTH_URL, fetchFn: refusingServer(code, message) });
+async function submitRefused(code: string, message: string, config?: unknown): Promise<string> {
+  const client = createAuthClient({ baseURL: AUTH_URL, fetchFn: refusingServer(code, message, config) });
   render(
     <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }} persistLanguage={false}>
       <AuthProvider authUrl={AUTH_URL} client={client}>
@@ -134,5 +134,26 @@ describe('DefaultRegisterPage — sign-up refusals under zh-CN (objectui#11030)'
     const raw = 'The server refused this sign-up for a reason the page has no text for.';
     const text = await submitRefused('UNMAPPED_REFUSAL_FOR_TEST', raw);
     expect(text).toBe(raw);
+  });
+});
+
+// objectstack#40296 — the origin check refuses a sign-up posted from an address
+// the server does not trust with `403 INVALID_ORIGIN`; the page names the
+// served `features.publicBaseUrl` instead of showing "Invalid origin".
+describe('DefaultRegisterPage — a refused origin names the served address (objectstack#40296)', () => {
+  const BASE_URL = 'http://localhost:3782';
+
+  it('403 INVALID_ORIGIN shows the localized sentence naming features.publicBaseUrl', async () => {
+    const text = await submitRefused('INVALID_ORIGIN', 'Invalid origin', {
+      success: true,
+      data: { features: { publicBaseUrl: BASE_URL } },
+    });
+    expect(text).toBe(zhErrors.invalidOrigin.replace('{{url}}', BASE_URL));
+    expect(screen.queryByText('Invalid origin')).toBeNull();
+  });
+
+  it('CONTROL: a server that serves no address gets the sentence without one', async () => {
+    const text = await submitRefused('INVALID_ORIGIN', 'Invalid origin');
+    expect(text).toBe(zhErrors.invalidOriginNoUrl);
   });
 });

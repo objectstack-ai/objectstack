@@ -41,6 +41,7 @@ import {
 } from './permissionSetHolders.js';
 import { loadPreferenceOptions, type PreferenceList, type PreferenceOptionItem } from './preferenceOptions.js';
 import { NOTIFICATION_TEMPLATE_OBJECT, NotificationTopicVariables } from './NotificationTopicVariables.js';
+import { rankedMatches, type MatchableOption } from './fillableMatch.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 
@@ -637,44 +638,10 @@ function channelText(id: string, t: (key: string, params?: Record<string, unknow
   return name && name !== id ? `${name} (${id})` : id;
 }
 
-interface FillableOption {
-  value: string;
-  label: string;
+interface FillableOption extends MatchableOption {
   notConfigured: boolean;
   /** A registered topic's description, drawn under its label in the list. */
   description?: string;
-}
-
-function matchesSearch(option: FillableOption, needle: string): boolean {
-  if (!needle) return true;
-  const q = needle.toLowerCase();
-  return option.value.toLowerCase().includes(q) || option.label.toLowerCase().includes(q);
-}
-
-/**
- * How closely a listed option matches the typed text, lower first: 0 — its
- * value or label IS the text; 1 — one starts with it; 2 — one only contains
- * it. Case-insensitive, as {@link matchesSearch} is.
- */
-function matchRank(option: FillableOption, needle: string): number {
-  const q = needle.toLowerCase();
-  const texts = [option.value.toLowerCase(), option.label.toLowerCase()];
-  if (texts.some((text) => text === q)) return 0;
-  if (texts.some((text) => text.startsWith(q))) return 1;
-  return 2;
-}
-
-/**
- * The options that match `needle`, closest first ({@link matchRank}); options
- * of one rank keep the list's own order, and an empty search keeps it whole.
- */
-function rankedMatches(options: readonly FillableOption[], needle: string): FillableOption[] {
-  const hits = options.filter((option) => matchesSearch(option, needle));
-  if (!needle) return hits;
-  return hits
-    .map((option, at) => ({ option, at, rank: matchRank(option, needle) }))
-    .sort((a, b) => a.rank - b.rank || a.at - b.at)
-    .map((hit) => hit.option);
 }
 
 export interface PreferenceOptionFieldProps extends FieldWidgetComponentProps<string> {
