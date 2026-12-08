@@ -953,6 +953,35 @@ function registerNullComparisons(env: Environment): void {
   }
 }
 
+/** The scalar types {@link registerHeterogeneousEqualities} pairs with each other. */
+const EQUALITY_SCALAR_TYPES = [
+  'string', 'bool', 'int', 'uint', 'double', 'bytes', 'google.protobuf.Timestamp', 'google.protobuf.Duration',
+];
+
+/**
+ * [#38959] The same unmasking as {@link registerNullComparisons}, for an
+ * equality between two different scalar types (`record.due_date ==
+ * record.title`, `record.title == 5`). cel-js's checker faults on it and
+ * `check()` reports only that FIRST fault, which {@link UNSOUND_OVERLOAD_RE}
+ * excludes, so every operator after it went unjudged:
+ * `record.due_date == record.title && record.due_date < record.notes` checked
+ * clean while `record.due_date < record.notes` alone keeps the #32595 verdict.
+ * The runtime answers such an equality (`false`, or the text comparison a date
+ * field's text takes part in), so a no-op `bool` overload for each ordered pair
+ * (`!=` desugars to `==`) lets the check reach what follows, and judges nothing
+ * itself. `extra` adds a type of the env's own ({@link DATE_TEXT_CEL_TYPE}) to
+ * the pairs; a pair the env already declares is left as it is.
+ */
+function registerHeterogeneousEqualities(env: Environment, extra: readonly string[] = []): void {
+  const types = [...EQUALITY_SCALAR_TYPES, ...extra];
+  for (const a of types) {
+    for (const b of types) {
+      if (a === b) continue;
+      try { env.registerOperator(`${a} == ${b}: bool`, () => false); } catch { /* already/invalid — ignore */ }
+    }
+  }
+}
+
 /**
  * A `no such overload` fault for an ARITHMETIC (`+ - * / %`) or ORDERING
  * (`< > <= >=`) operator, with the two operand types captured. Equality
@@ -1120,6 +1149,15 @@ function comparesDateTextAgainstUndeclared(
   // typing's first fault elsewhere in the source (`'Due: ' + record.due_date
   // == 'x' && record.due_date < record.title` names `<`, not `+`).
   let kept: KeptDateTextComparison | null = null;
+  // [#38959] An equality kept is reported only where no ordering is: the
+  // check now reaches past an equality (`record.due_date == record.title &&
+  // record.due_date < record.notes`), and the ordering behind it is reported
+  // exactly as it is without the equality in front.
+  let keptEquality: KeptDateTextComparison | null = null;
+  const keep = (comparison: KeptDateTextComparison): void => {
+    if (ORDERING_OPS.has(comparison.operator ?? '')) kept = comparison;
+    else keptEquality ??= comparison;
+  };
   /** A side's type as the Timestamp typing spells it: a date field's text is a Timestamp there. */
   const spelled = (t: string | undefined): string =>
     t === DATE_TEXT_CEL_TYPE ? 'google.protobuf.Timestamp' : t ?? 'dyn';
@@ -1129,13 +1167,13 @@ function comparesDateTextAgainstUndeclared(
     if (!isCelNode(v)) return;
     if (DATE_TEXT_COMPARISON_OPS.has(v.op) && Array.isArray(v.args) && v.args.length === 2) {
       // Without `macroElements` a macro variable proves nothing, as before #38959.
-      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { kept = { operator: v.op }; return; }
+      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { keep({ operator: v.op }); return; }
       const [sa, sb] = (v.args as unknown[]).map((operand) => substitute(operand, bound));
       const [a, b] = [sa.node, sb.node];
       const [ta, tb] = [typeOf(a), typeOf(b)];
       // A macro variable whose element does not check proves nothing: keep the verdict.
       if ((sa.read && ta === undefined) || (sb.read && tb === undefined)) {
-        kept = { operator: v.op, operands: `${spelled(ta)} ${v.op} ${spelled(tb)}` };
+        keep({ operator: v.op, operands: `${spelled(ta)} ${v.op} ${spelled(tb)}` });
         return;
       }
       const dateFirst = ta === DATE_TEXT_CEL_TYPE && !declared(b, tb);
@@ -1145,11 +1183,11 @@ function comparesDateTextAgainstUndeclared(
         // computed text (`isoDate(today())`, `upper(…)`) or a macro's element
         // is no reference to parse.
         const read = otherType === 'string' ? typedFieldRef(other, scope) : null;
-        kept = {
+        keep({
           operator: v.op,
           operands: `${spelled(ta)} ${v.op} ${spelled(tb)}`,
           ...(read ? { counterpart: read.written } : {}),
-        };
+        });
         return;
       }
     }
@@ -1165,7 +1203,7 @@ function comparesDateTextAgainstUndeclared(
     visit(v.args, bound);
   };
   visit(ast, new Map());
-  return kept;
+  return kept ?? keptEquality;
 }
 
 /**
@@ -1217,8 +1255,15 @@ function buildTypedEnv(
    * reads the field.
    */
   recordRootTypes?: Readonly<Record<string, FieldCelType>>,
+  /**
+   * [#38959] Declare an equality between two different scalar types
+   * ({@link registerHeterogeneousEqualities}), so the check reaches the
+   * operators after one. Off, such an equality is the check's first fault and
+   * masks them, as before.
+   */
+  throughEquality = false,
 ): Environment {
-  const key = JSON.stringify([scope, temporal, fieldCelTypes, recordRootTypes ?? null]);
+  const key = JSON.stringify([scope, temporal, fieldCelTypes, recordRootTypes ?? null, throughEquality]);
   const cached = TYPED_ENV_CACHE.get(key);
   if (cached) {
     // Least-recently-used order: a hit moves to the young end.
@@ -1226,7 +1271,7 @@ function buildTypedEnv(
     TYPED_ENV_CACHE.set(key, cached);
     return cached;
   }
-  const env = createTypedEnv(fieldCelTypes, scope, temporal, recordRootTypes);
+  const env = createTypedEnv(fieldCelTypes, scope, temporal, recordRootTypes, throughEquality);
   TYPED_ENV_CACHE.set(key, env);
   if (TYPED_ENV_CACHE.size > TYPED_ENV_CACHE_LIMIT) {
     TYPED_ENV_CACHE.delete(TYPED_ENV_CACHE.keys().next().value as string);
@@ -1265,6 +1310,7 @@ function createTypedEnv(
   scope: 'record' | 'flattened',
   temporal: TemporalTyping,
   recordRootTypes: Readonly<Record<string, FieldCelType>> | undefined,
+  throughEquality: boolean,
 ): Environment {
   // `temporal` picks what a `date`/`datetime` field is declared as — see
   // {@link TemporalTyping}.
@@ -1275,6 +1321,7 @@ function createTypedEnv(
   const registerTemporal = (env: Environment): void => {
     if (temporal === 'date-text') registerDateTextOverloads(env);
     else if (temporal === 'text') registerDateTextAnswersOnString(env);
+    if (throughEquality) registerHeterogeneousEqualities(env, temporal === 'date-text' ? [DATE_TEXT_CEL_TYPE] : []);
   };
   if (scope === 'flattened') {
     const env = new Environment({
@@ -1468,6 +1515,16 @@ function offendingRecordRead(
  * down (the flow value envelope's date-text check, `validate.ts`), so that
  * caller's verdict does not move with the widening.
  *
+ * `options.throughEquality` (default `true`, #38959): an equality between two
+ * different types (`record.due_date == record.title`, `record.title == 5`) no
+ * longer ends the check ({@link registerHeterogeneousEqualities}), so a
+ * mismatch after it is found as it is without it:
+ * `record.due_date == record.title && record.due_date < record.notes` keeps the
+ * #32595 verdict `record.due_date < record.notes` keeps. `false` keeps the
+ * answer this gave before, for the flow value envelope's stand-down (as
+ * `macroElements`), so no value that registers or publishes today is passed
+ * by a mismatch the earlier typing never found.
+ *
  * `options.dateOrdering` (default `false`): a date/duration ORDERED against a
  * number ({@link isDateNumberOrdering}) answers `category: 'date-ordering'`,
  * in every spelling. Off, such a fault answers `null`, as it always has, so a
@@ -1479,7 +1536,32 @@ export function firstTypeMismatch(
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened' = 'record',
   bareShadowed?: ReadonlySet<string>,
-  options: { readonly macroElements?: boolean; readonly dateOrdering?: boolean } = {},
+  options: { readonly macroElements?: boolean; readonly dateOrdering?: boolean; readonly throughEquality?: boolean } = {},
+): TypeMismatch | null {
+  if (options.throughEquality === false) return typeMismatchIn(source, fieldCelTypes, scope, bareShadowed, options, false);
+  const through = typeMismatchIn(source, fieldCelTypes, scope, bareShadowed, options, true);
+  // [#38959] Past an equality, the #32595 walk can find only an equality of a
+  // date field with a text field to keep (`record.due_date == record.title &&
+  // record.due_date < '2026-01-01'`, which the run answers). Whether such an
+  // equality is judged at all is the walk's own question, not this one's, so
+  // that answer is the one the check gave without reaching past the equality.
+  if (through?.dateTextOrdering && !ORDERING_OPS.has(through.ordering?.operator ?? '')) {
+    return typeMismatchIn(source, fieldCelTypes, scope, bareShadowed, options, false);
+  }
+  return through;
+}
+
+/** A finding of {@link firstTypeMismatch}. */
+type TypeMismatch = NonNullable<ReturnType<typeof typeMismatchIn>>;
+
+/** {@link firstTypeMismatch}'s body, with or without reaching past an equality between two types. */
+function typeMismatchIn(
+  source: string,
+  fieldCelTypes: Readonly<Record<string, FieldCelType>>,
+  scope: 'record' | 'flattened',
+  bareShadowed: ReadonlySet<string> | undefined,
+  options: { readonly macroElements?: boolean; readonly dateOrdering?: boolean },
+  throughEquality: boolean,
 ): {
   operator: string;
   operands: string;
@@ -1575,7 +1657,7 @@ export function firstTypeMismatch(
     keptOrdering = false;
     kept = null;
     if (!DATE_CEL_TYPES.has(m[1]) && !DATE_CEL_TYPES.has(m[3])) return m;
-    const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots);
+    const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots, throughEquality);
     const r = unsoundOverload(dateTextEnv);
     if (r && textOrBool(r)) return r[1] === DATE_TEXT_CEL_TYPE || r[3] === DATE_TEXT_CEL_TYPE ? m : r;
     kept = keepUndeclared
@@ -1585,7 +1667,7 @@ export function firstTypeMismatch(
     return keptOrdering ? m : null;
   };
   try {
-    const timestampTyped = unsoundOverload(buildTypedEnv(bareTypes, scope));
+    const timestampTyped = unsoundOverload(buildTypedEnv(bareTypes, scope, 'timestamp', undefined, throughEquality));
     const m = timestampTyped && !isDateArith(timestampTyped) && textOrBool(timestampTyped)
       ? confirmAgainstDateText(timestampTyped)
       : timestampTyped;
@@ -1638,7 +1720,7 @@ export function firstTypeMismatch(
     if (scope !== 'flattened') return null;
     const memberRead = RECORD_ROOT_READ_RE.test(source);
     if (!memberRead && !RECORD_ROOT_DATE_TEXT_READ_RE.test(source)) return null;
-    const rootTyped = unsoundOverload(buildTypedEnv(bareTypes, 'flattened', 'timestamp', fieldCelTypes));
+    const rootTyped = unsoundOverload(buildTypedEnv(bareTypes, 'flattened', 'timestamp', fieldCelTypes, throughEquality));
     if (rootTyped && isDateArith(rootTyped)) {
       if (!memberRead) return null;
       const read = offendingRecordRead(source, fieldCelTypes, 'timestamp');
@@ -1804,17 +1886,28 @@ export type DateTextVerdict =
  * `record.<field>` / `previous.<field>` reads as well, the record-root pass
  * {@link firstTypeMismatch} runs for the text/boolean mismatch: the field is
  * then named by its root read (`root`) wherever one is spelled member-wise.
+ *
+ * `options.throughEquality` (default `true`, #38959): an equality between two
+ * different types (`record.title != 5`, `record.title == record.due_date`)
+ * no longer ends the check ({@link registerHeterogeneousEqualities}), so the
+ * date-text arithmetic after it is found as it is without it:
+ * `record.title != 5 && record.due_date - record.borrow_date > duration('1h')`
+ * keeps the verdict the subtraction alone keeps. `false` keeps the answer this
+ * gave before, for the flow value envelope (as {@link firstTypeMismatch}'s
+ * option of the same name), so no value that registers or publishes today is
+ * refused by a fault the earlier typing never reached.
  */
 export function firstDateTextVerdict(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened' = 'record',
   recordRootTypes?: Readonly<Record<string, FieldCelType>>,
+  options: { readonly throughEquality?: boolean } = {},
 ): DateTextVerdict | null {
   if (typeof source !== 'string' || !source.trim()) return null;
   const rootTypes = scope === 'flattened' ? recordRootTypes : undefined;
   try {
-    const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes);
+    const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes, options.throughEquality ?? true);
     const result = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).check?.() as
       | { valid?: boolean; type?: unknown; error?: { message?: string } }
       | undefined;

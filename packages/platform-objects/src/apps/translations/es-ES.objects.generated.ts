@@ -959,7 +959,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Unidad de negocio de asignación",
-        help: "Unidad de negocio en la que se asigna a la persona invitada al aceptar. Debe estar dentro del subárbol delegado de quien emite la invitación."
+        help: "Unidad de negocio en la que se asigna a la persona invitada al aceptar. Debe estar dentro del subárbol delegado de quien emite la invitación. Una unidad de negocio en la que una invitación pendiente asigna a alguien no se puede eliminar hasta que la invitación se cancele o se cambie a otra unidad; las invitaciones aceptadas, rechazadas, canceladas y caducadas no lo impiden."
       },
       positions: {
         label: "Puestos de asignación",
@@ -1188,7 +1188,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       parent_business_unit_id: {
         label: "Unidad de negocio principal",
-        help: "Autorreferencia para el árbol organizativo. Null = raíz del tenant. Una unidad que aún tiene unidades hijas no se puede eliminar hasta que se reasignen a otro padre o se eliminen."
+        help: "Autorreferencia para el árbol organizativo. Null = raíz del tenant. No puede ser la propia unidad ni una unidad situada por debajo de ella. Una unidad que aún tiene unidades hijas no se puede eliminar hasta que se reasignen a otro padre o se eliminen."
       },
       timezone: {
         label: "Zona horaria",

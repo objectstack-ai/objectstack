@@ -10553,7 +10553,12 @@ export class ObjectStackProtocolImplementation implements
      *     / 422; Q5), names it badly, or names no usable target (400);
      *  5. the ADR-0087 D1 protocol handshake;
      *  6. the target id names an installed package (`RESOURCE_CONFLICT` / 409;
-     *     Q3: ⛔ never into an existing base) or the namespace is owned;
+     *     Q3: ⛔ never into an existing base) or the namespace is owned — and
+     *     the id is judged again at the base write, where it is claimed for
+     *     this copy until it settles: a concurrent copy that installed or is
+     *     installing the id meanwhile refuses this one `RESOURCE_CONFLICT` /
+     *     409, nothing written, and a rollback never removes a base another
+     *     install re-installed under the id;
      *  7. an item does not convert to today's protocol (`INVALID_METADATA` /
      *     422);
      *  8. a name collides with an environment row or an item a managed package
@@ -10636,6 +10641,10 @@ export class ObjectStackProtocolImplementation implements
      * `error`, once: the base and some of its rows are still there while the
      * import has answered failure, and on a 5xx a boundary withholds the
      * message that says so.
+     *
+     * The base is removed only while it is still the one the import wrote
+     * (`context.ownsBase`): a base another install re-installed under the id
+     * meanwhile is left in place, and the error and the log line say so.
      */
     private async rollBackUnmanagedImport(
         cause: any,
@@ -10645,6 +10654,7 @@ export class ObjectStackProtocolImplementation implements
             failed: { type: string; name: string };
             copiedCount: number;
             actor?: string;
+            ownsBase?: () => boolean;
         },
     ): Promise<Error> {
         // [#25467 cut 35] The body moved to `protocol-unmanaged-import.ts` (see `UnmanagedImportHost`).
