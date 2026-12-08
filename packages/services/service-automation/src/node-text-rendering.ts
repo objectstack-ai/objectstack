@@ -131,7 +131,13 @@ export function renderFlowTerminalMessage(
     }
 }
 
-/** The body of {@link AutomationEngine.renderFlowTextSlot}; that method's docblock is its contract. */
+/**
+ * The body of {@link AutomationEngine.renderFlowTextSlot}; that method's
+ * docblock is its contract. Every flow text slot renders here: a screen's
+ * copy, a `save_notice` message, a refusal or terminal message, and a create /
+ * update node's field value marked as text, asked as
+ * `flows.<flow>.records.<node_id>.fields.<field>`.
+ */
 export function renderFlowTextSlot(
     this: Pick<NodeTextRenderingHost, 'translatedFlowTemplate' | 'logger'>,
     slot: FlowTextSlotTranslation,
