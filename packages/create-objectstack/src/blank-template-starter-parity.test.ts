@@ -47,8 +47,9 @@
 // (`src/knowledge/articles.knowledge-source.ts`) is held equal the same way:
 // the exported definition, printed without comments.
 //
-// Of the permission sets (`src/security/permission-sets.ts`), the export set
-// is the Starter's `biz_staff`, held equal the same way, labels included. The
+// Of the permission sets (`src/security/member.permission.ts` and
+// `src/security/staff.permission.ts`), the export set is the Starter's
+// `biz_staff`, held equal the same way, labels included. The
 // member set is the template's own and has no Starter counterpart: an app a
 // project serves binds an `isDefault` set to every member at boot, while the
 // Starter, installed as a package, only suggests one. Its pins are in the
@@ -432,7 +433,12 @@ describe('blank template — the app reads the Starter app\'s name', () => {
 // `starter.test.ts` boots the template and asserts what each set does; this
 // file holds their shape, and the export set to the Starter's.
 
-const SECURITY_FILE = 'security/permission-sets.ts';
+// The Starter keeps its one set in one file; the template keeps one set per
+// file, as `os g permission` writes them, so its security barrel is the one
+// `os init` writes plus the export lines `os g` appends
+// (`packages/cli/test/create-objectstack-wiring-parity.test.ts`).
+const STARTER_SECURITY_FILE = 'security/permission-sets.ts';
+const TEMPLATE_SECURITY_FILES = ['security/member.permission.ts', 'security/staff.permission.ts'];
 
 /** The printed `definePermissionSet` arguments of a file, by the set's `name`. */
 function permissionSets(file: string, rename: boolean): Map<string, string> {
@@ -485,21 +491,28 @@ function templateObjectNames(): string[] {
 }
 
 describe('blank template — the member set and the Starter\'s export set', () => {
-  const template = permissionSets(path.join(BLANK_SRC, SECURITY_FILE), false);
+  const template = new Map(
+    TEMPLATE_SECURITY_FILES.flatMap((file) => [...permissionSets(path.join(BLANK_SRC, file), false)]),
+  );
   const member = `${BLANK_NAMESPACE}_member`;
   const staff = `${BLANK_NAMESPACE}_staff`;
 
-  it('ships exactly the two sets, and its security barrel exports both', () => {
+  it('ships exactly the two sets, one per file, and its security barrel exports both as `os g` adds them', () => {
     expect([...template.keys()].sort()).toEqual([member, staff]);
+    for (const file of TEMPLATE_SECURITY_FILES) {
+      expect(permissionSets(path.join(BLANK_SRC, file), false).size, `${file} holds one set`).toBe(1);
+    }
     const barrel = fs.readFileSync(path.join(BLANK_SRC, 'security', 'index.ts'), 'utf8');
-    expect(barrel).toMatch(
-      /^export \{ StarterMemberPermissionSet, StarterStaffPermissionSet \} from '\.\/permission-sets\.js';$/m,
-    );
-    expect(barrel).not.toMatch(/^export \{\};$/m);
+    const exportLines = barrel.split('\n').filter((line) => line.startsWith('export '));
+    expect(exportLines).toEqual([
+      'export {};',
+      "export { default as member } from './member.permission';",
+      "export { default as staff } from './staff.permission';",
+    ]);
   });
 
   it('the export set is the Starter\'s, modulo the namespace', () => {
-    const starter = permissionSets(path.join(STARTER_SRC, SECURITY_FILE), true);
+    const starter = permissionSets(path.join(STARTER_SRC, STARTER_SECURITY_FILE), true);
     // Vacuity guard: the Starter's one set was found, and it exports.
     expect([...starter.keys()]).toEqual([staff]);
     expect(starter.get(staff)).toMatch(/allowExport: true/);

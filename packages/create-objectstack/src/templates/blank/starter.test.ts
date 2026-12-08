@@ -4,7 +4,7 @@ import config from './objectstack.config';
 import { Article, Company, Contact } from './src/objects';
 import * as apps from './src/apps';
 import { articles } from './src/data';
-import { StarterStaffPermissionSet } from './src/security';
+import { staff } from './src/security';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
 // real ObjectStack engine, in this process, with an in-memory database and no
@@ -96,11 +96,12 @@ describe('the starter: companies, contacts and help articles, with tasks and not
   });
 });
 
-// Who may do what (src/security/permission-sets.ts). A colleague the owner
-// invites is a plain member with no grant of their own: the member set, bound
-// to every member at boot, is what lets them work with the companies,
-// contacts and articles. Exporting is the staff set's, which nobody holds
-// until an administrator grants it — the owner included.
+// Who may do what (src/security/member.permission.ts and
+// src/security/staff.permission.ts). A colleague the owner invites is a plain
+// member with no grant of their own: the member set, bound to every member at
+// boot, is what lets them work with the companies, contacts and articles.
+// Exporting is the staff set's, which nobody holds until an administrator
+// grants it — the owner included.
 describe('who may do what: a member works with the records, a holder of the staff set exports them', () => {
   let stack: VerifyStack;
   let admin: string;
@@ -160,7 +161,7 @@ describe('who may do what: a member works with the records, a holder of the staf
     const session = await (await stack.apiAs(admin, 'GET', '/auth/get-session')).json();
     const granted = await stack.apiAs(admin, 'POST', '/data/sys_user_permission_set', {
       user_id: session.user.id,
-      permission_set: StarterStaffPermissionSet.name,
+      permission_set: staff.name,
     });
     expect(granted.status).toBe(201);
 

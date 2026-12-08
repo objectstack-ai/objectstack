@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { composeStacks, defineStack } from '@objectstack/spec';
 import { PermissionSetSchema, describeAnchorForbiddenBits } from '@objectstack/spec/security';
 import { objectPermissionNote } from './scaffold-permission-note.js';
 
@@ -60,6 +61,31 @@ describe('os g object: the permission set the new object needs', () => {
     const other = { ...STAFF_SET, name: 'acme_ops' };
     const note = objectPermissionNote('acme_project', { permissions: [STAFF_SET, other] });
     expect(note?.lines.join(' ')).toContain("one of 'acme_staff' and 'acme_ops'");
+    expect(note?.entry).toBeDefined();
+  });
+
+  it('reads the sets of a multi-package `preserve` stack from its package bodies', () => {
+    // The shape `composeStacks(…, { manifest: 'preserve' })` writes: each
+    // package's sets live on its body, and the top level carries none.
+    const module = {
+      manifest: { id: 'com.acme.core', name: 'core', namespace: 'acme', version: '1.0.0', type: 'module' },
+      objects: [{ name: 'acme_company', label: 'Company', fields: { name: { type: 'text', label: 'Name' } } }],
+      permissions: [MEMBER_SET],
+    };
+    const app = {
+      manifest: { id: 'com.acme.app', name: 'app', namespace: 'acme', version: '1.0.0', type: 'app' },
+      objects: [{ name: 'acme_project', label: 'Project', fields: { name: { type: 'text', label: 'Name' } } }],
+    };
+    const composed = JSON.parse(JSON.stringify(composeStacks(
+      [defineStack(module as never, { strict: false }), defineStack(app as never, { strict: false })],
+      { manifest: 'preserve' },
+    ))) as Record<string, unknown>;
+    // Vacuity guard: the sets are on a package body, not the top level.
+    expect(composed.permissions).toBeUndefined();
+    expect(JSON.stringify(composed.packages)).toContain('acme_member');
+
+    const note = objectPermissionNote('acme_project', composed);
+    expect(note?.lines.join(' ')).toContain("set 'acme_member' (`isDefault: true`)");
     expect(note?.entry).toBeDefined();
   });
 

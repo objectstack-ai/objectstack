@@ -49,8 +49,8 @@ as source you own:
 - `src/knowledge/articles.knowledge-source.ts` — a knowledge source over the
   published help articles, each `##` section one passage: see
   [Search the help articles](#search-the-help-articles).
-- `src/security/permission-sets.ts` — who may do what with them. The member
-  set (`isDefault: true`) lets every signed-in member read, add and edit
+- `src/security/member.permission.ts` and `src/security/staff.permission.ts` —
+  who may do what with them. The member set (`isDefault: true`) lets every signed-in member read, add and edit
   companies, contacts and articles, so a colleague you invite opens them with
   no grant of their own. The staff set reads and **exports** them: nobody
   holds it until an administrator grants it in Setup, under the user's
@@ -78,8 +78,9 @@ way: their object, view, menu entry, `src/data/articles.ts` and its entry in
 3. Delete the `<namespace>_company` and `<namespace>_contact` entries under
    `objects` in each file of `src/translations/`: `pnpm validate` refuses a
    translation of an object, or a view, the app no longer has.
-   Delete their entries in both sets of `src/security/permission-sets.ts`
-   too, and grant your own objects there instead.
+   Delete their entries in both sets, `src/security/member.permission.ts` and
+   `src/security/staff.permission.ts`, too, and grant your own objects there
+   instead.
 4. Point `starter.test.ts` at your own objects (rename the file to match). It
    imports `Company`, `Contact` and `Article`, so it stops compiling until you
    do.
