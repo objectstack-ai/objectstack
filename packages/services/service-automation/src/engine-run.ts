@@ -135,11 +135,11 @@ export class RunModule {
      */
     constructor(
         options: Pick<AutomationEngineOptions, 'maxLogSize' | 'runSummaryLog'> | undefined,
-        private readonly logger: () => Logger,
-        private readonly flows: () => AutomationEngine['flows'],
-        private readonly store: () => AutomationEngine['store'],
-        private readonly consumedSuspensions: () => AutomationEngine['consumedSuspensions'],
-        private readonly userGrantsResolver: () => AutomationEngine['userGrantsResolver'],
+        private readonly readLogger: () => Logger,
+        private readonly readFlows: () => AutomationEngine['flows'],
+        private readonly readStore: () => AutomationEngine['store'],
+        private readonly readConsumedSuspensions: () => AutomationEngine['consumedSuspensions'],
+        private readonly readUserGrantsResolver: () => AutomationEngine['userGrantsResolver'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
         private readonly resolveFlowKey: AutomationEngine['resolveFlowKey'],
@@ -167,6 +167,13 @@ export class RunModule {
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
     }
 
+    // The engine fields the bodies read, each read through its getter thunk at
+    // the moment the body reads it, as the bodies read them on the engine.
+    private get logger(): Logger { return this.readLogger(); }
+    private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
+    private get store(): AutomationEngine['store'] { return this.readStore(); }
+    private get consumedSuspensions(): AutomationEngine['consumedSuspensions'] { return this.readConsumedSuspensions(); }
+
     /** The bound of the in-memory run log: what the dispatch module reads as the missed-run bound when the store declares none. */
     readMaxLogSize(): number {
         return this.maxLogSize;
@@ -174,8 +181,8 @@ export class RunModule {
 
     /** `AutomationEngine#childFlowStartRefusal`: `./child-flow-start-admission.ts`, whose header is its contract. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof childFlowStartRefusal> {
-        const readFlows = this.flows;
-        const readUserGrantsResolver = this.userGrantsResolver;
+        const readFlows = this.readFlows;
+        const readUserGrantsResolver = this.readUserGrantsResolver;
         const host: ChildFlowStartAdmissionHost = {
             resolveFlowKey: this.resolveFlowKey,
             flowCallerPackage: this.flowCallerPackage,
@@ -246,7 +253,7 @@ export class RunModule {
         } catch (bookkeeping) {
             // DURABILITY, so `error`, as at `execute()`'s failure exit: the
             // caller is told the run failed, and the history row is lost.
-            this.logger().error(
+            this.logger.error(
                 `[Automation] run '${runId}' of flow '${flowName}' FAILED before its first node and its run-history ` +
                     `bookkeeping threw, so its terminal 'failed' row never landed — nothing retries the write, and ` +
                     `this run is invisible to the Runs surfaces. The caller was answered status 'failed' carrying ` +
@@ -271,7 +278,7 @@ export class RunModule {
      * `flowName`, already resolved. Every record of the run is keyed by it.
      */
     async executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
-        const flow = this.flows().get(flowName);
+        const flow = this.flows.get(flowName);
         // [#31696] Read with the flow, before any await: the slot's key can
         // move while the run is in flight, its package cannot.
         const runPackage = this.flowSlotPackage(flowName);
@@ -407,7 +414,7 @@ export class RunModule {
             // under `strategy: 'retry'` each later attempt evaluates it again
             // rather than running the nodes ungated (see `startConditionHolds`).
             if (!startConditionHolds.call({ evaluateCondition: this.evaluateCondition }, startNode, variables, runContext)) {
-                this.logger().debug(`Flow '${flowName}' skipped: start condition not met`);
+                this.logger.debug(`Flow '${flowName}' skipped: start condition not met`);
                 // `flowLabel` rides even here, unlike `successMessage` /
                 // `summary`: it names the flow, it claims no work done, and
                 // this answer reaches a runner as a 200 like any other.
@@ -449,7 +456,7 @@ export class RunModule {
                 // never the message; see `forgetSuspendedRun`'s catch for the full
                 // mechanism (#6299). #4632: FUNCTIONAL — stays `warn` (the run is
                 // deliberately skipped and the caller reads the skip envelope).
-                this.logger().warn(
+                this.logger.warn(
                     `[automation] flow '${flowName}' re-entered for the same record while still running — breaking ` +
                         `self-trigger loop; the triggering record's id is in this record's meta. Its start condition ` +
                         `WAS evaluated on this re-fire and returned true, so the guard as authored does not exclude ` +
@@ -577,7 +584,7 @@ export class RunModule {
                 // `Error` slot stays empty on purpose (#5575), and the thrown
                 // text goes to the structured slot rather than into the
                 // message (#6499).
-                this.logger().error(
+                this.logger.error(
                     `[Automation] run '${runId}' of flow '${flowName}' COMPLETED successfully but its ` +
                         `run-history bookkeeping threw, so its terminal history row never landed — nothing ` +
                         `retries it, the caller is told the run succeeded, and after the next restart this ` +
@@ -790,7 +797,7 @@ export class RunModule {
                 // `Error` slot stays empty on purpose (#5575), and the thrown
                 // text goes to the structured slot rather than into the message
                 // (#6499).
-                this.logger().error(
+                this.logger.error(
                     `[Automation] run '${runId}' of flow '${flowName}' FAILED and its run-history ` +
                         `bookkeeping threw, so its terminal 'failed' row never landed — nothing retries the ` +
                         `write, and after the next restart this run is invisible to the Runs surfaces while ` +
@@ -959,7 +966,7 @@ export class RunModule {
             executeNode: dryExecuteNode ?? ((...a) => this.executeNode(...a)),
             resolveSuspensionChainForCancel: this.resolveSuspensionChainForCancel,
             cancelRun: this.engineCancelRun,
-            logger: this.logger(),
+            logger: this.logger,
         };
         return runRegion.call(host, region, variables, context, grouping, partialSteps);
     }
@@ -1138,15 +1145,15 @@ export class RunModule {
         const filed = this.flowKeyNow(entry.flowName);
         if (filed !== entry.flowName) entry = { ...entry, flowName: filed };
         // The body lives in ./run-history.ts (#25222).
-        const readStore = this.store;
+        const readStore = () => this.store;
         const host: ThisParameterType<typeof recordLog> = {
             executionLogs: this.executionLogs,
             maxLogSize: this.maxLogSize,
             runSummaryLog: this.runSummaryLog,
-            logger: this.logger(),
+            logger: this.logger,
             get store() { return readStore(); },
             compactStepsForHistory: (...a) => this.compactStepsForHistory(...a),
-            consumedSuspensions: this.consumedSuspensions(),
+            consumedSuspensions: this.consumedSuspensions,
         };
         const logged = recordLog.call(host, entry, context, consumedSuspension);
         // The body a finished run ran, beside its ring entry (see {@link RunModule.getRunFlowChecksum}).
@@ -1181,7 +1188,7 @@ export class RunModule {
     /** `AutomationEngine#getRunFlowChecksum`; the method's docblock there is its contract. */
     getRunFlowChecksum(runId: string): Promise<string | undefined> {
         // The body lives in ./run-flow-checksum.ts.
-        const readStore = this.store;
+        const readStore = () => this.store;
         const host: ThisParameterType<typeof getRunFlowChecksum> = {
             executionLogs: this.executionLogs,
             entryFlowChecksums: this.entryFlowChecksums,
@@ -1208,12 +1215,12 @@ export class RunModule {
         options?: { limit?: number; status?: ExecutionStatus },
     ): Promise<RunListResult> {
         // The body lives in ./run-history.ts (#25222).
-        const readStore = this.store;
+        const readStore = () => this.store;
         const host: ThisParameterType<typeof listRunsPage> = {
             executionLogs: this.executionLogs,
             get store() { return readStore(); },
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
-            logger: this.logger(),
+            logger: this.logger,
             runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
         };
         return listRunsPage.call(host, flowName, options);
@@ -1263,12 +1270,12 @@ export class RunModule {
     /** `AutomationEngine#getRun`; the method's docblock there is its contract. */
     getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
         // The body lives in ./run-history.ts (#25222).
-        const readStore = this.store;
+        const readStore = () => this.store;
         const host: ThisParameterType<typeof getRun> = {
             executionLogs: this.executionLogs,
             get store() { return readStore(); },
             runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
-            logger: this.logger(),
+            logger: this.logger,
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
         };
         return getRun.call(host, runId, options);
@@ -1337,7 +1344,7 @@ export class RunModule {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof cancelRun> = {
             loadSuspendedRunStrict: this.loadSuspendedRunStrict,
-            logger: this.logger(),
+            logger: this.logger,
             forgetSuspendedRun: this.forgetSuspendedRun,
             recordLog: (...a) => this.recordLog(...a),
         };
@@ -1406,7 +1413,7 @@ export class RunModule {
         // The body lives in ./run-history.ts (#25222).
         const host: ThisParameterType<typeof finishRefusedRun> = {
             recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger(),
+            logger: this.logger,
         };
         return finishRefusedRun.call(host, args);
     }
@@ -1463,7 +1470,7 @@ export class RunModule {
     ): Promise<void> {
         // The body lives in ./dag-traversal.ts (#25222).
         const host: ThisParameterType<typeof traverseNext> = {
-            logger: this.logger(),
+            logger: this.logger,
             evaluateCondition: this.evaluateCondition,
             executeNode: this.executeNode,
             resolveSuspensionChainForCancel: this.resolveSuspensionChainForCancel,
@@ -1527,7 +1534,7 @@ export class RunModule {
     ): Promise<AutomationResult> {
         // The body lives in ./dag-traversal.ts (#25222).
         const host: ThisParameterType<typeof executeWithoutRetry> = {
-            flows: this.flows(),
+            flows: this.flows,
             isFlowEnabled: this.isFlowEnabled,
             describeDisabledFlow: this.describeDisabledFlow,
             nextRunId: (...a) => this.nextRunId(...a),
@@ -1538,7 +1545,7 @@ export class RunModule {
             validateNodeInputSchemas: this.validateNodeInputSchemas,
             executeNode: this.executeNode,
             recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger(),
+            logger: this.logger,
             finishRefusedRun: (...a) => this.finishRefusedRun(...a),
             persistSuspendedRun: this.persistSuspendedRun,
             watchLateBranches: this.watchLateBranches,
