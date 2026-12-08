@@ -3365,6 +3365,8 @@ const ko = {
       phoneSuccessDescription: "비밀번호가 재설정되었습니다. 이제 새 비밀번호로 로그인할 수 있습니다.",
       noDeliveryTitle: "여기서는 재설정 링크를 이메일로 보낼 수 없습니다",
       noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 비밀번호 재설정 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 '설정 → 사용자 및 조직 → 사용자'에서 새 비밀번호를 설정해 줄 수 있습니다.",
+      noDeliveryAdminHint: "관리자 본인이라면 시스템이 실행 중인 컴퓨터에서 다음 명령을 실행하세요:",
+      noDeliveryAdminCommand: "objectstack user set-password <내 이메일>",
     },
     resetPassword: {
       title: "새 비밀번호 설정",
@@ -3415,6 +3417,8 @@ const ko = {
       or: "또는",
       // objectui#3546 slice three.
       resendUnavailable: "이 시스템에서는 이메일 발송이 구성되지 않았을 수 있습니다. 문제가 계속되면 지원팀에 문의하세요.",
+      noDeliveryTitle: "여기서는 인증 이메일을 보낼 수 없습니다",
+      noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 인증 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 계정을 만들거나 계정의 가입을 승인해야 합니다.",
     },
     setup: {
       welcomeTitle: "ObjectStack에 오신 것을 환영합니다",

@@ -9,7 +9,7 @@
 
 import { ABANDONED_SNAPSHOT_KEY } from '../lifecycle-hooks.js';
 
-/** [#24577] What {@link ApprovalService.mirroredStatusValue} answers when a transition writes nothing. */
+/** [#24577] What `ApprovalService.mirroredStatusValue` answers when a transition writes nothing. */
 export const STATUS_NOT_MIRRORED = Symbol('status-not-mirrored');
 
 /**
