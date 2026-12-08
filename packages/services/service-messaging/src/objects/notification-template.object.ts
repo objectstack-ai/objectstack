@@ -163,6 +163,13 @@ export const NotificationTemplate = ObjectSchema.create({
             // the bundle's locale list, then folds the declared fallback the
             // same way, then retries the literal rung `en-US`.
             maxLength: 16,
+            // [#39660, ruling E on #30527, analysis 7408971705 (3)] The
+            // console's pick-or-type input: it suggests the deployment's
+            // languages, the organization's first, and still takes any tag
+            // up to the bound above. The field stays `text`, the declared
+            // default `en` stands, and the console fills in nothing; an
+            // unregistered widget degrades to the text box.
+            widget: 'locale-tag',
             description: "BCP-47 locale, e.g. 'en' / 'en-US' / 'zh-CN'.",
         }),
 
