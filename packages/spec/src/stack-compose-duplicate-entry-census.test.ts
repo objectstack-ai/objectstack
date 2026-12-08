@@ -106,7 +106,7 @@ const CENSUS: readonly Row[] = [
   byName('connectors', 'Connector', { name: 'dupe_conn', label: 'Conn', type: 'api' }),
   byName('picklists', 'Picklist', { name: 'dupe_pick', label: 'Pick', options: [{ value: 'aa', label: 'A' }] }),
   byName('docs', 'Doc', { name: 'dupe_doc', label: 'Doc', content: '# Doc' }),
-  byName('tools', 'Tool', { name: 'dupe_tool', label: 'Tool', description: 'tool', parameters: { type: 'object', properties: {} } }),
+  byName('tools', 'Tool', { name: 'dupe_tool', label: 'Tool', description: 'tool', parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'dupe_flow' } }),
   byName('skills', 'Skill', { name: 'dupe_skill', label: 'Skill', description: 'skill', instructions: 'x', tools: [] }),
   byName('aiContexts', 'AI context pack', { name: 'dupe_pack', label: 'Pack', object: 'dupe_thing', fields: ['title'] }),
   {

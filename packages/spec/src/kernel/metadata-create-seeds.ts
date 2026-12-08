@@ -130,6 +130,9 @@ const BUILTIN_METADATA_CREATE_SEEDS: Partial<Record<MetadataType, unknown>> = {
     // description + a (possibly empty) parameters record are required.
     description: 'Describe what this tool does.',
     parameters: {},
+    // [ADR-0109 amendment A4] An authored tool record names the action or
+    // flow it runs; a record without one is refused at parse.
+    binding: { type: 'action', objectName: PLACEHOLDER_OBJECT, name: 'example_action' },
   },
   skill: {
     name: 'new_skill',
