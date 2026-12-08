@@ -18,6 +18,7 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-guard.js';
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
 import { branchSuspendingCall } from './subflow-branch-guard.js';
@@ -25,7 +26,10 @@ import { subflowRetriedCallout } from './subflow-retry-guard.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
+ * member itself, so a renamed or respelled member is a compile error. A member
+ * the extension registries own (#38905 item 3) is typed off `ExtensionsModule`
+ * instead: arming and disarming, and the flow-to-trigger bindings as what its
+ * read accessor answers. Each
  * function takes the `Pick` of the members its own body reads, and the class
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
@@ -43,15 +47,15 @@ export interface SubflowGuardsHost {
     readonly ledgerDisabledChainReaches: AutomationEngine['ledgerDisabledChainReaches'];
     readonly disabledPackagedSubflows: AutomationEngine['disabledPackagedSubflows'];
     readonly describeDisabledSubflows: AutomationEngine['describeDisabledSubflows'];
-    readonly boundFlowTriggers: AutomationEngine['boundFlowTriggers'];
+    readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
     readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
     readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
     readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
-    readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
-    readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
+    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly flowCallKey: AutomationEngine['flowCallKey'];
 }
 
