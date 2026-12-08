@@ -376,6 +376,96 @@ describe('resolveBookTree — a doc a sibling book claims is not this book\'s or
   });
 });
 
+// Ruling 7511624561 on ADR-0046 §6.2.1 / ADR-0048 §3.3: a package-scoped book
+// prefers its own package's doc of a name over the environment's package-less
+// entry of that name, in pinned pages and in derived membership; the entry
+// appears in a book only where none of its packages ships that name.
+describe('resolveBookTree — a package scope prefers its own doc over the environment\'s entry of a name', () => {
+  const alpha: ResolverDoc = { name: 'shared_doc', label: 'alpha doc', packageId: 'com.qa.alpha' };
+  const beta: ResolverDoc = { name: 'shared_doc', label: 'beta doc', packageId: 'com.qa.beta' };
+  const entry: ResolverDoc = { name: 'shared_doc', label: 'environment doc' };
+  const labels = (tree: ResolvedBook) =>
+    Object.fromEntries(tree.groups.map((g) => [g.key, g.entries.map((e) => e.label ?? e.doc)]));
+  const pinBook = (pages: Book['groups'][number]['pages']): Book => ({
+    name: 'alpha_manual',
+    groups: [{ key: 'start', label: 'Start', pages }],
+  });
+
+  for (const [order, corpus] of [
+    ['entry listed last', [alpha, entry]],
+    ['entry listed first', [entry, alpha]],
+  ] as const) {
+    it(`a string pin resolves to the scope's own doc (${order})`, () => {
+      expect(labels(resolveBookTree(pinBook(['shared_doc']), [...corpus], 'com.qa.alpha'))).toEqual({
+        start: ['alpha doc'],
+      });
+    });
+
+    it(`a { doc } pin resolves to the scope's own doc (${order})`, () => {
+      const tree = resolveBookTree(pinBook([{ doc: 'shared_doc', badge: 'new' }]), [...corpus], 'com.qa.alpha');
+      expect(tree.groups[0].entries).toEqual([{ doc: 'shared_doc', label: 'alpha doc', description: undefined, badge: 'new', icon: undefined }]);
+    });
+
+    it(`derived membership lists the name once, as the scope's own doc (${order})`, () => {
+      const tree = resolveBookTree(deriveImplicitPackageBook('com.qa.alpha', 'Alpha'), [...corpus]);
+      expect(labels(tree)).toEqual({ all: ['alpha doc'] });
+    });
+
+    it(`the '...' rest lists the name once, as the scope's own doc (${order})`, () => {
+      const book: Book = { name: 'alpha_manual', groups: [{ key: 'start', label: 'Start', include: '*', pages: ['...'] }] };
+      expect(labels(resolveBookTree(book, [...corpus], 'com.qa.alpha'))).toEqual({ start: ['alpha doc'] });
+    });
+
+    it(`the Uncategorized orphan pass lists the name once, as the book's own doc (${order})`, () => {
+      const book: Book = { name: 'alpha_manual', groups: [{ key: 'start', label: 'Start', include: 'none_*' }] };
+      expect(labels(resolveBookTree(book, [...corpus], 'com.qa.alpha'))).toEqual({
+        start: [],
+        uncategorized: ['alpha doc'],
+      });
+    });
+
+    it(`explicit placement: the entry's own \`group\` does not add it beside the scope's doc (${order})`, () => {
+      const placed: ResolverDoc = { ...entry, group: 'start' };
+      const book: Book = { name: 'alpha_manual', groups: [{ key: 'start', label: 'Start', include: '*' }] };
+      const list = corpus[0] === entry ? [placed, alpha] : [alpha, placed];
+      expect(labels(resolveBookTree(book, list, 'com.qa.alpha'))).toEqual({ start: ['alpha doc'] });
+    });
+  }
+
+  it('two holders and the entry: each holder\'s book shows its own doc; another scope\'s pin gets the entry', () => {
+    const corpus = [alpha, beta, entry];
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.alpha'))).toEqual({ start: ['alpha doc'] });
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.beta'))).toEqual({ start: ['beta doc'] });
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.gamma'))).toEqual({ start: ['environment doc'] });
+    expect(labels(resolveBookTree(deriveImplicitPackageBook('com.qa.beta'), corpus))).toEqual({ all: ['beta doc'] });
+  });
+
+  it('two holders, no entry: a pin from a third scope still resolves (cross-package pin, unscoped lookup)', () => {
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), [alpha, beta], 'com.qa.gamma'))).toEqual({ start: ['beta doc'] });
+  });
+
+  it('a group\'s own `package` scopes its pins: a cross-package group pin prefers that package\'s doc', () => {
+    const book: Book = {
+      name: 'alpha_manual',
+      groups: [{ key: 'beta', label: 'Beta', package: 'com.qa.beta', pages: ['shared_doc'] }],
+    };
+    expect(labels(resolveBookTree(book, [beta, entry, alpha], 'com.qa.alpha'))).toEqual({ beta: ['beta doc'] });
+  });
+
+  it('as intended: a non-holder package\'s implicit book still lists the entry (no own doc of the name)', () => {
+    const tree = resolveBookTree(deriveImplicitPackageBook('com.qa.beta', 'Beta'), [alpha, entry]);
+    expect(labels(tree)).toEqual({ all: ['environment doc'] });
+  });
+
+  it('a book with no package scope resolves exactly as before (unscoped last-listed pin, every doc a member)', () => {
+    const unscoped: Book = { name: 'shared_manual', groups: [{ key: 'pins', label: 'Pins', pages: ['shared_doc'] }] };
+    expect(labels(resolveBookTree(unscoped, [alpha, entry]))).toEqual({ pins: ['environment doc'] });
+    expect(labels(resolveBookTree(unscoped, [entry, alpha]))).toEqual({ pins: ['alpha doc'] });
+    const derived: Book = { name: 'shared_manual', groups: [{ key: 'all', label: 'All', include: '*' }] };
+    expect(labels(resolveBookTree(derived, [alpha, entry]))).toEqual({ all: ['alpha doc', 'environment doc'] });
+  });
+});
+
 describe('deriveImplicitPackageBook + audience', () => {
   it('synthesizes a one-group book including every doc of the package', () => {
     const book = deriveImplicitPackageBook('app_todo', 'Todo');

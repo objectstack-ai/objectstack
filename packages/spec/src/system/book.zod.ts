@@ -340,8 +340,41 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${escaped}$`);
 }
 
-function matchesInclude(doc: ResolverDoc, include: BookInclude, scopePackage?: string): boolean {
+/** Doc name → the packages that stamp a doc of that name (`packageId`). */
+type NameHolders = ReadonlyMap<string, ReadonlySet<string>>;
+
+function holdersByName(docs: readonly ResolverDoc[]): NameHolders {
+  const holders = new Map<string, Set<string>>();
+  for (const d of docs) {
+    if (!d.packageId) continue;
+    const set = holders.get(d.name) ?? new Set<string>();
+    set.add(d.packageId);
+    holders.set(d.name, set);
+  }
+  return holders;
+}
+
+/**
+ * Whether a package-less doc (the environment's own entry) yields, inside
+ * `scopePackage`, to that package's own doc of the same name. Under ADR-0048
+ * §3.3 (prefer-local) a package-scoped book is a package-addressed surface:
+ * it shows its own package's doc of a name, and the environment's entry of
+ * that name only where the package ships none (ruling 7511624561, ADR-0046
+ * §6.2.1). The bare by-name read, where the environment's entry answers
+ * first, is a different door and keeps its own rule.
+ */
+function yieldsToOwnDoc(doc: ResolverDoc, scopePackage: string | undefined, holders: NameHolders): boolean {
+  return !!scopePackage && !doc.packageId && !!holders.get(doc.name)?.has(scopePackage);
+}
+
+function matchesInclude(
+  doc: ResolverDoc,
+  include: BookInclude,
+  scopePackage: string | undefined,
+  holders: NameHolders,
+): boolean {
   if (scopePackage && doc.packageId && doc.packageId !== scopePackage) return false;
+  if (yieldsToOwnDoc(doc, scopePackage, holders)) return false;
   if (typeof include === 'string') return globToRegExp(include).test(doc.name);
   return Array.isArray(doc.tags) && doc.tags.includes(include.tag);
 }
@@ -374,6 +407,13 @@ function entryFromDoc(doc: ResolverDoc): ResolvedEntry {
  *    no package at all, every unclaimed doc is an orphan, as before.
  *    Explicit placement is NOT scoped: a doc of another package whose
  *    `group` names one of this book's groups still joins that group.
+ *  - Inside a package scope a name means that package's doc (ADR-0048 §3.3,
+ *    prefer-local; ruling 7511624561): a package-less doc — the
+ *    environment's own entry — of a name the scope's package also stamps
+ *    joins no group of that scope, is no orphan of a book whose packages
+ *    stamp it, and a pinned name (string or `{ doc }`) resolves to the
+ *    scope's own doc, then the package-less one, then any holder. A book
+ *    with no package scope resolves exactly as before.
  *  - "Claimed" is judged against `books`, every registered book (#27091):
  *    a doc a SIBLING book places is placed, not "left unplaced" (§6.4), so
  *    it is not this book's orphan — two books splitting one package's docs
@@ -398,6 +438,24 @@ export function resolveBookTree(
 
   const claimed = new Set<string>();
   const byName = new Map(docs.map((d) => [d.name, d] as const));
+  const holders = holdersByName(docs);
+  // A pinned name inside a package scope (ADR-0048 §3.3, prefer-local): the
+  // scope's own doc of the name, then the environment's package-less entry,
+  // then any holder (last listed, as an unscoped pin), so a cross-package pin
+  // still resolves. No scope ⇒ the unscoped lookup, unchanged.
+  const pinnedDoc = (name: string, scope: string | undefined): ResolverDoc | undefined => {
+    if (scope) {
+      const own = docs.find((d) => d.name === name && d.packageId === scope);
+      if (own) return own;
+      const bare = docs.find((d) => d.name === name && !d.packageId);
+      if (bare) return bare;
+    }
+    return byName.get(name);
+  };
+  // Explicit `doc.group` placement is not scoped, but a package-less doc that
+  // yields to the scope's own doc of its name joins no group of that scope.
+  const placedIn = (d: ResolverDoc, group: BookGroup, scope: string | undefined): boolean =>
+    d.group != null && d.group === group.key && !yieldsToOwnDoc(d, scope, holders);
 
   // First pass: rule/explicit membership for groups WITHOUT an explicit `pages`
   // override, so a `...` in an override group can later draw from its own rest.
@@ -408,8 +466,8 @@ export function resolveBookTree(
     const members = docs.filter((d) => {
       if (claimed.has(d.name)) return false;
       return (
-        (group.include != null && matchesInclude(d, group.include, scope)) ||
-        (d.group != null && d.group === group.key)
+        (group.include != null && matchesInclude(d, group.include, scope, holders)) ||
+        placedIn(d, group, scope)
       );
     });
     members.sort(byOrderThenLabel);
@@ -434,8 +492,8 @@ export function resolveBookTree(
             (d) =>
               !claimed.has(d.name) &&
               !pinned.has(d.name) &&
-              ((group.include != null && matchesInclude(d, group.include, scope)) ||
-                (d.group != null && d.group === group.key)),
+              ((group.include != null && matchesInclude(d, group.include, scope, holders)) ||
+                placedIn(d, group, scope)),
           );
           rest.sort(byOrderThenLabel);
           rest.forEach((d) => {
@@ -443,11 +501,11 @@ export function resolveBookTree(
             entries.push(entryFromDoc(d));
           });
         } else if (typeof node === 'string') {
-          const d = byName.get(node);
+          const d = pinnedDoc(node, scope);
           claimed.add(node);
           entries.push(d ? entryFromDoc(d) : { doc: node }); // missing doc → renderer shows "not found"
         } else if (node.doc) {
-          const d = byName.get(node.doc);
+          const d = pinnedDoc(node.doc, scope);
           claimed.add(node.doc);
           entries.push({
             ...(d ? entryFromDoc(d) : { doc: node.doc }),
@@ -471,14 +529,22 @@ export function resolveBookTree(
   // (`deriveImplicitPackageBook`) — so the orphan pass and `include` share
   // ONE reading of a doc's package: its stamped `packageId`, and a doc with
   // none is in every scope. No package declared ⇒ no scope, every
-  // unclaimed doc is an orphan.
+  // unclaimed doc is an orphan. A package-less doc whose name one of the
+  // book's packages stamps is not an orphan of this book (ruling 7511624561):
+  // the orphan pass asks about the book's packages as one set, so the name is
+  // listed once, as that package's doc.
   const ownPackages = [bookPackage, ...book.groups.map((g) => g.package)].filter(
     (p): p is string => typeof p === 'string' && p.length > 0,
   );
   const claimedByAnyBook = books ? claimedByBooks(books, docs) : undefined;
   const orphans = docs
     .filter((d) => !claimed.has(d.name) && !claimedByAnyBook?.has(d.name))
-    .filter((d) => ownPackages.length === 0 || ownPackages.some((p) => matchesInclude(d, '*', p)))
+    .filter(
+      (d) =>
+        ownPackages.length === 0 ||
+        (ownPackages.some((p) => matchesInclude(d, '*', p, holders)) &&
+          !ownPackages.some((p) => yieldsToOwnDoc(d, p, holders))),
+    )
     .sort(byOrderThenLabel);
   if (orphans.length) {
     resolvedGroups.push({
