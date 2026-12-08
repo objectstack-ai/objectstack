@@ -32,7 +32,7 @@
  */
 
 import Markdown from 'react-markdown';
-import type { Extensions, JSONContent } from '@tiptap/react';
+import { getSchema, type Extensions, type JSONContent } from '@tiptap/react';
 import { MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from '../../../markdownHeadings.js';
 import { RICH_TEXT_EXTENSIONS } from '../../extensions.js';
 
@@ -56,6 +56,22 @@ export interface MarkdownCodec {
   serialize(doc: JSONContent): string;
   /** The codec's own block + inline lexer. */
   lex(markdown: string): LexToken[];
+  /**
+   * Why the editor's schema refuses `doc` (ProseMirror's `Node.check`), or
+   * `null`. TipTap's `setContent` does not run the check by default, so a
+   * refused document still loads and serializes; it is a reading, not a pass.
+   */
+  schemaRefusal(doc: JSONContent): string | null;
+}
+
+/** `Node.check` on the editor's schema, as a reason or `null`. */
+export function schemaRefusalOn(schema: { nodeFromJSON(json: unknown): { check(): void } }, doc: JSONContent): string | null {
+  try {
+    schema.nodeFromJSON(doc).check();
+    return null;
+  } catch (error) {
+    return String(error);
+  }
 }
 
 interface MarkdownManagerLike {
@@ -141,12 +157,14 @@ export async function loadTiptapMarkdownCodec(): Promise<MarkdownCodec | null> {
   if (!Manager || !tableKit) return null;
   const extensions: Extensions = [...RICH_TEXT_EXTENSIONS, tableKit.configure({ table: { resizable: false } })];
   const manager = new Manager({ extensions });
+  const schema = getSchema(extensions);
   const versions = await Promise.all([installedVersion('@tiptap/markdown'), installedVersion('@tiptap/extension-table')]);
   return {
     label: `@tiptap/markdown@${versions[0]} + @tiptap/extension-table@${versions[1]}`,
     parse: (md) => manager.parse(md),
     serialize: (doc) => manager.serialize(doc),
     lex: (md) => manager.instance.lexer(md),
+    schemaRefusal: (doc) => schemaRefusalOn(schema, doc),
   };
 }
 

@@ -72,6 +72,8 @@ export interface DocumentReading {
   fallbackReason: string | null;
   /** The codec threw on parse or serialize. */
   error: string | null;
+  /** Why the editor's schema refuses the parsed document, or `null` (a reading: TipTap loads it anyway). */
+  schemaRefusal: string | null;
   output: string;
   byteIdentical: boolean;
   /** Byte-identical after trimming trailing whitespace at the end of the document only. */
@@ -102,6 +104,7 @@ export function measureDocument(doc: CorpusDocument, codec: MarkdownCodec): Docu
     source: doc.source,
     fallbackReason,
     error: null,
+    schemaRefusal: null,
     output: '',
     byteIdentical: false,
     identicalButFinalNewline: false,
@@ -125,6 +128,7 @@ export function measureDocument(doc: CorpusDocument, codec: MarkdownCodec): Docu
   const headingsAfter = drawnHeadings(output);
   const reading: DocumentReading = {
     ...base,
+    schemaRefusal: codec.schemaRefusal(parsed),
     byteIdentical: output === doc.source,
     identicalButFinalNewline: output.replace(/\s+$/, '') === doc.source.replace(/\s+$/, ''),
     drawnEqual: drawnSignature(output) === before,
@@ -163,6 +167,20 @@ const cell = (type: 'tableHeader' | 'tableCell', ...content: JSONContent[]): JSO
 const row = (...cells: JSONContent[]): JSONContent => ({ type: 'tableRow', content: cells });
 const doc = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
 
+/** The tag the markdown face draws for each mark the visual cases use. */
+export const MARK_TAGS: Readonly<Record<string, string>> = { bold: 'strong', italic: 'em', strike: 'del', code: 'code', link: 'a' };
+
+/** Every mark type `node` holds. */
+export function markTypes(node: JSONContent): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: JSONContent): void => {
+    for (const mark of n.marks ?? []) out.add(mark.type);
+    n.content?.forEach(walk);
+  };
+  walk(node);
+  return out;
+}
+
 /**
  * A document as the visual editor would hold it, and the Markdown a person
  * would write by hand for the same content. The serializer passes a case when
@@ -195,8 +213,11 @@ export const VISUAL_CASES: readonly VisualCase[] = [
       '# Leave policy\n\nHow to ask for **time off**. See the [calendar](https://example.com/cal).\n\n## Annual leave\n\n- 25 days a year\n- Carry over up to 5\n\n### Booking\n\n1. Open the portal\n2. Pick the dates\n\n## Limits\n\n| Type | Days |\n| --- | --- |\n| Sick | 10 |\n\n> Ask early.\n\n---\n\n```sh\nleave --days 3\n```',
   },
   { name: 'v02-cjk-bold-before-fullwidth-comma', doc: doc(p(t('请阅读'), t('中文', 'bold'), t('，再继续。'))), handWritten: '请阅读**中文**，再继续。' },
-  { name: 'v03-cjk-bold-around-quotes-then-cjk', doc: doc(p(t('“引用”', 'bold'), t('后面紧跟文字。'))), handWritten: '<strong>“引用”</strong>后面紧跟文字。' },
-  { name: 'v04-cjk-bold-ending-in-colon-then-cjk', doc: doc(p(t('注意：', 'bold'), t('提交前请核对。'))), handWritten: '<strong>注意：</strong>提交前请核对。' },
+  // CommonMark cannot close `**` between 」 / ： and a Chinese character, and
+  // the face draws no raw HTML, so the hand-written form spells the character
+  // after the delimiter as a character reference.
+  { name: 'v03-cjk-bold-around-quotes-then-cjk', doc: doc(p(t('“引用”', 'bold'), t('后面紧跟文字。'))), handWritten: '**“引用”**&#x540E;面紧跟文字。' },
+  { name: 'v04-cjk-bold-ending-in-colon-then-cjk', doc: doc(p(t('注意：', 'bold'), t('提交前请核对。'))), handWritten: '**注意：**&#x63D0;交前请核对。' },
   { name: 'v05-cjk-italic-mid-word', doc: doc(p(t('这是'), t('强调', 'italic'), t('内容'))), handWritten: '这是*强调*内容' },
   { name: 'v06-paragraph-starting-with-hash', doc: doc(p(t('# not a heading'))), handWritten: '\\# not a heading' },
   { name: 'v07-paragraph-starting-with-number-dot', doc: doc(p(t('1. not a list'))), handWritten: '1\\. not a list' },

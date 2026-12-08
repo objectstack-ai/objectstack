@@ -39,7 +39,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { loadTiptapMarkdownCodec, nodeApi, type MarkdownCodec } from './markdownSpike';
-import { measureDocument, measureVisualCase, readCorpus, VISUAL_CASES, type DocumentReading } from './markdownSpikeMeasure';
+import { drawnSignature } from './markdownSpike';
+import { MARK_TAGS, markTypes, measureDocument, measureVisualCase, readCorpus, VISUAL_CASES, type DocumentReading } from './markdownSpikeMeasure';
 import { loadProsemirrorMarkdownCodec } from './prosemirrorMarkdownCodec';
 
 interface Expectation {
@@ -51,6 +52,8 @@ interface Expectation {
   visualMisdrawn: readonly string[];
   /** Visual-editor cases whose serialized Markdown draws a Setext heading. */
   visualSetext: readonly string[];
+  /** In-subset documents whose parsed JSON the editor's schema refuses (`Node.check`). */
+  schemaRefused: readonly string[];
 }
 
 const EXPECTATIONS: Expectation[] = [
@@ -69,20 +72,19 @@ const EXPECTATIONS: Expectation[] = [
       'v25-pipe-rows-in-a-paragraph',
     ],
     visualSetext: ['v10-hard-break-then-dashes', 'v11-hard-break-then-equals'],
+    // Bold around inline code: TipTap's code mark excludes every other mark,
+    // and this codec hands the editor the pair anyway.
+    schemaRefused: ['en-02-inline-marks'],
   },
   {
     key: 'prosemirror-markdown',
     codec: await loadProsemirrorMarkdownCodec(),
-    sourceAfterRoundTrip: [
-      'en-02-inline-marks', 'en-07-table-aligned', 'en-11-style-variants', 'en-17-loose-list', 'en-21-ordered-variants',
-      'zh-07-table', 'zh-22-ordered-start',
-    ],
-    visualMisdrawn: [
-      'v03-cjk-bold-around-quotes-then-cjk', 'v04-cjk-bold-ending-in-colon-then-cjk', 'v10-hard-break-then-dashes',
-      'v11-hard-break-then-equals', 'v15-heading-ending-in-hash', 'v18-two-adjacent-bullet-lists',
-      'v23-paragraph-with-leading-spaces',
-    ],
-    visualSetext: ['v10-hard-break-then-dashes', 'v11-hard-break-then-equals'],
+    // en-02: bold around inline code, which the schema cannot hold (the parser
+    // drops the bold); en-17: a loose list, which the list nodes cannot mark.
+    sourceAfterRoundTrip: ['en-02-inline-marks', 'en-17-loose-list'],
+    visualMisdrawn: [],
+    visualSetext: [],
+    schemaRefused: [],
   },
 ];
 
@@ -98,6 +100,19 @@ const FALLBACK_REASONS: ReadonlyArray<readonly [string, readonly string[]]> = [
 
 const node = await nodeApi();
 const corpus = await readCorpus();
+
+describe('markdown serializer spike: the visual cases\' hand-written references (objectstack#40474)', () => {
+  // A reference the face does not draw as intended (raw HTML, which the face
+  // drops; a delimiter CommonMark does not let flank) would grade a correct
+  // serializer as wrong and a mark-dropping one as right.
+  it('each hand-written reference draws every mark its document holds', () => {
+    for (const visual of VISUAL_CASES) {
+      const drawn = drawnSignature(visual.handWritten);
+      for (const mark of markTypes(visual.doc)) expect(drawn, `${visual.name}: ${mark}`).toContain(`<${MARK_TAGS[mark]}`);
+      expect(drawn, visual.name).not.toMatch(/\*\*|~~/);
+    }
+  });
+});
 
 const opensVisually = (r: DocumentReading) => r.group !== 'fallback' && r.fallbackReason === null && r.error === null && r.drawnEqual;
 
@@ -155,6 +170,11 @@ for (const expectation of EXPECTATIONS) {
           expect(edit.atxOnly, label).toBe(true);
         }
       }
+    });
+
+    it('the in-subset documents the editor\'s schema refuses once parsed are exactly the known list', () => {
+      const refused = readings.filter((r) => r.group !== 'fallback' && r.schemaRefusal !== null).map((r) => r.name);
+      expect(refused).toEqual([...expectation.schemaRefused]);
     });
 
     it('the visual-editor cases the serializer does not carry are exactly the known list', () => {
