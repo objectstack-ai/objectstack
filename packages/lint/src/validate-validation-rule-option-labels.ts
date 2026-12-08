@@ -426,7 +426,7 @@ function pushLabelFindings(
  * or `in` (never true), then with `!=` or a negated `in` (always true).
  */
 const DISPLAY_RULE_CONSEQUENCE = {
-  'object uiReadonlyWhen': ['no field is ever locked by hand', 'every field of every record is locked by hand'],
+  'object uiReadonlyWhen': ['no field is locked by this rule', 'every field with no lock rule of its own is locked by hand on every record'],
   uiReadonlyWhen: ['the field is never locked by hand', 'it is locked by hand on every record'],
   settledWhen: ['the deadline never settles, so its overdue colour never clears', 'it is settled on every record, so none ever shows overdue'],
   'group visibleWhen': ['the group is never shown, header included', 'it is shown on every record'],

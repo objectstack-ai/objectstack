@@ -575,7 +575,7 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
       expect(errs[5]!.message).toContain("compares 'fx_order.status' (the header record, read as `parent`) with 'Draft'");
       expect(errs[5]!.hint).toBe("Compare with the option's value: write 'draft' in place of 'Draft'");
       // Each slot names what the label does to it.
-      expect(errs[0]!.message).toContain('no field is ever locked by hand');
+      expect(errs[0]!.message).toContain('no field is locked by this rule');
       expect(errs[1]!.message).toContain('the group is never shown');
       expect(errs[2]!.message).toContain('the deadline never settles');
       expect(errs[3]!.message).toContain('the field is never locked by hand');
@@ -592,7 +592,7 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
     it('⭐ the negated comparands are refused with the opposite consequence named', () => {
       const errs = displayFindings(atDoor(everyPosition("!(record.status in ['Closed'])", "parent.status != 'Draft'")).errors);
       expect(errs.map((f) => f.message.split('and with `!=` or a negated `in` ')[1])).toEqual([
-        'every field of every record is locked by hand',
+        'every field with no lock rule of its own is locked by hand on every record',
         'it is shown on every record',
         'it is settled on every record, so none ever shows overdue',
         'it is locked by hand on every record',
