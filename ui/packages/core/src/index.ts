@@ -331,6 +331,9 @@ export * from './utils/dataset-format.js';
 // dashboard widget and the report renderer key their buckets identically
 // (objectstack#5473 / objectstack#5665).
 export * from './utils/dataset-pivot.js';
+// A relationship path in a dataset drill's filter, written as the nested-relation
+// form the record list serves: one rewrite for the dashboard and report drills.
+export * from './utils/nest-filter-paths.js';
 // The package a served item belongs to (ADR-0150 D5), for the readers that
 // send it as `?package=` on a by-name read.
 export * from './utils/served-package.js';
