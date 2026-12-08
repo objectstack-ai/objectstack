@@ -42,6 +42,7 @@ import { shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYM
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
+import { actionDeploymentGateRefusal } from '../action-deployment-gate.js';
 import { actionInvocationFailure, recordActionInvocation, withActionSurface } from '../action-invocation-audit.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
@@ -1693,7 +1694,12 @@ export function buildMcpBridge(
                 // `run_action` meets it last: after the admission sequence and
                 // the forward's credential table. Listed, never hidden: the
                 // run doors do not read the mark ({@link membershipReachRefusal}).
-                const refusal = confirmation ?? actionExec.apiForwardCredentialRefusal(context, action)
+                // …and, first of all, one the deployment's feature gate withholds
+                // (`visible`'s registry-booked flag, read by spec's one predicate):
+                // the AI-door call refuses it in the admission sequence, ahead of
+                // the confirmation gate, so it is the refusal the mark carries.
+                const refusal = actionDeploymentGateRefusal(action, objectName)
+                    ?? confirmation ?? actionExec.apiForwardCredentialRefusal(context, action)
                     ?? membershipReachRefusal(action, actionExec.isObjectLessActionKey(objectName) ? undefined : objectName, ec);
                 // [ADR-0106 D1] Summarised against the object as this caller is
                 // served it, and not listed where `/meta` withholds it.
@@ -3094,6 +3100,10 @@ function resumeAdmissionRefusal(
     if (exposure) return resumeDoorError(deps, exposure, 403);
     const permission = actionExec.actionPermissionError(deps, action, ec, objectName);
     if (permission) return resumeDoorError(deps, permission, 403);
+    // [#40235] The deployment feature gate, where `run_action` asks it: after
+    // the permission gate, before the confirmation step.
+    const deploymentGate = actionDeploymentGateRefusal(action, objectName);
+    if (deploymentGate) return resumeDoorError(deps, deploymentGate.message, deploymentGate.status, { code: deploymentGate.code });
     const disabled = actionExec.disabledActionRefusal(deps, activationEngine, action);
     if (disabled) return resumeDoorError(deps, disabled.message, disabled.status, { code: disabled.code });
     // [ADR-0151 D3 rule 3] The caller's envelope rides along: an AI service

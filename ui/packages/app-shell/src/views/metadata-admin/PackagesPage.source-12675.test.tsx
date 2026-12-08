@@ -183,13 +183,15 @@ describe('Packages — marketplace capability present (objectui#12675)', () => {
     expect(screen.getByTestId('pkg-source-picker')).toBeInTheDocument();
   });
 
-  it('another `?source=` shows only its rows, and Show all clears it', async () => {
+  it('another `?source=` shows only its rows, and All clears it', async () => {
     await serve(true, { packages: [CODE, MARKET, AUTHORED], ledger: [LEDGER_TODO] });
     renderPackages('?source=code');
 
     expect(await drawnSources()).toEqual({ 'com.acme.code': 'code' });
-    fireEvent.click(within(screen.getByTestId('pkg-source-filter')).getByRole('button'));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^${PACKAGES_PATH}$`)));
+    // objectstack#37401 — the development face's 「Show all」 chip retired with
+    // it; the Source filter's All clears the filter and keeps the face.
+    fireEvent.click(screen.getByTestId('pkg-source-picker-all'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^${PACKAGES_PATH}\\?face=admin$`)));
     expect(Object.keys(await drawnSources())).toHaveLength(3);
   });
 
@@ -320,7 +322,7 @@ describe('Packages — an origin or filter the Source boundary cannot place is r
  * server now states; the page draws the server's statement every time.
  */
 describe('Packages — the served `source` wins where the retired join answered otherwise (objectui#12790)', () => {
-  it('CONTROL: a non-writable authored install with a `system` / `cloud` scope reads authored (the join called it code)', async () => {
+  it('a non-writable authored install with a `system` / `cloud` scope is not listed: Setup → Packages lists no platform row (objectstack#37401)', async () => {
     const system: InstalledPackageRow = {
       manifest: { id: 'com.acme.platform_base', name: 'Platform Base', version: '1.0.0', scope: 'system' },
       enabled: true,
@@ -336,14 +338,12 @@ describe('Packages — the served `source` wins where the retired join answered 
     await serve(true, { packages: [CODE, system, cloud], ledger: [] });
     renderPackages();
 
-    // system / cloud rows sit behind the page's show-kernel switch.
+    // The development face's show-platform switch retired with it; the
+    // rows' Source is still read (one unreadable row refuses the list), and
+    // the list draws only the non-platform row.
     await screen.findByTestId('pkg-row-com.acme.code');
-    fireEvent.click(document.getElementById('show-kernel')!);
-    expect(await drawnSources()).toEqual({
-      'com.acme.code': 'code',
-      'com.acme.platform_base': 'authored',
-      'com.acme.cloud_base': 'authored',
-    });
+    expect(await drawnSources()).toEqual({ 'com.acme.code': 'code' });
+    expect(screen.queryByTestId('packages-load-error')).toBeNull();
   });
 
   it('CONTROL: a non-writable authored install the marketplace lists reads authored, with no marketplace action (the join called it marketplace)', async () => {

@@ -90,7 +90,8 @@ vi.mock('./PackageFormDialog', () => ({
 }));
 
 import { resolveHref } from '@object-ui/layout';
-import { PackageDetailSheet, PackagesPage, type InstalledPackageRow } from './PackagesPage';
+import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
+import { PackagesRoute } from './PackagesRoute';
 import { t } from './i18n';
 import { SETUP_NEW_PACKAGE_PATH, setupPackagePath } from './packageSource';
 // The page's package form reaches the CEL authoring helpers, which load these
@@ -280,7 +281,9 @@ function renderAt(url: string, lang: 'en' | 'zh' = 'en') {
             path="/apps/:app/component/developer/packages"
             element={
               <>
-                <PackagesPage />
+                {/* objectstack#37401 — the registered route element: a retired
+                    development-face address redirects before the page draws. */}
+                <PackagesRoute />
                 <Search />
               </>
             }
@@ -528,29 +531,31 @@ describe('the two doors (objectstack#34722)', () => {
     expect(screen.queryByText(HOTCRM_ID)).toBeNull();
   });
 
-  it('Studio → Packages keeps Import, New Package, the platform switch and the developer columns, and asks no catalog', async () => {
+  // objectstack#37401 — Studio → Packages, the development face, retired: its
+  // address lands on Setup → Packages (the principal here holds the pair: no
+  // permission provider answers, and the session's capability answer fails
+  // open, as the console's other package doors read it).
+  it('the retired Studio → Packages address lands on Setup → Packages, the administration face', async () => {
     await serve({ packages: [HOTCRM, ...MODULES, TODO, CODE, PLATFORM] });
     renderAt(STUDIO_URL);
     await screen.findByTestId(`pkg-row-${HOTCRM_ID}`);
 
-    expect(screen.getByRole('button', { name: row('engine.packages.import') })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: row('engine.packages.new') })).toBeInTheDocument();
-    expect(screen.getByTestId('pkg-show-platform')).toBeInTheDocument();
-    expect(headers()).toEqual(expect.arrayContaining(['ID', row('engine.packages.col.scope')]));
-    expect(headers()).not.toContain(row('engine.packages.installedApps.col.update'));
-    // Every package is its own line there, modules included.
-    for (const id of MODULE_IDS) expect(screen.getByTestId(`pkg-row-${id}`)).toBeInTheDocument();
-    expect(screen.queryByTestId('pkg-updates-summary')).toBeNull();
-    expect(catalogReads).toEqual([]);
+    expect(screen.getByTestId('search')).toHaveTextContent(/^\?face=admin$/);
+    expect(screen.getByText(row('engine.packages.admin.description'))).toBeInTheDocument();
+    expect(screen.getByTestId('pkg-source-picker')).toBeInTheDocument();
+    expect(screen.queryByTestId('pkg-show-platform')).toBeNull();
+    expect(headers()).not.toContain('ID');
+    expect(screen.queryByTestId(`pkg-row-${PLATFORM.manifest.id}`)).toBeNull();
   });
 
-  it('Studio → Packages filtered to another Source keeps its Show all chip', async () => {
+  it('the retired address filtered to a Source keeps that filter on Setup → Packages', async () => {
     await serve({ packages: [CODE, HOTCRM] });
     renderAt(`${STUDIO_URL}?source=code`);
     await screen.findByTestId('pkg-row-com.acme.code');
 
-    expect(screen.getByTestId('pkg-source-filter')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: row('engine.packages.source.showAll') })).toBeInTheDocument();
+    expect(screen.getByTestId('search')).toHaveTextContent(/^\?face=admin&source=code$/);
+    expect(screen.getByTestId('pkg-source-picker-code')).toHaveAttribute('data-state', 'on');
+    expect(screen.queryByTestId(`pkg-row-${HOTCRM_ID}`)).toBeNull();
   });
 });
 
@@ -677,19 +682,6 @@ describe('Setup → Packages: the administration face (objectstack#36834)', () =
     expect(within(sheet).getByTestId('pkg-detail-open-in-studio')).toHaveAttribute('href', '/studio/app.b2r4/overview');
   });
 
-  it('CONTROL: the same package on the development surface keeps every authoring action', async () => {
-    await serve({ packages: [AUTHORED], drafts: [{ type: 'object', name: 'b2r4_task' }] });
-    renderAt(STUDIO_URL);
-    fireEvent.click(await screen.findByTestId('pkg-row-app.b2r4'));
-    const sheet = await screen.findByRole('dialog');
-
-    for (const key of SHEET_AUTHORING) {
-      expect(within(sheet).getByRole('button', { name: row(key) }), key).toBeInTheDocument();
-    }
-    expect(await within(sheet).findByText(row('engine.packages.detail.pendingChanges'))).toBeInTheDocument();
-    expect(within(sheet).queryByTestId('pkg-detail-open-in-studio')).toBeNull();
-  });
-
   it('a code package offers no Studio link', async () => {
     await serve({ packages: [{ ...CODE, disableable: true }] });
     renderAt(ADMIN_URL);
@@ -739,20 +731,6 @@ describe('Setup → Packages: the administration face (objectstack#36834)', () =
     expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/overview');
   });
 
-  it('CONTROL: New Package on the development surface stays on the list', async () => {
-    await serve({ packages: [CODE] });
-    renderAt(STUDIO_URL);
-    await screen.findByTestId('pkg-row-com.acme.code');
-    fireEvent.click(screen.getByRole('button', { name: row('engine.packages.new') }));
-    expect(packagesReads).toBe(1);
-    fireEvent.click(await screen.findByTestId('stub-create-save'));
-
-    // The list is read again, and the page stays where it is.
-    await waitFor(() => expect(packagesReads).toBe(2));
-    expect(screen.queryByTestId('where')).toBeNull();
-    expect(screen.getByTestId('pkg-row-com.acme.code')).toBeInTheDocument();
-  });
-
   it('reads in zh-CN from the catalogue rows', async () => {
     for (const key of [
       'engine.packages.admin.description',
@@ -795,7 +773,7 @@ describe('Setup → Packages: the new-package deep link (objectstack#36908)', ()
     expect(screen.queryByTestId('stub-create-save')).toBeNull();
   });
 
-  it('on the development surface the param opens nothing, and is dropped', async () => {
+  it('on the retired development address the param opens nothing: the redirect drops it (objectstack#37401)', async () => {
     await serve({ packages: [CODE] });
     renderAt(`${STUDIO_URL}?new=package`);
     await screen.findByTestId('pkg-row-com.acme.code');
@@ -858,7 +836,7 @@ function renderSheet(pkg: InstalledPackageRow) {
   return render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MemoryRouter initialEntries={[ADMIN_URL]}>
-        <PackageDetailSheet pkg={pkg} face="admin" open onOpenChange={() => {}} onChanged={() => {}} />
+        <PackageDetailSheet pkg={pkg} open onOpenChange={() => {}} onChanged={() => {}} />
       </MemoryRouter>
     </I18nProvider>,
   );
@@ -888,14 +866,6 @@ describe('Setup → Packages: a read-only base’s customizations in its detail 
     await serve({ packages: [AUTHORED] });
     renderAt(ADMIN_URL);
     fireEvent.click(await screen.findByTestId('pkg-row-app.b2r4'));
-    const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).queryByTestId('pkg-detail-customizations')).toBeNull();
-  });
-
-  it('CONTROL: the development surface’s detail draws no customizations section', async () => {
-    await serve({ packages: [CODE] });
-    renderAt(STUDIO_URL);
-    fireEvent.click(await screen.findByTestId('pkg-row-com.acme.code'));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).queryByTestId('pkg-detail-customizations')).toBeNull();
   });

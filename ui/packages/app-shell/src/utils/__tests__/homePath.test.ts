@@ -161,4 +161,26 @@ describe('resolveHomePath', () => {
     expect(resolveHomePath([], null)).toBe(HOME_LAUNCHER_PATH);
     expect(resolveHomePath(undefined, undefined)).toBe(HOME_LAUNCHER_PATH);
   });
+
+  // objectstack#39887 — the person's own choice, after isDefault and default_on.
+  it('"the workbench" puts the workbench ahead of the last app', () => {
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], 'crm', null, 'workbench')).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('"the app I used last", and no choice, keep the last app first', () => {
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], 'crm', null, 'last_app')).toBe('/apps/com.acme.crm');
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], 'crm', null, null)).toBe('/apps/com.acme.crm');
+    expect(resolveHomePath([SETUP, CRM, WORKBENCH], null, null, 'last_app')).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('isDefault and default_on still beat "the workbench"', () => {
+    const apps = [SETUP, CRM, { name: 'ops' }, WORKBENCH];
+    expect(resolveHomePath(apps, 'crm', { ops: 'default_on' }, 'workbench')).toBe('/apps/ops');
+    expect(resolveHomePath([...apps, { name: 'portal', isDefault: true }], 'crm', null, 'workbench')).toBe('/apps/portal');
+  });
+
+  it('"the workbench" with no workbench served: the last app, then the first product app', () => {
+    expect(resolveHomePath([SETUP, { name: 'sales' }, CRM], 'crm', null, 'workbench')).toBe('/apps/com.acme.crm');
+    expect(resolveHomePath([SETUP, { name: 'sales' }, CRM], null, null, 'workbench')).toBe('/apps/sales');
+  });
 });
