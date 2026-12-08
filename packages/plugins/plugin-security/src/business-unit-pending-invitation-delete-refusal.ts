@@ -94,7 +94,8 @@ async function livePlacements(engine: RefusalEngine, unitId: string, transaction
 
 /**
  * May this caller be told how many rows block the delete? Only when its own
- * read reaches every one of them. A failed read withholds and says so: the
+ * read (the hook's caller-scoped `api`) reaches every one of them; a system
+ * caller's does. A failed read withholds and says so: the
  * refusal stands either way, and a disclosure probe must never turn it into a
  * 500.
  */
@@ -104,7 +105,6 @@ async function countIsDisclosable(
   blocking: readonly string[],
   logger: RefusalLogger | undefined,
 ): Promise<boolean> {
-  if (ctx?.session?.isSystem === true) return true;
   try {
     const repo = ctx?.api?.object?.(INVITATION_OBJECT);
     if (!repo || typeof repo.find !== 'function') return false;
