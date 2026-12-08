@@ -3387,6 +3387,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "参数 / 返回结构",
         description: "工具接收的输入与输出形态"
+      },
+      binding: {
+        label: "Binding",
+        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       outputSchema: {
         label: "输出 Schema",
         helpText: "用于校验的输出结构（可选）"
+      },
+      binding: {
+        label: "Binding",
+        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
       }
     }
   },

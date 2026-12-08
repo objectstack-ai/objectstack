@@ -3387,6 +3387,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "スキーマ",
         description: "ツールが受け取る入力と出力の形状。"
+      },
+      binding: {
+        label: "Binding",
+        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       outputSchema: {
         label: "出力スキーマ",
         helpText: "検証用出力スキーマ（任意）"
+      },
+      binding: {
+        label: "Binding",
+        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
       }
     }
   },

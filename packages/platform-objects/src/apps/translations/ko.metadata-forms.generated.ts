@@ -3387,6 +3387,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "스키마",
         description: "도구가 받는 입력과 출력의 형태."
+      },
+      binding: {
+        label: "Binding",
+        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       outputSchema: {
         label: "출력 스키마",
         helpText: "검증용 출력 스키마(선택 사항)"
+      },
+      binding: {
+        label: "Binding",
+        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
       }
     }
   },

@@ -3387,6 +3387,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "Схемы",
         description: "Входные данные, которые принимает инструмент, и форма его вывода."
+      },
+      binding: {
+        label: "Binding",
+        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       outputSchema: {
         label: "Схема вывода",
         helpText: "Схема вывода для проверки (необязательно)"
+      },
+      binding: {
+        label: "Binding",
+        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
       }
     }
   },

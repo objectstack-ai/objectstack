@@ -3387,6 +3387,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       schemas: {
         label: "參數 / 傳回結構",
         description: "工具接收的輸入與輸出形態"
+      },
+      binding: {
+        label: "Binding",
+        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       outputSchema: {
         label: "輸出 Schema",
         helpText: "用於驗證的輸出結構（可選）"
+      },
+      binding: {
+        label: "Binding",
+        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
       }
     }
   },
