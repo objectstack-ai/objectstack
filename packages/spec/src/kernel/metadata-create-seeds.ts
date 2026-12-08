@@ -131,8 +131,10 @@ const BUILTIN_METADATA_CREATE_SEEDS: Partial<Record<MetadataType, unknown>> = {
     description: 'Describe what this tool does.',
     parameters: {},
     // [ADR-0109 amendment A4] An authored tool record names the action or
-    // flow it runs; a record without one is refused at parse.
-    binding: { type: 'action', objectName: PLACEHOLDER_OBJECT, name: 'example_action' },
+    // flow it runs; a record without one is refused at parse. A top-level
+    // action, so no placeholder object sits nested where a create flow,
+    // which overrides top-level identity keys only, cannot replace it.
+    binding: { type: 'action', name: 'example_action' },
   },
   skill: {
     name: 'new_skill',
