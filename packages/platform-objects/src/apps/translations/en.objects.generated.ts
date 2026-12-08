@@ -959,7 +959,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Placement Business Unit",
-        help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree."
+        help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree. A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it."
       },
       positions: {
         label: "Placement Positions",

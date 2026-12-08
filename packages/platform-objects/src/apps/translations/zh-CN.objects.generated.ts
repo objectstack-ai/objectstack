@@ -959,7 +959,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "分配业务单元",
-        help: "受邀者接受邀请后被分配到的业务单元。必须位于邀请发起人的委派子树内。"
+        help: "受邀者接受邀请后被分配到的业务单元。必须位于邀请发起人的委派子树内。仍有待接受的邀请分配到某个业务单元时，该业务单元无法删除，需先取消这些邀请或改为分配到其他业务单元；已接受、已拒绝、已取消和已过期的邀请不影响删除。"
       },
       positions: {
         label: "分配岗位",
