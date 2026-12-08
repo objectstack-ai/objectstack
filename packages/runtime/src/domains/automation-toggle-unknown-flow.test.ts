@@ -13,7 +13,7 @@
  * wrong, don't". A typo'd flow name presented as a transient server fault, so
  * a retry-on-5xx client re-sent a request that can never succeed.
  *
- * The bar is the neighbour on the same endpoint: `{ enabled?: boolean }` is
+ * The bar is the neighbour on the same endpoint: `{ enabled: boolean }` is
  * strict, and `{"enable": false}` — one letter off — is a LOCATED 400 naming
  * the offending key rather than a silent enable (#3899). The missing-flow arm
  * now answers in kind: 404 in the house envelope, naming the flow.
@@ -23,6 +23,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { validationFailureDetails } from '../validation-failure.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /**
  * An automation service holding exactly the flows it is given — the shape the
@@ -100,7 +102,7 @@ describe('#7535 — toggling a flow that does not exist is 404, not 500', () => 
 
     it('does not reach 500 by any other route — no retry-on-5xx client is provoked', async () => {
         const { dispatcher } = makeDispatcher();
-        for (const body of [{ enabled: true }, { enabled: false }, undefined]) {
+        for (const body of [{ enabled: true }, { enabled: false }]) {
             const result = await dispatcher.handleAutomation('/nope/toggle', 'POST', body, CTX);
             expect(result.response?.status, JSON.stringify(body ?? null)).toBe(404);
         }
@@ -119,11 +121,6 @@ describe('#7535 — toggling a flow that does not exist is 404, not 500', () => 
         expect(on.response?.status).toBe(200);
         expect(spies.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', true, expect.anything());
         expect(enabled.get('welcome_flow')).toBe(true);
-
-        // The documented legacy shape: a bodyless toggle enables.
-        const legacy = await dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', undefined, CTX);
-        expect(legacy.response?.status).toBe(200);
-        expect(spies.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', true, expect.anything());
     });
 
     it('leaves #3899 strict-body validation intact — a bad body is still a located 400', async () => {

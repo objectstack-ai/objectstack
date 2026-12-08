@@ -347,6 +347,47 @@ describe('validateSemanticRoles — a group that lists its own fields', () => {
   });
 });
 
+// [#35323] `ObjectExtensionSchema`: an extension declares no group of its own —
+// the owner declares it, and each extension field opts in with `group`. The
+// served object (and the form derived from it) carries those fields under the
+// owner's group, so group membership is judged over the served fields.
+describe('validateSemanticRoles — fields an objectExtensions[] entry adds (#35323)', () => {
+  const owner = {
+    name: 'crm_account',
+    fieldGroups: [{ key: 'basic', label: 'Basic' }, { key: 'risk_info', label: 'Risk' }],
+    fields: { code: { type: 'text', group: 'basic' } },
+  };
+
+  it('a group whose only members an extension adds is not empty', () => {
+    const findings = validateSemanticRoles({
+      objects: [owner],
+      objectExtensions: [{ extend: 'crm_account', fields: { risk_score: { type: 'number', group: 'risk_info' } } }],
+    });
+    expect(findings).toEqual([]);
+  });
+
+  it('the same reach through a package manifest, and a group listing an extension field by name', () => {
+    const findings = validateSemanticRoles({
+      objects: [{ ...owner, fieldGroups: [owner.fieldGroups[0], { key: 'risk_info', label: 'Risk', fields: ['risk_score'] }] }],
+      packages: [
+        { manifest: { id: 'com.example.app' } },
+        { manifest: { id: 'com.example.risk', objectExtensions: [{ extend: 'crm_account', fields: { risk_score: { type: 'number' } } }] } },
+      ],
+    });
+    expect(findings).toEqual([]);
+  });
+
+  it('control: without the extension the group is still empty, and an extension of another object fills nothing', () => {
+    const alone = validateSemanticRoles({ objects: [owner] });
+    expect(alone.map((f) => [f.rule, f.message.includes('"risk_info"')])).toEqual([[FIELD_GROUP_EMPTY, true]]);
+    const elsewhere = validateSemanticRoles({
+      objects: [owner],
+      objectExtensions: [{ extend: 'crm_contact', fields: { risk_score: { type: 'number', group: 'risk_info' } } }],
+    });
+    expect(elsewhere.map((f) => [f.rule, f.message.includes('"risk_info"')])).toEqual([[FIELD_GROUP_EMPTY, true]]);
+  });
+});
+
 describe('validateSemanticRoles — injected system columns (#5378)', () => {
   // The issue's acceptance criterion #2, verbatim.
   it('does not warn on highlightFields: [owner_id] for an injection-only object', () => {

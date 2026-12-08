@@ -1974,7 +1974,7 @@
           "evidence": "the four envelopes"
         },
         {
-          "clause": "an EMPTY body ENABLES — {} answers 200 with enabled true (the documented legacy shape: `enabled` defaults true, same as the flow toggle). A runner must not read the empty-body 200 as a body-contract failure",
+          "clause": "an EMPTY body ENABLES — {} answers 200 with enabled true (the documented legacy shape: `enabled` defaults true). A runner must not read the empty-body 200 as a body-contract failure",
           "oracle": "api",
           "verify": "the {} trace: 200, response enabled: true",
           "evidence": "the trace"

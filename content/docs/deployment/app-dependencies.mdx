@@ -152,6 +152,21 @@ The check runs at those install acts only. It does not run:
 - **at uninstall or upgrade of the dependency.** Removing or upgrading the app
   others depend on is not refused today; the refusal at install is the one gate.
 
+### What the edit door refuses
+
+`PATCH /api/v1/packages/:id` reads four body keys, flat or all under a
+`manifest` wrapper: `name`, `description`, `version` and `dependencies`. Two
+bodies are refused with `400 VALIDATION_ERROR`, and nothing of either is
+written, not a valid key sent beside it:
+
+- **a key the door does not read**, such as `picklistExtensions`. The error
+  names every such key (`manifest.KEY` inside the wrapper). A package's
+  metadata is saved as an item through `PUT /api/v1/meta/:type/:name?package=:id`.
+- **`name`, `description` or `version` with a value that is not a string** —
+  a number, `null`, an object, an array. The error names each such key and the
+  type it got. Send them as strings (`"version": "2.0.0"`, not `2`), or leave
+  the key out; an empty `description` string clears it.
+
 ## Sharing a namespace with the app you depend on
 
 A namespace is otherwise one package's: a package using a namespace another
