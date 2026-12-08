@@ -30,6 +30,7 @@ import {
   SETUP_APP_PACKAGE_ID,
   SETUP_APP_NAME,
   isPlatformBuiltinApp,
+  useLandingPreference,
   useLastApp,
   useLauncherApps,
   useServedApps,
@@ -122,6 +123,13 @@ function isVisible(app: LandingApp): boolean {
  *      visible app — existing users keep landing where they worked;
  *   4. else the workbench (`com.objectstack.workbench`), while the list
  *      carries it visible — a new user's first sign-in;
+ *
+ *   The person's own choice (`ui.landing`, objectstack#39887 — "after sign-in
+ *   open: the workbench / the app I used last", on the Account app's
+ *   Preferences page) comes after 1 and 2 and orders 3 and 4: `workbench`
+ *   puts the workbench ahead of the last app; `last_app`, or no choice,
+ *   keeps them as listed. A workbench the member is not served cannot be
+ *   honoured, so the last app still follows it;
  *   5. else the first visible PRODUCT app of the list — where a member whose
  *      permission sets hide the workbench lands, and anyone on a server that
  *      ships no workbench; never a platform built-in: a viewer whose only
@@ -147,6 +155,7 @@ export function resolveLandingPath(
   apps: readonly LandingApp[] | null | undefined,
   lastApp?: string | null,
   tabPermissions?: Readonly<Record<string, string>> | null,
+  landing?: 'workbench' | 'last_app' | null,
 ): string {
   const all = apps ?? [];
   const list = all.filter((a): a is LandingApp & { name: string } => Boolean(a?.name));
@@ -159,9 +168,14 @@ export function resolveLandingPath(
     : undefined;
   if (defaultOn) return to(defaultOn);
   const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
-  if (last) return to(last);
   const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_PACKAGE_ID);
-  if (workbench) return to(workbench);
+  if (landing === 'workbench') {
+    if (workbench) return to(workbench);
+    if (last) return to(last);
+  } else {
+    if (last) return to(last);
+    if (workbench) return to(workbench);
+  }
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   if (first) return to(first);
   return '/home';
@@ -268,6 +282,10 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   const servedApps = useServedApps((apps ?? []) as LandingApp[]);
   const { pending: servedPending } = useLauncherApps(apps as LandingApp[] | undefined);
   const { lastApp, settled: lastAppSettled } = useLastApp();
+  // objectstack#39887 — the person's landing choice. It rides the same one
+  // preference read as the last app, so the two settle together; the wait
+  // below covers both.
+  const { landing: landingChoice, settled: landingSettled } = useLandingPreference();
   // #39408 item 2 (option D) — the caller's merged tab map, whose `default_on`
   // app is their first landing. The resolver runs under `/home`,
   // inside `ConsolePermissionsScope`, which renders nothing below it until the
@@ -276,12 +294,13 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // objectstack#40049 — read once per render, like the gates below: a phone
   // opening the environment on the workbench goes on to its home.
   const phone = usePhoneViewport();
+  const preferencesSettled = lastAppSettled && landingSettled;
   const [lastAppWaitOver, setLastAppWaitOver] = useState(false);
   useEffect(() => {
-    if (lastAppSettled) return;
+    if (preferencesSettled) return;
     const id = setTimeout(() => setLastAppWaitOver(true), LAST_APP_WAIT_MS);
     return () => clearTimeout(id);
-  }, [lastAppSettled]);
+  }, [preferencesSettled]);
 
   // "Not yet" (`loading`) and "asked and failed" (`status === 'error'`) are
   // both "no answer" — they differ only in whether waiting will help.
@@ -311,7 +330,7 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
     return <RedirectWithSplash to={`/home${location.search}${location.hash}`} replace state={location.state} />;
   }
   if (loading || unresolved) return <LoadingFallback />;
-  if (!lastAppSettled && !lastAppWaitOver) return <LoadingFallback />;
+  if (!preferencesSettled && !lastAppWaitOver) return <LoadingFallback />;
   if (servedPending) return <LoadingFallback />;
   // `RedirectWithSplash`, not a bare `<Navigate>` (objectui#6378). This is the
   // widest measured instance of the boot blank: the line above holds the splash
@@ -323,7 +342,7 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // overlays (`?palette=1`, `?recordId=`) live in the query, and the landing is
   // a bare `/apps/<segment>` or `/home`, so there is nothing to merge with. The
   // app root it lands on carries them on to the app's own landing in turn.
-  const landing = resolveLandingPath(servedApps, lastApp, tabPermissions);
+  const landing = resolveLandingPath(servedApps, lastApp, tabPermissions, landingChoice);
   if (home !== undefined && landing === '/home') return <>{home}</>;
   // objectstack#40049 — on a phone an app's root draws its menu
   // (objectstack#35881), so opening the environment there goes on to the

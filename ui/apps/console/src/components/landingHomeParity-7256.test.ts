@@ -112,11 +112,34 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
   const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'workbench', 'cloud_control', 'removed', 'hidden_app', 'off'];
   const TABS: Array<Record<string, string> | null | undefined> = [undefined, null, {}, { ops: 'default_on' }, { crm: 'default_on', ops: 'visible' }, { hidden_app: 'default_on' }, { sales: 'default_off' }];
 
-  it.each(ALL_LISTS)('$label: every record and tab map lands both on the same path', ({ apps }) => {
+  // objectstack#39887 — the person's landing choice is part of the order both
+  // readers apply: no choice, either value, and a value neither writes.
+  const CHOICES = [undefined, null, 'workbench', 'last_app'] as const;
+
+  it.each(ALL_LISTS)('$label: every record, tab map and landing choice lands both on the same path', ({ apps }) => {
     for (const lastApp of RECORDS) {
       for (const tabs of TABS) {
-        expect(resolveHomePath(apps, lastApp, tabs)).toBe(resolveLandingPath(apps, lastApp, tabs));
+        for (const landing of CHOICES) {
+          expect(resolveHomePath(apps, lastApp, tabs, landing)).toBe(resolveLandingPath(apps, lastApp, tabs, landing));
+        }
       }
+    }
+  });
+
+  it('objectstack#39887: both readers honour each landing choice the same way', () => {
+    const apps = [SETUP, { name: 'crm' }, WORKBENCH];
+    for (const read of [resolveHomePath, resolveLandingPath]) {
+      // "the workbench": ahead of the last app.
+      expect(read(apps, 'crm', null, 'workbench')).toBe('/apps/com.objectstack.workbench');
+      // "the app I used last", and no choice: the last app, then the workbench.
+      expect(read(apps, 'crm', null, 'last_app')).toBe('/apps/crm');
+      expect(read(apps, 'crm', null, null)).toBe('/apps/crm');
+      expect(read(apps, null, null, 'last_app')).toBe('/apps/com.objectstack.workbench');
+      // isDefault and default_on still come first.
+      expect(read([...apps, { name: 'ops', isDefault: true }], 'crm', null, 'workbench')).toBe('/apps/ops');
+      expect(read(apps, 'crm', { crm: 'default_on' }, 'workbench')).toBe('/apps/crm');
+      // A workbench the member is not served cannot be honoured: the last app follows.
+      expect(read([SETUP, { name: 'crm' }, { name: 'ops' }], 'ops', null, 'workbench')).toBe('/apps/ops');
     }
   });
 
