@@ -75,6 +75,7 @@ import {
   d10NarrowingStatement,
 } from './explain-engine.js';
 import { organizationBoundaryFailure } from './delegated-admin-gate.js';
+import { writeBypassWithheld } from './modify-all-holder-record-access.js';
 import type { OwnershipFloorAlternate } from './platform-ownership-policies.js';
 import type { PlatformBaselineRegistry } from './platform-baseline-sets.js';
 import {
@@ -199,6 +200,9 @@ export function registerSecurityService(
       // resolution errors, principal-less contexts, and on-behalf-of
       // contexts (no D10 delegator intersection on this path).
       hasWriteBypass: async (object: string, context?: any): Promise<boolean> => {
+        // [#40216] A context that withholds the bit asks what record access
+        // alone gives (`modify-all-holder-record-access.ts`): no bypass.
+        if (writeBypassWithheld(context)) return false;
         if (context?.isSystem) return true;
         if (!context?.userId) return false;
         if (context?.onBehalfOf?.userId) return false;
