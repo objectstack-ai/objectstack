@@ -1,5 +1,94 @@
 # @objectstack/formula
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
+  
+  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
+  
+  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
+  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
+  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
+  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
+  
+  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
+
+### Patch Changes
+
+- 170be52: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(formula): a date field's text now meets any Timestamp in an expression, not only one written as a direct call
+  
+  A date or date-time field's value is its text, and the evaluator coerces that text to its date when the other operand of `-`, `+` or an ordering is a Timestamp. It recognised a Timestamp only when it was written as a direct call such as `now()`. So these flow conditions validated clean and failed on every run, while `now() - record.picked_up_at > duration('1h')` evaluated:
+  
+  - `(record.status == 'open' ? now() : today()) - record.picked_up_at > duration('1h')`
+  - `(now() + duration('1h')) - record.picked_up_at > duration('1h')`
+  - `[now()][0] - record.picked_up_at > duration('1h')`
+  
+  The evaluator now reads the other operand's value when the expression does not name it a Timestamp, so all of these evaluate, on either side of the operator, under an ordering as under a subtraction. A ternary whose other branch is `null` evaluates on the rows its branch is a Timestamp and still fails where it is `null`. Text that is no date, and an operand that is no Timestamp, still fail as before. Validation already accepted every one of these spellings and is unchanged.
+- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
+  
+  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
+  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
+  
+  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

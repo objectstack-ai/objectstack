@@ -1,5 +1,141 @@
 # @objectstack/objectql
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- bb1eb21: fix(objectql)!: a disabled package's picklist extension values leave the served list, and a write of one to a bound field is refused
+  
+  Clause-②: no (narrowing) — while a package is disabled, the values its picklist extension adds (a code `picklistExtensions` entry, or a stored `picklist_extension` row) leave every field bound to the extended list and the registry's resolved list, so a `/data` insert or update that supplies one of those values to a bound field is refused as outside the list (`400 VALIDATION_FAILED`, issue `invalid_option`), where it was accepted before.
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/**` names the `picklistExtensions` key of `defineStack()` and teaches nothing about which values a disabled package's extension serves or accepts.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and nothing stored changes: the extension, its rows and the records holding its values stay as they are, and enabling the package serves the values again. -->
+  
+  **BREAKING** accept-set narrowing on fields bound to a shared option list, under package disable (`@objectstack/objectql`).
+  
+  Who sees it: an administrator who disables an installed package that adds values to another package's shared option list, and every user picking a value on a field bound to that list.
+  
+  - **Before.** The values the disabled package added stayed on every bound field and in the registry's resolved list, and the write door accepted them.
+  - **Now.** They are withheld while the package is disabled, the same way its `objectExtensions` fields are withheld from the served object. Enabling the package serves the values again with nothing re-registered, and while it is disabled no other package can add the same value, so the enable cannot serve one value twice.
+  - **Kept.** Records that already hold such a value keep it; nothing stored is rewritten.
+  - **Who moves.**
+    - An edit of a record that holds a withheld value, and does not supply that field, still lands: the validator checks only the fields a write supplies.
+    - A write that re-sends the withheld value is refused while the package is disabled: a full-form resubmit, an import or sync that writes every field back, or a client that copies a record's current values into its update. Such a caller drops the field from the write, picks a value the list still serves, or waits until the package is enabled again.
+    - A client that reads the option list of a bound field gets it without the disabled package's values.
+
+### Patch Changes
+
+- 4b7826d: feat(recycle-bin): an overview of every deleted record whose recycle bin the admin manages, newest first, with per-object counts
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator opening Setup → Recycle bin. The page used to open empty until an object was picked; it now opens on the deleted records of every object whose recycle bin the administrator manages, with each object's count beside it in the list. The boundary is the maintainer's ruling: only objects whose bin the admin manages, unreadable objects omitted, field-level masking applied, no purge-all.
+  
+  - `@objectstack/objectql`: `ObjectQL.listRecycleBinOverview({ context, limit, offset, object, admit })` answers one page of the entries of every object whose `manageRecycleBin` the caller holds (read bounds it, `modifyAllRecords` implies it), newest first, and each object's entry count, in the caller's organization. The object set is built from the caller's effective permissions before any bin read, and both reads name exactly that set; no permission resolver, or one that throws, is refused `403 PERMISSION_DENIED`. `object` narrows the entries, never the counts; `admit` narrows the set, never widens it. Served unmasked, as `listRecycleBin`. New exported types `RecycleBinOverviewOptions`, `RecycleBinOverviewResult`, `RecycleBinObjectCount`.
+  - `@objectstack/rest`: `GET {data}/recycle-bin` serves it, with the closed query set `limit`, `offset`, `object`. Each object's API exposure narrows the set as the per-object listing gates it (`restore`), and every snapshot row is masked by its own object's queryable fields. It is the only new door: restore, purge and empty stay per object, and there is no cross-object empty. An engine without the overview answers `501`.
+  - `@objectstack/client`: `recycleBin.overview({ limit, offset, object })`.
+  - `@object-ui/app-shell`: the Recycle bin page opens on the overview (an Object column, Restore per entry under its own object, Load more, no Empty), shows each object's count in the list, and keeps the per-object page with its Empty when an object is picked. `CatalogAssignmentPage` takes two optional props, `renderUnpicked` and `entryBadge`; a page that passes neither renders as before.
+  - `@object-ui/i18n`: `recycleBin.page.allTitle`, `colObject`, `overviewEmpty`, `overviewLoadFailed` and the `entryCount` count family in every pack; `recycleBin.page.subtitle` now says the page opens on every managed object's records.
+- 389b4f9: fix: the stored pass renames a customer's unsuffixed validation rule in a `.custom` object extension to `NAME__c`, and the install-local door asks the rule-name judge before any write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a deployment whose `.custom` package's object extension stored a validation rule before the save door required the `__c` suffix on it (Studio's Validations tab on an installed object, or the metadata API).
+  
+  - **Before:** such a rule kept its old name. Under a package rule's name it was left out of the object and did not run, and every later save of the extension (Studio's Fields tab included) answered `400 VALIDATION_ERROR` until someone renamed each rule by hand.
+  - **Now:** `os migrate meta --stored` (and `POST /api/v1/meta/migrate-stored`) lists each such rule as a rename `NAME` → `NAME__c`, and `--apply` re-saves the row through the save door, so the customer's rule runs again under its new name and the extension saves again. Only rows bound to a `.custom` package are renamed; a vendor package's rows and authored source are untouched. A rule whose new name would clash with a package rule or another rule of the extension, or whose name already ends in `__c` and is a package rule's, is listed as a TODO and left as stored. A second run renames nothing. A translation key or report that spells the old rule name is not rewritten.
+  - `POST /api/v1/marketplace/install-local` refuses a `.custom` package whose extension rule carries a package rule's name or no `__c` suffix with `422 VALIDATION_ERROR` before anything is written, one row per rule in `details.refusals`, as it already does for the `__c` field reservation. Before, the refusal came from the save door item by item, after the earlier items of an existing pair were written.
+  - A `.custom` package installed as a built artifact no longer replaces a package rule by name in the rule set a tenant's copy of that rule is compared with.
+- 8e8b136: fix: small UX sweep — Setup paths in the Studio refusal, the no-mail password notice and the home-currency refusals; one pair read for a renamed object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@object-ui/i18n`, `@object-ui/console`, `@object-ui/auth`**: four sentences named a Setup place that is no longer there, or skipped its group. The App Studio access refusal ("Setup → Permission Set Assignment") now names `Setup → Access & Sharing → Permission Set Assignment`; the forgot-password notice of a deployment that sends no mail ("from Setup → Users") names `Setup → Users & Organization → Users`; the first-run checklist's external-assistant row ("Setup → AI & Embedder") names `Setup → Apps & AI → AI Model Service`; and the cloud welcome page's timezone line ("Settings → Localization") names `Setup → Company Settings → Language & Region`. All eleven languages follow, in the words that language's Setup menu shows, with one exception: Traditional Chinese, whose pack is converted from Simplified Chinese, writes 權限與共享, 應用與 AI and 語言與區域 where its Setup menu shows 權限與共用, 應用程式與 AI and 語言與地區. The English fallbacks in the console and the auth form follow.
+  - **`@objectstack/objectql`**: the refusal of a write that needs a home currency, and the `home_currency_unset` and `rate_missing` remedies of the home-amount recompute report, named "Localization → Default currency" and "Setup → Exchange Rates". They now name `Setup → Company Settings → Language & Region → Default currency` and `Setup → Currency & Units → Exchange Rates`.
+  - **`@objectstack/rest`**: the by-name read of an object whose `.custom` arrangement changes a tab title and that renames the object's label without a plural asked the pair's catalog twice. It asks once, as the list read already did. What is served is unchanged.
+- 9e8a3b9: fix(plugin-security): a write's tenant options never reach past the caller's organization wall
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata an author writes changes; a write is refused only where its option bag asks for an organization outside the caller's own wall, so there is nothing stored for an upgrader to migrate -->
+  
+  Who sees it: a non-system write (insert, update, delete, purge) on a tenant-scoped object under a walled tenancy posture (`isolated`, `group`), whose option bag carries `tenantId` or `tenantIds`, whether the caller passed them or a before-hook set them.
+  
+  - The option bag, as the write's before-hooks leave it, is held to the caller's organization wall (ADR-0095 D1) where the engine builds the driver's options: the caller's own Layer 0 for the operation, intersected with the delegator's for an on-behalf-of write. Keys inside the wall pass as before.
+  - On an insert, every key the bag carries is held to that wall, the active organization and, under `group`, the caller's memberships included: an on-behalf-of insert lands only in an organization the delegator's membership also backs. On an update, a delete or a purge, a key is held to it where it asks beyond the scope the engine projects for that write: on a predicate write, the wall's recorded verdict for the predicate, intersected with the delegator's for an on-behalf-of write; on a by-id write, the caller's active organization (under `group`, its memberships).
+  - A key that names an organization outside the wall, or clears the scope (`null`, `''`, a value that is not an organization id), refuses the whole write with `403 PERMISSION_DENIED` before the driver is handed the bag. It is refused, never narrowed.
+  - Not reached: system contexts, a platform operator acting for nobody on a posture-permitting object, objects outside the tenancy machinery, and the `single` posture. A write that sets no tenant option is unchanged. A caller the wall denies is answered as before, except that a predicate delete naming a tenant key is refused with `403 PERMISSION_DENIED`, where without one it matches nothing.
+  - `@objectstack/objectql`: a check on `OperationContext.driverTenantScopeCheck` may opt in (`judgesEveryExplicitKey: true`) to be asked about every explicit tenant key on an insert's landing; every other build, and every check that does not opt in, is asked as before.
+  
+  **BREAKING** for a non-system caller whose write's option bag names an organization outside its organization wall, or clears the scope: it answers `403 PERMISSION_DENIED` and writes nothing. For an on-behalf-of insert, predicate update or predicate delete, the wall is the delegator's as well as the caller's.
+  The fix for a caller: keep a write's `tenantId` / `tenantIds` inside the caller's organizations, or leave them unset so the write lands in the active organization.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [e112ad1]
+- Updated dependencies [9ae4bae]
+- Updated dependencies [9499c29]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [e1c84d2]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [c20f591]
+- Updated dependencies [c1b635a]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

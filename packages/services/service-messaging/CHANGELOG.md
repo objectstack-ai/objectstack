@@ -1,5 +1,149 @@
 # @objectstack/service-messaging
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 37c9ccb: fix(webhooks): redelivering a parked webhook delivery no longer blames a signing secret the row was not parked for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator who tries to redeliver a parked (`dead`, 0 attempts) webhook delivery.
+  
+  - `POST /api/v1/webhooks/redeliver` on a parked row still answers `409 DELIVERY_NEVER_SENT`. Its message used to say the row was parked "because the signing secret it needed could not be resolved", which is false for a row parked because its stored webhook uses the retired method GET. It now quotes the reason recorded on the row and tells the operator to fix the cause that reason names. The code and status are unchanged.
+  - The error the webhook enqueuer logs when it cannot record a parked event now quotes the subscription's recorded park reason instead of always naming an unresolvable credential.
+- 83526c0: fix(service-messaging): the inbox bell's read of `sys_inbox_message` is served by a `(user_id, created_at)` index, and `user_id` is bounded at 255 characters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every deployment, through the notification bell and the Home action centre, which read one user's newest inbox messages on every poll.
+  
+  - **Before:** `sys_inbox_message` declared no index, so the read collected and sorted the user's whole inbox history on every poll. `user_id` had no `maxLength`, so on MySQL it was a `TEXT` column, which MySQL cannot index.
+  - **Now:** the object declares the plain index `(user_id, created_at)`, and `user_id` declares `maxLength: 255`, the width of the `sys_user` id it holds. A new table gets a `varchar(255)` column and the index.
+  - **Upgrading an existing MySQL database:** the schema sync never changes a column's type, so `user_id` stays `TEXT` and the boot logs that the index cannot be built. Run `os migrate plan`, then `os migrate apply`: the plan reports the column as a `narrow_varchar` entry, and the apply converts it to `varchar(255)` when every stored value fits, keeping NOT NULL and DEFAULT. The next boot creates the index. An artifact-pinned boot applies that entry itself. If a stored value is longer than 255 characters, the plan names the rows and the apply leaves the column as it is.
+  - **PostgreSQL and SQLite:** the next boot creates the index; an existing `text` column is left as it is, because both can index it.
+- 6cdd1f4: Clause-②: no
+  Metadata-protocol: none
+  
+  The Slack link removal notification topic (`messaging.slack_link_removed`) now reaches the template and preference topic pickers with its name and description as catalog keys in each of the messaging package's 11 languages, and with the payload members a template for it can use: `title` and `body`. The topic texts are shown in the reader's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
+- d99b3da: Clause-②: no
+  Metadata-protocol: none
+  
+  The Change Owner notification topic (`record.owner_changed`) now reaches the template and preference topic pickers with its name and description as catalog keys in each of the 11 shipped languages, and with the payload members a template for it can use: `title`, `object` (the records' object API name) and `recordIds` (the ids handed over, comma-separated when rendered). `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR` keys each text to the `messages` catalog, with the English entry as its fallback. The topic texts are shown in the reader's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
+- 9a31dbc: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now answers a third list, `templateChannels`, beside `topics` and `channels`: the values a notification template's `channel` accepts, `email` and `sms`. It is read from the same list the template's `channel_renders_template` rule is built from, so the two cannot drift apart. Each entry has the shape of a `channels` entry (`value`, `wildcard: false`, `configured`), where `configured` says whether the deployment can send on that channel right now; it never holds `*`. Nothing else changes: the template's `channel` stays a text field with its 64-character bound, a template naming any other channel is still refused with `rule_violation` on `channel`, and a stored row naming another channel is read, listed and deleted as before. The Console does not offer this list yet; the channel dropdown on the template form is a later Console change.
+- 6e9dd28: Clause-②: no
+  Metadata-protocol: none
+  
+  A notification template's `channel` field now declares the `notification-channel` widget, and on the template's record form that widget is a dropdown of the `templateChannels` the preference options door serves (`email`, `sms`): exactly the values the template's `channel_renders_template` rule accepts, with no `*` entry and no "Use typed value" row. The record form stamps its object on the channel widget, as it already did for the topic widget. A stored row naming another channel still shows that value, marked "not in the list". The field stays `text`, and the server's refusal and length bound are unchanged. Each list of the door's answer is now read on its own, so an answer without `templateChannels` gives only the template channel field the plain text box; the topic and preference channel pickers still list.
+- 5a65139: feat(messaging): a notification mail carries the sender's picture inline; an html-only mail gets a text part
+  
+  Clause-②: yes (widening) — widened: `EmailSenderSurface.send` input gains `attachments`, `EmailChannelOptions` gains `getStorage` and `showSenderAvatarToOutsideRecipients`
+  Metadata-protocol: none
+  
+  Who sees it: every recipient of a notification mail whose notice names the person who acted (an approval, a mention, a reply), and every recipient of an html-only mail.
+  
+  - **The sender's picture.** A notification template's html body may place `{{ sender_avatar }}`. The email channel then attaches the acting person's stored profile picture to the message as an inline part and the hole renders an image that references it. Only a PNG, JPEG or GIF of at most 64 KiB, uploaded by that person to this platform's own storage, is attached; anything else (no picture, a picture held as an outside address, a larger file) leaves the hole empty, never a broken image. Outside addresses are never fetched, and the stored file stays private: no public address and no signed link is made.
+  - **Outside recipients.** A recipient outside the notification's organization (a typed address, or a user who is not a member) gets the mail without the picture unless the new Mail Delivery setting "Show the sender's picture to outside recipients" is on. It is off by default.
+  - **Where the hole may sit.** `sender_avatar` is the one platform-built picture hole. A notification template is accepted with it only in the text of an ordinary element, and refused on save, naming it, anywhere else (an attribute value, a title, a textarea). The email-template authoring rule refuses it in the same places. The template preview renders it empty.
+  - **The built-in approval and mention mails** are now html: the picture first, then the body with its line breaks kept, then the link as plain text. A built-in template whose html the save-time check would refuse is now refused when it is registered.
+  - **Text part.** A mail sent with html and no text now gets a plain-text part derived from the html, stored with the sent mail, so a queued or recovered delivery sends the same text. A text the caller gives is sent as given.
+  - **Resend.** An inline part now keeps its content id on Resend, so the image shows instead of arriving as an attachment beside a broken image.
+- 0dafdd8: fix(service-messaging): a host that owns the socket can mount the messaging doors for a kernel with no `http-server`
+  
+  `MessagingServicePlugin` mounted its HTTP doors (`/api/v1/messaging/*`: the
+  caller's own notification preferences, the Slack link doors, the in-app
+  message door, the notification template preview and the preference options)
+  only on its own kernel's `http-server`. A kernel without one, such as a
+  hosted environment kernel whose host worker owns the socket, warned once and
+  served the doors nowhere, so Account › Notification Settings read nothing
+  there.
+  
+  The plugin now also registers `MESSAGING_HTTP_DOORS_SERVICE`
+  (`'messaging-http-doors'`, exported with its `MessagingHttpDoors` type) at
+  `init`. Its `mount(http)` registers the same routes on a server the host
+  supplies, bound to this kernel's own services and read per request. A kernel
+  with its own `http-server` mounts the doors on it at `kernel:ready` exactly as
+  before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 1e3d7bd: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Account › Notification settings names each topic by its registered label instead of its key, and an unconfigured channel's switches can no longer be flipped.
+  
+  - `GET /api/v1/messaging/me/preferences` now answers each topic a sending feature registered with its `label` and `description`, in the caller's language by the rule the preference options door applies: the request's `Accept-Language`, else the organization's `localization.locale` setting. A topic no feature registered, and the `*` (all topics) row, carry neither member.
+  - The Notification Settings page shows that label on each topic row with the description beneath it, and names each switch by it. A topic with no registered label still shows its key, and a development build warns once per key so the missing registration is found.
+  - A channel the deployment cannot send on yet keeps its "not configured" note, and every switch in its column is now disabled and described by that note. Before, those switches looked live and wrote preference rows for a channel that delivers nothing.
+  - The channel column headers still show the channel id; translating them is separate work.
+- 8a0afa8: Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now answers each registered notification topic's `label`, `description` and variable descriptions in the caller's language, as its header always declared: the request's `Accept-Language` first, else the organization's `localization.locale` setting. Before, the door resolved its caller with the language withheld, so every topic text came back as its English fallback whatever the caller asked for. A topic is translated only where the `i18n` service holds the sending feature's bundle with that topic's keys in the negotiated language; otherwise the English fallback is served as before. The other messaging doors still resolve their caller with no language.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes
