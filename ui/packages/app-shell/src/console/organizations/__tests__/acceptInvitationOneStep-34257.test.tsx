@@ -49,14 +49,21 @@ const auth = {
   switchOrganization: vi.fn(async () => undefined),
 };
 
-vi.mock('@object-ui/auth', async (importActual) => ({
-  ...(await importActual<typeof import('@object-ui/auth')>()),
-  useAuth: () => auth,
-  SocialSignInButtons: (props: Record<string, unknown>) => {
-    socialProps.current = props;
-    return <div data-testid="social-sign-in" />;
-  },
-}));
+// The served auth config the password length rule reads; the hook stands in as
+// the real reader over it (its own read is pinned in `@object-ui/auth`).
+let served: Record<string, unknown> = {};
+vi.mock('@object-ui/auth', async (importActual) => {
+  const actual = await importActual<typeof import('@object-ui/auth')>();
+  return {
+    ...actual,
+    useAuth: () => auth,
+    usePasswordLengthRule: () => ({ rule: actual.readPasswordLengthRule(served), settled: true }),
+    SocialSignInButtons: (props: Record<string, unknown>) => {
+      socialProps.current = props;
+      return <div data-testid="social-sign-in" />;
+    },
+  };
+});
 
 const navigate = vi.fn();
 const location = { pathname: '/accept-invitation/inv-1', search: '' };
@@ -92,6 +99,7 @@ beforeEach(() => {
   socialProps.current = null;
   auth.getInvitationPreview.mockImplementation(async () => PREVIEW);
   auth.acceptInvitationOneStep.mockImplementation(async () => ({ outcome: 'accepted', organizationId: 'org-42' }));
+  served = {};
 });
 
 afterEach(() => {
@@ -203,5 +211,34 @@ describe('AcceptInvitationPage — one-step acceptance (objectstack#34257)', () 
 
     expect(await screen.findByRole('button', { name: en.accept })).toBeInTheDocument();
     expect(auth.acceptInvitationOneStep).not.toHaveBeenCalled();
+  });
+});
+
+// The one-step form states the served minimum under the password field and
+// refuses a password outside the served rule before any request. A server
+// length refusal names no number: the rule it enforces moved since the read.
+describe('AcceptInvitationPage — the served password length rule', () => {
+  const rule = builtInLocales.en.auth.passwordRule;
+
+  it('states a served minimum of 12 and refuses 11 characters before any request', async () => {
+    served = { emailPassword: { enabled: true, minPasswordLength: 12 } };
+    arriveAt('/accept-invitation/inv-1#proof=p-1', false);
+    expect(await screen.findByText(rule.atLeast.replace('{{min}}', '12'))).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(en.proofNameLabel), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText(en.proofPasswordLabel), { target: { value: 'a'.repeat(11) } });
+    fireEvent.click(screen.getByRole('button', { name: en.proofSubmit }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(rule.tooShort.replace('{{min}}', '12'));
+    expect(auth.acceptInvitationOneStep).not.toHaveBeenCalled();
+  });
+
+  it('a server PASSWORD_TOO_SHORT refusal reads the no-number sentence', async () => {
+    served = { emailPassword: { enabled: true, minPasswordLength: 8 } };
+    auth.acceptInvitationOneStep.mockImplementation(async () => {
+      throw Object.assign(new Error('Password too short'), { code: 'PASSWORD_TOO_SHORT', status: 400 });
+    });
+    arriveAt('/accept-invitation/inv-1#proof=p-1', false);
+    await screen.findByText(rule.atLeast.replace('{{min}}', '8'));
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(builtInLocales.en.auth.login.errors.passwordTooShort);
   });
 });

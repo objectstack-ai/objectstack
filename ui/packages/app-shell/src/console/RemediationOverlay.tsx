@@ -7,10 +7,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { useAuth } from '@object-ui/auth';
+import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { Button, Input, Label } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useImpersonationExit, type ImpersonationExit } from '../layout/useImpersonationExit.js';
+import { passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
 
 /**
  * ADR-0069 — full-screen remediation overlay.
@@ -157,11 +158,20 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The served length rule: stated under the field and checked before submit.
+  // A server length refusal means the rule moved since it was read, so that
+  // sentence names no number.
+  const { rule } = usePasswordLengthRule();
+  const lengthProblem = servedPasswordLengthProblem(next, rule);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (next !== confirm) { setError(t('auth.remediation.password.mismatch')); return; }
+    if (lengthProblem) {
+      setError(passwordLengthRefusalMessages(t, rule)[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG']);
+      return;
+    }
     // A forced reset exists to move the user off the password an administrator
     // issued, and the server refuses that password as the new one
     // (`PASSWORD_REUSE`) whatever the history depth. Say so here, in the
@@ -178,10 +188,11 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
       // code is what is translated; any other refusal still shows the server's
       // own message.
       const code = (err as { code?: unknown } | null)?.code;
+      const lengthRefusal = typeof code === 'string' ? passwordLengthRefusalMessages(t)[code] : undefined;
       setError(
         code === 'INVALID_PASSWORD'
           ? t('auth.remediation.password.wrongPassword')
-          : err instanceof Error ? err.message : t('auth.remediation.password.failed'),
+          : lengthRefusal ?? (err instanceof Error ? err.message : t('auth.remediation.password.failed')),
       );
       setBusy(false);
     }
@@ -218,7 +229,12 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
       <div className="space-y-2">
         <Label htmlFor="rem-new">{t('auth.remediation.password.next')}</Label>
         <Input id="rem-new" type="password" autoComplete="new-password" value={next}
-          onChange={(e) => setNext(e.target.value)} required />
+          onChange={(e) => setNext(e.target.value)} required aria-describedby={rule.served ? 'rem-new-rule' : undefined} />
+        {rule.served ? (
+          <p id="rem-new-rule" className="text-xs text-muted-foreground">
+            {t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })}
+          </p>
+        ) : null}
       </div>
       <div className="space-y-2">
         <Label htmlFor="rem-conf">{t('auth.remediation.password.confirm')}</Label>
