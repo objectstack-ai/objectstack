@@ -19,7 +19,9 @@ export interface II18nService {
     /**
      * Translate a message key for a given locale
      * @param key - Translation key (e.g. 'o.account.label')
-     * @param locale - BCP-47 locale code (e.g. 'en-US', 'zh-CN')
+     * @param locale - BCP-47 locale code, written as the platform locale
+     *   table's tag (e.g. 'en', 'zh-Hans', 'ja'); a legacy spelling of the same
+     *   language ('zh-CN', 'ja-JP') is still accepted on read
      * @param params - Optional interpolation parameters
      * @returns Translated string, or the key itself if not found
      */

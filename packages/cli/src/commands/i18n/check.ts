@@ -90,7 +90,7 @@ export default class I18nCheck extends Command {
   static override examples = [
     '$ os i18n check',
     '$ os i18n check ./objectstack.config.ts',
-    '$ os i18n check --locales=en,zh-CN,ja-JP',
+    '$ os i18n check --locales=en,zh-Hans,ja',
     '$ os i18n check --strict --threshold=95',
     '$ os i18n check --include-platform',
     '$ os i18n check --json',

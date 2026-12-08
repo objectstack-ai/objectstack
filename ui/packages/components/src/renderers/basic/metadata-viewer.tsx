@@ -128,6 +128,21 @@ function Code({ children }: { children: React.ReactNode }) {
   return <code className="font-mono">{children}</code>;
 }
 
+/**
+ * An object or field named for a reader: its label as served (the metadata
+ * read answers in the reader's language), else the API name as a code chip.
+ * The state-machine subtitle named both by API name, so a zh-CN reader met
+ * `crm_opportunity` and `stage` where the console everywhere else says
+ * 商机 and 阶段.
+ */
+function Named({ label, name }: { label?: unknown; name: string }) {
+  return typeof label === 'string' && label.trim() ? (
+    <span className="font-medium text-foreground">{label}</span>
+  ) : (
+    <Code>{name}</Code>
+  );
+}
+
 /** The translated `text` with `chips[i]` drawn where `CHIP[i]` was interpolated. */
 function withChips(text: string, chips: React.ReactNode[]): React.ReactNode {
   return text.split(/([\uE000-\uE002])/u).map((part, i) => {
@@ -331,14 +346,14 @@ function StateMachineView({ object, name }: ViewerProps) {
         <>
           {withChips(
             t('element.metadataViewer.lifecycle', { defaultValue: 'Lifecycle of {{object}}', object: CHIP[0] }),
-            [<Code key="o">{object}</Code>],
+            [<Named key="o" label={obj.label} name={object} />],
           )}
           {rule.field ? (
             <>
               {' · '}
               {withChips(
                 t('element.metadataViewer.field', { defaultValue: 'field {{field}}', field: CHIP[0] }),
-                [<Code key="f">{rule.field}</Code>],
+                [<Named key="f" label={field?.label} name={rule.field} />],
               )}
             </>
           ) : null}
