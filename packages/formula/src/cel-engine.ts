@@ -1537,6 +1537,31 @@ export function firstTypeMismatch(
   scope: 'record' | 'flattened' = 'record',
   bareShadowed?: ReadonlySet<string>,
   options: { readonly macroElements?: boolean; readonly dateOrdering?: boolean; readonly throughEquality?: boolean } = {},
+): TypeMismatch | null {
+  if (options.throughEquality === false) return typeMismatchIn(source, fieldCelTypes, scope, bareShadowed, options, false);
+  const through = typeMismatchIn(source, fieldCelTypes, scope, bareShadowed, options, true);
+  // [#38959] Past an equality, the #32595 walk can find only an equality of a
+  // date field with a text field to keep (`record.due_date == record.title &&
+  // record.due_date < '2026-01-01'`, which the run answers). Whether such an
+  // equality is judged at all is the walk's own question, not this one's, so
+  // that answer is the one the check gave without reaching past the equality.
+  if (through?.dateTextOrdering && !ORDERING_OPS.has(through.ordering?.operator ?? '')) {
+    return typeMismatchIn(source, fieldCelTypes, scope, bareShadowed, options, false);
+  }
+  return through;
+}
+
+/** A finding of {@link firstTypeMismatch}. */
+type TypeMismatch = NonNullable<ReturnType<typeof typeMismatchIn>>;
+
+/** {@link firstTypeMismatch}'s body, with or without reaching past an equality between two types. */
+function typeMismatchIn(
+  source: string,
+  fieldCelTypes: Readonly<Record<string, FieldCelType>>,
+  scope: 'record' | 'flattened',
+  bareShadowed: ReadonlySet<string> | undefined,
+  options: { readonly macroElements?: boolean; readonly dateOrdering?: boolean },
+  throughEquality: boolean,
 ): {
   operator: string;
   operands: string;
@@ -1588,9 +1613,6 @@ export function firstTypeMismatch(
     if (!result || result.valid !== false) return null;
     return UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '');
   };
-  // [#38959] An equality between two different types never ends the check
-  // (`options.throughEquality`), so what follows it is judged.
-  const throughEquality = options.throughEquality ?? true;
   /** The text/boolean operand type of a faulting overload, or `null`. */
   const textOrBool = (m: RegExpExecArray): FieldCelType | null =>
     m[1] === 'string' || m[1] === 'bool' ? (m[1] as FieldCelType)
