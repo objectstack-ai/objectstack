@@ -49,7 +49,7 @@ import {
   protectGetSessionJwtHook,
   resolveJwtSigningAlgorithm,
 } from './jwt-key-algorithm.js';
-import { createSigningKeyReader } from './signing-key-read-cache.js';
+import { createSigningFailureKeyringRetirer, createSigningKeyReader } from './signing-key-read-cache.js';
 
 /**
  * The `AuthManager` members the functions below read — every one of them, and
@@ -116,8 +116,8 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     // [#24061] The keyring read goes through `createSigningKeyReader` on
     // every host: it holds the rows across requests only while no
     // `sys_jwks` write has passed this engine's middleware since they were
-    // read, and never past `SIGNING_KEY_CACHE_TTL_MS` — both halves of the
-    // cross-request caching rule (see `signing-key-read-cache.ts`). A miss
+    // read, and never past the `OS_SIGNING_KEY_CACHE_TTL_MS` bound (one hour
+    // by default; `0` is off) — both halves of the cross-request caching rule (see `signing-key-read-cache.ts`). A miss
     // reads exactly what it read before: better-auth's stock read, or, on a
     // host without Ed25519, the host-usable keyring that hides keys this
     // host cannot import (#3585).
@@ -129,9 +129,14 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     },
   });
 
-  const protectedHook = protectGetSessionJwtHook(jwtPlugin, (error) =>
-    this.reportJwtSigningFailure(error, keyPairConfig.alg),
-  );
+  // A signing failure retires the held keyring, at most once per
+  // `UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS`: a key deleted at the driver (the
+  // fix for an `OS_AUTH_SECRET` change) is not served for the whole bound.
+  const retireOnSigningFailure = createSigningFailureKeyringRetirer({ engine: this.config.dataEngine });
+  const protectedHook = protectGetSessionJwtHook(jwtPlugin, (error) => {
+    retireOnSigningFailure();
+    this.reportJwtSigningFailure(error, keyPairConfig.alg);
+  });
   if (!protectedHook) {
     // The guard could not attach — better-auth moved or renamed the hook.
     // Say so rather than shipping a build that looks protected and is not.

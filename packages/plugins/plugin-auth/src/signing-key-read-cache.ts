@@ -31,14 +31,38 @@
  *    counters read what they read when the entry's read OPENED and no write is
  *    in flight — so a write retires the entry the moment it starts, and a read
  *    that overlapped a write is never stored.
- *  - **(b) The bound.** {@link SIGNING_KEY_CACHE_TTL_MS}: a write this process
- *    cannot see — another node minting its own key, a key row edited at the
- *    driver, a restore — is read at most that long after it lands. A fixed
- *    constant, deliberately not a configuration key.
+ *  - **(b) The bound.** The deployment knob `OS_SIGNING_KEY_CACHE_TTL_MS`
+ *    ({@link resolveSigningKeyCacheTtlMs}), default
+ *    {@link SIGNING_KEY_CACHE_TTL_MS} (one hour): a write this process cannot
+ *    see — another node minting its own key, a key row edited or deleted at the
+ *    driver, a restore — is read at most that long after it lands. It was a
+ *    fixed 30 s constant, deliberately not a configuration key; the maintainer
+ *    ruled it a one-hour, configurable bound (project thread,
+ *    2026-12-08T00:45:52Z, verbatim 「1小时」), the mainstream key-set cache
+ *    practice (`jose`'s remote key set holds 10 min, the large identity
+ *    providers hours). Keyring rows are immutable once minted, and no vendor
+ *    relies on a short key cache for emergency revocation: removing a key at
+ *    once is deleting its row(s) and then restarting every runtime process,
+ *    whose reader starts empty (the runbook in
+ *    `content/docs/deployment/environment-variables.mdx`). Both halves of the
+ *    rule stand; only the bound's value moved. `0` is off, a real path: no
+ *    observer is registered and every read goes to the table, exactly as an
+ *    engine without the seam (ADR-0127 D6's knob shape).
  *
  * An engine without `registerMiddleware` (a test double), or one whose
  * registration threw, has no observable write seam, so half (a) cannot hold
  * and NOTHING is cached: every read goes to the table, as before.
+ *
+ * ## The signer re-reads on its own failure
+ *
+ * A held keyring the signer cannot use — the documented fix for an
+ * `OS_AUTH_SECRET` change is deleting the `sys_jwks` rows, at the driver, where
+ * half (a) cannot see it — would otherwise fail every signature for the whole
+ * bound. So a JWT signing failure retires the held keyring
+ * ({@link createSigningFailureKeyringRetirer}), at most once per
+ * {@link UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS}: the fix takes effect on the next
+ * signing after the first failure, and a failure that persists costs at most one
+ * keyring read per floor interval.
  *
  * ## The MCP access-token verifier reads through it too (#24186)
  *
@@ -64,28 +88,64 @@
 import type { StoredJwk } from './jwt-key-algorithm.js';
 
 /**
- * How long a keyring read is served without a write this process observed —
- * the (b) half above. Thirty seconds, the repo's established bound for a
- * cross-request read on this path (`rest-server.ts`'s hostname cache, the
- * localization failure memo).
+ * The default bound on how long a keyring read is served without a write this
+ * process observed — the (b) half above: one hour (ruled 2026-12-08, see the
+ * module header). The deployment overrides it with
+ * {@link SIGNING_KEY_CACHE_TTL_ENV}.
  */
-export const SIGNING_KEY_CACHE_TTL_MS = 30_000;
+export const SIGNING_KEY_CACHE_TTL_MS = 3_600_000;
+
+/** The deployment knob for the (b) bound, in milliseconds. Deployment config, never a settings row. */
+export const SIGNING_KEY_CACHE_TTL_ENV = 'OS_SIGNING_KEY_CACHE_TTL_MS';
+
+/** Malformed values already warned about, so a rebuilt plugin list does not repeat the line. */
+const warnedMalformedTtl = new Set<string>();
 
 /**
- * How soon after one forced keyring re-read the MCP access-token verifier may
- * force the next (#24186). It bounds what a stream of tokens naming keys the
- * keyring does not carry can cost: at most one keyring read per interval,
- * however many such tokens arrive and however they are spread.
+ * The (b) bound this deployment configured, in ms: {@link SIGNING_KEY_CACHE_TTL_MS}
+ * when {@link SIGNING_KEY_CACHE_TTL_ENV} is unset or blank, `0` (off) when it
+ * reads `0`.
  *
- * Equal to {@link SIGNING_KEY_CACHE_TTL_MS} on purpose. Such a stream then at
- * most doubles the keyring read rate the TTL already allows, and while one is
- * running, a key minted where this process cannot see it is verified no later
- * than the TTL alone would have allowed. Thirty seconds is also `jose`'s
- * default `cooldownDuration` for the same mechanism in its remote key set: a
- * re-fetch on an unmatched key, at most once per cooldown. A fixed constant,
+ * ⚠️ A malformed value — not a finite, non-negative number — resolves to `0`
+ * (off) and warns once. The same arm as `OS_LOCALIZATION_CACHE_TTL_MS`, for the
+ * same reason: the default is on, so folding a typo into the default would hand
+ * the operator a LONGER window than the one they were setting, while off costs
+ * only the optimisation.
+ */
+export function resolveSigningKeyCacheTtlMs(
+  env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {},
+): number {
+  const raw = env[SIGNING_KEY_CACHE_TTL_ENV];
+  if (raw === undefined || raw.trim() === '') return SIGNING_KEY_CACHE_TTL_MS;
+  const parsed = Number(raw.trim());
+  if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);
+  if (!warnedMalformedTtl.has(raw)) {
+    warnedMalformedTtl.add(raw);
+    console.warn(
+      `[AuthManager] ${SIGNING_KEY_CACHE_TTL_ENV}=${JSON.stringify(raw)} is not a non-negative number ` +
+        `of milliseconds, so the signing-key cache is OFF (every JWT signing reads sys_jwks). ` +
+        `Set it to a number of milliseconds, 0 for off, or unset it for the one-hour default.`,
+    );
+  }
+  return 0;
+}
+
+/**
+ * How soon after one forced keyring re-read the next may be forced: by the MCP
+ * access-token verifier on a token naming a key the keyring does not carry
+ * (#24186), and by the signer on its own failure
+ * ({@link createSigningFailureKeyringRetirer}). It bounds what a stream of such
+ * tokens, or a signer that keeps failing, can cost: at most one keyring read
+ * per interval, however many arrive and however they are spread.
+ *
+ * Thirty seconds, and decoupled from the (b) bound on purpose: tied to a
+ * one-hour bound, a key minted where this process cannot see it would be
+ * refused for up to an hour. Thirty seconds is `jose`'s default
+ * `cooldownDuration` for the same mechanism in its remote key set: a re-fetch
+ * on an unmatched key, at most once per cooldown. A fixed constant,
  * deliberately not a configuration key.
  */
-export const UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS = SIGNING_KEY_CACHE_TTL_MS;
+export const UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS = 30_000;
 
 /** The keyring object, as the jwt plugin's schema maps it (`buildJwtPluginSchema`). */
 const KEYRING_OBJECT = 'sys_jwks';
@@ -155,6 +215,29 @@ export function retireHeldKeyrings(engine: unknown): void {
   observer.completed += 1;
 }
 
+/**
+ * The signer's self-heal: a function to call on every JWT signing failure. The
+ * first call retires the keyring held for `engine` ({@link retireHeldKeyrings}),
+ * so the next signing reads the table; a later call retires it again only once
+ * {@link UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS} has passed since the last
+ * retirement. Answers whether this call retired.
+ */
+export function createSigningFailureKeyringRetirer(options: {
+  readonly engine: unknown;
+  /** Clock, for tests. */
+  readonly now?: () => number;
+}): () => boolean {
+  const now = options.now ?? (() => Date.now());
+  let lastRetiredAtMs: number | undefined;
+  return () => {
+    const at = now();
+    if (lastRetiredAtMs !== undefined && at - lastRetiredAtMs < UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS) return false;
+    lastRetiredAtMs = at;
+    retireHeldKeyrings(options.engine);
+    return true;
+  };
+}
+
 /** better-auth's stock keyring read — the read its jwks adapter makes with no `getJwks` override. */
 async function readKeyring(ctx: any): Promise<StoredJwk[]> {
   return (await ctx?.context?.adapter?.findMany({ model: 'jwks' })) ?? [];
@@ -171,6 +254,11 @@ export interface SigningKeyReaderOptions {
   readonly read?: (ctx: any) => Promise<StoredJwk[]>;
   /** Clock, for tests. */
   readonly now?: () => number;
+  /**
+   * The (b) bound, in ms. Omitted: {@link resolveSigningKeyCacheTtlMs}, read
+   * once, when the reader is built. `0` is off: no observer, no held keyring.
+   */
+  readonly ttlMs?: number;
 }
 
 interface CachedKeyring {
@@ -191,7 +279,9 @@ interface CachedKeyring {
 export function createSigningKeyReader(
   options: SigningKeyReaderOptions,
 ): (ctx: any) => Promise<StoredJwk[]> {
-  const observer = observeKeyringWrites(options.engine);
+  const ttlMs = options.ttlMs ?? resolveSigningKeyCacheTtlMs();
+  // Off is a real path: nothing registered on the engine, nothing held.
+  const observer = ttlMs > 0 ? observeKeyringWrites(options.engine) : undefined;
   const read = options.read ?? readKeyring;
   const now = options.now ?? (() => Date.now());
   let entry: CachedKeyring | undefined;
@@ -203,7 +293,7 @@ export function createSigningKeyReader(
       && entry.startedAtOpen === observer.started
       && entry.completedAtOpen === observer.completed
       && observer.started === observer.completed
-      && now() - entry.readAtMs < SIGNING_KEY_CACHE_TTL_MS
+      && now() - entry.readAtMs < ttlMs
     ) {
       return structuredClone(entry.rows);
     }
