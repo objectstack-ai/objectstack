@@ -425,3 +425,64 @@ describe('the calendar hooks take the organization from the session', () => {
     }
   });
 });
+
+describe('an exception create the hooks cannot read for has a reason of its own', () => {
+  const A_CAL: Row = { ...CN, id: 'cal_a', code: 'plant_a', organization_id: 'org_a' };
+  const B_CAL: Row = { ...CN, id: 'cal_b', code: 'plant_b', organization_id: 'org_b' };
+  const SHARED = 'An exception date names a calendar of its own organization.';
+
+  /** The exception insert hook bound on a read double. */
+  function bound(posture: 'single' | 'isolated') {
+    const handlers = new Map<string, (ctx: any) => unknown>();
+    const engine = {
+      ...readDouble([A_CAL, B_CAL], []),
+      registerHook(event: string, handler: (ctx: any) => unknown, options?: Row) {
+        handlers.set(`${event}:${String(options?.object)}`, handler);
+      },
+    };
+    installWorkCalendarHooks(engine, { invalidate() {} }, { posture: () => posture });
+    const insert = (session: Row, data: Row) =>
+      handlers.get(`beforeInsert:${WORK_CALENDAR_EXCEPTION_OBJECT}`)!({ session, input: { data, options: {} } });
+    return { reads: engine.reads, insert };
+  }
+  const day = (calendar: string, organizationId?: string): Row => ({
+    calendar, date: '2026-10-01', kind: 'off',
+    ...(organizationId === undefined ? {} : { organization_id: organizationId }),
+  });
+  const calendarRefusal = (e: any) => {
+    expect(resolveThrownHttpError(e)).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    expect(e.fields).toEqual([expect.objectContaining({ field: 'calendar', code: 'invalid_value' })]);
+    return e.fields[0].message as string;
+  };
+
+  it('isolated: a seed-shaped create with no organization is told its organization could not be determined, with no read', async () => {
+    const h = bound('isolated');
+    const reason = calendarRefusal(await refusal(Promise.resolve(h.insert({ isSystem: true }, day('cal_a')))));
+    expect(reason).toMatch(/^The organization of this exception date could not be determined/);
+    expect(reason).not.toBe(SHARED);
+    for (const named of ['cal_a', 'plant_a', 'org_a', 'org_b']) expect(reason).not.toContain(named);
+    // A row naming an organization the write does not run in is the same case.
+    const elsewhere = calendarRefusal(await refusal(Promise.resolve(h.insert({ isSystem: true }, day('cal_a', 'org_a')))));
+    expect(elsewhere).toBe(reason);
+    expect(h.reads).toEqual([]);
+  });
+
+  it('a calendar of another organization and an id that names none keep one shared reason, byte for byte', async () => {
+    const h = bound('isolated');
+    const member = { userId: 'usr_1', organizationId: 'org_a', isSystem: false };
+    const foreign = await refusal(Promise.resolve(h.insert(member, day('cal_b'))));
+    const none = await refusal(Promise.resolve(h.insert(member, day('cal_no_such'))));
+    expect(calendarRefusal(foreign)).toBe(SHARED);
+    expect(JSON.stringify(none.fields)).toBe(JSON.stringify(foreign.fields));
+    expect(none.message).toBe(foreign.message);
+    // CONTROL: a calendar of the write's own organization passes.
+    await h.insert(member, day('cal_a'));
+  });
+
+  it('single: a create with no organization reads, and is judged as any other', async () => {
+    const h = bound('single');
+    await h.insert({ isSystem: true }, day('cal_a'));
+    expect(calendarRefusal(await refusal(Promise.resolve(h.insert({ isSystem: true }, day('cal_no_such')))))).toBe(SHARED);
+    expect(h.reads).toHaveLength(2);
+  });
+});
