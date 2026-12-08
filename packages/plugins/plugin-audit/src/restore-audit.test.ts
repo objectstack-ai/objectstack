@@ -30,19 +30,7 @@ function engineDouble(stored: Record<string, Array<Record<string, unknown>>> = {
     },
     find: async (object: string, query: { where?: Record<string, any>; limit?: number } = {}) => {
       const where = query.where ?? {};
-      for (const key of Object.keys(where)) {
-        if (key.startsWith('$')) throw new Error(`double: unsupported where key ${key}`);
-        const v = where[key];
-        if (v && typeof v === 'object') {
-          for (const op of Object.keys(v)) if (key !== 'id' || op !== '$in') throw new Error(`double: unsupported operator ${op}`);
-        }
-      }
-      const ids: unknown = where.id?.$in;
-      const rows = (stored[object] ?? []).filter(
-        (r) =>
-          (!Array.isArray(ids) || ids.includes(r.id)) &&
-          Object.entries(where).every(([k, v]) => (v && typeof v === 'object') || r[k] === v),
-      );
+      const rows = (stored[object] ?? []).filter((r) => matchesWhere(r, where));
       return typeof query.limit === 'number' ? rows.slice(0, query.limit) : rows;
     },
     /** Run one operation through the chain, as the engine dispatches it. */
@@ -58,6 +46,22 @@ function engineDouble(stored: Record<string, Array<Record<string, unknown>>> = {
     },
   };
   return { engine, inserted };
+}
+
+/** The double's WHERE: `id: { $in }` and plain equality; any other operator or combinator is refused. */
+function matchesWhere(row: Record<string, any>, where: Record<string, any>): boolean {
+  for (const [key, value] of Object.entries(where)) {
+    if (key.startsWith('$')) throw new Error(`double: unsupported where key ${key}`);
+    if (value && typeof value === 'object') {
+      for (const op of Object.keys(value)) {
+        if (key !== 'id' || op !== '$in') throw new Error(`double: unsupported operator ${op}`);
+      }
+      if (!value.$in.includes(row[key])) return false;
+    } else if (row[key] !== value) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const caller = { userId: 'usr_owner', tenantId: 'org_caller' };
