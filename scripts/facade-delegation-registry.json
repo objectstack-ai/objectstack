@@ -188,7 +188,7 @@
       "class": "AutomationEngine",
       "member": "constructor",
       "card": "#38667",
-      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger, the run store wrapped slot-keyed, the execution-log bound and the run-summary log level) and builds the connector-doors module (#38905 item 1) and the dispatch module (#38905 item 2) from its options; the facade keeps the fields and the constructor"
+      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger, the run store wrapped slot-keyed, the execution-log bound and the run-summary log level) and builds the connector-doors module (#38905 item 1), the dispatch module (#38905 item 2) and the node-type registry module (#38905 item 3); the facade keeps the fields and the constructor"
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
@@ -210,13 +210,6 @@
       "member": "flowCallKey",
       "card": "#38667",
       "reason": "state-owning: a field holding the arrow the subflow guards are handed as the caller-to-flow key function; its identity is the field's value, so it stays a field"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "resolveCanonicalDescriptor",
-      "card": "#38667",
-      "reason": "private static: the body reads `AutomationEngine.MAX_ALIAS_HOPS`, a private static of the class, which a facet module outside the class cannot read"
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
