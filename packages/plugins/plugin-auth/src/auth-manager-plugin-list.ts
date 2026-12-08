@@ -97,6 +97,7 @@ import { refuseGrantForBannedUser } from './oauth-grant-ban-refusal.js';
 import { refuseUserInfoForBannedUser } from './oauth-token-read-ban-refusal.js';
 import { buildTurnstileSignUpPlugin, reportHalfConfiguredTurnstile, resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { readMountDoor, readRequestClientAddress } from './request-client-address.js';
+import { insecureRedirectAllowanceForBoot } from './oauth-insecure-redirect-allowance.js';
 
 /**
  * The `AuthManager` members the function below reads — every one of them, and
@@ -705,6 +706,14 @@ export async function buildPluginList(this: PluginListHost): Promise<any[]> {
       // ⛔ No hook on `/oauth2/register` and no second classification rule
       // beside this one: ruling A1 declined both.
       clientRegistrationDefaultApplicationType: 'infer',
+      // ── http loopback redirects outside production (#39366, ruling 7439454729) ──
+      // A `web` client's `http://*.localhost` callback (a local cloud
+      // environment's platform SSO) is accepted on a development boot only
+      // (`NODE_ENV=development`); any other boot gets no callback and keeps
+      // the provider's refusal.
+      // The boundary lives in oauth-insecure-redirect-allowance.ts and is
+      // pinned on the real provider by its test.
+      allowInsecureRedirectUri: insecureRedirectAllowanceForBoot(),
       // ── The organization an OAuth consent binds (ruling 6232069920, A) ──
       // At consent the consenting session's active organization becomes the
       // consent's `reference_id`, and the installed provider carries that
