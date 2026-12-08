@@ -127,6 +127,7 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { t } from './i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 
 afterEach(() => {
@@ -588,9 +589,12 @@ describe('PermissionMatrixEditPage — a customizable read-only package gives th
     expect(screen.queryByText(CUSTOMIZABLE)).toBeNull();
   });
 
-  it('the copy reason names the matrix\'s own Save as new action, in both tables', () => {
+  it('the copy reason names the matrix\'s own Save as new action, in both tables', async () => {
+    await loadStudioCatalogue('zh-CN');
     expect(COPY).toContain(t('perm.clone.action', 'en-US'));
-    expect(t('perm.readOnly.customizableHint', 'zh-CN')).toContain(t('perm.clone.action', 'zh-CN'));
+    const zh = t('perm.readOnly.customizableHint', 'zh-CN');
+    expect(zh).not.toBe(COPY);
+    expect(zh).toContain(t('perm.clone.action', 'zh-CN'));
   });
 
   it('CONTROL: a kernel package, or a walled door, takes no customization: the read-only reason stays', async () => {
