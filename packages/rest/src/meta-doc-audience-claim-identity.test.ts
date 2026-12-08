@@ -382,3 +382,19 @@ describe.each(ORDERS)('a book whose groups carry different package scopes reads 
         expect(JSON.stringify(list.body ?? null)).not.toContain(ENV_BODY);
     });
 });
+
+describe.each(ORDERS)('a package\'s implicit book that places the environment\'s doc reads it by its own audience ($order)', ({ docs }) => {
+    const GAMMA = 'com.qa.gamma';
+    const rig = (permissionSets: string[]) =>
+        setup({ books: [alphaManual('org'), envManual({ permissionSet: 'env_ops' })], docs, permissionSets });
+
+    it('the tree leaves the environment\'s doc out for a member outside its book\'s gate', async () => {
+        const res = await bookTree(rig(['member_default']), GAMMA);
+        expect([res.statusCode, treeLabels(res.body)]).toEqual([200, []]);
+    });
+
+    it('CONTROL: a holder of the environment book\'s gate sees it in the tree', async () => {
+        const res = await bookTree(rig(['env_ops']), GAMMA);
+        expect([res.statusCode, treeLabels(res.body)]).toEqual([200, ['environment doc']]);
+    });
+});
