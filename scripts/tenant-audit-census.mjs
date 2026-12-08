@@ -1818,12 +1818,6 @@ export const UNTYPED_RECEIVERS = [
     what: 'the automation engine\'s own in-memory `Map<string, FlowRegistrationRefusal>` field `flowRefusals` (`AutomationEngine[\'flowRefusals\']`, read through the facet host) -- `delete(key)` drops an entry from it',
   },
   {
-    file: 'packages/services/service-automation/src/engine-resume-facet.ts',
-    receiver: 'this.subflowParentStrands',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Map<string, SubflowParentStrand>` field `subflowParentStrands` (`AutomationEngine[\'subflowParentStrands\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
     file: 'packages/services/service-messaging/src/memory-http-outbox.ts',
     receiver: 'this',
     engine: false,
