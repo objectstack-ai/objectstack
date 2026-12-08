@@ -512,7 +512,7 @@ export interface PublishOutcome {
  * one — none of which the retry line would otherwise name — and the
  * confirming token names no environment (the same pin `os deploy` makes).
  */
-export function publishRetryCommand(argv: readonly string[], environmentId: string | undefined): string {
+function publishRetryCommand(argv: readonly string[], environmentId: string | undefined): string {
   const keep = environmentId ? new Set([...PUBLISH_RETRY_FLAGS].filter((name) => name !== 'env')) : PUBLISH_RETRY_FLAGS;
   return retryCommandOf(
     'os package publish',
