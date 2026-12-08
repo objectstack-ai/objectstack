@@ -131,7 +131,7 @@ interface RestoreAuditEngine {
 
 interface RestoreAuditLogger {
   error?(message: string, err?: Error, meta?: Record<string, unknown>): void;
-  warn?(message: string, meta?: Record<string, unknown>): void;
+  warn(message: string, meta?: Record<string, unknown>): void;
   debug?(message: string, meta?: Record<string, unknown>): void;
 }
 
@@ -166,7 +166,7 @@ export function installRestoreAudit(engine: unknown, opts: { logger?: RestoreAud
         'the same way (this CAUSE is reported ONCE). Fix: resolve the driver fault quoted at the head of this ' +
         'line on the connection the ledger writes through.';
       if (logger?.error) logger.error(message, err instanceof Error ? err : new Error(detail), { object: record.object });
-      else logger?.warn?.(message, { object: record.object, err: detail });
+      else logger?.warn(message, { object: record.object, err: detail });
     } catch {
       /* logging must never break the restore's answer */
     }

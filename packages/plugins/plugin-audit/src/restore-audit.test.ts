@@ -30,10 +30,19 @@ function engineDouble(stored: Record<string, Array<Record<string, unknown>>> = {
     },
     find: async (object: string, query: { where?: Record<string, any>; limit?: number } = {}) => {
       const where = query.where ?? {};
-      for (const key of Object.keys(where)) if (key !== 'id') throw new Error(`double: unsupported where key ${key}`);
+      for (const key of Object.keys(where)) {
+        if (key.startsWith('$')) throw new Error(`double: unsupported where key ${key}`);
+        const v = where[key];
+        if (v && typeof v === 'object') {
+          for (const op of Object.keys(v)) if (key !== 'id' || op !== '$in') throw new Error(`double: unsupported operator ${op}`);
+        }
+      }
       const ids: unknown = where.id?.$in;
-      for (const key of Object.keys(where.id ?? {})) if (key !== '$in') throw new Error(`double: unsupported operator ${key}`);
-      const rows = (stored[object] ?? []).filter((r) => !Array.isArray(ids) || ids.includes(r.id));
+      const rows = (stored[object] ?? []).filter(
+        (r) =>
+          (!Array.isArray(ids) || ids.includes(r.id)) &&
+          Object.entries(where).every(([k, v]) => (v && typeof v === 'object') || r[k] === v),
+      );
       return typeof query.limit === 'number' ? rows.slice(0, query.limit) : rows;
     },
     /** Run one operation through the chain, as the engine dispatches it. */
