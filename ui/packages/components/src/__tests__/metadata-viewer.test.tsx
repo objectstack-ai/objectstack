@@ -122,6 +122,37 @@ describe('element:metadata_viewer', () => {
       }
     });
 
+    it('names the object and the field by their served labels in the subtitle, not by API name', async () => {
+      // The metadata read answers in the reader's language: these labels are what a zh-CN reader is served.
+      const object = {
+        name: 'crm_opportunity',
+        label: '商机',
+        fields: { stage: { type: 'select', label: '阶段', options: [{ value: 'open', label: '进行中', default: true }] } },
+        validations: [{ type: 'state_machine', name: 'stage_flow', field: 'stage', transitions: { open: [] } }],
+      };
+      const getItem = vi.fn(async (type: string) => (type === 'object' ? object : null));
+      const { container } = render(<Viewer getItem={getItem} properties={{ type: 'state_machine', object: 'crm_opportunity', name: 'stage_flow' }} />);
+      await waitFor(() => expect(screen.getByText('商机')).toBeTruthy());
+      expect(screen.getByText('阶段')).toBeTruthy();
+      const codes = [...container.querySelectorAll('code')].map((c) => c.textContent);
+      expect(codes).not.toContain('crm_opportunity');
+      expect(codes).not.toContain('stage');
+    });
+
+    it('falls back to the API name as a code chip when the object or field carries no label', async () => {
+      const object = {
+        name: 'ticket',
+        fields: { stage: { type: 'select', options: [{ value: 'open', label: 'Open', default: true }] } },
+        validations: [{ type: 'state_machine', name: 'stage_flow', field: 'stage', transitions: { open: [] } }],
+      };
+      const getItem = vi.fn(async (type: string) => (type === 'object' ? object : null));
+      const { container } = render(<Viewer getItem={getItem} properties={{ type: 'state_machine', object: 'ticket', name: 'stage_flow' }} />);
+      await waitFor(() => expect(container.querySelectorAll('code').length).toBeGreaterThan(0));
+      const codes = [...container.querySelectorAll('code')].map((c) => c.textContent);
+      expect(codes).toContain('ticket');
+      expect(codes).toContain('stage');
+    });
+
     it('warns when the named rule is absent', async () => {
       const getItem = vi.fn(async () => ({ name: 'x', validations: [] }));
       render(<Viewer getItem={getItem} properties={{ type: 'state_machine', object: 'x', name: 'nope' }} />);

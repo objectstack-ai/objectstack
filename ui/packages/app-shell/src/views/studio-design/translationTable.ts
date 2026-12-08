@@ -340,3 +340,29 @@ export async function readDeclaredStack(
   for (const doc of platformDocs) if (doc) ((stack.objects ??= []) as Dict[]).push(doc);
   return { stack, requests: total };
 }
+
+/**
+ * `stack` with the packages' own manifests beside their declarations, so the
+ * walk records each package's display name and description
+ * (`packages.<manifest id>.name` / `.description`, the keys Setup's package
+ * list and Studio's package switcher read). The layered reads above cover the
+ * items a package declares, never its manifest, so without this the table
+ * offered no row for the package's own name.
+ *
+ * Only the manifest's identity and display text are handed over: the rest of
+ * it (dependencies, navigation contributions) is not what this table
+ * translates. A package the list does not name is skipped.
+ */
+export function withPackageManifests(
+  stack: Dict,
+  manifests: ReadonlyMap<string, { manifest: Record<string, unknown> }>,
+  packageIds: readonly string[],
+): Dict {
+  const packages: Dict[] = [];
+  for (const id of packageIds) {
+    const manifest = manifests.get(id)?.manifest;
+    if (!manifest) continue;
+    packages.push({ manifest: { id, name: manifest.name, description: manifest.description } });
+  }
+  return packages.length > 0 ? { ...stack, packages } : stack;
+}
