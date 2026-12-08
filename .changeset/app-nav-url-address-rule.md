@@ -9,7 +9,7 @@ fix(spec)!: an app navigation address opens only http, https, mailto or an in-ap
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — skills/objectstack-ui/rules/navigation.md, skills/objectstack-ui/SKILL.md (Navigation Item Types), skills/objectui/guides/app-composition.md
+Skills-docs: follow-up #40433
 
 <!-- adr-0087: registered ui-app-nav-url-scheme-set-closed -->
 
