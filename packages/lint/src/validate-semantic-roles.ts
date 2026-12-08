@@ -30,7 +30,7 @@
 
 import { readFieldGroupMembership } from '@objectstack/spec/data';
 import { injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
-import { recordsOf } from './object-graph.js';
+import { objectsAsServed, recordsOf } from './object-graph.js';
 
 export const FIELD_GROUP_UNDECLARED = 'field-group-undeclared';
 export const FIELD_GROUP_EMPTY = 'field-group-empty';
@@ -67,6 +67,13 @@ export function validateSemanticRoles(stack: AnyRec): SemanticRoleFinding[] {
   const findings: SemanticRoleFinding[] = [];
 
   const objects = recordsOf(stack.objects);
+  // [#35323] The same objects as the registry serves them, one to one and in
+  // order with `objects` (`objectsAsServed`' contract): an `objectExtensions[]`
+  // entry adds its fields to the owning object, and `ObjectExtensionSchema`
+  // tells it to declare no group of its own — the owner declares the group and
+  // each extension field opts in with `group`. Group MEMBERSHIP is therefore
+  // judged over the served fields; everything else here stays the owner's own.
+  const served = objectsAsServed(stack).objects;
   for (let i = 0; i < objects.length; i++) {
     const obj = objects[i];
     if (!obj || typeof obj !== 'object') continue; // tolerate junk entries
@@ -77,6 +84,18 @@ export function validateSemanticRoles(stack: AnyRec): SemanticRoleFinding[] {
     const fields = (obj.fields && typeof obj.fields === 'object' && !Array.isArray(obj.fields))
       ? (obj.fields as Record<string, AnyRec | undefined>)
       : {};
+    // [#35323] The fields an extension adds to this object, the declared ones
+    // left out: members of the owner's groups, and names a group's `fields`
+    // list may place, exactly as the served form and its derived layout read
+    // them. Rule (a) stays on the owner's own `fields`, whose path it reports.
+    const extensionFields: Record<string, AnyRec> = {};
+    const servedObj = served[i];
+    if (servedObj && servedObj !== obj) {
+      for (const f of recordsOf(servedObj.fields)) {
+        if (typeof f.name === 'string' && !Object.prototype.hasOwnProperty.call(fields, f.name)) extensionFields[f.name] = f;
+      }
+    }
+    const servedFields: Record<string, AnyRec | undefined> = { ...extensionFields, ...fields };
     // Declared fields UNION the system columns the platform injects on THIS
     // object (#5378). A semantic role pointing at an injected-only column
     // (`highlightFields: ['owner_id']`, `stageField: 'owner_id'`) is a live
@@ -92,7 +111,7 @@ export function validateSemanticRoles(stack: AnyRec): SemanticRoleFinding[] {
     // carries no `group`, is filtered out of default layouts anyway
     // (`FIELD_GROUP_SYSTEM_FIELDS`), and must not count as a group member or a
     // title candidate.
-    const fieldNames = new Set([...Object.keys(fields), ...injectedColumnsFor(obj)]);
+    const fieldNames = new Set([...Object.keys(servedFields), ...injectedColumnsFor(obj)]);
     // [#8116] The provenance half of the same #5378 widening: on an ADR-0015
     // `external` object the injected anchors resolve — so rule (c) rightly
     // stays silent — but the platform provisions no storage behind them, so a
@@ -146,7 +165,7 @@ export function validateSemanticRoles(stack: AnyRec): SemanticRoleFinding[] {
     // time); declared ones keep their own definitions.
     const membership = readFieldGroupMembership({
       fieldGroups: obj.fieldGroups,
-      fields: { ...Object.fromEntries([...injectedColumnsFor(obj)].map((n) => [n, {}])), ...fields },
+      fields: { ...Object.fromEntries([...injectedColumnsFor(obj)].map((n) => [n, {}])), ...servedFields },
     });
     const referencedGroups = new Set<string>(
       [...membership.members].filter(([, names]) => names.length > 0).map(([key]) => key),
@@ -287,7 +306,7 @@ export function validateSemanticRoles(stack: AnyRec): SemanticRoleFinding[] {
       for (const key of declaredGroups) {
         if (relatedListGroups.has(key)) continue;
         const members = (membership.members.get(key) ?? [])
-          .filter((fname) => fields[fname]?.hidden !== true);
+          .filter((fname) => servedFields[fname]?.hidden !== true);
         if (members.length === 0) continue; // rule (b) already covers empty groups
         if (!members.every((m) => hiddenFromBody.has(m))) continue;
         findings.push({
