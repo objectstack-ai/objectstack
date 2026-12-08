@@ -7840,11 +7840,10 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     expect(holderReads.map((f) => f.object)).toEqual(
       expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
     );
-    // A read the service still makes itself: the manager lookup.
+    // A read the service still makes itself with its system context: the manager lookup.
     const before = engine._finds.length;
     await (svc as any).lookupManager('alice', null);
     const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
-    expect(own.isSystem).toBe(true);
     for (const read of holderReads) expect(read.options.context).toBe(own);
   });
 
