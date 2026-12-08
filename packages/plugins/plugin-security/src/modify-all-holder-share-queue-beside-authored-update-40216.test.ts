@@ -247,6 +247,8 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     outcomeOf(ql.delete(object, { where: { id: { $in: [id] } }, multi: true, context } as never));
   const ownerOf = async (object: string, id: string) =>
     ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { owner_id?: unknown } | null)?.owner_id;
+  const queueOf = async (object: string, id: string) =>
+    ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { queue?: unknown } | null)?.queue;
   const exists = async (object: string, id: string) =>
     !!(await ql.findOne(object, { where: { id }, context: SYSTEM } as never));
   const explainOf = async (object: string, operation: 'update' | 'delete', id: string, context: unknown) =>
@@ -371,6 +373,19 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
           expect(holderOut).toEqual(plainOut);
         });
 
+        it(`${object}: by filter, ${basis}, moved to another queue, no transfer grant: the queue stays for both`, async () => {
+          const plainRow = await basisRow(object, basis, plain);
+          const holderRow = await basisRow(object, basis, MODIFY_ALL);
+          // The member is refused at the object's transfer grant; the holder's
+          // filter write matches no row it may move, as a filter matching
+          // nothing answers.
+          expect(await updateByFilter(object, plainRow, { queue: OTHER_QUEUE }, member(plain, REP.name)))
+            .toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
+          expect(await updateByFilter(object, holderRow, { queue: OTHER_QUEUE }, holder())).toEqual({ kind: 'landed' });
+          expect(await queueOf(object, plainRow)).not.toBe(OTHER_QUEUE);
+          expect(await queueOf(object, holderRow)).not.toBe(OTHER_QUEUE);
+        });
+
         it(`${object}: by id, ${basis}, owner to someone else, with an explicit transfer grant: admitted for both`, async () => {
           const plainRow = await basisRow(object, basis, plain);
           const holderRow = await basisRow(object, basis, MODIFY_ALL);
@@ -393,6 +408,34 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
           expect(await ownerOf(object, grantedPlain)).toBe(OWNER);
           expect(await ownerOf(object, grantedHolder)).toBe(OWNER);
         });
+      }
+    }
+  });
+
+  // A row the authored policy admits anyway keeps the answer it had: an
+  // `edit` share or the queue beside it takes nothing from the holder, whose
+  // Modify All still moves its owner or queue there, by id and by filter.
+  describe('a row the policy admits anyway, with an edit share or in the queue beside it: the holder moves it as before', () => {
+    for (const object of OWNED) {
+      for (const basis of ['edit share', 'queue'] as const) {
+        for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+          const closedRow = async () => {
+            if (basis === 'queue') return seed(object, null, STRANGER, { stage: 'closed', queue: QUEUE });
+            const id = await seed(object, STRANGER, STRANGER, { stage: 'closed' });
+            await share(object, id, MODIFY_ALL, 'edit');
+            return id;
+          };
+          it(`${object}: ${how}, ${basis}, owner to someone else: landed`, async () => {
+            const id = await closedRow();
+            expect(await write(object, id, { owner_id: OWNER }, holder())).toEqual({ kind: 'landed' });
+            expect(await ownerOf(object, id)).toBe(OWNER);
+          });
+          it(`${object}: ${how}, ${basis}, moved to another queue: landed`, async () => {
+            const id = await closedRow();
+            expect(await write(object, id, { queue: OTHER_QUEUE }, holder())).toEqual({ kind: 'landed' });
+            expect(await queueOf(object, id)).toBe(OTHER_QUEUE);
+          });
+        }
       }
     }
   });

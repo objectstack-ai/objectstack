@@ -1089,6 +1089,13 @@ export function registerAuthzMiddleware(
     // withheld), whose post-image is checked as a member's is
     // ({@link modifyAllRecordAccessIds}). Null where step 3 decides none.
     let predicateRecordAccessIds: ReadonlySet<unknown> | null = null;
+    // [#40216] On the by-id path: the target row is admitted for a Modify All
+    // holder by record access ALONE (an `edit` share, the queue), the
+    // composition without it refusing the pre-image. Only then does the
+    // holder change the row's owner or queue as that member would. A row the
+    // composition admits anyway (the authored policy, the owner term) keeps
+    // the answer it had.
+    let modifyAllRecordAccessAlone = false;
     // [ADR-0055 §3 as amended 2026-11-22 · ruling record 7073030861] The
     // COVERAGE VOUCH on the predicate path: the rows ADR-0055's master gate
     // (step 2.8) judged for this addressed predicate update or delete of a
@@ -1675,6 +1682,31 @@ export function registerAuthzMiddleware(
           opCtx.context,
           { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess },
         );
+        // [#40216] Admitted by record access alone? Asked only where the
+        // write moves an ownership anchor, which is where the answer is read.
+        if (modifyAllRecordAccess) {
+          const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
+          if (writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)))) {
+            const withoutRecordAccess = await this.computeRlsFilter(
+              permissionSets,
+              opCtx.object,
+              rlsOperation,
+              opCtx.context,
+              { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess: false },
+            );
+            const otherwise = withoutRecordAccess
+              ? await readUnlessRefused(() =>
+                  this.ql.findOne(opCtx.object, {
+                    where: {
+                      $and: [{ id: targetId }, markFilterSubtreeProvenance({ $and: [withoutRecordAccess] }, 'policy')],
+                    },
+                    context: opCtx.context,
+                  }),
+                )
+              : { refused: false, value: true };
+            modifyAllRecordAccessAlone = otherwise.refused || !otherwise.value;
+          }
+        }
         // [ADR-0090 D10] The target row must satisfy BOTH principals' write
         // RLS — a by-id write on behalf of a user may only touch rows that
         // user could also touch. Compute the delegator's write filter against
@@ -2191,10 +2223,11 @@ export function registerAuthzMiddleware(
           const hasTransferGrant = (): boolean => {
             if (transferGrant === null) {
               // [#40216] A Modify All holder's by-id write of a row record
-              // access alone admitted (an `edit` share, the queue) is the
+              // access alone admitted ({@link modifyAllRecordAccessAlone}: an
+              // `edit` share, the queue, and nothing else) is the
               // write a member with that share makes: the transfer the bit
               // implies does not reach it, an explicit `allowTransfer` does.
-              const callerTransfer = preImageFloorOpts?.modifyAllRecordAccess
+              const callerTransfer = modifyAllRecordAccessAlone
                 ? this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
                 : this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
               transferGrant =
