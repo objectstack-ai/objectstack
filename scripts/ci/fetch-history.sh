@@ -57,6 +57,14 @@
 # printed only when it ends, and the step timeout kills this script first.
 # The step's `timeout-minutes` stays the outer wall, unchanged.
 #
+# BLOBLESS (PROBE BRANCH ONLY, a build card's proposal): the unshallow asks for
+# every commit and tree but no blob outside the checkout (`--filter=blob:none`),
+# which also makes origin a promisor remote. Every history reader's answer is
+# unchanged, because the commit graph and every tree are complete; a blob a
+# reader asks for at another commit (spec's anchor keys, the lockfile at the
+# merge base, the i18n packs) is fetched when it is read. A full clone is left
+# as it is.
+#
 # Inputs: PR_BASE_REF (empty on push and merge_group); GIT_HTTP_LOW_SPEED_LIMIT
 # and GIT_HTTP_LOW_SPEED_TIME (the workflows' values; defaults below). Test
 # knobs, for the self-test only: FETCH_HISTORY_STALL_SECONDS and
@@ -147,7 +155,7 @@ echo "Each attempt ends when it moves under $GIT_HTTP_LOW_SPEED_LIMIT bytes/s fo
 attempt=1
 while :; do
   deepen=()
-  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow --filter=blob:none); fi
   echo "Attempt $attempt of $ATTEMPTS: git fetch --progress --no-tags ${deepen[*]:-} origin $head ${refspecs[*]}"
   if fetch_once fetch --progress --no-tags ${deepen[@]+"${deepen[@]}"} origin "$head" "${refspecs[@]}"; then
     break
@@ -159,4 +167,4 @@ while :; do
   sleep $((attempt * RETRY_SLEEP))
   attempt=$((attempt + 1))
 done
-echo "History: $(git rev-list --count HEAD) commit(s) behind HEAD, shallow=$(git rev-parse --is-shallow-repository), no tags, refs: $(git for-each-ref --format='%(refname)' refs/remotes | tr '\n' ' ')"
+echo "History: $(git rev-list --count HEAD) commit(s) behind HEAD, shallow=$(git rev-parse --is-shallow-repository), promisor=$(git config --get remote.origin.promisor || echo false), no tags, refs: $(git for-each-ref --format='%(refname)' refs/remotes | tr '\n' ' ')"
