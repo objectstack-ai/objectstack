@@ -89,7 +89,7 @@ function markdownFormat(onImageDropped: () => void): EditorFormat {
       if (/<img\b/i.test(html)) onImageDropped();
       return sanitizeHtml(html).replace(/<(\/?)h1\b/gi, '<$1h2');
     },
-    handlePaste: (editor, event) => {
+    handlePaste: (_editor, event) => {
       const data = event.clipboardData;
       const html = data?.getData('text/html');
       const text = data?.getData('text/plain');
