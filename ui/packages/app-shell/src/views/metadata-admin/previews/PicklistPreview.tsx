@@ -228,8 +228,11 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
               <ListOrdered className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-sm font-medium truncate">{label}</span>
-                  <TranslatedBeside translated={translatedLabel} locale={locale} testId="picklist-label-translation" />
+                  {/* One size for the source label and its translation, as the object header draws them. */}
+                  <span className="text-sm truncate" data-testid="picklist-label">
+                    <span className="font-medium">{label}</span>
+                    <TranslatedBeside translated={translatedLabel} locale={locale} testId="picklist-label-translation" />
+                  </span>
                   <span className="font-mono text-[10px] text-muted-foreground">{picklistName}</span>
                 </div>
                 {description && <div className="text-xs text-muted-foreground mt-0.5">{description}</div>}

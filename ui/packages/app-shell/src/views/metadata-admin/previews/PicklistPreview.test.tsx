@@ -334,6 +334,9 @@ describe('PicklistPreview — the reader\'s translation beside the source (objec
     const beside = screen.getByTestId('picklist-label-translation');
     expect(beside).toHaveTextContent('优先级');
     expect(beside).toHaveAccessibleName(/优先级/);
+    // The translation takes the source label's size, never the row's larger base size.
+    expect(screen.getByTestId('picklist-label')).toContainElement(beside);
+    expect(screen.getByTestId('picklist-label')).toHaveTextContent('Priority Tier');
     await screen.findAllByTestId('picklist-extension');
   });
 
