@@ -433,6 +433,16 @@
  * passed with a step ② line saying the new grade will read as the fleet's own. That costs one
  * comments read (from the oldest fleet grade event minus the window), only when a carried grade reads as the fleet's;
  * a read that does not answer is refused, never passed — the same rule as an unread events list.
+ *
+ * ## The first-touch existence test — a p3 nobody would miss is not queued
+ *
+ * A write whose TARGET leaves the card at `priority:p3` beside `pm:queue` or `pm:blocked`, folding a comment
+ * with a line-initial `Triage:` (a first-touch audit), is REFUSED at step ② (exit 2, zero writes, dry run
+ * included) unless that audit carries `If-never-done:` opening with a value of the closed vocabulary other than
+ * `nothing`; the refusal names the two legal routes (close it, or fold it as a sweep-card row). The predicate and
+ * its reasons live in `label-write.first-touch.mjs`, which imports the key, the values and the reader from
+ * `issue-create.filing-gate.mjs` — one vocabulary for the filing door and this one. A write folding no comment,
+ * or a comment that is not a `Triage:` audit, is not asked.
  */
 
 import process from 'node:process';
@@ -486,6 +496,9 @@ import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordReco
 // touched at module scope.
 import * as recordRecognisersModule from './record-recognisers.mjs';
 import * as checkHandoverModule from './check-handover.mjs';
+// The first-touch existence test (header): its own module, the vocabulary imported there from the filing door's.
+import { FIRST_TOUCH_RULE_PATH, firstTouchExistenceRefusal } from './label-write.first-touch.mjs';
+import { IF_NEVER_DONE_KEY, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES } from './issue-create.filing-gate.mjs';
 // The comment half of a release, borrowed exactly as close-cards borrows it:
 // the one `comment` op, the stamp render, and the board-side read-back of the
 // stored bytes. ⛔ None of these is touched at module scope — post-stamped
@@ -1544,6 +1557,22 @@ export async function runLabelWrite(options, deps = {}) {
     }
     if (named) record(`[${stamp()}] ② grade — ${render(grades)} changes under the comment's \`${RULING_REF_KEY}\` line, which names ${render(written) || 'no new grade'}: from here it reads as the maintainer's (${HAND_SET_RULE_PATH}).`);
     else record(`[${stamp()}] ② grade — ${render(grades)} was set by the fleet (its newest \`labeled\` event carries an app or a bot actor)${rulingRef ? `; the comment's \`${RULING_REF_KEY}\` line names no grade this write sets, so ${render(written)} will read as the fleet's own — a grade on the maintainer's word opens it ${written.map((g) => `\`${RULING_REF_KEY} ${g}\``).join(' / ')}` : ''}.`);
+  }
+
+  // The first-touch existence test (header) — asked only of a fold, on the target, before the transport.
+  if (options.commentFile) {
+    let audit = '';
+    try {
+      audit = (deps.readText ?? ((p) => readFileSync(p, 'utf8')))(options.commentFile);
+    } catch {
+      audit = ''; // an unreadable comment file is no audit here; the fold below reports the file itself
+    }
+    const existence = firstTouchExistenceRefusal({ target: labels.target, comment: audit, ref: `${repo}#${issue}` });
+    if (existence) {
+      record(`[${stamp()}] ② REFUSED — ${existence}`);
+      record(`[${stamp()}] ⛔ NOTHING WAS WRITTEN.`);
+      return result(EXIT_USAGE, { stoppedAt: 2, refusal: existence });
+    }
   }
 
   // ── `--comment-file`: the comment (and `--land`) folded into this ONE stroke, RELAY-ONLY (header) ──
@@ -3046,6 +3075,8 @@ const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrow
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
+// The first-touch existence test (header; `label-write.first-touch.mjs`), declared beside the roster it joins.
+const FIRST_TOUCH_BATTERY = "the first-touch existence test: a `Triage:` audit that leaves a card at priority:p3 beside pm:queue or pm:blocked answers If-never-done with a real value of the imported vocabulary, or the write is refused naming the two legal routes — the five replayed audits among them — before the transport, zero writes";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the re-exec guard: the name this tool sets, and the patrol name that must not silence it': 11,
   'the arithmetic: union, difference, and the two idempotent no-ops': 12,
@@ -3062,6 +3093,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the release: a silent claim reclaimed in ONE relay stroke — Release: comment → pm:queue on → pm:dispatched off → unassign — on the knock\'s SERVER-clock age, RELAY-ONLY, never a direct write': 34,
   [FOLD_BATTERY]: 28,
   [REAL_TRANSPORT_BATTERY]: 5,
+  [FIRST_TOUCH_BATTERY]: 28,
   [STATELESS_BATTERY]: 23,
   // Re-pinned 70 → 64 by maintainer ruling 7269391948 (letter D): the door reads the opt-in lane's check run on the head
   // and nothing an agent typed, so the report, sibling-pull, tie and commit-walk cases left with the code they drove
@@ -3716,6 +3748,65 @@ export async function selfTest() {
     t('…control: the same relay regrade of a fleet-set grade is ONE dispatch, exit 0', [relayed.exit, relayed.sent.length], [EXIT_OK, 1], relayed.text);
     t('structural: the plain write and the fold both pass the one predicate — it sits before the fold in runLabelWrite', String(runLabelWrite).indexOf('refuseHandSetGrade(') > 0 && String(runLabelWrite).indexOf('refuseHandSetGrade(') < String(runLabelWrite).indexOf('foldStroke('));
     t('the quoted rule is a substring of the file it names', readFileSync(new URL(HAND_SET_RULE_PATH, REPO_ROOT), 'utf8').includes(HAND_SET_RULE));
+  }
+
+  battery(FIRST_TOUCH_BATTERY);
+  {
+    const SESSION = 'session_01ABCDEFGHJKMNPQRSTVWXYZ';
+    const SIG = `triage@hotlong · hotlong · ${SESSION}`;
+    const audit = (line) => `${SIG}\n\nTriage: lands in area:fleet · Task · p3 · pm:queue · size XS; rationale: a stale comment in a guard.${line === null ? '' : `\n${line}`}`;
+    const QUEUED = ['area:fleet', 'priority:p3', 'pm:queue'];
+    const ask = (comment, target = QUEUED) => firstTouchExistenceRefusal({ target, comment, ref: 'o/r#7' });
+    const ROUTES = ['close it `not_planned` with the reason', "fold it as one row of the area's weekly sweep card and close it"];
+    const routed = (r) => typeof r === 'string' && ROUTES.every((s) => r.includes(s)) && r.includes(FIRST_TOUCH_RULE_PATH);
+    const filed = IF_NEVER_DONE_VALUES.filter((v) => v !== IF_NEVER_DONE_NOTHING);
+    // One row per value of the imported vocabulary: each real answer lands, written as the rule spells it.
+    for (const v of filed) {
+      const spelled = v === 'blocks #N' ? 'blocks #123' : v;
+      t(`a real answer lands: \`${IF_NEVER_DONE_KEY}: ${spelled} — the entry point and what is seen\``, ask(audit(`${IF_NEVER_DONE_KEY}: ${spelled} — the entry point and what is seen`)), null);
+    }
+    const nothing = ask(audit(`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}`));
+    t('⭐ `nothing` is REFUSED, naming the answer and the two legal routes, and asks for no other line', [routed(nothing), String(nothing).includes(`\`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}\``), String(nothing).includes('add one line')], [true, true, false], nothing);
+    const missing = ask(audit(null));
+    t('⭐ an audit with no `If-never-done:` line is REFUSED, naming the key, every real value and the two legal routes', [routed(missing), String(missing).includes(`no line-initial \`${IF_NEVER_DONE_KEY}:\``), filed.every((v) => String(missing).includes(v))], [true, true, true], missing);
+    const outside = ask(audit(`${IF_NEVER_DONE_KEY}: rare edge, retry works`));
+    t('⭐ a value outside the closed vocabulary — and a word that only starts like one — is REFUSED, quoting what it reads', [routed(outside), String(outside).includes('`rare edge, retry works`'), routed(ask(audit(`${IF_NEVER_DONE_KEY}: evaluation of the copy`)))], [true, true, true], outside);
+    t('`blocks` with no real card reference is no value: REFUSED', routed(ask(audit(`${IF_NEVER_DONE_KEY}: blocks the next PR`))), true);
+    t('`pm:blocked` parks a card as `pm:queue` does: REFUSED the same, naming the state', [routed(ask(audit(null), ['priority:p3', 'pm:blocked'])), String(ask(audit(null), ['priority:p3', 'pm:blocked'])).includes('`pm:blocked`')], [true, true]);
+    t('a label in another case is that label, as GitHub matches it: `Priority:P3` beside `PM:Queue` is REFUSED', routed(ask(audit(null), ['Priority:P3', 'PM:Queue'])), true);
+    t('control: a p2 queued, a p3 dispatched and a p3 with no state are not asked', [ask(audit(null), ['priority:p2', 'pm:queue']), ask(audit(null), ['priority:p3', 'pm:dispatched']), ask(audit(null), ['priority:p3'])], [null, null, null]);
+    t('control: a fold that is not a `Triage:` audit (a claim, a release, no comment) is not asked', [ask(`${SIG}\nClaim: PM loop round 1`), ask(`${SIG}\nRelease: session x`), ask('')], [null, null, null]);
+    // The replay: the five first-touch audits that queued a p3 with no effect, verbatim, keyed by their comment ids.
+    const REPLAY = [
+      ["7197560651", "triage#1 · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:spec · Task · priority:p3 · `pm:queue` · size XS; rationale: move the dataset schema file from spec's `ui/` to `data/` to match its registry domain (after #37564). An internal file move with no user-facing effect; the no-p3 rule covers user-facing UX defects, so it stays p3 as filed.\n"],
+      ["7204484625", "triage#1 · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:ui · Task · priority:p3 · `pm:queue` · size XS; rationale: pin the dashboard Default Period zh names to the period chip words. No wrong text ships today, so it is a test pin rather than a user-facing defect: p3 as filed.\n"],
+      ["7210547550", "triage#1 · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:spec · Task · priority:p3 · `pm:queue` · size XS; rationale: review follow-ups of PR #37786. Nothing misbuilds today: p3 as filed.\n"],
+      ["7494021521", "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:fleet · domain:devx · Task · p3 · pm:queue, touched 2026-12-07T19:45Z. These are review nits on two merged PRs, and none changes behaviour today, so p3. The one with a consequence is N6 (H43 hard-codes `tierDeclared: false`, so a PR that needs an approver can go unnamed). Folding it into the N2 listing in `check-owed-reviews`, as the L2 asked, is the core. The rest can be closed with a recorded reason where no fix is owed. It sits beside #40158, which touches the same script's `--decisions` read; whichever lands second rebases.\n"],
+      ["7473187921", "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:ui · Task · p3 · pm:queue, touched 2026-12-07T05:51Z. Three items, none user-facing: stale comments, a duplicate dev-only warning, and a preload that picks `en` over `fallbackLanguage` for packless languages. p3. Item 1 waits for #40050 to land, or runs overlap-check first, as the card says. Attached under epic #39925 beside #39937 (that card holds no sub-issues; the epic is the board row).\n"],
+    ];
+    for (const [id, body] of REPLAY) t(`⭐ replay: first-touch audit ${id} (p3 queued, no effect stated) is REFUSED with the two legal routes`, routed(ask(body, ['area:ux', 'priority:p3', 'pm:queue'])), true);
+    t('…control: the same five audits, each given a real answer, land', REPLAY.map(([, body]) => ask(`${body}${IF_NEVER_DONE_KEY}: customer-visible — the entry point and what is seen`, ['area:ux', 'priority:p3', 'pm:queue'])), REPLAY.map(() => null));
+    t('no prescription carries a tracker number beyond the card it names: the lesson is in the text', [nothing, missing, outside].some((r) => /#\d/u.test(String(r).replaceAll('o/r#7', ''))), false);
+
+    const AUDIT_FILE = '/tmp/self-test/audit.md';
+    const relayRoute = { requested: 'auto', transport: 'dispatch', reason: 'self-test: dispatch', error: null, session: SESSION };
+    const at = Date.UTC(2026, 10, 8, 15, 0, 0);
+    const FIRST_TOUCH = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--add', 'area:fleet,priority:p3,pm:queue', '--comment-file', AUDIT_FILE];
+    const bare = { labels: ['finding'], assignees: [], serverNow: at };
+    const touch = (line, argv = FIRST_TOUCH) => driveOffline(argv, bare, { route: relayRoute, relay: 'success', files: { [AUDIT_FILE]: audit(line) }, now: () => new Date(at) });
+    const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').length;
+    const noField = await touch(null);
+    t('⭐ end to end: a first touch writing p3 + `pm:queue` under an audit with no field is exit 2 at step ②, nothing sent, the board unchanged', [noField.exit, noField.res.stoppedAt, noField.sent.length, writesOf(noField), noField.fake.board.labels, routed(noField.res.refusal)], [EXIT_USAGE, 2, 0, 0, ['finding'], true], noField.text);
+    const saidNothing = await touch(`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}`);
+    t('⭐ …under an audit answering `nothing`, the same: exit 2, nothing sent', [saidNothing.exit, saidNothing.sent.length, saidNothing.fake.board.labels], [EXIT_USAGE, 0, ['finding']], saidNothing.text);
+    const real = await touch(`${IF_NEVER_DONE_KEY}: wrong-data — the import door stores the row twice`);
+    t('⭐ …under an audit with a real answer it lands: ONE dispatch, exit 0, the card at p3 in `pm:queue`', [real.exit, real.sent.length, real.fake.board.labels], [EXIT_OK, 1, ['finding', 'area:fleet', 'priority:p3', 'pm:queue']], real.text.slice(-600));
+    const dry = await touch(null, [...FIRST_TOUCH, '--dry-run']);
+    t('…a dry run is refused the same, before the transport', [dry.exit, dry.res.stoppedAt, dry.sent.length], [EXIT_USAGE, 2, 0]);
+    t('structural: the vocabulary is imported, never restated — the sibling reads it from the filing door, and neither caller spells a value list', [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8').includes("from './issue-create.filing-gate.mjs'"), [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8'), readFileSync(SELF_PATH, 'utf8')].some((src) => /['"]shipped-text['"]/u.test(src))], [true, false]);
+    t('structural: the predicate sits before the fold in runLabelWrite', String(runLabelWrite).indexOf('firstTouchExistenceRefusal(') > 0 && String(runLabelWrite).indexOf('firstTouchExistenceRefusal(') < String(runLabelWrite).indexOf('foldStroke('));
+    const rule = readFileSync(new URL(FIRST_TOUCH_RULE_PATH, REPO_ROOT), 'utf8');
+    t('↔ the rule text spells the key and every value this check imports, and names this door', [rule.includes(`\`${IF_NEVER_DONE_KEY}:\``), IF_NEVER_DONE_VALUES.filter((v) => !rule.includes(`\`${v}\``)), rule.includes('label-write.mjs')], [true, [], true]);
   }
 
   battery(LAND_DOGFOOD_BATTERY);

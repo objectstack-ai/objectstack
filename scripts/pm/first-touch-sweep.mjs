@@ -56,6 +56,9 @@
  * touches (newest first when the sweep clears, oldest first when it does not) is triage's, not this file's.
  * A ①–⑤ row card that has an assignee prints it (`assigned …`; the area-list row and the two backstops print none):
  * an assigned or claimed card is touched into `pm:dispatched`, ⛔ never `pm:queue`, and the line is where the touch sees that.
+ * Every OWED row (①–⑤ and the area list) prints the field the touch's audit answers first (`owes If-never-done:`,
+ * `OWED_FIELD_NOTE`): the existence test comes before any grade, so the question is on the line the seat reads. The
+ * key is IMPORTED from `issue-create.filing-gate.mjs`, the one home of its vocabulary; the backstops print none.
  *
  * ## The area and type backstop — two more rows, daily, and NOT part of the verdict
  *
@@ -108,6 +111,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DECISION_INBOX_LABEL, EXIT_PREREQUISITE_NOT_MET, PM_EXCLUSIVE_STATE_LABELS, PROXY_FLAG, proxyRearmPlan, resolveSweepRepo, RUN_RECORD_LABELS } from './check-half-states.mjs';
+import { IF_NEVER_DONE_KEY } from './issue-create.filing-gate.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = new URL('../../', import.meta.url);
@@ -394,6 +398,9 @@ export const assignedNote = (issue) => {
   return logins.length ? ` · assigned ${logins.join(', ')}` : '';
 };
 
+/** The field every owed row prints: the first question the touch's audit answers (triage-duties.md, the first-touch order). */
+export const OWED_FIELD_NOTE = ` · owes ${IF_NEVER_DONE_KEY}:`;
+
 export function renderText(r) {
   const at = (ms) => new Date(ms).toISOString().slice(0, 16) + 'Z';
   const lines = [`first-touch-sweep — ${r.repo} · now ${at(r.nowMs)} · window ${r.fifthRun ? `since ${at(r.sinceMs)}` : 'none (⑤ not run)'}`];
@@ -410,13 +417,13 @@ export function renderText(r) {
     }
     const cards = [...r.found[d]].sort((a, b) => a.number - b.number);
     lines.push(`${marks[d]} ${DISJUNCTIONS[d]}: ${cards.length}`);
-    for (const c of cards) lines.push(`    #${c.number} · updated ${String(c.updated_at ?? '').slice(0, 16)}Z${assignedNote(c)} · ${String(c.title ?? '').slice(0, 100)}`);
+    for (const c of cards) lines.push(`    #${c.number} · updated ${String(c.updated_at ?? '').slice(0, 16)}Z${assignedNote(c)}${OWED_FIELD_NOTE} · ${String(c.title ?? '').slice(0, 100)}`);
   }
   if (!r.offListRun) lines.push(`area list — ${AREA_LIST_ROW}: not asked — ${r.repo}'s areas are not ${NORTH_STAR_PATH}'s`);
   else {
     const cards = [...r.offList].sort((a, b) => a.number - b.number);
     lines.push(`area list (${NORTH_STAR_PATH}: ${r.areas.length} areas) — ${AREA_LIST_ROW}: ${cards.length}`);
-    for (const c of cards) lines.push(`    #${c.number} · ${areasOf(c).join(', ')} · ${String(c.title ?? '').slice(0, 100)}`);
+    for (const c of cards) lines.push(`    #${c.number} · ${areasOf(c).join(', ')}${OWED_FIELD_NOTE} · ${String(c.title ?? '').slice(0, 100)}`);
   }
   const backstop = (what, rows) => {
     const bare = (rows ?? []).map((i) => i.number).sort((a, b) => a - b);
@@ -552,7 +559,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the classifier: ①–④ exactly as written — ① is not "no labels", ③ is asked, exclusions first, ②③④ settle': 22,
   'the fifth: created in the window, pm:queue or priority:* applied in the creation minute, whoever applied it — the touch it is owed adds area and type and keeps a grade a person set': 8,
   // 10 → 12: a row card's assignees are printed, and an unassigned card's line carries none.
-  'the walk: every page, pull requests dropped, the count checked — INCOMPLETE on any gap, never clean': 12,
+  // 12 → 14: every owed row prints the field the touch answers first (`If-never-done:`), and the backstops print none.
+  'the walk: every page, pull requests dropped, the count checked — INCOMPLETE on any gap, never clean': 14,
   'the CLI: what a typo must never mean, and the exits a patrol reads': 9,
   'the area and type backstop: an open card with no area:* or no issue type is listed daily, and never moves the first-touch verdict': 17,
   'the North Star area list: the labels are read from its table, and a retired or a second area:* is owed a first touch in the verdict': 16,
@@ -665,8 +673,10 @@ export async function selfTest() {
     t('⭐ a ⑤ card whose events cannot be read is UNJUDGED and the run INCOMPLETE', [unread.complete, unread.unjudged], [false, [77]]);
     const held = await sweep({ repo: REPO, nowMs: NOW, get: board([[card(500, ['area:fleet'], { assignees: [{ login: 'os-justin' }, { login: 'os-elon' }] }), card(501, ['area:fleet'], { assignees: [] })]], 2).get });
     const rowLines = renderText(held).split('\n').filter((l) => l.startsWith('    #50'));
-    t('⭐ a row card\'s assignees are printed on its line — the touch puts it in pm:dispatched, never pm:queue', rowLines[0], '    #500 · updated 2026-11-14T18:00Z · assigned os-justin, os-elon · card 500');
-    t('…and an unassigned card\'s line carries no assignee words', rowLines[1], '    #501 · updated 2026-11-14T18:00Z · card 501');
+    t('⭐ a row card\'s assignees are printed on its line — the touch puts it in pm:dispatched, never pm:queue', rowLines[0], '    #500 · updated 2026-11-14T18:00Z · assigned os-justin, os-elon · owes If-never-done: · card 500');
+    t('…and an unassigned card\'s line carries no assignee words', rowLines[1], '    #501 · updated 2026-11-14T18:00Z · owes If-never-done: · card 501');
+    t('⭐ every owed row prints the field the touch answers first, the key imported from the filing door, never spelled here', [rowLines.every((l) => l.includes(OWED_FIELD_NOTE)), OWED_FIELD_NOTE === ` · owes ${IF_NEVER_DONE_KEY}:`, readFileSync(SELF_PATH, 'utf8').includes("import { IF_NEVER_DONE_KEY } from './issue-create.filing-gate.mjs';")], [true, true, true]);
+    t('…and the backstop rows print none: they are a daily read, not a touch owed', renderText(held).split('\n').filter((l) => l.includes('backstop')).some((l) => l.includes('owes')), false);
   }
 
   battery('the area and type backstop: an open card with no area:* or no issue type is listed daily, and never moves the first-touch verdict');
@@ -719,7 +729,7 @@ export async function selfTest() {
     const boardOf = (list) => async (p) => (p.startsWith('/search') ? { status: 200, json: { total_count: list.length, incomplete_results: false } } : { status: 200, json: p.endsWith('page=1') ? list : [] });
     const r = await sweep({ repo: REPO, nowMs: NOW, sinceMs: Date.parse('2026-11-14T20:00:00Z'), get: boardOf(rows) });
     t('⭐ against the live table: the legacy-area card and the two-area card are listed, the one-area control is not, and the verdict counts them', [live.ok && !live.areas.includes('area:studio'), r.offList.map((i) => i.number), [...r.hits].sort(), verdictLine(r), sweepExit(r)], [true, [61, 62], [61, 62], 'sweep FOUND 2 card(s) owed a first touch — 2 of them off the North Star area list', EXIT_OK]);
-    t('the text prints the row with each card\'s areas, before the backstops; the JSON carries the list read and the cards', [renderText(r).split('\n').filter((l) => l.startsWith('area list') || l.startsWith('    #61')), renderJson(r).off_list_area, renderJson(r).owed, renderJson(r).north_star_areas], [[`area list (${NORTH_STAR_PATH}: ${live.ok ? live.areas.length : 0} areas) — ${AREA_LIST_ROW}: 2`, '    #61 · area:studio · card 61'], [61, 62], [61, 62], live.ok ? [...live.areas] : null]);
+    t('the text prints the row with each card\'s areas, before the backstops; the JSON carries the list read and the cards', [renderText(r).split('\n').filter((l) => l.startsWith('area list') || l.startsWith('    #61')), renderJson(r).off_list_area, renderJson(r).owed, renderJson(r).north_star_areas], [[`area list (${NORTH_STAR_PATH}: ${live.ok ? live.areas.length : 0} areas) — ${AREA_LIST_ROW}: 2`, '    #61 · area:studio · owes If-never-done: · card 61'], [61, 62], [61, 62], live.ok ? [...live.areas] : null]);
     const elsewhere = await sweep({ repo: 'objectstack-ai/cloud', nowMs: NOW, sinceMs: Date.parse('2026-11-14T20:00:00Z'), get: boardOf(rows), readNorthStar: () => { throw new Error('must not be read'); } });
     t('⛔ another board\'s areas are its own: the row is not asked, the North Star not read, and its cards owe nothing here', [elsewhere.prerequisite, elsewhere.offListRun, elsewhere.offList, [...elsewhere.hits], renderJson(elsewhere).north_star_areas, renderText(elsewhere).includes('area list — ' + AREA_LIST_ROW + ': not asked')], [undefined, false, [], [], null, true]);
     const unread = await sweep({ repo: REPO, nowMs: NOW, get: boardOf(rows), readNorthStar: () => { throw new Error('ENOENT'); } });
