@@ -1008,6 +1008,7 @@ import { EXIT_UNCONFIRMED, packRequest, resolveRoute, sendFleetWrite, unconfirme
 import { MAX_BODY_BYTES, TRANSPORT_ENV } from './fleet-write/ops.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { isWriteMethod, noteResponse, paceWrite } from './write-pace.mjs';
+import { roundRecordLedgerRefusal, roundRecordWritesRefusal, roundRecordWritesText, withWriteLedger } from './round-open.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const API = 'https://api.github.com';
@@ -4280,6 +4281,9 @@ export function judgeBody(input, options = {}, nowMs = Date.now(), tool = 'post-
   // ⛔ Comments only: a mailbox knock IS a comment on the seat's mailbox PR.
   const triageKnock = options.mode === 'comment' ? triageContractReviewKnock(rendered.body) : null;
   if (triageKnock !== null) return { ok: false, rendered, text: triageContractReviewKnockText(triageKnock) };
+  // ⛔ Comments only: a triage round record carries the write ledger's `Writes:` line (`round-open.mjs`, which owns the grammar).
+  const roundWrites = options.mode === 'comment' ? roundRecordWritesRefusal(rendered.body) : null;
+  if (roundWrites !== null) return { ok: false, rendered, text: roundRecordWritesText(roundWrites, { tool }) };
   // ⛔ Bodies only: a VACANT seat post's ledger holds pointers, never obligations (#23396).
   const vacant = options.mode === 'body' ? vacantLedgerRefusals(rendered.body) : [];
   if (vacant.length > 0) return { ok: false, rendered, text: vacantLedgerRefusalText(vacant) };
@@ -4342,6 +4346,10 @@ const USAGE = [
   '  --assign LOGIN` folds the same comment; on a card already `pm:dispatched` (an amendment), `--add pm:dispatched`',
   '  alone, which sends the comment and moves nothing. Only on a route resolved `direct`, where that fold does not exist, is',
   '  the claim written here, with a note on stderr.',
+  '  A triage round record (the triage signature, then a `## R<n> round record` heading) is REFUSED without the',
+  '  write ledger\'s line, `Writes: N · refused: M (…)` as `round-open.mjs --writes` prints it; with PM_WRITE_LEDGER set,',
+  '  also when the line is not the ledger\'s reading at the moment of the write. With PM_WRITE_LEDGER set, every run',
+  '  appends one line to that ledger (`round-open.mjs`, the one writer).',
   '  The attribution footer is the caller\'s: its form differs by channel and act, so this tool adds none.',
   '',
   `  Exit: 0 written and stored · ${EXIT_USAGE} usage · ${EXIT_REFUSED} refused, nothing written ·`,
@@ -4389,6 +4397,13 @@ async function main(argv) {
     return EXIT_REFUSED;
   }
   const rendered = judged.rendered;
+  // The act's own half of the round record's line: with PM_WRITE_LEDGER set it must be the ledger's reading NOW, so it
+  // was pasted from the reader and no write slipped in after it. ⛔ Not in `judgeBody`: a preflight runs before the round's writes.
+  const ledgerMismatch = options.mode === 'comment' ? roundRecordLedgerRefusal(rendered.body) : null;
+  if (ledgerMismatch !== null) {
+    console.error(roundRecordWritesText(ledgerMismatch));
+    return EXIT_REFUSED;
+  }
 
   // The transport, decided and SAID before anything leaves. A dry run makes no
   // request, so a route that cannot be resolved is a note there, not a refusal.
@@ -6532,6 +6547,17 @@ export function selfTest() {
   return 0;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`). A function, ⛔ never a
+ * top-level constant: some exits are imported across the dispatch/post-stamped cycle and are not initialised at load. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'usage', [EXIT_REFUSED]: 'refused', [EXIT_PREREQUISITE_NOT_MET]: 'prerequisite', [EXIT_NOT_STORED]: 'not-stored', [EXIT_TOO_LARGE]: 'too-large', [EXIT_UNCONFIRMED]: 'unconfirmed' });
+
+/** The ledger line's target and dry-run flag for one command line: `owner/name#N`, or null when it does not parse. */
+export function ledgerSpec(argv, env = process.env) {
+  const parsed = parseOptions(argv);
+  const repo = parsed.ok ? parsed.options.repo ?? resolveSweepRepo(env).repo : null;
+  return { tool: 'post-stamped', argv, exits: ledgerExits(), dryRun: Boolean(parsed.ok && parsed.options.dryRun), target: parsed.ok ? `${repo}#${parsed.options.number}` : null };
+}
+
 if (isEntrypoint(import.meta.url)) {
   if (process.argv.includes('--self-test')) {
     const code = selfTest();
@@ -6549,8 +6575,10 @@ if (isEntrypoint(import.meta.url)) {
     // route's liveness read is a request — from a process whose fetch bypasses
     // HTTPS_PROXY it answers 401 for a live relay, the reading that once turned
     // a seat `direct`. Route resolution runs only behind the re-exec.
+    // The re-exec child appends the write-ledger line (it holds the output); this process appends one only for a run it makes itself.
     const rearmed = rearmThroughProxy(process.argv.slice(2));
     if (rearmed !== null) process.exit(rearmed);
-    main(process.argv.slice(2)).then((code) => process.exit(code));
+    const argv = process.argv.slice(2);
+    withWriteLedger(ledgerSpec(argv), () => main(argv)).then((code) => process.exit(code));
   }
 }

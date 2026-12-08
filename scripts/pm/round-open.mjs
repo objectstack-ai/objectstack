@@ -8,7 +8,15 @@
  *   node scripts/pm/round-open.mjs --seat repo:objectstack@ACCOUNT --session session_01… [--own session_01…,…]
  *                                  [--post N] [--intake area:fleet,epic:#N] [--round-minutes 60] [--repo OWNER/NAME]
  *                                  [--json] [--fixture FILE] [--now ISO]
+ *   node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round's `Writes: N · refused: M (…)` line
  *   node scripts/pm/round-open.mjs --self-test          # offline, no network at all
+ *
+ * ## The round's write ledger (section below) lives here too
+ *
+ * The four pm write tools append one line per invocation to the file `PM_WRITE_LEDGER` names, through the ONE writer
+ * here (`withWriteLedger`), and `--writes` prints the line the triage round record must carry. It is a round reading,
+ * so it sits beside the round-open one; this file still writes nothing to GitHub, and appends to the ledger only when
+ * a write tool imports that writer.
  *
  * ## Why this file exists
  *
@@ -67,7 +75,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import {
@@ -82,6 +90,7 @@ import {
   markerMatches,
   readSignatureLine,
   SEAT_MARK_SOURCE,
+  stripSignatureLine,
   seatMark,
   seatTitleAccount,
   seatIntakeKeys,
@@ -488,6 +497,228 @@ export function fixtureGet(fixture, repo) {
 }
 
 // ---------------------------------------------------------------------------
+// The write ledger — one JSON line per write-tool invocation, and the round record's `Writes:` line read off it
+// ---------------------------------------------------------------------------
+//
+// A refused write used to be visible only in the raw output of the tool that refused it, and a round's own output
+// filter could hide that line, so a card the seat believed written was not. `label-write`, `close-cards`,
+// `post-stamped` and `issue-create` each wrap their `main` in `withWriteLedger`: with `PM_WRITE_LEDGER` naming a file,
+// every invocation appends ONE line — `{ at, tool, target, exit, class, dry_run, prescription }`, the prescription
+// being the first refusal line the tool printed. With the variable unset nothing changes and nothing is written.
+// `--self-test` and `--help` never append. A run that re-executes itself through the proxy (`ledgerDelegated`) leaves
+// the line to the child, which holds the real output. The seat names a fresh file per round; `--writes` reads it.
+//
+// The triage round record carries the reader's line (`Writes: N · refused: M (TARGET CLASS: REASON, …)`):
+// `post-stamped` refuses a round record without it (`roundRecordWritesRefusal`), and, with the ledger variable set,
+// one whose line is not the ledger's own reading (`roundRecordLedgerRefusal`) — so the line is pasted, never typed.
+
+export const WRITE_LEDGER_ENV = 'PM_WRITE_LEDGER';
+export const WRITES_KEY = 'Writes:';
+/** A refused row's reason is clipped to this many characters in the `Writes:` line. */
+export const WRITES_REASON_CHARS = 100;
+/** The line the reader prints. The parenthesis is present exactly when M > 0. Stateless (no `g`). */
+export const WRITES_LINE = /^(?:[-*] )?Writes: (\d+) · refused: (\d+)(?: \((.+)\))?$/u;
+/** A line that WRITES the key, however decorated (bullet, bold, backticks), so an unreadable one is told apart from none. */
+const WRITES_KEY_LINE = /^[ \t]*(?:[-*+][ \t]+)?[`*_]*writes[`*_ \t]*:/iu;
+/** The first line of a triage round record after its signature, as the triage seat writes it (`## R1685 round record`). */
+export const ROUND_RECORD_HEADING = /^ {0,3}#{1,6}[ \t]+R\d+[ \t]+round record\b/iu;
+const REFUSAL_LINE = /REFUSED|PREREQUISITE NOT MET|COULD NOT READ|UNCONFIRMED|NOT STORED|TOO LARGE|MISMATCH|FAILED|\bnot an argument\b|\bunrecognised\b/u;
+
+/** The first line of what a tool printed that reads as its refusal or prescription, stamp and step mark stripped; null when none. */
+export function prescriptionLine(lines = []) {
+  const texts = lines.flatMap((l) => String(typeof l === 'string' ? l : l?.text ?? '').split('\n')).map((s) => s.trim()).filter(Boolean);
+  const errs = lines.filter((l) => typeof l === 'object' && l?.stream === 'err').flatMap((l) => String(l.text).split('\n')).map((s) => s.trim()).filter(Boolean);
+  const hit = texts.find((s) => REFUSAL_LINE.test(s)) ?? errs[0] ?? texts.at(-1) ?? null;
+  return hit === null ? null : hit.replace(/^\[[^\]]*\]\s*/u, '').replace(/^[①②③④⑤]\s*/u, '').replace(/\s+/gu, ' ');
+}
+
+/** One ledger line's object. `exits` maps the tool's exit codes to class names; 0 is `ok`, an unnamed one `exit-N`. Pure. */
+export function ledgerEntry({ tool, target, exit, exits = {}, dryRun = false, lines = [], at = new Date(), crash = null }) {
+  const cls = crash !== null ? 'crashed' : exit === 0 ? 'ok' : exits[exit] ?? `exit-${exit}`;
+  return { at: at.toISOString(), tool, target: target ?? null, exit: crash !== null ? null : exit, class: cls, dry_run: Boolean(dryRun), prescription: crash !== null ? String(crash).split('\n')[0] : exit === 0 ? null : prescriptionLine(lines) };
+}
+
+let ledgerHandedOff = false;
+/** Called where a tool re-executes itself (the proxy re-arm): the child appends the line, this process does not. Returns `code`. */
+export function ledgerDelegated(code) {
+  ledgerHandedOff = true;
+  return code;
+}
+
+/**
+ * Run a write tool's `main` under the ledger. `target` may be a function (read after the run). Returns `run()`'s exit,
+ * unchanged. ⛔ The ledger never changes a tool's answer: a line that cannot be appended is said on stderr, naming the
+ * variable (never its value), and the exit stands. A run that throws is appended as `crashed` and the error rethrown.
+ */
+export async function withWriteLedger({ tool, argv = [], target = null, dryRun = false, exits = {} }, run, deps = {}) {
+  const env = deps.env ?? process.env;
+  const path = env[WRITE_LEDGER_ENV];
+  if (!path || argv.some((a) => a === '--self-test' || a === '--help' || a === '-h')) return run();
+  const append = deps.append ?? appendFileSync;
+  const lines = [];
+  const orig = { log: console.log, error: console.error, warn: console.warn };
+  const tee = (stream, fn) => (...a) => {
+    lines.push({ stream, text: a.map(String).join(' ') });
+    fn.apply(console, a);
+  };
+  console.log = tee('out', orig.log);
+  console.error = tee('err', orig.error);
+  console.warn = tee('err', orig.warn);
+  ledgerHandedOff = false;
+  let exit = null;
+  let crash = null;
+  try {
+    exit = await run();
+  } catch (e) {
+    crash = e?.message ?? String(e);
+    throw e;
+  } finally {
+    Object.assign(console, orig);
+    if (!ledgerHandedOff) {
+      let named = null;
+      try {
+        named = typeof target === 'function' ? target() : target;
+      } catch {
+        named = null;
+      }
+      const entry = ledgerEntry({ tool, target: named, exit, exits, dryRun, lines, at: (deps.now ?? (() => new Date()))(), crash });
+      try {
+        append(path, `${JSON.stringify(entry)}\n`, 'utf8');
+      } catch (e) {
+        orig.error(`${tool}: ⚠️ the write ledger was NOT appended (${WRITE_LEDGER_ENV}: ${e?.code ?? e?.message ?? e}) — this invocation is missing from the round's \`${WRITES_KEY}\` line; the exit below stands.`);
+      }
+    }
+  }
+  return exit;
+}
+
+/** The ledger's rows, from its text. A line that does not parse is kept as a refused row, so it cannot vanish. Pure. */
+export function readWriteLedger(text) {
+  return String(text ?? '')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s, i) => {
+      try {
+        const row = JSON.parse(s);
+        if (row && typeof row === 'object' && typeof row.tool === 'string') return row;
+      } catch {
+        /* fall through */
+      }
+      return { tool: 'ledger', target: `line ${i + 1}`, exit: null, class: 'unreadable', dry_run: false, prescription: 'a ledger line that is not one JSON row' };
+    });
+}
+
+const shortTarget = (t) => String(t ?? '(no target)').replace(new RegExp(`^${DEFAULT_SWEEP_REPO.replace(/[./]/gu, '\\$&')}(?=#)`, 'u'), '');
+/** A reason as it may stand in a round record: no stamp (post-stamped would read it as typed), no brace token, no less-than. */
+const safeReason = (s) => {
+  const flat = String(s ?? 'no line printed').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z?/gu, 'TIME').replace(/[{}]/gu, '').replace(/</gu, '‹').replace(/>/gu, '›');
+  return flat.length > WRITES_REASON_CHARS ? `${flat.slice(0, WRITES_REASON_CHARS - 1)}…` : flat;
+};
+
+/** The round record's line: writes (dry runs excluded), then every write that did not exit 0, each with its class and reason. Pure. */
+export function writesLine(rows = []) {
+  const writes = rows.filter((r) => !r.dry_run);
+  const refused = writes.filter((r) => r.exit !== 0);
+  const items = refused.map((r) => `${shortTarget(r.target)} ${r.class}: ${safeReason(r.prescription)}`);
+  return `${WRITES_KEY} ${writes.length} · refused: ${refused.length}${items.length ? ` (${items.join(', ')})` : ''}`;
+}
+
+/** The `Writes:` line a body carries: `absent`, `read` ({ line, writes, refused }), or `unreadable` (the key written, the grammar not). Pure. */
+export function parseWritesLine(body) {
+  const lines = String(body ?? '').split(/\r?\n/u);
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/u, '');
+    const m = WRITES_LINE.exec(line);
+    if (!m) continue;
+    const writes = Number(m[1]);
+    const refused = Number(m[2]);
+    if (refused > writes || (refused > 0) !== (m[3] !== undefined)) return { state: 'unreadable', line };
+    return { state: 'read', line: line.replace(/^[-*] /u, ''), writes, refused };
+  }
+  const keyed = lines.find((l) => WRITES_KEY_LINE.test(l));
+  return keyed === undefined ? { state: 'absent' } : { state: 'unreadable', line: keyed.trim() };
+}
+
+/** Is this body a triage round record: a triage seat's signature, then a `## R<n> round record` heading? Pure. */
+export function isTriageRoundRecord(body) {
+  const sig = readSignatureLine(body);
+  if (!sig || String(sig.lane).toLowerCase() !== 'triage') return false;
+  const first = stripSignatureLine(body).split(/\r?\n/u).find((l) => l.trim() !== '') ?? '';
+  return ROUND_RECORD_HEADING.test(first);
+}
+
+/** Why a triage round record cannot be written for its `Writes:` line (`missing` / `unreadable`), or null. Every other body: null. Pure. */
+export function roundRecordWritesRefusal(body) {
+  if (!isTriageRoundRecord(body)) return null;
+  const w = parseWritesLine(body);
+  return w.state === 'read' ? null : { kind: w.state === 'absent' ? 'missing' : 'unreadable', line: w.line ?? null };
+}
+
+/**
+ * With `PM_WRITE_LEDGER` set, a triage round record whose `Writes:` line is not the ledger's reading right now is
+ * refused (`mismatch`); a ledger file not created yet reads as no write this round. Unset, or not a round record: null.
+ */
+export function roundRecordLedgerRefusal(body, deps = {}) {
+  const env = deps.env ?? process.env;
+  const path = env[WRITE_LEDGER_ENV];
+  if (!path || !isTriageRoundRecord(body)) return null;
+  const w = parseWritesLine(body);
+  if (w.state !== 'read') return null;
+  let text = '';
+  try {
+    text = (deps.read ?? ((p) => readFileSync(p, 'utf8')))(path);
+  } catch (e) {
+    if (e?.code !== 'ENOENT') return { kind: 'ledger-unread', got: w.line, want: null, why: e?.code ?? e?.message ?? String(e) };
+  }
+  const want = writesLine(readWriteLedger(text));
+  return want === w.line ? null : { kind: 'mismatch', got: w.line, want };
+}
+
+/** The refusal a writer prints for either round-record reading. */
+export function roundRecordWritesText(refusal, { tool = 'post-stamped' } = {}) {
+  const how = `run \`node scripts/pm/round-open.mjs --writes\` (it reads \`${WRITE_LEDGER_ENV}\`) and paste the line it prints, alone on a line of the record`;
+  const head = `${tool}: REFUSED — a triage round record`;
+  if (refusal.kind === 'missing') return `${head} with no \`${WRITES_KEY}\` line. Nothing was written.\n  The record says how many writes this round made and which were refused: ${how}.`;
+  if (refusal.kind === 'unreadable') return `${head} whose \`${WRITES_KEY}\` line the reader cannot read: \`${refusal.line}\`. Nothing was written.\n  The line is the reader's output, never typed: ${how}.`;
+  if (refusal.kind === 'ledger-unread') return `${head}, and the ledger \`${WRITE_LEDGER_ENV}\` names could not be read (${refusal.why}). Nothing was written.\n  Fix the file, or unset the variable for a round that kept no ledger.`;
+  return `${head} whose \`${WRITES_KEY}\` line is not the ledger's reading. Nothing was written.\n  record: ${refusal.got}\n  ledger: ${refusal.want}\n  A write landed or was refused after the line was taken: ${how} again.`;
+}
+
+/** `--writes [--ledger FILE]`: print the round's line. Exit 0, or 2 on usage (no ledger named). */
+export function writesMain(argv, deps = {}) {
+  const env = deps.env ?? process.env;
+  let file = null;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--writes') continue;
+    if (a === '--ledger' && i + 1 < argv.length) file = argv[++i];
+    else if (a.startsWith('--ledger=')) file = a.slice('--ledger='.length);
+    else {
+      console.error(`round-open: \`${a}\` is not an argument --writes takes (only --ledger FILE)`);
+      return EXIT_USAGE;
+    }
+  }
+  file = file || env[WRITE_LEDGER_ENV] || null;
+  if (!file) {
+    console.error(`round-open: --writes needs a ledger: set ${WRITE_LEDGER_ENV} for the round, or pass --ledger FILE`);
+    return EXIT_USAGE;
+  }
+  let text = '';
+  try {
+    text = (deps.read ?? ((p) => readFileSync(p, 'utf8')))(file);
+  } catch (e) {
+    if (e?.code !== 'ENOENT') {
+      console.error(`round-open: the ledger could not be read (${e?.code ?? e?.message ?? e})`);
+      return EXIT_PREREQUISITE;
+    }
+    console.error('round-open: the ledger file does not exist yet — no write this round has appended to it.');
+  }
+  console.log(writesLine(readWriteLedger(text)));
+  return EXIT_CLEAR;
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
@@ -497,6 +728,7 @@ const USAGE = [
   '  node scripts/pm/round-open.mjs --seat LANE@ACCOUNT --session SESSION [--own SESSION,…] [--post N]   (an old LANE#N still reads)',
   '                                 [--intake area:NAME,epic:#N] [--round-minutes N] [--repo OWNER/NAME]',
   '                                 [--json] [--fixture FILE] [--now ISO]',
+  '  node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round record\'s `Writes:` line, read off PM_WRITE_LEDGER',
   '  node scripts/pm/round-open.mjs --self-test',
   '',
   '  --seat    this executing seat (repo:NAME@ACCOUNT, epic:#N@ACCOUNT; an old repo:NAME#N or epic:#N#k still reads); the director and the review chains hold no round mutex.',
@@ -559,6 +791,7 @@ export function parseArgs(argv) {
 }
 
 export function main(argv, deps = {}) {
+  if (argv.includes('--writes')) return writesMain(argv, deps);
   const parsed = parseArgs(argv);
   if (parsed.error) {
     console.error(`round-open: ${parsed.error}`);
@@ -608,8 +841,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
   'the CLI: usage, exits and the footer': 9,
+  'the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals': 16,
 });
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 7;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -617,6 +851,20 @@ const battery = (name) => {
   openBattery = name;
 };
 let selfTestReachedVerdict = false;
+
+const quietAsync = async (fn) => {
+  const log = console.log;
+  const err = console.error;
+  const out = [];
+  console.log = (...a) => out.push(a.join(' '));
+  console.error = (...a) => out.push(a.join(' '));
+  try {
+    return { code: await fn(), out: out.join('\n') };
+  } finally {
+    console.log = log;
+    console.error = err;
+  }
+};
 
 const quiet = (fn) => (...args) => {
   const log = console.log;
@@ -632,7 +880,7 @@ const quiet = (fn) => (...args) => {
   }
 };
 
-export function selfTest() {
+export async function selfTest() {
   const cases = [];
   const t = (name, actual, expected = true) => {
     const key = openBattery ?? UNATTRIBUTED_BATTERY;
@@ -798,6 +1046,61 @@ export function selfTest() {
     t('a post title naming no intake is a gap naming --intake; --intake supplies it', [noIntake.v.exit, noIntake.gaps[0]?.includes('--intake'), run({ issues: [{ ...POST, title: '[PM seat] repo:objectstack · seat 8 — 🟢' }], comments: { 37865: [] } }, { intake: ['area:fleet'] }).v.exit], [EXIT_INCOMPLETE, true, EXIT_CLEAR]);
   }
 
+  battery('the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals');
+  {
+    const L = 'scratch/round.jsonl';
+    const env = { [WRITE_LEDGER_ENV]: L };
+    const appended = [];
+    const append = (p, line) => appended.push([p, line]);
+    const refusing = async () => {
+      console.log('[2026-12-08T02:19Z] ① 取现集 — o/r#40245 (open)');
+      console.log('[2026-12-08T02:19Z] ② REFUSED — the target parks the card in `pm:queue` and still assigns it to `os-bob`');
+      return 2;
+    };
+    const run1 = await quietAsync(() => withWriteLedger({ tool: 'label-write', argv: ['--issue', '40245'], target: 'objectstack-ai/objectstack#40245', exits: { 2: 'refused' } }, refusing, { env, append, now: () => new Date('2026-12-08T02:19:30Z') }));
+    const row = JSON.parse(appended[0]?.[1] ?? '{}');
+    t('⭐ a refused invocation appends ONE line: tool, target, exit, class, and the refusal line with stamp and step mark stripped', [run1.code, appended.length, appended[0]?.[0], row.tool, row.target, row.exit, row.class, row.dry_run, row.prescription], [2, 1, L, 'label-write', 'objectstack-ai/objectstack#40245', 2, 'refused', false, 'REFUSED — the target parks the card in `pm:queue` and still assigns it to `os-bob`']);
+    t('…and the tool\'s own output still reaches the console unchanged (teed, never swallowed)', run1.out.includes('② REFUSED'), true);
+    appended.length = 0;
+    const unset = await quietAsync(() => withWriteLedger({ tool: 'label-write', argv: [], target: 'x#1' }, async () => 2, { env: {}, append }));
+    const selfTestRun = await quietAsync(() => withWriteLedger({ tool: 'label-write', argv: ['--self-test'], target: 'x#1' }, async () => 0, { env, append }));
+    t('⛔ the variable unset: nothing appended and the exit unchanged; --self-test never appends', [unset.code, selfTestRun.code, appended.length], [2, 0, 0]);
+    const delegated = await quietAsync(() => withWriteLedger({ tool: 'post-stamped', argv: [], target: 'x#1' }, async () => ledgerDelegated(4), { env, append }));
+    t('a run handed to its re-exec child (`ledgerDelegated`) appends nothing here — the child holds the output', [delegated.code, appended.length], [4, 0]);
+    const broken = await quietAsync(() => withWriteLedger({ tool: 'issue-create', argv: [], target: 'x#new' }, async () => 0, { env, append: () => { throw Object.assign(new Error('no'), { code: 'EACCES' }); } }));
+    t('⛔ an unwritable ledger never moves the answer: exit 0 stands, one stderr line names the variable and ⛔ never its value', [broken.code, broken.out.includes(WRITE_LEDGER_ENV), broken.out.includes(L)], [0, true, false]);
+    let thrown = null;
+    try {
+      await quietAsync(() => withWriteLedger({ tool: 'close-cards', argv: [], target: 'x#2' }, async () => { throw new Error('boom'); }, { env, append }));
+    } catch (e) {
+      thrown = e.message;
+    }
+    t('a run that throws is appended as `crashed` and the error rethrown', [thrown, JSON.parse(appended[0]?.[1] ?? '{}').class], ['boom', 'crashed']);
+    const rows = readWriteLedger([
+      JSON.stringify({ tool: 'label-write', target: 'objectstack-ai/objectstack#40245', exit: 2, class: 'refused', dry_run: false, prescription: 'REFUSED — parked and assigned' }),
+      JSON.stringify({ tool: 'post-stamped', target: 'objectstack-ai/objectstack#39279', exit: 0, class: 'ok', dry_run: false, prescription: null }),
+      JSON.stringify({ tool: 'post-stamped', target: 'o/r#9', exit: 2, class: 'refused', dry_run: true, prescription: 'x' }),
+      JSON.stringify({ tool: 'label-write', target: 'objectui#3', exit: 2, class: 'refused', dry_run: false, prescription: 'set by `a` at 2026-12-08T05:08Z {{NOW}} <b>' }),
+      'not json',
+    ].join('\n'));
+    const line = writesLine(rows);
+    t('⭐ the line counts writes (dry runs excluded) and names every refusal; the board\'s own repo prints as a bare #N', line.startsWith('Writes: 4 · refused: 3 (#40245 refused: REFUSED — parked and assigned, objectui#3 refused: '), true);
+    t('…a reason carries no stamp, no brace token and no less-than (post-stamped would refuse or eat them); an unparsable ledger line is a refused row', [line.includes('2026-12-08T05:08Z'), line.includes('{{'), line.includes('<'), line.includes('TIME'), line.endsWith('line 5 unreadable: a ledger line that is not one JSON row)')], [false, false, false, true, true]);
+    t('an empty ledger reads `Writes: 0 · refused: 0`, with no parenthesis', writesLine([]), 'Writes: 0 · refused: 0');
+    t('the parser reads its own output back, bulleted or not, and refuses a typed variant', [parseWritesLine(`x\n${line}`).state, parseWritesLine('- Writes: 2 · refused: 0').writes, parseWritesLine('- **Writes:** 3, none refused').state, parseWritesLine('Writes: 2 · refused: 1').state, parseWritesLine('Writes: 1 · refused: 2 (a, b)').state, parseWritesLine('no key here').state], ['read', 2, 'unreadable', 'unreadable', 'unreadable', 'absent']);
+    const SIGT = `triage@hotlong · hotlong · ${ME}`;
+    const rec = (extra) => `${SIGT}\n\n## R1686 round record\n\n{{NOW}} · main \`abc1234\`\n${extra}`;
+    t('⭐ a triage round record with no `Writes:` line is refused (`missing`); an unreadable one (`unreadable`); the pasted line passes', [roundRecordWritesRefusal(rec('- **Mutex:** clear'))?.kind, roundRecordWritesRefusal(rec('- **Writes:** 4'))?.kind, roundRecordWritesRefusal(rec('Writes: 0 · refused: 0'))], ['missing', 'unreadable', null]);
+    t('⛔ not a round record: another lane\'s record, a triage audit comment, an unsigned heading — untouched', [roundRecordWritesRefusal(`repo:objectstack@os-bob · os-bob · ${ME}\n\n## R12 round record`), roundRecordWritesRefusal(`${SIGT}\n\nTriage: lands in area:fleet`), roundRecordWritesRefusal('## R390 round record (objectstack) · triage seat')], [null, null, null]);
+    const reads = (text) => () => text;
+    t('⭐ with the ledger set, a line that is not the ledger\'s reading is `mismatch`, naming both; the ledger\'s own line passes', [roundRecordLedgerRefusal(rec('Writes: 0 · refused: 0'), { env, read: reads(rows.length ? [JSON.stringify(rows[1])].join('\n') : '') })?.kind, roundRecordLedgerRefusal(rec('Writes: 1 · refused: 0'), { env, read: reads(JSON.stringify(rows[1])) })], ['mismatch', null]);
+    t('…a ledger not created yet is no write this round; the variable unset checks nothing', [roundRecordLedgerRefusal(rec('Writes: 0 · refused: 0'), { env, read: () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } }), roundRecordLedgerRefusal(rec('Writes: 9 · refused: 0'), { env: {} })], [null, null]);
+    t('each refusal text says nothing was written and names the reader to run', ['missing', 'unreadable', 'mismatch', 'ledger-unread'].every((kind) => { const x = roundRecordWritesText({ kind, line: 'Writes: x', got: 'a', want: 'b', why: 'EACCES' }); return x.includes('REFUSED') && x.includes('Nothing was written') && (kind === 'ledger-unread' || x.includes('round-open.mjs --writes')); }), true);
+    const cli = quiet(main)(['--writes', '--ledger', L], { read: reads(JSON.stringify(rows[0])) });
+    const noLedger = quiet(main)(['--writes'], { env: {} });
+    t('the CLI: `--writes --ledger FILE` prints the line (exit 0); with no ledger named it is usage (2)', [cli.code, cli.out, noLedger.code], [EXIT_CLEAR, 'Writes: 1 · refused: 1 (#40245 refused: REFUSED — parked and assigned)', EXIT_USAGE]);
+  }
+
   const failed = cases.filter((x) => !x.ok);
   for (const f of failed) console.error(`  ✗ ${f.name} — ${f.detail}`);
   const floor = [];
@@ -821,7 +1124,7 @@ export function selfTest() {
 
 if (isEntrypoint(import.meta.url)) {
   if (process.argv.includes('--self-test')) {
-    const code = selfTest();
+    const code = await selfTest();
     if (!selfTestReachedVerdict) {
       console.error('✗ round-open self-test: selfTest() returned without reaching its verdict — not a pass.');
       process.exit(1);

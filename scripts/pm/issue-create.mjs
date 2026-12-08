@@ -151,6 +151,7 @@ import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { KIND_ISSUE, KIND_RULE_AWAITING_MERGE_PR_ONLY, classifyHttp, refuseKindLabels } from './label-write.mjs';
 import { NORTH_STAR_AREA_RULE, NORTH_STAR_PATH, NORTH_STAR_REPOS, northStarAreas, readNorthStarFile } from './first-touch-sweep.mjs';
 import { EXIT_WRITE_PACE_REFUSED, isWriteMethod, noteResponse, paceWrite, releaseWriteLease } from './write-pace.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const API = 'https://api.github.com';
@@ -1054,15 +1055,26 @@ export async function main(argv) {
     return EXIT_OK;
   }
   const rearmed = rearmThroughProxy(argv);
-  if (rearmed !== null) return rearmed;
+  if (rearmed !== null) return ledgerDelegated(rearmed);
   const result = await createIssue(plan);
   for (const line of result.lines) console.error(line);
   if (opts.json && result.number !== null) console.log(JSON.stringify({ number: result.number, html_url: result.url, author: result.author, repo: plan.repo, transport: result.transport ?? null, relay_run: result.relay?.run?.url ?? null }));
   return result.exitCode;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`); a function, as imported exits are. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_READ_BACK_MISMATCH]: 'read-back-mismatch', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed', [EXIT_WRITE_PACE_REFUSED]: 'write-pace-refused' });
+
+/** The ledger line for one command line: the target is `owner/name#new` — the number exists only once the card does. */
+export function ledgerSpec(argv, env = process.env) {
+  const opts = parseArgs(argv);
+  const repo = opts.repo ? String(opts.repo).trim() : resolveSweepRepo(env).repo;
+  return { tool: 'issue-create', argv, exits: ledgerExits(), dryRun: Boolean(opts.dryRun), target: `${repo}#new` };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\n✗ issue-create self-test: selfTest() returned without reaching its verdict, so no success line was\n' +

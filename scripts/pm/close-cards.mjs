@@ -329,6 +329,7 @@ import {
   verdictIsClean,
 } from './label-write.mjs';
 import { isWriteMethod, noteResponse, paceWrite, releaseWriteLease } from './write-pace.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 import {
   EXIT_NOT_STORED as POST_STAMPED_EXIT_NOT_STORED,
   PLATFORM_COMMENT_FOOTER,
@@ -2672,7 +2673,7 @@ export async function main(argv) {
   }
 
   const relayed = rearmThroughProxy(argv);
-  if (relayed !== null) return relayed;
+  if (relayed !== null) return ledgerDelegated(relayed);
 
   const result = await runCloseCards(
     {
@@ -2688,8 +2689,29 @@ export async function main(argv) {
   return result.exit;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`); a function, as imported exits are. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_HALF_WRITE]: 'half-write', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed' });
+
+/** The ledger line for one command line: ONE line per invocation, its target the plan's cards (`owner/name#a,#b`), else the plan path. */
+export function ledgerSpec(argv, { readFile = (p) => readFileSync(p, 'utf8') } = {}) {
+  const parsed = parseCliOptions(argv);
+  const target = () => {
+    if (!parsed.ok) return null;
+    const { repo } = parsed.options;
+    try {
+      const plan = parsePlan(readFile(parsed.options.plan), { baseDir: dirname(resolve(parsed.options.plan)) });
+      if (plan.ok && plan.rows.length > 0) return `${repo}#${plan.rows.map((r) => r.issue).join(',#')}`;
+    } catch {
+      /* the plan path names it */
+    }
+    return `${repo} plan ${parsed.options.plan}`;
+  };
+  return { tool: 'close-cards', argv, exits: ledgerExits(), dryRun: Boolean(parsed.ok && parsed.options.dryRun), target };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\nFAIL close-cards self-test: selfTest() returned without reaching its verdict, so no success line\n' +

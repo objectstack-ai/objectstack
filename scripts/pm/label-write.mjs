@@ -477,6 +477,7 @@ import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, sizeLimbFire
 import { quoteLine, readClause2Line } from './clause2-line.mjs';
 import { DOGFOOD_LANE_APP, DOGFOOD_LANE_CHECK, DOGFOOD_LANE_CHECK_PAGE_CAP, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict, readDogfoodLane } from './land-dogfood-lane.mjs';
 import { RELAY_COMMENT_AUTHOR } from './fleet-write/ops.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, narrowedReading, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict } from './check-governed-queue-guard.mjs';
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
@@ -4376,7 +4377,7 @@ export async function main(argv) {
   }
 
   const relayed = rearmThroughProxy(argv);
-  if (relayed !== null) return relayed;
+  if (relayed !== null) return ledgerDelegated(relayed);
 
   const result = parsed.options.release ? await runRelease(parsed.options, {}) : await runLabelWrite(parsed.options, {});
   if (parsed.options.json) {
@@ -4405,8 +4406,20 @@ export async function main(argv) {
   return result.exit;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`). A function, ⛔ never a
+ * top-level constant: some exits are imported across the dispatch/post-stamped cycle and are not initialised at load. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_READ_BACK_MISMATCH]: 'read-back-mismatch', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed', [EXIT_HANDOFF_OWED]: 'handoff-owed' });
+
+/** The ledger line's target and dry-run flag for one command line: `owner/name#N`, or null when it does not parse. */
+export function ledgerSpec(argv) {
+  const preflight = argv.some((a) => a === '--preflight' || a.startsWith('--preflight='));
+  const parsed = preflight ? null : parseOptions(argv);
+  return { tool: 'label-write', argv, exits: ledgerExits(), dryRun: preflight || Boolean(parsed?.options?.dryRun), target: parsed?.ok ? `${parsed.options.repo}#${parsed.options.issue}` : null };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\n✗ label-write self-test: selfTest() returned without reaching its verdict, so no success line was\n' +
