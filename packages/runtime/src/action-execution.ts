@@ -6383,6 +6383,29 @@ export interface ActionHandlerOwnerRefusal {
     message: string;
 }
 
+/**
+ * One declaration that could own a handler entry: the declaration, the object
+ * key it is declared under, and the package whose item it is
+ * ({@link actionDeclaringPackage}; `undefined` for no known package).
+ */
+interface HandlerOwnerCandidate { action: any; objectName: string; declaringPackage?: string }
+
+/** One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with the owner label of each. */
+interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined> }
+
+/** Read {@link HandlerListing} from `listRegisteredActions(options)`. */
+function readHandlerListing(ql: any, options?: { packageId: string }): HandlerListing {
+    const entries = new Set<string>();
+    const ownerOf = new Map<string, string | undefined>();
+    const listing = (options === undefined ? ql.listRegisteredActions() : ql.listRegisteredActions(options)) as
+        Array<{ objectName: string; actionName: string; package?: string }> | undefined;
+    for (const row of listing ?? []) {
+        entries.add(`${row.objectName}:${row.actionName}`);
+        ownerOf.set(`${row.objectName}:${row.actionName}`, row.package);
+    }
+    return { entries, ownerOf };
+}
+
 /** The one protocol verb {@link collectHandlerOwnerCandidates} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
 type HandlerOwnerListingRead = Partial<Pick<MetadataProtocol, 'getMetaItems'>>;
 
@@ -6411,7 +6434,7 @@ async function collectHandlerOwnerCandidates(
     deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
     args: { ql: any; entryObjectKey: string; routedObjectName: string; routedObject?: any; envId?: string },
-): Promise<{ rows: Array<{ action: any; objectName: string }>; planeError?: unknown }> {
+): Promise<{ rows: HandlerOwnerCandidate[]; planeError?: unknown }> {
     const { ql, entryObjectKey, routedObjectName, routedObject, envId } = args;
     const protocol = await deps.resolveService(requestContext, 'protocol', envId) as HandlerOwnerListingRead | undefined;
     const meta = await deps.resolveService(requestContext, 'metadata', envId);
@@ -6455,16 +6478,18 @@ async function collectHandlerOwnerCandidates(
         ...await fromPlane(async () => (await mergedListing('action')) ?? (await meta?.loadMany?.('action'))),
     ];
 
-    const rows: Array<{ action: any; objectName: string }> = [];
+    const rows: HandlerOwnerCandidate[] = [];
     for (const obj of objects) {
         const objectName: unknown = obj?.name;
         if (typeof objectName !== 'string' || objectName === '') continue;
         for (const action of Array.isArray(obj?.actions) ? obj.actions : []) {
-            if (action && typeof action.name === 'string') rows.push({ action, objectName });
+            if (action && typeof action.name === 'string') rows.push({ action, objectName, declaringPackage: actionDeclaringPackage(action, obj) });
         }
     }
     for (const action of standalone) {
-        if (action && typeof action.name === 'string') rows.push({ action, objectName: standaloneActionOwnerKey(action) });
+        if (action && typeof action.name === 'string') {
+            rows.push({ action, objectName: standaloneActionOwnerKey(action), declaringPackage: actionDeclaringPackage(action, undefined) });
+        }
     }
     return planeError === undefined ? { rows } : { rows, planeError };
 }
@@ -6633,13 +6658,48 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
         return typeof declared !== 'string' || declared === '' || declared === dispatchedPackage;
     };
 
-    const owners = new Map<string, { action: any; objectName: string }[]>();
+    // A declaration owns the dispatched handler only when ITS OWN dispatch
+    // reaches that handler — read in the listing that dispatch reads, never in
+    // this call's alone. Its own call reads the listing of its own package
+    // (a call naming that package) or the unqualified listing (a call naming
+    // none); this call's listing is its own too when it names no package, the
+    // declaration's package, or a coordinate a declaration of no known package
+    // may be attributed to. In a listing other than this call's, the entry it
+    // reaches must also hold the same handler (its owner label), so a
+    // same-keyed handler of another holder is not mistaken for this one.
+    const dispatchedLabel = packageOf.get(entry);
+    let unqualified: HandlerListing | undefined;
+    const packageListings = new Map<string, HandlerListing>();
+    const reachesSameHandler = (listing: HandlerListing, row: HandlerOwnerCandidate, keys: string[]): boolean => {
+        const reached = reachedHandlerEntry(listing.entries, row.objectName, keys);
+        return reached === entry && listing.ownerOf.get(reached) === dispatchedLabel;
+    };
+    const ownDispatchReaches = (row: HandlerOwnerCandidate): boolean => {
+        const keys = resolveActionHandlerKeys(row.action);
+        const declared = row.declaringPackage === undefined || row.declaringPackage === '' || row.declaringPackage === 'sys_metadata'
+            ? undefined
+            : row.declaringPackage;
+        if ((packageId === undefined || declared === undefined || declared === packageId)
+            && reachedHandlerEntry(registered, row.objectName, keys) === entry) return true;
+        if (packageId !== undefined) {
+            unqualified ??= readHandlerListing(ql);
+            if (reachesSameHandler(unqualified, row, keys)) return true;
+        }
+        if (declared === undefined || declared === packageId) return false;
+        let own = packageListings.get(declared);
+        if (own === undefined) {
+            own = readHandlerListing(ql, { packageId: declared });
+            packageListings.set(declared, own);
+        }
+        return reachesSameHandler(own, row, keys);
+    };
+    const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {
         const identity = `${row.objectName}:${row.action.name}`;
         if (identity === invokedIdentity) continue;
         if (!ownsDispatched(row)) continue;
         if (!dispatchesThroughHandlerRegistry(row.action)) continue;
-        if (reachedHandlerEntry(registered, row.objectName, resolveActionHandlerKeys(row.action)) !== entry) continue;
+        if (!ownDispatchReaches(row)) continue;
         const copies = owners.get(identity) ?? [];
         copies.push(row);
         owners.set(identity, copies);
