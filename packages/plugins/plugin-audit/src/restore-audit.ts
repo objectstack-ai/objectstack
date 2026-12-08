@@ -215,16 +215,27 @@ export function installRestoreAudit(engine: unknown, opts: { logger?: RestoreAud
     }
   };
 
+  /** Recording never fails the restore, nor replaces the error a restore answers with. */
+  const recordSafely = async (result: unknown, caller: RestoreCaller | undefined): Promise<void> => {
+    try {
+      await record(result, caller);
+    } catch (err) {
+      const first = restoredRecordsOf(result)[0];
+      if (first) reportWriteFailure(first, err);
+    }
+  };
+
   e.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
     if (opCtx?.operation !== RESTORE_OPERATION) return next();
     try {
       await next();
     } catch (err) {
       // Landed with a stale roll-up: its rows are back, so they are recorded.
-      if (isSummaryRecomputeRefusal(err)) await record({ rows: (err as any).written, entryId: undefined }, opCtx?.context);
+      // `written` IS the restore result the call would have answered (entry id included).
+      if (isSummaryRecomputeRefusal(err)) await recordSafely((err as { written?: unknown }).written, opCtx?.context);
       throw err;
     }
-    await record(opCtx?.result, opCtx?.context);
+    await recordSafely(opCtx?.result, opCtx?.context);
   });
   installedEngines.add(e as object);
   return true;

@@ -30,6 +30,23 @@ import { AUDIT_EXCLUDED_OBJECTS } from './audit-writers.js';
 import type { CommentAccessEngine, CommentReadMiddlewareCtx } from './comment-access-hooks.js';
 import type { ParentObjectReadAdmissionSource, ParentRecordGateEngine } from './parent-record-read-gate.js';
 
+/** Evaluates the outside-class predicate's own shape ($and / $or / $ne / $nin / equality); any other operator is refused. */
+function rowMatches(row: Record<string, unknown>, where: Record<string, any>): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    if (key === '$and') return (value as any[]).every((w) => rowMatches(row, w));
+    if (key === '$or') return (value as any[]).some((w) => rowMatches(row, w));
+    if (key.startsWith('$')) throw new Error(`rowMatches: unsupported combinator ${key}`);
+    if (value !== null && typeof value === 'object') {
+      return Object.entries(value).every(([op, operand]) => {
+        if (op === '$ne') return row[key] !== operand;
+        if (op === '$nin') return !(operand as unknown[]).includes(row[key]);
+        throw new Error(`rowMatches: unsupported operator ${op}`);
+      });
+    }
+    return value === null ? row[key] === null || row[key] === undefined : row[key] === value;
+  });
+}
+
 const DENY = { id: '__audit_log_parent_denied__' };
 const silentLogger = () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn() });
 type Mw = (ctx: CommentReadMiddlewareCtx, next: () => Promise<void>) => Promise<void>;
@@ -179,6 +196,13 @@ describe('installAuditLogReadVisibility — the bounded probe (an engine that ca
     expect((await read(mw)).where).toEqual({
       $or: [{ object_name: 'crm_case', record_id: { $in: ['c1'] } }, OUTSIDE],
     });
+  });
+
+  it('a restore row with no record id is NOT in the outside class (it names a record, so it is never shown unscoped)', () => {
+    const row = { action: 'restore', object_name: 'crm_case', record_id: '' };
+    expect(rowMatches(row, ledgerRowAboutNoRecordWhere())).toBe(false);
+    // control: an action about no record with the same empty id stays in the outside class
+    expect(rowMatches({ ...row, action: 'config_change' }, ledgerRowAboutNoRecordWhere())).toBe(true);
   });
 
   it('the rows about no record are kept by the predicate, never by a stored id the scan saw', async () => {

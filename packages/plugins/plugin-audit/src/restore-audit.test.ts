@@ -126,6 +126,45 @@ describe('restore audit (#40300)', () => {
     expect(inserted).toEqual([]);
   });
 
+  it('a restore that landed with a stale roll-up still records its rows, keeps the entry id, and rethrows', async () => {
+    const { engine, inserted } = engineDouble({ biz_company: [{ id: 'c1', organization_id: 'org_record' }] });
+    installRestoreAudit(engine);
+    // The engine's SummaryRecomputeError: `written` IS the restore result the call would have answered.
+    const refusal = Object.assign(new Error('roll-up stale'), {
+      code: 'ERR_SUMMARY_RECOMPUTE',
+      written: { entryId: 'bin_3', object: 'biz_company', recordId: 'c1', rows: [{ object: 'biz_company', id: 'c1' }] },
+    });
+    await expect(
+      engine.dispatch({ operation: 'restore', object: 'biz_company', context: caller }, async () => {
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0].row).toMatchObject({ action: 'restore', object_name: 'biz_company', record_id: 'c1', tenant_id: 'org_record' });
+    expect(JSON.parse(inserted[0].row.metadata)).toEqual({ event: 'recycle_bin.restore', entry_id: 'bin_3' });
+  });
+
+  it('a recording step that throws before the insert never fails the restore, nor masks a stale-roll-up refusal', async () => {
+    const { engine } = engineDouble();
+    engine.getSchema = () => {
+      throw new Error('schema registry down');
+    };
+    installRestoreAudit(engine);
+    const answer = await engine.dispatch({ operation: 'restore', object: 'biz_company', context: caller }, async () => ({
+      rows: [{ object: 'biz_company', id: 'c1' }],
+    }));
+    expect(answer).toMatchObject({ rows: [{ object: 'biz_company', id: 'c1' }] });
+    const refusal = Object.assign(new Error('roll-up stale'), {
+      code: 'ERR_SUMMARY_RECOMPUTE',
+      written: { entryId: 'bin_4', rows: [{ object: 'biz_company', id: 'c1' }] },
+    });
+    await expect(
+      engine.dispatch({ operation: 'restore', object: 'biz_company', context: caller }, async () => {
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+  });
+
   it('a failed ledger insert never fails the restore', async () => {
     const { engine } = engineDouble();
     engine.insert = async () => {
