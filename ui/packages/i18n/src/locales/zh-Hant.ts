@@ -441,6 +441,7 @@ const zhHant = {
       genericBody: '通知自身的正文',
       genericTopic: '傳送時所用的主題',
       genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+      senderAvatar: '僅在 HTML 郵件中顯示觸發通知者的頭像。其他場合、無人觸發或頭像不合要求、收件人無權檢視時為空。',
     },
     quietHours: {
       timeZone: '時區',
