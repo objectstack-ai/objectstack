@@ -30,7 +30,7 @@ import type {
  * database for as long as those rows live. ADR-0043's storage axis is that the
  * database holds no usable link (`sys_approval_token` stores digests only),
  * and a raw link here is a usable link at rest. The shape is closed so that a
- * call site handing one over does not compile; {@link ApprovalService.issueActionTokens}
+ * call site handing one over does not compile; `ApprovalService.issueActionTokens`
  * says where a raw token may travel instead.
  */
 export type ApprovalNotificationPayload = {
@@ -78,7 +78,7 @@ export function approvalNotice(text: ApprovalNotificationText): {
  *  - a notice about a record — the record (`about`) and the sentence built
  *    around the name each recipient reads for it (`text`). The name is the
  *    recipient's to read (ruling A′): the record's title as they may read it,
- *    else its id ({@link ApprovalService.subjectNamesFor}), so the sentence is
+ *    else its id (`ApprovalService.subjectNamesFor`), so the sentence is
  *    built once per name, never once for everyone.
  */
 export type ApprovalNoticeInput =
