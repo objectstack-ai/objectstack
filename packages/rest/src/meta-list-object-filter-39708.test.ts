@@ -495,7 +495,7 @@ describe('[#39708] every spelling the list is read under answers as its canonica
             'ai_contexts', 'assignment_rules', 'email_templates', 'external_catalogs', 'externalCatalogs', 'fields',
             'knowledge_sources', 'object_extensions', 'objectExtensions', 'picklistExtensions', 'picklist_extensions',
             'seeds', 'sharing_rules', 'translations',
-        ]);
+        ].sort());
     });
 
     const PROBES: Record<string, string>[] = [
