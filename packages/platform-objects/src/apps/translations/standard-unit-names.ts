@@ -17,9 +17,28 @@
  *
  * A pin test holds every locale below to exactly the codes of
  * `STANDARD_UNITS`.
+ *
+ * ## Staleness (objectstack#37472)
+ *
+ * The names sit in `messages`, which the bundles' recorded-hash mechanism
+ * (`source-hash.ts`, #8765 Option B) does not walk, so they get the same rule
+ * here, by the same hash function: each translated name records the digest of
+ * the English base it was translated from
+ * ({@link STANDARD_UNIT_NAMES_TRANSLATED_FROM}). When `STANDARD_UNIT_NAMES`
+ * moves a name, the recorded digest disagrees with the current base and that
+ * locale serves the English base in its place, which is what a missing
+ * translation already serves; a code with no recorded digest is
+ * legacy-trusted. Recovery is per locale: re-translate the name AND record the
+ * new digest for that locale alone in
+ * {@link STANDARD_UNIT_NAMES_RETRANSLATED_FROM}.
+ *
+ * ⚠️ Do not "fix" a stale name by refreshing a digest alone: that records that
+ * the translation was made from the current base, the false claim this exists
+ * to catch.
  */
 
 import { STANDARD_UNIT_NAMES } from '@objectstack/spec/data';
+import { hashSource } from './source-hash.js';
 
 /** The `messages` key of a standard unit code's name. */
 export function standardUnitMessageKey(code: string): string {
@@ -461,11 +480,96 @@ export const STANDARD_UNIT_NAME_TRANSLATIONS: Readonly<Record<string, Readonly<R
 };
 
 /**
- * The `messages` entries of one platform bundle locale: the English base for
- * `en`, the translated names otherwise.
+ * The digest ({@link hashSource}) of the English base name every locale's
+ * translation above was made from, by code: all ten were translated from one
+ * revision of `STANDARD_UNIT_NAMES`. A locale re-translated later records its
+ * own digest in {@link STANDARD_UNIT_NAMES_RETRANSLATED_FROM}, which wins.
  */
-export function standardUnitMessages(locale: string): Record<string, string> {
-  const names = locale === 'en' ? STANDARD_UNIT_NAMES : STANDARD_UNIT_NAME_TRANSLATIONS[locale];
+export const STANDARD_UNIT_NAMES_TRANSLATED_FROM: Readonly<Record<string, string>> = {
+  KGM: '4876e48399ed5d4f',
+  GRM: '54d4d83a7c0b64a4',
+  MGM: 'f78bbb7d75a76ffa',
+  TNE: 'dbc1dc9826d549b9',
+  LBR: 'c547aff756e1efcc',
+  ONZ: '4251c7a892d48a37',
+  MTR: 'e474df6f5fd9e31f',
+  MMT: 'f20d161e6f6f477e',
+  CMT: '6be3a7b441d3439e',
+  KMT: 'f7974739d9314564',
+  INH: '4a3e7845f11d8274',
+  FOT: '3387c1a1e465d1da',
+  YRD: 'db9ae5218130fd36',
+  MTK: 'acd02324da3e4909',
+  CMK: '5a6e1d5fa09dcdd5',
+  MMK: '43379ff8061c0b12',
+  FTK: 'd9e406c0ec97700b',
+  MTQ: 'b7cdece0b440bc63',
+  LTR: '95df639f01e97fe5',
+  MLT: '5f2eede6b020fc86',
+  GLL: 'c2d6d5f57ed594f4',
+  SEC: '63cad33b394b1f00',
+  MIN: 'd05a9502a97b1d8d',
+  HUR: '566267581e3fe1ad',
+  DAY: '506907d76a7ba0ae',
+  WEE: 'e77d838412bca529',
+  H87: '6a67fce7a09d5088',
+  PR: 'f51c886336ffc6cb',
+  DZN: 'd83aef04e01ec2c4',
+  XBG: 'c8e8b192f9aff533',
+  XBE: 'b9e266d5be2fb3ea',
+  XBO: 'adb2fb419bbdd14a',
+  XBX: '018f25cd972225e1',
+  XCT: '3385392b95b3dcd8',
+  XCS: '8ce87ed96c4bbf80',
+  XCR: 'e47034aba333f6a1',
+  XDR: '3722c2e83d53cc77',
+  XPK: '1c8c6168730324a3',
+  XPX: '9f8ceb17349e9103',
+  XRO: '94d5da81ae401b4a',
+  XSA: '9253152ec7607573',
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+};
+
+/**
+ * Per locale, the digest of the English base a name was RE-translated from,
+ * by code; it wins over {@link STANDARD_UNIT_NAMES_TRANSLATED_FROM} for that
+ * locale alone. Empty until a name is re-translated.
+ */
+export const STANDARD_UNIT_NAMES_RETRANSLATED_FROM: Readonly<Record<string, Readonly<Record<string, string>>>> = {};
+
+/**
+ * The codes whose `locale` name is stale: a digest is recorded and it is not
+ * the digest of the current English base. `[]` for `en`, a copy of the base.
+ */
+export function staleStandardUnitNames(
+  locale: string,
+  base: Readonly<Record<string, string>> = STANDARD_UNIT_NAMES,
+  translatedFrom: Readonly<Record<string, string>> = STANDARD_UNIT_NAMES_TRANSLATED_FROM,
+  retranslatedFrom: Readonly<Record<string, Readonly<Record<string, string>>>> = STANDARD_UNIT_NAMES_RETRANSLATED_FROM,
+): string[] {
+  if (locale === 'en') return [];
+  const names = STANDARD_UNIT_NAME_TRANSLATIONS[locale] ?? {};
+  return Object.keys(names).filter((code) => {
+    const recorded = retranslatedFrom[locale]?.[code] ?? translatedFrom[code];
+    const source = base[code];
+    return recorded !== undefined && source !== undefined && recorded !== hashSource(source);
+  });
+}
+
+/**
+ * The `messages` entries of one platform bundle locale: the English base for
+ * `en`, the translated names otherwise, a stale one replaced by the English
+ * base ({@link staleStandardUnitNames}).
+ */
+export function standardUnitMessages(locale: string, base: Readonly<Record<string, string>> = STANDARD_UNIT_NAMES): Record<string, string> {
+  const names = locale === 'en' ? base : STANDARD_UNIT_NAME_TRANSLATIONS[locale];
   if (!names) throw new Error(`No standard unit names for locale ${locale}`);
-  return Object.fromEntries(Object.entries(names).map(([code, name]) => [standardUnitMessageKey(code), name]));
+  const stale = new Set(staleStandardUnitNames(locale, base));
+  return Object.fromEntries(
+    Object.entries(names).map(([code, name]) => [standardUnitMessageKey(code), stale.has(code) ? base[code]! : name]),
+  );
 }
