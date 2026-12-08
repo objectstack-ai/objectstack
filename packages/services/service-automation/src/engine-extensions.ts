@@ -13,9 +13,10 @@
  * registration; trigger binding, arming and the run a trigger fires; the
  * vocabulary audit and its seal, the alias-resolved descriptor walk, the
  * registration check of node config keys and node execution; the connector
- * lookups; the runtime-state rows and the record-update preview, which read
- * the bindings; the release notice a suspension's executor gets and the settle
- * of a suspension nothing can resume.
+ * lookups, which instance a run's bare connector name means included; the
+ * runtime-state rows and the record-update preview, which read the bindings;
+ * the release notice a suspension's executor gets and the settle of a
+ * suspension nothing can resume.
  *
  * {@link ExtensionsModule} OWNS that state. The engine builds one in its
  * constructor and keeps it in a private field; each public member of the engine
@@ -24,14 +25,15 @@
  * docblock moved here with its body. The module reads what it does not own
  * through a getter thunk or a forwarding arrow the engine hands its constructor,
  * read at call time: the engine's logger and its organization-locale resolver;
- * its flow map, refusal and shadowing records; its slot table and the slot
- * readers; its enablement gate, the five subflow declines and the two records
- * the arming gate writes, whose owners are extracted by later items
+ * its flow map, refusal and shadowing records; its slot table, the slot
+ * readers and the connector-name resolution for a caller's package; its
+ * enablement gate, the five subflow declines and the two records the arming
+ * gate writes, whose owners are extracted by later items
  * (`policyDisabledFlows` through three forwarding arrows over the engine's
  * map, `sharedSlotTriggerWarned` through a getter thunk); the dispatch
- * module's scheduled-work policy; the connector doors' hook-secret resolver; and the
- * run, resume and registration members that node execution, a trigger-fired
- * run, a suspension's release and its settle call.
+ * module's scheduled-work policy; the connector doors' hook-secret resolver;
+ * and the run, resume and registration members that node execution, a
+ * trigger-fired run, a suspension's release and its settle call.
  *
  * The extensions cluster moved in two halves: the node-type registry first
  * (#38905 item 3a), then the trigger bindings and the connector registries
@@ -93,7 +95,7 @@ import {
 import { listRecordUpdateStarts, type RecordUpdateStartsHost } from './record-update-starts.js';
 import { ConnectorInstances } from './connector-instances.js';
 import { isSlotKeySpelling, qualifiedFlowKey } from './flow-slots.js';
-import { isTimeTriggeredKind } from './engine-registration.js';
+import { isTimeTriggeredKind, type ConnectorInstanceResolution } from './engine-registration.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
@@ -199,6 +201,8 @@ export class ExtensionsModule {
      * @param seedRunVariables the engine's run-variable seed, read by the record-update preview.
      * @param evaluateCondition the engine's condition evaluator, read by the preview.
      * @param subflowTargets the engine's subflow-call reader, read by the preview.
+     * @param resolveConnectorInstanceFor the engine's connector-name resolution for a caller package, called by {@link ExtensionsModule.resolveConnectorInstance}.
+     * @param flowCallerPackage the engine's reader of the package that ships a run's flow, read by the same resolution.
      */
     constructor(
         private readonly logger: () => Logger,
@@ -242,6 +246,8 @@ export class ExtensionsModule {
         private readonly seedRunVariables: AutomationEngine['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly subflowTargets: AutomationEngine['subflowTargets'],
+        private readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'],
+        private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
     ) {}
 
     /** The registered node executors, read-only: what the engine's dry run resolves a node's executor from. */
@@ -1279,6 +1285,11 @@ export class ExtensionsModule {
     /** `AutomationEngine#getRegisteredConnectors`; the method's docblock there is its contract. */
     getRegisteredConnectors(): string[] {
         return this.connectors.names();
+    }
+
+    /** `AutomationEngine#resolveConnectorInstance`; the method's docblock there is its contract. */
+    resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
+        return this.resolveConnectorInstanceFor(connectorId, this.flowCallerPackage(context));
     }
 
     /** `AutomationEngine#getConnectorOrigin`; the method's docblock there is its contract. */

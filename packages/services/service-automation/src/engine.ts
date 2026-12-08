@@ -936,6 +936,8 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.subflowTargets(...a),
+            (...a) => this.resolveConnectorInstanceFor(...a),
+            (...a) => this.flowCallerPackage(...a),
         );
     }
 
@@ -2812,7 +2814,7 @@ export class AutomationEngine implements IAutomationService {
      * ({@link resolveConnectorInstanceFor} for {@link flowCallerPackage}).
      */
     resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
-        return this.resolveConnectorInstanceFor(connectorId, this.flowCallerPackage(context));
+        return this.extensions.resolveConnectorInstance(connectorId, context);
     }
 
     /**
