@@ -40,6 +40,7 @@ import { resolveThrownHttpError } from '@objectstack/types';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
+import { createPackageDocMembers, packageDocsReadGate } from './mcp-package-docs.js';
 
 const CALLER = { userId: 'u_bare_read_envelope', tenantId: 'org_qa', isSystem: true, positions: [], permissions: [], systemPermissions: ['manage_metadata'] };
 const ALPHA = 'com.qa.alpha';
@@ -447,6 +448,101 @@ describe('[#38977] CONTROL: another sealed type keeps declining the environment\
         for (const answer of await listReads(booted!, 'book')) {
             expect([answer.door, answer.status, listedOf(answer, BOOK)], JSON.stringify(answer.body))
                 .toEqual([answer.door, 200, [{ label: 'alpha book', packageId: ALPHA, packageVersion: '1.0.0', provenance: 'package' }]]);
+        }
+    });
+});
+
+// [#38977, ruling 6942962369, maintainer's ruling B] The MCP docs door
+// (`read_package_doc`, `search_package_docs`) reads the same list, so with no
+// `package` sent it answers the environment's own entry beside one and beside
+// two enabled holders, as the bare by-name read does; `package` still reads
+// each holder's own page; a search hit for the entry reads back as the entry.
+// Driven through the members the `/mcp` door builds, over this rig's protocol
+// and the `/meta` read gate as this caller. CONTROL: with no entry, one
+// holder's page is read with no package and two holders' name is refused
+// until `package` names one, the refusal naming only the holders.
+//
+// FROM (f207f62d, this rig, measured): beside one holder plus the entry the
+// read with no package answered 400 VALIDATION_ERROR naming the holder and
+// '(none)'; beside two holders it answered the same 400 naming all three.
+
+/** The MCP docs members over a booted rig, as `/mcp` builds them for {@link CALLER}. */
+function mcpDocsOf(booted: Booted) {
+    const protocol = booted.kernel.getService<any>('protocol');
+    return createPackageDocMembers(async () => ({
+        protocol,
+        readGate: packageDocsReadGate(protocol, { ...CALLER }, async (name) => {
+            try { return booted.kernel.getService(name); } catch { return undefined; }
+        }),
+    }));
+}
+
+const MCP_MAX = { maxResults: 10, maxContents: 50 };
+
+describe.each([
+    { cell: 'one holder, registered first', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'one holder, registered last', order: [BETA, ALPHA], ships: [ALPHA] },
+    { cell: 'two holders, alpha registered first', order: [ALPHA, BETA], ships: [ALPHA, BETA] },
+    { cell: 'two holders, beta registered first', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the MCP docs door answers the environment\'s own entry first: $cell', ({ order, ships }) => {
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    // The stored-row form beside one holder is #38952's cell (the list pin's header).
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: read_package_doc with no package answers the entry; package reads each holder\'s own page', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            const docs = mcpDocsOf(booted!);
+            const read = await docs.readPackageDoc({ name: NAME });
+            expect([read.name, read.title, 'package' in read, 'url' in read]).toEqual([NAME, label, false, false]);
+            for (const holder of ships) {
+                const own = await docs.readPackageDoc({ name: NAME, package: holder });
+                expect([own.package, own.title]).toEqual([holder, labelOf(holder)]);
+            }
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it.each(forms)('$form: a search_package_docs hit for the entry, read back with read_package_doc, is the entry', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            const docs = mcpDocsOf(booted!);
+            const found = await docs.searchPackageDocs({ terms: [label] }, MCP_MAX);
+            const hits = found.results.filter((hit: any) => hit.name === NAME);
+            expect(hits.map((hit: any) => [hit.title, hit.package])).toEqual([[label, undefined]]);
+            const [hit] = hits;
+            const read = await docs.readPackageDoc({ name: hit.name, ...(hit.package ? { package: hit.package } : {}) });
+            expect([read.name, read.title, 'package' in read]).toEqual([NAME, label, false]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): one holder\'s page is read with no package; two holders\' name is refused 400 naming only the holders', async () => {
+        const docs = mcpDocsOf(booted!);
+        const outcome = await docs.readPackageDoc({ name: NAME }).then(
+            (read: any) => ({ ok: true, package: read.package }),
+            (e: any) => ({ ok: false, code: e?.code, status: e?.status, message: String(e?.message) }),
+        );
+        if (ships.length === 1) {
+            expect(outcome).toEqual({ ok: true, package: ships[0] });
+        } else {
+            expect(outcome).toMatchObject({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+            const { message } = outcome as { message: string };
+            for (const holder of ships) expect(message).toContain(holder);
+            expect(message).not.toContain('(none)');
         }
     });
 });
