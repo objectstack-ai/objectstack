@@ -318,6 +318,8 @@ export function RegisterPage() {
         errorMessages={signUpRefusalMessages(
           t,
           invitationRedirect ? { preview: invitationArrival.preview } : undefined,
+          // A refused origin names the served address to open instead (objectstack#40296).
+          { publicBaseUrl: authConfig?.features?.publicBaseUrl },
         )}
         // #27509 — a refused invitee re-reads the preview: the invitation may
         // have gone away since the page opened.

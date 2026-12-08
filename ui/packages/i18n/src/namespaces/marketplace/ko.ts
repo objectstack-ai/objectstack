@@ -33,7 +33,7 @@ const ko = {
       confirm: "부여",
       confirming: "부여하는 중…",
       dismiss: "닫기",
-      confirmedToast: "\"{{set}}\"이(가) 이제 {{anchor}}에 부여되었습니다.",
+      confirmedToast: "\"{{set}}\"이(가) 이제 로그인한 모든 사용자(Everyone 위치)에게 부여되었습니다.",
       dismissedToast: "\"{{set}}\" 제안을 닫았습니다.",
       guestUnsupported: "여기서는 부여할 수 없습니다. Guest 위치의 세트는 승인된 제안에서 파생되지 않습니다.",
       acceptedState: "\"{{set}}\"이(가) 로그인한 모든 사용자(Everyone 위치)에 대해 승인되었습니다.",

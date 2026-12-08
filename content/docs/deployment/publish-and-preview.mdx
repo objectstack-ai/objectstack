@@ -98,7 +98,13 @@ They are not exclusive, and the combination is well-defined:
   rejected with `400 PLUGIN_MANIFEST_INVALID` carrying the declaration's own
   remedy, and nothing is registered or written (`502` when the id arrived in a
   catalog snapshot rather than in your request). A `name` is not an id: a
-  manifest without `id` is refused the same way.
+  manifest without `id` is refused the same way. Right after the id, the install
+  parses `manifest.namespace` through its declaration too: 2-20 characters,
+  starting with a lowercase letter, then lowercase letters, digits and
+  underscores (`crm`, `qa_n`). A namespace that is not — `''`, `QA_N`,
+  `9-Bad Ns!`, `null` — gets the same answers (`400 PLUGIN_MANIFEST_INVALID`
+  carrying the declaration's remedy, `502` from a catalog snapshot, nothing
+  registered). A manifest with no `namespace` at all still installs.
 - **Artifact sources have a fixed precedence**, so a container that presets one
   variable cannot shadow a deliberate override:
 
@@ -243,7 +249,7 @@ themselves, with two exceptions the install performs once, at the install:
   `updated_at`. The answer's `advisories` reports each field:
   `stored-expression-filled` with the rows written, or
   `stored-expression-fill-incomplete` naming what is left and the command that
-  fills it. A version that changes no stored computed field, an install that is
+  fills it; `os package install` prints each one with its hint. A version that changes no stored computed field, an install that is
   refused, and a fresh install whose tables are new write no row and report
   nothing.
 
@@ -251,8 +257,9 @@ So turning a `formula` field into a stored one is safe to ship in a package
 version: the rows a tenant already holds read the computed value as soon as the
 install answers. A boot or a restart never fills: a definition changed in the
 repository and booted, rather than installed, leaves existing rows `NULL` (or
-holding the old expression's value) until each is next written, and the boot
-log names the field.
+holding the old expression's value) until each is next written. The boot log
+names the field only when the first rows it samples hold `NULL` there: rows
+still holding the old expression's value are not detected at boot.
 [`os migrate stored-expressions`](/docs/deployment/cli) fills those, and any
 row an install's fill could not write.
 
