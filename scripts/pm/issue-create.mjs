@@ -535,6 +535,7 @@ export async function relayMissProbe({ route, send, pace }) {
 // Self-test — offline: a fake platform, injected file reads, no network.
 // ---------------------------------------------------------------------------
 
+const LEDGER_BATTERY = "the round's write ledger: with PM_WRITE_LEDGER set, ONE line per invocation through round-open.mjs's writer";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the arguments: files not argv for prose, exactly one title source, a repo shape': 10,
   'the payload: title trimmed to one line, labels and assignees de-duplicated, nothing invented': 5,
@@ -547,8 +548,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
   'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes, or on the declared line where the host keeps none — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched':12,
   "the North Star areas: on a board it governs, an area:* its table does not list, or a second one, is refused before any request by first-touch-sweep's own reader; one listed area, no area and another board pass, and an unreadable table is a prerequisite": 13,
+  [LEDGER_BATTERY]: 3,
 });
-const SELF_TEST_BATTERY_FLOOR = 11;
+const SELF_TEST_BATTERY_FLOOR = 12;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -945,6 +947,30 @@ export async function selfTest() {
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+
+  battery(LEDGER_BATTERY);
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'issue-create-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      writeFileSync(join(dir, 't.md'), 'a title\n', 'utf8');
+      const env = { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' };
+      const noBody = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--title-file', join(dir, 't.md')], { encoding: 'utf8', env });
+      const row = (() => {
+        try {
+          return JSON.parse(readReal(ledger, 'utf8').trim().split('\n')[0]);
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: a refused filing appends tool, target (`owner/name#new` — no number exists yet), exit, class and the refusal\'s first line', [noBody.status, row.tool, row.target, row.exit, row.class, String(row.prescription).includes('a body is required')], [EXIT_USAGE, 'issue-create', 'o/r#new', EXIT_USAGE, 'refused', true]);
+      t('…a dry run is booked dry', ledgerSpec(['--repo', 'o/r', '--dry-run']).dryRun, true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readReal(SELF_PATH, 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and the re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), /return ledgerDelegated\(rearmed\);/u.test(own), /function\s+withWriteLedger\b/u.test(own)], [true, true, false]);
   }
 
   // ── the floor, BEFORE the verdict ─────────────────────────────────────────

@@ -1701,6 +1701,7 @@ const DIRECT_STRIP_BATTERY =
   'the direct strip: the REAL label-write in-process, told `closes: true` — a card carrying exactly one pm-state closes on the direct transport, comment → strip → close, each read back';
 const CLOSED_AS_BATTERY = 'the lean-close contract: a closing comment without `Closed-as: CLASS · Reopen-when: CONDITION` first is refused before any write';
 const KEPT_CLASSES_BATTERY = 'the kept classes: a `not_planned` close of a kept card is skipped by name, unless a `Ruling-ref:` quotes the maintainer';
+const LEDGER_BATTERY = "the round's write ledger: with PM_WRITE_LEDGER set, ONE line per invocation through round-open.mjs's writer";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the CLI: what a typo must never be allowed to mean': 22,
   'the plan file: one card, one reason, one comment file of its own': 12,
@@ -1725,8 +1726,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [DIRECT_STRIP_BATTERY]: 10,
   [CLOSED_AS_BATTERY]: 13,
   [KEPT_CLASSES_BATTERY]: 16,
+  [LEDGER_BATTERY]: 3,
 });
-const SELF_TEST_BATTERY_FLOOR = 23;
+const SELF_TEST_BATTERY_FLOOR = 24;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -2536,6 +2538,34 @@ export async function selfTest() {
 
   // The floor runs BEFORE the verdict, so a success line can only be printed by
   // a run in which every declared battery registered its cases.
+  battery(LEDGER_BATTERY);
+  {
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'close-cards-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      const plan = join(dir, 'plan.txt');
+      writeFileSync(plan, `#40001|not_planned|a.md\n40002|completed|b.md\n`, 'utf8');
+      const env = { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' };
+      const missing = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--plan', join(dir, 'none.txt')], { encoding: 'utf8', env });
+      const row = (() => {
+        try {
+          return JSON.parse(readFileSync(ledger, 'utf8').trim().split('\n')[0]);
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: ONE line per invocation — tool, target (the plan path when no card reads), exit, class and the refusal\'s first line', [missing.status, row.tool, row.target, row.exit, row.class, String(row.prescription).startsWith('close-cards: could not read --plan')], [EXIT_USAGE, 'close-cards', `o/r plan ${join(dir, 'none.txt')}`, EXIT_USAGE, 'refused', true]);
+      t('…a plan that reads names every card it closes as the target; a dry run is booked dry', [ledgerSpec(['--repo', 'o/r', '--plan', plan]).target(), ledgerSpec(['--repo', 'o/r', '--plan', plan, '--dry-run']).dryRun], ['o/r#40001,#40002', true]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readFileSync(SELF_PATH, 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and the re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), /return ledgerDelegated\(relayed\);/u.test(own), /function\s+withWriteLedger\b/u.test(own)], [true, true, false]);
+  }
+
   const floorProblems = [];
   const declared = Object.keys(SELF_TEST_BATTERIES);
   if (declared.length < SELF_TEST_BATTERY_FLOOR) {

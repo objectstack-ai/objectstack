@@ -4619,8 +4619,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
   'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, or on the declared line where the host keeps none, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 31,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
+  'the round\'s writes: a triage round record carries the write ledger\'s `Writes:` line, and every run under PM_WRITE_LEDGER appends its own line': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 30;
+const SELF_TEST_BATTERY_FLOOR = 31;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 let selfTestReachedVerdict = false;
@@ -6510,6 +6511,37 @@ export function selfTest() {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+
+  battery('the round\'s writes: a triage round record carries the write ledger\'s `Writes:` line, and every run under PM_WRITE_LEDGER appends its own line');
+  {
+    const TSIG = 'triage@hotlong · hotlong · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const REC = (extra) => `${TSIG}\n\n## R1686 round record\n\n{{NOW}} · main \`abc1234\`\n\n- **Mutex:** clear.\n${extra}`;
+    const j = (body, mode = 'comment') => judgeBody(body, { mode, onNotice: () => {} }, NOW_MS);
+    t('⭐ a triage round record with no `Writes:` line is REFUSED on the one path, naming the reader to run', !j(REC('')).ok && j(REC('')).text.includes('round-open.mjs --writes') && j(REC('')).text.includes('Nothing was written'));
+    t('…a typed `Writes:` line the reader cannot read is refused too; the reader\'s own line passes', [j(REC('- **Writes:** 4, one refused')).ok, j(REC('Writes: 4 · refused: 1 (#40245 refused: parked and assigned)')).ok], [false, true]);
+    t('⛔ untouched: the same record in a card BODY, another lane\'s round record, and a triage comment that is no round record', [j(REC(''), 'body').ok, j(`repo:objectstack@os-bob · os-bob · session_01QSeKYmhU5KEj1nukYhp1Tg\n\n## R12 round record\n{{NOW}}`).ok, j(`${TSIG}\n\nTriage: lands in area:fleet · touched {{NOW}}`).ok], [true, true, true]);
+    const dir = mkdtempSync(join(tmpdir(), 'post-stamped-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      const env = { ...process.env, PM_WRITE_LEDGER: ledger, HTTPS_PROXY: '', https_proxy: '', GITHUB_TOKEN: '', GH_TOKEN: '' };
+      const run = (body) => {
+        writeFileSync(join(dir, 'b.md'), body, 'utf8');
+        return spawnSync(process.execPath, [SELF_PATH, '--comment=1', '--repo=o/r', `--file=${join(dir, 'b.md')}`], { encoding: 'utf8', env });
+      };
+      const unsigned = run('Hello {{NOW}}\n');
+      const rows = () => readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      const first = rows()[0] ?? {};
+      t('⭐ the ledger line: a refused comment appends tool, target, exit, class and the refusal\'s first line', [unsigned.status, rows().length, first.tool, first.target, first.exit, first.class, String(first.prescription).includes('REFUSED')], [EXIT_REFUSED, 1, 'post-stamped', 'o/r#1', EXIT_REFUSED, 'refused', true]);
+      const stale = run(REC('Writes: 0 · refused: 0'));
+      t('⭐ with the ledger set, a round record whose line is not the ledger\'s reading is REFUSED (exit 2) naming both lines — and that refusal is booked too', [stale.status, stale.stderr.includes('is not the ledger\'s reading'), stale.stderr.includes('ledger: Writes: 1 · refused: 1'), rows().length], [EXIT_REFUSED, true, true, 2]);
+      t('…a dry run is booked dry, a command line that does not parse has no target', [ledgerSpec(['--dry-run', '--comment=3']).dryRun, ledgerSpec(['--comment=x']).target, ledgerSpec(['--comment=3', '--repo=o/r']).target], [true, null, 'o/r#3']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const ownSource = readFileSync(SELF_PATH, 'utf8');
+    const entry = ownSource.slice(ownSource.lastIndexOf('if (isEntrypoint(import.meta.url))'));
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`) only AFTER the re-exec, whose child books its own line', /withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(entry) && entry.indexOf('const rearmed = rearmThroughProxy(') >= 0 && entry.indexOf('const rearmed = rearmThroughProxy(') < entry.indexOf('withWriteLedger(ledgerSpec') && !/function\s+withWriteLedger\b/u.test(ownSource));
   }
 
   // The floor, evaluated last: a battery that stops running names itself here.
