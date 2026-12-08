@@ -40,13 +40,13 @@
  * from this module.
  */
 
-import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed } from '@objectstack/spec/automation';
+import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, Logger, RunListResult } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
-import { summarizeRun, type FlowRunSummary } from './run-summary.js';
+import { summarizeRun } from './run-summary.js';
 import { withDroppedFields } from './run-dropped-fields.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import {
@@ -1279,12 +1279,19 @@ export class RunModule {
      * `to` instead, finished runs included: what a slot change that moved the
      * key does to the run log (`FlowSlotsFacet.moveFlowRecords`). A run still in
      * flight, or a consumed pause put back later, is filed where it lands
-     * (`AutomationEngine#flowKeyNow`).
+     * (`AutomationEngine#flowKeyNow`). A moved entry is a new object, so the
+     * body checksum beside the old one ({@link RunModule.entryFlowChecksums})
+     * moves to it: a finished run answers the body it ran wherever its entry
+     * is filed.
      */
     rekeyFlow(from: string, to: string): void {
         for (let i = 0; i < this.executionLogs.length; i++) {
             const entry = this.executionLogs[i];
-            if (entry.flowName === from) this.executionLogs[i] = { ...entry, flowName: to };
+            if (entry.flowName !== from) continue;
+            const moved = { ...entry, flowName: to };
+            const checksum = this.entryFlowChecksums.get(entry);
+            if (checksum !== undefined) this.entryFlowChecksums.set(moved, checksum);
+            this.executionLogs[i] = moved;
         }
     }
 

@@ -27,8 +27,6 @@ import type {
     ConnectorOrigin,
     ConnectorDescriptor,
 } from '@objectstack/spec/integration';
-import { getRunFlowChecksum } from './run-flow-checksum.js';
-import { HeldValueCycleError } from './scope-key-segments.js';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // #5660 — the degrade registration reports a FOREIGN failure (a third-party
 // provider factory's text), so it renders it as structured `meta` rather than
@@ -53,41 +51,34 @@ import {
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
-// [#25222] The DAG traversal's bodies: edge traversal, regions, run attempts,
-// run variables, and condition and value evaluation. Each `AutomationEngine`
-// method of the same name calls its body.
+// [#25222] The DAG traversal's bodies: run variables, and condition and value
+// evaluation. Each `AutomationEngine` method of the same name calls its body.
+// [#38905 item 4] Edge traversal, regions and run attempts are the run
+// module's (./engine-run.ts), which calls their bodies itself.
 import {
-    traverseNext,
-    executeWithTimeout,
     celScope,
     valueEnvelopeRefusals,
     evaluateValueEnvelope,
     evaluateCondition,
     seedDeclaredVariables,
     seedRunVariables,
-    executeWithoutRetry,
     type ValueEnvelopeRefusal,
 } from './dag-traversal.js';
 // [#35928] The record-update preview's body.
-// [#25222] The run history's bodies: recording a run's log entry, finishing a
-// refused run, and reading runs and suspended runs back. Each
-// `AutomationEngine` method of the same name calls its body.
+// [#25222] The run history's bodies: reading suspended runs back. Each
+// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
+// Recording a run's log entry, finishing a refused run and reading runs back
+// are the run module's (./engine-run.ts).
 import {
-    listRuns,
-    listRunsPage,
-    runRecordToLogEntry,
-    suspendedRunToLogEntry,
-    getRun,
     listSuspendedRuns,
     readSuspendedRuns,
-    recordLog,
-    finishRefusedRun,
 } from './run-history.js';
 // [#25222] The run context and resume bodies: resolving a run's context,
 // grants and declared lookups; persisting, loading, gating and resuming a
-// suspended run, and forgetting or evicting one; failing or cancelling one,
-// along with its ancestors; and taking a subflow child's parent strand. Each
-// `AutomationEngine` method of the same name calls its body.
+// suspended run, and forgetting or evicting one; failing one, along with its
+// ancestors; and taking a subflow child's parent strand. Each
+// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
+// Cancelling a run and crediting a child run are the run module's.
 import {
     resolveRunContext,
     seedRunGrants,
@@ -98,11 +89,9 @@ import {
     refuseUndeclaredSuspension,
     loadSuspendedRun,
     loadSuspendedRunStrict,
-    creditChildRun,
     resumeInternal,
     failSuspendedRun,
     resolveResumeTarget,
-    cancelRun,
     cloneVariablesAtPause,
     failAncestors,
     persistSuspendedRun,
@@ -111,10 +100,10 @@ import {
     takeSubflowParentStrand,
     type GatedResumeContinuation,
 } from './run-resume.js';
-// [#25222] The bodies of minting a run id and announcing a degraded advance
-// claim. Each `AutomationEngine` method of the same name calls its body.
+// [#25222] The body of announcing a degraded advance claim; the
+// `AutomationEngine` method of the same name calls it. [#38905 item 4] Minting
+// a run id is the run module's.
 import {
-    nextRunId,
     warnAdvanceClaimDegraded,
 } from './dispatch-claims.js';
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
@@ -238,14 +227,10 @@ export {
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import {
-    DEFAULT_MAX_EXECUTION_LOG_SIZE,
-    MAX_PERSISTED_HISTORY_STEPS,
     MAX_CONSUMED_SUSPENSIONS,
-    type RunSummaryLogLevel,
     type UnknownNodeTypeAuditEntry,
     type AutomationEngineOptions,
     type StepLogEntry,
-    compactStepLogForHistory,
     type ExecutionLogEntry,
 } from './engine-run-log.js';
 export {
@@ -4845,7 +4830,7 @@ export class AutomationEngine implements IAutomationService {
      * an ancestor that never continues. The journal is written from the same
      * one producer ({@link journalConsumedSuspension}) and carried into the
      * durable terminal row by the same third argument to
-     * {@link recordLog} as the strand's own, so a chain is repairable from any
+     * `RunModule#recordLog` as the strand's own, so a chain is repairable from any
      * replica and across a restart, not only from this process's memory.
      *
      * @param repairableDescendant - The descendant run whose failure consumed
