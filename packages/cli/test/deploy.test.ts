@@ -62,7 +62,30 @@ interface PlaneOptions {
   judgeSchemaUpgrade?: boolean;
   /** #30887: the version POST answers this refusal instead (another door's 4xx). */
   versionRefusal?: { status: number; body: unknown };
+  /**
+   * #30887 / cloud#5409: the control plane reads `dry_run` — its capability read
+   * answers 400 naming `install_env_id`, and a dry run answers the preview shape
+   * with {@link DRY_RUN_PLAN} (and {@link HOSTED_VERDICT} under `judgeSchemaUpgrade`).
+   * Absent ⇒ a control plane from before it: the capability read is refused for the version.
+   */
+  offersDryRun?: boolean;
+  /** The plan the dry run answers (default {@link DRY_RUN_PLAN}). */
+  dryRunPlan?: Record<string, unknown>;
 }
+
+/** A version POST that would store a version: not the capability read (no version), not a dry run. */
+const isVersionWrite = (c: Call): boolean =>
+  c.method === 'POST' && c.url.endsWith('/versions') && c.body?.version !== undefined && c.body?.dry_run !== true;
+
+/** The dry run's plan: one added field and one declared rename (nothing to confirm). */
+const DRY_RUN_PLAN = {
+  objects: { added: [], removed: [] },
+  fields: { added: [{ object: 'acme_lead', field: 'score', type: 'number' }], removed: [] },
+  declaredRenames: [{ object: 'acme_lead', from: 'company', to: 'account_name' }],
+  suspectedRenames: [],
+  typeChanges: [],
+  seeds: { added: [], removed: [], changed: [] },
+};
 
 /**
  * The platform's verdict on a suspected rename, computed with the function
@@ -137,7 +160,30 @@ function stubPlane(options: PlaneOptions = {}): Call[] {
     if (method === 'POST' && url.endsWith('/api/v1/cloud/packages')) {
       return answer({ id: 'pkg_1', created: false, visibility: 'org' });
     }
-    if (method === 'POST' && url.endsWith('/api/v1/cloud/packages/pkg_1/versions')) {
+    if (method === 'POST' && /\/api\/v1\/cloud\/packages\/(pkg_1|com\.acme\.crm)\/versions$/.test(url)) {
+      if (body.version === undefined) {
+        // The capability read (utils/publish-dry-run.ts): cloud#5409's door judges `dry_run` first.
+        return options.offersDryRun && body.dry_run === true && !body.install_env_id
+          ? { ok: false, status: 400, statusText: '', json: async () => ({ success: false, error: { code: 'VALIDATION_ERROR', message: '`dry_run` previews the install of this version and needs `install_env_id`', httpStatus: 400, details: { field: 'install_env_id' } } }) } as any
+          : { ok: false, status: 400, statusText: '', json: async () => ({ success: false, error: 'version is required (semver string)' }) } as any;
+      }
+      if (options.offersDryRun && body.dry_run === true) {
+        const stops = options.judgeSchemaUpgrade && body.confirm_schema_upgrade !== HOSTED_VERDICT.findingSet;
+        return answer({
+          dry_run: true,
+          manifest_id: 'com.acme.crm',
+          package_version_id: null,
+          previous_version: '1.1.0',
+          version: body.version,
+          plan: options.judgeSchemaUpgrade
+            ? { ...(options.dryRunPlan ?? DRY_RUN_PLAN), suspectedRenames: [{ object: 'acme_lead', field: 'company', type: 'text', candidates: [{ field: 'account_name', type: 'text' }] }], declaredRenames: [] }
+            : (options.dryRunPlan ?? DRY_RUN_PLAN),
+          environment: { columns: [] },
+          verdict: stops
+            ? { requires_confirmation: true, findings: HOSTED_VERDICT.findings, findingSet: HOSTED_VERDICT.findingSet, confirmWith: { body: { confirm_schema_upgrade: HOSTED_VERDICT.findingSet } } }
+            : { requires_confirmation: false, findings: [], findingSet: HOSTED_VERDICT.findingSet },
+        });
+      }
       if (options.versionRefusal) {
         return { ok: false, status: options.versionRefusal.status, statusText: '', json: async () => options.versionRefusal!.body } as any;
       }
@@ -234,7 +280,7 @@ describe('os deploy — the dev loop with no flags', () => {
   }
 
   const text = () => output.join('\n');
-  const versionPost = (calls: Call[]) => calls.find((c) => c.method === 'POST' && c.url.endsWith('/versions'));
+  const versionPost = (calls: Call[]) => calls.find(isVersionWrite);
   const writes = (calls: Call[]) => calls.filter((c) => c.method !== 'GET');
   const live = (p: { versionId: string; version: string }) => ({
     state: 'live', desiredVersionId: p.versionId, versionId: p.versionId, version: p.version,
@@ -273,7 +319,7 @@ describe('os deploy — the dev loop with no flags', () => {
     vi.setSystemTime(new Date('2026-11-06T08:31:40Z'));
     expect(await deploy()).toBeUndefined();
 
-    const versions = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/versions')).map((c) => c.body.version);
+    const versions = calls.filter(isVersionWrite).map((c) => c.body.version);
     expect(versions).toEqual(['1.2.0-dev.20261106083005', '1.2.0-dev.20261106083140']);
   });
 
@@ -391,7 +437,7 @@ describe('os deploy — the dev loop with no flags', () => {
     const exit = await deploy(['--json', ...argv]);
     return { exit, stdout: chunks.join('') };
   }
-  const versionPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/versions'));
+  const versionPosts = (calls: Call[]) => calls.filter(isVersionWrite);
 
   it('a plan with no finding installs with no question, even on a terminal, and sends no confirmation', async () => {
     canAskOnTerminal.mockImplementation(() => true);
@@ -500,6 +546,87 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(JSON.parse(stdout)).toMatchObject({
       target: 'cloud', result: 'installed', error: null, refusal: null, confirm: null, wouldStop: null,
     });
+  });
+
+  // ── #30887 / cloud#5409: the plan first, where the control plane offers a dry run ──
+
+  const dryRuns = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/versions') && c.body?.dry_run === true && c.body?.version !== undefined);
+
+  it('a control plane that offers a dry run: the plan prints BEFORE the install, then the declared renames under the result', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    const calls = stubPlane({ served: live, offersDryRun: true });
+
+    expect(await deploy(), text()).toBeUndefined();
+
+    const dry = dryRuns(calls);
+    expect(dry).toHaveLength(1);
+    const write = versionPosts(calls)[0];
+    expect(versionPosts(calls)).toHaveLength(1);
+    // The dry run sends exactly what the install sends, plus `dry_run`, and goes first.
+    expect({ ...dry[0].body, dry_run: undefined }).toEqual({ ...write.body, dry_run: undefined });
+    expect(calls.indexOf(dry[0])).toBeLessThan(calls.indexOf(write));
+    const printed = text();
+    expect(printed).toContain('Upgrade plan for env_acme: com.acme.crm 1.1.0 →');
+    expect(printed).toContain('+ acme_lead.score (number)');
+    expect(printed).toContain('Renames declared by renamedFrom');
+    expect(printed.indexOf('Upgrade plan for')).toBeLessThan(printed.indexOf('Installed into environment'));
+    expect(printed).toContain('Renamed (declared by renamedFrom; the values were carried)');
+    expect(printed).toContain('acme_lead.company → account_name');
+    expect(askYesNo).not.toHaveBeenCalled();
+  });
+
+  it('a Q3 plan read off the dry run stops off a terminal: plan + findings + retry, exit 1, NO version POST at all', async () => {
+    const calls = stubPlane({ served: live, offersDryRun: true, judgeSchemaUpgrade: true });
+
+    expect(await deploy()).toBe(1);
+
+    expect(versionPosts(calls)).toHaveLength(0);
+    expect(text()).toContain('Suspected renames (no renamedFrom links them)');
+    expect(text()).toContain(`os deploy --env env_acme --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+  });
+
+  it('a Q3 plan on a terminal: yes sends ONE install with the token, and the re-send previews nothing again', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    askYesNo.mockImplementation(async () => true);
+    const calls = stubPlane({ served: live, offersDryRun: true, judgeSchemaUpgrade: true });
+
+    expect(await deploy(), text()).toBeUndefined();
+
+    expect(dryRuns(calls)).toHaveLength(1);
+    expect(versionPosts(calls).map((p) => p.body.confirm_schema_upgrade)).toEqual([HOSTED_VERDICT.findingSet]);
+  });
+
+  it('--dry-run: the plan, exit 0, and nothing written — no package upsert, no version POST', async () => {
+    const calls = stubPlane({ served: live, offersDryRun: true });
+
+    expect(await deploy(['--dry-run']), text()).toBeUndefined();
+
+    expect(dryRuns(calls)).toHaveLength(1);
+    expect(versionPosts(calls)).toHaveLength(0);
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/v1/cloud/packages'))).toBe(false);
+    // The package is addressed by its manifest id, so its row is not needed first.
+    expect(dryRuns(calls)[0].url).toContain('/api/v1/cloud/packages/com.acme.crm/versions');
+    expect(text()).toContain('+ acme_lead.score (number)');
+    expect(text()).toContain('Dry run: nothing was published or installed');
+  });
+
+  it('--dry-run --json on a Q3 plan: one document, result planned, the findings and the confirm command, exit 0', async () => {
+    const calls = stubPlane({ served: live, offersDryRun: true, judgeSchemaUpgrade: true });
+
+    const { exit, stdout } = await deployJson(['--dry-run']);
+
+    expect(exit).toBeUndefined();
+    expect(versionPosts(calls)).toHaveLength(0);
+    const doc = JSON.parse(stdout);
+    expect(doc).toMatchObject({
+      target: 'cloud',
+      result: 'planned',
+      package: { manifestId: 'com.acme.crm', installedVersion: '1.1.0' },
+      confirm: `os deploy --json --env env_acme --confirm-upgrade ${HOSTED_VERDICT.findingSet}`,
+      error: null,
+    });
+    expect(doc.plan.suspectedRenames).toHaveLength(1);
+    expect(doc.wouldStop).toEqual(HOSTED_VERDICT.findings);
   });
 
   // ── #30887 L2 B1: the retry and `confirm` carry the run's own target, never its key ──
@@ -624,14 +751,16 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(JSON.parse(stdout)).toMatchObject({ target: 'runtime', result: 'failed' });
   });
 
-  it('--dry-run on the cloud target builds nothing and sends nothing (the control plane previews only stored versions)', async () => {
+  it('--dry-run on a control plane from before cloud#5409: only the capability read is sent, nothing stored, exit 1', async () => {
     const calls = stubPlane({ served: live });
 
     expect(await deploy(['--dry-run'])).toBe(1);
 
-    expect(compileForDeploy).not.toHaveBeenCalled();
-    expect(calls).toHaveLength(0);
-    expect(text()).toContain('Nothing was built or sent.');
+    // ⛔ `dry_run` with a version is never sent where the control plane did not say it reads it.
+    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/versions')).map((c) => c.body))
+      .toEqual([{ dry_run: true }]);
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/v1/cloud/packages'))).toBe(false);
+    expect(text()).toContain('does not offer a dry run of an install');
   });
 });
 
@@ -1158,15 +1287,13 @@ describe('os deploy — a self-hosted runtime as the active target (os environme
     expect(JSON.parse(stdout)).toMatchObject({ result: 'installed', error: null, wouldStop: null });
   });
 
-  it('--dry-run is refused when the target is ObjectOS Cloud, before anything is built or sent', async () => {
+  it('--dry-run with ObjectOS Cloud as the target goes to the control plane, never to the runtime', async () => {
     await writeFile(join(home, '.objectstack', 'cloud.json'), JSON.stringify({ url: CLOUD_PLANE, token: 'cloud_tok', createdAt: 'now' }));
     const sent = stubRuntime({});
 
     expect(await deploy(['--dry-run'])).toBe(1);
-    expect(sent).toHaveLength(0);
-    expect(compileForDeploy).not.toHaveBeenCalled();
-    expect(text()).toContain("`--dry-run` reads a self-hosted runtime's upgrade plan; the deploy target is ObjectOS Cloud");
-    expect(text()).toContain('previews only a version it already stores');
+    expect(sent.filter((c) => c.url.startsWith(RUNTIME))).toHaveLength(0);
+    expect(sent.filter((c) => c.method === 'POST' && c.url.endsWith('/versions') && c.body?.version !== undefined)).toHaveLength(0);
   });
 
   it("os dev's d key on a plan with an undeclared rename: the question shows on a cooked terminal; declining deploys nothing", async () => {
