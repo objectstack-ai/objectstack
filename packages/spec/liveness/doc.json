@@ -4,8 +4,8 @@
   "props": {
     "name": {
       "status": "live",
-      "verifiedAt": "2026-09-27",
-      "evidence": "packages/spec/src/system/book.zod.ts#matchesInclude (`globToRegExp(include).test(doc.name)` — the glob `include` rule matches over names); packages/spec/src/system/book.zod.ts#entryFromDoc (`{ doc: doc.name, … }` — the name is what a rendered tree entry points at); packages/rest/src/meta-item-read-gate.ts#resolveDocAudiences (`docReader`: `audiences.get(docName as string)` over `resolveDocAudiences(books, corpus)` — the effective-audience map is keyed by name, asked with the doc's name on the list branch, the tree and the item read)",
+      "verifiedAt": "2026-12-08",
+      "evidence": "packages/spec/src/system/book.zod.ts#matchesInclude (`globToRegExp(include).test(doc.name)` — the glob `include` rule matches over names); packages/spec/src/system/book.zod.ts#entryFromDoc (`{ doc: doc.name, … }` — the name is what a rendered tree entry points at); packages/spec/src/system/book.zod.ts#resolveDocAudienceReader (`byName.get(target.name)` — a served doc is looked up by its name, then told apart from a namesake by its package; `name(n)` asks the name-keyed union `resolveDocAudiences` answers); packages/rest/src/meta-item-read-gate.ts#resolveDocsAudience (`docReader`: `resolveDocAudienceReader(books, corpus, caller)`, asked with the served doc's name and package on the list branch and the item read, with the entry's name on the tree)",
       "note": "identity: the single-doc route key, the resolver's membership key (glob `include` matches over names), and the audience map key. 2026-08-28: RE-ANCHORED (commit 8cb96ec41) and REPOINTED — BOTH legs were wrong. `book.zod.ts:225` is a BLANK LINE inside the `ResolvedBook` interface; `rest-server.ts:3129` lands on `upsertMany: batch.operations?.upsertMany ?? true` in the batch-endpoints config, ~1,480 lines from any doc read. Re-closed by hand against 93ea19bca."
     },
     "label": {
