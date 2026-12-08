@@ -386,6 +386,10 @@ export type { ApprovalRootRun, ApprovalRecordRun, ApprovalNodeAutoOutcome } from
 // it lives in its leaf module and is re-exported here, where the sweep and the
 // `sla_due_at` read projection reach it through `ApprovalService.slaDeadline`.
 export { slaDueAt } from './approval-service/sla-due.js';
+// ADR-0162 cites the stored-label rule beside this file's `runStepRecord` as
+// `#runStoredLabel`: it lives in its leaf module and is re-exported here, where
+// the class names a run's route and steps with it.
+export { runStoredLabel } from './approval-service/run-step-record.js';
 
 /**
  * System-elevated context for this service's own metadata reads and writes.

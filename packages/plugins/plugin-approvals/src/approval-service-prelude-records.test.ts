@@ -16,6 +16,7 @@ import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval
 import { RECORD_DELETE_CANCEL_LIMIT, VOIDED_RUN_CHAIN_MAX_HOPS } from './approval-service/limits.js';
 import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
 import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
+import { runStoredLabel as runStoredLabelOfService } from './approval-service.js';
 import type * as Service from './approval-service.js';
 import type * as Entry from './index.js';
 
@@ -115,6 +116,10 @@ describe('run-step-record.ts: runStoredLabel', () => {
 
   it('serves nothing when there is no run record', () => {
     expect(runStoredLabel(undefined, 'approve_1')).toBeUndefined();
+  });
+
+  it('is the one function approval-service.ts re-exports for the ADR-0162 anchor', () => {
+    expect(runStoredLabelOfService).toBe(runStoredLabel);
   });
 
   it('keeps the record shape the run step reader fills', () => {
