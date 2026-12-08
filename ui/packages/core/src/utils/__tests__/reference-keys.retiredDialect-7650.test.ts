@@ -280,8 +280,8 @@ describe('the id_field diagnostic carries the PUBLISHED spec reason (objectui#76
     const installed = FIELD_KEY_GUIDANCE.id_field.why as string;
     const substituted = 'SUBSTITUTED reason, published by a stand-in spec module.';
     vi.resetModules();
-    vi.doMock('@objectstack/spec/data', async (importOriginal) => ({
-      ...(await importOriginal<typeof import('@objectstack/spec/data')>()),
+    vi.doMock('@objectstack/spec/browser-safe', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@objectstack/spec/browser-safe')>()),
       FIELD_KEY_GUIDANCE: { id_field: { why: substituted } },
     }));
     try {
@@ -292,15 +292,15 @@ describe('the id_field diagnostic carries the PUBLISHED spec reason (objectui#76
       expect(message).toContain(substituted);
       expect(message).not.toContain(installed);
     } finally {
-      vi.doUnmock('@objectstack/spec/data');
+      vi.doUnmock('@objectstack/spec/browser-safe');
       vi.resetModules();
     }
   });
 
   it('a spec WITHOUT the row fails loudly in dev instead of warning with less, and production never reads it', async () => {
     vi.resetModules();
-    vi.doMock('@objectstack/spec/data', async (importOriginal) => ({
-      ...(await importOriginal<typeof import('@objectstack/spec/data')>()),
+    vi.doMock('@objectstack/spec/browser-safe', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@objectstack/spec/browser-safe')>()),
       FIELD_KEY_GUIDANCE: {},
     }));
     try {
@@ -322,7 +322,7 @@ describe('the id_field diagnostic carries the PUBLISHED spec reason (objectui#76
       expect(f.id_field).toBe('code');
     } finally {
       vi.unstubAllEnvs();
-      vi.doUnmock('@objectstack/spec/data');
+      vi.doUnmock('@objectstack/spec/browser-safe');
       vi.resetModules();
     }
   });

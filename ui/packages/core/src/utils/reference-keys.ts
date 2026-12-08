@@ -14,7 +14,8 @@
  * here from a grep.
  */
 
-import { FIELD_KEY_GUIDANCE, FieldSchema } from '@objectstack/spec/data';
+import { FieldSchema } from '@objectstack/spec/data';
+import { FIELD_KEY_GUIDANCE } from '@objectstack/spec/browser-safe';
 
 /**
  * Backend object schemas follow the ObjectStack convention and name a
