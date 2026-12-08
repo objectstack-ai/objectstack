@@ -185,3 +185,124 @@ describe('FormPage — the later submit outcome supersedes the earlier one', () 
     expect(onScreen().map((e) => e.type)).toEqual(['success', 'error']);
   });
 });
+
+/**
+ * objectstack-ai/objectstack#40503 — an internal submit names the record it
+ * wrote (`ux-conventions.write-feedback`), as the primary New dialog does:
+ * `Task "Quarterly review" created`, through the shared `recordSaveMessage`.
+ * The public route above keeps its bare "Submitted".
+ */
+describe('FormPage — an internal submit confirms with the record-named message', () => {
+  const TASK_FIELDS = {
+    title: { type: 'text', label: 'Title' },
+    notes: { type: 'textarea', label: 'Notes' },
+  };
+
+  function json(ok: boolean, status: number, body: unknown): Response {
+    const text = typeof body === 'string' ? body : JSON.stringify(body);
+    return {
+      ok,
+      status,
+      statusText: ok ? 'OK' : 'Refused',
+      json: async () => JSON.parse(text),
+      text: async () => text,
+    } as unknown as Response;
+  }
+
+  /**
+   * The internal form route: the view, the object, the edit read, and writes
+   * answering the spec's `{ object, id, record }` triple with `saved` — after
+   * refusing the first `refusals` of them.
+   */
+  function renderInternal(opts: {
+    saved: Record<string, unknown>;
+    fields?: Record<string, unknown>;
+    recordId?: string;
+    refusals?: number;
+  }) {
+    let writes = 0;
+    const fields = opts.fields ?? TASK_FIELDS;
+    const view = {
+      name: 'showcase_task.tabbed',
+      object: 'showcase_task',
+      type: 'simple',
+      sections: [{ fields: Object.keys(fields) }],
+    };
+    const object = { name: 'showcase_task', label: 'Task', fields };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST' || init?.method === 'PATCH') {
+          writes += 1;
+          if (writes <= (opts.refusals ?? 0)) {
+            return json(false, 400, { error: 'Invalid project status transition.' });
+          }
+          return json(true, init.method === 'POST' ? 201 : 200, {
+            object: 'showcase_task',
+            id: opts.saved.id,
+            record: opts.saved,
+          });
+        }
+        if (String(url).includes('/meta/form/')) return json(true, 200, view);
+        if (String(url).includes('/meta/object/')) return json(true, 200, object);
+        if (opts.recordId && String(url).includes(`/data/showcase_task/${opts.recordId}`)) {
+          return json(true, 200, {
+            object: 'showcase_task',
+            id: opts.recordId,
+            record: { id: opts.recordId, title: 'Draft plan' },
+          });
+        }
+        throw new Error(`unstubbed fetch: ${url}`);
+      }),
+    );
+    const entry = opts.recordId
+      ? `/forms/showcase_task.tabbed?recordId=${opts.recordId}`
+      : '/forms/showcase_task.tabbed';
+    return render(
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route path="/forms/:name" element={<FormPage mode="internal" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it('a create names the record, and still replaces an earlier refusal in place', async () => {
+    renderInternal({ saved: { id: 't-1', title: 'Quarterly review' }, refusals: 1 });
+
+    await userEvent.type(await screen.findByLabelText(/Title/), 'Quarterly review');
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() => expect(onScreen()).toHaveLength(1));
+    expect(onScreen()[0].type).toBe('error');
+
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() =>
+      expect(onScreen()).toEqual([{ type: 'success', message: 'Task "Quarterly review" created' }]),
+    );
+  });
+
+  it('a create whose record has no name says the object was created', async () => {
+    renderInternal({
+      fields: { notes: { type: 'textarea', label: 'Notes' } },
+      saved: { id: 't-2', notes: 'call back' },
+    });
+
+    await userEvent.type(await screen.findByLabelText(/Notes/), 'call back');
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() =>
+      expect(onScreen()).toEqual([{ type: 'success', message: 'Task created successfully' }]),
+    );
+  });
+
+  it('an edit names the record it updated', async () => {
+    renderInternal({ recordId: 't-3', saved: { id: 't-3', title: 'Final plan' } });
+
+    const title = await screen.findByDisplayValue('Draft plan');
+    await userEvent.clear(title);
+    await userEvent.type(title, 'Final plan');
+    await userEvent.click(screen.getByRole('button', { name: /Submit|Save|Update/ }));
+    await waitFor(() =>
+      expect(onScreen()).toEqual([{ type: 'success', message: 'Task "Final plan" updated' }]),
+    );
+  });
+});
