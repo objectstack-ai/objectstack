@@ -177,5 +177,7 @@ describe('ForgotPasswordPage — the phone reset states and checks the served pa
     expect(await screen.findByRole('alert')).toHaveTextContent(zhErrors.passwordTooShort);
     expect(screen.queryByText('Password too short')).toBeNull();
     expect(resets).toHaveLength(1);
+    // The cached minimum is stale now: the field states no number.
+    expect(screen.queryByText(rule.atLeast.replace('{{min}}', '12'))).toBeNull();
   });
 });

@@ -10,7 +10,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from './useAuth.js';
 import type { AuthLinkComponentProps } from './types.js';
 import { refusalText } from './refusal-text.js';
-import { fillPasswordLengthRule, servedPasswordLengthProblem, usePasswordLengthRule } from './password-length-rule.js';
+import {
+  fillPasswordLengthRule,
+  readPasswordLengthRule,
+  servedPasswordLengthProblem,
+  usePasswordLengthRule,
+} from './password-length-rule.js';
 import {
   AUTH_FIELD_LABEL_CLASS,
   AUTH_INPUT_CLASS,
@@ -218,8 +223,10 @@ export function ForgotPasswordForm({
   // The served password length rule, stated under the new password field and
   // checked before the reset request. A server length refusal is read through
   // `errorMessages` (the host's no-number sentences): the rule moved since it
-  // was read.
-  const { rule: lengthRule } = usePasswordLengthRule();
+  // was read, so from then on the form states and checks no number.
+  const { rule: servedRule } = usePasswordLengthRule();
+  const [ruleStale, setRuleStale] = useState(false);
+  const lengthRule = ruleStale ? readPasswordLengthRule(null) : servedRule;
 
   useEffect(() => {
     let cancelled = false;
@@ -353,6 +360,8 @@ export function ForgotPasswordForm({
       onSuccess?.();
     } catch (err) {
       const authError = err instanceof Error ? err : new Error(String(err));
+      const { code } = authError as Error & { code?: string };
+      if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       setError(refusalText(authError, errorMessages));
       onError?.(authError);
     } finally {

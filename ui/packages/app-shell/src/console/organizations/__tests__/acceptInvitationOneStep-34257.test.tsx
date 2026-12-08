@@ -240,6 +240,8 @@ describe('AcceptInvitationPage — the served password length rule', () => {
     await screen.findByText(rule.atLeast.replace('{{min}}', '8'));
     fillAndSubmit();
     expect(await screen.findByRole('alert')).toHaveTextContent(builtInLocales.en.auth.login.errors.passwordTooShort);
+    // The cached minimum is stale now: the field states no number.
+    expect(screen.queryByText(rule.atLeast.replace('{{min}}', '8'))).toBeNull();
   });
 
   it('a server that serves no rule states nothing and sends the password as today', async () => {

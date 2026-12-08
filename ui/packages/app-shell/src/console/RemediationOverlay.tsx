@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { readPasswordLengthRule, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { Button, Input, Label } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useImpersonationExit, type ImpersonationExit } from '../layout/useImpersonationExit.js';
@@ -161,7 +161,11 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
   // The served length rule: stated under the field and checked before submit.
   // A server length refusal means the rule moved since it was read, so that
   // sentence names no number.
-  const { rule } = usePasswordLengthRule();
+  const { rule: servedRule } = usePasswordLengthRule();
+  // A server length refusal means the rule read is stale: from then on the
+  // form states and checks no number, as when none is served.
+  const [ruleStale, setRuleStale] = useState(false);
+  const rule = ruleStale ? readPasswordLengthRule(null) : servedRule;
   const lengthProblem = servedPasswordLengthProblem(next, rule);
 
   const submit = async (e: React.FormEvent) => {
@@ -189,6 +193,7 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
       // own message.
       const code = (err as { code?: unknown } | null)?.code;
       const lengthRefusal = typeof code === 'string' ? passwordLengthRefusalMessages(t)[code] : undefined;
+      if (lengthRefusal) setRuleStale(true);
       setError(
         code === 'INVALID_PASSWORD'
           ? t('auth.remediation.password.wrongPassword')

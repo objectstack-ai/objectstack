@@ -56,6 +56,8 @@ describe('RemediationOverlay — the served password length rule', () => {
     await submitWith('a'.repeat(12));
     expect(await screen.findByText(/shorter than this system's minimum length/)).toBeTruthy();
     expect(screen.queryByText('Password too short')).toBeNull();
+    // The cached minimum is stale now: the field states no number.
+    expect(screen.queryByText('Use at least 12 characters.')).toBeNull();
     expect(changePassword).toHaveBeenCalledWith('old-password-1', 'a'.repeat(12));
   });
 

@@ -12,7 +12,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Input, Label } from '@object-ui/components';
-import { SocialSignInButtons, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import {
+  SocialSignInButtons,
+  readPasswordLengthRule,
+  servedPasswordLengthProblem,
+  useAuth,
+  usePasswordLengthRule,
+} from '@object-ui/auth';
 import type { AuthInvitation, AuthInvitationPreview } from '@object-ui/auth';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Building2, CheckCircle, XCircle } from 'lucide-react';
@@ -538,7 +544,11 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
   // The served length rule: stated under the field and checked before submit.
   // A server length refusal means the rule moved since it was read, so that
   // sentence names no number.
-  const { rule } = usePasswordLengthRule();
+  const { rule: servedRule } = usePasswordLengthRule();
+  // A server length refusal means the rule read is stale: from then on the
+  // form states and checks no number, as when none is served.
+  const [ruleStale, setRuleStale] = useState(false);
+  const rule = ruleStale ? readPasswordLengthRule(null) : servedRule;
 
   useEffect(() => {
     let cancelled = false;
@@ -579,6 +589,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
       const code = readCode(err);
       const lengthRefusal = code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG'
         ? passwordLengthRefusalMessages(t)[code] : undefined;
+      if (lengthRefusal) setRuleStale(true);
       setFailure(
         code === 'INVALID_TOKEN'
           ? invalidMessage
