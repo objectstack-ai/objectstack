@@ -67,7 +67,11 @@
  *   merge_group    every pull request the group lands: the number each first-parent commit subject between
  *                  `base_sha` and `head_sha` names (`pullNumberFromSubject`), plus the one the head ref names
  *                  (`pullNumberFromQueueRef`). The step is ⛔ never skipped there: the queue build is the last
- *                  reading before `main`.
+ *                  reading before `main`. ⛔ A group read in part is never a pass: when the commits cannot be
+ *                  listed (`git log` does not answer, or the payload carries no `base_sha` and `head_sha`) the
+ *                  head ref is NOT a fallback, because in a group of several it names only the last pull
+ *                  request; and a group that names no pull request at all was not read. Both are exit 3 with
+ *                  no request made.
  *   anything else  (push, schedule, a local run with no `--pr`): no pull request, zero requests, exit 0.
  *
  * ## A ruling record, and whose it is
@@ -92,7 +96,8 @@
  *      (the line says zero or the list)
  *   1  a held pull request has no readable `Ruling-ref:` line
  *   2  usage
- *   3  PREREQUISITE NOT MET — a read refused or unanswered. ⛔ Never a pass: nothing was judged.
+ *   3  PREREQUISITE NOT MET — a read refused or unanswered, or a merge group whose pull requests could not all be
+ *      named. ⛔ Never a pass: nothing was judged.
  *   4  `--round` only: the window was not read whole (a page ceiling) — the line is INCOMPLETE, never zero
  *
  * ## Self-test
@@ -699,8 +704,14 @@ function groupSubjects(baseSha, headSha) {
 }
 
 /**
- * The pull requests an event names (header): `{ numbers, label }`. `subjects(base, head)` is injected. Pure but
- * for that reader. An event that names none answers an empty list, which the caller prints and exits 0 on.
+ * The pull requests an event names (header): `{ numbers, label }`, plus `prerequisite` on a merge group that was
+ * not read whole. `subjects(base, head)` is injected. Pure but for that reader. An event that names none answers
+ * an empty list, which the caller prints and exits 0 on.
+ *
+ * ⛔ A merge group is the exception, and it fails closed: `prerequisite` is set, and the caller exits 3 before any
+ * request, when its commits could not be listed or when it names no pull request. `numbers` is then only what
+ * was read (the head ref's, or nothing) and is ⛔ never judged as the group: the head ref of a group of several
+ * names its last pull request alone (`pullNumberFromQueueRef`), so judging it would pass the others unread.
  */
 export function eventPulls({ eventName, payload, subjects = groupSubjects } = {}) {
   if (eventName === 'pull_request' || eventName === 'pull_request_target') {
@@ -709,15 +720,29 @@ export function eventPulls({ eventName, payload, subjects = groupSubjects } = {}
   }
   if (eventName === 'merge_group') {
     const group = payload?.merge_group ?? {};
+    const label = `merge group ${group.head_ref ?? '(no head ref)'}`;
     const found = new Set();
     const named = pullNumberFromQueueRef(group.head_ref);
     if (named !== null) found.add(named);
-    const lines = group.base_sha && group.head_sha ? subjects(group.base_sha, group.head_sha) : null;
+    const ranged = Boolean(group.base_sha && group.head_sha);
+    const answer = ranged ? subjects(group.base_sha, group.head_sha) : null;
+    const lines = Array.isArray(answer) ? answer : null;
     for (const s of lines ?? []) {
       const n = pullNumberFromSubject(s);
       if (n !== null) found.add(n);
     }
-    return { numbers: [...found].sort((a, b) => a - b), label: `merge group ${group.head_ref ?? '(no head ref)'}${lines === null ? ' (its commits could not be listed; the head ref alone was read)' : ''}` };
+    const numbers = [...found].sort((a, b) => a - b);
+    if (lines === null) {
+      const why = ranged
+        ? `\`git log --first-parent ${group.base_sha}..${group.head_sha}\` did not answer in this checkout`
+        : 'the event payload carries no `base_sha` and `head_sha` to list them between';
+      const partial = named === null ? 'its head ref names no pull request either' : `its head ref names #${named}, which in a group of several is only the last one`;
+      return { numbers, label, prerequisite: `the commits of ${label} could not be listed (${why}), so the pull requests it lands are not known; ${partial}` };
+    }
+    if (numbers.length === 0) {
+      return { numbers, label, prerequisite: `${label} names no pull request: none of its ${lines.length} first-parent commit subject(s) names one and its head ref is not a merge-queue ref, so nothing it lands was read` };
+    }
+    return { numbers, label };
   }
   return { numbers: [], label: `event '${eventName ?? '(none)'}'` };
 }
@@ -764,7 +789,7 @@ const USAGE = [
   '  node scripts/pm/check-pr-ruling-ref.mjs --round --since=ISO  the round\'s "decisions without a record" line',
   '  node scripts/pm/check-pr-ruling-ref.mjs --self-test',
   '',
-  '  Exits: 0 clear · 1 held with no Ruling-ref: line · 2 usage · 3 prerequisite (a read refused) · 4 --round INCOMPLETE.',
+  '  Exits: 0 clear · 1 held with no Ruling-ref: line · 2 usage · 3 prerequisite (a read refused, or a merge group not read whole) · 4 --round INCOMPLETE.',
 ].join('\n');
 
 function liveGet(token) {
@@ -824,6 +849,10 @@ export async function main(argv, deps = {}) {
     }
     named = eventPulls({ eventName: env.GITHUB_EVENT_NAME, payload, subjects: deps.subjects });
   }
+  if (named.prerequisite) {
+    err(`check-pr-ruling-ref: PREREQUISITE NOT MET — ${named.prerequisite}. ⛔ No verdict and no request made: a merge group read in part is never a pass.`);
+    return EXIT_PREREQUISITE;
+  }
   if (named.numbers.length === 0) {
     out(`check-pr-ruling-ref: ${named.label} names no pull request — nothing to judge, no request made.`);
     return EXIT_OK;
@@ -876,7 +905,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the 速读 line: an ask to confirm, choose or rule is read; nothing, an approval and a merge are not': 12,
   'the Ruling-ref line: the existing reader, plus his words, where and when': 9,
   'the hold on a pull request: an asking 速读 or a card in the decision box, cleared only by the line': 11,
-  'the event: which pull requests a run judges, and what an unread answer means': 12,
+  'the event: which pull requests a run judges, and what an unread answer means': 21,
   'the dispatch hold: pm:dispatched under an open ask is refused, pm:blocked is the route': 12,
   'the sweep row: asks outside the decision box, their execution cards and their pull requests': 9,
   'the round line: decisions without a record, zero or the list': 10,
@@ -1012,7 +1041,15 @@ export async function selfTest() {
     t('a pull_request event names its one pull request', eventPulls({ eventName: 'pull_request', payload: { pull_request: { number: 40277 } } }).numbers, [40277]);
     const group = { merge_group: { base_sha: 'b'.repeat(40), head_sha: 'h'.repeat(40), head_ref: 'refs/heads/gh-readonly-queue/main/pr-12-abcdef1' } };
     t('⭐ a merge group names every pull request it lands: each commit subject\'s, and the head ref\'s', eventPulls({ eventName: 'merge_group', payload: group, subjects: () => ['fix(a): one (#10)', 'feat(b): two (#11)', 'fix(c): three (#12)'] }).numbers, [10, 11, 12]);
-    t('…and the head ref alone when the commits cannot be listed, saying so', [eventPulls({ eventName: 'merge_group', payload: group, subjects: () => null }).numbers, eventPulls({ eventName: 'merge_group', payload: group, subjects: () => null }).label.includes('could not be listed')], [[12], true]);
+    const offQueue = { merge_group: { ...group.merge_group, head_ref: 'refs/heads/some-branch' } };
+    const reading = (payload, subjects) => {
+      const r = eventPulls({ eventName: 'merge_group', payload, subjects });
+      return [r.numbers, typeof r.prerequisite];
+    };
+    t('⛔ a merge group whose commits cannot be listed is a prerequisite, and its head ref is no fallback: it names only the last pull request', reading(group, () => null), [[12], 'string']);
+    t('⛔ …and so is one whose payload carries no base and head sha to list between', reading({ merge_group: { head_ref: group.merge_group.head_ref } }, () => ['fix(a): one (#10)']), [[12], 'string']);
+    t('⛔ a merge group that names no pull request is a prerequisite: commits unlistable or listed, no subject names one, the head ref is no queue ref', [reading(offQueue, () => null), reading(offQueue, () => ['chore: direct work'])], [[[], 'string'], [[], 'string']]);
+    t('a listed group is read from its commits when its head ref does not parse, and a listed group of one whose subject names none from its head ref', [reading(offQueue, () => ['fix(a): one (#10)', 'feat(b): two (#11)']), reading(group, () => ['chore: direct work'])], [[[10, 11], 'undefined'], [[12], 'undefined']]);
     t('a push, a schedule or no event names none', [eventPulls({ eventName: 'push', payload: {} }).numbers, eventPulls({ eventName: 'schedule', payload: null }).numbers, eventPulls({}).numbers], [[], [], []]);
     const board = boardOf({ pullsByNumber: { 40277: { number: 40277, body: PULL_BODY } }, issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() } });
     const noEvent = await quiet([], { env: {}, get: board.get });
@@ -1023,6 +1060,19 @@ export async function selfTest() {
     t('⭐ …and exits 0 once the line is in the body as read live', (await quiet(['--pr=40277', `--repo=${REPO}`], { env: {}, get: cleared.get })).code, EXIT_OK);
     const event = await quiet([], { env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: '/event.json', GITHUB_REPOSITORY: REPO }, readText: () => JSON.stringify({ pull_request: { number: 40277, body: 'a stale body that asks nothing' } }), get: board.get });
     t('⭐ on the event the body is read LIVE: a payload body that asks nothing does not pass a pull request that asks', event.code, EXIT_HELD);
+    // A queued group landing #10 (its 速读 asks, no line) and #12 (asks nothing); the head ref names #12, the last.
+    const landing = () => boardOf({ pullsByNumber: { 10: { number: 10, body: PULL_BODY }, 12: { number: 12, body: '## 维护者速读\n- 要你做什么:无\n' } }, issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() } });
+    const onGroup = async (payload, subjects) => {
+      const b = landing();
+      const r = await quiet([], { env: { GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: '/event.json', GITHUB_REPOSITORY: REPO }, readText: () => JSON.stringify(payload), subjects, get: b.get });
+      return [r.code, b.seen.length > 0];
+    };
+    t('⭐ a merge group whose commits are listed is judged whole: the pull request that asks holds it', await onGroup(group, () => ['feat(a): asks (#10)', 'fix(c): clean (#12)']), [EXIT_HELD, true]);
+    t('⛔ the same group with its commits unlistable is exit 3 with no request made, never a pass on the one pull request its head ref names', await onGroup(group, () => null), [EXIT_PREREQUISITE, false]);
+    t('⛔ …and exit 3 when the head ref does not parse either, never "names no pull request" and exit 0', await onGroup(offQueue, () => null), [EXIT_PREREQUISITE, false]);
+    t('⛔ a listed group that names no pull request is exit 3 too', await onGroup(offQueue, () => ['chore: direct work']), [EXIT_PREREQUISITE, false]);
+    t('a listed group whose pull requests ask nothing still exits 0, so exit 3 is not every merge group', await onGroup(group, () => ['fix(c): clean (#12)']), [EXIT_OK, true]);
+    t('⛔ the real git reader answers null on a range this clone does not hold, and the run it feeds is exit 3', [groupSubjects('b'.repeat(40), 'a'.repeat(40)), await onGroup({ merge_group: { ...group.merge_group, head_sha: 'a'.repeat(40) } }, undefined)], [null, [EXIT_PREREQUISITE, false]]);
     const down = await quiet(['--pr=40277'], { env: {}, get: async () => ({ status: 503, json: null }) });
     t('⛔ a pull request that cannot be read is exit 3, never a pass', down.code, EXIT_PREREQUISITE);
     const cardDown = boardOf({ pullsByNumber: { 40277: { number: 40277, body: PULL_BODY } }, extra: { [`/repos/${REPO}/issues/40244`]: { status: 502, json: null } } });
