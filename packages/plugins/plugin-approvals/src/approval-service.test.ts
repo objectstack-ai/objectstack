@@ -7817,7 +7817,7 @@ describe('ApproverHolders — the service\'s one holders module', () => {
   };
   const open = (approvers: any[], recordId = 'opp1') => ({
     ...openInput([], { recordId, runId: `run_${recordId}`, record: { id: recordId } }),
-    config: { approvers, behavior: 'first_response', lockRecord: false },
+    config: { approvers, behavior: 'first_response' as const, lockRecord: false },
   });
 
   it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
