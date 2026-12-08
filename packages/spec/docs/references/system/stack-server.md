@@ -21,7 +21,7 @@ consumer. Today that is exactly two:
 | key | consumed by |
 |---|---|
 | `security.rateLimit` | `createDispatcherPlugin` → the inbound token bucket (`@objectstack/runtime` `security/inbound-rate-limit.ts`) — an over-budget caller gets `429` + `Retry-After` |
-| `trustProxy` | the same limiter's IP resolution — see below; `true` or the trusted-network form `TrustedProxyNetworksSchema` |
+| `trustProxy` | the same limiter's IP resolution — see below; the trusted-network form `TrustedProxyNetworksSchema` |
 
 The other seven `HttpServerConfigSchema` keys were RETIRED with the shape
 that carried them (#4938, ADR-0049 enforce-or-remove): unreachable *and*
@@ -95,7 +95,7 @@ const result = ServerRateLimitConfigSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **security** | `{ rateLimit?: object }` | optional | Server-level security configuration. Today: the global inbound rate limit. |
-| **trustProxy** | `boolean \| { networks: string[]; header?: Enum<'x-forwarded-for' \| 'x-real-ip'> }` | optional (default: `false`) | Believe `X-Forwarded-For` / `X-Real-IP` when identifying a caller. Prefer the trusted-network form, `{ networks: ['10.20.0.0/28'], header: 'x-forwarded-for' }`: the header is believed only from a connection inside `networks` — your proxies' own addresses, never a range clients connect from, since every address inside it is taken for a proxy — and `X-Forwarded-For` is read from the right, past them, so it stays sound behind a proxy that appends to the header. `true` believes the header from any connection and is sound ONLY when a reverse proxy you control OVERWRITES those headers on every inbound request, never appends to them. Left `false` (the default) the caller IP is the transport's own peer address, which a client cannot forge. One client-address rule, three consumers: the inbound rate limiter when `server.security.rateLimit.enabled` is set; the per-endpoint rate limiter of every declared endpoint (`apis:`) whose own `rateLimit` is enabled, whether or not the server-level one is; and the authentication plugin, whose IP allow-list (`allowed_ip_ranges`) judges and whose login audit stamps (`last_login_ip`) the same address. |
+| **trustProxy** | `false \| { networks: string[]; header?: Enum<'x-forwarded-for' \| 'x-real-ip'> }` | optional (default: `false`) | Believe `X-Forwarded-For` / `X-Real-IP` when identifying a caller, in the trusted-network form `{ networks: ['10.20.0.0/28'], header: 'x-forwarded-for' }`: the header is believed only from a connection inside `networks`, which lists the address of each reverse proxy you control and never a range clients connect from, since every address inside it is taken for a proxy; `X-Forwarded-For` is read from the right, past them, so it stays sound behind a proxy that appends to the header. `true` is refused: name the proxies. Left `false` (the default) the caller IP is the transport's own peer address, which a client cannot forge. One client-address rule, three consumers: the inbound rate limiter when `server.security.rateLimit.enabled` is set; the per-endpoint rate limiter of every declared endpoint (`apis:`) whose own `rateLimit` is enabled, whether or not the server-level one is; and the authentication plugin, whose IP allow-list (`allowed_ip_ranges`) judges and whose login audit stamps (`last_login_ip`) the same address. |
 
 ### Nested Shape: `StackServerConfig.security`
 
