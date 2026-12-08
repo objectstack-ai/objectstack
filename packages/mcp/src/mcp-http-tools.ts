@@ -4488,14 +4488,13 @@ export function registerObjectTools(
           'caller\'s permissions. The answer is one page of at most limit rows; "truncated": true means more ' +
           'matched, so do not sum, count or rank the rows as if whole: read on with offset, or use aggregate_records ' +
           'where offered. ' +
-          'An option field\'s value carries its label in <field>__label: name it by that label, filter on the value. ' +
+          'Name an option value by its <field>__label. ' +
           OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
           NOT_RECORDED_DESCRIPTION + ' ' +
           'A filter value "{current_user_id}" stands for you, e.g. approvals waiting on you: objectName ' +
           '"sys_approval_request", where {"status":"pending","pending_approvers":{"$contains":"{current_user_id}"}}. ' +
           // [ruling B] A person field holds a user id; names repeat, so email.
           'A person field takes a user id: find it on objectName "sys_user", where {"email":"..."}. ' +
-          'latestPer answers one record per group (the first in its orderBy; limit then counts groups). ' +
           `expand returns up to ${QUERY_EXPAND_MAX_FIELDS} lookup fields as the records they name, one level, under ` +
           'your permissions; one you may not read keeps its id. ' +
           WITHHELD_FIELDS_DESCRIPTION,
@@ -4651,8 +4650,7 @@ export function registerObjectTools(
             'Aggregate records with GROUP BY: count/sum/avg/min/max/count_distinct over an object, optionally grouped ' +
             'by fields (dates bucketed by day/week/month/quarter/year). Use it instead of paging query_records for ' +
             'totals and breakdowns. An amount whose records each carry their own currency is answered only grouped by ' +
-            'its currency code field. Name a lookup group by its <key>__label, never by the id, and an option group by ' +
-            'its <key>__label, never by the stored value; filter on the stored value. ' +
+            'its currency code field. Name a lookup or option group by its <key>__label, never by the id or stored value. ' +
             OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
             NOT_RECORDED_DESCRIPTION + ' ' +
             // [aggregate order and cut] A ranking question ("the top five
