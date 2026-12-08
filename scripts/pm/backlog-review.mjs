@@ -56,7 +56,7 @@
  *   - the paused or retired line it is on, read from the triage seat post's `Paused lines` block (below).
  *
  * A candidate whose signal is machine evidence carries the close class it points at, one of close-cards'
- * `LEAN_CLOSE_CLASSES` (the import is checked at load): `delivered` (a merged PR binds it with a closing keyword),
+ * `LEAN_CLOSE_CLASSES` (the self-test checks the import): `delivered` (a merged PR binds it with a closing keyword),
  * `premise-gone` (its parent or a `Restart-when:` target closed `not_planned`, or every path its body names is absent)
  * and `paused-line`. Those cards are listed first. ⚠ Evidence is what triage closes ON, after reading it — a path
  * check is a string match against the tree, and the closing comment names what was read.
@@ -136,11 +136,10 @@ export const TRIAGE_LANE = 'triage';
 export const PARENT_LABELS = Object.freeze(['pm:epic', 'tracking']);
 export const PAUSED_STATUSES = Object.freeze(['paused', 'retired']);
 
-/** The close classes a machine signal points at — each must be one of close-cards' fixed list (checked below). */
+/** The close classes a machine signal points at — each must be one of close-cards' fixed list (the self-test pins it). */
 export const EVIDENCE_CLASSES = Object.freeze({ delivered: 'delivered', premiseGone: 'premise-gone', pausedLine: 'paused-line' });
-for (const cls of Object.values(EVIDENCE_CLASSES)) {
-  if (!LEAN_CLOSE_CLASSES.includes(cls)) throw new Error(`backlog-review: \`${cls}\` is not one of close-cards' LEAN_CLOSE_CLASSES — the import moved under this file`);
-}
+/** The evidence classes close-cards' `LEAN_CLOSE_CLASSES` no longer carries — empty, or the import moved under this file. Pure. */
+export const evidenceClassesOffList = () => Object.values(EVIDENCE_CLASSES).filter((cls) => !LEAN_CLOSE_CLASSES.includes(cls));
 
 /** The exclusion reasons, in the order they are judged and printed. The kept classes come from close-cards. */
 export const EXCLUSION_REASONS = Object.freeze([
@@ -909,7 +908,7 @@ export async function selfTest() {
   battery("the imports and the rule text: close-cards' classes are read, never re-spelled, and the duty names this file");
   {
     t('⭐ every close-cards kept class is an exclusion reason here, under its own name', KEPT_CLASSES.every((c) => EXCLUSION_REASONS.includes(`kept: ${c}`)), true);
-    t("⭐ every evidence class is one of close-cards' LEAN_CLOSE_CLASSES", Object.values(EVIDENCE_CLASSES).every((c) => LEAN_CLOSE_CLASSES.includes(c)), true);
+    t("⭐ every evidence class is one of close-cards' LEAN_CLOSE_CLASSES", evidenceClassesOffList(), []);
     t('the exclusion reasons are frozen and name no reason twice', [Object.isFrozen(EXCLUSION_REASONS), new Set(EXCLUSION_REASONS).size === EXCLUSION_REASONS.length], [true, true]);
     const duties = readFileSync(new URL(DUTIES_PATH, REPO_ROOT), 'utf8');
     t('⭐ triage-duties.md carries every phrase this file is built for (a reworded duty reds here)', DUTIES_PHRASES.filter((p) => !duties.includes(p)), []);
