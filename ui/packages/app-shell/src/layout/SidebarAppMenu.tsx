@@ -52,7 +52,7 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, appStudioDesignPath } from '../utils/appRoute.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { workbenchFirst } from '../console/workbenchApp.js';
+import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
@@ -182,9 +182,10 @@ function AppMenuList({
   const { appLabel } = useServedAppLabel();
   const searchable = launcherApps.length > APP_MENU_SEARCH_FROM;
   const needle = query.trim().toLocaleLowerCase();
-  // The workbench, when the viewer is offered it, is the first row: the way
-  // back to it from any app (`workbenchFirst`). The rest keep their order.
-  const ordered = workbenchFirst(launcherApps);
+  // The switchers' one order (`appSwitcherOrder`), the phone list's too: the
+  // workbench first, the way back to it from any app; Setup last; the rest
+  // in their order (objectstack#39886).
+  const ordered = appSwitcherOrder(launcherApps);
   const listed = searchable && needle
     ? ordered.filter((app: any) => appLabel(app).toLocaleLowerCase().includes(needle))
     : ordered;

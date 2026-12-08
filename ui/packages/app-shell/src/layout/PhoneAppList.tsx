@@ -10,7 +10,8 @@
  *
  * The apps are the launcher's (`useLauncherApps`: active, not hidden, and not
  * withheld by `/me/apps`), the same set the desktop switcher and the Home
- * tiles offer, in its order (`phoneAppListOrder`): the workbench first when
+ * tiles offer, in the switchers' one order (`appSwitcherOrder`, which the
+ * desktop sidebar's app menu draws too): the workbench first when
  * the viewer is offered it, the other apps as served, and Setup last — the
  * desktop draws Setup as its menu's 「Settings」 row below the apps, and a
  * phone has no such row, so Setup is the list's last row.
@@ -26,8 +27,7 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/ConsoleShell.js';
-import { workbenchFirst } from '../console/workbenchApp.js';
+import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
 
 export interface PhoneAppListProps {
@@ -44,22 +44,6 @@ const ROW_CLASS =
 /** The current app's row: highlighted where it sits, never moved. */
 const CURRENT_ROW_CLASS = 'border-primary/40 bg-primary/5 hover:bg-primary/10';
 
-function isSetupApp(app: { name?: unknown; _packageId?: unknown }): boolean {
-  return app?._packageId === SETUP_APP_PACKAGE_ID || app?.name === SETUP_APP_NAME;
-}
-
-/**
- * The phone list's order, the desktop switcher's: the workbench first when
- * offered (`workbenchFirst`), the other apps in the launcher's order, Setup
- * last. The app the viewer is in does not change it.
- */
-export function phoneAppListOrder<T extends { name?: unknown; _packageId?: unknown }>(launcherApps: readonly T[]): T[] {
-  return workbenchFirst([
-    ...launcherApps.filter((app) => !isSetupApp(app)),
-    ...launcherApps.filter((app) => isSetupApp(app)),
-  ]);
-}
-
 export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListProps) {
   const { t } = useObjectTranslation();
   const { apps: metadataApps } = useMetadata();
@@ -70,7 +54,7 @@ export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListPro
   const current = activeAppName ? matchAppBySegment(launcherApps, activeAppName) : undefined;
   const needle = query.trim().toLocaleLowerCase();
   const matches = (app: any) => !needle || String(appLabel(app) ?? '').toLocaleLowerCase().includes(needle);
-  const rows = phoneAppListOrder(launcherApps).filter(matches);
+  const rows = appSwitcherOrder(launcherApps).filter(matches);
 
   const row = (app: any) => {
     const isCurrent = app === current;
