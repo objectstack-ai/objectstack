@@ -11,7 +11,7 @@
 //   3. the project overlay (`starter-layer/overlay/`): what a scaffolded
 //      project needs and an installed package does not — the member set every
 //      signed-in member holds and the security barrel that adds it — and the
-//      project's test (`starter-layer/app-test.ts`, landing as `app.test.ts`).
+//      project's test (`starter-layer/tests/app-test.ts`, landing as `app.test.ts`).
 //
 // Then the example's identity (its namespace prefix and package id) is moved
 // onto the Blank's, so the scaffolder's one identity rewrite turns both into
@@ -49,9 +49,11 @@ function layerDir(templatesDir: string): string {
  * The project's test, kept under another name in this package: a file named
  * `*.test.ts` here would be read as one of this package's own tests by the
  * repository's test tooling, and it is not — it boots the scaffolded project.
- * It lands as `app.test.ts`, replacing the Blank's.
+ * It sits in a `tests/` directory, so the scans over this package's source
+ * read it as a test, not as code it ships at runtime. It lands as
+ * `app.test.ts`, replacing the Blank's.
  */
-export const STARTER_TEST = { from: 'app-test.ts', to: 'app.test.ts' } as const;
+export const STARTER_TEST = { from: 'tests/app-test.ts', to: 'app.test.ts' } as const;
 
 /**
  * The example package's root: the build's copy beside the bundled templates,

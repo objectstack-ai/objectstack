@@ -264,7 +264,7 @@ describe('shipped template comments are followable by a stranger', () => {
   it('reads a real template tree (vacuity guard)', () => {
     expect(files).toContain('blank/objectstack.config.ts');
     expect(files).toContain('starter-app/src/objects/company.object.ts');
-    expect(files).toContain('starter-layer/app-test.ts');
+    expect(files).toContain('starter-layer/tests/app-test.ts');
     expect(files.length).toBeGreaterThan(8);
   });
 

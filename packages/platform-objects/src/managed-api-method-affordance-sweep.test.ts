@@ -156,7 +156,7 @@ function walkObjectFiles(dir: string, out: string[] = []): string[] {
  * The files this sweep judges: every walked object file. The scaffolder's
  * templates once shipped object files, payload for a generated project that
  * this sweep could not import, and were exempt; since #40334 the Starter's
- * objects come from `examples/app-starter`, outside `packages/`, and the
+ * objects come from the Starter example package, outside `packages/`, and the
  * template directory holds none, so the exemption is gone.
  */
 function sweptFiles(): string[] {
