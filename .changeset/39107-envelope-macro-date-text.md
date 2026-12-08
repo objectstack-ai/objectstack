@@ -7,7 +7,7 @@
 
 fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
