@@ -3254,6 +3254,8 @@ const zh = {
         presets: '预设',
         presetOtherSource: '此视图读取的是其他数据源。',
         presetFilterUnsupported: '此视图的筛选条件无法在此应用：{{message}}',
+        showInternalTrail: '显示内部记录',
+        showInternalTrailHint: '同时列出平台在每次操作旁写下的记录：设置项的存储值、设置历史、元数据存储与版本。',
         action: '操作',
         allActions: '全部操作',
         object: '对象',

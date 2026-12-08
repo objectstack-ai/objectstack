@@ -13,6 +13,9 @@ import {
 } from '@objectstack/platform-objects/system';
 import { SIGN_IN_STAMP_EVENT } from '../sign-in-stamp.js';
 
+/** The metadata version-history store (metadata-protocol's `METADATA_HISTORY_OBJECT`). */
+const METADATA_HISTORY_OBJECT = 'sys_metadata_history';
+
 /**
  * The platform objects whose rows the default `recent` view leaves out: the
  * rows one act writes beside the row that records it. Measured on a fresh
@@ -25,7 +28,12 @@ import { SIGN_IN_STAMP_EVENT } from '../sign-in-stamp.js';
  *  - the first sign-in through the console mints the token-signing key
  *    (`sys_jwks`) under the signing-in person's id, beside its `login` row;
  *  - a boot writes the data-migration ledger (`sys_migration`,
- *    `sys_migration_journal`).
+ *    `sys_migration_journal`);
+ *  - a metadata save writes its storage rows (`sys_metadata`, the draft row
+ *    and the live row) and their version history (`sys_metadata_history`)
+ *    beside the metadata service's own trail row, `sys_metadata_audit`, which
+ *    stays: it is the row that records the save (#40300 measured one public
+ *    form switch at seven rows, two of them that trail).
  *
  * The two settings stores are listed apart, in
  * {@link AUDIT_LOG_SETTINGS_STORE_OBJECTS}: the `config_change` row itself
@@ -49,6 +57,8 @@ export const AUDIT_LOG_DEFAULT_VIEW_EXCLUDED_OBJECTS: readonly string[] = Object
   SystemObjectName.JWKS,
   SysMigration.name,
   SysMigrationJournal.name,
+  SystemObjectName.METADATA,
+  METADATA_HISTORY_OBJECT,
 ]);
 
 /**
