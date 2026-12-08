@@ -1619,7 +1619,7 @@ export async function resolveNavDocAudience(
             if (docName === undefined) return audience.readablePages(book, corpus, canRead).length > 0;
         }
         // The entry opens the doc at the address its name alone names.
-        return canRead.address(docName);
+        return docName !== undefined && canRead.address(docName);
     };
 }
 

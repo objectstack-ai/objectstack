@@ -130,6 +130,29 @@ async function docReads(booted: Booted, ctx: Ctx, query: Record<string, string> 
     ];
 }
 
+/**
+ * The plain doc read on both transports, the environment laid afresh for
+ * each: a door's own gate reads the doc list, and that read may fold the
+ * stored row into the registry, so each door is asked over the state the
+ * other has not touched.
+ */
+async function docReadsEachFresh(booted: Booted, ctx: Ctx, lay: (b: Booted) => Promise<void>, query: Record<string, string> = {}): Promise<Answer[]> {
+    const doors = [
+        () => viaDispatcher(booted.kernel, ctx, `/meta/doc/${NAME}`, query),
+        () => viaRest(booted, ctx, '/meta/:type/:name', `/meta/doc/${NAME}`, { type: 'doc', name: NAME }, query),
+    ];
+    const answers: Answer[] = [];
+    for (const door of doors) {
+        await lay(booted);
+        try {
+            answers.push(await door());
+        } finally {
+            await clearEnvironment(booted);
+        }
+    }
+    return answers;
+}
+
 /** The `/meta/doc` list on both transports. */
 async function docLists(booted: Booted, ctx: Ctx): Promise<Answer[]> {
     return [
@@ -196,15 +219,10 @@ describe('a package book\'s public claim reaches only its own package\'s doc', (
     afterAll(async () => { await shutdown(booted); });
 
     it.each(ENTRY_FORMS)('$form: an anonymous caller is refused the environment\'s doc of the same name', async ({ label, lay }) => {
-        await lay(booted!);
-        try {
-            for (const answer of await docReads(booted!, ANONYMOUS)) {
-                expect([answer.door, answer.status, errorCodeOf(answer.body)], JSON.stringify(answer.body))
-                    .toEqual([answer.door, 401, 'UNAUTHENTICATED']);
-                expect(JSON.stringify(answer.body ?? null), answer.door).not.toContain(label);
-            }
-        } finally {
-            await clearEnvironment(booted!);
+        for (const answer of await docReadsEachFresh(booted!, ANONYMOUS, lay)) {
+            expect([answer.door, answer.status, errorCodeOf(answer.body)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 401, 'UNAUTHENTICATED']);
+            expect(JSON.stringify(answer.body ?? null), answer.door).not.toContain(label);
         }
     });
 
@@ -250,14 +268,17 @@ describe('an environment book\'s gate on its own doc is not opened by a package 
     };
 
     it.each(ENTRY_FORMS)('$form: a member outside the gate is refused the environment\'s doc', async ({ label, lay }) => {
-        await lay(booted!);
-        layGatedEnvironmentBook(booted!);
+        const layWithBook = async (b: Booted) => {
+            await lay(b);
+            layGatedEnvironmentBook(b);
+        };
+        for (const answer of await docReadsEachFresh(booted!, MEMBER, layWithBook)) {
+            expect([answer.door, answer.status, errorCodeOf(answer.body)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 403, 'PERMISSION_DENIED']);
+            expect(JSON.stringify(answer.body ?? null), answer.door).not.toContain(label);
+        }
+        await layWithBook(booted!);
         try {
-            for (const answer of await docReads(booted!, MEMBER)) {
-                expect([answer.door, answer.status, errorCodeOf(answer.body)], JSON.stringify(answer.body))
-                    .toEqual([answer.door, 403, 'PERMISSION_DENIED']);
-                expect(JSON.stringify(answer.body ?? null), answer.door).not.toContain(label);
-            }
             // CONTROL: the package's own doc keeps the package book's `org`.
             for (const answer of await docReads(booted!, MEMBER, { package: ALPHA })) {
                 expect([answer.door, answer.status, answer.body?.item?.label], JSON.stringify(answer.body))
