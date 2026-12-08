@@ -20,16 +20,18 @@
  *     type spells the same way ({@link META_LIST_OBJECT_BINDINGS}, plus `view`
  *     and `form`, whose steps the chain keeps): `?object=NAME` keeps the items
  *     bound to that object. An item that binds none is not one of its items.
- *  2. **unruled** — its items reference objects, but not ONE at one key
- *     ({@link META_LIST_OBJECT_FILTER_UNRULED}): what "the items of object X"
- *     means there is a decision this card does not take (a hook names one
- *     object, several, or the `'*'` wildcard; a flow binds its trigger object
- *     inside its start node; a report reaches its object through its dataset,
+ *  2. **unruled** — its items reference objects, but not ONE at one key of
+ *     the listed item ({@link META_LIST_OBJECT_FILTER_UNRULED}): what "the
+ *     items of object X" means there is a decision this card does not take (a
+ *     hook names one object, several, or the `'*'` wildcard; an app names one
+ *     per navigation item; a report reaches its object through its dataset,
  *     a read of another item). The parameter is left as it was on these types,
  *     neither read nor refused, until that is ruled.
- *  3. **refused** — every other type: its items bind no object, so no object
- *     could narrow the list. `400 VALIDATION_ERROR`
- *     ({@link metaListFilterNotServedRefusal}), before any read.
+ *  3. **refused** — every other type: no key of its items names an object (an
+ *     `object` item IS an object; a cube names its base table in raw SQL), so
+ *     no object name could narrow the list. `400 VALIDATION_ERROR`
+ *     ({@link metaListFilterNotServedRefusal}), before any read, with a reason
+ *     that is true of the type ({@link metaListObjectFilterRefusalReason}).
  *
  * `?id=` is read on `app` alone (an app's `name`); on every other type it is
  * refused the same way, pointing at `?names=`, the list's by-name filter.
@@ -78,18 +80,50 @@ export const META_LIST_OBJECT_BINDINGS: Readonly<Record<string, readonly string[
  *
  *  - `api` — only an `object_operation` endpoint names an object
  *    (`objectParams.object`); a `flow` endpoint reaches one through its flow;
+ *  - `app` — each object navigation item names its own object
+ *    (`objectName`, under `navigation` and under each area's `navigation`),
+ *    so an app names none, one or many;
  *  - `dashboard` — each widget binds its own object or dataset;
+ *  - `field` — a field row is named `object.field`, but the listed item
+ *    carries that name only when its body states none: a row whose body
+ *    states its column `name` is listed under the column name alone, so its
+ *    object is on the stored row, not on the item — a read of another kind;
  *  - `flow` — a record-triggered flow binds its trigger object inside its
  *    start node's `config`; other flows bind none;
  *  - `hook` — `object` names one object, several, or the `'*'` wildcard;
+ *  - `job` — a pull job names a mapping (`pull.mapping`), which binds the
+ *    object (`targetObject`): a read of another item; other jobs bind none;
  *  - `permission` — a set grants on many objects (`objects`);
  *  - `report` — bound to a dataset, which binds the object: a read of another
  *    item;
+ *  - `skill` — a skill names its context pack (`context`, an `ai_context`),
+ *    which binds the object: a read of another item; its tools may name
+ *    others;
  *  - `translation` — a bundle carries the labels of many objects.
  */
 export const META_LIST_OBJECT_FILTER_UNRULED: ReadonlySet<string> = Object.freeze(new Set([
-    'api', 'dashboard', 'flow', 'hook', 'permission', 'report', 'translation',
+    'api', 'app', 'dashboard', 'field', 'flow', 'hook', 'job', 'permission', 'report', 'skill', 'translation',
 ])) as ReadonlySet<string>;
+
+/**
+ * [#39708] Why `?object=` cannot narrow a refused type's list, where the
+ * general reason ("no key of its items names an object") would not be true of
+ * it: an `object` item is an object itself, and a cube names its base table or
+ * statement in raw SQL.
+ */
+const OBJECT_FILTER_REFUSAL_REASONS: Readonly<Record<string, string>> = Object.freeze({
+    object: 'each item is an object itself, not an item bound to one, so no object name could narrow it. '
+        + 'To read one object\'s definition, send ?names=NAME.',
+    analytics_cube: 'a cube names its base table or statement in raw SQL (`sql`), not at a key the list reads as an '
+        + 'object, so no object name could narrow it.',
+});
+
+/** The reason `?object=` cannot narrow `metaType`'s list, true of that type (FOLDED, singular). */
+export function metaListObjectFilterRefusalReason(metaType: string): string {
+    return hasOwn(OBJECT_FILTER_REFUSAL_REASONS, metaType)
+        ? OBJECT_FILTER_REFUSAL_REASONS[metaType]
+        : 'no key of its items names an object, so no object name could narrow it.';
+}
 
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -122,7 +156,8 @@ function objectFilterTypes(): string {
  * such filter (rule 3 of this module's header): `400 VALIDATION_ERROR`, rule
  * `filter-not-served`, in the sentence family of the list's other narrowing
  * refusals (`NAMES_ON_PACKAGE_LIST_MESSAGE`, the empty and bracketed filter
- * refusals): which parameter, why no value of it could narrow this list, that
+ * refusals): which parameter, why no value of it could narrow this list (a
+ * reason true of the type, {@link metaListObjectFilterRefusalReason}), that
  * the list was not served, and what to send instead. `undefined` when neither
  * is present, or the type reads the one that is.
  *
@@ -137,9 +172,9 @@ export function metaListFilterNotServedRefusal(metaType: string, query: unknown)
             status: 400,
             code: 'VALIDATION_ERROR',
             message:
-                `Query parameter 'object' is not served on the '${metaType}' list: its items bind no object, `
-                + `so no object name could narrow it. The list was not served. The object filter is served on these `
-                + `lists: ${objectFilterTypes()}. Leave the parameter out to list every ${metaType} you can see.`,
+                `Query parameter 'object' is not served on the '${metaType}' list: `
+                + `${metaListObjectFilterRefusalReason(metaType)} The list was not served. The object filter is served `
+                + `on these lists: ${objectFilterTypes()}. Leave the parameter out to list every ${metaType} you can see.`,
             rule: 'filter-not-served',
         };
     }
