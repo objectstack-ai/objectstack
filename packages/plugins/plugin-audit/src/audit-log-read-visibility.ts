@@ -138,6 +138,7 @@ import { SystemObjectName } from '@objectstack/spec/system';
 import type { CommentAccessLogger, CommentReadMiddlewareCtx } from './comment-access-hooks.js';
 import { LEDGER_RECORD_WRITE_ACTIONS } from './audit-log-field-redaction.js';
 import { READ_AUDIT_ACTION } from './read-audit.js';
+import { RESTORE_AUDIT_ACTION } from './restore-audit.js';
 import {
   PARENT_GATE_READ_OPS,
   andIntoWhere,
@@ -150,11 +151,11 @@ import {
 const LEDGER_OBJECT = 'sys_audit_log';
 
 /**
- * The ledger actions that are about a record: the CRUD mirror's record writes
- * and the record-view `read`. A row of one of these is always judged by the
+ * The ledger actions that are about a record: the CRUD mirror's record writes,
+ * the record-view `read` and a recycle-bin `restore` (`restore-audit.ts`). A row of one of these is always judged by the
  * record it names, and excluded when it names none.
  */
-export const LEDGER_RECORD_ACTIONS = [...LEDGER_RECORD_WRITE_ACTIONS, READ_AUDIT_ACTION] as const;
+export const LEDGER_RECORD_ACTIONS = [...LEDGER_RECORD_WRITE_ACTIONS, READ_AUDIT_ACTION, RESTORE_AUDIT_ACTION] as const;
 
 const RECORD_ACTIONS = new Set<string>(LEDGER_RECORD_ACTIONS);
 
