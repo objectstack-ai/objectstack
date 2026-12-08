@@ -70,15 +70,40 @@
  * rule binds the same two for the record's own fields). Judged on the fields
  * of each object and on the fields each `objectExtensions` entry adds
  * ({@link objectExtensionsByTarget}, the entries the stack itself carries).
- * Not judged, beyond the list above: a `parent.F` read, which is the master
- * record's field, another object's options; and the display-only predicates
- * outside a field (`fieldGroups[].visibleWhen`, an object's
- * `uiReadonlyWhen`). A field rule has no `active: false`: writing the value or
- * dropping the predicate is the way out for a stored object.
+ * [#39792] A `parent.F` read is judged too, against the HEADER object's
+ * options: the server binds the single master as `parent` for a field's
+ * `readonlyWhen` and `requiredWhen` on a master-detail line
+ * (`rule-validator.ts`), and the form binds it beside `record` for the line
+ * grid. The header is the object's one `master_detail` reference; an object
+ * with none, or with two (no single "the parent", the expression rule's own
+ * test), has its `parent.F` reads left unjudged. A field rule has no
+ * `active: false`: writing the value or dropping the predicate is the way
+ * out for a stored object.
+ *
+ * ## [#39792] Display rules — `display-rule-option-label`
+ *
+ * The same mistake in the predicates the console evaluates to draw a record
+ * (ruling 7500722162, option A): an object's `uiReadonlyWhen` and a field's
+ * (the hand lock, `field-hand-lock.ts`, over `record` and `previous`), a
+ * field's `settledWhen` (`isDeadlineSettled`, over `record`), a field group's
+ * `visibleWhen` on an object and on an `objectExtensions` entry (the form
+ * section and the record page, over `record`), and a `master_detail` field's
+ * `inlineColumns[].readonlyWhen` / `.requiredWhen` (the line grid, over the
+ * line as `record`, read against this object's options, and the header as
+ * `parent`, read against the options of the object the field references).
+ * Each evaluates against the stored option value, so a label comparand never
+ * matches: with `==` or `in` the lock never locks, the deadline never
+ * settles, the group never shows, the cell is never read-only or required;
+ * with `!=` or a negated `in`, each holds on every record. Its own id, so the
+ * refusal says the rule it judged draws the screen; the same reading and
+ * exclusions as above. Not judged: a list view's `conditionalFormatting`
+ * (another door, left unbuilt by the ruling) and a field's own
+ * `conditionalFormatting` (no reader: its route is enforce-or-remove).
  */
 
+import { referenceTargetOf } from '@objectstack/spec/data';
 import { indexSelectOptions, optionLabelComparisons, type FieldReads, type SelectOptions } from './flow-select-options.js';
-import { objectExtensionsByTarget, recordsOf } from './object-graph.js';
+import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
 import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
 
 export const VALIDATION_CONDITION_OPTION_LABEL = 'validation-condition-option-label';
@@ -86,9 +111,16 @@ export const VALIDATION_CONDITION_OPTION_LABEL = 'validation-condition-option-la
 /** [#39722] The same comparand in a field's own rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`). */
 export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
 
+/**
+ * [#39792] The same comparand in a rule the console evaluates to draw a record:
+ * `uiReadonlyWhen` (object and field), `settledWhen`, `fieldGroups[].visibleWhen`,
+ * `inlineColumns[].readonlyWhen` / `.requiredWhen`.
+ */
+export const DISPLAY_RULE_OPTION_LABEL = 'display-rule-option-label';
+
 export interface ValidationRuleOptionLabelFinding {
   severity: 'error';
-  rule: typeof VALIDATION_CONDITION_OPTION_LABEL | typeof FIELD_RULE_OPTION_LABEL;
+  rule: typeof VALIDATION_CONDITION_OPTION_LABEL | typeof FIELD_RULE_OPTION_LABEL | typeof DISPLAY_RULE_OPTION_LABEL;
   where: string;
   path: string;
   message: string;
@@ -99,6 +131,12 @@ type AnyRec = Record<string, unknown>;
 
 /** The rows a validation predicate reads the object's fields on. */
 const VALIDATION_RULE_READS: FieldReads = Object.freeze({ roots: ['record', 'previous'], bare: false });
+
+/** [#39792] The master-detail header, as a field rule or a line-grid column reads it. */
+const PARENT_READS: FieldReads = Object.freeze({ roots: ['parent'], bare: false });
+
+/** [#39792] The row a display rule reads: `record` alone (`evalRowPredicate` binds nothing else). */
+const ROW_READS: FieldReads = Object.freeze({ roots: ['record'], bare: false });
 
 /** The two predicate slots a validation rule carries. */
 const PREDICATE_SLOTS = ['condition', 'when'] as const;
@@ -154,9 +192,40 @@ export function validateValidationRuleOptionLabels(stack: unknown): ValidationRu
   if (!stack || typeof stack !== 'object' || Array.isArray(stack)) return findings;
   const optionFields = writableOptionFields(stack as AnyRec);
   if (optionFields.size === 0) return findings;
+  const masters = singleMasters(stack as AnyRec);
   judgeValidationRules(stack, optionFields, findings);
-  judgeFieldRules(stack as AnyRec, optionFields, findings);
+  judgeFieldRules(stack as AnyRec, optionFields, masters, findings);
+  judgeDisplayRules(stack as AnyRec, optionFields, findings);
   return findings;
+}
+
+/**
+ * The object a `master_detail` field references, or `undefined` when it names
+ * none or names it in a shape no reader can read (the reference rules report
+ * that; this judge has no options to read through it).
+ */
+function masterOf(field: AnyRec): string | undefined {
+  if (field.type !== 'master_detail') return undefined;
+  try {
+    return referenceTargetOf(field);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [#39792] object name → its header, for each served object with exactly one
+ * `master_detail` reference: the record the write path binds as `parent`.
+ * Zero is nothing to bind, and two is no single "the parent".
+ */
+function singleMasters(stack: AnyRec): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name !== 'string' || !obj.name) continue;
+    const masters = recordsOf(obj.fields).map(masterOf).filter((m): m is string => m !== undefined);
+    if (masters.length === 1) out.set(obj.name, masters[0]!);
+  }
+  return out;
 }
 
 /** The #39441 half: every validation-rule predicate. */
@@ -269,43 +338,157 @@ function walkFieldSites(stack: AnyRec): FieldSite[] {
 function judgeFieldRules(
   stack: AnyRec,
   optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
+  masters: ReadonlyMap<string, string>,
   findings: ValidationRuleOptionLabelFinding[],
 ): void {
-  const judge = (src: string | undefined, options: ReadonlyMap<string, SelectOptions>, objectName: string, slot: FieldRuleSlot, where: string, path: string) => {
-    if (!src) return;
-    const [never, always] = FIELD_RULE_CONSEQUENCE[slot];
-    for (const hit of optionLabelComparisons(src, options, VALIDATION_RULE_READS)) {
-      findings.push({
-        severity: 'error',
-        rule: FIELD_RULE_OPTION_LABEL,
-        where,
-        path,
-        message:
-          `compares '${objectName}.${hit.field}' with '${hit.label}', which is that option's label; the field ` +
-          `stores the option's value '${hit.value}', not its label: compared with \`==\` or \`in\` ${never}, and ` +
-          `with \`!=\` or a negated \`in\` ${always}`,
-        hint: `Compare with the option's value: write '${hit.value}' in place of '${hit.label}'`,
-      });
-    }
-  };
   for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
-    const options = optionFields.get(objectName);
-    if (!options) continue;
-    for (const slot of FIELD_SLOTS) {
-      judge(celSourceOf(field[slot]), options, objectName, slot, `${where} ${slot}`, `${basePath}.${slot}`);
-    }
+    // The record's own fields under `record.` / `previous.`, and [#39792] the
+    // header's under `parent.`, each read against its own object's options.
+    const reads: ReadSet[] = [];
+    const own = optionFields.get(objectName);
+    if (own) reads.push({ objectName, options: own, reads: VALIDATION_RULE_READS });
+    const header = masters.get(objectName);
+    const headerOptions = header === undefined ? undefined : optionFields.get(header);
+    if (header !== undefined && headerOptions) reads.push({ objectName: header, options: headerOptions, reads: PARENT_READS });
+    if (reads.length === 0) continue;
+    const judge = (src: string | undefined, slot: FieldRuleSlot, at: string, path: string) =>
+      pushLabelFindings(findings, FIELD_RULE_OPTION_LABEL, src, reads, FIELD_RULE_CONSEQUENCE[slot], at, path);
+    for (const slot of FIELD_SLOTS) judge(celSourceOf(field[slot]), slot, `${where} ${slot}`, `${basePath}.${slot}`);
     if (!Array.isArray(field.options)) continue;
     field.options.forEach((option: unknown, i: number) => {
       if (!isRec(option)) return;
       const label = typeof option.value === 'string' ? option.value : String(i);
       judge(
         celSourceOf(option.visibleWhen),
-        options,
-        objectName,
         'option visibleWhen',
         `${where} · option '${label}' visibleWhen`,
         `${basePath}.options[${i}].visibleWhen`,
       );
+    });
+  }
+}
+
+/** One object whose choice fields a predicate reaches, and the roots it reaches them under. */
+interface ReadSet {
+  objectName: string;
+  options: ReadonlyMap<string, SelectOptions>;
+  reads: FieldReads;
+}
+
+/**
+ * One finding per label comparand `src` holds, under any of `reads`, naming
+ * what the label does to the slot: `[never, always]`, with `==` or `in` and
+ * with `!=` or a negated `in`.
+ */
+function pushLabelFindings(
+  findings: ValidationRuleOptionLabelFinding[],
+  rule: typeof FIELD_RULE_OPTION_LABEL | typeof DISPLAY_RULE_OPTION_LABEL,
+  src: string | undefined,
+  reads: readonly ReadSet[],
+  [never, always]: readonly [string, string],
+  where: string,
+  path: string,
+): void {
+  if (!src) return;
+  for (const { objectName, options, reads: roots } of reads) {
+    const read = roots === PARENT_READS ? ' (the header record, read as `parent`)' : '';
+    for (const hit of optionLabelComparisons(src, options, roots)) {
+      findings.push({
+        severity: 'error',
+        rule,
+        where,
+        path,
+        message:
+          `compares '${objectName}.${hit.field}'${read} with '${hit.label}', which is that option's label; the field ` +
+          `stores the option's value '${hit.value}', not its label: compared with \`==\` or \`in\` ${never}, and ` +
+          `with \`!=\` or a negated \`in\` ${always}`,
+        hint: `Compare with the option's value: write '${hit.value}' in place of '${hit.label}'`,
+      });
+    }
+  }
+}
+
+/**
+ * [#39792] What a label comparand does to each display-rule slot: with `==`
+ * or `in` (never true), then with `!=` or a negated `in` (always true).
+ */
+const DISPLAY_RULE_CONSEQUENCE = {
+  'object uiReadonlyWhen': ['no field is ever locked by hand', 'every field of every record is locked by hand'],
+  uiReadonlyWhen: ['the field is never locked by hand', 'it is locked by hand on every record'],
+  settledWhen: ['the deadline never settles, so its overdue colour never clears', 'it is settled on every record, so none ever shows overdue'],
+  'group visibleWhen': ['the group is never shown, header included', 'it is shown on every record'],
+  'column readonlyWhen': ['the cell is never read-only', 'it is read-only on every row'],
+  'column requiredWhen': ['the cell is never flagged required', 'it is flagged required on every row'],
+} as const;
+
+/** The two predicates a line-grid column carries. */
+const COLUMN_SLOTS = ['readonlyWhen', 'requiredWhen'] as const;
+
+/** [#39792] The display-rule half: every predicate the console evaluates to draw a record. */
+function judgeDisplayRules(
+  stack: AnyRec,
+  optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
+  findings: ValidationRuleOptionLabelFinding[],
+): void {
+  const judge = (
+    src: string | undefined,
+    reads: readonly ReadSet[],
+    slot: keyof typeof DISPLAY_RULE_CONSEQUENCE,
+    where: string,
+    path: string,
+  ) => pushLabelFindings(findings, DISPLAY_RULE_OPTION_LABEL, src, reads, DISPLAY_RULE_CONSEQUENCE[slot], where, path);
+  const own = (objectName: string, reads: FieldReads): ReadSet[] => {
+    const options = optionFields.get(objectName);
+    return options ? [{ objectName, options, reads }] : [];
+  };
+  const groups = (objectName: string, list: unknown, where: string, basePath: string) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((group: unknown, i: number) => {
+      if (!isRec(group)) return;
+      const key = typeof group.key === 'string' ? group.key : String(i);
+      judge(
+        celSourceOf(group.visibleWhen),
+        own(objectName, ROW_READS),
+        'group visibleWhen',
+        `${where} · field group '${key}' visibleWhen`,
+        `${basePath}.fieldGroups[${i}].visibleWhen`,
+      );
+    });
+  };
+
+  for (const obj of recordsOf(stack.objects)) {
+    if (typeof obj.name !== 'string' || !obj.name) continue;
+    const where = `object '${obj.name}'`;
+    const basePath = `objects.${obj.name}`;
+    judge(celSourceOf(obj.uiReadonlyWhen), own(obj.name, VALIDATION_RULE_READS), 'object uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
+    groups(obj.name, obj.fieldGroups, where, basePath);
+  }
+  for (const [target, entries] of objectExtensionsByTarget(stack)) {
+    for (const { path, fieldGroups, stored } of entries) {
+      if (!stored) groups(target, fieldGroups, `object '${target}' · ${path}`, path);
+    }
+  }
+
+  for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
+    judge(celSourceOf(field.uiReadonlyWhen), own(objectName, VALIDATION_RULE_READS), 'uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
+    judge(celSourceOf(field.settledWhen), own(objectName, ROW_READS), 'settledWhen', `${where} settledWhen`, `${basePath}.settledWhen`);
+    if (!Array.isArray(field.inlineColumns)) continue;
+    // The line is a row of THIS object; the header is the object the field references.
+    const header = masterOf(field);
+    const reads = [...own(objectName, ROW_READS), ...(header === undefined ? [] : own(header, PARENT_READS))];
+    if (reads.length === 0) continue;
+    field.inlineColumns.forEach((column: unknown, i: number) => {
+      if (!isRec(column)) return;
+      const name = typeof column.name === 'string' ? column.name : String(i);
+      for (const slot of COLUMN_SLOTS) {
+        judge(
+          celSourceOf(column[slot]),
+          reads,
+          `column ${slot}`,
+          `${where} · column '${name}' ${slot}`,
+          `${basePath}.inlineColumns[${i}].${slot}`,
+        );
+      }
     });
   }
 }
