@@ -17,10 +17,11 @@
  *
  * Each candidate codec is measured only when its packages resolve; neither is
  * a dependency of `@object-ui/fields` yet, so on a checkout without them every
- * case here is SKIPPED, not passed. Install them in a worktree to run it:
+ * codec case here is SKIPPED, not passed; only the corpus and reference pins
+ * run. Install them in a worktree to run it:
  *
  *   pnpm --filter @object-ui/fields add @tiptap/markdown@3.35.1 @tiptap/extension-table@3.35.1
- *   pnpm --filter @object-ui/fields add prosemirror-markdown@1.14.1 markdown-it@14
+ *   pnpm --filter @object-ui/fields add prosemirror-markdown@1.14.1 markdown-it@14.3.3
  *
  * Set `OS_MARKDOWN_SPIKE_DUMP=<path prefix>` to write every reading to
  * `<prefix>-<codec>.json`.
@@ -101,7 +102,17 @@ const FALLBACK_REASONS: ReadonlyArray<readonly [string, readonly string[]]> = [
 const node = await nodeApi();
 const corpus = await readCorpus();
 
-describe('markdown serializer spike: the visual cases\' hand-written references (objectstack#40474)', () => {
+describe('markdown serializer spike: the corpus and the references, no codec needed (objectstack#40474)', () => {
+  it('the corpus holds the template articles, at least 20 English and 20 Chinese documents, and every fallback class', () => {
+    const count = (group: string) => corpus.filter((d) => d.group === group).length;
+    expect(count('template')).toBeGreaterThan(0);
+    expect(count('en')).toBeGreaterThanOrEqual(20);
+    expect(count('zh')).toBeGreaterThanOrEqual(20);
+    for (const [prefix] of FALLBACK_REASONS) {
+      expect(corpus.some((d) => d.group === 'fallback' && d.name.startsWith(prefix)), prefix).toBe(true);
+    }
+  });
+
   // A reference the face does not draw as intended (raw HTML, which the face
   // drops; a delimiter CommonMark does not let flank) would grade a correct
   // serializer as wrong and a mark-dropping one as right.
@@ -124,16 +135,6 @@ for (const expectation of EXPECTATIONS) {
     const visual = VISUAL_CASES.map((v) => measureVisualCase(v, codec));
     const dump = node.env.OS_MARKDOWN_SPIKE_DUMP;
     if (dump) node.writeFileSync(`${dump}-${expectation.key}.json`, JSON.stringify({ codec: codec.label, readings, visual }, null, 2));
-
-    it('the corpus holds the template articles, at least 20 English and 20 Chinese documents, and every fallback class', () => {
-      const count = (group: string) => readings.filter((r) => r.group === group).length;
-      expect(count('template')).toBeGreaterThan(0);
-      expect(count('en')).toBeGreaterThanOrEqual(20);
-      expect(count('zh')).toBeGreaterThanOrEqual(20);
-      for (const [prefix] of FALLBACK_REASONS) {
-        expect(readings.some((r) => r.group === 'fallback' && r.name.startsWith(prefix)), prefix).toBe(true);
-      }
-    });
 
     it('the pre-check opens every fallback document as source, for the reason its class names', () => {
       for (const r of readings.filter((x) => x.group === 'fallback')) {

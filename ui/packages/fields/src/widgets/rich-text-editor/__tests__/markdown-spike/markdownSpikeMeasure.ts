@@ -36,6 +36,14 @@ export interface CorpusDocument {
   source: string;
 }
 
+/**
+ * The corpus files' extension. Not `.md`: the documentation link gate
+ * (`ui/scripts/check-doc-links.mjs`) reads every `.md` under `packages/*` as
+ * documentation, and these are fixtures, Setext headings and raw HTML on
+ * purpose.
+ */
+export const CORPUS_EXTENSION = '.markdown';
+
 /** Every corpus document, byte for byte as committed. */
 export async function readCorpus(): Promise<CorpusDocument[]> {
   const node = await nodeApi();
@@ -43,8 +51,8 @@ export async function readCorpus(): Promise<CorpusDocument[]> {
   const out: CorpusDocument[] = [];
   for (const group of CORPUS_GROUPS) {
     const dir = node.join(here, 'corpus', group);
-    for (const file of node.readdirSync(dir).filter((name) => name.endsWith('.md')).sort()) {
-      out.push({ group, name: file.replace(/\.md$/, ''), source: node.readFileSync(node.join(dir, file), 'utf8') });
+    for (const file of node.readdirSync(dir).filter((name) => name.endsWith(CORPUS_EXTENSION)).sort()) {
+      out.push({ group, name: file.slice(0, -CORPUS_EXTENSION.length), source: node.readFileSync(node.join(dir, file), 'utf8') });
     }
   }
   return out;
