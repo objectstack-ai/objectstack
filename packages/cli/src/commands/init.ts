@@ -744,14 +744,26 @@ function renderWiredImports(): string {
   ].join('\n');
 }
 
+/**
+ * The capability tokens an APP project opts in to beyond what the scaffolds
+ * need: `approvals`, which the Workbench's 审批 menu entry (gated on the
+ * approvals service) and a flow's `approval` step read. Without it a fresh
+ * project's Workbench reads 首页 · 任务 · 备忘, unlike a hosted environment.
+ * The blank template (`create-objectstack`) declares the same token.
+ */
+export const SCAFFOLD_APP_REQUIRES: readonly string[] = ['approvals'];
+
 /** The `requires` entry and the collection keys inside `defineStack({ … })`. */
-function renderWiredStackKeys(): string {
-  const requires = SCAFFOLD_WIRED_REQUIRES.map((t) => `'${t}'`).join(', ');
+function renderWiredStackKeys(appRequires: readonly string[] = []): string {
+  const requires = [...SCAFFOLD_WIRED_REQUIRES, ...appRequires].map((t) => `'${t}'`).join(', ');
   return [
     `  // What the files \`objectstack generate\` writes need in order to run. A`,
     `  // flow that starts on a record change is fired by 'triggers' and run by`,
     `  // 'automation': without either one this config stops loading once it`,
     `  // holds such a flow. Both can go if this project will never hold a flow.`,
+    ...(appRequires.includes('approvals')
+      ? [`  // 'approvals' is what the Workbench's 审批 menu and a flow's approval step read.`]
+      : []),
     `  requires: [${requires}],`,
     '',
     `  // Every directory \`objectstack generate\` writes into is wired here: its`,
@@ -1020,7 +1032,7 @@ export default defineStack({
     engines: { protocol: '^${PROTOCOL_MAJOR}' },
   },
 
-${renderWiredStackKeys()}
+${renderWiredStackKeys(SCAFFOLD_APP_REQUIRES)}
 });
 `,
     srcFiles: withWiredBarrels({
