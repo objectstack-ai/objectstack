@@ -3743,3 +3743,142 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         expect(engine.getTriggerBindingAudit(), 'control: the sibling door is empty for the same reason').toHaveLength(0);
     });
 });
+
+// [#38905 item 3] The node-type registry moved off the engine's own fields into
+// a module each engine builds for itself. Two engines in one process are two
+// hosts (one per tenant or environment is the common embedded shape), so
+// nothing one of them registers, seals or unregisters is the other's.
+describe('#38905 item 3 — each engine owns its node-type registry', () => {
+    /** Logger that records each warn() message. */
+    function warnLogger(warnings: string[]) {
+        const logger: any = {
+            info: () => {},
+            warn: (msg: string) => warnings.push(String(msg)),
+            error: () => {},
+            debug: () => {},
+            child: () => logger,
+        };
+        return logger;
+    }
+
+    const PROBE = 'iso_probe';
+    const probeExecutor = (calls: string[], tag: string, configSchema?: Record<string, unknown>): NodeExecutor => ({
+        type: PROBE,
+        descriptor: defineActionDescriptor({
+            type: PROBE, version: '1.0.0', name: `Probe ${tag}`, category: 'custom', paradigms: ['flow'], source: 'plugin',
+            ...(configSchema ? { configSchema } : {}),
+        }),
+        async execute() { calls.push(tag); return { success: true }; },
+    });
+    const probeFlow = (name: string, type: string, config?: Record<string, unknown>) => ({
+        name,
+        label: name,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'probe', type, label: 'Probe', ...(config ? { config } : {}) },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'probe' },
+            { id: 'e2', source: 'probe', target: 'end' },
+        ],
+    });
+
+    it('an executor and its descriptor registered on one engine are not on another, and only that engine runs its node', async () => {
+        const calls: string[] = [];
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor(calls, 'a'));
+
+        expect(a.getRegisteredNodeTypes()).toContain(PROBE);
+        expect(b.getRegisteredNodeTypes()).not.toContain(PROBE);
+        expect(a.getActionDescriptor(PROBE)?.name).toBe('Probe a');
+        expect(b.getActionDescriptor(PROBE)).toBeUndefined();
+        expect(a.getActionDescriptors().map((d) => d.type)).toContain(PROBE);
+        expect(b.getActionDescriptors().map((d) => d.type)).not.toContain(PROBE);
+
+        a.registerFlow('iso_run', probeFlow('iso_run', PROBE));
+        b.registerFlow('iso_run', probeFlow('iso_run', PROBE));
+        expect((await a.execute('iso_run')).success).toBe(true);
+        expect((await b.execute('iso_run')).success).toBe(false);
+        expect(calls).toEqual(['a']);
+    });
+
+    it('unregistering on one engine leaves the other its executor and descriptor', async () => {
+        const calls: string[] = [];
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor(calls, 'a'));
+        b.registerNodeExecutor(probeExecutor(calls, 'b'));
+
+        a.unregisterNodeExecutor(PROBE);
+
+        expect(a.getRegisteredNodeTypes()).not.toContain(PROBE);
+        expect(a.getActionDescriptor(PROBE)).toBeUndefined();
+        expect(b.getRegisteredNodeTypes()).toContain(PROBE);
+        expect(b.getActionDescriptor(PROBE)?.name).toBe('Probe b');
+        b.registerFlow('iso_left', probeFlow('iso_left', PROBE));
+        expect((await b.execute('iso_left')).success).toBe(true);
+        expect(calls).toEqual(['b']);
+    });
+
+    it('an alias is published only on its engine and runs that engine\'s canonical executor', async () => {
+        const calls: string[] = [];
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor(calls, 'a'));
+        b.registerNodeExecutor(probeExecutor(calls, 'b'));
+        a.registerNodeAlias('iso_probe_old', PROBE);
+
+        const alias = a.getActionDescriptor('iso_probe_old');
+        expect(alias?.aliasOf).toBe(PROBE);
+        expect(alias?.deprecated).toBe(true);
+        expect(b.getActionDescriptor('iso_probe_old')).toBeUndefined();
+        expect(b.getRegisteredNodeTypes()).not.toContain('iso_probe_old');
+
+        a.registerFlow('iso_alias', probeFlow('iso_alias', 'iso_probe_old'));
+        expect((await a.execute('iso_alias')).success).toBe(true);
+        expect(calls).toEqual(['a']);
+    });
+
+    it('sealing one engine closes only its vocabulary, and only it judges a later registration', () => {
+        const warnA: string[] = [];
+        const warnB: string[] = [];
+        const a = new AutomationEngine(warnLogger(warnA));
+        const b = new AutomationEngine(warnLogger(warnB));
+        a.registerNodeExecutor(probeExecutor([], 'a'));
+
+        expect(a.sealNodeTypeVocabulary()).toEqual([]);
+        expect(a.getSealedNodeTypeVocabulary()).toContain(PROBE);
+        expect(b.getSealedNodeTypeVocabulary()).toBeUndefined();
+
+        a.registerFlow('iso_unknown', probeFlow('iso_unknown', 'iso_nowhere'));
+        b.registerFlow('iso_unknown', probeFlow('iso_unknown', 'iso_nowhere'));
+        const finding = (w: string) => w.includes('no registered executor or descriptor');
+        expect(warnA.filter(finding)).toHaveLength(1);
+        expect(warnB.filter(finding), 'an unsealed engine draws no verdict from an absence').toEqual([]);
+    });
+
+    it('the unknown-type audit reads the engine\'s own executors', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor([], 'a'));
+        a.registerFlow('iso_audit', probeFlow('iso_audit', PROBE));
+        b.registerFlow('iso_audit', probeFlow('iso_audit', PROBE));
+
+        expect(a.getUnknownNodeTypeAudit()).toEqual([]);
+        expect(b.getUnknownNodeTypeAudit().map((e) => [e.flowName, e.unknownTypes])).toEqual([['iso_audit', [PROBE]]]);
+    });
+
+    it('a descriptor\'s declared config keys judge a flow only on the engine that registered it', () => {
+        const declared = { type: 'object', properties: { count: { type: 'number' } } };
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor([], 'a', declared));
+        b.registerNodeExecutor(probeExecutor([], 'b'));
+
+        expect(() => a.registerFlow('iso_keys', probeFlow('iso_keys', PROBE, { count: 1, bogus: 2 }))).toThrow(/bogus/);
+        expect(() => b.registerFlow('iso_keys', probeFlow('iso_keys', PROBE, { count: 1, bogus: 2 })), 'no configSchema declares nothing').not.toThrow();
+    });
+});

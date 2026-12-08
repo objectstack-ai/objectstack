@@ -1,5 +1,96 @@
 # @objectstack/service-external-datasource
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- c9a2c40: fix(spec,metadata-protocol,service-datasource): a datasource save that changes the driver no longer stores the old driver's credential
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin who edits a datasource that still holds an inline credential from before the write door refused one (a legacy `config.password`, or a password inside a URL), and re-points it at another driver, in Setup or through `PUT /api/v1/meta/datasource/...`.
+  
+  - **Before:** a read withholds that credential, and the save puts back whatever the read withheld. With a new driver the save stored the old driver's credential on the new driver's `config`, while the Setup door built the live pool without it. The row and the pool disagreed, and the next restart connected the new driver with a credential meant for the old one.
+  - **Now:** when the driver changes (a legacy spelling of the same driver, such as `postgresql` for `postgres`, is no change), the save drops every withheld `config` position of the stored row and names each drop on its answer (`withheld-key-dropped`), a URL sent back exactly as the read served it included. A URL sent back as served is stored as served, without the old password; a withheld slot such as `config.password` is stored without the key. The Setup door relays the drop as `droppedWithheldKeys`, and its live registry entry holds the same `config` as the stored row. An edit that keeps the driver keeps the stored credential, as before.
+  - `MetadataCarryForwardRetirement` (from `@objectstack/spec/kernel`) takes an optional second argument, the stored body the save replaces. Existing retirements that take one argument keep working.
+- e090bdd: fix: the remaining first-party create paths say they are creates (createOnly), so a name the package already holds is refused instead of saved over
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator copying a permission set or a flow, adding a datasource in Setup, or an author creating a view, a shared view, a report, a dashboard from the design mode's Add menu item, a hook, an action, or an app from the bare Create app page.
+  
+  - **Before:** these creates sent only the first-write pin (`If-None-Match: *` / `parentVersion: null`), which checks one lifecycle only. The two clone doors and the new datasource checked for a published row of the name, so a pending draft of that name in the landing package let the copy or datasource be published beside it, where the draft's later publish replaced it. The console creates checked for a pending draft, so over an item the package held published they wrote the new body as its draft, and the creates that publish at once (shared view, report, design-mode dashboard) then replaced the live item.
+  - **Now:** each of them also sends `createOnly: true`. The server refuses the save `409 METADATA_CONFLICT` and writes nothing when the package holds the name published or as a pending draft. The clone doors answer their own name-taken refusal, the datasource door its "Datasource 'X' already exists." refusal, and the console creates the Studio taken-name sentence, which names the identifier once and the holder's label when it has one. The bare Create app page says "An application with the identifier “X” already exists." Edits through the same helpers (share at once, public forms, in-place saves, a listed hook or action) still save over their item as before.
+- 0401f07: fix(service-datasource): the Setup datasource door decides "same driver" the way the metadata save does
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin who edits a datasource in Setup (the `PATCH /datasources/:name` edit door).
+  
+  - **Respelled driver.** An edit that only respells the driver (`postgres` to `postgresql`) is the same driver: the pool, the row and the registry entry keep the stored password.
+  - **Driver change.** Every credential the old driver withheld is dropped from the row, the registry entry and the pool, and each drop is named in `droppedWithheldKeys`, whether or not the edit sends `config`. An edit that keeps the driver keeps every stored credential, as before.
+  - A driver change that omits `config` on a row holding a legacy inline credential the new driver refuses, which used to answer `400`, now succeeds and names the dropped credential.
+- Updated dependencies [80ff391]
+- Updated dependencies [1e49699]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [21779c2]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [d1e41c0]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/driver-sql@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/driver-memory@19.0.0-next.6
+  - @objectstack/driver-mongodb@19.0.0-next.6
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.6
+  - @objectstack/driver-turso@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

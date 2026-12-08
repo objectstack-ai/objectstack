@@ -907,6 +907,8 @@
     "SetPresenceRequestSchema": "api/SetPresenceRequest",
     "SetPresenceResponse": "api/SetPresenceResponse",
     "SetPresenceResponseSchema": "api/SetPresenceResponse",
+    "SignUpOfferText": "api/SignUpOfferText",
+    "SignUpOfferTextSchema": "api/SignUpOfferText",
     "SimpleCursorPosition": "api/SimpleCursorPosition",
     "SimpleCursorPositionSchema": "api/SimpleCursorPosition",
     "SimplePresenceState": "api/SimplePresenceState",

@@ -1,5 +1,258 @@
 # @objectstack/runtime
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
+  
+  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
+  
+  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
+  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
+  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
+  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
+  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
+  - **Who moves, and the fix.**
+    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
+    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
+    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
+    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
+    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
+
+### Patch Changes
+
+- d412014: fix(runtime): `PATCH /api/v1/packages/:id` refuses a non-string `name`, `description` or `version` instead of dropping it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered package-patch-string-body-key-type-refused -->
+  
+  Who sees it: an administrator, or a script or AI agent driving the packages API, who sends `name` (or `description`, `version`) with a value that is not a string.
+  
+  **BREAKING** for a caller of `PATCH /api/v1/packages/<id>` that sends `name`, `description` or `version` with a value that is not a string beside a key it saves: it answered `200` and saved the other keys; it answers `400 VALIDATION_ERROR` and saves nothing.
+  
+  - **Before:** the door read those keys only when they were strings, so `{ "name": 42, "description": "x" }` answered `200` with the description saved and the rename silently gone.
+  - **After:** the request answers `400 VALIDATION_ERROR` naming each such key (`manifest.name` under the wrapper) and the type it got, and nothing is written. String values behave as before; `null` is refused too (it was dropped, never applied as a clear), and an empty `description` string still clears.
+  - Migration: send `name`, `description` and `version` as strings, or leave the key out (`"version": 2` becomes `"version": "2.0.0"`). Studio's package dialog and the SDK's `packages.update` already send strings and are unaffected.
+- c24c527: fix: small UX sweep — Setup paths in two help texts, the object colour in `os explain object`, and one language for the 501 fault log
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@objectstack/platform-objects`**: the exchange-rate direction (the `rate` field's help and the Exchange Rates list description) named "Localization → Default currency", a page Setup no longer has. It now names `Setup → Company Settings → Language & Region → Default currency`, in every shipped language.
+  - **`@objectstack/service-sms`**: the boot refusal for an SMS provider that cannot deliver named "Settings → SMS Delivery → Provider". It now names `Setup → Notifications → SMS Channel → Provider`.
+  - **`@objectstack/cli`**: `os explain object` lists the object's `color` row: the nine palette names, and gray when the object sets none.
+  - **`@objectstack/runtime`**: every localized `501` (the own-door bridges and every catalog `501`, not only the capability-absence one) hands the server fault log its English sentence. Before, the one line such a `501` writes per route per process was in the language of whichever request reached the route first. The response body still follows the request's language and never carries the log sentence.
+- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
+  
+  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
+  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
+  
+  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
+- e090bdd: fix: the remaining first-party create paths say they are creates (createOnly), so a name the package already holds is refused instead of saved over
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator copying a permission set or a flow, adding a datasource in Setup, or an author creating a view, a shared view, a report, a dashboard from the design mode's Add menu item, a hook, an action, or an app from the bare Create app page.
+  
+  - **Before:** these creates sent only the first-write pin (`If-None-Match: *` / `parentVersion: null`), which checks one lifecycle only. The two clone doors and the new datasource checked for a published row of the name, so a pending draft of that name in the landing package let the copy or datasource be published beside it, where the draft's later publish replaced it. The console creates checked for a pending draft, so over an item the package held published they wrote the new body as its draft, and the creates that publish at once (shared view, report, design-mode dashboard) then replaced the live item.
+  - **Now:** each of them also sends `createOnly: true`. The server refuses the save `409 METADATA_CONFLICT` and writes nothing when the package holds the name published or as a pending draft. The clone doors answer their own name-taken refusal, the datasource door its "Datasource 'X' already exists." refusal, and the console creates the Studio taken-name sentence, which names the identifier once and the holder's label when it has one. The bare Create app page says "An application with the identifier “X” already exists." Edits through the same helpers (share at once, public forms, in-place saves, a listed hook or action) still save over their item as before.
+- c0847eb: feat(identity): business units carry a location, and `get_current_user` tells the AI where the asker's unit is
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator editing a business unit in Setup, and any AI client that calls MCP `get_current_user` (#40165).
+  
+  - `sys_business_unit.location` (Setup label **Location**, zh-CN 「所在地」): optional free text for the province and city where the unit is, such as 浙江省绍兴市, in the Identity group. No format validation and no default: empty takes the parent unit's. Capped at 80 characters, the cut the per-conversation asker block applies to every value it prints, so the stored value is never longer than what the model is told. The help says the value is read once per conversation, so a change applies from the next one.
+  - `get_current_user` answers a new `location` member, `{ value, source, businessUnit? }`, resolved on the same parent walk it already reads (`resolveCallerIdentity`, `@objectstack/core`): the asker's own primary unit (`own_unit`), then the nearest unit above it with a value (`parent_unit`, named), then Company Settings' state and city (`company_settings`), then nothing. Per the maintainer's ruling, a unit of kind `company` with no location stops the walk and nothing is answered: one group-level address could name the wrong province for a subsidiary. A location field-level security hides from the caller, or a chain that ends before the top, answers nothing too. A unit row served without a `location` key (a driver may omit null keys; every unit saved before the column existed) reads as no value, so the walk goes on.
+  - The Company Settings stand-in reads only `state` and `city`, through the settings service's trusted in-process read (one grouped `getMany` where offered) scoped to the caller's organization, so it applies for an ordinary member without `setup.access`.
+  - `@objectstack/mcp` exports `McpCallerLocation`; `@objectstack/core` exports `CallerLocation`, `CallerCompanyAddressReader` and `CALLER_LOCATION_MAX_LENGTH`, and `resolveCallerIdentity` takes an optional third `options` argument. Existing callers are unchanged.
+- 03e32b3: feat(spec, runtime): the AI doors read the deployment feature gate an action already declares; MCP `list_actions` marks, and the AI call doors refuse, the actions a cloud-managed environment withholds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every member of a cloud-managed environment using an MCP client.
+  
+  - **Before:** `list_actions` offered the nine invitation and membership actions (the four invite entries, resend and accept invitation, remove member, leave organization, create organization) as runnable, though every call is refused on a cloud-managed environment and the console already hides them.
+  - **Now:** they are still listed, marked `unavailable` with `RESOURCE_CONFLICT` and a sentence saying the hosting organisation manages them and where the change is made instead. A call to one of them from an AI door (MCP `run_action`, or a host's `dispatchAction` under the `ai` posture) is refused `409 RESOURCE_CONFLICT` with the same sentence before any confirmation is asked or handed off, so nobody is asked to approve a call the server always refuses. A self-hosted deployment lists and runs exactly what it did before.
+  - `@objectstack/spec/kernel` exports `resolveActionAvailability({ object, action }, features)` (an object answer: read its `available`) and `actionFeatureGates`, with their types: one pure reading answering whether a deployment's `features` (the `/auth/config` flags, or any subset) withhold an action, read from the `PUBLIC_AUTH_FEATURES` registry the actions' `visible` predicates are held to. A flag the given `features` do not carry decides nothing. No metadata key is added.
+- a071255: Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: none — no skill teaches the switch body, and every docs page that shows it already sends `{ "enabled": true | false }`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the one key this adds, `enabled` on the new `ActivationRequest` schema, is a member of a REST request body, and no stored or authored metadata carries that body, so there is nothing for a conversion to rewrite: the one-line fix for a caller is below -->
+  
+  **BREAKING** for a caller of the packaged-metadata switch doors, `POST /api/v1/actions/_activation/:object/:action` and `POST /api/v1/security/_activation/:type/:name` (positions, permission sets, declared sharing rules, webhooks, queues and assignment rules, and the addressed `webhook/:ns/:name` form), that sends an empty body, no body or `null`. That request used to switch the item ON and record it as the administrator's choice; it now answers `400 VALIDATION_FAILED` with one field row `{ field: 'enabled', code: 'required' }`, and nothing is switched. **Fix:** add `"enabled": true` to the body to switch the item on (`"enabled": false` to switch it off). The flow toggle, `POST /api/v1/automation/:name/toggle`, already follows this rule, so every switch door now refuses a request that does not say which way.
+  
+  - **`@objectstack/spec`**: new `ActivationRequestSchema` (`@objectstack/spec/api`), the body both doors read: `{ enabled: boolean }`, closed, `enabled` required. Types `ActivationRequest` and `ActivationRequestParsed`.
+  - **`@objectstack/runtime`**: the shared activation body reader takes its member set from that schema and refuses a missing `enabled`, after both authority gates and before any lookup or write, as it already refused an unknown key or a non-boolean `enabled`.
+  - **Unchanged.** A body carrying `enabled: true` or `enabled: false`, and the Console, which always sends the key.
+- c8bb9a5: fix(automation)!: a flow run an OAuth-delegated agent starts at a launch door runs as that delegation
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata key, value, type or export changes: the rule is enforced on the run an agent starts, and nothing an author writes is read differently -->
+  
+  **BREAKING** for a `runAs: 'user'` flow an OAuth-delegated agent starts at a launch door: each data operation of the run is bounded by the agent's consented scope and by the person's own grants. To admit a write the run is refused, grant it to the person, have the agent consent to the scope, or declare the flow `runAs: 'system'` (its own operations are then elevated by that declaration, as below).
+  
+  - **The rule.** A flow an OAuth-delegated agent starts on a person's behalf at a launch door runs as that delegation (ADR-0090 D10), through a pause and its resume and in its `subflow` and `map` child runs:
+    - `runAs: 'user'`: every data operation inside the run is bounded by the agent's scope ceiling AND by the delegating person's own grants, exactly as the same agent's direct request is.
+    - `runAs: 'system'`: the run's own operations are elevated by the author's declaration; its writes carry the delegation, the organization wall intersects with the delegator's, and a `runAs: 'user'` hook those writes fire is bounded by the ceiling and the delegator, as the agent is.
+  - **Reach: the launch doors.** The trigger door (`POST /api/v1/automation/:flow/trigger`, also reached by an `api` action forwarding to it) and the flow action door (REST `/actions` and MCP `run_action`) hand the run the agent kind, the delegator and the agent's ceiling, with no positions. Run setup never resolves the person's own grants in the ceiling's place; a delegated run that carries no ceiling runs on an empty one. A run a record change starts is outside this rule.
+  - **A decision.** A human decision that moves a run to its decider drops the delegation with the rest of the trigger's facts: the decider acts for themselves.
+  - **Runs paused before this release.** Such a run stored no delegation and resumes on its stored context as before.
+  - **Unchanged.** A person starting a flow, and an AI service account starting one, run as before.
+- 793e077: fix(runtime)!: a delegated agent resumes only a run that carries its own delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; the published AutomationEngine gains one read member (suspendedRunDelegation), and nothing an author writes is read differently -->
+  
+  **BREAKING** for an OAuth-delegated agent resuming a paused run: it is admitted only for a run that the same agent started for the same person. Any other paused run (one the person started herself, a system run, a run another agent client started) answers `403 PERMISSION_DENIED` and stays paused for the person to continue. To continue such a run, the person resumes it herself.
+  
+  - **The rule.** A resume by an OAuth-delegated agent is admitted only when the paused run's stored context carries a matching delegation: the same delegator and the same agent client. It is asked before the engine is reached, so a refused resume consumes nothing.
+  - **The two doors that resume a paused run on a caller's request.** MCP `resume_run` and `POST /api/v1/automation/:name/runs/:runId/resume` (also reached by an `api` action forwarding to it).
+  - **What a run carries.** A run an OAuth-delegated agent starts now records that agent's OAuth client beside its delegation, read by the resume doors through the automation engine's `suspendedRunDelegation(runId)`. That read is the widening half of this change: the exported `AutomationEngine` gains a public `suspendedRunDelegation` member that reports what a paused run carries. A delegated run paused before this release records no client, so only its person can continue it.
+  - **Unchanged.** A person resuming her own run, an AI service account resuming its own run, a system context, and a person approving a handed-off resume.
+- 425f170: fix(runtime): a dispatcher door reads its service only from the request's own kernel
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authored metadata, stored row or public export changes; the rule is about which kernel a dispatcher door reads a service from, and a host composes its kernels in code -->
+  
+  Who sees it: a host that wires a `kernel-resolver` and places requests on a kernel of their own (one per environment). A host with one kernel, including one serving per-environment scoped factories, reads exactly as before.
+  
+  - On such a host every service lookup a dispatcher door makes (`DomainHandlerDeps.resolveService`, `resolveServiceOrLoud`, `classifyServiceOrLoud`, `getObjectQL`, with or without an environment id) reads the request's own kernel alone. A slot that kernel does not register is absent, and the door gives the answer it gives for an absent service (`501`, `503` or an empty capability, as before for that door).
+  - A posture a door reads is the request kernel's.
+  - Identity is judged with one `auth` per request: the request kernel's, or the host kernel's when the request kernel registers none. The identity step, the authentication gate, the key-signing door and declared endpoints all read that same one, so a key is signed under the policy it is admitted under and "who is calling" has one answer. A request kernel `auth` that is registered and fails to resolve is an outage (`503`), never answered by the host kernel; one registered with no instance in the request's scope reads as a miss, so the host kernel's answers. Every other read the identity step makes is the request kernel's alone. A request no resolver placed on a kernel of its own reads the identity `auth` exactly as before.
+  - The HTTP transport slot (`http.server`) is no environment's service and is read as before.
+  
+  **BREAKING** for a host that places requests on their own kernels and registers a service a dispatcher door uses on the host kernel only: that door now answers as it does when the service is absent. An optional posture, policy or ledger slot a door reads (apart from the identity `auth` above) that is absent on the request kernel reads as none: no wall refusal, no invocation audit row.
+  The fix for such a host: register the service on each environment kernel whose requests should be served by it.
+- 92b9906: Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains or loses a member; the published spec contract already required `enabled` and the SDK already sends it, only the running REST door stops accepting a body without it -->
+  
+  **BREAKING** for a caller of `POST /api/v1/automation/:name/toggle` that sends an empty body, no body or `null`: that request used to switch the flow on and now answers `400 VALIDATION_FAILED` naming `enabled` (`required`), and the flow is not touched. Send `{ "enabled": true }` to switch it on (`{ "enabled": false }` to switch it off), as `client.automation.toggle` already does.
+  
+  - **Unchanged.** A body carrying `enabled: true` or `enabled: false`, and the SDK's `client.automation.toggle(name, enabled)`. The `_activation` doors for actions, positions and permissions follow the same rule in this release (see the activation switch's own note).
+- Updated dependencies [f8da76b]
+- Updated dependencies [80ff391]
+- Updated dependencies [736cb26]
+- Updated dependencies [1e49699]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [acc6ca8]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [21779c2]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [3b9c6ed]
+- Updated dependencies [3c2f3ba]
+- Updated dependencies [d99b3da]
+- Updated dependencies [e112ad1]
+- Updated dependencies [9ae4bae]
+- Updated dependencies [78ec104]
+- Updated dependencies [9499c29]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [5a65139]
+- Updated dependencies [28d9947]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [d1e41c0]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [e1c84d2]
+- Updated dependencies [e090bdd]
+- Updated dependencies [c0847eb]
+- Updated dependencies [0401f07]
+- Updated dependencies [cf323ff]
+- Updated dependencies [c20f591]
+- Updated dependencies [c1b635a]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [ef68c6e]
+- Updated dependencies [57357ab]
+- Updated dependencies [6588aec]
+- Updated dependencies [bb365d2]
+- Updated dependencies [c71328e]
+- Updated dependencies [6b61265]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/lint@19.0.0-next.6
+  - @objectstack/driver-sql@19.0.0-next.6
+  - @objectstack/plugin-security@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/service-cluster@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/rest@19.0.0-next.6
+  - @objectstack/service-datasource@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/service-i18n@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/driver-memory@19.0.0-next.6
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.6
+  - @objectstack/driver-turso@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+  - @objectstack/observability@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

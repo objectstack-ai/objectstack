@@ -3254,6 +3254,8 @@ const zhHant = {
         presets: '預設',
         presetOtherSource: '此檢視讀取的是其他資料來源。',
         presetFilterUnsupported: '此檢視的篩選條件無法在此應用：{{message}}',
+        showInternalTrail: '顯示內部記錄',
+        showInternalTrailHint: '同時列出平台在每次操作旁寫下的記錄：設定項的儲存值、設定歷史、中繼資料儲存與版本。',
         action: '操作',
         allActions: '全部操作',
         object: '物件',
@@ -4207,8 +4209,6 @@ const zhHant = {
   layout: {
     appSwitcher: {
       switchApplication: '切換應用',
-      currentApp: '當前應用',
-      otherApps: '其他應用',
       yourApps: '你的應用',
       searchApps: '搜尋應用…',
       noAppsMatch: '沒有匹配的應用',

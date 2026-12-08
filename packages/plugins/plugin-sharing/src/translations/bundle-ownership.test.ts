@@ -23,6 +23,7 @@ const OWNED_OBJECTS = new Set([
   'sys_queue',
   'sys_queue_member',
   'sys_assignment_rule',
+  'sys_sharing_rule_backfill',
 ]);
 
 describe('objects translation bundle ownership (ADR-0029 D8)', () => {

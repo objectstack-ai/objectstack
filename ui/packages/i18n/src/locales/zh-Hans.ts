@@ -3254,6 +3254,8 @@ const zh = {
         presets: '预设',
         presetOtherSource: '此视图读取的是其他数据源。',
         presetFilterUnsupported: '此视图的筛选条件无法在此应用：{{message}}',
+        showInternalTrail: '显示内部记录',
+        showInternalTrailHint: '同时列出平台在每次操作旁写下的记录：设置项的存储值、设置历史、元数据存储与版本。',
         action: '操作',
         allActions: '全部操作',
         object: '对象',
@@ -4207,8 +4209,6 @@ const zh = {
   layout: {
     appSwitcher: {
       switchApplication: '切换应用',
-      currentApp: '当前应用',
-      otherApps: '其他应用',
       yourApps: '你的应用',
       searchApps: '搜索应用…',
       noAppsMatch: '没有匹配的应用',

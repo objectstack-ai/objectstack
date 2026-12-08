@@ -1,5 +1,200 @@
 # @objectstack/plugin-sharing
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- dfd06d8: fix(plugin-sharing): an assignment rule whose name is not a machine name is refused in the caller's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who creates or renames an organization's assignment rule in Setup, or a client writing `sys_assignment_rule` through the data API, in a language other than English.
+  
+  - **Before:** a name such as `网站线索` or `Web Leads` was refused by the save guard with an English sentence ("An assignment rule name is a machine name — …"), whatever the caller's language.
+  - **Now:** the name's shape is the declared `assignment_rule_name_shape` rule on `sys_assignment_rule`, so the same `400 VALIDATION_FAILED` answers with an `invalid_format` entry for `name` worded in the caller's locale, from the plugin's bundle, the way a queue's API name already is. The rule is unchanged: a lowercase letter, then lowercase letters, digits and underscores.
+  - The save guard still refuses a name an installed app's rule holds, and a name that is not text at all. When the same save is also refused for another field, the guard's refusal comes first, and the name's shape is reported once that field is fixed.
+- 538565c: feat(fields, plugin-sharing): a queue member's queue is picked from a list of queues by label, and the Queue Members list names each queue by its label
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator adding or editing a member under Setup → Queue Members, and anyone reading that list or a member's record page.
+  
+  - **The Queue field on the queue-member form is now a picker.** It lists every queue the member can belong to — the queues an app declares and the organization's own queues — each by its label (维修组), and stores the queue's machine name (`weixiu_zu`), as before. It is the list the sharing-rule and assignment-rule forms already offer for a queue recipient.
+  - **The Queue Members list and a member's record page show the queue's label**, with the machine name in the tooltip. A name no queue holds any more is shown as the raw name, muted.
+  - **Nothing it took before is refused.** The column is still a text name of the same width. A stored name the list does not hold (a deleted queue, a list that could not be read) stays on the form and is kept when the form is saved. A console that cannot read both queue lists keeps the text box.
+  - `sys_queue_member.queue` declares `widget: 'queue-ref'`. `queue-ref` is a new field widget key (`field:queue-ref`, `@object-ui/fields`): the recipient picker with its kind fixed to `queue`, and its read face in `@object-ui/app-shell`. Like `recipient-picker`, it is a widget hint only, not a declarable field type: the form renderer passes it the data source, the inline grid editor leaves it to the record form, the action-param value-shape table lists it as hint-only, and the CLI's generated `KNOWN_SCHEMA_TYPES` gains `field:queue-ref`.
+- 7642f26: fix(i18n): Setup pages carry their menu entry's name in Simplified and Traditional Chinese
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator using Setup in Simplified or Traditional Chinese.
+  
+  - **共享明细 / 共用明細** opens the record-sharing list, which is now titled 共享明细 / 共用明細 (it read 记录共享 / 記錄共用); the 新建 button and the object's singular name follow.
+  - **权限集授权 / 權限集授權** opens a page now headed 权限集授权 / 權限集授權 (it read 权限集分配 / 權限集分配).
+  - The Simplified Chinese 岗位成员 page already matched its menu. In Traditional Chinese that page is still headed 崗位成員 under the menu entry 職位成員: the Traditional pack is generated from the Simplified one, and this change does not alter the conversion.
+  - English and the other locales are unchanged.
+- ad77eb1: fix(i18n): the record-sharing page carries its Setup menu entry's name in eight more languages
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator using Setup in Japanese, Korean, Spanish, French, Brazilian Portuguese, Russian, German or Arabic.
+  
+  - The record-sharing entry in Setup's access-control group opens a list that is now headed by the entry's own name (Japanese 共有の明細, it read レコード共有; Korean 공유 내역, it read 레코드 공유; Spanish Detalle de uso compartido; French Détail des partages; Portuguese Detalhes de compartilhamento; Russian Сведения о доступе; German Freigabedetails; Arabic تفاصيل المشاركة). The object's singular name takes the same text.
+  - English and Chinese are unchanged (they already matched).
+- 2f640d9: fix(plugin-sharing): declared sharing rules are backfilled once per rule version, granting in the background after the server listens, and no longer on every boot before it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or public export changes; what narrows is when a declared rule's grants arrive after an upgrade, and the platform writes them itself with nothing for an upgrader to rewrite -->
+  
+  **BREAKING** (operational, nothing to rewrite): on the first boot after upgrading to this release, and on the first boot of a release that adds a declared sharing rule or changes one so that it grants more, the new grants arrive shortly after the server starts serving instead of before it. Until they arrive, the recipient the rule names cannot read those records yet. Access that a changed rule takes away is still removed before the server serves, unless that revoke fails, which is logged.
+  
+  Who sees it: any deployment that composes the sharing service and holds records a declared sharing rule applies to. The platform's own `sys_task_assignee` rule is such a rule, so every kernel that composes the sharing service is affected. Kernels with many organizations under a walled tenancy posture (`isolated`, `group`) gain the most.
+  
+  - **Before:** on every boot, before the server listened, every declared rule was reconciled once per organization, with at least two queries per organization even when nothing had changed. On SQLite with 10,000 organizations and two assigned tasks each, the warm boot spent about 37 s in it, and the first boot about 60 s. The reconcile also stopped at the first organization whose grant write failed. Every organization after it went without its grants, on every boot, while the boot log still said `boot rule backfill done`.
+  - **Now:** each declared rule has a version, a hash of its object, criteria, recipient, access level and active flag. A boot whose declaration matches the version recorded in the new `sys_sharing_rule_backfill` object runs nothing for that rule. When the version is not recorded, the boot removes the old record and, before the server listens, revokes the grants the declaration no longer warrants and lowers any level it now grants lower. After the server listens, a background pass writes the grants the rule's records are owed. Both halves read in keyset pages of 1,000 rows across all organizations, so their query count grows with rows, not organizations, and each page's writes are decided from a fresh read of those records and their grants. Each grant is still written in its own organization, with revokes before grants. The version is recorded only when both halves complete in every organization and no record changed while the pass worked on it. If one organization fails, every other organization is still reconciled, one warning names the failed ones, and the next boot runs the pass again. A read that fails stops the pass without revoking anything.
+  - **Upgrade note:** until the background pass reaches a record, the recipient the rule names cannot read it yet. Nobody gains access early. While a rule's version stays unrecorded (a pass that failed, was stopped, or met a record that changed under it), every boot runs the pre-listen walk of its grants and the background pass again, until one completes. On SQLite with 10,000 organizations, the server listened after about 0.9 s and the background pass wrote 20,000 grants in about 26 s. The first boot after upgrading, with those grants already in place, took about 2 s, of which about 0.7 s re-checked them before listening. A release that lowers a declared rule's access level for every record pays for the lowering before the server listens: about 29 s for 20,000 grants, against about 37 s that every boot used to spend.
+  - Declared rules are no longer re-checked on every boot. Records written while the server runs are reconciled by the write hooks, as before, and an organization created after boot is served by the same hooks. Rules stored in `sys_sharing_rule` are still reconciled on every boot, as before. When a stored rule that held a declared rule's name in an organization is deleted or renamed, the declared rule is reconciled in that organization at once. The record of a rule no longer declared is removed, so declaring it again runs its pass.
+  - `sys_sharing_rule_backfill` is engine state: one row per declared rule, no organization column, not exposed through the API. Schema sync creates it, and no migration step is needed.
+  - The boot backfill log line now counts distinct rules in `rules`, and `projections` counts organization projections. The background pass logs `SharingServicePlugin: declared rule backfill done` with its duration, the time spent before listening, and grant counts.
+- b3d1e75: fix(plugin-sharing): the boot sweep of rule grants whose rule is gone reads every rule and every rule grant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: the people sharing rules name, in a deployment with more than 100,000 sharing rules or more than 100,000 rule grants.
+  
+  - **Before:** the sweep that runs at every boot and revokes the grants of deleted sharing rules read at most 100,000 rules and at most 100,000 rule grants. With more rules than that, the grants of live rules past the limit were revoked as if their rule were gone, and nothing said so. With more grants than that, a grant past the limit whose rule was gone was never swept, on any boot.
+  - **Now:** the sweep reads every rule and every rule grant, in pages, with the same paged read the rule reconcile uses. It revokes only once every page is read: a read that fails on any page ends the sweep with that error before anything is revoked, every grant stays as it was, the boot logs the failure, and the next boot sweeps again.
+- e8b5040: fix(plugin-sharing): a sharing rule that matches more than 5,000 records in one organization keeps every grant it owes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: the people a sharing rule names, when the rule matches more than 5,000 records in one organization.
+  
+  - **Before:** a rule's whole-rule pass (evaluating the rule, the re-grant after a bulk write, a recipient's membership change) read at most 5,000 matching records. The grants on the rest were revoked, or never written, and nothing said so. A criteria read that failed was taken as "matches nothing" and revoked every grant of the rule.
+  - **Now:** the pass reads every matching record, in pages, with the same paged read the declared-rule backfill uses. A read that fails on any page ends the pass with that error: nothing is revoked, every grant stays as it was, and the failure is logged with the rule's name. The evaluate endpoint answers the error, and the next successful pass reconciles the rule.
+  - A criteria the engine refuses with a declared client error (`INVALID_FILTER` or `INVALID_FIELD`, status 400) that names a field the object does not have, or that the spec's own filter checks also refuse against the object's fields (for example, a comparand a number or boolean field cannot hold, a non-list comparand for a list operator, a text operator such as `$contains` on a field that never holds text, a filter on a formula field, which has no stored column, or a dotted path into a lookup, formula or plain scalar field), can never be read, so the rule matches no record: its grants are revoked, and one error per rule names it and the fix. This holds for a rule's own pass and for a declared rule's pass across organizations. Any other read failure, such as an outage or a timeout, or a refusal the service cannot confirm this way (for example, a date comparand the field cannot read), revokes nothing and the next pass reads again.
+  - The paged read continues until a page comes back empty. A page that an `afterFind` hook shortened is no longer read as the last one.
+  - The grant read and purge page through every grant, so a rule with many grants is reconciled in full.
+- 24187c9: test(plugin-sharing): the sharing rule service's keyset reads take a page size a test can set
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `SharingRuleServiceOptions` gains an optional `keysetPageSize`: the rows per page of every keyset read the
+    sharing rule service makes (the criteria read, the grant reads and purges, the orphaned-grant sweep, the
+    declared-rule reconcile). It is a test seam, not configuration: the plugin never sets it, and unset the
+    service reads at 1,000 rows per page as before. A page size that is not a positive whole number is refused.
+  - No behaviour changes for a host: the plugin builds the service without the option, so every read is the
+    same query it was.
+- 6ccfb45: perf(plugin-sharing): `objectsUsingQueues` reads the organization's queue assignment rules beside the "is a record sitting in a queue" reads, one store round fewer on `/auth/me/permissions` for an organization that has a queue
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `/auth/me/permissions` carries `objectsUsingQueues`, and the console's first screen waits on that body. The
+    organization's `sys_assignment_rule` read used to be a store round of its own ahead of the first batch of sitting
+    reads; it now runs beside them. Measured on a real kernel with an organization holding a queue and 20 app objects
+    carrying the queue column, at 50 ms per store call: 432 ms before, 383 ms after.
+  - The answer is the same set. A declared rule still exempts its object from a sitting read; an object routed only by an
+    organization's own rule row is now also read once (`limit 1`), which changes nothing in the union. The sitting reads
+    keep their bound of 8 at a time. An organization with no queue is unchanged: it reads `sys_queue` only.
+- 3fd287b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup › Audit log now reads as a record of what people did. The Record column names a setting by its section and label (for example "Locale & region · Default time zone"), a granted permission set or position by its label, and a member by name; the stored id stays in the cell's tooltip and is still shown when nothing better resolves. The browser opens with the `recent` view's exclusions applied, so one setting save shows one row; a "Show internal trail" switch lists the store and history rows again. The `recent` view now also hides the metadata store (`sys_metadata`) and its history (`sys_metadata_history`); `sys_metadata_audit` stays listed.
+  
+  A recycle-bin restore is now written to the audit log as a `restore` row (ADR-0148 D2), one per restored record, with the recycle-bin entry id in its metadata. `restore` returns to the `sys_audit_log.action` options, appended last, and is readable through the same gate as create, update and delete. The sharing rule backfill object ("Sharing Rule Backfill") now has a Chinese name in zh-CN and zh-Hant.
+- c6ce49b: fix(plugin-sharing)!: SharingServicePlugin has no `enforce` option
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only packages/plugins/plugin-sharing/src/sharing-plugin.ts#SharingPluginOptions) No authorable key, accepted value or metadata type changes, and every metadata document that parsed before parses the same. What moves is a plugin constructor's options interface, which no metadata reads, and which compositions boot: no stored row or authored value has to be rewritten. -->
+  
+  **BREAKING — upgrade note.** `SharingServicePlugin` has no `enforce` option. Its enforcement middleware and sharing-rule hooks are always installed; the share-link service is registered as before.
+  
+  What to do:
+  
+  - `new SharingServicePlugin({ enforce: false })` → `new SharingServicePlugin()`. Remove the key: it no longer compiles.
+  
+  A kernel that composes `SecurityPlugin` mounts `SharingServicePlugin` beside it; the `@objectstack/plugin-security` entry of this release states that rule and who moves.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [d99b3da]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

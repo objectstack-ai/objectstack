@@ -3754,6 +3754,8 @@ const en = {
         presets: 'Presets',
         presetOtherSource: 'This view reads another data source.',
         presetFilterUnsupported: "This view's filter cannot be applied here: {{message}}",
+        showInternalTrail: 'Show internal trail',
+        showInternalTrailHint: 'Also list the rows the platform writes beside each action: stored setting values, settings history, metadata storage and versions.',
         action: 'Action',
         allActions: 'All actions',
         object: 'Object',
@@ -4818,8 +4820,6 @@ const en = {
   layout: {
     appSwitcher: {
       switchApplication: 'Switch Application',
-      currentApp: 'Current app',
-      otherApps: 'Other apps',
       yourApps: 'Your apps',
       searchApps: 'Search apps…',
       noAppsMatch: 'No apps match',

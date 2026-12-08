@@ -60,6 +60,9 @@ const client = vi.hoisted(() => ({
   save: vi.fn(async (_type: string, _name: string, _body: unknown, _options: Record<string, unknown>) => ({ success: true })),
   publish: vi.fn(async () => ({ success: true })),
   reset: vi.fn(async () => ({ success: true })),
+  // objectstack#39530 — the package holds no app, so the saved report joins
+  // no menu here (that join is `ReportNewPage.joinsAppMenu-39530`'s subject).
+  list: vi.fn(async () => []),
 }));
 vi.mock('./metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => client }));
 
@@ -93,7 +96,7 @@ vi.mock('../hooks/useCanAuthorMetadata', async (importOriginal) => ({
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  toast: { error: toastError, info: vi.fn(), success: vi.fn() },
+  toast: { error: toastError, info: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
 // The source under test reaches dynamic imports of `@objectstack/lint` (through the

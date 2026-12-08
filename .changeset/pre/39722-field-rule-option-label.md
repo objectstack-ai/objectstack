@@ -3,6 +3,8 @@
 '@objectstack/spec': minor
 ---
 
+**Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 fix(lint)!: a field rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`) that compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
 
 Clause-②: yes (narrowing)

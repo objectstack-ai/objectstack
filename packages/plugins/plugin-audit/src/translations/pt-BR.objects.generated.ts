@@ -46,7 +46,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "Solicitação SCIM recusada",
           audit_signing_key_change: "Alteração da chave de assinatura de auditoria",
           dataset_query: "Consulta de conjunto de dados",
-          scim_manager_unresolved: "Gestor SCIM não resolvido"
+          scim_manager_unresolved: "Gestor SCIM não resolvido",
+          restore: "Restauração"
         }
       },
       user_id: {

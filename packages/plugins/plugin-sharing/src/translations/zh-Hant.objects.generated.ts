@@ -423,5 +423,24 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         message: "名稱須以小寫字母開頭，且只能包含小寫字母、數字和底線，如 route_web_leads。它用於識別此規則，不能與已安裝應用程式提供的規則同名。"
       }
     }
+  },
+  sys_sharing_rule_backfill: {
+    label: "共用規則補授記錄",
+    pluralLabel: "共用規則補授記錄",
+    description: "每條程式碼宣告的共用規則已補授到哪個版本。",
+    fields: {
+      rule: {
+        label: "共用規則",
+        help: "程式碼宣告的共用規則的名稱。"
+      },
+      version: {
+        label: "版本",
+        help: "已完成補授的規則宣告的雜湊值。"
+      },
+      completed_at: {
+        label: "完成時間",
+        help: "該版本補授完成的時間。"
+      }
+    }
   }
 };
