@@ -2554,6 +2554,15 @@ const zhHant = {
       invalidFormat: '{{setting}}的格式不正確。',
       invalidFormatHelp: '{{setting}}的格式不正確。{{help}}',
       invalidFormatPick: '請從列表中選擇{{setting}}。',
+      logoUpload: '上傳圖片',
+      logoUploading: '正在上傳…',
+      logoUploadHint: 'PNG、JPG、WebP 或 SVG，不超過 1 MB。',
+      logoUploaded: '已上傳。儲存後即用作 Logo。',
+      logoRefusedType: '請選擇 PNG、JPG、WebP 或 SVG 圖片。',
+      logoRefusedSize: 'Logo 不能超過 1 MB。',
+      logoRefusedContent: '此檔案的內容與檔名所示的圖片型別不符。請選擇 PNG、JPG、WebP 或 SVG 圖片。',
+      logoUploadFailed: '圖片上傳失敗：{{error}}',
+      logoUploadIncomplete: '上傳未完成，Logo 未更改。請重試。',
     },
     firstRunChecklist: {
       title: '完成初始設定',
@@ -3348,6 +3357,11 @@ const zhHant = {
         twoFactorLocked: '失敗次數過多，您的賬戶已被暫時鎖定，請稍後再試。',
         managedPasswordSignIn: "此部署通過其身份提供方登入，這裡不能使用密碼。請點選上方的身份提供方按鈕登入。",
         managedPasswordReset: "此部署通過其身份提供方登入，這裡不設定也不重置密碼。請在登入頁點選身份提供方按鈕登入。",
+        invalidOrigin: "本系統不接受從當前頁面地址發起的登入。請改用 {{url}} 開啟此頁面後重試。",
+        invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的登入。請使用管理員提供的地址開啟本系統後重試。",
+        accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
+        passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
+        passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3453,6 +3467,8 @@ const zhHant = {
         emailDomainNotAllowed: '該郵箱的域名不允許在此註冊，請使用組織郵箱，或聯絡管理員獲取邀請。',
         invitationSentTo: '此邀請傳送至 {{email}}，請使用該郵箱註冊以接受邀請。',
         invitationAddressOnly: '此邀請只能由收到邀請的郵箱接受，請使用該郵箱註冊。',
+        invalidOrigin: "本系統不接受從當前頁面地址發起的註冊。請改用 {{url}} 開啟此頁面後重試。",
+        invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的註冊。請使用管理員提供的地址開啟本系統後重試。",
       },
       verifyInbox: {
         title: '請檢查您的郵箱',

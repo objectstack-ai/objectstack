@@ -208,6 +208,40 @@ describe('RecordApprovalsPanel — read-gated approval visibility (objectui#3461
     await waitFor(() => expect((toast as any).success).toHaveBeenCalled());
   });
 
+  // objectstack#40392 — a remind refused inside the cool-down answers 429
+  // THROTTLED; when the server marks the localized wait as `userMessage`, the
+  // panel's own Send reminder shows that text instead of the static line.
+  describe('a throttled remind (objectstack#40392)', () => {
+    const WAITED = '此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。';
+    const STATIC = 'A reminder was sent recently — try again later.';
+    async function remindRefused(body: Record<string, unknown>) {
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => (
+        init?.method === 'POST' && /\/remind$/.test(String(url))
+          ? { ok: false, status: 429, json: async () => body }
+          : { ok: true, json: async () => ({ data: [] }) }
+      ) as any));
+      const pending = { ...REQ_L2, viewer: { can_act: false, is_submitter: true } };
+      renderPanel({ requests: [pending, REQ_L1], pendingRequest: pending });
+      fireEvent.click(await screen.findByRole('button', { name: /Send reminder/ }));
+      await waitFor(() => expect((toast as any).error).toHaveBeenCalledTimes(1));
+      return (toast as any).error.mock.calls[0][0];
+    }
+
+    it('shows the refusal\'s userMessage', async () => {
+      expect(await remindRefused({ code: 'THROTTLED', error: 'a reminder was already sent recently', userMessage: WAITED }))
+        .toBe(WAITED);
+    });
+
+    it('CONTROL: with no userMessage (or a blank one) it keeps the static line', async () => {
+      for (const extra of [{}, { userMessage: '  ' }]) {
+        vi.clearAllMocks();
+        cleanup();
+        expect(await remindRefused({ code: 'THROTTLED', error: 'a reminder was already sent recently', ...extra }))
+          .toBe(STATIC);
+      }
+    });
+  });
+
   it('falls back to a submitter-id match when the backend sends no viewer', async () => {
     const pending = { ...REQ_L2, viewer: undefined };
     renderPanel({

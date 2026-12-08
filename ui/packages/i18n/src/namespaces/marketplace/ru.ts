@@ -35,7 +35,7 @@ const ru = {
       confirm: "Предоставить",
       confirming: "Предоставление…",
       dismiss: "Закрыть",
-      confirmedToast: "«{{set}}» теперь предоставлен: {{anchor}}.",
+      confirmedToast: "«{{set}}» теперь предоставлен всем вошедшим пользователям (позиция Everyone).",
       dismissedToast: "Предложение по «{{set}}» закрыто.",
       guestUnsupported: "Здесь предоставить нельзя: наборы позиции Guest не выводятся из принятых предложений.",
       acceptedState: "«{{set}}» принят для всех вошедших пользователей (позиция Everyone).",

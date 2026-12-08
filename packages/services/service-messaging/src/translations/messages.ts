@@ -30,6 +30,11 @@
  * and variable descriptions core's `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`
  * keys for the messaging service's topic registry, which renders them in the
  * reader's language (`notification-topic-registry.ts`).
+ * A fifth, also produced outside this service: the title an assignee reads
+ * when someone else assigns a task to them (`taskAssignedTitle`, topic
+ * `task.assigned`, hole `{{task}}`: the task's title), and the
+ * `taskAssignedTopic…` entries platform-objects'
+ * `TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR` keys.
  *
  * The `slackLinkRemovedTopic…` entries are not sentences of a notification:
  * they are the name, description and variable descriptions of the topic the
@@ -72,6 +77,7 @@
 
 import type { TranslationData } from '@objectstack/spec/system';
 import { CHANGE_OWNER_NOTIFICATION_TEXT } from '@objectstack/core';
+import { TASK_ASSIGNED_NOTIFICATION_TEXT } from '@objectstack/platform-objects';
 
 type Messages = NonNullable<TranslationData['messages']>;
 
@@ -90,6 +96,11 @@ export const enMessages = {
     // (#39650): core loads no bundle of its own, and the English is core's own
     // literal, so the two cannot drift.
     ...CHANGE_OWNER_NOTIFICATION_TEXT,
+    // The assignee's notice when a task is assigned to them, produced by
+    // `@objectstack/platform-objects` (the `sys_task` after-write hooks), and
+    // its topic's texts (`task.assigned`): the English is that package's own
+    // literal, so the two cannot drift.
+    ...TASK_ASSIGNED_NOTIFICATION_TEXT,
 } as const satisfies Messages;
 
 /** One messaging sentence's id. */
@@ -113,6 +124,12 @@ export const zhCNMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: '通知标题：记录所属的对象，多条记录时还包括数量',
     recordOwnerChangedTopicObjectVariable: '记录所属对象的 API 名称',
     recordOwnerChangedTopicRecordIdsVariable: '移交的记录的 ID，以逗号分隔',
+    taskAssignedTitle: '您被分配了一项任务：{{task}}',
+    taskAssignedTopicLabel: '分配给您的任务',
+    taskAssignedTopicDescription: '有人为某人创建了任务，或将任务转交给他；新的负责人会收到通知，自己分配给自己时除外。',
+    taskAssignedTopicTitleVariable: '通知标题，写明任务名称',
+    taskAssignedTopicTaskTitleVariable: '任务的标题',
+    taskAssignedTopicRecordIdVariable: '任务的 ID',
 };
 
 export const jaJPMessages: MessagingMessages = {
@@ -131,6 +148,12 @@ export const jaJPMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: '通知のタイトル（レコードのオブジェクトと、複数件の場合はその件数）',
     recordOwnerChangedTopicObjectVariable: 'レコードのオブジェクトの API 名',
     recordOwnerChangedTopicRecordIdsVariable: '引き渡されたレコードの ID（カンマ区切り）',
+    taskAssignedTitle: 'タスクが割り当てられました：{{task}}',
+    taskAssignedTopicLabel: '自分に割り当てられたタスク',
+    taskAssignedTopicDescription: '誰かがある人のためにタスクを作成した、またはタスクをその人に引き渡した場合に、新しい担当者に通知します（自分で自分に割り当てた場合を除く）。',
+    taskAssignedTopicTitleVariable: '通知のタイトル（タスク名を含む）',
+    taskAssignedTopicTaskTitleVariable: 'タスクのタイトル',
+    taskAssignedTopicRecordIdVariable: 'タスクの ID',
 };
 
 export const esESMessages: MessagingMessages = {
@@ -149,6 +172,12 @@ export const esESMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: 'El título del aviso: el objeto de los registros y, si son varios, cuántos',
     recordOwnerChangedTopicObjectVariable: 'El nombre de API del objeto de los registros',
     recordOwnerChangedTopicRecordIdsVariable: 'Los identificadores de los registros entregados, separados por comas',
+    taskAssignedTitle: 'Se te ha asignado una tarea: {{task}}',
+    taskAssignedTopicLabel: 'Tarea asignada a ti',
+    taskAssignedTopicDescription: 'Alguien creó una tarea para una persona o se la entregó; se avisa a la nueva persona asignada, salvo que se la haya asignado a sí misma.',
+    taskAssignedTopicTitleVariable: 'El título del aviso, con el nombre de la tarea',
+    taskAssignedTopicTaskTitleVariable: 'El título de la tarea',
+    taskAssignedTopicRecordIdVariable: 'El identificador de la tarea',
 };
 
 export const zhHantMessages: MessagingMessages = {
@@ -167,6 +196,12 @@ export const zhHantMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: '通知標題：記錄所屬的物件，多筆記錄時還包括數量',
     recordOwnerChangedTopicObjectVariable: '記錄所屬物件的 API 名稱',
     recordOwnerChangedTopicRecordIdsVariable: '移交的記錄的 ID，以逗號分隔',
+    taskAssignedTitle: '您被指派了一項任務：{{task}}',
+    taskAssignedTopicLabel: '指派給您的任務',
+    taskAssignedTopicDescription: '有人為某人建立了任務，或將任務轉交給他；新的負責人會收到通知，自己指派給自己時除外。',
+    taskAssignedTopicTitleVariable: '通知標題，寫明任務名稱',
+    taskAssignedTopicTaskTitleVariable: '任務的標題',
+    taskAssignedTopicRecordIdVariable: '任務的 ID',
 };
 
 export const arMessages: MessagingMessages = {
@@ -185,6 +220,12 @@ export const arMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: 'عنوان الإشعار: كائن السجلات، وعددها عندما تكون أكثر من سجل',
     recordOwnerChangedTopicObjectVariable: 'اسم API لكائن السجلات',
     recordOwnerChangedTopicRecordIdsVariable: 'معرّفات السجلات التي تم تسليمها، مفصولة بفواصل',
+    taskAssignedTitle: 'تم إسناد مهمة إليك: {{task}}',
+    taskAssignedTopicLabel: 'مهمة مُسندة إليك',
+    taskAssignedTopicDescription: 'أنشأ أحدهم مهمة لشخص ما أو سلّمها إليه؛ يتم إبلاغ المُسند إليه الجديد، إلا إذا أسندها إلى نفسه.',
+    taskAssignedTopicTitleVariable: 'عنوان الإشعار، ويذكر اسم المهمة',
+    taskAssignedTopicTaskTitleVariable: 'عنوان المهمة',
+    taskAssignedTopicRecordIdVariable: 'معرّف المهمة',
 };
 
 export const frMessages: MessagingMessages = {
@@ -203,6 +244,12 @@ export const frMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: 'Le titre de l’avis : l’objet des enregistrements et, s’il y en a plusieurs, leur nombre',
     recordOwnerChangedTopicObjectVariable: 'Le nom d’API de l’objet des enregistrements',
     recordOwnerChangedTopicRecordIdsVariable: 'Les identifiants des enregistrements confiés, séparés par des virgules',
+    taskAssignedTitle: 'Une tâche vous a été assignée : {{task}}',
+    taskAssignedTopicLabel: 'Tâche qui vous est assignée',
+    taskAssignedTopicDescription: 'Quelqu\'un a créé une tâche pour une personne ou la lui a confiée ; la nouvelle personne assignée est prévenue, sauf si elle se l\'est assignée elle-même.',
+    taskAssignedTopicTitleVariable: 'Le titre de l\'avis, qui nomme la tâche',
+    taskAssignedTopicTaskTitleVariable: 'Le titre de la tâche',
+    taskAssignedTopicRecordIdVariable: 'L\'identifiant de la tâche',
 };
 
 export const ptBRMessages: MessagingMessages = {
@@ -221,6 +268,12 @@ export const ptBRMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: 'O título do aviso: o objeto dos registros e, quando são vários, quantos',
     recordOwnerChangedTopicObjectVariable: 'O nome de API do objeto dos registros',
     recordOwnerChangedTopicRecordIdsVariable: 'Os IDs dos registros entregues, separados por vírgulas',
+    taskAssignedTitle: 'Uma tarefa foi atribuída a você: {{task}}',
+    taskAssignedTopicLabel: 'Tarefa atribuída a você',
+    taskAssignedTopicDescription: 'Alguém criou uma tarefa para uma pessoa ou a entregou a ela; a nova pessoa responsável é avisada, a menos que tenha atribuído a tarefa a si mesma.',
+    taskAssignedTopicTitleVariable: 'O título do aviso, com o nome da tarefa',
+    taskAssignedTopicTaskTitleVariable: 'O título da tarefa',
+    taskAssignedTopicRecordIdVariable: 'O ID da tarefa',
 };
 
 export const ruMessages: MessagingMessages = {
@@ -239,6 +292,12 @@ export const ruMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: 'Заголовок уведомления: объект записей и, если записей несколько, их количество',
     recordOwnerChangedTopicObjectVariable: 'API-имя объекта записей',
     recordOwnerChangedTopicRecordIdsVariable: 'Идентификаторы переданных записей через запятую',
+    taskAssignedTitle: 'Вам назначена задача: {{task}}',
+    taskAssignedTopicLabel: 'Задача, назначенная вам',
+    taskAssignedTopicDescription: 'Кто-то создал задачу для человека или передал ему задачу; новый исполнитель получает уведомление, если только он не назначил её себе сам.',
+    taskAssignedTopicTitleVariable: 'Заголовок уведомления с названием задачи',
+    taskAssignedTopicTaskTitleVariable: 'Название задачи',
+    taskAssignedTopicRecordIdVariable: 'Идентификатор задачи',
 };
 
 export const deMessages: MessagingMessages = {
@@ -257,6 +316,12 @@ export const deMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: 'Der Titel der Benachrichtigung: das Objekt der Datensätze und bei mehreren deren Anzahl',
     recordOwnerChangedTopicObjectVariable: 'Der API-Name des Objekts der Datensätze',
     recordOwnerChangedTopicRecordIdsVariable: 'Die IDs der übergebenen Datensätze, durch Kommas getrennt',
+    taskAssignedTitle: 'Ihnen wurde eine Aufgabe zugewiesen: {{task}}',
+    taskAssignedTopicLabel: 'Ihnen zugewiesene Aufgabe',
+    taskAssignedTopicDescription: 'Jemand hat eine Aufgabe für eine Person angelegt oder ihr übergeben; die neu zugewiesene Person wird benachrichtigt, es sei denn, sie hat sie sich selbst zugewiesen.',
+    taskAssignedTopicTitleVariable: 'Der Titel der Benachrichtigung mit dem Namen der Aufgabe',
+    taskAssignedTopicTaskTitleVariable: 'Der Titel der Aufgabe',
+    taskAssignedTopicRecordIdVariable: 'Die ID der Aufgabe',
 };
 
 export const koMessages: MessagingMessages = {
@@ -275,6 +340,12 @@ export const koMessages: MessagingMessages = {
     recordOwnerChangedTopicTitleVariable: '알림 제목: 레코드의 개체와, 여러 개인 경우 그 개수',
     recordOwnerChangedTopicObjectVariable: '레코드 개체의 API 이름',
     recordOwnerChangedTopicRecordIdsVariable: '넘겨진 레코드의 ID(쉼표로 구분)',
+    taskAssignedTitle: '작업이 할당되었습니다: {{task}}',
+    taskAssignedTopicLabel: '나에게 할당된 작업',
+    taskAssignedTopicDescription: '누군가 어떤 사람을 위해 작업을 만들었거나 작업을 그 사람에게 넘겼을 때 새 담당자에게 알립니다(스스로 자신에게 할당한 경우 제외).',
+    taskAssignedTopicTitleVariable: '작업 이름이 포함된 알림 제목',
+    taskAssignedTopicTaskTitleVariable: '작업의 제목',
+    taskAssignedTopicRecordIdVariable: '작업의 ID',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */
