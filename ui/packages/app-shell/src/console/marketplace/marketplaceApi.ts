@@ -603,8 +603,10 @@ export async function installPackage(input: {
  * Read through the same-origin `GET /api/v1/cloud-connection/install-namespace
  * ?package_id=` route (objectstack#32083), with the same auth as
  * {@link installPackage}. The route relays the control plane's answer as it
- * came; the namespace is `data.namespace`, the shape the route's preservation
- * pin relays (`cloud-connection-plugin.test.ts`).
+ * came; the namespace is `data.target_namespace`, the field the control plane
+ * answers (beside `app_code`, `customer_code` and the ids) and the shape the
+ * route's preservation pin relays (`cloud-connection-plugin.test.ts`). It is
+ * the same name the hosted install request sends the chosen namespace back as.
  *
  * `null` is "no default": `503 CLOUD_UNCONFIGURED`, `502
  * EXTERNAL_SERVICE_ERROR`, any other refusal, an unreachable route, or an
@@ -619,9 +621,9 @@ export async function getInstallNamespace(packageId: string): Promise<string | n
       { credentials: 'include', headers: withEnvAuth({ 'Accept': 'application/json' }) },
     );
     if (!res.ok) return null;
-    const payload = (await res.json().catch(() => null)) as { success?: unknown; data?: { namespace?: unknown } } | null;
+    const payload = (await res.json().catch(() => null)) as { success?: unknown; data?: { target_namespace?: unknown } } | null;
     if (payload?.success === false) return null;
-    const namespace = payload?.data?.namespace;
+    const namespace = payload?.data?.target_namespace;
     return typeof namespace === 'string' && namespace.trim() !== '' ? namespace.trim() : null;
   } catch {
     return null;

@@ -613,6 +613,7 @@ const en = {
       genericBody: "The notification's own text",
       genericTopic: 'The topic it was sent under',
       genericPayload: 'Any other value its topic sends, by its key',
+      senderAvatar: 'In an HTML email, the picture of the person who acted. Empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it.',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -4038,6 +4039,8 @@ const en = {
       phoneSuccessDescription: 'Your password has been reset. You can now sign in with your new password.',
       noDeliveryTitle: "A reset link can't be emailed here",
       noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
+      noDeliveryAdminHint: "Are you the administrator? On the computer that runs the system, run:",
+      noDeliveryAdminCommand: "objectstack user set-password <your email>",
     },
     resetPassword: {
       title: 'Set a new password',
@@ -4083,6 +4086,8 @@ const en = {
       resendFailed: 'Cannot resend verification email',
       resendUnavailable:
         'Email delivery may not be configured for this system. Contact support if this persists.',
+      noDeliveryTitle: "A verification email can't be sent here",
+      noDeliveryDescription: "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
       signInLink: 'Go to sign in',
       backToSignIn: 'Back to sign in',
       backToLogin: 'Back to login',

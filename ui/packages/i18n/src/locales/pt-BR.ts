@@ -435,6 +435,7 @@ const pt = {
       genericBody: 'O texto da própria notificação',
       genericTopic: 'O tópico com que foi enviada',
       genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
+      senderAvatar: 'Em um e-mail HTML, a foto da pessoa que agiu. Vazio em qualquer outro lugar, quando ninguém agiu ou a foto não serve, e para um destinatário que não pode vê-la.',
     },
     quietHours: {
       timeZone: "Fuso horário",
@@ -3440,6 +3441,8 @@ const pt = {
       phoneSuccessDescription: "Sua senha foi redefinida. Agora você pode entrar com a nova senha.",
       noDeliveryTitle: "Não é possível enviar um link de redefinição por e-mail aqui",
       noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de redefinição de senha pode chegar até você. Peça a um administrador: ele pode definir uma nova senha para você em Configuração → Usuários e organização → Usuários.",
+      noDeliveryAdminHint: "Você é o administrador? No computador que executa o sistema, execute:",
+      noDeliveryAdminCommand: "objectstack user set-password <seu e-mail>",
     },
     resetPassword: {
       title: "Definir nova senha",
@@ -3490,6 +3493,8 @@ const pt = {
       or: "Ou",
       // objectui#3546 slice three.
       resendUnavailable: "O envio de e-mails pode não estar configurado neste sistema. Entre em contato com o suporte se o problema persistir.",
+      noDeliveryTitle: "Não é possível enviar um e-mail de verificação aqui",
+      noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de verificação pode chegar até você. Peça a um administrador: ele precisa criar sua conta ou admiti-la.",
     },
     setup: {
       welcomeTitle: "Bem-vindo ao ObjectStack",

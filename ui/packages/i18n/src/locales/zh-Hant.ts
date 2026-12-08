@@ -441,6 +441,7 @@ const zhHant = {
       genericBody: '通知自身的正文',
       genericTopic: '傳送時所用的主題',
       genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+      senderAvatar: '僅在 HTML 郵件中顯示觸發通知者的頭像。其他場合、無人觸發或頭像不合要求、收件人無權檢視時為空。',
     },
     quietHours: {
       timeZone: '時區',
@@ -3488,6 +3489,8 @@ const zhHant = {
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
       noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
+      noDeliveryAdminHint: '你就是管理員？請在執行本系統的電腦上執行：',
+      noDeliveryAdminCommand: 'objectstack user set-password <你的郵箱>',
     },
     setPassword: {
       title: '設定一個備用密碼',
@@ -3552,6 +3555,8 @@ const zhHant = {
       or: '或',
       // objectui#3546 slice three.
       resendUnavailable: '本系統可能未配置郵件傳送服務。如果問題持續存在，請聯絡支援。',
+      noDeliveryTitle: '此處無法傳送驗證郵件',
+      noDeliveryDescription: '此部署不傳送郵件，因此驗證連結無法送達。請聯絡管理員：需要由管理員為你建立賬號，或准許你的賬號加入。',
     },
     setup: {
       welcomeTitle: '歡迎使用 ObjectStack',
