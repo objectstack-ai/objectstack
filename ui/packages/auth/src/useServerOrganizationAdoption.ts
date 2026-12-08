@@ -51,15 +51,18 @@ export interface ServerOrganizationAdoptionOptions {
   setOrganizations: (organizations: AuthOrganization[]) => void;
   setActiveOrganization: (organization: AuthOrganization) => void;
   /**
-   * objectstack#40336 — the provider's `isOrganizationsLoading`. Raised while a
-   * re-read runs for a provider that holds NO active organization, so the
-   * console's organization gate (`RequireOrganization`) waits for the answer
-   * instead of judging a person with no organization yet: a page action's
-   * post-success hop (`onSuccess.navigate`) lands while this re-read is still
-   * in flight. A provider that already holds one is left alone: its gate
-   * passes either way, and a loading flag would only blank the page.
+   * objectstack#40336 — the provider's own `adoptionPending` state, which the
+   * context folds into `isOrganizationsLoading`. Raised while a re-read runs
+   * for a provider that holds NO active organization, so the console's
+   * organization gate (`RequireOrganization`) waits for the answer instead of
+   * judging a person with no organization yet: a page action's post-success
+   * hop (`onSuccess.navigate`) lands while this re-read is still in flight. A
+   * provider that already holds one is left alone: its gate passes either way,
+   * and a loading flag would only blank the page. It is a state of its own,
+   * not the list read's flag, so a `refreshOrganizations` settling first does
+   * not release the gate this re-read holds (nor the other way round).
    */
-  setOrganizationsLoading: (loading: boolean) => void;
+  setAdoptionPending: (pending: boolean) => void;
 }
 
 /**
@@ -77,7 +80,7 @@ export interface ServerOrganizationAdoptionOptions {
  *
  * While it reads for a provider that holds no active organization (a person
  * creating their first one), it holds the provider's organizations loading
- * flag (objectstack#40336), so the hop to the created organization's page
+ * flag (objectstack#40336, through its own `adoptionPending` state), so the hop to the created organization's page
  * waits for this answer instead of being sent to `/organizations`.
  */
 export function useServerOrganizationAdoption(options: ServerOrganizationAdoptionOptions): void {
@@ -88,8 +91,8 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
   // The generation of the adoption that holds `sessionLoadInFlight`, or null
   // when no adoption holds it (a switch or a boot read may).
   const flagOwner = useRef<number | null>(null);
-  // The generation of the adoption that raised the provider's organizations
-  // loading flag (objectstack#40336), or null. The latest report made with no
+  // The generation of the adoption that raised the provider's adoptionPending
+  // state (objectstack#40336), or null. The latest report made with no
   // active organization holds it, and only the holder lowers it, so an older
   // answer settling first does not release a newer read, and every raise is
   // lowered by a `finally` (a failed read lowers it too, and the gate decides).
@@ -110,7 +113,7 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
       o.sessionLoadInFlight.current = true;
       if (o.activeOrgIdRef.current === null || loadingOwner.current !== null) {
         loadingOwner.current = generation;
-        o.setOrganizationsLoading(true);
+        o.setAdoptionPending(true);
       }
       void (async () => {
         try {
@@ -131,7 +134,7 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
         } finally {
           if (loadingOwner.current === generation) {
             loadingOwner.current = null;
-            o.setOrganizationsLoading(false);
+            o.setAdoptionPending(false);
           }
           if (flagOwner.current === generation) {
             flagOwner.current = null;

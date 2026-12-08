@@ -144,6 +144,9 @@ export function AuthProvider({
   const [activeOrganization, setActiveOrganization] = useState<AuthOrganization | null>(null);
   const [activeMember, setActiveMember] = useState<AuthOrganizationMember | null>(null);
   const [isOrganizationsLoading, setIsOrganizationsLoading] = useState(false);
+  // objectstack#40336 — raised by `useServerOrganizationAdoption` while it
+  // re-reads for a provider with no active organization; see the context value.
+  const [adoptionPending, setAdoptionPending] = useState(false);
   // objectui#5619 — the two halves of "the membership answer has landed".
   // Kept as POSITIVE resolution flags rather than another `isLoading`: a
   // loading flag reads `false` both before the request starts and after it
@@ -1057,7 +1060,7 @@ export function AuthProvider({
     setSession,
     setOrganizations,
     setActiveOrganization,
-    setOrganizationsLoading: setIsOrganizationsLoading,
+    setAdoptionPending,
   });
 
   const createOrganization = useCallback(
@@ -1265,7 +1268,9 @@ export function AuthProvider({
       organizations,
       activeOrganization,
       activeMember,
-      isOrganizationsLoading,
+      // objectstack#40336 — a server-moved adoption read with no active
+      // organization holds the gate too, apart from the list read's flag.
+      isOrganizationsLoading: isOrganizationsLoading || adoptionPending,
       isMembershipResolved,
       switchOrganization,
       createOrganization,
@@ -1292,7 +1297,7 @@ export function AuthProvider({
       signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, getAuthConfig, signInWithProvider,
       sendPhoneOtp, signInWithPhoneOtp, signInWithPhonePassword, requestPhonePasswordReset, resetPasswordWithPhoneOtp,
       remediationRequired, enrollTotp, verifyTotp,
-      organizations, activeOrganization, activeMember, isOrganizationsLoading, isMembershipResolved, switchOrganization, createOrganization, refreshOrganizations,
+      organizations, activeOrganization, activeMember, isOrganizationsLoading, adoptionPending, isMembershipResolved, switchOrganization, createOrganization, refreshOrganizations,
       updateOrganization, deleteOrganization, leaveOrganization,
       getMembers, inviteMember, describeDelegableScope, removeMember, updateMemberRole,
       listInvitations, cancelInvitation, getInvitation, getInvitationPreview, acceptInvitation, acceptInvitationOneStep, rejectInvitation, listUserInvitations,

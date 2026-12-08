@@ -28,9 +28,10 @@ import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 
 import '@object-ui/components';
 
+let metadata: Record<string, unknown> = { apps: [], loading: false, getTypeStatus: () => 'ready' };
 vi.mock('../../providers/MetadataProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadata: () => ({ apps: [], loading: false, getTypeStatus: () => 'ready' }),
+  useMetadata: () => metadata,
 }));
 
 import { RequireOrganization } from '../ConsoleShell';
@@ -39,6 +40,28 @@ const USER = 'u_40336';
 const EXISTING: AuthOrganization = { id: 'org_existing', name: 'Existing Org', slug: 'existing' } as AuthOrganization;
 const CREATED: AuthOrganization = { id: 'org_created', name: 'Created Org', slug: 'created' } as AuthOrganization;
 const LANDING = '/apps/cloud_control/page/get_started';
+/** The control plane's organizations page, a console route the gate lets through with no organization (objectstack#40181). */
+const HOST_ORGANIZATIONS = '/apps/cloud_control/page/organization_switch';
+
+/** The served Account app declaring the host's organizations row, as the cloud control plane does. */
+const ACCOUNT_APP_WITH_HOST_ROW = {
+  name: 'account',
+  navigation: [
+    {
+      id: 'grp_account_menu',
+      type: 'group',
+      label: 'Account Menu',
+      children: [
+        {
+          id: 'grp_account_menu_organization',
+          type: 'group',
+          label: 'Organization',
+          children: [{ id: 'nav_cloud_organization_switch', type: 'url', label: 'My Organizations', url: HOST_ORGANIZATIONS, target: '_self' }],
+        },
+      ],
+    },
+  ],
+};
 
 /** A deferred value: the test decides when the server's list answers. */
 function deferred<T>() {
@@ -52,13 +75,13 @@ function deferred<T>() {
  * An auth server holding its own memberships and active organization. After
  * boot, each list read waits on the next entry of `held` when one is queued.
  */
-function createServer(initial: AuthOrganization[]) {
+function createServer(initial: AuthOrganization[], features: Record<string, unknown> = { multiOrgEnabled: true }) {
   const memberships: AuthOrganization[] = [...initial];
   let active: AuthOrganization | null = initial[0] ?? null;
   const held: Array<ReturnType<typeof deferred<void>>> = [];
   let sessionFails = false;
   const client = {
-    getConfig: vi.fn(async () => ({ features: { multiOrgEnabled: true } })),
+    getConfig: vi.fn(async () => ({ features })),
     getSession: vi.fn(async () => {
       if (sessionFails) throw new Error('session read failed');
       return {
@@ -103,19 +126,30 @@ function Where() {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
+const refresh: { current: (() => Promise<unknown>) | null } = { current: null };
+
 function LoadingProbe() {
-  const { user, isOrganizationsLoading, activeOrganization } = useAuth();
+  const { user, isOrganizationsLoading, activeOrganization, refreshOrganizations } = useAuth();
   useEffect(() => { loadingSeen.push(isOrganizationsLoading); }, [isOrganizationsLoading]);
+  useEffect(() => { refresh.current = () => refreshOrganizations(); }, [refreshOrganizations]);
   return <div data-testid="auth">{user ? (activeOrganization?.name ?? 'NONE') : 'loading'}</div>;
 }
 
-async function boot(client: AuthClient, expected: string) {
+async function boot(client: AuthClient, expected: string, startAt = '/start') {
   render(
     <AuthProvider authUrl="/api/auth" client={client}>
       <LoadingProbe />
-      <MemoryRouter initialEntries={['/start']}>
+      <MemoryRouter initialEntries={[startAt]}>
         <Routes>
           <Route path="/start" element={<Start />} />
+          <Route
+            path={HOST_ORGANIZATIONS}
+            element={
+              <RequireOrganization>
+                <Start />
+              </RequireOrganization>
+            }
+          />
           <Route path="/organizations" element={<div data-testid="organizations">ORGANIZATIONS</div>} />
           <Route
             path="*"
@@ -149,7 +183,9 @@ describe('a first organization\'s create hop lands on its page (objectstack#4033
   beforeEach(() => {
     localStorage.clear();
     nav.current = null;
+    refresh.current = null;
     loadingSeen.length = 0;
+    metadata = { apps: [], loading: false, getTypeStatus: () => 'ready' };
   });
   afterEach(() => {
     cleanup();
@@ -220,5 +256,48 @@ describe('a first organization\'s create hop lands on its page (objectstack#4033
     await act(async () => { list.resolve(); });
     await waitFor(() => expect(screen.getByTestId('auth').textContent).toBe(CREATED.name));
     expect(screen.getByTestId('location').textContent).toBe(LANDING);
+  });
+  it('a list read already in flight when a re-read that fails settles: the gate holds until the list answers (separate flags)', async () => {
+    const server = createServer([]);
+    await boot(server.client, 'NONE');
+    // refreshOrganizations is reading the list, held open.
+    const list = server.hold();
+    let refreshing!: Promise<unknown>;
+    act(() => { refreshing = refresh.current!(); });
+    server.create(CREATED);
+    server.failSessionReads();
+    // The create report's re-read fails and lowers its own state; the list read still holds the gate.
+    await createThenHop();
+    expect(screen.getByTestId('location').textContent).toBe(LANDING);
+    expect(screen.queryByTestId('organizations')).toBeNull();
+    expect(screen.queryByTestId('page')).toBeNull();
+
+    // The list answers: the gate decides on it (the new organization is the server's active one).
+    await act(async () => { list.resolve(); await refreshing; });
+    await waitFor(() => expect(screen.getByTestId('page')).toBeTruthy());
+    expect(screen.getByTestId('location').textContent).toBe(LANDING);
+    expect(screen.queryByTestId('organizations')).toBeNull();
+    expect(loadingSeen.at(-1)).toBe(false);
+  });
+
+  it('the create starts on a page under the gate (the host organizations page): the hop still waits, then lands', async () => {
+    metadata = { apps: [ACCOUNT_APP_WITH_HOST_ROW], loading: false, getTypeStatus: () => 'ready' };
+    const server = createServer([], { multiOrgEnabled: true, hostOrganizationMenu: true });
+    // The gate lets the host organizations page through with no organization.
+    await boot(server.client, 'NONE', HOST_ORGANIZATIONS);
+    expect(screen.getByTestId('location').textContent).toBe(HOST_ORGANIZATIONS);
+    expect(screen.getByTestId('start')).toBeTruthy();
+
+    const list = server.hold();
+    server.create(CREATED);
+    await createThenHop();
+    expect(screen.getByTestId('location').textContent).toBe(LANDING);
+    expect(screen.queryByTestId('organizations')).toBeNull();
+    expect(screen.queryByTestId('page')).toBeNull();
+
+    await act(async () => { list.resolve(); });
+    await waitFor(() => expect(screen.getByTestId('page')).toBeTruthy());
+    expect(screen.getByTestId('location').textContent).toBe(LANDING);
+    expect(screen.getByTestId('auth').textContent).toBe(CREATED.name);
   });
 });
