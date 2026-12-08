@@ -91,10 +91,15 @@ export const ACCOUNT_APP: App = {
     //   { id: 'nav_account_mobile_app', type: 'component', label: 'Mobile App',
     //     componentRef: 'account:mobile_app', icon: 'smartphone' },
 
-    // --- Inbox & work assigned to me -----------------------------------
-    // Notifications, approvals waiting on me, and the orgs I belong to.
-    // All three rely on pre-existing `*.mine` / `*.my_pending` listViews
-    // that filter by `{current_user_id}` via RLS — no new objects needed.
+    // --- Inbox settings & memberships ----------------------------------
+    // The person's notification settings and the orgs they belong to.
+    // Notifications themselves and approvals waiting on them are NOT entries
+    // here (objectstack#39886): each has one home, so no page is reachable
+    // from two menus. Notifications are the bell's, and its 「View all」 opens
+    // the inbox page inside whichever app the person is in; approvals are the
+    // workbench's 审批 entry (`nav_workbench_approvals`, `workbench.app.ts`),
+    // and an approval opened with no source app lands in an app by the
+    // approvals host order (objectstack#35505), not here.
     {
       id: 'grp_account_inbox',
       type: 'group',
@@ -103,17 +108,6 @@ export const ACCOUNT_APP: App = {
       expanded: true,
       children: [
         {
-          // ADR-0030: the user-facing inbox is the materialization
-          // (sys_inbox_message), not the L2 event (sys_notification).
-          id: 'nav_account_notifications',
-          type: 'object',
-          label: 'Notifications',
-          objectName: 'sys_inbox_message',
-          viewName: 'mine',
-          icon: 'bell',
-          requiresObject: 'sys_inbox_message',
-        },
-        {
           // [rulings 6968686390 and 6969143776] The person's own notification
           // settings: per topic × channel on/off, digest and quiet hours. A
           // console page registered as `account:notification_settings`; it
@@ -121,48 +115,14 @@ export const ACCOUNT_APP: App = {
           // preferences, computed by the resolver `emit` uses) and writes
           // their own `sys_notification_preference` rows through the data
           // door, where `member_default`'s own-row policy decides which rows.
-          // Gated like Approvals: the capability is the messaging SERVICE,
-          // which mounts the route the page reads.
+          // Gated on the messaging SERVICE, which mounts the route the page
+          // reads.
           id: 'nav_account_notification_settings',
           type: 'component',
           label: 'Notification Settings',
           componentRef: 'account:notification_settings',
           icon: 'bell-ring',
           requiresService: 'messaging',
-        },
-        {
-          // #7234 — the DESTINATION is the Approvals Inbox component, not the
-          // raw `sys_approval_request` grid. The engine-owned table has no
-          // decision actions for an end user: every one is gated on a leaf
-          // of the served `record.viewer` block (`can_act`, `is_submitter`,
-          // `can_override`, `can_override_approve`; the override arm reads
-          // `can_override_approve` on Approve and `can_override` on Reject,
-          // Reassign and Recall), and the `viewer` block is attached ONLY on
-          // the approvals REST path (`approval-service.ts`,
-          // `attachViewers()`), never on the generic data API. So the object
-          // route could only ever render a read-only list of rows an approver
-          // cannot act on. The inbox component calls the approvals REST path
-          // and therefore carries the decision actions, business vocabulary,
-          // node progress and drawer.
-          //
-          // The ref is the component-registry KEY, never a console path — that
-          // indirection is the whole contract (objectui#2763; the key is
-          // registered by objectui#4071).
-          id: 'nav_account_approvals',
-          type: 'component',
-          label: 'Approvals',
-          componentRef: 'approvals:inbox',
-          icon: 'check-circle',
-          // `requiresObject` cannot gate a component item — it names the
-          // object the entry ROUTES to, and this one routes to a component.
-          // The capability that must be present is the approvals SERVICE
-          // (`ctx.registerService('approvals', …)` in plugin-approvals), which
-          // is also what backs the REST path the inbox reads. Same shape as
-          // `nav_account_memberships` below, and enforced server-side by
-          // `filterAppForUser`/`filterNav` (ADR-0057 D10) — without it the
-          // entry would render a dead component route wherever
-          // plugin-approvals is not installed.
-          requiresService: 'approvals',
         },
         {
           id: 'nav_account_memberships',

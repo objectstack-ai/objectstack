@@ -162,7 +162,7 @@ export interface NodeExecutionResult {
      * target (#21624) — never a code a driver error might someday carry
      * unaudited. An executor that never classifies
      * a failure leaves it unset, exactly as before this field existed. See
-     * {@link AutomationEngine.executeNode}, which copies it onto `$error`
+     * `ExtensionsModule#executeNode`, which copies it onto `$error`
      * beside `message`, and `try_catch`'s executor, which preserves it
      * across its own `errorVariable` binding (subject to the identity guard
      * described there — a node that FAILS BY THROWING with no fault edge of
@@ -175,7 +175,7 @@ export interface NodeExecutionResult {
      * caught error) — absent when the producer marked none. Only meaningful
      * when `success` is false. Never read by the flow itself: it is carried to
      * the run's caller as `AutomationResult.userMessage`, through the brand
-     * {@link AutomationEngine.executeNode} puts on the failure it throws
+     * `ExtensionsModule#executeNode` puts on the failure it throws
      * (`inner-refusal.ts`). `error` keeps its wording; this rides beside it.
      */
     userMessage?: string;
@@ -200,7 +200,7 @@ export interface NodeExecutionResult {
      * SUCCEEDS — a warning flags a legal-but-surprising outcome (e.g. an
      * `update_record` whose requested fields the data layer legally stripped as
      * `readonly`/`readonlyWhen`) so the run trace never shows a clean success
-     * for a write that partially didn't land. {@link AutomationEngine.executeNode}
+     * for a write that partially didn't land. `ExtensionsModule#executeNode`
      * copies them onto the {@link StepLogEntry}.
      */
     warnings?: string[];
@@ -264,7 +264,7 @@ export interface NodeExecutionResult {
      * the run-history row.
      *
      * **The twin of {@link NodeExecutionResult.suspend}, deliberately.** Both
-     * are executor-facing flags asking {@link AutomationEngine.executeNode} to
+     * are executor-facing flags asking `ExtensionsModule#executeNode` to
      * throw an internal unwinding signal, and both are read at the same point:
      * AFTER the node's success step is pushed, after its `childSteps` are
      * folded and after its output is written back. That position is the whole
@@ -321,7 +321,7 @@ export interface NodeExecutionResult {
     /**
      * #1479: step logs produced inside the node's structured region(s). A
      * container node (`loop` / `parallel` / `try_catch`) collects the
-     * {@link AutomationEngine.runRegion} return value(s) here; {@link AutomationEngine.executeNode}
+     * {@link AutomationEngine.runRegion} return value(s) here; `ExtensionsModule#executeNode`
      * appends them to the parent run log right after the container's own step,
      * so per-iteration / per-branch body steps surface in run observability.
      */

@@ -1,5 +1,74 @@
 # @object-ui/data-objectstack
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- c385d91: feat(metadata): a save can say it is a create (`createOnly`), and the door refuses it over an item of that name in the package, published or draft
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating an item in App Studio, and any client of `PUT /api/v1/meta/:type/:name` that creates.
+  
+  - **Before:** a create sent the first-write pin (`If-None-Match: *`), which the door refuses only when a row of the SAME lifecycle is there. A create saves a draft, so a published item of the same name with no pending draft passed it, and the publish that followed replaced the live item. A permission set's holders lost their grants at once, with no notice.
+  - **Now:** `SaveMetaItemRequestSchema` has an optional `createOnly` key. With `createOnly: true` the save is refused `409 METADATA_CONFLICT` (the existing conflict envelope, with the held row's `currentVersion`), and nothing is written, when the name already has a row in the target package in either lifecycle: the published item or a pending draft. A same-named item in ANOTHER package is not judged by this check (ADR-0150 D2/D9); other gates may still refuse that create. The write is pinned as a first write, so a row of the same lifecycle stored between the check and the write is refused by the store's own lock. The check also runs again inside the write's transaction, which refuses a row of the other lifecycle stored in between when the database isolates that transaction serializably; under a weaker isolation level (PostgreSQL's default READ COMMITTED) a row of the other lifecycle committed between that re-read and the insert is not seen. Beside a string `parentVersion` a create is refused `409` either way: by this check when the name has a row, otherwise by the ordinary version conflict.
+  - **On the wire:** `?createOnly=true` on `PUT /api/v1/meta/:type/:name`, on `RestServer` and on the runtime dispatcher alike. It takes `true` or `false`, exactly; any other value is refused `400 VALIDATION_ERROR`, never read as either. `@objectstack/client`'s `meta.saveItem` options and `@object-ui/data-objectstack`'s `MetadataClientSaveOptions` carry it as `createOnly`. The Studio create page and the object and flow create dialogs send it.
+  - **Unchanged:** without `createOnly` (or with `false`) a save behaves exactly as before. `If-None-Match: *` still means "no row of this lifecycle", so an edit's first draft over a published item still saves.
+
+### Patch Changes
+
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [9d033b7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [28ed967]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/client@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

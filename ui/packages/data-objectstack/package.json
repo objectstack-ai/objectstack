@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/data-objectstack",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "description": "ObjectStack Data Adapter for ObjectUI",
   "license": "MIT",
   "type": "module",

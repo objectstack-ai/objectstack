@@ -1,5 +1,350 @@
 # @objectstack/cli
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- ac67006: feat(workbench): the built-in Workbench app (工作台), served by `os dev` and `os serve`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: every signed-in person, in every environment the stock boot serves, and the administrator who tailors it.
+  
+  - **A new built-in app, Workbench (工作台).** The new package `@objectstack/workbench` (`com.objectstack.workbench`) registers it beside Setup and Account in both stock boot loops, so `os dev`, `os serve` and the examples carry it. Its menu, in order: Home (首页, the `workbench:home` console component), Approvals (审批, the approvals inbox, shown where the approvals service runs), Tasks (任务, `sys_task` opening on Assigned to Me) and Notes (备忘, `sys_note` opening on My Notes). Labelled in every platform locale.
+  - **Visible to everyone, hideable.** It declares no `requiredPermissions`, so every signed-in person is offered it. A permission set's `tabPermissions: { workbench: 'hidden' }` hides it like any app, for some people or for everyone; a customer who does not want it hides it for everyone.
+  - **An ordinary platform app, not a kernel package.** Its package is project-scoped and the app carries no protection lock, so an administrator customizes it through its `.custom` pair (`POST /packages/com.objectstack.workbench/ensure-customization`), and every person is served the customized app.
+  - **It claims the namespace `workbench` and the app name `workbench`.** A customer package whose namespace is `workbench`, or a customer app named `workbench`, now collides with the built-in one: the package is refused at install or boot as a namespace conflict, a bare `workbench` read becomes ambiguous, and `/me/apps` merges the two apps by name. To fix it, rename your package's namespace or your app (for example `acme_workbench`) and update the references to it (navigation, permission-set `tabPermissions`, translation keys `apps.workbench.*`).
+  - **`PLATFORM_PROVIDED_APP_NAMES`** (`@objectstack/spec/system`) now lists `workbench`: a stack's translation bundle may carry `apps.workbench.*` keys, and `os validate` resolves them against the served platform app instead of refusing them as orphans.
+
+### Patch Changes
+
+- c572375: feat(cli): `os deploy` and `os package publish --install` print the ObjectOS Cloud upgrade plan before installing; `--dry-run` on ObjectOS Cloud
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: a developer deploying a package to ObjectOS Cloud with `os deploy` (or the `d` key in `os dev`) or `os package publish --install`, on a control plane that offers a dry run of the install (objectstack-ai/cloud#5409).
+  
+  - **Before:** on ObjectOS Cloud nothing was printed before the install. An upgrade that renamed or retyped a stored field stopped with only its findings, and `os deploy --dry-run` was refused there.
+  - **Now:** before installing, the command asks the control plane for a dry run (the same publish, judged the same way, storing nothing) and prints the upgrade plan grouped by change: objects and fields added and removed, renames declared with `renamedFrom`, suspected renames, type changes, seed datasets and the permissions the version asks for beyond the installation's grant. A plan with only additions and declared renames installs without a question, and the declared renames are listed under the install result. A plan that would stop for confirmation stops before any version or install is sent (the package's catalog row is still registered first, as before), with the same findings, ways forward and `--confirm-upgrade` token as before. In `os deploy --json` that stop's `refusal` keeps the control plane's `409` / `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` and adds `details.fromDryRun: true`.
+  - `os deploy --dry-run` now works on ObjectOS Cloud: it builds, prints the plan and whether the install would stop, and exits `0` without registering, publishing or installing anything. `os package publish --install --dry-run` is new and does the same. `os deploy --json` fills `plan` and `environment` from the dry run, and a new `permissions` key carries the permission widening it read (`null` on a runtime or when none). When the version asks for permissions beyond the installation's grant, the dry run says the install would be refused until that widening is accepted, and does not say it would apply.
+  - The dry-run key is sent only after a check, which no control plane can store anything for, confirms the control plane reads it. An older control plane gets no dry run: the commands behave as before, and `--dry-run` there exits `1` saying the control plane offers none.
+  - `--dry-run` on ObjectOS Cloud addresses the package by its manifest id, so it has no plan to read for a package the control plane does not know yet (a first deploy) and exits `1` there.
+- b7268da: fix(cli): `os package publish --install`'s schema-upgrade retry names the environment that refused
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer whose `os package publish --install` to ObjectOS Cloud is stopped for an undeclared rename or a type change, when the install environment was not typed as `--env` (it came from `$OS_ENVIRONMENT_ID`, the environment `os environments switch` recorded, or the organization's only environment).
+  
+  - **Before:** the printed retry was `os package publish … --install --confirm-upgrade TOKEN` with no environment. The token names no environment, so re-running it after the active environment changed could confirm the install into a different one.
+  - **Now:** the retry always ends `--env <the environment that refused> --confirm-upgrade TOKEN`, as `os deploy`'s retry already does. A typed `--env` is named once, in that position. The API key is still never printed.
+- 9e0ca91: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(knowledge): a Chinese question is cut into whole words once, with the platform segmenter and the administrator's search words, before every keyword search
+  
+  Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
+  Metadata-protocol: none
+  
+  Who sees it: anyone asking the knowledge base a question in Chinese, in an environment whose knowledge search runs in keyword or hybrid mode.
+  
+  - **Whole words, not sliding windows.** The knowledge service now cuts each question once per source face with the segmenter (the Chinese dictionary plus the search words and stop words kept under Setup → Search Terms) and hands those words to the store. 「我在集团干了 12 年了，一年有几天年假？」 is matched as `集团`, `一年`, `年假`, `12` instead of sixteen overlapping fragments such as `我在集`, so 年假, 脱密, 应急采购 and 超预算 are matched whole. English questions are cut as before.
+  - **Adapter contract.** `AdapterSearchOptions` gains one optional member, `keywordTerms?: readonly string[]` (ADR-0161, the dated note of 2026-12-05 under K8). The Turso and pgvector stores match the words they are handed; when the member is absent (no segmenter is running, or it failed) they cut the question themselves with `keywordTerms` from `@objectstack/core`, as before. Their private copies of that function are gone. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains the member's case: a store with a keyword leg cuts as `@objectstack/core` does when the member is absent, matches the handed words without cutting when it is present, and matches nothing when it is empty; a store without one answers the same either way.
+  - **A change to a search word reaches the next question.** The service caches the words per environment for 30 seconds at most; adding, editing or deleting a word clears the cache at once, and on a multi-replica deployment the change is broadcast to the other replicas on the `search-term.changed` cluster lane.
+  - **The segmenter is mounted with knowledge.** An environment that requires `knowledge` now also mounts `@objectstack/service-segmenter`; `@objectstack/cli` and `@objectstack/verify` depend on it.
+- 4eb0750: fix(cli): the `./hook-body` capability extractor reads a handle bound across a line break or a comment, as the publish rule does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: code that calls the published `@objectstack/cli/hook-body` entry directly on a handler whose source keeps its line breaks and comments. `os build` is unaffected: it loads the config through a bundler that reprints each handler on one line without comments.
+  
+  - **A bound handle is read across a line break or a comment.** In `const repo = ctx.api` followed by `.object('x');` on the next line (or after a `//` or `/* */` comment), and then `repo.update(…)`, the extractor now infers `api.write` (and `api.read` for a read leaf), as the publish rule already did. Before, it inferred nothing for that spelling, so the lowered body drew a capability finding from the publish rule that the same body written on one line did not.
+  - Nothing an author writes is accepted or refused differently: the publish rule and the metadata schema are unchanged.
+- 736cb26: chore(cli): the organization-ownership inventory row for `sys_assignment_rule` gives the reason that still holds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The row's citation said the object's organization column is required. The object no longer declares that column: the organization is the platform's tenant column, stamped on insert with the caller's active organization, and the assignment-rule save guard refuses a row that would land in none. The conclusion (no NULL row has a producer) and the row's fate are unchanged.
+- c24c527: fix: small UX sweep — Setup paths in two help texts, the object colour in `os explain object`, and one language for the 501 fault log
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@objectstack/platform-objects`**: the exchange-rate direction (the `rate` field's help and the Exchange Rates list description) named "Localization → Default currency", a page Setup no longer has. It now names `Setup → Company Settings → Language & Region → Default currency`, in every shipped language.
+  - **`@objectstack/service-sms`**: the boot refusal for an SMS provider that cannot deliver named "Settings → SMS Delivery → Provider". It now names `Setup → Notifications → SMS Channel → Provider`.
+  - **`@objectstack/cli`**: `os explain object` lists the object's `color` row: the nine palette names, and gray when the object sets none.
+  - **`@objectstack/runtime`**: every localized `501` (the own-door bridges and every catalog `501`, not only the capability-absence one) hands the server fault log its English sentence. Before, the one line such a `501` writes per route per process was in the language of whichever request reached the route first. The response body still follows the request's language and never carries the log sentence.
+- 2f640d9: fix(cli): the organization-ownership inventory lists `sys_sharing_rule_backfill`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The ADR-0131 D10 inventory that the organization-ownership upgrade ceremony reads now has an entry for `sys_sharing_rule_backfill`, plugin-sharing's record of which version of each declared sharing rule it has backfilled. The object has no organization column (`systemFields.tenant: false`), so its fate is column-drop: it holds one row per declared rule for the whole deployment, never one per organization.
+- e5d395d: fix(cloud-connection): an unmanaged copy stays "installed as a copy" after a redeploy and on every replica — the install-local door keeps its copy record in the environment's database (`sys_unmanaged_copy`)
+  
+  Clause-②: yes (widening: sys_unmanaged_copy in PLATFORM_OBJECTS_BY_PACKAGE)
+  Metadata-protocol: none
+  
+  - The install-local door's record of the unmanaged copies it made used to be one JSON file per base under its ledger
+    directory. On a hosted environment that directory is the container's temporary directory, so after a redeploy, or on
+    a replica that did not make the copy, the marketplace listing offered Install for a package the environment holds as
+    a copy, and that install was refused with 409. The record is now one row per copy base in a new system object,
+    `sys_unmanaged_copy`, which the door registers on the environment's data engine at `init` and writes under a system
+    context in the same act as the copy. The listing's installed-as-copy answer, the purge, the reseed and the sample-data
+    count read the same row on every replica and after every redeploy.
+  - Unchanged: the record is tied to the base's package-store row (`version` + `created_at`), so a later base under the
+    same id is not the copy; a copy whose stored row the import did not state writes no record (fails closed); the
+    uninstall cleanup removes the row; a passing package-store error still reads as "no row" (404, nothing deleted). A
+    read of the record table that fails answers 503 and deletes nothing, as an unreadable record file did.
+  - Records already on disk are kept: a read that finds no row reads the file, moves its record into the table, then
+    removes the file (on the first read that names the base, and on the listing's scan). A file that does not read as a
+    record, or whose move fails, stays and answers as before.
+  - Limit: a copy made on a hosted environment before this release has no record, because its file was lost with the
+    container that made it. For such a copy the listing still offers Install, and that install still answers 409; its
+    sample data is not reachable by the purge. A copy made from this release on is recorded.
+  - A runtime whose kernel has no `manifest` service keeps the record under the ledger directory, as before; a data engine
+    that refuses to register the object is logged at `error` with the consequence.
+  - `@objectstack/spec`: `PLATFORM_OBJECTS_BY_PACKAGE['cloud-connection']` (and so `PLATFORM_PROVIDED_OBJECT_NAMES`) lists
+    `sys_unmanaged_copy`.
+  - `@objectstack/cli`: `os migrate plan` / `apply` compose the install-local door that `os serve` mounts (under
+    `serve`'s own wiring rule, `OS_CLOUD_URL=off` included) for its declarations, so `sys_unmanaged_copy` is a table the
+    plan examines and creates, as the serving boot does.
+- a630b68: fix(create-objectstack, example-starter): the app a new project starts with is named Starter (入门应用), the same name as the platform's starter app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who runs `npm create objectstack` and opens the Console, and an organization that installs the platform's starter app.
+  
+  - **Before:** the project's one app read **Main** (主应用, Haupt-App, Principal …) on the Workbench home and in the app switcher, while the same app installed from the platform's starter package read **Starter** (起步应用). One app had two names.
+  - **Now:** both read **Starter** in English and **入门应用** in Simplified Chinese, with matching wording in the other nine languages, and both carry the same description. The starter's own labels change too in Chinese and in several other languages, to shorter words that fit under a Workbench tile. A test holds the two equal, so they cannot drift again.
+  - A new project's app is named `NAMESPACE_starter_app` (was `NAMESPACE_main_app`); `os init` writes the same name. The file stays `src/apps/main.app.ts`. Projects already scaffolded keep their own files: nothing in an existing project changes.
+  - The starter package keeps its id and its app keeps the name `biz_app`. An environment that already installed it shows the new label once it upgrades the package.
+- 57357ab: fix(i18n): weekly sweep: table-tag examples, a state-machine card named by labels, Studio rows for a package's own name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`os i18n check` / `os i18n extract` help and the `II18nService` docs** show the platform locale table's tags (`zh-Hans`, `ja`, `es`) as the codes to write. A legacy spelling such as `zh-CN` is still accepted on read.
+  - **Docs metadata embed, state-machine card:** the subtitle names the object and the field by their labels in the reader's language (商机 · 阶段), not by API name (`crm_opportunity` · `stage`). An object or field with no label still shows its API name.
+  - **Studio › translation editor:** the table lists the package's own name and description (`packages.MANIFEST_ID.name` / `.description`) under the 软件包 group, so an admin can translate what Setup's package list and Studio's package switcher show without editing code. A typed value is saved into that group of the translation item. If the package list cannot be read, the rest of the table still draws.
+- edccee9: Clause-②: no
+  Metadata-protocol: none
+  
+  A new project now boots with the approvals service. The blank `create-objectstack` template and `os init -t app` add `'approvals'` to `requires`, so a fresh project's Workbench reads 首页 · 审批 · 任务 · 备忘 and 审批 opens the approvals inbox, as on a hosted environment. On a stack without the approvals service, the Workbench home no longer draws its 待审批 column or counts approvals in its greeting: it follows the Workbench menu, which drops 审批 there.
+- a62e578: refactor(cli): `os serve` names its built-in preset once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os serve` resolved its preset as `flags.preset ?? (isDev ? 'default' : 'default')`. Both arms of the inner conditional were the same string, so the development check decided nothing: a boot with no `--preset` used `default` in development and in production alike. The line now reads `flags.preset ?? 'default'`. Behaviour is unchanged; a static analyser no longer reports a conditional that returns the same value on both branches, and a reader no longer looks for a production preset that was never there.
+- a4ee212: fix(cli,plugin-dev)!: a stack that mounts AuthPlugin refuses to boot when its security plugin fails to load
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is whether a boot proceeds when the security plugin composed with auth fails to load, and the fix (correct the configuration or the install the error names) is made by hand, not by a mechanical conversion -->
+  
+  **BREAKING** for a stack that boots with auth on while `@objectstack/plugin-security` fails to import, construct or register. No switch restores the old behaviour.
+  
+  - **The rule.** On the `auth` tier, `os serve` composes `SecurityPlugin` with `AuthPlugin`. Once `AuthPlugin` has mounted, the security plugin is required: a failure to import it, construct it or register it with the kernel refuses the boot — non-zero exit, before any plugin starts or the database is opened — with an error naming `SecurityPlugin` and the plugin's own message. This holds in every posture, `--dev` included. `DevPlugin` applies the same rule: with its auth plugin mounted, a security plugin that cannot be imported, constructed or initialized makes `init()` throw, and one that fails to start makes `start()` throw before the HTTP server starts, each with the plugin's own message.
+  - **Unchanged.** A boot that composes no security plugin is not affected: no `auth` tier (`--preset minimal`), the CLI composes no security plugin, the cloud host kernel, or — under `DevPlugin` — a stack with auth not mounted or `services.security` set to `false`.
+  - **Who moves, and the fix.** A stack that used to boot with this failure now stops and names it. Correct what the error names: a configuration the plugin refuses (for example an `isDefault` permission set whose name is reserved for an AI assistant's permission ceiling) is corrected in the stack config; a missing or broken install is repaired by reinstalling the deployment's dependencies.
+- Updated dependencies [f8da76b]
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [736cb26]
+- Updated dependencies [83526c0]
+- Updated dependencies [1e49699]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [acc6ca8]
+- Updated dependencies [821e3fe]
+- Updated dependencies [ee22787]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [fc65ca9]
+- Updated dependencies [36e2766]
+- Updated dependencies [cb9b2be]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [21779c2]
+- Updated dependencies [25e8931]
+- Updated dependencies [274182e]
+- Updated dependencies [dfd06d8]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [a9fd276]
+- Updated dependencies [35398d8]
+- Updated dependencies [3c852e6]
+- Updated dependencies [3b9c6ed]
+- Updated dependencies [3c2f3ba]
+- Updated dependencies [6cdd1f4]
+- Updated dependencies [d99b3da]
+- Updated dependencies [e112ad1]
+- Updated dependencies [9ae4bae]
+- Updated dependencies [78ec104]
+- Updated dependencies [9a31dbc]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [9499c29]
+- Updated dependencies [d412014]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [1224c54]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [5a65139]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [c254bd7]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [d1e41c0]
+- Updated dependencies [c5e4900]
+- Updated dependencies [ad77eb1]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b3d1e75]
+- Updated dependencies [e8b5040]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [24187c9]
+- Updated dependencies [f5ea436]
+- Updated dependencies [1602a49]
+- Updated dependencies [d2d30c6]
+- Updated dependencies [e1c84d2]
+- Updated dependencies [e090bdd]
+- Updated dependencies [c0847eb]
+- Updated dependencies [0401f07]
+- Updated dependencies [cf323ff]
+- Updated dependencies [c20f591]
+- Updated dependencies [c1b635a]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [6ccfb45]
+- Updated dependencies [b82e007]
+- Updated dependencies [a630b68]
+- Updated dependencies [3fd287b]
+- Updated dependencies [a071255]
+- Updated dependencies [97244dd]
+- Updated dependencies [e968ae1]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [c8bb9a5]
+- Updated dependencies [ce93cf9]
+- Updated dependencies [793e077]
+- Updated dependencies [425f170]
+- Updated dependencies [ef68c6e]
+- Updated dependencies [92b9906]
+- Updated dependencies [57357ab]
+- Updated dependencies [6588aec]
+- Updated dependencies [0dafdd8]
+- Updated dependencies [0defe10]
+- Updated dependencies [1e3d7bd]
+- Updated dependencies [8a0afa8]
+- Updated dependencies [bb365d2]
+- Updated dependencies [edccee9]
+- Updated dependencies [c71328e]
+- Updated dependencies [c6ce49b]
+- Updated dependencies [6b61265]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/service-automation@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/service-messaging@19.0.0-next.6
+  - @objectstack/plugin-webhooks@19.0.0-next.6
+  - @objectstack/lint@19.0.0-next.6
+  - @objectstack/driver-sql@19.0.0-next.6
+  - @objectstack/mcp@19.0.0-next.6
+  - @objectstack/plugin-security@19.0.0-next.6
+  - @objectstack/plugin-approvals@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/service-knowledge@19.0.0-next.6
+  - @objectstack/knowledge-pgvector@19.0.0-next.6
+  - @objectstack/verify@19.0.0-next.6
+  - @objectstack/service-segmenter@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - create-objectstack@19.0.0-next.6
+  - @objectstack/plugin-sharing@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/rest@19.0.0-next.6
+  - @objectstack/client@19.0.0-next.6
+  - @objectstack/service-settings@19.0.0-next.6
+  - @objectstack/service-storage@19.0.0-next.6
+  - @objectstack/cloud-connection@19.0.0-next.6
+  - @objectstack/plugin-audit@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+  - @objectstack/service-datasource@19.0.0-next.6
+  - @objectstack/plugin-email@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/service-sms@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/workbench@19.0.0-next.6
+  - @objectstack/console@19.0.0-next.6
+  - @objectstack/trigger-record-change@19.0.0-next.6
+  - @objectstack/trigger-schedule@19.0.0-next.6
+  - @objectstack/account@19.0.0-next.6
+  - @objectstack/setup@19.0.0-next.6
+  - @objectstack/driver-memory@19.0.0-next.6
+  - @objectstack/driver-mongodb@19.0.0-next.6
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.6
+  - @objectstack/driver-turso@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+  - @objectstack/observability@19.0.0-next.6
+  - @objectstack/plugin-hono-server@19.0.0-next.6
+  - @objectstack/plugin-pinyin-search@19.0.0-next.6
+  - @objectstack/service-analytics@19.0.0-next.6
+  - @objectstack/service-cache@19.0.0-next.6
+  - @objectstack/service-job@19.0.0-next.6
+  - @objectstack/service-mailbox@19.0.0-next.6
+  - @objectstack/service-package@19.0.0-next.6
+  - @objectstack/service-push@19.0.0-next.6
+  - @objectstack/service-queue@19.0.0-next.6
+  - @objectstack/service-realtime@19.0.0-next.6
+  - @objectstack/service-record-context@19.0.0-next.6
+  - @objectstack/trigger-api@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes
