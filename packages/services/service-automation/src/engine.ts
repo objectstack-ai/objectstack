@@ -4504,7 +4504,7 @@ export class AutomationEngine implements IAutomationService {
      * Honouring the pause and logging `error` was the alternative, and it loses
      * on consequence. A type that leaves `supportsPause` false is, in the same
      * breath, a type `check:resume-authority-declared` does not gate and
-     * {@link warnIfResumeAuthorityUndeclared} does not warn about — both key on
+     * {@link ExtensionsModule.warnIfResumeAuthorityUndeclared} does not warn about — both key on
      * `supportsPause: true` — so it almost certainly declares no
      * `resumeAuthority` either, and since #5561 step two an undeclared authority
      * resolves to `'service'`: the generic resume route REFUSES every pause it
@@ -4787,7 +4787,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * Read-only: it settles nothing and records nothing; settling a
      * gone-for-good run is the resume's job
-     * ({@link settleUnresumableSuspension}). That is also why it may answer
+     * ({@link ExtensionsModule.settleUnresumableSuspension}). That is also why it may answer
      * before the host seals the boot: a flow that is "not registered yet"
      * cannot be resumed at that moment either, and a caller that refuses on
      * it writes nothing a later registration would have to undo (AGENTS.md
@@ -5994,7 +5994,7 @@ export class AutomationEngine implements IAutomationService {
      * [#15429] The registration-time reader of a `decision` node's `mode`.
      *
      * `decision` publishes no descriptor `configSchema` (its Target column is
-     * derived from the out-edges), so {@link validateNodeConfigKeys}'
+     * derived from the out-edges), so {@link ExtensionsModule.validateNodeConfigKeys}'
      * schemaless exemption skips it and, until this pass, nothing at run time
      * parsed its config at all — `mode` was export-only, enforced by `tsc`, the
      * published JSON Schema and the objectui reconciliation, and a stored
@@ -6016,7 +6016,7 @@ export class AutomationEngine implements IAutomationService {
      * second behaviour change riding a ruling that ordered one. `os validate`
      * keeps reporting that shape through its own advisory rule.
      *
-     * Hard-fail, like {@link validateNodeConfigKeys}: a flow whose gateway
+     * Hard-fail, like {@link ExtensionsModule.validateNodeConfigKeys}: a flow whose gateway
      * declares a mode the engine does not have is wrong metadata, and the
      * caller's per-flow try/catch skips it loudly at boot rather than arming a
      * gateway that would run as something the author did not write. [#23317]
@@ -6044,7 +6044,7 @@ export class AutomationEngine implements IAutomationService {
      * this package (nor this package on it), and the trigger's own refusal is
      * what protects a host that binds without this engine.
      *
-     * Hard-fail, like {@link validateNodeConfigKeys}: every `registerFlow` call
+     * Hard-fail, like {@link ExtensionsModule.validateNodeConfigKeys}: every `registerFlow` call
      * site already try/catches per flow, so a refused flow is skipped loudly
      * at boot, and the `/automation` write doors answer the throw as `400
      * VALIDATION_FAILED`. [#23317] The refusal is returned, not thrown:
@@ -6158,7 +6158,7 @@ export class AutomationEngine implements IAutomationService {
      * analysis: the graph **minus `back` edges** must be a DAG. An unmarked
      * cycle is still rejected — authors opt in edge by edge. At run time a
      * `back` edge traverses like any default edge; the re-entry runaway guard
-     * lives in {@link executeNode}.
+     * lives in {@link ExtensionsModule.executeNode}.
      */
     private detectCycles(flow: FlowParsed): void {
         // The body lives in ./flow-registration-checks.ts (#25222).
@@ -6344,7 +6344,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * Traverse a node's out-edges and execute its successors. Split out of
-     * {@link executeNode} so {@link resume} can re-enter traversal from a
+     * {@link ExtensionsModule.executeNode} so {@link resume} can re-enter traversal from a
      * suspended node without re-running the node body.
      *
      * Three declared mechanisms select a branch here, and #4414 found two of
