@@ -97,7 +97,7 @@ export function readIfNeverDone(body) {
  * and `fleet-decision` only on a card of the fleet area.
  */
 export function ifNeverDoneKept(answer, labels) {
-  if (!answer?.present || answer.value !== IF_NEVER_DONE_NOTHING || !answer.kept) return false;
+  if (!answer?.present || !answer.kept) return false; // the reader names a kept class for `nothing` alone
   if (answer.kept !== IF_NEVER_DONE_FLEET_KEPT) return true;
   return (labels ?? []).some((l) => String(l).trim().toLowerCase() === IF_NEVER_DONE_FLEET_AREA);
 }
