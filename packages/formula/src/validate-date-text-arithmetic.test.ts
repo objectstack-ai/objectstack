@@ -1377,6 +1377,46 @@ describe('an equality ahead of a date ordered against text no longer masks it (#
     });
   }
 
+  it('the run: the `!=` conjunction reaches the subtraction and fails, the `==` one short-circuits to false', () => {
+    expect(run("record.title != 5 && record.due_date - record.borrow_date > duration('1h')").ok).toBe(false);
+    expect(run("record.title == 5 && record.due_date - duration('24h') > now()")).toEqual({ ok: true, value: false });
+  });
+
+  /**
+   * The `value` role (a formula field `expression`): an equality as a
+   * ternary's condition masked the Duration a branch computes, so the formula
+   * published and read `{}` on every row. [masked source, a branch alone],
+   * judged in the record scope and with bare names.
+   */
+  const VALUE_CLASS: ReadonlyArray<readonly [string, string]> = [
+    ['record.title == 5 ? today() - record.due_date : today() - record.borrow_date', 'today() - record.due_date'],
+    ["record.title != 5 ? today() - record.due_date : duration('0s')", 'today() - record.due_date'],
+    ["record.flag == 'x' ? today() - record.due_date : duration('0s')", 'today() - record.due_date'],
+  ];
+  const valueFindings = (source: string, hint: ExprSchemaHint) => {
+    const r = validateExpression('value', source, hint);
+    const strip = (e: ExprValidationError) => ({ code: e.code, params: e.params, message: e.message.split(' — source:')[0] });
+    return { errors: r.errors.map(strip), warnings: r.warnings.map(strip) };
+  };
+  const VALUE_SITES: ReadonlyArray<readonly [string, ExprSchemaHint, (s: string) => string]> = [
+    ['a formula field', { scope: 'record', fields: [...fields, 'flag'], fieldTypes: { ...fieldTypes, flag: 'boolean' } }, (s) => s],
+    ['a value with bare names', { fields: [...fields, 'flag'], fieldTypes: { ...fieldTypes, flag: 'boolean' } }, (s) => s.replace(/record\./g, '')],
+  ];
+  for (const [masked, alone] of VALUE_CLASS) {
+    it.each(VALUE_SITES)(`\`${masked}\` as %s: the date-duration-value \`${alone}\` alone gets`, (_site, hint, spell) => {
+      const expected = valueFindings(spell(alone), hint);
+      expect(expected.errors.map((e) => e.code)).toEqual(['date-duration-value']);
+      expect(valueFindings(spell(masked), hint)).toEqual(expected);
+    });
+  }
+
+  it('CONTROL: a formula field whose ternary picks no Duration stays clean behind the equality', () => {
+    const hint: ExprSchemaHint = { scope: 'record', fields, fieldTypes };
+    for (const s of ['record.title == 5 ? 1 : 2', 'record.title == 5 ? record.due_date : record.notes']) {
+      expect(valueFindings(s, hint), s).toEqual({ errors: [], warnings: [] });
+    }
+  });
+
   it('CONTROL: a flow value envelope keeps its date-text-arithmetic answer behind an equality', () => {
     // The envelope's date-text check still stops at the equality, as before:
     // the subtraction behind it registers and publishes as it did.
