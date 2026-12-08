@@ -36,6 +36,12 @@
 // carried no package envelope; the save naming no package answered `403
 // NOT_OVERRIDABLE` (and the delete, where a stored row exists), and the
 // envelope said `lock: full`, `editable` and `deletable` false.
+//
+// FROM (#38952, origin/main 57357aba's hydration on this rig, measured by
+// reverting it): beside one holder, in both hydration orders, the plain read
+// on the three transports, `/layers` and `/published` answered the holder's
+// doc, while the registry's read served the stored row's body under the
+// holder's envelope (`environment doc` stamped `com.qa.alpha`).
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
