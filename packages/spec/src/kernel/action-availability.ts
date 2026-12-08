@@ -37,7 +37,10 @@ export type DeploymentFeatures = Partial<Record<PublicAuthFeatureName, boolean>>
 /** Which action is asked about: its owning object's machine name and its own name. */
 export type ActionAvailabilitySubject = { object: string; action: string };
 
-/** The answer of {@link isActionAvailable}. */
+/**
+ * The answer of {@link resolveActionAvailability}: always an object, so read
+ * its `available` member, never the object itself as a boolean.
+ */
 export type ActionAvailability =
   | { available: true }
   | {
@@ -61,7 +64,22 @@ const WITHHOLDS: Record<PublicAuthFeatureSemantics, (value: boolean) => boolean>
   'hide-when-on': (value) => value === true,
 };
 
-/** The sentence each semantics withholds with. */
+/**
+ * The sentence a flag withholds with when the flag has its own guidance: what
+ * the deployment mode is and where the change is made instead. The hosting
+ * organisation owns a cloud-managed environment's people, memberships and
+ * roles, the guidance plugin-auth's own cloud-managed refusals give
+ * (`CLOUD_MANAGED_REFUSAL_MESSAGES`), so the sentence sends the reader there.
+ */
+const FEATURE_REASONS: Partial<Record<PublicAuthFeatureName, string>> = {
+  cloudManaged:
+    "This action is not available on this deployment: the environment is cloud-managed (deployment feature 'cloudManaged'), "
+    + 'so its people, their memberships and their roles are managed in the organisation that hosts it, and everyone signs '
+    + "in through that organisation's identity provider. Make this change in the hosting organisation's console instead; "
+    + 'a person is added to this environment in Setup → Users.',
+};
+
+/** The sentence each semantics withholds with, for a flag with no guidance of its own. */
 const REASONS: Record<PublicAuthFeatureSemantics, (feature: string) => string> = {
   'opt-in': (feature) =>
     `This action is not available on this deployment: it needs the deployment feature '${feature}', which is not on here.`,
@@ -101,18 +119,20 @@ export function actionFeatureGates(subject: ActionAvailabilitySubject): readonly
 }
 
 /**
- * Is this action available on a deployment serving these `features`? Reads
+ * This action's availability on a deployment serving these `features`. Reads
  * every flag that books the action in {@link PUBLIC_AUTH_FEATURES}; the first
  * one, in registry order, whose value its semantics withholds on answers
  * `available: false` with that flag and a reason sentence.
+ *
+ * Not a predicate: the answer is an object either way, so test `.available`.
  */
-export function isActionAvailable(subject: ActionAvailabilitySubject, features: DeploymentFeatures): ActionAvailability {
+export function resolveActionAvailability(subject: ActionAvailabilitySubject, features: DeploymentFeatures): ActionAvailability {
   for (const feature of actionFeatureGates(subject)) {
     const value = features[feature];
     if (typeof value !== 'boolean') continue;
     const { semantics } = PUBLIC_AUTH_FEATURES[feature];
     if (WITHHOLDS[semantics](value)) {
-      return { available: false, feature, semantics, reason: REASONS[semantics](feature) };
+      return { available: false, feature, semantics, reason: FEATURE_REASONS[feature] ?? REASONS[semantics](feature) };
     }
   }
   return { available: true };

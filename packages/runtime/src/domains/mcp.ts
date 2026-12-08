@@ -3100,6 +3100,10 @@ function resumeAdmissionRefusal(
     if (exposure) return resumeDoorError(deps, exposure, 403);
     const permission = actionExec.actionPermissionError(deps, action, ec, objectName);
     if (permission) return resumeDoorError(deps, permission, 403);
+    // [#40235] The deployment feature gate, where `run_action` asks it: after
+    // the permission gate, before the confirmation step.
+    const deploymentGate = actionDeploymentGateRefusal(action, objectName);
+    if (deploymentGate) return resumeDoorError(deps, deploymentGate.message, deploymentGate.status, { code: deploymentGate.code });
     const disabled = actionExec.disabledActionRefusal(deps, activationEngine, action);
     if (disabled) return resumeDoorError(deps, disabled.message, disabled.status, { code: disabled.code });
     // [ADR-0151 D3 rule 3] The caller's envelope rides along: an AI service

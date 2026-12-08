@@ -20,11 +20,12 @@
  * A door declares one {@link ActionDispatchPosture}:
  *
  *  - `'rest'` — the REST door's rules, exactly.
- *  - `'ai'` — the same rules plus the three that belong to a door an agent
+ *  - `'ai'` — the same rules plus the four that belong to a door an agent
  *    drives, and nothing else: the fail-closed `sys_*` exposure
  *    (`systemObjectActionExposureError`), the author's `ai.exposed` opt-in
- *    (`actionAiExposureError`, ADR-0011), and the `ai.requiresConfirmation`
- *    gate (`actionConfirmationRefusal`). The `ai` posture also keeps the MCP
+ *    (`actionAiExposureError`, ADR-0011), the deployment feature gate the
+ *    action declares (`actionDeploymentGateRefusal`, after D4), and the
+ *    `ai.requiresConfirmation` gate (`actionConfirmationRefusal`). The `ai` posture also keeps the MCP
  *    bridge's invokability check (`isHeadlessInvokableAction`): a script action
  *    with no handler binding is not run for an agent.
  *
@@ -84,8 +85,9 @@ import { actionRunFieldVisibilityRefusal, actionRunMasker, projectActionForCalle
 
 /**
  * Which door's rules an action call is admitted under — see the module
- * header. `'rest'` is the REST `/actions` door's; `'ai'` adds the three
- * AI-door rules (`sys_*` exposure, `ai.exposed`, confirmation). A host's own
+ * header. `'rest'` is the REST `/actions` door's; `'ai'` adds the four
+ * AI-door rules (`sys_*` exposure, `ai.exposed`, the deployment feature
+ * gate, confirmation). A host's own
  * door picks the posture of the caller it serves: a door an agent drives
  * takes `'ai'`.
  */
@@ -544,15 +546,6 @@ async function admitResolvedAction(
         // trusted, so only actions the author exposed to AI may run for an agent.
         const exposureError = actionExec.actionAiExposureError(deps, actionDef, objectName);
         if (exposureError) return refuse({ message: exposureError, status: 400 });
-        // [#40235] The deployment feature gate the action declares (the
-        // `PUBLIC_AUTH_FEATURES` registry, read by spec's `isActionAvailable`):
-        // an action this deployment withholds is refused with the sentence
-        // MCP `list_actions` marks it with, before any confirmation is asked
-        // or handed off, so nobody approves a call the server always refuses.
-        const deploymentGate = actionDeploymentGateRefusal(actionDef, objectName);
-        if (deploymentGate) {
-            return refuse({ message: deploymentGate.message, status: deploymentGate.status, details: { code: deploymentGate.code } });
-        }
     }
 
     // [ADR-0066 D4] The capability gate — the server is the source of truth.
@@ -560,6 +553,20 @@ async function admitResolvedAction(
     // learns that and nothing about the action's shape.
     const gateError = actionExec.actionPermissionError(deps, actionDef, wiring.ec, objectName);
     if (gateError) return refuse({ message: gateError, status: 403 });
+
+    // [#40235] The fourth AI-door rule: the deployment feature gate the action
+    // declares (the `PUBLIC_AUTH_FEATURES` registry, read by spec's
+    // `resolveActionAvailability`). After D4, so a caller the capability gate
+    // refuses hears that first; before the confirmation step, so nobody
+    // approves a call the server always refuses. Refused with the sentence
+    // MCP `list_actions` marks the action with. The REST posture does not
+    // read it: the REST door's own handlers answer for the deployment.
+    if (posture === 'ai') {
+        const deploymentGate = actionDeploymentGateRefusal(actionDef, objectName);
+        if (deploymentGate) {
+            return refuse({ message: deploymentGate.message, status: deploymentGate.status, details: { code: deploymentGate.code } });
+        }
+    }
 
     // [ADR-0126 §8 item 2] ACTIVATION CONSULT — after D4 (an unentitled caller
     // must not learn which packaged actions are switched off), before the type
@@ -1253,7 +1260,7 @@ export async function dispatchActionRequest(
     }
     // The posture picks which rules run, so a value that is neither is refused
     // before anything resolves: read as `'rest'`, a misspelt `'AI'` or
-    // `'mcp'` would quietly drop the AI door's three rules.
+    // `'mcp'` would quietly drop the AI door's four rules.
     const posture: unknown = request.posture;
     if (posture !== undefined && posture !== 'rest' && posture !== 'ai') {
         const message = `\`posture\` must be 'rest' or 'ai' (or absent, which is 'rest'); got ${JSON.stringify(posture)}`;

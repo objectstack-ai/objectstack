@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetCloudManagedForTesting } from '@objectstack/core';
 import { ACTION_CONFIRMATION_SERVICE } from '@objectstack/spec/contracts';
-import { isActionAvailable } from '@objectstack/spec/kernel';
+import { resolveActionAvailability } from '@objectstack/spec/kernel';
 
 import { HttpDispatcher } from './http-dispatcher.js';
 import { dispatchAction } from './action-dispatch.js';
@@ -47,13 +47,14 @@ function confirmationService() {
     return { submit: vi.fn(async (_handOff: unknown, _ec: unknown) => ({ pendingId: `pa_${++n}` })) };
 }
 
-function harness(opts: { service?: ReturnType<typeof confirmationService> } = {}) {
+function harness(opts: { service?: ReturnType<typeof confirmationService>; requiredPermissions?: string[] } = {}) {
     const objects = new Map<string, any>();
     for (const [object, action] of [...NINE, CONTROL]) {
         const def = objects.get(object) ?? { name: object, label: object, fields: {}, actions: [] as any[] };
         def.actions.push({
             name: action, label: action, objectName: object, type: 'script', target: handlerKey(object, action),
             ai: { exposed: true, description: `Run ${action}.`, ...(CONFIRMATION_GATED.has(action) ? { requiresConfirmation: true } : {}) },
+            ...(opts.requiredPermissions ? { requiredPermissions: opts.requiredPermissions } : {}),
         });
         objects.set(object, def);
     }
@@ -99,7 +100,7 @@ async function refusalOf(p: Promise<unknown>): Promise<{ code: unknown; status: 
 }
 
 const gateReason = (object: string, action: string): string => {
-    const verdict = isActionAvailable({ object, action }, { cloudManaged: true });
+    const verdict = resolveActionAvailability({ object, action }, { cloudManaged: true });
     if (verdict.available) throw new Error(`${object}.${action} is not gated`);
     return verdict.reason;
 };
@@ -127,7 +128,7 @@ describe('MCP `list_actions` marks an action the deployment feature gate withhol
         for (const [object, action] of NINE) {
             const row = listed[`${object}.${action}`];
             expect(row, `${object}.${action}`).toBeDefined();
-            const verdict = isActionAvailable({ object, action }, { cloudManaged: true });
+            const verdict = resolveActionAvailability({ object, action }, { cloudManaged: true });
             expect(verdict.available).toBe(false);
             expect(row.unavailable, `${object}.${action}`).toEqual({
                 code: 'RESOURCE_CONFLICT',
@@ -201,6 +202,28 @@ describe('the shared admission sequence refuses an action the deployment gate wi
         expect({ status: unconfirmed.status, code: unconfirmed.body?.error?.code }).toEqual({ status: 428, code: 'ACTION_CONFIRMATION_REQUIRED' });
         expect(h.ql.executeAction).not.toHaveBeenCalled();
         const ran = await h.viaHost('sys_member', 'remove_member', { recordId: 'rec_1', confirm: true });
+        expect(ran.status).toBe(200);
+        expect(h.ql.executeAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('cloud-managed, a caller the D4 capability gate refuses hears D4 first (403), not the deployment gate', async () => {
+        setCloudManaged(true);
+        const service = confirmationService();
+        const h = harness({ service, requiredPermissions: ['manage_members'] });
+
+        const viaMcp = await refusalOf(h.bridge.runAction('remove_member', { objectName: 'sys_member', recordId: 'rec_1' }));
+        expect(viaMcp.status).toBe(403);
+        expect(viaMcp.code).toBe('PERMISSION_DENIED');
+        const viaHost = await h.viaHost('sys_member', 'remove_member', { recordId: 'rec_1' });
+        expect({ status: viaHost.status, code: viaHost.body?.error?.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+        expect(service.submit).not.toHaveBeenCalled();
+        expect(h.ql.executeAction).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL — cloud-managed, host dispatchAction under the rest posture: this gate does not refuse (the REST door\'s handlers answer)', async () => {
+        setCloudManaged(true);
+        const h = harness({ service: confirmationService() });
+        const ran = await h.viaHost('sys_member', 'remove_member', { recordId: 'rec_1', posture: 'rest' });
         expect(ran.status).toBe(200);
         expect(h.ql.executeAction).toHaveBeenCalledTimes(1);
     });
