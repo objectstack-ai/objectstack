@@ -76,7 +76,7 @@ const DISABLED = [
   'marketplace.disabled.title',
   'marketplace.disabled.description',
   'marketplace.disabled.hint',
-  'home.template.marketplaceDisabled',
+  'home.marketplace.disabled',
 ] as const;
 
 describe('`marketplace.load.failedHint` is retired from the ten packs (objectui#5504)', () => {

@@ -178,14 +178,14 @@ describe('the greeting row (objectstack#29147)', () => {
   it('the builder chips are 44 px below sm and 32 px from sm', async () => {
     render(<HomePage />);
     expectPhoneTarget(await screen.findByTestId('home-build-in-studio'), ['h-8'], ['max-sm:h-11']);
-    expectPhoneTarget(screen.getByTestId('home-start-template'), ['h-8'], ['max-sm:h-11']);
+    expectPhoneTarget(screen.getByTestId('home-install-marketplace'), ['h-8'], ['max-sm:h-11']);
   });
 
   it('with the build agent served, neither "Build an app" nor "Build with AI" joins the row (objectstack#37227)', async () => {
     state.agents = [{ name: 'build' }];
     state.buildAgent = true;
     render(<HomePage />);
-    expectPhoneTarget(await screen.findByTestId('home-start-template'), ['h-8'], ['max-sm:h-11']);
+    expectPhoneTarget(await screen.findByTestId('home-install-marketplace'), ['h-8'], ['max-sm:h-11']);
     // Absence is read after the catalog answers: before it, neither was drawn anyway.
     await waitFor(() => expect(state.answered).toBe(true));
     expect(screen.queryByTestId('home-build-app')).toBeNull();

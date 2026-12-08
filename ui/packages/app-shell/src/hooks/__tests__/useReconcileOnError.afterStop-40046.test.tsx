@@ -201,3 +201,78 @@ describe('after Stop (objectstack#40046)', () => {
     expect(fetchConversation).toHaveBeenCalledTimes(looks);
   });
 });
+
+describe('after a dropped stream (objectstack#40245)', () => {
+  it('shows the banner, then the answer the server stored after the drop', async () => {
+    const { useReconcileOnError } = await load();
+    storeAnswers(STOPPED_ASKED, STOPPED_ASKED, STOPPED_ANSWERED);
+    const setMessages = vi.fn();
+    const { result } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+    result.current.setMessagesRef.current = setMessages;
+
+    await act(async () => {
+      await result.current.handleChatError(new Error('stream dropped'));
+    });
+    expect(result.current.errorSuppressed).toBe(false);
+    expect(setMessages).not.toHaveBeenCalled();
+
+    await flushLooks();
+    expect(fetchConversation).toHaveBeenCalledTimes(3);
+    expect(setMessages).toHaveBeenCalledTimes(1);
+    expect(result.current.errorSuppressed).toBe(true);
+  });
+
+  it('a thread that ends on a tool step has no answer yet, after a drop and after a Stop', async () => {
+    const call = { type: 'tool-call', toolCallId: 'c1', toolName: 'search_knowledge', input: {} };
+    const output = { type: 'text', value: 'found' };
+    const STEPPED = [
+      ...STOPPED_ASKED,
+      { id: 'r4', role: 'assistant', content: [{ type: 'text', text: '(called search_knowledge)' }, call], turnId: 'u1' },
+      { id: 'r5', role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c1', toolName: 'search_knowledge', output }], turnId: 'u1' },
+    ];
+    const ANSWERED = [...STEPPED, row('r6', 'assistant', 'Four were closed this month.', 'u1')];
+    for (const leave of ['drop', 'stop'] as const) {
+      fetchConversation.mockReset();
+      const { useReconcileOnError } = await load();
+      storeAnswers(STEPPED, STEPPED, ANSWERED);
+      const setMessages = vi.fn();
+      const { result, unmount } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+      result.current.setMessagesRef.current = setMessages;
+      await act(async () => {
+        if (leave === 'drop') await result.current.handleChatError(new Error('stream dropped'));
+        else result.current.handleChatStop({ turnId: 'u1' });
+      });
+      expect(setMessages).not.toHaveBeenCalled();
+      await flushLooks();
+      expect(setMessages).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(setMessages.mock.calls[0][0])).toContain('Four were closed this month.');
+      unmount();
+    }
+  });
+
+  it('a new send ends the looking, and the banner state stays the send\'s', async () => {
+    const { useReconcileOnError } = await load();
+    storeAnswers(STOPPED_ASKED, STOPPED_ANSWERED);
+    const setMessages = vi.fn();
+    const { result } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+    result.current.setMessagesRef.current = setMessages;
+    await act(async () => {
+      await result.current.handleChatError(new Error('stream dropped'));
+      result.current.resetSuppression();
+    });
+    await flushLooks();
+    expect(fetchConversation).toHaveBeenCalledTimes(1);
+    expect(setMessages).not.toHaveBeenCalled();
+  });
+
+  it('a request that was never sent asks nothing', async () => {
+    const { useReconcileOnError } = await load();
+    storeAnswers(STOPPED_ANSWERED);
+    const { result } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+    await act(async () => {
+      await result.current.handleChatError(Object.assign(new Error('429'), { notSent: true }));
+    });
+    await flushLooks();
+    expect(fetchConversation).not.toHaveBeenCalled();
+  });
+});
