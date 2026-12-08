@@ -2331,3 +2331,108 @@ describe('ADR-0150 D4 — an action route runs the handler of the item whose dec
         expect(ran).toEqual(['platform']);
     });
 });
+
+/**
+ * An addressed call (`/actions/_env/:object/:action`) is judged as the item
+ * its resolved owner key names, never as an item matched by name alone: the
+ * handler its dispatch reaches answers with the gates of every OTHER
+ * declaration that owns it (ADR-0066 D4), whatever name the routed object
+ * declares.
+ *
+ * Real: `ObjectQL` (registry and action engine), the protocol's execution
+ * read, the runtime's `HttpDispatcher` `/actions` door and the admitted
+ * sequence every door shares. Doubled: the row store under the protocol, the
+ * engine's store read, and the caller's execution context.
+ */
+describe('an addressed action call is judged as the item its resolved owner key names', () => {
+    const PREFIX = '/api/v1';
+    const body = { language: 'js', source: 'return 1;', capabilities: [] };
+    /** Which handlers ran, in order. */
+    let ran: string[] = [];
+    const freshEngine = () => {
+        engine = new ObjectQL();
+        engine.registry.logLevel = 'silent';
+        (protocol as any).engine.registry = engine.registry;
+        storedRows = [];
+        ran = [];
+        (engine as any).find = async (object: string, query: any) => {
+            if (object !== 'sys_metadata') return [];
+            const where: Record<string, any> = query?.where ?? {};
+            return storedRows.filter((row) => Object.keys(where).every((field) => {
+                if (field.startsWith('$')) throw new Error(`engine store double: combinator ${field} is not implemented`);
+                return row[field] === where[field];
+            }));
+        };
+    };
+    /** Package A's `account`, declaring `approve` gated on `owner_gate`, and A's handler for it. */
+    const packagedObject = () => {
+        install(A);
+        engine.registry.registerObject({
+            name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+            actions: [{ name: 'approve', label: 'alpha', type: 'script', target: 'approve', requiredPermissions: ['owner_gate'], body }],
+        } as never, A);
+        engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+    };
+    /** The environment's own object-less `approve`: registered and stored. */
+    const environmentItem = (shape: 'body' | 'target') => {
+        const def = { name: 'approve', label: 'env', type: 'script', ...(shape === 'target' ? { target: 'approve' } : {}) };
+        engine.registry.registerItem('action', { ...def, ...(shape === 'body' ? { body } : {}) } as never, 'name' as never);
+        storedRows = [{ id: 'env-approve', type: 'action', name: 'approve', state: 'active', package_id: null, metadata: JSON.stringify(def) }];
+    };
+    /** `POST /api/v1/<path>` through the runtime's dispatcher, as the caller `ec`. */
+    const post = async (path: string, ec: Record<string, unknown>) => {
+        const services: Record<string, unknown> = { objectql: engine, data: engine, protocol };
+        const get = (name: string) => services[name] ?? null;
+        const kernel: any = { context: { getService: get }, getService: get, getServiceAsync: async (name: string) => get(name) };
+        const dispatcher = new HttpDispatcher(kernel);
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...ec });
+        const request = new Request(`http://localhost${PREFIX}${path}`, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        const res: any = await dispatcher.dispatch('POST', path, {}, {}, { request } as any, PREFIX);
+        return res.response as { status: number; body: any };
+    };
+    const noGate = { userId: 'u_none', isSystem: false, systemPermissions: [] };
+    const ownerGate = { userId: 'u_owner', isSystem: false, systemPermissions: ['owner_gate'] };
+    const bothOrders = (steps: Array<() => unknown>): Array<[string, () => void]> => [
+        ['registered in order', () => steps.forEach((step) => step())],
+        ['registered in reverse', () => [...steps].reverse().forEach((step) => step())],
+    ];
+
+    for (const shape of ['body', 'target'] as const) {
+        it(`the handler an addressed call reaches answers with its owning declaration's gate, and a caller it refuses runs nothing (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItem(shape)])) {
+                freshEngine();
+                register();
+                const declaration = await resolveAddressedRouteActionDeclaration(deps, { request: {} } as any, {
+                    ql: engine, objectName: 'account', actionName: 'approve', qualifier: { environment: true },
+                });
+                expect([declaration.action?.label, declaration.ownerKey], order).toEqual(['env', 'global']);
+                const response = await post('/actions/_env/account/approve', noGate);
+                expect([response.status, response.body?.error?.code], `${order}: ${JSON.stringify(response.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+            }
+        });
+
+        it(`CONTROL — a caller the owning declaration admits runs the call (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItem(shape)])) {
+                freshEngine();
+                register();
+                const response = await post('/actions/_env/account/approve', ownerGate);
+                expect([response.status, response.body?.data], `${order}: ${JSON.stringify(response.body)}`).toEqual([200, 'ran alpha']);
+                expect(ran, order).toEqual(['alpha']);
+            }
+        });
+    }
+
+    it('CONTROL — the routed object\'s own declaration on the bare route keeps its own gate', async () => {
+        freshEngine();
+        packagedObject();
+        environmentItem('body');
+        const refused = await post('/actions/account/approve', noGate);
+        expect([refused.status, refused.body?.error?.code], JSON.stringify(refused.body)).toEqual([403, 'PERMISSION_DENIED']);
+        expect(ran).toEqual([]);
+        const admitted = await post('/actions/account/approve', ownerGate);
+        expect([admitted.status, admitted.body?.data], JSON.stringify(admitted.body)).toEqual([200, 'ran alpha']);
+    });
+});
