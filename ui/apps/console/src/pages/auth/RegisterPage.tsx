@@ -100,8 +100,10 @@ type HostSignUpOffer = NonNullable<NonNullable<AuthPublicConfig['features']>['si
  * small text under the card's description (maintainer ruling, option A: no
  * panel, no check list, so the form keeps its place on a phone). The title
  * comes first in medium weight; each item follows after a middle dot. The
- * items are a real list (named by the title) laid out inline as running
- * text, so a phone wraps it like a sentence. The host resolved every word in the
+ * items are a real list (named by the title) laid out inline; each item is
+ * an inline block, so the line breaks between items, never inside a short
+ * one (an item wider than the card still wraps within itself). The host
+ * resolved every word in the
  * request language; the page adds none of its own (ADR-0060: the renderer
  * stays product-neutral), the dot being punctuation.
  */
@@ -116,7 +118,7 @@ function SignUpOfferNote({ offer }: { offer: HostSignUpOffer }) {
       </span>
       <ul aria-labelledby="register-sign-up-offer-title" className="inline">
         {offer.lines.map((line, index) => (
-          <li key={index} className="inline">
+          <li key={index} className="inline-block max-w-full">
             <span aria-hidden="true" className="mx-1.5">·</span>
             {line}
           </li>
