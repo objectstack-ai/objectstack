@@ -1,5 +1,156 @@
 # @objectstack/lint
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
+  
+  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
+  
+  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
+  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
+  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
+  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
+  
+  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
+- ef4e8c5: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(lint)!: a field rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`) that compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered field-rule-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`urgent`), never its label (`Urgent`), and a field's rules are evaluated against the stored record. So a field rule comparing the field with a label never applied: a `requiredWhen` of `record.priority == 'Urgent'` never required the field, a `readonlyWhen` never locked it, a `visibleWhen` never showed it (nor, on a required field, required it), and an option's `visibleWhen` never offered the option, so a write picking it was refused. Written with `!=` or a negated `in`, each held on every record. All published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `field-rule-option-label` as an error, and the metadata publish door refuses an `object` or `object_extension` publish carrying it with `422 INVALID_METADATA`. The finding names the field, the label written and the value to write. Judged in a field's `requiredWhen`, `readonlyWhen` and `visibleWhen` and in each option's `visibleWhen`, on the object's own fields and on the fields an object extension adds, for a field read as `record.FIELD` or `previous.FIELD`. The spellings reached: `FIELD == 'L'`, `FIELD != 'L'`, `'L' == FIELD`, `'L' != FIELD`, and each member of `FIELD in [...]` (negated or not). New export: `FIELD_RULE_OPTION_LABEL` from `@objectstack/lint`.
+  - **Not refused:** a `parent.FIELD` read (the master record's field), the membership spelling `'L' in FIELD` on a `multiselect` or `checkboxes` field, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL.
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its rule evaluates as before. Its next publish is refused until the predicate compares the option value or is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `requiredWhen: "record.priority == 'Urgent'"` | `requiredWhen: "record.priority == 'urgent'"` |
+  | `readonlyWhen: "record.priority != 'Urgent'"` | `readonlyWhen: "record.priority != 'urgent'"` |
+  | `options: [{ value: 'phone', label: 'Phone', visibleWhen: "record.priority == 'Low'" }]` | `options: [{ value: 'phone', label: 'Phone', visibleWhen: "record.priority == 'low'" }]` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+- 8b98deb: fix(lint)!: a display rule (`uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen`, a line-grid column's `readonlyWhen` / `requiredWhen`) or a field rule's `parent.FIELD` that compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered display-rule-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`confirmed`), never its label (`Confirmed`), and the console evaluates these rules against the stored record. So a rule comparing the field with a label never applied: an object's or a field's `uiReadonlyWhen` never locked anything by hand, a `settledWhen` never settled the deadline (its overdue colour never cleared), a field group's `visibleWhen` never showed the group, and a `master_detail` field's `inlineColumns[]` `readonlyWhen` / `requiredWhen` never made the cell read-only or required. Written with `!=` or a negated `in`, each held on every record (with an object's `uiReadonlyWhen`, every field that has no `uiReadonly` or `uiReadonlyWhen` of its own locked on every record). A field's `requiredWhen`, `readonlyWhen` or `visibleWhen` reading the master-detail header as `parent.FIELD` had the same flaw, on the server too. All published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `display-rule-option-label` as an error, and the metadata publish door refuses an `object` or `object_extension` publish carrying it with `422 INVALID_METADATA`. Judged in an object's and a field's `uiReadonlyWhen` (read as `record.FIELD` or `previous.FIELD`), a field's `settledWhen`, each `fieldGroups[].visibleWhen` on an object or an object extension, and each `inlineColumns[]` `readonlyWhen` / `requiredWhen` of a `master_detail` field: `record.FIELD` against the object's own options, and in a column `parent.FIELD` against the options of the header object the field references. A field rule's `parent.FIELD` (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`), on an object with exactly one `master_detail` field, is now refused as `field-rule-option-label` against the header's options. The finding names the field, the label written and the value to write. New export: `DISPLAY_RULE_OPTION_LABEL` from `@objectstack/lint`.
+  - **Not refused:** a list view's `conditionalFormatting`, a field's own `conditionalFormatting`, a `parent.FIELD` on an object with no or two `master_detail` fields, the membership spelling `'L' in FIELD`, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL.
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its rule evaluates as before. Its next publish is refused, even for an unrelated edit, until the predicate compares the option value or is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `uiReadonlyWhen: "record.status == 'Confirmed'"` | `uiReadonlyWhen: "record.status == 'confirmed'"` |
+  | `settledWhen: "record.status in ['Done']"` | `settledWhen: "record.status in ['done']"` |
+  | `fieldGroups: [{ key: 'shipping', visibleWhen: "record.kind != 'Pickup'" }]` | `fieldGroups: [{ key: 'shipping', visibleWhen: "record.kind != 'pickup'" }]` |
+  | `inlineColumns: [{ name: 'qty', readonlyWhen: "parent.status == 'Paid'" }]` | `inlineColumns: [{ name: 'qty', readonlyWhen: "parent.status == 'paid'" }]` |
+  | `readonlyWhen: "parent.status == 'Paid'"` (a field on a detail object) | `readonlyWhen: "parent.status == 'paid'"` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+
+### Patch Changes
+
+- 736cb26: fix(lint): `field-group-empty` counts the fields an `objectExtensions[]` entry adds to the owning object, and `os lint --explain object-field-ref-unknown` names the structured-field `$record` refusal
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Before:** an owning object that declares a field group whose only members come from an `objectExtensions[]` entry (the pattern `ObjectExtensionSchema` prescribes: the owner declares the group, each extension field opts in with `group`) got a false `field-group-empty` warning, so `os lint --strict` failed although the served form draws the group. A group's `fields` list naming an extension-added field was also reported by `field-group-member-unknown`.
+  - **Now:** both rules judge group membership over the fields as served, extension fields folded in. A group no field of the owner or of any extension fills still warns.
+  - The `os lint --explain object-field-ref-unknown` text now says a `lookupFilters[].value.$record` path is refused when its first field, or its leaf behind the hop, holds a list or an object rather than one value: a multi-valued field or a structured one (`json`, `address`, `location`, `repeater` and the like). It used to name only the multi-valued case.
+- 78ec104: fix(lint): `flow-multi-update-moves-stored-input` no longer warns on a `multi: true` update whose filter pins `id` by equality
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an app whose flow writes one row as a compare-and-set, an `update_record` with `multi: true` and a filter such as `{ id: cel\`vars.step.id\`, planned_amount: cel\`vars.step.planned_amount\` }`, where the patch sets an input of a stored computed field.
+  
+  - **Before:** `os lint` warned that the stored computed value might differ between matched rows, and `os lint --strict` failed the build, although an equality on `id` matches at most one row.
+  - **Now:** a filter that pins `id` to one value (`id: V` or `id: { $eq: V }`, at the top level or in an `$and` member; `V` a literal or a CEL value) is not reported. An `id` under `$or` or `$not`, an `$in`, an `$ne`, or a `{ $field }` comparand is still reported. `os explain flow-multi-update-moves-stored-input` says so.
+- 5a65139: feat(messaging): a notification mail carries the sender's picture inline; an html-only mail gets a text part
+  
+  Clause-②: yes (widening) — widened: `EmailSenderSurface.send` input gains `attachments`, `EmailChannelOptions` gains `getStorage` and `showSenderAvatarToOutsideRecipients`
+  Metadata-protocol: none
+  
+  Who sees it: every recipient of a notification mail whose notice names the person who acted (an approval, a mention, a reply), and every recipient of an html-only mail.
+  
+  - **The sender's picture.** A notification template's html body may place `{{ sender_avatar }}`. The email channel then attaches the acting person's stored profile picture to the message as an inline part and the hole renders an image that references it. Only a PNG, JPEG or GIF of at most 64 KiB, uploaded by that person to this platform's own storage, is attached; anything else (no picture, a picture held as an outside address, a larger file) leaves the hole empty, never a broken image. Outside addresses are never fetched, and the stored file stays private: no public address and no signed link is made.
+  - **Outside recipients.** A recipient outside the notification's organization (a typed address, or a user who is not a member) gets the mail without the picture unless the new Mail Delivery setting "Show the sender's picture to outside recipients" is on. It is off by default.
+  - **Where the hole may sit.** `sender_avatar` is the one platform-built picture hole. A notification template is accepted with it only in the text of an ordinary element, and refused on save, naming it, anywhere else (an attribute value, a title, a textarea). The email-template authoring rule refuses it in the same places. The template preview renders it empty.
+  - **The built-in approval and mention mails** are now html: the picture first, then the body with its line breaks kept, then the link as plain text. A built-in template whose html the save-time check would refuse is now refused when it is registered.
+  - **Text part.** A mail sent with html and no text now gets a plain-text part derived from the html, stored with the sent mail, so a queued or recovered delivery sends the same text. A text the caller gives is sent as given.
+  - **Resend.** An inline part now keeps its content id on Resend, so the image shows instead of arriving as an attachment beside a broken image.
+- c5e4900: fix(i18n): Traditional Chinese writes the access position as 職位 everywhere
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A zh-Hant admin who clicked the Setup entry 職位成員 landed on a page headed 崗位成員, and the invite, import, user-list and marketplace screens said 崗位 while the platform's own menus, objects and approval texts said 職位. The Console's zh-Hant pack is generated from zh-Hans by OpenCC, which renders 岗位 character for character; the converter now carries one phrase rule 岗位 → 職位, and the pack and the marketplace catalogue are regenerated with it. 在岗 ("on duty") is not the position term and keeps its reading. The two approval-approver lint messages that still said 崗位 now say 職位. Display text only: no key, value or metadata meaning changes.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/sdui-parser@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

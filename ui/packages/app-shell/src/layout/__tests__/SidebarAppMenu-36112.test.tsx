@@ -740,9 +740,11 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
     expect(fetcher).toHaveBeenCalledTimes(1);
   }
 
-  it('first row from inside any app, the other apps in their order, Setup among them', async () => {
-    apps = [CRM, SERVICE, SETUP, WORKBENCH];
-    await renderServed(['crm', 'service', 'setup', 'workbench']);
+  it('first row from inside any app, the other apps in their order, Setup last (objectstack#39886)', async () => {
+    // Setup served between the product apps on purpose: the menu, not the
+    // server's order, puts it last, as the phone's app list does.
+    apps = [CRM, SETUP, SERVICE, WORKBENCH];
+    await renderServed(['crm', 'setup', 'service', 'workbench']);
     expect(rowIds()).toEqual([
       'sidebar-app-menu-row-workbench',
       'sidebar-app-menu-row-crm',

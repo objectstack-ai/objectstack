@@ -1,5 +1,71 @@
 # @objectstack/service-i18n
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- b9be251: fix(i18n): a `zh-CN` reader gets a package's `zh-Hans` translations — one bundle per language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every Chinese (or Japanese, Spanish …) workspace running a package whose translations are written under the platform locale table's tag (`zh-Hans`, `ja`, `es`), which is what the rule asks for: `zh-Hans` is the write tag, `zh-CN` a read alias. The Starter is one.
+  
+  - **Before:** the i18n providers held each code as its own bundle. The platform plugins push `zh-CN`, a package ships `zh-Hans`, and the console asks `GET /api/v1/i18n/translations/zh-CN`, so it got the platform's strings and none of the package's: the Starter showed Companies / Company Name in a 简体中文 workspace. A package copy installed unmanaged (its translations stored as `translation` rows) was hit the same way. `GET /api/v1/i18n/locales` listed one language under two codes (`zh-CN` beside `zh-Hans`, `ja-JP` beside `ja`).
+  - **Now:** `FileI18nAdapter` and the kernel's in-memory provider hold a bundle under the table tag of its code (`platformLocaleTagOf`), static and authored layers alike, and read every request the same way. `zh-CN`, `zh`, `zh-Hans` and `zh-Hans-CN` read one merged bundle; `t()` answers the same. The fold is the table's, so it also joins `en-US` to `en` and `pt` to `pt-BR`. When two spellings carry the same key, the later load wins in the static layer, and in the authored layer the spelling listed later wins; authored text still beats static text. A code the table does not know (`fr-CA`, `th`) keeps its own bundle.
+  - `GET /api/v1/i18n/locales` (`toLocaleDescriptors`) lists one entry per language, by its table tag; `isDefault` marks the default's language. The descriptor shape is unchanged; a code a client sends is still accepted in any spelling the table reads.
+  - `II18nService.getLocales()` on the in-repo providers reports loaded locales by table tag (`zh-Hans`, `ja`, `es`); a declared `i18n.supportedLocales` is still reported as written.
+  - The authored-language rule (#15711: a request for the language the inline labels are written in walks no fallback chain) compares languages, not spellings. A stack declaring `defaultLocale: 'zh-CN'` (or `sourceLocale`) now negotiates a `zh-CN` request to the held `zh-Hans`, and that request still answers the authored label rather than the declared `fallbackLocale`'s row. Likewise an `en-US` request on a stack whose `sourceLocale` is `en` reads the inline English even when no `en` pack is held; a tag the table does not map (`en-GB`) still walks the chain. The console's flow-label chain (`loadLanguage`) applies the same comparison against `sourceLocale`, which `GET /api/v1/i18n/locales` still reports as declared.
+  - The `objectstack-i18n` skill teaches the table tag as the write tag.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

@@ -1,7 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// The account app's Approvals entry points at the Approvals Inbox COMPONENT,
-// not at the raw `sys_approval_request` grid (#7234, entry C of #7213).
+// The platform's one Approvals menu entry is the workbench's
+// (`nav_workbench_approvals`), and it points at the Approvals Inbox COMPONENT,
+// not at the raw `sys_approval_request` grid (#7234, entry C of #7213). The
+// Account app carries no Approvals and no Notifications entry
+// (objectstack#39886): each page has one menu home.
 //
 // Why this needs a pin rather than a code comment: the two shapes are one
 // keyword apart and both parse. `type: 'object'` renders a perfectly healthy
@@ -22,6 +25,7 @@ import { describe, it, expect } from 'vitest';
 import { AppSchema } from '@objectstack/spec/ui';
 
 import { ACCOUNT_APP } from './account.app.js';
+import { WORKBENCH_APP } from './workbench.app.js';
 
 type NavItem = {
   id?: string;
@@ -35,8 +39,8 @@ type NavItem = {
   children?: NavItem[];
 };
 
-/** Every nav item in the account app, depth-first. */
-const allNavItems = (): NavItem[] => {
+/** Every nav item in `app`, depth-first. */
+const allNavItems = (app: { navigation?: unknown } = WORKBENCH_APP): NavItem[] => {
   const out: NavItem[] = [];
   const walk = (items: NavItem[] = []) => {
     for (const item of items) {
@@ -45,17 +49,17 @@ const allNavItems = (): NavItem[] => {
       if (Array.isArray(item.children)) walk(item.children);
     }
   };
-  walk((ACCOUNT_APP.navigation ?? []) as NavItem[]);
+  walk((app.navigation ?? []) as NavItem[]);
   return out;
 };
 
 const approvalsEntry = (): NavItem => {
-  const item = allNavItems().find((i) => i.id === 'nav_account_approvals');
-  expect(item, 'the account app lost its nav_account_approvals entry').toBeDefined();
+  const item = allNavItems().find((i) => i.id === 'nav_workbench_approvals');
+  expect(item, 'the workbench app lost its nav_workbench_approvals entry').toBeDefined();
   return item as NavItem;
 };
 
-describe("the account app's Approvals entry targets the inbox component (#7234)", () => {
+describe("the workbench app's Approvals entry targets the inbox component (#7234)", () => {
   it('routes to the `approvals:inbox` registry key', () => {
     expect(approvalsEntry()).toMatchObject({
       type: 'component',
@@ -95,11 +99,7 @@ describe("the account app's Approvals entry targets the inbox component (#7234)"
     expect(approvalsEntry().requiresService).toBe('approvals');
   });
 
-  it('keeps its label and icon — the entry point does not move', () => {
-    // Only the DESTINATION changes. The label is load-bearing beyond this file:
-    // `plugin-approvals`' approval-status-vocabulary.test.ts ties the
-    // `my_pending` view label to this entry's per-locale label (#7232/#7271), so
-    // rewording it here turns that cross-package parity case red.
+  it('keeps its label and icon', () => {
     expect(approvalsEntry()).toMatchObject({ label: 'Approvals', icon: 'check-circle' });
   });
 
@@ -111,11 +111,31 @@ describe("the account app's Approvals entry targets the inbox component (#7234)"
     // needs it for sessions / API keys), so anything it lists is listed for
     // everyone — which is why this is asserted over the whole tree and not just
     // over the one entry above.
-    const raw = allNavItems().filter((i) => i.objectName === 'sys_approval_request');
+    const raw = allNavItems(ACCOUNT_APP).filter((i) => i.objectName === 'sys_approval_request');
     expect(raw.map((i) => i.id)).toEqual([]);
   });
 
   it('the whole app still satisfies AppSchema with the component item', () => {
+    expect(() => AppSchema.parse(WORKBENCH_APP)).not.toThrow();
+  });
+});
+
+describe('the Account app carries no Approvals or Notifications entry (objectstack#39886)', () => {
+  // One menu home per page: approvals are the workbench's entry above, and
+  // notifications are the bell's (its 「View all」 opens the inbox page in the
+  // app the person is in). An Account entry to either is a second menu to the
+  // same page.
+  it('no entry opens the Approvals Inbox component', () => {
+    expect(allNavItems(ACCOUNT_APP).filter((i) => i.componentRef === 'approvals:inbox').map((i) => i.id)).toEqual([]);
+  });
+
+  it('no entry lists the inbox messages', () => {
+    expect(allNavItems(ACCOUNT_APP).filter((i) => i.objectName === 'sys_inbox_message').map((i) => i.id)).toEqual([]);
+  });
+
+  it('CONTROL — the group keeps its notification settings entry, and the app still parses', () => {
+    const inbox = allNavItems(ACCOUNT_APP).find((i) => i.id === 'grp_account_inbox');
+    expect(inbox?.children?.map((i) => i.id)).toContain('nav_account_notification_settings');
     expect(() => AppSchema.parse(ACCOUNT_APP)).not.toThrow();
   });
 });

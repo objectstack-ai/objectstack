@@ -4085,8 +4085,6 @@ const de = {
     },
     appSwitcher: {
       switchApplication: "Anwendung wechseln",
-      currentApp: "Aktuelle App",
-      otherApps: "Weitere Apps",
       yourApps: "Ihre Apps",
       searchApps: "Apps durchsuchen…",
       noAppsMatch: "Keine passende App",

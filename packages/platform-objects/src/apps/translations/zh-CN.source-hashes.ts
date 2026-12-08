@@ -60,8 +60,6 @@ export const zhCNSourceHashes: Readonly<Record<string, string>> = {
   'apps.account.navigation.grp_account_developer.label': '59668ec5af5afb55',
   'apps.account.navigation.grp_account_ai_assistant.label': 'cff764b13822a259',
   'apps.account.navigation.nav_account_profile.label': '2c92f019ece4d044',
-  'apps.account.navigation.nav_account_notifications.label': 'e0fdb90b1d31078d',
-  'apps.account.navigation.nav_account_approvals.label': '318a820df22a684b',
   'apps.account.navigation.nav_account_memberships.label': '86164fcd38e0378d',
   'apps.account.navigation.nav_account_linked.label': '58ca623b89e9ff5c',
   'apps.account.navigation.nav_account_sessions.label': '05a759e3a230615e',

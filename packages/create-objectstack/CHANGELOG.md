@@ -1,5 +1,35 @@
 # create-objectstack
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 25e8931: feat(create-objectstack): a new project starts in all 11 platform languages, with a translation file per language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who creates a project with `npm create objectstack` and works, or ships to users, in a language other than English.
+  
+  - **`src/translations/` holds one file per platform language** — `en`, `zh-Hans`, `zh-Hant`, `es`, `ar`, `fr`, `pt-BR`, `ru`, `de`, `ja`, `ko` — and `objectstack.config.ts` lists them in `i18n.supportedLocales`, written out, so the Console's language menu offers all eleven. The companies, contacts and help articles are translated as in the platform's Starter app; a fresh project passes `objectstack i18n check --strict` at 100% in every language.
+  - **`pnpm i18n:check`** (`objectstack i18n check --strict`) is a new package script, the release-time check for labels a language still lacks; `objectstack generate` writes English only. It is not added to the project's CI. The README's new "Languages" section says how to ship fewer languages.
+  - **Scaffolding moves the translations with the project's identity**: an unquoted key under the template's namespace (`blank_company:`) moves to the project's namespace like a quoted name does, and the package entry (`packages: { 'com.example.blank': { name } }`) takes the project's package id and name. Scaffolding fails loudly if either is left behind.
+- a630b68: fix(create-objectstack, example-starter): the app a new project starts with is named Starter (入门应用), the same name as the platform's starter app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who runs `npm create objectstack` and opens the Console, and an organization that installs the platform's starter app.
+  
+  - **Before:** the project's one app read **Main** (主应用, Haupt-App, Principal …) on the Workbench home and in the app switcher, while the same app installed from the platform's starter package read **Starter** (起步应用). One app had two names.
+  - **Now:** both read **Starter** in English and **入门应用** in Simplified Chinese, with matching wording in the other nine languages, and both carry the same description. The starter's own labels change too in Chinese and in several other languages, to shorter words that fit under a Workbench tile. A test holds the two equal, so they cannot drift again.
+  - A new project's app is named `NAMESPACE_starter_app` (was `NAMESPACE_main_app`); `os init` writes the same name. The file stays `src/apps/main.app.ts`. Projects already scaffolded keep their own files: nothing in an existing project changes.
+  - The starter package keeps its id and its app keeps the name `biz_app`. An environment that already installed it shows the new label once it upgrades the package.
+- edccee9: Clause-②: no
+  Metadata-protocol: none
+  
+  A new project now boots with the approvals service. The blank `create-objectstack` template and `os init -t app` add `'approvals'` to `requires`, so a fresh project's Workbench reads 首页 · 审批 · 任务 · 备忘 and 审批 opens the approvals inbox, as on a hosted environment. On a stack without the approvals service, the Workbench home no longer draws its 待审批 column or counts approvals in its greeting: it follows the Workbench menu, which drops 审批 there.
+
 ## 19.0.0-next.5
 
 ### Patch Changes

@@ -2,7 +2,7 @@
 
 /**
  * The node-level helpers of {@link AutomationEngine}'s DAG traversal: the
- * node-type vocabulary checks a run makes, a failed node's error variable, and
+ * node-type vocabulary check a run makes, a failed node's error variable, and
  * the rendering of refusal messages, a flow's terminal text (#28054) and flow
  * text slots.
  *
@@ -11,6 +11,11 @@
  * The class keeps that method (its name, docblock and position are in the
  * published `.d.ts`) and calls the body with a {@link NodeTextRenderingHost}
  * literal holding exactly the members the body reads.
+ *
+ * [#38905 item 3] `unknownNodeTypes` is called by `ExtensionsModule`
+ * (./engine-extensions.ts), and the body of
+ * `warnIfNodeTypeVocabularyNeverSealed`, which writes that module's
+ * once-per-engine flag, moved into it.
  */
 
 import type { AutomationContext } from '@objectstack/spec/contracts';
@@ -42,46 +47,24 @@ import {
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
- * passed is the field. Two fields go through a getter, because a method
- * reassigns each: `nodeTypeVocabularySealed` (`sealNodeTypeVocabulary`) and
- * `i18nServiceSource` (`setI18nServiceSource`). Each read in the body reads the
- * engine's current value, as it did through `this`.
- * `nodeTypeSealOmissionWarned` goes through a get/set pair (#25508), because
- * the moved `warnIfNodeTypeVocabularyNeverSealed` body sets it: the write lands
- * on the engine, as it did through `this`.
+ * passed is the field. One field goes through a getter, because a method
+ * reassigns it: `i18nServiceSource` (`setI18nServiceSource`). Each read in the
+ * body reads the engine's current value, as it did through `this`.
  */
 export interface NodeTextRenderingHost {
-    readonly nodeTypeVocabularySealed: AutomationEngine['nodeTypeVocabularySealed'];
-    nodeTypeSealOmissionWarned: AutomationEngine['nodeTypeSealOmissionWarned'];
     readonly logger: AutomationEngine['logger'];
     readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
     readonly translatedFlowTemplate: AutomationEngine['translatedFlowTemplate'];
     readonly i18nServiceSource: AutomationEngine['i18nServiceSource'];
 }
 
-/** The body of {@link AutomationEngine.unknownNodeTypes}, moved unedited; that method's docblock is its contract. */
+/** The body of `ExtensionsModule#unknownNodeTypes`, moved unedited; that method's docblock is its contract. */
 export function unknownNodeTypes(flow: FlowParsed, known: Set<string>): string[] {
     return [...new Set(
         collectFlowGraphs(flow)
             .flatMap(g => g.nodes.map(n => n.type))
             .filter(t => !known.has(t)),
     )];
-}
-
-/** The body of {@link AutomationEngine.warnIfNodeTypeVocabularyNeverSealed}, moved unedited; that method's docblock is its contract. */
-export function warnIfNodeTypeVocabularyNeverSealed(this: Pick<NodeTextRenderingHost, 'nodeTypeVocabularySealed' | 'nodeTypeSealOmissionWarned' | 'logger'>): void {
-    if (this.nodeTypeVocabularySealed || this.nodeTypeSealOmissionWarned) return;
-    this.nodeTypeSealOmissionWarned = true;
-    this.logger.warn(
-        `[automation] flow executed on an engine whose node-type vocabulary was never sealed — ` +
-        `sealNodeTypeVocabulary() has not been called, so the ADR-0018 node-type check never ran and this ` +
-        `engine has never reported a flow whose node types nothing has registered; such nodes now fail ` +
-        `mid-run with NO_EXECUTOR instead of being named at startup. ` +
-        `A host that constructs AutomationEngine directly must call engine.sealNodeTypeVocabulary() once every ` +
-        `plugin has contributed its executors (AutomationServicePlugin does this at 'kernel:bootstrapped'); ` +
-        `engine.getUnknownNodeTypeAudit() returns the same finding without closing the vocabulary. ` +
-        `Reported once per engine instance.`,
-    );
 }
 
 /** The body of {@link AutomationEngine.setNodeError}, moved unedited; that method's docblock is its contract. */
@@ -148,7 +131,13 @@ export function renderFlowTerminalMessage(
     }
 }
 
-/** The body of {@link AutomationEngine.renderFlowTextSlot}; that method's docblock is its contract. */
+/**
+ * The body of {@link AutomationEngine.renderFlowTextSlot}; that method's
+ * docblock is its contract. Every flow text slot renders here: a screen's
+ * copy, a `save_notice` message, a refusal or terminal message, and a create /
+ * update node's field value marked as text, asked as
+ * `flows.<flow>.records.<node_id>.fields.<field>`.
+ */
 export function renderFlowTextSlot(
     this: Pick<NodeTextRenderingHost, 'translatedFlowTemplate' | 'logger'>,
     slot: FlowTextSlotTranslation,

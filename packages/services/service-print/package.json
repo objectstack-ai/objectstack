@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/service-print",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "license": "Apache-2.0",
   "description": "Print Service for ObjectStack — renders a record's print page in headless Chromium under the requesting user's own principal and answers the PDF as a download; a print stores nothing.",
   "type": "module",
