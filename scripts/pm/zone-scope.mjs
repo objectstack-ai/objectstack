@@ -27,7 +27,10 @@
  *                  `card:OWNER/NAME#N`. Labels sharing a prefix are alternatives (the card carries at least one of
  *                  them); different prefixes all hold; every named parent is an alternative for the card's parent; a
  *                  listed card is in scope whatever its labels. The NEWEST record for a zone on that seat post, by
- *                  the same signing account, is the zone's scope — an older one cited is SUPERSEDED.
+ *                  the same signing account, is the zone's scope — an older one cited is SUPERSEDED, and only a later
+ *                  comment that parses as a record supersedes. The thread must carry `pm:seat` and its title must name
+ *                  the claim's own seat (`round-open.mjs`'s `seatOfPostTitle` against its `claimSeat`): a record on a
+ *                  card, a mailbox or another seat's post covers nothing.
  *   zone claim     a claim carrying `Area: ZONE`. It also carries
  *                    `Scope-record: OWNER/NAME#issuecomment-ID` (the comment's URL reads the same), and
  *                    `Grade: LABEL …` — the card's live grade labels, or `none` when it carries none.
@@ -38,7 +41,8 @@
  *   applies:false   not a zone claim — the stroke goes on exactly as before.
  *   ok:true         in scope — one `②` line says which record and why.
  *   ok:false        a judged refusal (exit 2, zero writes): no record line, a record that does not parse, another
- *                   zone's or another account's record, a superseded record, a `Grade:` line that is not the card's
+ *                   zone's or another account's record, a record off the claim's own seat post (no `pm:seat`, or
+ *                   another seat's title), a superseded record, a `Grade:` line that is not the card's
  *                   live grade, or a card the record does not cover. The text names the record, the card's labels and
  *                   the maintainer's words in the record, and says the card goes to his pick list.
  *   unread:true     a read the platform did not answer — a 404 included, which on a private repository is also what
@@ -46,6 +50,7 @@
  */
 
 import { readSignatureLine, stripSignatureLine } from './check-half-states.mjs';
+import { claimSeat, seatOfPostTitle } from './round-open.mjs';
 
 /** Where the procedure is written: the zone opening (〈开席〉) and the claim rule (〈区内规则〉). */
 export const SCOPE_RULE_PATH = '.claude/skills/pm-dispatch/references/area-lease.md';
@@ -56,6 +61,8 @@ export const GRADE_KEY = 'Grade';
 export const ZONE_SCOPE_KEY = 'Zone scope';
 export const SCOPE_WORDS_KEY = 'Scope-words';
 export const SCOPE_MATCH_KEY = 'Scope-match';
+/** The label every seat post carries; a record on a thread without it is on no seat post. */
+export const SEAT_POST_LABEL = 'pm:seat';
 /** The grade label family. `label-write.mjs`'s self-test pins it equal to that file's `GRADE_LABEL_PREFIX`. */
 export const SCOPE_GRADE_PREFIX = 'priority:';
 /** `Grade:`'s value for a card that carries no grade label. */
@@ -212,7 +219,7 @@ export function scopeCovers(match, { labels = [], parent = null, card } = {}) {
   return { ok: misses.length === 0, by, misses };
 }
 
-/** The newest later record for the same zone by the same account among `comments`, or null. Pure. */
+/** The newest later record for the same zone by the same account among `comments`, or null — a comment that does not parse as a record supersedes nothing. Pure. */
 export function newerRecord(comments = [], { id, createdAt, zone, account }) {
   const at = Date.parse(createdAt);
   let newest = null;
@@ -221,7 +228,7 @@ export function newerRecord(comments = [], { id, createdAt, zone, account }) {
     const t = Date.parse(c?.created_at ?? '');
     if (!(t > at || (t === at && Number(c.id) > Number(id)))) continue;
     const r = parseScopeRecord(c.body ?? '');
-    if (r.zone !== zone || r.signature === null || r.signature.account.toLowerCase() !== String(account).toLowerCase()) continue;
+    if (r.errors.length || r.zone !== zone || r.signature.account.toLowerCase() !== String(account).toLowerCase()) continue;
     if (newest === null || t > Date.parse(newest.created_at) || (t === Date.parse(newest.created_at) && Number(c.id) > Number(newest.id))) newest = c;
   }
   return newest;
@@ -265,6 +272,18 @@ export async function zoneScopeGate({ body, repo, issue, card, read }) {
   }
   const post = API_ISSUE_URL.exec(String(got.json?.issue_url ?? ''));
   if (!post || !got.json?.created_at) return { applies: true, ok: false, unread: true, why: `${where} was read without its seat post or its time (issue_url / created_at) — NOT MEASURED whether a newer record supersedes it` };
+  // The thread the record sits on, read once: it must be a seat post, and the claim's own seat's.
+  const host = await read('scope-post-read', `/repos/${post[1]}/issues/${post[2]}`);
+  if (host.verdict !== 'ok' || !host.json) {
+    return { applies: true, ok: false, unread: true, why: `the thread ${post[1]}#${post[2]} carrying ${where} COULD NOT BE READ (${host.call} -> HTTP ${host.status}) — NOT MEASURED whether it is the claim's seat post` };
+  }
+  const hostLabels = (host.json.labels ?? []).map((l) => String(typeof l === 'string' ? l : l?.name).toLowerCase());
+  if (!hostLabels.includes(SEAT_POST_LABEL)) return refuse(`${where} sits on ${post[1]}#${post[2]}, which carries no \`${SEAT_POST_LABEL}\` label: a scope record lives on the seat's own seat post, where the newest record for the zone governs`, record.words);
+  const postSeat = seatOfPostTitle(host.json.title);
+  const ownSeat = claimSeat(body);
+  if (postSeat === null || ownSeat === null || postSeat !== ownSeat) {
+    return refuse(`${where} sits on ${post[1]}#${post[2]}, the seat post of ${postSeat === null ? 'no seat its title names' : `\`${postSeat}\``}, and the claim is ${ownSeat === null ? 'no seat\'s (no `Seat:` line, no seat signature)' : `seat \`${ownSeat}\`'s`}: a zone cites its own seat's record`, record.words);
+  }
   const later = [];
   for (let page = 1; ; page += 1) {
     const list = await read('scope-supersede-read', `/repos/${post[1]}/issues/${post[2]}/comments?since=${encodeURIComponent(got.json.created_at)}&per_page=${SCOPE_SUPERSEDE_PAGE_SIZE}&page=${page}`);
@@ -274,7 +293,7 @@ export async function zoneScopeGate({ body, repo, issue, card, read }) {
     later.push(...list.json);
     if (list.json.length < SCOPE_SUPERSEDE_PAGE_SIZE) break;
     if (page >= SCOPE_SUPERSEDE_PAGE_CAP) {
-      return { applies: true, ok: false, unread: true, why: `the seat post ${post[1]}#${post[2]} has more than ${SCOPE_SUPERSEDE_PAGE_CAP * SCOPE_SUPERSEDE_PAGE_SIZE} comments after ${where} — NOT MEASURED whether a newer record supersedes it` };
+      return { applies: true, ok: false, unread: true, why: `the seat post ${post[1]}#${post[2]} has more than ${SCOPE_SUPERSEDE_PAGE_CAP * SCOPE_SUPERSEDE_PAGE_SIZE} comments after ${where} — NOT MEASURED whether a newer record supersedes it. Remedy: the seat posts the zone's record again on its seat post (the maintainer's same words) and the claim cites the new id` };
     }
   }
   const newer = newerRecord(later, { id: ref.id, createdAt: got.json.created_at, zone: record.zone, account: record.signature.account });

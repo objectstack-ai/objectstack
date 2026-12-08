@@ -187,14 +187,15 @@
  *
  * A claim stroke (`--add pm:dispatched` with a folded `Claim:` comment) whose comment carries an `Area:` line is a
  * ZONE claim, and it is judged against the scope record its `Scope-record:` line cites — the maintainer's words for
- * that zone, written on the seat post when the zone opened (`area-lease.md` 〈开席〉). After the comment is judged
- * and before anything is packed, `zoneScopeGate` (`zone-scope.mjs`, whose header is the authority on the spellings)
- * reads the record by repository and comment id — the cloud seat post lives in another repository — and the seat
- * post's later comments for a newer record, then compares the record with step ①'s own read of the card's labels and
- * `parent_issue_url` and with the claim's `Grade:` line. A miss — no record line, not a record, another zone's or
- * account's record, a superseded record, a stale `Grade:`, a card the record does not cover — is exit 2 with zero
- * writes, the refusal naming the record, the card's labels and the maintainer's words; a read the platform did not
- * answer is exit 3, NOT MEASURED. A claim with no `Area:` line is not asked: it folds exactly as before.
+ * that zone, written on the seat post when the zone opened (`area-lease.md` 〈开席〉). After the comment is judged and
+ * before anything is packed, `zoneScopeGate` (`zone-scope.mjs`, whose header is the authority on the spellings) reads
+ * the record by repository and comment id — the cloud seat post lives in another repository — and the seat post itself
+ * (it must carry `pm:seat` and its title name the claim's own seat) and its later comments for a newer record, then
+ * compares the record with step ①'s own read of the card's labels and `parent_issue_url` and with the claim's `Grade:`
+ * line. A miss — no record line, not a record, another zone's or account's record, a record off the claim's own seat
+ * post, a superseded record, a stale `Grade:`, a card the record does not cover — is exit 2 with zero writes, the
+ * refusal naming the record, the card's labels and the maintainer's words; a read the platform did not answer is exit
+ * 3, NOT MEASURED. A claim with no `Area:` line is not asked: it folds exactly as before.
  *
  * ## `--land` on a breaking or narrowing pull — the dogfood battery gate
  *
@@ -517,7 +518,7 @@ import {
   substitutionSummary,
 } from './post-stamped.mjs';
 // The zone claim's scope gate (header: `--comment-file`'s zone claim): its reads and verdicts live in their own module.
-import { GRADE_KEY, SCOPE_GRADE_PREFIX, SCOPE_MATCH_KEY, SCOPE_RECORD_KEY, SCOPE_RULE_PATH, SCOPE_WORDS_KEY, ZONE_KEY, ZONE_SCOPE_KEY, claimZoneReading, gradeLineMiss, parentRefOf, parseRecordRef, parseScopeMatch, scopeCovers, zoneScopeGate } from './zone-scope.mjs';
+import { GRADE_KEY, SCOPE_GRADE_PREFIX, SCOPE_MATCH_KEY, SCOPE_SUPERSEDE_PAGE_CAP, SCOPE_SUPERSEDE_PAGE_SIZE, SCOPE_RECORD_KEY, SCOPE_RULE_PATH, SCOPE_WORDS_KEY, ZONE_KEY, ZONE_SCOPE_KEY, claimZoneReading, gradeLineMiss, parentRefOf, parseRecordRef, parseScopeMatch, scopeCovers, zoneScopeGate } from './zone-scope.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = new URL('../../', import.meta.url);
@@ -2735,6 +2736,8 @@ export function fakeBoard(initial = {}) {
     // The zone scope gate's reads: seat-post comments in ANY repository (`repo` → rows carrying `issue`), each read by
     // repository and comment id and listed per seat post, `since` and paging honoured as the platform does.
     scopeRepos: { ...(initial.scopeRepos ?? {}) },
+    // The threads those records sit on, keyed `OWNER/NAME#N` → `{ title, labels }`, read as the issues endpoint answers.
+    scopePosts: { ...(initial.scopePosts ?? {}) },
     parentIssueUrl: initial.parentIssueUrl ?? null,
   };
   const calls = [];
@@ -2764,9 +2767,13 @@ export function fakeBoard(initial = {}) {
       return wrap(h.status, h.json ?? { message: 'canned' }, h.rateRemaining ?? 5000);
     }
 
-    const scoped = /^\/repos\/([^/]+\/[^/]+)\/issues\/(?:comments\/(\d+)$|(\d+)\/comments(?:\?|$))/u.exec(path);
-    if (scoped && scoped[1] in board.scopeRepos && Number(scoped[3]) !== board.number) {
+    const scoped = /^\/repos\/([^/]+\/[^/]+)\/issues\/(?:comments\/(\d+)$|(\d+)\/comments(?:\?|$)|(\d+)$)/u.exec(path);
+    if (scoped && scoped[1] in board.scopeRepos && Number(scoped[3] ?? scoped[4]) !== board.number) {
       const rows = board.scopeRepos[scoped[1]];
+      if (scoped[4]) {
+        const p = board.scopePosts[`${scoped[1]}#${scoped[4]}`];
+        return p ? wrap(200, { number: Number(scoped[4]), title: p.title, labels: (p.labels ?? []).map((name) => ({ name })) }) : wrap(404, { message: 'Not Found' });
+      }
       if (scoped[2]) {
         const c = rows.find((x) => String(x.id) === scoped[2]);
         return c ? wrap(200, { ...c, issue_url: `https://api.github.com/repos/${scoped[1]}/issues/${c.issue}` }) : wrap(404, { message: 'Not Found' });
@@ -3101,7 +3108,7 @@ const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrow
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
-const ZONE_SCOPE_BATTERY = "the zone claim's scope gate: a claim stroke carrying `Area:` folds only when the cited scope record — read by repository + comment id, the newest for its zone and account on its seat post — covers the card's live labels or parent or lists it, and the claim's `Grade:` is the card's live grade; a miss or a missing record line is exit 2 with zero writes naming the record, the labels and the maintainer's words; an unread record is exit 3; a claim with no `Area:` line is unchanged";
+const ZONE_SCOPE_BATTERY = "the zone claim's scope gate: a claim stroke carrying `Area:` folds only when the cited scope record — read by repository + comment id, the newest for its zone and account on its seat post, a `pm:seat` thread whose title names the claim's own seat — covers the card's live labels or parent or lists it, and the claim's `Grade:` is the card's live grade; a miss or a missing record line is exit 2 with zero writes naming the record, the labels and the maintainer's words; an unread record is exit 3; a claim with no `Area:` line is unchanged";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the re-exec guard: the name this tool sets, and the patrol name that must not silence it': 11,
   'the arithmetic: union, difference, and the two idempotent no-ops': 12,
@@ -3128,7 +3135,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   [HANDOFF_BATTERY]: 81,
-  [ZONE_SCOPE_BATTERY]: 30,
+  // Raised 30 → 35 with the seat-post check: a record off any seat post, on another seat's post, an unread post, a
+  // later non-record that supersedes nothing, and the page cap's remedy.
+  [ZONE_SCOPE_BATTERY]: 35,
 });
 const SELF_TEST_BATTERY_FLOOR = 20;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -3712,7 +3721,8 @@ export async function selfTest() {
     const at = Date.UTC(2026, 10, 8, 15, 0, 0);
     const NOW = () => new Date(at);
     const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--add', 'pm:dispatched', '--remove', 'pm:queue', '--assign', 'dev', '--comment-file', CLAIM_FILE];
-    const board = (extra = {}) => ({ labels: ['pm:queue', 'priority:p2', 'area:fleet'], assignees: [], serverNow: at, scopeRepos: { 'objectstack-ai/cloud': [rec()] }, ...extra });
+    const SEAT_POST = { title: '[PM seat] repo:objectstack@os-justin — 🟢 os-justin · area:fleet', labels: ['pm:seat'] };
+    const board = (extra = {}) => ({ labels: ['pm:queue', 'priority:p2', 'area:fleet'], assignees: [], serverNow: at, scopeRepos: { 'objectstack-ai/cloud': [rec()] }, scopePosts: { 'objectstack-ai/cloud#5000': SEAT_POST, 'objectstack-ai/objectstack#5000': SEAT_POST }, ...extra });
     const zoneFold = (claim = CLAIM, b = board(), extra = {}) => driveOffline(argv, b, { route, relay: 'success', files: { [CLAIM_FILE]: claim }, now: NOW, ...extra });
     const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
     const refused = (run) => [run.exit, run.sent.length, writesOf(run).length, run.text.includes('NOTHING WAS WRITTEN')];
@@ -3732,7 +3742,7 @@ export async function selfTest() {
 
     // end to end: match
     const ok = await zoneFold();
-    t('⭐ MATCH, cross-repo: the record is read by repository + comment id in objectstack-ai/cloud, the seat post read for a newer one, and the claim folds as before — exit 0, ONE dispatch', [ok.exit, ok.sent.length, ok.text.includes('② zone scope ✓'), ok.fake.calls.map((c) => c.path).filter((p) => p.startsWith('/repos/objectstack-ai/cloud/')).map((p) => p.split('?')[0])], [EXIT_OK, 1, true, ['/repos/objectstack-ai/cloud/issues/comments/7001', '/repos/objectstack-ai/cloud/issues/5000/comments']], ok.text.slice(-800));
+    t('⭐ MATCH, cross-repo: the record is read by repository + comment id in objectstack-ai/cloud, its seat post read once (`pm:seat`, the claim\'s own seat) and its later comments read for a newer one, and the claim folds as before — exit 0, ONE dispatch', [ok.exit, ok.sent.length, ok.text.includes('② zone scope ✓'), ok.fake.calls.map((c) => c.path).filter((p) => p.startsWith('/repos/objectstack-ai/cloud/')).map((p) => p.split('?')[0])], [EXIT_OK, 1, true, ['/repos/objectstack-ai/cloud/issues/comments/7001', '/repos/objectstack-ai/cloud/issues/5000', '/repos/objectstack-ai/cloud/issues/5000/comments']], ok.text.slice(-800));
     const same = await zoneFold(`${BASE_CLAIM}${zoneLines({ record: 'objectstack-ai/objectstack#issuecomment-7001' })}`, board({ scopeRepos: { 'objectstack-ai/objectstack': [rec()] } }));
     t('…a record on a seat post in the card\'s own repository reads the same way', [same.exit, same.sent.length], [EXIT_OK, 1]);
 
@@ -3778,6 +3788,20 @@ export async function selfTest() {
     const otherZone = await zoneFold(CLAIM, board({ scopeRepos: { 'objectstack-ai/cloud': [rec(), rec({ id: 7002, at: '2026-11-08T12:00:00Z', zone: 'osa-y', match: 'priority:p1' })] } }));
     const otherAcct = await zoneFold(CLAIM, board({ scopeRepos: { 'objectstack-ai/cloud': [rec(), rec({ id: 7002, at: '2026-11-08T12:00:00Z', sig: OTHER_SIG, match: 'priority:p1' })] } }));
     t('…a later record for ANOTHER zone, or by another account, supersedes nothing', [otherZone.exit, otherAcct.exit], [EXIT_OK, EXIT_OK]);
+    const broken = await zoneFold(CLAIM, board({ scopeRepos: { 'objectstack-ai/cloud': [rec(), rec({ id: 7002, at: '2026-11-08T12:00:00Z', match: null })] } }));
+    t('…a later comment for the zone that does not parse as a record (no `Scope-match:`) supersedes nothing', [broken.exit, broken.sent.length], [EXIT_OK, 1]);
+    const chatter = Array.from({ length: SCOPE_SUPERSEDE_PAGE_CAP * SCOPE_SUPERSEDE_PAGE_SIZE }, (_, i) => ({ id: 8000 + i, issue: 5000, created_at: '2026-11-08T11:00:00Z', updated_at: '2026-11-08T11:00:00Z', body: `${SIG}\nround note ${i}\n` }));
+    const crowded = await zoneFold(CLAIM, board({ scopeRepos: { 'objectstack-ai/cloud': [rec(), ...chatter] } }));
+    t('…past the page cap of later comments the claim is exit 3, and the text names the remedy: the record posted again, the new id cited', [crowded.exit, crowded.sent.length, crowded.text.includes('posts the zone\'s record again')], [EXIT_PREREQUISITE, 0, true]);
+
+    // the seat post the record sits on
+    const offPost = await zoneFold(CLAIM, board({ scopePosts: { 'objectstack-ai/cloud#5000': { ...SEAT_POST, labels: ['pm:queue'] } } }));
+    t('⭐ a record on a thread with no `pm:seat` label (a card, a mailbox) is refused: a newer record on the real seat post could never supersede it', [...refused(offPost), offPost.text.includes('carries no `pm:seat` label')], [...REFUSED, true]);
+    const otherSeat = await zoneFold(CLAIM, board({ scopePosts: { 'objectstack-ai/cloud#5000': { title: '[PM seat] l2-review@os-justin — 🟢 os-justin · L2 contract review', labels: ['pm:seat'] } } }));
+    t('⭐ a record on ANOTHER seat\'s post — the same account\'s L2 seat — is refused, naming both seats', [...refused(otherSeat), otherSeat.text.includes('the seat post of `l2-review@os-justin`'), otherSeat.text.includes('seat `repo:objectstack@os-justin`')], [...REFUSED, true, true]);
+    const noPost = await zoneFold(CLAIM, board({ scopePosts: {} }));
+    t('…and a seat post that cannot be read is exit 3, NOT MEASURED, never a pass', [...refused(noPost), noPost.res.refusal, noPost.text.includes("whether it is the claim's seat post")], [...UNREAD, 'zone-scope-unread', true]);
+
     const wrongZone = await zoneFold(`${BASE_CLAIM}${zoneLines({ zone: 'osa-y' })}`);
     t('a record for another zone is refused: a zone cites its own record', [...refused(wrongZone), wrongZone.text.includes("is zone `osa-z`'s")], [...REFUSED, true]);
     const foreign = await zoneFold(CLAIM, board({ scopeRepos: { 'objectstack-ai/cloud': [rec({ sig: OTHER_SIG })] } }));
