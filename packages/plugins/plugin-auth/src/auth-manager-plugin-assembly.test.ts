@@ -74,12 +74,24 @@ async function realEngine() {
   return { engine, driver };
 }
 
+const PASSWORD = 'S3cure!Passw0rd-keyring';
+
 const signUp = (manager: AuthManager, email: string) =>
   manager.handleRequest(
     new Request(`${BASE}/api/v1/auth/sign-up/email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'S3cure!Passw0rd-keyring', name: 'Keyring Heal' }),
+      body: JSON.stringify({ email, password: PASSWORD, name: 'Keyring Heal' }),
+    }),
+  );
+
+/** A fresh session under `manager`'s own secret — the cookie the old secret signed does not verify there. */
+const signIn = (manager: AuthManager, email: string) =>
+  manager.handleRequest(
+    new Request(`${BASE}/api/v1/auth/sign-in/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: PASSWORD }),
     }),
   );
 
@@ -104,14 +116,20 @@ describe('a JWT signing failure retires the held keyring under the re-read floor
 
     // The key, minted and encrypted under the old secret.
     const before = new AuthManager({ secret: 'old-secret-at-least-32-chars-long-keyring', baseUrl: BASE, dataEngine: engine as never } as never);
-    const first = await signUp(before, 'old@example.com');
+    const first = await signUp(before, 'heal@example.com');
     expect(await signs(before, cookieFrom(first))).toBe(true);
     const [stored] = (await engine.find('sys_jwks', { ...SYS })) as Array<{ id: string }>;
     expect(stored).toBeTruthy();
 
     // The deployment now runs under a new secret: that key cannot be decrypted.
     const after = new AuthManager({ secret: 'new-secret-at-least-32-chars-long-keyring', baseUrl: BASE, dataEngine: engine as never } as never);
-    const cookie = cookieFrom(await signUp(after, 'new@example.com'));
+    const signedIn = await signIn(after, 'heal@example.com');
+    expect(signedIn.status).toBe(200);
+    const cookie = cookieFrom(signedIn);
+    // The first failure retired the held keyring at once, so the next signing
+    // read the table again — the same undecryptable row, held anew — and
+    // failed inside the floor, which left it held.
+    expect(await signs(after, cookie)).toBe(false);
     expect(await signs(after, cookie)).toBe(false);
 
     // The remedy: delete the row at the database, where no engine middleware sees it.
