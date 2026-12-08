@@ -1,0 +1,10 @@
+case	event	head	checkout_ref	pr_base_ref	pinned_base_sha	merge_group_base_sha	push_before_sha
+mg-40338	merge_group	604373bcf09fef2b16262db7c7d97c82fc8f7c0f	refs/remotes/origin/gh-readonly-queue/main/pr-40338-3fd287b6d2f2c6674f1d18dcc795d77fcf6a2860	-	-	3fd287b6d2f2c6674f1d18dcc795d77fcf6a2860	-
+mg-40351	merge_group	3fd287b6d2f2c6674f1d18dcc795d77fcf6a2860	refs/remotes/origin/gh-readonly-queue/main/pr-40351-f20e5c9ee12447383077b52ef453f9da9ba300ed	-	-	f20e5c9ee12447383077b52ef453f9da9ba300ed	-
+mg-40286	merge_group	8b98deb50b88767840ebe9b5b84d51e1a6e4addb	refs/remotes/origin/gh-readonly-queue/main/pr-40286-37c9ccbd9ce0e7103440babc37828c42fe13fd4e	-	-	37c9ccbd9ce0e7103440babc37828c42fe13fd4e	-
+push-main	push	6a444fddf20aabfe733668940be7dd977b9d7fcc	refs/remotes/origin/main	-	-	-	604373bcf09fef2b16262db7c7d97c82fc8f7c0f
+pr-36654	pull_request	373641fba52bdb4437acdf1209a53cf5f0447400	refs/remotes/pull/36654/merge	main	3cf6a44bee22d5005d170e309ab514ce198ce437	-	-
+pr-38315	pull_request	7ee093cb77af2dcad4eea4dcdb6eb1eda9ffb1ba	refs/remotes/pull/38315/merge	main	2568c7c26e6b90ac682edef6438554227a651453	-	-
+pr-38524	pull_request	062e7b497124b3baccc9f95910abf522ba043129	refs/remotes/pull/38524/merge	main	5684ee878e14fb0e8038c3218f76371490f064e9	-	-
+pr-40375	pull_request	5f6b9bf6781c3bd0ad8f678f751611e9f36bf60b	refs/remotes/pull/40375/merge	main	604373bcf09fef2b16262db7c7d97c82fc8f7c0f	-	-
+pr-40375-dev	pull_request	5f6b9bf6781c3bd0ad8f678f751611e9f36bf60b	refs/remotes/pull/40375/merge	dev	b5f50a480095a72c0d216c112379be48d0329f89	-	-

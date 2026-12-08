@@ -1,0 +1,6 @@
+variant	fetch_history_probe_args
+full	-
+blobless	--filter=blob:none --unshallow
+since60	--shallow-since=2026-10-09
+blobless-since60	--filter=blob:none --shallow-since=2026-10-09
+depth300	--depth=300
