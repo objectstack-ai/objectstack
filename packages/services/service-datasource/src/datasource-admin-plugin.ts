@@ -488,8 +488,12 @@ export class DatasourceAdminServicePlugin implements Plugin {
         } finally {
           this.doorWritesInFlight.delete(record.name);
         }
-        // The slot holds what the row holds: a position the save dropped is
-        // not registered back from the record in hand.
+        // The slot holds what the row holds. At each position the save
+        // dropped (a withheld credential it did not carry forward, which on a
+        // driver change is every credential position of the old driver), the
+        // value in hand is replaced by the record's served form: no key where
+        // the read withholds the slot, the stripped URL where the read rewrites
+        // it in place. `withoutPositions` replaces as well as removes.
         await metadata.register('datasource', record.name, withoutPositions(record, saved.droppedWithheldKeys));
         return saved;
       },

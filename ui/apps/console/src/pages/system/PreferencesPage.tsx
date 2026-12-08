@@ -25,6 +25,16 @@
  * interface and writes the column. The console remounts its pages under the
  * new language, so this page reads the stored value again and shows it.
  *
+ * "Use the deployment default" also forgets the language this browser cached
+ * for the person (objectstack#40297): the explicit choice, the server seed and
+ * the boot language, each still holding the language picked before. Left in
+ * place they decide every later boot, because an unset column applies nothing
+ * on its own (`useSignedInUserLocale`), and the every-boot localization read
+ * states the cached choice as its `Accept-Language`, so the server answers it
+ * back. Once they are gone the page asks the server what a person with no
+ * language of their own is served, caches that as the seed, and switches the
+ * interface to it, exactly as a boot of the emptied storage would.
+ *
  * @module
  */
 
@@ -47,13 +57,79 @@ import {
 } from '@object-ui/app-shell';
 import type { LandingPreference } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
-import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
+import {
+  LOCALE_SEED_STORAGE_KEY,
+  LOCALE_STORAGE_KEY,
+  cacheLanguageSeed,
+  readStoredLanguage,
+  resolveBootstrapLanguage,
+  resolveBuiltInLanguage,
+  useObjectTranslation,
+} from '@object-ui/i18n';
 import { useAdapter, extractWriteErrorMessage } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { resolveFieldAffordance } from '@object-ui/core';
+import { sharedGetJson } from '@object-ui/types';
+import { loadPreferredLocale, meLocalizationInit } from '../../languageSeed';
 
 /** The stored column as the list carries it: a table tag, or `null` when unset. */
 type StoredLocale = string | null;
+
+/** The server origin every console read goes to, as `main.tsx` spells it. */
+const SERVER_BASE = (import.meta.env.VITE_SERVER_URL || '').replace(/\/+$/, '');
+
+/**
+ * The keys this browser caches a person's language under: the explicit choice
+ * and the server seed (`@object-ui/i18n`), and the language the last load
+ * booted in (`os:boot:lang`, which `main.tsx` keeps for `index.html`'s
+ * parse-time reads and writes again on every later language switch).
+ */
+const CACHED_LANGUAGE_KEYS = [LOCALE_STORAGE_KEY, LOCALE_SEED_STORAGE_KEY, 'os:boot:lang'] as const;
+
+/**
+ * Forget the language this browser cached for the person, and return what puts
+ * it back. Blocked storage holds nothing to forget and nothing to restore.
+ */
+function forgetCachedLanguage(): () => void {
+  const kept: Array<[string, string]> = [];
+  try {
+    for (const key of CACHED_LANGUAGE_KEYS) {
+      const value = window.localStorage.getItem(key);
+      if (value !== null) kept.push([key, value]);
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage blocked: nothing was cached.
+  }
+  return () => {
+    try {
+      for (const [key, value] of kept) window.localStorage.setItem(key, value);
+    } catch {
+      // Storage blocked: nothing to put back.
+    }
+  };
+}
+
+/**
+ * Ask the server what this person is served now that they have no language of
+ * their own, through the request a boot with no choice sends, and cache the
+ * answer as the seed. `false` when the answer says nothing about this person
+ * (signed out). Rejects when the read fails.
+ *
+ * Its own request, never one already in flight: a request that left before
+ * the column was cleared answers the old language (`sharedGetJson` does not
+ * share a request that carries a signal).
+ */
+async function refreshLanguageSeed(): Promise<boolean> {
+  const preferred = await loadPreferredLocale(SERVER_BASE);
+  const json = await sharedGetJson<{ authenticated?: boolean; locale?: string | null }>(
+    `${SERVER_BASE}/api/v1/auth/me/localization`,
+    { ...meLocalizationInit(preferred), signal: new AbortController().signal },
+  );
+  if (json?.authenticated === false) return false;
+  cacheLanguageSeed(json?.locale);
+  return true;
+}
 
 export function PreferencesPage() {
   const { t } = useObjectTranslation();
@@ -74,7 +150,7 @@ export function PreferencesPage() {
 }
 
 function AccountLanguageCard() {
-  const { t } = useObjectTranslation();
+  const { t, language, changeLanguage } = useObjectTranslation();
   const { user } = useAuth();
   const adapter = useAdapter();
   const perms = usePermissions();
@@ -137,15 +213,28 @@ function AccountLanguageCard() {
   const useDeploymentDefault = () =>
     confirmUnsavedLeave(async () => {
       setBusy(true);
+      // Forgotten BEFORE the write: the write re-runs the every-boot
+      // localization read, which states a cached choice as its
+      // `Accept-Language` and would cache the old language as the seed again.
+      const restoreCachedLanguage = forgetCachedLanguage();
       try {
         // `null`, not `''`: an unset column is the documented "use the
         // deployment default".
         await adapter.update('sys_user', userId, { locale: null });
         setStored(null);
       } catch (err) {
+        restoreCachedLanguage();
         toast.error(t('form.saveError', { defaultValue: 'Failed to save' }), {
           description: extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err)),
         });
+        setBusy(false);
+        return;
+      }
+      try {
+        await followDeploymentLanguage(language, changeLanguage);
+      } catch (err) {
+        // The caches stay empty, so the next boot asks the server.
+        console.warn('[preferences] Could not read the deployment language:', err);
       } finally {
         setBusy(false);
       }
@@ -188,6 +277,26 @@ function AccountLanguageCard() {
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Switch the interface to the language a person with no language of their own
+ * is served, once the column is cleared and the caches are forgotten: the
+ * language a boot of that storage resolves (`resolveBootstrapLanguage`, now
+ * the fresh seed). The switch persists itself as an explicit choice, as every
+ * switch does, so that choice is forgotten again after it: it is nobody's.
+ */
+async function followDeploymentLanguage(current: string, changeLanguage: (lang: string) => Promise<void>) {
+  if (!(await refreshLanguageSeed())) return;
+  const target = resolveBootstrapLanguage({ hasLoader: true });
+  if (current === target) return;
+  await changeLanguage(target);
+  if (readStoredLanguage() !== target) return; // a pick made meanwhile is the person's to keep
+  try {
+    window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+  } catch {
+    // Storage blocked: nothing was persisted either.
+  }
 }
 
 const LANDINGS = [

@@ -167,6 +167,32 @@ describe('ForgotPasswordForm — success screen on a deployment that sends no ma
     expect(screens[0]).not.toContain('@example.com');
   });
 
+  it('gives the administrator, who has no one to ask, the server-side reset command', async () => {
+    const getConfig = noMail();
+    renderWithConfig(getConfig);
+    await waitFor(() => expect(getConfig).toHaveBeenCalled());
+    await submit('owner@example.com');
+
+    const recovery = await screen.findByTestId('forgot-password-admin-recovery');
+    expect(recovery.textContent).toMatch(/administrator/);
+    expect(recovery.querySelector('code')?.textContent).toBe('objectstack user set-password <your email>');
+    // The command names a placeholder, never the typed address.
+    expect(recovery.textContent).not.toContain('owner@example.com');
+  });
+
+  it('uses caller-supplied translated labels for the administrator line', async () => {
+    const getConfig = noMail();
+    renderWithConfig(getConfig, {
+      labels: { noDeliveryAdminHint: 'ADMIN HINT', noDeliveryAdminCommand: 'ADMIN COMMAND' },
+    });
+    await waitFor(() => expect(getConfig).toHaveBeenCalled());
+    await submit('someone@example.com');
+
+    const recovery = await screen.findByTestId('forgot-password-admin-recovery');
+    expect(recovery.textContent).toContain('ADMIN HINT');
+    expect(recovery.querySelector('code')?.textContent).toBe('ADMIN COMMAND');
+  });
+
   it('uses caller-supplied translated labels for the no-delivery screen', async () => {
     const getConfig = noMail();
     renderWithConfig(getConfig, {
@@ -192,6 +218,7 @@ describe('ForgotPasswordForm — success screen on a deployment that sends no ma
     expect(await screen.findByText('Check your email')).toBeTruthy();
     expect(screen.getByText(/We've sent a password reset link to someone@example.com/)).toBeTruthy();
     expect(screen.queryByText("A reset link can't be emailed here")).toBeNull();
+    expect(screen.queryByTestId('forgot-password-admin-recovery')).toBeNull();
   });
 });
 

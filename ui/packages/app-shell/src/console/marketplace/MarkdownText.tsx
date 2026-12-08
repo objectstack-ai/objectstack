@@ -6,6 +6,10 @@
  *   • Blank-line-separated paragraphs
  *   • `- ` / `* ` bulleted lists (single level)
  *   • `1. ` numbered lists (single level)
+ *   • A list item's wrapped lines: a following non-blank line indented at
+ *     least to the item's text (2 spaces under `- ` / `* `, 3 under `1. `,
+ *     4 under `10. `) that starts no new item or other block continues the
+ *     item, joined by a space. A blank line still ends the list.
  *   • `**bold**`, `*italic*`, `` `code` ``, `[text](url)` inline
  *   • `![alt](src)` images, linked or not: drawn only from an absolute
  *     `https:` URL, else left out (a repository-relative path such as
@@ -91,6 +95,52 @@ function isTableStart(lines: string[], i: number): boolean {
 /** A line that opens a heading, a fence, a quote or a rule, which ends a table. */
 function startsOtherBlock(line: string): boolean {
   return /^#{1,3}\s+/.test(line) || line.startsWith('```') || QUOTE_LINE.test(line) || THEMATIC_BREAK.test(line);
+}
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+const BULLET_ITEM = /^[-*]\s+/;
+const NUMBERED_ITEM = /^\d+\.\s+/;
+
+/** A line's leading indent in columns, a tab reaching the next multiple of 4. */
+function indentWidth(line: string): number {
+  let width = 0;
+  for (const ch of line) {
+    if (ch === ' ') width++;
+    else if (ch === '\t') width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
+/**
+ * The run of list items starting at `lines[start]`, each joined with its
+ * wrapped lines. `width` is the indent a wrapped line needs for the item it
+ * follows: the marker and one space. A line that starts a new item (of either
+ * kind, at any indent) or another block is never a continuation, so this
+ * stays a single-level list.
+ */
+function collectListItems(
+  lines: string[],
+  start: number,
+  marker: RegExp,
+  width: (line: string) => number,
+): { items: string[]; next: number } {
+  const items: string[] = [];
+  let i = start;
+  while (i < lines.length && marker.test(lines[i])) {
+    const need = width(lines[i]);
+    const parts = [lines[i].replace(marker, '')];
+    i++;
+    while (i < lines.length && lines[i].trim() && indentWidth(lines[i]) >= need) {
+      const rest = lines[i].trim();
+      if (BULLET_ITEM.test(rest) || NUMBERED_ITEM.test(rest) || startsOtherBlock(rest) || htmlBlockRule(rest)?.interruptsParagraph) break;
+      parts.push(rest);
+      i++;
+    }
+    items.push(parts.join(' '));
+  }
+  return { items, next: i };
 }
 
 function tableAlign(cell: string): TableAlign {
@@ -239,24 +289,18 @@ function parseBlocks(src: string): Block[] {
       continue;
     }
 
-    // Bullet list
-    if (/^[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*]\s+/, ''));
-        i++;
-      }
+    // Bullet list: a wrapped line needs 2 spaces (`- `).
+    if (BULLET_ITEM.test(line)) {
+      const { items, next } = collectListItems(lines, i, BULLET_ITEM, () => 2);
+      i = next;
       blocks.push({ type: 'ul', items });
       continue;
     }
 
-    // Numbered list
-    if (/^\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s+/, ''));
-        i++;
-      }
+    // Numbered list: a wrapped line needs the marker's width plus one (`1. ` is 3).
+    if (NUMBERED_ITEM.test(line)) {
+      const { items, next } = collectListItems(lines, i, NUMBERED_ITEM, (l) => /^\d+\./.exec(l)![0].length + 1);
+      i = next;
       blocks.push({ type: 'ol', items });
       continue;
     }

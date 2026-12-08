@@ -113,14 +113,16 @@ const UNCATEGORIZED_LANE = 'Uncategorized'
  * expanded reference (a lookup, user or master-detail value the board fetched
  * with `$expand`) by its foreign key, never by `String(value)`, which is the
  * same `"[object Object]"` for every target. A
- * missing value, and an expanded record with no key, sit in the no-value lane;
- * any other value keeps the key it always had. This one key buckets, sorts,
- * counts and tracks the collapsed set; the heading is drawn from it.
+ * missing value, a stored empty text (`''`) and an expanded record with no key
+ * sit in the no-value lane, as a column lane puts them in one lane
+ * (`laneKeyOf` keys all three `''`) and as the swimlane read counts them in
+ * one group (objectstack#38261); any other value keeps the key it always had.
+ * This one key buckets, sorts, counts and tracks the collapsed set; the
+ * heading is drawn from it.
  */
 function swimlaneKeyOf(value: unknown): string {
-  if (value == null) return UNCATEGORIZED_LANE
   const key = laneKeyOf(value)
-  return key === '' && typeof value === 'object' ? UNCATEGORIZED_LANE : key
+  return key === '' ? UNCATEGORIZED_LANE : key
 }
 
 /**
@@ -903,8 +905,9 @@ function swimlaneCountIsWhole(
  * objectstack#37844 — a swimlane row's whole count from the swimlane read
  * (`KanbanBoardProps.swimlaneCounts`), or `null` where it gives none and the
  * row falls back to its cards (`swimlaneCountIsWhole`). The no-value row
- * (`UNCATEGORIZED_LANE`) reads the read's no-value group (`''`); a row keyed
- * `''` (a stored empty text) shares that group with it, so it reads none. A
+ * (`UNCATEGORIZED_LANE`) reads the read's no-value group (`''`), which holds
+ * the records with no value and those storing an empty text, the same records
+ * the row draws (`swimlaneKeyOf`). A
  * row the whole answer names no group for holds no record of the query when it
  * draws no card, and is a floor when it draws some (a write landed between the
  * two reads).
@@ -915,7 +918,6 @@ function swimlaneRowCount(
   cards: number,
 ): { count: number; atLeast: boolean } | null {
   if (!swimlaneCounts) return null
-  if (lane === '') return null
   return wholeLaneCount(swimlaneCounts, lane === UNCATEGORIZED_LANE ? '' : lane, cards)
 }
 

@@ -25,6 +25,9 @@
    - 兜底:分类器拒区写的项目,维护者在项目时间线写一句常设授权,协调者开每区时附该消息(服务端复制);⛔ 不逐区写。
 4. W0:各区首小时交席位关/并/改级/呈裁清单,同时开首张卡(p0/p1 先)。
    - 清单经维护者过目后落笔:定级照 `filing-gate.md`(自分诊例外住 `triage-duties.md`)。
+5. 区开张及维护者每改其范围,席位在座位贴记范围记录,该区最新一条为准:签名首行后 `Zone scope: <区>`、`Scope-words:`(维护者原话逐字加出处)、`Scope-match:`(标签、`parent:`、`card:`,写法住 `zone-scope.mjs` 头部)。
+   - 取值只住记录,⛔ 不写进技能;无记录的在开区先补记(引既有原话)再认领。
+   - 「加速」「开新区」只加并发或加区,⛔ 不放宽范围;放宽须新记录带其原话。
 
 ## 区内规则
 
@@ -37,7 +40,7 @@
 - 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后(p1/p2 卡遇拆分 PR 除外),3 补前提重跑。
 - 区排卡于未合 PR 后(重叠 exit 1、`Pre-claim deps:` 未合、串行队)⇒ 收轮前现读所等各 PR:已合即重跑三查认领;未合而属本区者同轮确保已 `subscribe_pr_activity`,合并或关单事件醒区;他区他席的 PR ⛔ 不订(一 PR 只一会话收事件),写进座位贴串行队交席;⛔ 派完即停不算等。
 - 认领加宽:补 `Claim amendment` 前重跑 `check-handover.mjs --inflight --paths=PATH[,PATH…] --card=N`(只填新增文件与本卡号);无交即补;撞他人认领 ⇒ 该部分排其后(`Notify: serial`)或拆成带 `Blocked-by:` 的卡,⛔ 不越过;拆分认领 ⛔ 不挡 p1/p2 卡,拆分让行。
-- 认领照 `execution-duties.md` 派发原子对与〈定档〉,`Claim:` 带 `Area: <区>` 行。
+- 认领照 `execution-duties.md` 派发原子对与〈定档〉,`Claim:` 带 `Area: <区>`、`Scope-record: OWNER/NAME#issuecomment-ID`、`Grade:`(卡现 `priority:*`,无则 `none`);`label-write.mjs` 比对记录与卡现标签、父单,不覆盖、缺行或记录已旧即零写拒,卡入维护者待选。
 - 认领后回读(SKILL.md 标签写四步)只查 `pm:dispatched` 与 assignee,缺即重挂;首推即开 draft PR。
 - 认领前照 `dispatch-runbook.md` 派发前置核前提;开线程请求交席位攒批(`coordinator.md` 三)。
 - 写码与开发期读码全经 `os-dev` 等子代理(一卡或一组耦合卡,文件面不相交)。
@@ -54,7 +57,7 @@
 - 受管面与超 3000 行 PR 区 ⛔ 不落,交席位;席照 SKILL.md〈路径分叉〉①–④ 一笔交棒。
 - 席位每轮照 `execution-duties.md` 四件套行复查全部已 PASS 受管 PR。
 - 性能卡与 PR 提速数字只引已过 L1 的 bench PR 读数;⛔ 不引估算或未过 L1 本地测量。
-- 席只裁路由(拆并延、归区;区边界扩缩并释放,重写租约表为记);改可见行为或解读 ADR 照 SKILL.md〈升级与决策〉呈维护者。
+- 席只裁路由(拆并延、归区;区边界扩缩并释放,重写租约表为记);改可见行为或解读 ADR 照 SKILL.md〈升级与决策〉呈维护者;自起达档分析四触发照 `decision-analysis.md`。
 - 卡碰租约外文件 ⇒ 区交席位;席三选一:扩区;该区只认领此卡(文件级 `File surface:`,`check-handover.mjs --inflight` 复查);转他席。⛔ 不呈维护者、不起评审,只留否决窗口。
 - 租约外是共享热文件(如 `packages/core`)⇒ 默认逐卡认领、租约路径不动。
 - 两卡排同一超 2,000 行源文件 ⇒ 席立其拆分卡,`Blocked-by:` 同文件 p1/p2 卡与其上 open PR,余卡排其后;严重拖累车队效率须即拆者,席写实测代价呈维护者。拆分取状态归属形:模块自有状态、构造器收窄依赖,原文件成组合根、公开方法一行委托,无 host 块,签名与文档注释各一份;先交席审状态归属图,再一状态簇一 PR 带行为测试;纯移动 facade 形仅凭维护者明令,已成 facade 者 `facade-delegation-registry.json` 行照留。
