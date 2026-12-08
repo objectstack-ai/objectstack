@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#38667] The Plugin Extension API: trigger bindings and activation, connectors and their providers, the resolvers a host attaches, and the node-type vocabulary: the bodies of
+ * [#38667] The Plugin Extension API: trigger bindings and activation, connectors and their providers, and the resolvers a host attaches: the bodies of
  * `resolveTriggerBinding`, `activateFlowTrigger`, `triggerRun`,
  * `deactivateFlowTrigger`, `getActiveTriggerBindings`,
  * `assertSameOriginOrFree`, `connectorInstance`, `resolveConnectorAction`,
@@ -9,11 +9,13 @@
  * `organizationLocale`, `getConnectorOrigin`, `getConnectorDegradedReason`,
  * `getConnectorDegradedHold`, `registerConnectorProvider`,
  * `unregisterConnectorProvider`, `getRegisteredConnectorProviders`,
- * `getConnectorDescriptors`, `getRegisteredNodeTypes`, `getActionDescriptors`,
- * `getRegisteredTriggerTypes`, `knownNodeTypes`, `getUnknownNodeTypeAudit`,
- * `sealNodeTypeVocabulary`, `getSealedNodeTypeVocabulary`,
- * `warnUnknownNodeTypes`
- * moved out of `engine.ts` whole.
+ * `getConnectorDescriptors`, `getRegisteredTriggerTypes`
+ * moved out of `engine.ts` whole. [#38905 item 3] The node-type vocabulary's
+ * bodies (`getRegisteredNodeTypes`, `getActionDescriptors`, `knownNodeTypes`,
+ * `getUnknownNodeTypeAudit`, `sealNodeTypeVocabulary`,
+ * `getSealedNodeTypeVocabulary`, `warnUnknownNodeTypes`) left this facet for
+ * `ExtensionsModule` in `engine-extensions.ts`, which owns the state they read;
+ * the bodies here join that module in the cluster's second half.
  *
  * A MOVE, not a redesign. {@link ExtensionsFacet} is a stateless facet of
  * `AutomationEngine`: each static method of it is the body of the
@@ -38,7 +40,6 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { type ActionDescriptor, FLOW_STRUCTURAL_NODE_TYPES } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
 import { scheduledWorkDisabledReason } from '@objectstack/types';
 import type {
@@ -57,20 +58,20 @@ import type {
     RegisteredConnector,
     ConnectorHold,
 } from './engine-extension-contracts.js';
-import type { UnknownNodeTypeAuditEntry } from './engine-run-log.js';
 import { isTimeTriggeredKind } from './engine-registration.js';
 import type { AutomationEngine } from './engine.js';
 import type { DispatchModule } from './engine-dispatch.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link ExtensionsFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
- * assigns.
+ * of them, and no other. Each is typed AS the member it reads (an indexed
+ * access on its class), so a change to a member's signature is a change here
+ * too: a member of the engine is typed off `AutomationEngine`, and
+ * `readScheduledWorkPolicy`, which the dispatch module owns (#38905 item 2), is
+ * typed off `DispatchModule`. Every member is `readonly`: none of them is a
+ * field a body assigns.
  */
 export interface ExtensionsHost {
-    readonly actionDescriptors: AutomationEngine['actionDescriptors'];
     readonly boundFlowTriggers: AutomationEngine['boundFlowTriggers'];
     readonly connectorInstance: AutomationEngine['connectorInstance'];
     readonly connectorProviders: AutomationEngine['connectorProviders'];
@@ -90,14 +91,10 @@ export interface ExtensionsHost {
     readonly flowSlotName: AutomationEngine['flowSlotName'];
     readonly flowSlots: AutomationEngine['flowSlots'];
     readonly flows: AutomationEngine['flows'];
-    readonly getUnknownNodeTypeAudit: AutomationEngine['getUnknownNodeTypeAudit'];
     readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'];
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
-    readonly knownNodeTypes: AutomationEngine['knownNodeTypes'];
     readonly logger: AutomationEngine['logger'];
     readonly loneSharedFlowKey: AutomationEngine['loneSharedFlowKey'];
-    readonly nodeExecutors: AutomationEngine['nodeExecutors'];
-    nodeTypeVocabularySealed: AutomationEngine['nodeTypeVocabularySealed'];
     readonly organizationLocaleResolver: AutomationEngine['organizationLocaleResolver'];
     readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
     readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'];
@@ -106,8 +103,6 @@ export interface ExtensionsHost {
     readonly sharedSlotTriggerWarned: AutomationEngine['sharedSlotTriggerWarned'];
     readonly triggerRun: AutomationEngine['triggerRun'];
     readonly triggers: AutomationEngine['triggers'];
-    readonly unknownNodeTypes: AutomationEngine['unknownNodeTypes'];
-    readonly warnUnknownNodeTypes: AutomationEngine['warnUnknownNodeTypes'];
 }
 
 /** The bodies of the "The Plugin Extension API" members of `AutomationEngine`: a stateless facet, called by the class's stubs. */
@@ -618,79 +613,8 @@ export class ExtensionsFacet {
         }));
     }
 
-    /** The body of `AutomationEngine#getRegisteredNodeTypes`; the method's docblock there is its contract. */
-    static getRegisteredNodeTypes(this: Pick<ExtensionsHost, 'nodeExecutors'>): string[] {
-        return [...this.nodeExecutors.keys()];
-    }
-
-    /** The body of `AutomationEngine#getActionDescriptors`; the method's docblock there is its contract. */
-    static getActionDescriptors(this: Pick<ExtensionsHost, 'actionDescriptors'>): ActionDescriptor[] {
-        return [...this.actionDescriptors.values()];
-    }
-
     /** The body of `AutomationEngine#getRegisteredTriggerTypes`; the method's docblock there is its contract. */
     static getRegisteredTriggerTypes(this: Pick<ExtensionsHost, 'triggers'>): string[] {
         return [...this.triggers.keys()];
-    }
-
-    /**
-     * The node-type vocabulary this engine can validate against (ADR-0018).
-     * A type is known if it is structural (start/end), has a registered
-     * executor, or has a published action descriptor.
-     */
-    static knownNodeTypes(this: Pick<ExtensionsHost, 'actionDescriptors' | 'nodeExecutors'>): Set<string> {
-        return new Set<string>([
-            ...FLOW_STRUCTURAL_NODE_TYPES,
-            ...this.nodeExecutors.keys(),
-            ...this.actionDescriptors.keys(),
-        ]);
-    }
-
-    /** The body of `AutomationEngine#getUnknownNodeTypeAudit`; the method's docblock there is its contract. */
-    static getUnknownNodeTypeAudit(this: Pick<ExtensionsHost, 'flows' | 'isFlowEnabled' | 'knownNodeTypes' | 'unknownNodeTypes'>): UnknownNodeTypeAuditEntry[] {
-        const known = this.knownNodeTypes();
-        const audit: UnknownNodeTypeAuditEntry[] = [];
-        for (const [flowName, flow] of this.flows) {
-            if (!this.isFlowEnabled(flowName)) continue;
-            const unknownTypes = this.unknownNodeTypes(flow, known);
-            if (unknownTypes.length > 0) {
-                audit.push({ flowName, unknownTypes, knownTypes: [...known] });
-            }
-        }
-        return audit;
-    }
-
-    /** The body of `AutomationEngine#sealNodeTypeVocabulary`; the method's docblock there is its contract. */
-    static sealNodeTypeVocabulary(this: Pick<ExtensionsHost, 'getUnknownNodeTypeAudit' | 'nodeTypeVocabularySealed' | 'warnUnknownNodeTypes'>): UnknownNodeTypeAuditEntry[] {
-        const alreadySealed = this.nodeTypeVocabularySealed;
-        this.nodeTypeVocabularySealed = true;
-        const audit = this.getUnknownNodeTypeAudit();
-        if (!alreadySealed) {
-            for (const entry of audit) this.warnUnknownNodeTypes(entry);
-        }
-        return audit;
-    }
-
-    /** The body of `AutomationEngine#getSealedNodeTypeVocabulary`; the method's docblock there is its contract. */
-    static getSealedNodeTypeVocabulary(this: Pick<ExtensionsHost, 'knownNodeTypes' | 'nodeTypeVocabularySealed'>): string[] | undefined {
-        return this.nodeTypeVocabularySealed ? [...this.knownNodeTypes()].sort() : undefined;
-    }
-
-    /** One warning per flow, shared by the boot audit and the post-seal path. */
-    static warnUnknownNodeTypes(this: Pick<ExtensionsHost, 'logger'>, entry: UnknownNodeTypeAuditEntry): void {
-        // #6654 — the unknown type names are FLOW-AUTHOR metadata and the
-        // registered vocabulary is plugin-supplied (neither is
-        // schema-constrained against newlines), so both lists ride the
-        // structured slot, never the message; see `forgetSuspendedRun`'s
-        // catch for the full mechanism (#6299). The "no registered executor
-        // or descriptor" phrase is load-bearing — tests and log filters count
-        // per-flow findings by it. #4632: FUNCTIONAL — stays `warn`.
-        this.logger.warn(
-            `Flow '${entry.flowName}' references node type(s) with no registered executor or descriptor — ` +
-                `the unknown type names and the registered vocabulary are in this record's meta. Every plugin ` +
-                `has started, so nothing will register them now — these nodes fail at execution time with ` +
-                `NO_EXECUTOR. Install/enable the plugin that contributes them.`,
-            { unknownTypes: entry.unknownTypes, knownTypes: entry.knownTypes },
-        );
     }
 }

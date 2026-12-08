@@ -4209,8 +4209,6 @@ const zhHant = {
   layout: {
     appSwitcher: {
       switchApplication: '切換應用',
-      currentApp: '當前應用',
-      otherApps: '其他應用',
       yourApps: '你的應用',
       searchApps: '搜尋應用…',
       noAppsMatch: '沒有匹配的應用',

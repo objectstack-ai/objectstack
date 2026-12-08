@@ -13,6 +13,10 @@
  * in the published `.d.ts`) and calls the body with a {@link RunResumeHost}
  * literal holding exactly the members the body reads. An async method's stub
  * is no longer `async`: it returns the promise the moved function makes.
+ *
+ * [#38905 item 3] `settleUnresumableSuspension` reads the node-type
+ * vocabulary's seal, so `ExtensionsModule` (./engine-extensions.ts), which
+ * owns it, is the one that calls that body.
  */
 
 import { withFlowRunSlot } from './flow-slots.js';
@@ -60,20 +64,23 @@ import {
     type SuspendedRun,
     type SuspensionReleaseReason,
 } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error: an engine member off
+ * `AutomationEngine`, and a member the node-type registry owns (#38905 item 3)
+ * off `ExtensionsModule`. Each function takes the `Pick` of the members its
+ * own body reads, and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
- * `await`. Four fields go through a getter, because a method reassigns each:
+ * `await`. Three fields go through a getter, because a method reassigns each:
  * `store` (`setSuspendedRunStore`), `userGrantsResolver`
- * (`setUserGrantsResolver`), `recordExpander` (`setRecordExpander`) and
- * `nodeTypeVocabularySealed` (`sealNodeTypeVocabulary`). Each read in the body
- * reads the engine's current value, as it did through `this`.
+ * (`setUserGrantsResolver`) and `recordExpander` (`setRecordExpander`). Each
+ * read in the body reads the engine's current value, as it did through `this`.
+ * `nodeTypeVocabularySealed` goes by value: `settleUnresumableSuspension` reads
+ * it once, before its first `await`.
  */
 export interface RunResumeHost {
     readonly seedRunGrants: AutomationEngine['seedRunGrants'];
@@ -89,7 +96,7 @@ export interface RunResumeHost {
     readonly resolveResumeAuthority: AutomationEngine['resolveResumeAuthority'];
     readonly resolveDeclaredResumeAuthority: AutomationEngine['resolveDeclaredResumeAuthority'];
     readonly getRun: AutomationEngine['getRun'];
-    readonly resolveCanonicalDescriptor: AutomationEngine['resolveCanonicalDescriptor'];
+    readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'];
     readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
     readonly store: AutomationEngine['store'];
     readonly suspendedRuns: AutomationEngine['suspendedRuns'];
@@ -98,16 +105,16 @@ export interface RunResumeHost {
     readonly journalConsumedSuspension: AutomationEngine['journalConsumedSuspension'];
     readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
     readonly recordLog: AutomationEngine['recordLog'];
-    readonly nodeTypeVocabularySealed: AutomationEngine['nodeTypeVocabularySealed'];
+    readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
     readonly claimAdvance: AutomationEngine['claimAdvance'];
     readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
     readonly failSuspendedRun: AutomationEngine['failSuspendedRun'];
     readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
-    readonly releaseSuspension: AutomationEngine['releaseSuspension'];
+    readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
     readonly subflowParentStrands: AutomationEngine['subflowParentStrands'];
     readonly resuming: AutomationEngine['resuming'];
     readonly flows: AutomationEngine['flows'];
-    readonly settleUnresumableSuspension: AutomationEngine['settleUnresumableSuspension'];
+    readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: AutomationEngine['creditChildRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly watchLateBranches: AutomationEngine['watchLateBranches'];
@@ -115,7 +122,7 @@ export interface RunResumeHost {
     readonly refuseInvalidScreenInput: AutomationEngine['refuseInvalidScreenInput'];
     readonly cloneVariablesAtPause: AutomationEngine['cloneVariablesAtPause'];
     readonly resolveDecisionSegmentContext: AutomationEngine['resolveDecisionSegmentContext'];
-    readonly executeNode: AutomationEngine['executeNode'];
+    readonly executeNode: ExtensionsModule['executeNode'];
     readonly traverseNext: AutomationEngine['traverseNext'];
     readonly bubbleToParent: AutomationEngine['bubbleToParent'];
     readonly finishRefusedRun: AutomationEngine['finishRefusedRun'];
@@ -1080,7 +1087,7 @@ export async function resolveResumeTarget(
     return unrecovered === undefined ? { flow, node } : { flow, node, unrecovered };
 }
 
-/** The body of {@link AutomationEngine.settleUnresumableSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.settleUnresumableSuspension}, moved unedited; that method's docblock is its contract. */
 export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nodeTypeVocabularySealed' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog' | 'logger'>, run: SuspendedRun, cause: string): Promise<AutomationResult> {
     const refusal: AutomationResult = { success: false, code: 'RUN_NOT_FOUND', error: cause };
     if (!this.nodeTypeVocabularySealed) return refusal;

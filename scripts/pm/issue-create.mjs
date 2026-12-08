@@ -78,6 +78,24 @@
  * instead of the fleet's — and a second card if the run then executes
  * (`fleet-write/dispatch.mjs`'s no-run conformance pins every sender to this).
  *
+ * ## An `area:*` the North Star does not list is refused
+ *
+ * On a board `docs/NORTH-STAR.md` governs (`NORTH_STAR_REPOS`), every public
+ * card carries exactly one `area:*` label from its *Product areas* table. A
+ * `--label` set whose `area:*` labels are not exactly one of that table's is
+ * refused as usage (exit 2), dry run included, naming the labels the table
+ * lists: a retired or invented area (`area:auth`), or a second area. The
+ * table is read, only when an `area:*` label is present, by
+ * `first-touch-sweep.mjs`'s own reader (`northStarAreas`,
+ * `readNorthStarFile`), imported and ⛔ never copied, so the sweep and this
+ * door read one area list. They differ in the exclusions: the sweep's
+ * `offListArea` skips a card carrying `tracking`, `status:parked`,
+ * `pm:seat`, a run-record label or `security`, and this door asks the rule
+ * of every label set, so the door is the stricter of the two. No `area:*`
+ * at all passes: triage's first touch sets it. Another board passes
+ * untouched — cloud keeps its own areas. A table this checkout cannot read
+ * is PREREQUISITE NOT MET (exit 3), never a refusal that passes.
+ *
  * ## A retired lane alias is written as its lane
  *
  * A `--label` naming a retired lane spelling (`domain:engine`, `domain:services`,
@@ -103,8 +121,10 @@
  *   0   created, and the read-back matched. The number and URL are printed;
  *       `--json` adds one JSON line on stdout.
  *   2   usage, or a refusal above.
- *   3   PREREQUISITE NOT MET — no token, the platform unreachable, or the
- *       credential rate-limit exhausted. Nothing was created.
+ *   3   PREREQUISITE NOT MET — no token, the platform unreachable, the
+ *       credential rate-limit exhausted, or the North Star area table
+ *       unreadable while an `area:*` label was given (a refusal of the
+ *       caller's own input beside it wins: exit 2). Nothing was created.
  *   4   created, and the READ-BACK DISAGREES. The number is printed.
  *   5   the platform refused (403 / 404 / 422 …). Its own sentence is printed.
  *   6   UNCONFIRMED — the dispatch was accepted and its run did not appear or
@@ -129,6 +149,7 @@ import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME } from './dispatch-gate
 import { EXIT_UNCONFIRMED, exitForResult, matchRunAnnotations, packRequest, parseRelayAnnotation, relayAnnotationMessage, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { KIND_ISSUE, KIND_RULE_AWAITING_MERGE_PR_ONLY, classifyHttp, refuseKindLabels } from './label-write.mjs';
+import { NORTH_STAR_AREA_RULE, NORTH_STAR_PATH, NORTH_STAR_REPOS, northStarAreas, readNorthStarFile } from './first-touch-sweep.mjs';
 import { EXIT_WRITE_PACE_REFUSED, isWriteMethod, noteResponse, paceWrite, releaseWriteLease } from './write-pace.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -198,11 +219,39 @@ function dedupe(values) {
 }
 
 /**
- * The plan: what will be sent, to which board, or why not. `read` is injected
- * so the self-test never touches a real file for its refusals.
+ * The North Star area rule on a new card's labels (header). Answers `null` (nothing to refuse), or
+ * `{ prerequisite, why }`: `prerequisite` true when the table could not be read, false when the labels break it.
+ * `readNorthStar` is injected so the self-test drives each answer; the table is read only when an `area:*` is given.
  */
-export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = process.env } = {}) {
+export function northStarAreaRefusal({ repo, labels, readNorthStar = readNorthStarFile }) {
+  if (!NORTH_STAR_REPOS.includes(String(repo).toLowerCase())) return null;
+  const own = (labels ?? []).filter((l) => String(l).toLowerCase().startsWith('area:'));
+  if (own.length === 0) return null;
+  let text;
+  try {
+    text = readNorthStar();
+  } catch (e) {
+    return { prerequisite: true, why: `PREREQUISITE NOT MET — ${NORTH_STAR_PATH} could not be read (${e?.message ?? 'read threw'}), so the area list that --label ${own.join(', ')} must come from is unknown` };
+  }
+  const parsed = northStarAreas(text);
+  if (!parsed.ok) return { prerequisite: true, why: `PREREQUISITE NOT MET — ${parsed.error}, so the area list that --label ${own.join(', ')} must come from is unknown` };
+  const lowered = own.map((l) => String(l).toLowerCase());
+  if (lowered.length === 1 && parsed.areas.includes(lowered[0])) return null;
+  const offList = own.filter((l) => !parsed.areas.includes(String(l).toLowerCase()));
+  const what = offList.length ? `--label ${offList.join(', ')} ${offList.length === 1 ? 'is' : 'are'} not a North Star area` : `the card would carry ${own.length} area:* labels (${own.join(', ')})`;
+  return {
+    prerequisite: false,
+    why: `${what} — ${NORTH_STAR_PATH}: 「${NORTH_STAR_AREA_RULE}」, from its table: ${parsed.areas.join(', ')}. Pass exactly one of them, or no area:* and let triage's first touch set it.`,
+  };
+}
+
+/**
+ * The plan: what will be sent, to which board, or why not. `read` is injected
+ * so the self-test never touches a real file for its refusals; `readNorthStar` likewise for the area table.
+ */
+export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = process.env, readNorthStar = readNorthStarFile } = {}) {
   const errors = [];
+  let prerequisite = 0;
   const resolved = opts.repo ? { repo: String(opts.repo).trim(), source: '--repo' } : resolveSweepRepo(env);
   const repo = resolved.repo;
   if (!REPO_SHAPE.test(repo)) errors.push(`the repo must be owner/name; got ${JSON.stringify(repo)} (from ${resolved.source})`);
@@ -260,12 +309,21 @@ export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = pr
   // The kind rule (label-write.mjs), asked of a new card's labels before any write, dry run included.
   const wrongKind = refuseKindLabels({ kind: KIND_ISSUE, add: labels, ref: 'the new card' });
   if (wrongKind) errors.push(wrongKind);
+  // The North Star area rule (header), asked of the labels as they will be sent, dry run included.
+  const area = northStarAreaRefusal({ repo, labels, readNorthStar });
+  if (area) {
+    errors.push(area.why);
+    if (area.prerequisite) prerequisite += 1;
+  }
   const assignees = dedupe(opts.assignees);
   const payload = { title: title ?? '', body: body ?? '' };
   if (labels.length) payload.labels = labels;
   if (assignees.length) payload.assignees = assignees;
-  return { ok: errors.length === 0, errors, repo, payload, laneRewrites: lanes.rewrites };
+  return { ok: errors.length === 0, errors, prerequisite, repo, payload, laneRewrites: lanes.rewrites };
 }
+
+/** The exit a refused plan takes: only an unreadable area table, with no refusal of the caller's own input beside it, is the environment's (3). */
+export const planRefusalExit = (plan) => (plan.prerequisite > 0 && plan.prerequisite === plan.errors.length ? EXIT_PREREQUISITE : EXIT_USAGE);
 
 /** What `--dry-run` prints: the whole request, nothing sent. */
 export function dryRunText(plan) {
@@ -487,8 +545,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the retired lane aliases: a domain:engine / services / cli / rest --label is sent as domain:server on either transport, the dry run and the read-back say so, a live domain:* label passes untouched, and nothing is refused': 8,
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
   'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes, or on the declared line where the host keeps none — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched':12,
+  "the North Star areas: on a board it governs, an area:* its table does not list, or a second one, is refused before any request by first-touch-sweep's own reader; one listed area, no area and another board pass, and an unreadable table is a prerequisite": 13,
 });
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 11;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -559,6 +618,52 @@ export async function selfTest() {
     t('no labels ⇒ no labels key at all, nothing invented', 'labels' in planFrom(parseArgs(['--title', 'x', '--body-file', 'body.md']), { read, env }).payload, false);
     t('an empty body is refused', planFrom(parseArgs(['--title', 'x', '--body-file', 'empty.md']), { read, env }).errors.some((e) => e.includes('body is empty')));
     t('a body carrying a stamp token is refused — that is post-stamped\'s contract', planFrom(parseArgs(['--title', 'x', '--body-file', 'stamped.md']), { read, env }).errors.some((e) => e.includes('{{NOW}}')));
+  }
+
+  // ── the North Star areas ──────────────────────────────────────────────────
+  battery("the North Star areas: on a board it governs, an area:* its table does not list, or a second one, is refused before any request by first-touch-sweep's own reader; one listed area, no area and another board pass, and an unreadable table is a prerequisite");
+  {
+    const TABLE = ['| Area | What it covers |', '|:--|:--|', '| `area:ai` AI | x |', '| Security (no label) | x |', '| `area:fleet` Fleet | x |', '| `area:cloud` Cloud | x |', '', 'prose'].join('\n');
+    const reads = [];
+    const star = (text = TABLE) => () => {
+      reads.push(1);
+      return text;
+    };
+    const OS = 'objectstack-ai/objectstack';
+    const areaPlan = (labels, { repo = OS, readNorthStar = star() } = {}) => planFrom(parseArgs(['--repo', repo, '--title', 'x', '--body-file', 'body.md', ...labels.flatMap((l) => ['--label', l])]), { read, env, readNorthStar });
+    t('⭐ one listed area plans, sent as given', [areaPlan(['area:fleet', 'pm:queue']).ok, areaPlan(['area:fleet', 'pm:queue']).payload.labels], [true, ['area:fleet', 'pm:queue']]);
+    const off = areaPlan(['area:auth', 'pm:queue']);
+    t('⛔ an area the table does not list is refused — usage, not a prerequisite', [off.ok, off.prerequisite], [false, 0]);
+    t('…the refusal names the label, quotes the North Star rule and lists the table\'s areas, Security\'s unlabelled row skipped', off.errors.some((e) => e.startsWith('--label area:auth is not a North Star area') && e.includes(NORTH_STAR_AREA_RULE) && e.includes('area:ai, area:fleet, area:cloud.')), true, off.errors.join(' | '));
+    const two = areaPlan(['area:fleet', 'area:cloud']);
+    t('⛔ two listed areas are refused: exactly one, never two', [two.ok, two.errors.some((e) => e.startsWith('the card would carry 2 area:* labels (area:fleet, area:cloud)'))], [false, true], two.errors.join(' | '));
+    t('⛔ a listed area beside an unlisted one names only the unlisted', areaPlan(['area:fleet', 'area:ops']).errors.some((e) => e.startsWith('--label area:ops is not')), true);
+    t('labels compare case-insensitively, as GitHub matches them', areaPlan(['AREA:Fleet']).ok, true);
+    reads.length = 0;
+    const throwing = () => {
+      throw new Error('ENOENT');
+    };
+    t('⭐ no area:* plans — triage\'s first touch sets it — and the table is NOT read', [areaPlan(['pm:queue'], { readNorthStar: throwing }).ok, areaPlan(['pm:queue']).ok, reads.length], [true, true, 0]);
+    t('⭐ another board passes untouched: its areas are not this table\'s', [areaPlan(['area:auth'], { repo: 'objectstack-ai/cloud', readNorthStar: throwing }).ok, reads.length], [true, 0]);
+    const unread = areaPlan(['area:fleet'], { readNorthStar: throwing });
+    const blank = areaPlan(['area:fleet'], { readNorthStar: star('no table here') });
+    t('⛔ an unreadable table, or one naming no area, with an area:* given is a PREREQUISITE refusal — never a pass', [unread.ok, unread.prerequisite, unread.errors[0]?.startsWith('PREREQUISITE NOT MET'), blank.ok, blank.prerequisite], [false, 1, true, false, 1]);
+    const unreadUnsigned = planFrom(parseArgs(['--repo', OS, '--title', 'x', '--body-file', 'unsigned.md', '--label', 'area:fleet']), { read, env, readNorthStar: throwing });
+    t('…which exits 3 alone, and 2 beside a refusal of the caller\'s own input; an off-list area is 2', [planRefusalExit(unread), planRefusalExit(unreadUnsigned), planRefusalExit(off)], [EXIT_PREREQUISITE, EXIT_USAGE, EXIT_USAGE]);
+    t('the checkout\'s own docs/NORTH-STAR.md, through the default reader: area:fleet plans, area:auth does not', [planFrom(parseArgs(['--repo', OS, '--title', 'x', '--body-file', 'body.md', '--label', 'area:fleet']), { read, env }).ok, planFrom(parseArgs(['--repo', OS, '--title', 'x', '--body-file', 'body.md', '--label', 'area:auth']), { read, env }).ok], [true, false]);
+    const own = readReal(SELF_PATH, 'utf8');
+    t('structural: the reader is first-touch-sweep.mjs\'s, imported — ⛔ never a second table parser here', /import \{[^}]*\bnorthStarAreas\b[^}]*\} from '\.\/first-touch-sweep\.mjs';/u.test(own) && !/function\s+(northStarAreas|readNorthStarFile)\b/u.test(own));
+    const areaDir = mkdtempSync(join(tmpdir(), 'issue-create-area-'));
+    try {
+      writeFileSync(join(areaDir, 'b.md'), `${SIG}\nA body.\n`, 'utf8');
+      const cli = spawnSync(process.execPath, [SELF_PATH, '--dry-run', '--repo', OS, '--title', 'Dry', '--body-file', join(areaDir, 'b.md'), '--label', 'area:auth'], {
+        encoding: 'utf8',
+        env: { ...process.env, OS_PM_WRITE_PACE_FILE: join(areaDir, 'pace.jsonl'), GITHUB_TOKEN: 'ghs_FixtureTokenNotRealAtAll0000000000000', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' },
+      });
+      t('⛔ the CLI refuses area:auth on a DRY RUN too — usage, named on stderr, nothing printed as sent, nothing paced', [cli.status, cli.stderr.includes('--label area:auth is not a North Star area'), cli.stdout.includes('NOTHING was sent'), existsSync(join(areaDir, 'pace.jsonl'))], [EXIT_USAGE, true, false, false], cli.stderr.slice(-300));
+    } finally {
+      rmSync(areaDir, { recursive: true, force: true });
+    }
   }
 
   // ── the analysis tier ─────────────────────────────────────────────────────
@@ -871,7 +976,7 @@ export async function selfTest() {
   }
   console.log(
     `✓ issue-create self-test: ${cases.length} cases pass across ${declared.length} batteries — prose from files and never argv, ` +
-      "one title source, a fake platform through every exit code, the relay run's annotation read first for the new number, a dry run that sends nothing, " +
+      "one title source, an area:* the North Star does not list refused, a fake platform through every exit code, the relay run's annotation read first for the new number, a dry run that sends nothing, " +
       'and both halves of the throttle around the one POST.',
   );
   selfTestReachedVerdict = true;
@@ -898,6 +1003,7 @@ const USAGE = [
   '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local.',
   `  On a host that keeps no session transcript, \`${TIER_DECLARED_LINE}\` directly under the`,
   '  analysis\'s `Served-tier:` line stands in for it (ruling 7471244792); beside --tier-evidence, or where a transcript is kept, refused.',
+  '  On the board docs/NORTH-STAR.md governs, the area:* labels must be exactly one its area table lists, or none.',
   `  Exits: 0 created and read back · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_READ_BACK_MISMATCH} read-back mismatch · ${EXIT_PLATFORM_REFUSAL} platform refused · ${EXIT_UNCONFIRMED} dispatched but UNCONFIRMED · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
 ].join('\n');
 
@@ -941,7 +1047,7 @@ export async function main(argv) {
   if (!plan.ok) {
     for (const e of plan.errors) console.error(`✗ issue-create: ${e}`);
     console.error('  Nothing was sent.');
-    return EXIT_USAGE;
+    return planRefusalExit(plan);
   }
   if (opts.dryRun) {
     console.log(dryRunText(plan));
