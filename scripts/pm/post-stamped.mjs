@@ -1008,6 +1008,7 @@ import { EXIT_UNCONFIRMED, packRequest, resolveRoute, sendFleetWrite, unconfirme
 import { MAX_BODY_BYTES, TRANSPORT_ENV } from './fleet-write/ops.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { isWriteMethod, noteResponse, paceWrite } from './write-pace.mjs';
+import { roundRecordLedgerRefusal, roundRecordWritesRefusal, roundRecordWritesText, withWriteLedger } from './round-open.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const API = 'https://api.github.com';
@@ -4280,6 +4281,9 @@ export function judgeBody(input, options = {}, nowMs = Date.now(), tool = 'post-
   // ⛔ Comments only: a mailbox knock IS a comment on the seat's mailbox PR.
   const triageKnock = options.mode === 'comment' ? triageContractReviewKnock(rendered.body) : null;
   if (triageKnock !== null) return { ok: false, rendered, text: triageContractReviewKnockText(triageKnock) };
+  // ⛔ Comments only: a triage round record carries the write ledger's `Writes:` line (`round-open.mjs`, which owns the grammar).
+  const roundWrites = options.mode === 'comment' ? roundRecordWritesRefusal(rendered.body) : null;
+  if (roundWrites !== null) return { ok: false, rendered, text: roundRecordWritesText(roundWrites, { tool }) };
   // ⛔ Bodies only: a VACANT seat post's ledger holds pointers, never obligations (#23396).
   const vacant = options.mode === 'body' ? vacantLedgerRefusals(rendered.body) : [];
   if (vacant.length > 0) return { ok: false, rendered, text: vacantLedgerRefusalText(vacant) };
@@ -4342,6 +4346,10 @@ const USAGE = [
   '  --assign LOGIN` folds the same comment; on a card already `pm:dispatched` (an amendment), `--add pm:dispatched`',
   '  alone, which sends the comment and moves nothing. Only on a route resolved `direct`, where that fold does not exist, is',
   '  the claim written here, with a note on stderr.',
+  '  A triage round record (the triage signature, then a `## R<n> round record` heading) is REFUSED without the',
+  '  write ledger\'s line, `Writes: N · refused: M (…)` as `round-open.mjs --writes` prints it; with PM_WRITE_LEDGER set,',
+  '  also when the line is not the ledger\'s reading at the moment of the write. With PM_WRITE_LEDGER set, every run',
+  '  appends one line to that ledger (`round-open.mjs`, the one writer).',
   '  The attribution footer is the caller\'s: its form differs by channel and act, so this tool adds none.',
   '',
   `  Exit: 0 written and stored · ${EXIT_USAGE} usage · ${EXIT_REFUSED} refused, nothing written ·`,
@@ -4389,6 +4397,13 @@ async function main(argv) {
     return EXIT_REFUSED;
   }
   const rendered = judged.rendered;
+  // The act's own half of the round record's line: with PM_WRITE_LEDGER set it must be the ledger's reading NOW, so it
+  // was pasted from the reader and no write slipped in after it. ⛔ Not in `judgeBody`: a preflight runs before the round's writes.
+  const ledgerMismatch = options.mode === 'comment' ? roundRecordLedgerRefusal(rendered.body) : null;
+  if (ledgerMismatch !== null) {
+    console.error(roundRecordWritesText(ledgerMismatch));
+    return EXIT_REFUSED;
+  }
 
   // The transport, decided and SAID before anything leaves. A dry run makes no
   // request, so a route that cannot be resolved is a note there, not a refusal.
@@ -4604,8 +4619,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
   'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, or on the declared line where the host keeps none, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 31,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
+  'the round\'s writes: a triage round record carries the write ledger\'s `Writes:` line, and every run under PM_WRITE_LEDGER appends its own line': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 30;
+const SELF_TEST_BATTERY_FLOOR = 31;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 let selfTestReachedVerdict = false;
@@ -6497,6 +6513,45 @@ export function selfTest() {
     }
   }
 
+  battery('the round\'s writes: a triage round record carries the write ledger\'s `Writes:` line, and every run under PM_WRITE_LEDGER appends its own line');
+  {
+    const TSIG = 'triage@hotlong · hotlong · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const REC = (extra) => `${TSIG}\n\n## R1686 round record\n\n{{NOW}} · main \`abc1234\`\n\n- **Mutex:** clear.\n${extra}`;
+    const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
+    const j = (body, mode = 'comment') => judgeBody(body, { mode, onNotice: () => {} }, NOW_MS);
+    t('⭐ a triage round record with no `Writes:` line is REFUSED on the one path, naming the reader to run', !j(REC('')).ok && j(REC('')).text.includes('round-open.mjs --writes') && j(REC('')).text.includes('Nothing was written'));
+    t('…a typed `Writes:` line the reader cannot read is refused too; the reader\'s own line passes', eq([j(REC('- **Writes:** 4, one refused')).ok, j(REC('Writes: 4 · refused: 1 (#40245 refused: parked and assigned)')).ok], [false, true]));
+    t('⛔ untouched: the same record in a card BODY, another lane\'s round record, and a triage comment that is no round record', eq([j(REC(''), 'body').ok, j(`repo:objectstack@os-bob · os-bob · session_01QSeKYmhU5KEj1nukYhp1Tg\n\n## R12 round record\n{{NOW}}`).ok, j(`${TSIG}\n\nTriage: lands in area:fleet · touched {{NOW}}`).ok], [true, true, true]));
+    const dir = mkdtempSync(join(tmpdir(), 'post-stamped-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      const env = { ...process.env, PM_WRITE_LEDGER: ledger, HTTPS_PROXY: '', https_proxy: '', GITHUB_TOKEN: '', GH_TOKEN: '' };
+      // A dry run on the record leg: refused or not, it never reaches a write — ablating the check must not send one.
+      const run = (body, dry = []) => {
+        writeFileSync(join(dir, 'b.md'), body, 'utf8');
+        return spawnSync(process.execPath, [SELF_PATH, ...dry, '--comment=1', '--repo=o/r', `--file=${join(dir, 'b.md')}`], { encoding: 'utf8', env });
+      };
+      const unsigned = run('Hello {{NOW}}\n');
+      const rows = () => {
+        try {
+          return readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        } catch {
+          return [];
+        }
+      };
+      const first = rows()[0] ?? {};
+      t('⭐ the ledger line: a refused comment appends tool, target, exit, class and the refusal\'s first line', eq([unsigned.status, rows().length, first.tool, first.target, first.exit, first.class, String(first.prescription).includes('REFUSED')], [EXIT_REFUSED, 1, 'post-stamped', 'o/r#1', EXIT_REFUSED, 'refused', true]));
+      const stale = run(REC('Writes: 0 · refused: 0'), ['--dry-run']);
+      t('⭐ with the ledger set, a round record whose line is not the ledger\'s reading is REFUSED (exit 2) naming both lines — and that refusal is booked too', eq([stale.status, stale.stderr.includes('is not the ledger\'s reading'), stale.stderr.includes('ledger: Writes: 1 · refused: 1'), rows().length], [EXIT_REFUSED, true, true, 2]));
+      t('…a dry run is booked dry, a command line that does not parse has no target', eq([ledgerSpec(['--dry-run', '--comment=3']).dryRun, ledgerSpec(['--comment=x']).target, ledgerSpec(['--comment=3', '--repo=o/r']).target], [true, null, 'o/r#3']));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const ownSource = readFileSync(SELF_PATH, 'utf8');
+    const entry = ownSource.slice(ownSource.lastIndexOf('if (isEntrypoint(import.meta.url))'));
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`) only AFTER the re-exec, whose child books its own line', /withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(entry) && entry.indexOf('const rearmed = rearmThroughProxy(') >= 0 && entry.indexOf('const rearmed = rearmThroughProxy(') < entry.indexOf('withWriteLedger(ledgerSpec') && !/function\s+withWriteLedger\b/u.test(ownSource));
+  }
+
   // The floor, evaluated last: a battery that stops running names itself here.
   const failed = cases.filter((c) => !c.ok);
   for (const c of cases) console.log(`  ${c.ok ? '✓' : '✗'} ${c.name}`);
@@ -6532,6 +6587,17 @@ export function selfTest() {
   return 0;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`). A function, ⛔ never a
+ * top-level constant: some exits are imported across the dispatch/post-stamped cycle and are not initialised at load. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'usage', [EXIT_REFUSED]: 'refused', [EXIT_PREREQUISITE_NOT_MET]: 'prerequisite', [EXIT_NOT_STORED]: 'not-stored', [EXIT_TOO_LARGE]: 'too-large', [EXIT_UNCONFIRMED]: 'unconfirmed' });
+
+/** The ledger line's target and dry-run flag for one command line: `owner/name#N`, or null when it does not parse. */
+export function ledgerSpec(argv, env = process.env) {
+  const parsed = parseOptions(argv);
+  const repo = parsed.ok ? parsed.options.repo ?? resolveSweepRepo(env).repo : null;
+  return { tool: 'post-stamped', argv, exits: ledgerExits(), dryRun: Boolean(parsed.ok && parsed.options.dryRun), target: parsed.ok ? `${repo}#${parsed.options.number}` : null };
+}
+
 if (isEntrypoint(import.meta.url)) {
   if (process.argv.includes('--self-test')) {
     const code = selfTest();
@@ -6549,8 +6615,10 @@ if (isEntrypoint(import.meta.url)) {
     // route's liveness read is a request — from a process whose fetch bypasses
     // HTTPS_PROXY it answers 401 for a live relay, the reading that once turned
     // a seat `direct`. Route resolution runs only behind the re-exec.
+    // The re-exec child appends the write-ledger line (it holds the output); this process appends one only for a run it makes itself.
     const rearmed = rearmThroughProxy(process.argv.slice(2));
     if (rearmed !== null) process.exit(rearmed);
-    main(process.argv.slice(2)).then((code) => process.exit(code));
+    const argv = process.argv.slice(2);
+    withWriteLedger(ledgerSpec(argv), () => main(argv)).then((code) => process.exit(code));
   }
 }
