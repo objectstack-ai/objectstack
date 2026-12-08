@@ -1666,7 +1666,7 @@ describe('two concurrent unmanaged copies of one package — the loser never rem
     const TARGET = 'com.example.crm-copy';
     /** The view the save door refuses (it names no columns): a copy carrying it fails at its second item. */
     const failingBody = () => crmBody({ views: [{ name: 'crm_lead_bad', label: 'Bad', object: 'crm_lead', viewKind: 'list' }] });
-    const settle = (run: Promise<unknown>) => run.then((value) => ({ value, err: undefined as any }), (err) => ({ value: undefined, err }));
+    const settle = (run: Promise<any>) => run.then((value) => ({ value, err: undefined as any }), (err) => ({ value: undefined as any, err }));
     const activeRows = (table: (name: string) => Row[]) =>
         table('sys_metadata').filter((r) => r.package_id === TARGET && r.state === 'active').map((r) => `${r.type}/${r.name}`).sort();
 
