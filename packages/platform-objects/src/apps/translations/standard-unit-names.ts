@@ -527,11 +527,6 @@ export const STANDARD_UNIT_NAMES_TRANSLATED_FROM: Readonly<Record<string, string
   XPX: '9f8ceb17349e9103',
   XRO: '94d5da81ae401b4a',
   XSA: '9253152ec7607573',
-npm notice
-npm notice New major version of npm available! 10.9.9 -> 12.2.3
-npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
-npm notice To update run: npm install -g npm@12.2.3
-npm notice
 };
 
 /**
