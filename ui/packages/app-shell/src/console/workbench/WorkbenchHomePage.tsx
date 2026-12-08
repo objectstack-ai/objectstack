@@ -17,8 +17,9 @@
  *    only, 「Recent」 (`HomeContinue`, `ui.recent`) — from 768 px up the
  *    sidebar's Recent lists the same rows (objectstack#39948,
  *    `workbenchRecentRow`); on an environment with no product app, the 「Add
- *    app」 doors expanded (`WorkbenchAddApps`, where the start wizard will
- *    sit); then, below the fold, the builder's pending-drafts row and the
+ *    app」 slot: the start wizard (`WorkbenchStartWizard`, objectstack#39874),
+ *    expanded on an environment with no product app, collapsed to one row once
+ *    it has one; then, below the fold, the builder's pending-drafts row and the
  *    activity feed, each drawn only for a caller who may read its source, and
  *    the connect-an-AI-assistant card.
  *
@@ -64,7 +65,9 @@ import {
 import { WorkbenchAskSlot } from './WorkbenchAskSlot.js';
 import { WorkbenchTaskColumn, useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
-import { WorkbenchAddApps, WorkbenchAppDock } from './WorkbenchAppDock.js';
+import { WorkbenchAppDock } from './WorkbenchAppDock.js';
+import { WorkbenchStartWizard } from './WorkbenchStartWizard.js';
+import { resolveSetupAppPath } from '../ConsoleShell.js';
 
 export function WorkbenchHomePage() {
   const navigate = useNavigate();
@@ -206,7 +209,7 @@ export function WorkbenchHomePage() {
               />
             )}
 
-            {noProductApp && <WorkbenchAddApps />}
+            <WorkbenchStartWizard noProductApp={noProductApp} setupPath={resolveSetupAppPath(activeApps)} />
 
             {draftsRow}
             <HomeActivity

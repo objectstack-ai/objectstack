@@ -9,14 +9,10 @@
  *   `com.objectstack.*` app left out), as many as fit the row, at most
  *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile.
  *   Nothing wraps to a second row. Read-only: no drag, pin or reorder.
- * - {@link WorkbenchAddApps} — on an environment with no product app, the
- *   「Add app」 doors expanded as buttons in the main column, where the start
- *   wizard will sit; for an administrator who may not author metadata, why
- *   there are none (objectstack#8270). No 「Build with AI」 (objectstack#37227).
- *
- * The two share one answer, {@link useWorkbenchAddAppsKind}: a viewer the
- * block has nothing for (a member who may not add apps) is told by the Dock
- * instead, in a dashed box before 「All apps」.
+ * - {@link useWorkbenchAddAppsKind} — what the main column's 「Add app」 slot,
+ *   the start wizard (`WorkbenchStartWizard`), draws for this viewer. A viewer
+ *   it has nothing for (a member who may not add apps) is told by the Dock
+ *   instead, in a dashed box before 「All apps」.
  *
  * @module
  */
@@ -24,10 +20,10 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LayoutGrid } from 'lucide-react';
-import { Button, cn } from '@object-ui/components';
+import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
-import { useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
+import { useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { useCommandPalette, useCommandPaletteProviderMounted } from '../../context/CommandPaletteProvider.js';
@@ -183,58 +179,5 @@ export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockPr
         </>
       )}
     </nav>
-  );
-}
-
-export function WorkbenchAddApps() {
-  const { t } = useObjectTranslation();
-  const kind = useWorkbenchAddAppsKind();
-  if (kind === null) return null;
-  return (
-    <section
-      data-testid="workbench-add-apps"
-      data-workbench-slot="add-apps"
-      aria-labelledby="workbench-add-apps-title"
-      className="rounded-lg border border-dashed bg-card px-3 py-4"
-    >
-      <h2 id="workbench-add-apps-title" className="text-sm font-medium tracking-tight">
-        {t('home.noAppsTitle', { defaultValue: 'No applications yet' })}
-      </h2>
-      {kind === 'doors' ? (
-        <>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('home.noAppsAddDescription', {
-              defaultValue: 'Build your first app, or start from a template or the app marketplace.',
-            })}
-          </p>
-          <AddAppButtons />
-        </>
-      ) : (
-        <p className="mt-1 text-xs text-muted-foreground" data-testid="workbench-add-apps-authoring-gate">
-          {t('home.build.noCapability', {
-            defaultValue:
-              "Building apps isn't available in this system — it requires the “Manage Metadata” permission, which your account doesn't have.",
-          })}
-        </p>
-      )}
-    </section>
-  );
-}
-
-/** The 「Add app」 doors as buttons, the first one primary. */
-function AddAppButtons() {
-  const entries = useAddAppEntries();
-  if (entries.length === 0) return null;
-  return (
-    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-      {entries.map((entry, index) => (
-        <Button key={entry.key} asChild variant={index === 0 ? 'default' : 'outline'} size="sm" className="max-sm:h-11">
-          <Link to={entry.to} data-testid={`workbench-add-apps-${entry.key}`}>
-            <entry.icon className="mr-2 h-4 w-4" />
-            {entry.label}
-          </Link>
-        </Button>
-      ))}
-    </div>
   );
 }
