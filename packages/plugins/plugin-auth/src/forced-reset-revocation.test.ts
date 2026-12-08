@@ -103,17 +103,16 @@ describe('a reset ends every session that acts for the account', () => {
   it('the revocation reaches every live session of the account while other writers delete its rows, and reports complete only then', async () => {
     const engine = await rig();
     for (const id of ['ses_a', 'ses_b', 'ses_c', 'ses_d', 'ses_e']) await session(engine, id, { user_id: RESET });
-    // A sign-out deletes the account's lowest row between the first and the second page read.
+    // A sign-out deletes the account's lowest row after the first page is read and written.
     const find = engine.find.bind(engine);
     let reads = 0;
     const racing = Object.create(engine, {
       find: {
         value: async (object: string, query: any, opts?: any) => {
-          const answer = await find(object, query, opts);
-          if (object === 'sys_session' && query?.where?.user_id === RESET && ++reads === 1) {
+          if (object === 'sys_session' && query?.where?.user_id === RESET && ++reads === 2) {
             await engine.delete('sys_session', { where: { id: 'ses_a' }, ...SYS } as never);
           }
-          return answer;
+          return find(object, query, opts);
         },
       },
     });
