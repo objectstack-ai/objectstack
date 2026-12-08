@@ -4141,8 +4141,6 @@ const es = {
     },
     appSwitcher: {
       switchApplication: "Cambiar de aplicación",
-      currentApp: "Aplicación actual",
-      otherApps: "Otras aplicaciones",
       yourApps: "Tus aplicaciones",
       searchApps: "Buscar aplicaciones…",
       noAppsMatch: "Ninguna aplicación coincide",

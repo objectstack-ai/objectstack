@@ -4136,8 +4136,6 @@ const pt = {
     },
     appSwitcher: {
       switchApplication: "Trocar de aplicativo",
-      currentApp: "Aplicativo atual",
-      otherApps: "Outros aplicativos",
       yourApps: "Seus aplicativos",
       searchApps: "Pesquisar aplicativos…",
       noAppsMatch: "Nenhum aplicativo corresponde",

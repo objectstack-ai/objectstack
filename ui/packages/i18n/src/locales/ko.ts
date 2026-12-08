@@ -4052,8 +4052,6 @@ const ko = {
     },
     appSwitcher: {
       switchApplication: "애플리케이션 전환",
-      currentApp: "현재 앱",
-      otherApps: "다른 앱",
       yourApps: "내 앱",
       searchApps: "앱 검색…",
       noAppsMatch: "일치하는 앱이 없습니다",
