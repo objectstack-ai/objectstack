@@ -17,7 +17,14 @@ import type { SemanticMigration } from '../../types.js';
 // path). Code-layer replacement between two vendor packages is unchanged. No
 // key is added or removed, so no tombstone; no D2 conversion: a stored row
 // carries no package id the conversion layer can read, so it cannot tell a
-// `.custom` row from a vendor's, and the rename is the row's owner's to save.
+// `.custom` row from a vendor's. The rename is the stored pass's instead
+// (`renameStoredPairValidationRules`, `@objectstack/metadata-protocol`):
+// `os migrate meta --stored --apply` reads each row with its binding, renames
+// each such rule `NAME` → `NAME__c` and re-saves the extension through the save
+// door.
+// It leaves only two cases to the author, each a TODO under this entry: a rule
+// already ending in `__c` that a package ships, and a rule whose `NAME__c` a
+// package rule or another rule of the same extension already carries.
 // No relevance question: the package-rule half turns on what the installed
 // packages ship, and the rows it governs are a deployment's stored ones.
 export const entry: SemanticMigration = {
@@ -33,7 +40,9 @@ export const entry: SemanticMigration = {
     'FROM a rule named `NAME` TO the same rule named `NAME__c` (`credit_check` → `credit_check__c`); a rule already '
     + 'ending in `__c` that a package also ships takes another name of its own ending in `__c`. A rule that only '
     + 'switched off or reworded a package rule is deleted: a customer rule never replaces or switches off a package '
-    + 'rule.',
+    + 'rule. `os migrate meta --stored --apply` renames each such stored rule `NAME` → `NAME__c` (without `--apply` it '
+    + 'reports what it would rename); it leaves to the author, as a TODO, only a rule already ending in `__c` that a '
+    + 'package ships and a rule whose `NAME__c` a package rule or another rule of the same extension already carries.',
   reason:
     'The registry merged a `.custom` extension\'s rules by name, the way two vendor packages merge, so a customer '
     + 'rule bearing a package rule\'s name replaced it, condition included, and `active: false` turned it off; and a '
@@ -42,9 +51,10 @@ export const entry: SemanticMigration = {
     + '`os build` exit 1 with the same sentence, and a stored rule under a package rule\'s name is not run: the '
     + 'package\'s rule is, and the boot log names the stored copy once '
     + '(`[pair_validation_rule_name_held]`). A stored unsuffixed rule of a name no package ships still runs, and its '
-    + 'extension\'s next save is refused until it is renamed. The rename is the row\'s owner\'s to make: a stored '
-    + 'row carries no package id the conversion layer reads, and other references to the rule name (a translation '
-    + 'key, a report) move with it.',
+    + 'extension\'s next save is refused until it is renamed. The stored pass makes that rename, not the conversion '
+    + 'layer: a stored row carries no package id the conversion layer reads, and the stored pass reads each row with '
+    + 'its binding. Other references to the rule name (a translation key, a report) are not rewritten and move by '
+    + 'hand.',
   acceptanceCriteria:
     'Every validation rule in each `.custom` package\'s object extensions ends in `__c` and is not the name of a '
     + 'rule the extended object\'s packages ship: `os validate` exits 0, saving each such extension through '
