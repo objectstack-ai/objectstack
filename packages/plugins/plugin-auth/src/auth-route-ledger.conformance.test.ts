@@ -353,6 +353,12 @@ describe('auth route ledger hygiene', () => {
       // to the same proof — better-auth's consent door is `/oauth2/consent`.
       'POST /api/v1/auth/oauth-consent/request',
       'POST /api/v1/auth/organization/add-member',
+      // [ADR-0093 D1 amendment] The platform administrator's admit door, on
+      // this pin's own terms: `auth-plugin.ts` mounts it itself (a
+      // `rawApp.post` on the `${basePath}/organization/admit-invitation`
+      // template, ahead of the catch-all), and better-auth publishes no such
+      // path.
+      'POST /api/v1/auth/organization/admit-invitation',
       // [ADR-0151 D1/D4/D6] The AI service account's registration, key mint
       // and lifecycle, on this pin's own terms: `auth-plugin.ts` mounts all
       // eight itself (a `rawApp.post` on each `${basePath}/service-account/…`
