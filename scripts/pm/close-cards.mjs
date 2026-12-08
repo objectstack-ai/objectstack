@@ -1664,7 +1664,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [KEPT_CLASSES_BATTERY]: 16,
   [LEDGER_BATTERY]: 3,
   [PENDING_BATTERY]: 18,
-  [PENDING_TRUST_BATTERY]: 17,
+  [PENDING_TRUST_BATTERY]: 18,
 });
 const SELF_TEST_BATTERY_FLOOR = 25;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -2671,6 +2671,9 @@ export async function selfTest() {
     t('⭐ a kept-class skip is NOT recorded (no approval to retry), and said; the ordinary held row beside it is', [keptRec.res.exit, keptRec.res.skips.map((sk) => sk.issue), listOf(keptRec.api).rows.map((r) => r.issue), /#731 NOT recorded — a kept-class skip is no approval/u.test(keptRec.text)], [EXIT_OK, [731, 732], [732], true]);
     const keptOnly = await driveOffline({ rows: [SROW(733)], pendingPost: POST }, { cards: { ...QUEUED(733, { body: KEPT_GATE }), ...SEAT_POST_OF() } });
     t('…a run whose only skip is kept writes nothing to the seat post', [keptOnly.res.exit, keptOnly.posted.filter((p) => p.pending).length], [EXIT_OK, 0]);
+
+    const mixed = await driveOffline({ rows: [SROW(751), ROW(752, { text: `review@os-bob · os-bob · ${OLD}\n${ROW_TEXT(752)}` })], pendingPost: POST }, { cards: { ...HELD(751), ...HELD(752), ...SEAT_POST_OF() } });
+    t('⛔ the record path keeps the reader\'s binding: a held row whose comment another seat signed is NOT recorded under this block\'s seat, and said', [listOf(mixed.api).rows.map((r) => r.issue), listOf(mixed.api).refused.length, /#752 NOT recorded — its comment is not signed by the block's seat `triage@hotlong`/u.test(mixed.text)], [[751], 0, true]);
 
     // ── S1: a withdrawn approval drops its row, through the same signed stroke; the card is untouched ──
     const wRec = await driveOffline({ rows: [SROW(741), SROW(742)], pendingPost: POST }, { cards: { ...HELD(741), ...HELD(742), ...SEAT_POST_OF() } });
