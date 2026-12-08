@@ -142,3 +142,46 @@ describe('[#20790] an inbound flow whose secret the channel holds', () => {
         expect(engine.flowCredentialHoldings('no_such_flow')).toEqual([]);
     });
 });
+
+// [#38905 item 1] The flow credential channel is state the engine's
+// connector-doors module owns. These pin what a bare engine answers, that a
+// channel attached to one engine is not another's, that detaching it drops
+// what it held, and that a slot-key spelling names no flow's holdings.
+describe('[#38905 item 1] the flow credential channel, attached to and detached from one engine', () => {
+    it('a bare engine holds nothing and resolves nothing; a literal is the only holding it names', async () => {
+        const engine = new AutomationEngine(quiet());
+        engine.registerTrigger({ type: 'api', start: () => {}, stop: () => {} });
+        engine.registerFlow('lit_flow', inbound('lit_flow', { secret: LITERAL }));
+
+        expect(engine.holdsFlowCredential('lit_flow', 'begin', 'secret')).toBe(false);
+        await expect(engine.resolveFlowCredential('lit_flow', 'begin', 'secret')).resolves.toBeUndefined();
+        expect(engine.flowCredentialHoldings('lit_flow')).toEqual([
+            { nodeId: 'begin', key: 'secret', label: 'the inbound hook secret', held: 'literal' },
+        ]);
+    });
+
+    it('a channel attached to one engine is not another\'s, and detaching it drops what it held', async () => {
+        const engine = new AutomationEngine(quiet());
+        const other = new AutomationEngine(quiet());
+        engine.setFlowCredentialSource(memoryChannel({ 'f/begin/secret': HELD }).source);
+
+        expect(engine.holdsFlowCredential('f', 'begin', 'secret')).toBe(true);
+        await expect(engine.resolveFlowCredential('f', 'begin', 'secret')).resolves.toBe(HELD);
+        expect(other.holdsFlowCredential('f', 'begin', 'secret')).toBe(false);
+        await expect(other.resolveFlowCredential('f', 'begin', 'secret')).resolves.toBeUndefined();
+
+        engine.setFlowCredentialSource(undefined);
+        expect(engine.holdsFlowCredential('f', 'begin', 'secret')).toBe(false);
+        await expect(engine.resolveFlowCredential('f', 'begin', 'secret')).resolves.toBeUndefined();
+    });
+
+    it('a slot-key spelling names no flow, so it names no holdings', () => {
+        const engine = new AutomationEngine(quiet());
+        engine.registerTrigger({ type: 'api', start: () => {}, stop: () => {} });
+        engine.setFlowCredentialSource(memoryChannel({ 'mixed_flow/call/signingSecret': HELD }).source);
+        engine.registerFlow('mixed_flow', inbound('mixed_flow', { secret: LITERAL }));
+
+        expect(engine.flowCredentialHoldings('mixed_flow')).toHaveLength(2);
+        expect(engine.flowCredentialHoldings('com.acme.app/mixed_flow')).toEqual([]);
+    });
+});

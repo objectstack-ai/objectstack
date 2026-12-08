@@ -90,3 +90,25 @@ describe('[#31699] the provider a pull reads is the instance the pull resolved',
         expect(providerOf('crm_api')).toBe('rest');
     });
 });
+
+// [#38905 item 1] The executor is state the engine's connector-doors module
+// owns: detaching it restores the refusal, and it is one engine's own.
+describe('[#38905 item 1] the connector sync executor, detached and per engine', () => {
+    it('detaching the executor restores the refusal, and an executor attached to one engine is not another\'s', async () => {
+        const engine = new AutomationEngine(silent);
+        const other = new AutomationEngine(silent);
+        const source = vi.fn(async () => RESULT);
+        engine.setConnectorPullSource(source);
+
+        await expect(other.pullConnectorSource({ mapping: 'orders_pull' })).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+            status: 503,
+        });
+        engine.setConnectorPullSource(undefined);
+        await expect(engine.pullConnectorSource({ mapping: 'orders_pull' })).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+            status: 503,
+        });
+        expect(source).not.toHaveBeenCalled();
+    });
+});
