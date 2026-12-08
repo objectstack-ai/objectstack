@@ -477,7 +477,7 @@ describe('each item runs the development face’s action (objectstack#37139)', (
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-describe('the menu, the overview page and the development face share one copy of each action (objectstack#37139, objectstack#37958)', () => {
+describe('the menu and the overview page share one copy of each action (objectstack#37139, objectstack#37958, objectstack#37401)', () => {
   const menu = readFileSync(resolve(HERE, 'StudioPackageMenu.tsx'), 'utf8');
   // objectstack#37958 — Export and the revert are run by the overview page now.
   const overview = readFileSync(resolve(HERE, 'StudioPackageOverviewPage.tsx'), 'utf8');
@@ -489,8 +489,10 @@ describe('the menu, the overview page and the development face share one copy of
     ['EditPackageDialog', menu],
   ];
 
-  it.each(shared)('%s comes from packageActions in Studio and in the development face', (name, studio) => {
-    for (const source of [studio, page]) {
+  // objectstack#37401 — the development face retired; Setup → Packages keeps
+  // only the Edit dialog's re-export, and none of the actions.
+  it.each(shared)('%s comes from packageActions in Studio', (name, studio) => {
+    for (const source of [studio]) {
       const imported = source.match(/import \{([^}]*)\} from '(?:\.\.\/metadata-admin\/|\.\/)packageActions\.js';/)?.[1] ?? '';
       expect(imported.split(',').map((s) => s.trim())).toContain(name);
     }
@@ -507,5 +509,10 @@ describe('the menu, the overview page and the development face share one copy of
   it('the revert’s confirmation has one copy in Studio: the overview page’s, with none left in the menu', () => {
     expect(overview.match(/engine\.studio\.packageMenu\.revertTitle/g)).toHaveLength(1);
     expect(menu).not.toMatch(/revertTitle|revertPackage|exportPackageFile/);
+  });
+
+  it('Setup → Packages runs none of the retired development face’s actions (objectstack#37401)', () => {
+    expect(page).not.toMatch(/\b(revertPackage|exportPackageFile|DuplicatePackageForm|duplicatePackage|publishPackageDrafts)\b/);
+    expect(page).not.toMatch(/\}\/(publish|publish-drafts|discard-drafts)`/);
   });
 });

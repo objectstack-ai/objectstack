@@ -299,6 +299,7 @@ const CENSUS: CensusCase[] = [
     ...([
         ['body not an object', 'garbage', [{ field: '(body)', code: 'invalid_type' }]],
         ['unknown key', { enable: false }, [{ field: 'enable', code: 'unknown_field' }]],
+        ['`enabled` missing', {}, [{ field: 'enabled', code: 'required' }]],
         ['`enabled` not a boolean', { enabled: 'false' }, [{ field: 'enabled', code: 'invalid_type' }]],
     ] as const).map(([label, body, rows]): CensusCase => ({
         site: `activation-gate.ts readActivationBody — ${label}`,
@@ -332,6 +333,7 @@ const CENSUS: CensusCase[] = [
     // automation.ts `POST /:name/toggle`
     { site: 'automation.ts toggle — body not an object', run: automationDoor('/welcome_flow/toggle', 'POST', [true], AUTHOR), rows: [{ field: '(body)', code: 'invalid_type' }] },
     { site: 'automation.ts toggle — unknown key', run: automationDoor('/welcome_flow/toggle', 'POST', { enable: false }, AUTHOR), rows: [{ field: 'enable', code: 'unknown_field' }] },
+    { site: 'automation.ts toggle — `enabled` missing', run: automationDoor('/welcome_flow/toggle', 'POST', {}, AUTHOR), rows: [{ field: 'enabled', code: 'required' }] },
     { site: 'automation.ts toggle — `enabled` not a boolean', run: automationDoor('/welcome_flow/toggle', 'POST', { enabled: 'false' }, AUTHOR), rows: [{ field: 'enabled', code: 'invalid_type' }] },
 
     // automation.ts `POST /:name/clone` (the flow clone door)

@@ -35,7 +35,7 @@
 
 import type { FlowParsed, ActionDescriptor, FlowRunSummary } from '@objectstack/spec/automation';
 import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
-import { carryChildEndingDelegation } from './run-parent-delegation.js';
+import { carryChildEndingDelegation, runDelegatedClientOf, runPersonOf } from './run-parent-delegation.js';
 import type {
     AutomationContext,
     AutomationResult,
@@ -66,13 +66,16 @@ import {
     type AdvanceClaim,
 } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link ResumeFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
- * assigns.
+ * of them, and no other. Each is typed AS the member it reads (an indexed
+ * access on its class), so a change to a member's signature is a change here
+ * too: an engine member is typed off `AutomationEngine`, and
+ * `resolveCanonicalDescriptor`, which the node-type registry owns (#38905 item
+ * 3), is typed off `ExtensionsModule`. `readonly` members are the getters; the
+ * others are fields a body assigns.
  */
 export interface ResumeHost {
     readonly buildSubflowResumeSignal: AutomationEngine['buildSubflowResumeSignal'];
@@ -87,7 +90,7 @@ export interface ResumeHost {
     readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
     readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
     readonly logger: AutomationEngine['logger'];
-    readonly resolveCanonicalDescriptor: AutomationEngine['resolveCanonicalDescriptor'];
+    readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'];
     readonly resolveResumeTarget: AutomationEngine['resolveResumeTarget'];
     readonly resumeInternal: AutomationEngine['resumeInternal'];
     readonly store: AutomationEngine['store'];
@@ -362,10 +365,26 @@ export class ResumeFacet {
     static async suspensionOf(
         this: Pick<ResumeHost, 'loadSuspendedRunStrict'>,
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string; impersonatedBy?: string } | undefined> {
         const run = await this.loadSuspendedRunStrict(runId);
         if (!run) return undefined;
-        return { runId: run.runId, flowName: run.flowName, nodeId: run.nodeId, correlation: run.correlation };
+        // Rule: an agent never moves another person's run. The parent a nested run wakes,
+        // the person the run belongs to, and the agent client it acts through when it runs as its
+        // person's delegation, for the approvals doors that judge that rule; and the
+        // administrator the run's own context names as impersonating its user, which a
+        // wake as the run's own person keeps.
+        const parentRunId = (run.context as Record<string, unknown> | undefined)?.$parentRunId;
+        const person = runPersonOf(run.context);
+        const clientId = runDelegatedClientOf(run.context);
+        const stamp = (run.context as Record<string, unknown> | undefined)?.impersonatedBy;
+        const impersonatedBy = typeof stamp === 'string' && stamp.trim() !== '' ? stamp.trim() : undefined;
+        return {
+            runId: run.runId, flowName: run.flowName, nodeId: run.nodeId, correlation: run.correlation,
+            ...(typeof parentRunId === 'string' && parentRunId !== '' ? { parentRunId } : {}),
+            ...(person ? { person } : {}),
+            ...(clientId ? { clientId } : {}),
+            ...(impersonatedBy ? { impersonatedBy } : {}),
+        };
     }
 
     /**

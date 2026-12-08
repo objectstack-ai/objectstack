@@ -569,3 +569,92 @@ describe('#32183 — a disabled dependency still supplies the vocabulary of a li
     expect(engine.registry.resolveItem('picklist', 'dep_tier')).toBeUndefined();
   });
 });
+
+/**
+ * A DISABLED package's contribution to a shared list is withheld from the
+ * served list, as its `objectExtensions` are withheld from the served object
+ * (`registry-disabled-package-extensions.test.ts`, the twin): "disabled" means
+ * hidden, refused on the data plane, data kept. Both carriers are pinned, each
+ * through enable → disable → enable: a code `picklistExtensions` entry, and a
+ * stored `picklist_extension` row (registered through
+ * `storedPicklistExtension({ op: 'replace' })`, the seam its publish, boot and
+ * rollback call). The registration is kept, so a re-enable serves the values
+ * again with nothing re-registered, and the additive rule still counts them.
+ */
+describe('picklist — a disabled package\'s extension of a shared list', () => {
+  const ADDON = 'com.test.picklist.addon';
+  const PAIR = 'com.test.picklist.core.custom';
+  const OWN = ['technology', 'finance'];
+  const EXTENDED = [...OWN, 'healthcare'];
+
+  /** The list's values on every served reader: the bound field, the registry read, a body the registry never saw. */
+  const served = (engine: ObjectQL) => ({
+    field: values(engine.registry.getObject('pk_account')!.fields.industry),
+    registry: engine.registry.resolvePicklistOptions('industry')!.map((o) => o.value),
+    folded: values((engine.registry.foldObjectExtendersOnto('loose', {
+      name: 'loose', fields: { f: { name: 'f', type: 'select', picklist: 'industry' } },
+    }) as any).fields.f),
+  });
+  const everywhere = (list: string[]) => ({ field: list, registry: list, folded: list });
+
+  const rigs: ReadonlyArray<{ carrier: string; packageId: string; boot: () => Promise<ObjectQL> }> = [
+    {
+      carrier: 'a code `picklistExtensions` entry',
+      packageId: ADDON,
+      boot: async () => {
+        const engine = await bootEngine();
+        engine.registerApp(CORE);
+        engine.registerApp({ id: ADDON, name: 'addon', picklistExtensions: [HEALTHCARE_EXTENSION] });
+        return engine;
+      },
+    },
+    {
+      carrier: 'a stored `picklist_extension` row',
+      packageId: PAIR,
+      boot: async () => {
+        const engine = await bootEngine();
+        engine.registerApp(CORE);
+        engine.registry.installPackage({
+          id: PAIR, name: 'core-custom', version: '0.1.0', type: 'app', dependencies: { [CORE.id]: '^1.0.0' },
+        } as any, 'code');
+        engine.registry.storedPicklistExtension({ op: 'replace', extension: HEALTHCARE_EXTENSION, packageId: PAIR });
+        return engine;
+      },
+    },
+  ];
+
+  for (const rig of rigs) {
+    it(`${rig.carrier}: served while enabled, withheld while disabled, served again on enable`, async () => {
+      const engine = await rig.boot();
+      expect(served(engine)).toEqual(everywhere(EXTENDED));
+      const kept = (await engine.insert('pk_account', { name: 'Before', industry: 'healthcare' }, sys)) as any;
+
+      engine.registry.disablePackage(rig.packageId);
+      expect(served(engine)).toEqual(everywhere(OWN));
+      // Refused on the data plane …
+      const err = await refusal(engine.insert('pk_account', { name: 'During', industry: 'healthcare' }, sys));
+      expect(err.code).toBe('VALIDATION_FAILED');
+      expect(err.fields[0]).toMatchObject({ field: 'industry', code: 'invalid_option', options: OWN });
+      // … data kept: the record written while it was enabled still reads back.
+      expect(((await engine.find('pk_account', sys)) as any[]).find((r) => r.id === kept.id)?.industry).toBe('healthcare');
+
+      engine.registry.enablePackage(rig.packageId);
+      expect(served(engine)).toEqual(everywhere(EXTENDED));
+      expect(((await engine.insert('pk_account', { name: 'After', industry: 'healthcare' }, sys)) as any).industry).toBe('healthcare');
+    });
+  }
+
+  it('CONTROL — the stored row stays registered while its package is disabled: it is still named as the list\'s extender', async () => {
+    const engine = await rigs[1].boot();
+    engine.registry.disablePackage(PAIR);
+    expect(engine.registry.storedPicklistExtension({ op: 'extenders', name: 'industry' })).toEqual([PAIR]);
+  });
+
+  it('CONTROL — the additive rule still counts a disabled package\'s values, so a re-enable cannot serve a value twice', async () => {
+    const engine = await rigs[0].boot();
+    engine.registry.disablePackage(ADDON);
+    expect(() => engine.registry.registerPicklistExtension(
+      { extend: 'industry', options: [{ label: 'Health', value: 'healthcare' }] }, 'com.test.picklist.rival',
+    )).toThrow(/healthcare/);
+  });
+});

@@ -3,6 +3,7 @@
   "category": "api",
   "schemas": [
     "api/AckMessage",
+    "api/ActivationRequest",
     "api/AiAgentCapabilities",
     "api/AiAgentChatRequest",
     "api/AiAgentSummary",
@@ -486,6 +487,7 @@
     "api/SetAiAnswerFeedbackResponse",
     "api/SetPresenceRequest",
     "api/SetPresenceResponse",
+    "api/SignUpOfferText",
     "api/SimpleCursorPosition",
     "api/SimplePresenceState",
     "api/SingleRecordResponse",

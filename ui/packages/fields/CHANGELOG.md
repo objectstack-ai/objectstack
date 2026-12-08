@@ -1,5 +1,241 @@
 # @object-ui/fields
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 9979315: feat(fields): the notification topic picker shows each registered topic's label and description, and a notification template's form lists the chosen topic's variables
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: administrators picking a topic on a notification preference or a notification template in the console.
+  
+  - **Before:** the topic list showed bare topic ids, and the template form named only the generic variables in the subject and body help.
+  - **Now:** a topic a platform feature registered is listed by its label, with its id beside it and its one-line description under it, as the messaging service serves them. On a notification template's form, the chosen topic's variables are listed under the picker: the ones its sending feature declared, a line saying it sends none when it declared none, or the generic ones (`title`, `body`, `topic` and any `payload` key) for any other topic.
+  - Nothing stored changes; a typed topic the list does not hold is still stored as written.
+- 6e9dd28: Clause-②: no
+  Metadata-protocol: none
+  
+  A notification template's `channel` field now declares the `notification-channel` widget, and on the template's record form that widget is a dropdown of the `templateChannels` the preference options door serves (`email`, `sms`): exactly the values the template's `channel_renders_template` rule accepts, with no `*` entry and no "Use typed value" row. The record form stamps its object on the channel widget, as it already did for the topic widget. A stored row naming another channel still shows that value, marked "not in the list". The field stays `text`, and the server's refusal and length bound are unchanged. Each list of the door's answer is now read on its own, so an answer without `templateChannels` gives only the template channel field the plain text box; the topic and preference channel pickers still list.
+- 538565c: feat(fields, plugin-sharing): a queue member's queue is picked from a list of queues by label, and the Queue Members list names each queue by its label
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator adding or editing a member under Setup → Queue Members, and anyone reading that list or a member's record page.
+  
+  - **The Queue field on the queue-member form is now a picker.** It lists every queue the member can belong to — the queues an app declares and the organization's own queues — each by its label (维修组), and stores the queue's machine name (`weixiu_zu`), as before. It is the list the sharing-rule and assignment-rule forms already offer for a queue recipient.
+  - **The Queue Members list and a member's record page show the queue's label**, with the machine name in the tooltip. A name no queue holds any more is shown as the raw name, muted.
+  - **Nothing it took before is refused.** The column is still a text name of the same width. A stored name the list does not hold (a deleted queue, a list that could not be read) stays on the form and is kept when the form is saved. A console that cannot read both queue lists keeps the text box.
+  - `sys_queue_member.queue` declares `widget: 'queue-ref'`. `queue-ref` is a new field widget key (`field:queue-ref`, `@object-ui/fields`): the recipient picker with its kind fixed to `queue`, and its read face in `@object-ui/app-shell`. Like `recipient-picker`, it is a widget hint only, not a declarable field type: the form renderer passes it the data source, the inline grid editor leaves it to the record form, the action-param value-shape table lists it as hint-only, and the CLI's generated `KNOWN_SCHEMA_TYPES` gains `field:queue-ref`.
+- 6eb313c: fix(fields): a number, currency or percent editor stays where its value was, a toggle reads as a switch, a tag reads as it is stored, a date/time writes its day as a date does, and a time reads as a clock — on the record page and in the list grid
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits a `number`, `currency` or `percent` field in place, or reads a `toggle`, `tags`, `datetime` or `time` field, on a record page or in a list.
+  
+  - **Number, currency, percent — before:** on the record page the value read on the left (`420`, `US$1,299.95`, `75%`) and its in-place editor typed it on the right, so the value jumped across the row when the editor opened. **Now:** the editor keeps the side of the value it replaces: the left on the record page, the right in a list column that lines its figures up on the right (a figure column authored `align: 'left'` edits on the left). `@object-ui/fields` declares the side as a new optional widget prop, `inCellAlign: 'start' | 'end'` on `FieldWidgetComponentProps`, which `FieldEditWidget` forwards; a host that passes nothing gets `start`.
+  
+  - **Toggle — before:** a `toggle` field read as the same disabled checkbox a `boolean` field reads as, while its form control is a switch. **Now:** it reads as a disabled switch, the control its form draws. A `boolean` keeps the checkbox, an explicit boolean `widget` decides both faces the same way, and a read-only record row still shows the Yes / No word for either type.
+  - **Tags — before:** a tag with no declared option was humanized on its read face (`alpha` read `Alpha`, `in_progress` read `In Progress`) while its editor listed the stored text. **Now:** it reads as stored, the text its editor lists. A tag that names a declared option still reads as that option's label; `select` / `multiselect` codes keep their humanized words.
+  - **Date/time — before:** the compact date/time face wrote its day numerically (`2026/6/17 下午10:30`, `6/17/2026 10:30 pm`) while a date field beside it read `2026年6月17日` / `Jun 17, 2026`. **Now:** the date/time face writes its day the way the date face does, always with the year: `2026年6月17日 下午10:30`, `Jun 17, 2026 10:30 pm`. Every caller of the compact face moves with it (list cells, group headings and aggregates, the line-items sub-grid, the approval timeline, `formatDateTime(value, { style: 'compact' })` and `formatDateTimeCompactParts`). The time half and the audit log's timestamp face are unchanged.
+  - **Time — before:** a `time` field read as its stored text (`14:30:00`). **Now:** it reads as a clock in the display locale, by the date/time face's time-half rule (`下午2:30`, `2:30 pm`), with seconds only when the stored value has some (`2:30:15 pm`). `@object-ui/core` exports the rule as `formatTimeOfDay(value, options?)`; a value that is not a stored time of day keeps its text.
+- 04bd17a: fix(notification templates): the template form no longer promises `{{ title }}` and `{{ body }}` on topics that do not send them, and the auth SMS texts fill `{{ topic }}`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator writing a notification template in Setup, in particular an SMS template for the phone verification code (`auth.phone_otp`) or the phone invitation (`auth.phone_invite`).
+  
+  - **Before:** under every topic that lists its own values, the template form added "Every template can also use `{{ title }}` `{{ body }}` `{{ topic }}`". The two auth SMS topics are not sent as notifications, so all three rendered empty there, and an SMS went out with blanks where the administrator expected text.
+  - **Now:** that line names `{{ topic }}` only, which every sender fills, and the auth SMS texts now fill it with the topic they are sent under. `{{ title }}` and `{{ body }}` (a notification's own title and text) appear only where the topic lists them among its own values, as the notification topics of approvals, collaboration, security reports and Slack already do. The list shown for a topic that declares nothing is unchanged.
+- 4e8b349: fix(console): a record page's in-place field editor keeps an 8px corner, an input's border is the neutral border grey, a date editor is as wide as its calendar, and its quick picks share one quiet style
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a field in place on a record page, in the light and the dark theme.
+  
+  - **Corner.** The console's stylesheet no longer gives a popover the 20px corner: a popover keeps its own 8px corner, like a menu, so the 6px search box and rows inside it are concentric. Every popover of the console changes the same way. The bottom drawer keeps its rounded top.
+  - **Input border.** An input's border (`--input`) is the theme's `--border` in both themes, the same neutral grey as the popover's border, not the stock blue-grey.
+  - **Width.** The in-place editor is as wide as the value it covers only where it takes the value's place: a typed input (text, number and the other typed faces) and a multi-line text. A calendar, an option list and the other pickers are drawn at their own width, with the 12rem floor kept, so the date editor hugs its calendar instead of leaving an empty band beside it.
+  - **Quick picks.** Today, tomorrow, next week and no date under the calendar are one style: text buttons in the muted colour, a background on hover only, 28px high and spread across the row. Below the `sm` breakpoint they keep the 44px touch height.
+- a7886d3: feat(fields): a select, multi-select, tags, radio or checkboxes field edited in place lists its options as the coloured badges its read view shows, with the check on the right
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits one of these fields in place, on a record page or in a list cell.
+  
+  - **Before:** the in-place list drew each option as plain text with a check in front of it, while the read view drew the same option as a coloured badge. A multi-value list kept the declared order, so the chosen options were scattered through a long list. A radio or checkboxes field edited in place drew its form radio group or checkbox group inside the popover.
+  - **Now:** each row draws the option's badge, in the colour the option declares (neutral when it declares none), with the check last on the right of a selected row. A multi-value list (multi-select, tags, checkboxes) opens with the options already chosen first, then a separator, then the rest; that order holds while rows are toggled, until the list is opened again. A radio field edited in place picks, saves and closes on one click; a checkboxes field toggles and saves when you click away. The search box is a borderless row with a search icon, and a tags field's "Add" row draws the typed text as the badge it will become. Forms are unchanged.
+  - `@object-ui/fields` exports `OptionBadge`, the one badge the read view and the in-place list both draw for an option.
+  - The tags "Add" row's copy (`fields.tags.add`) loses the quotes around the typed text in every language, since the text is now drawn as a badge.
+- 7b7b4c0: feat(fields): a lookup's candidate list reads one line per record, its name plus the first one or two highlight fields its object declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who picks a related record from a lookup (an account, a contact, an opportunity, an owner) on a form or a record page, on desktop or phone.
+  
+  - **Before:** each candidate showed its name, then under it every picker column as "Label: value" segments over up to two rows, with option values drawn as coloured badges and a boolean drawn as a checkbox (a person's "Email verified" looked like a control in the row being clicked). The value the field held sat wherever the list put it, marked with a "Selected" badge.
+  - **Now:** each candidate is one line at the in-place option list's row height: the record's picture (the object's `imageField`, else the lookup's own avatar field) or the object's icon, the name, then the first one or two values the object lists in `highlightFields` that the record holds and that fit, as plain text joined by "·" (an option's label, formatted money and dates, a related record's name). A true boolean reads as its field label; a false one shows nothing. A lookup can choose its own values: `descriptionField` (that one field), else `lookupColumns`. The value the field holds is listed first with a check on the right, and the footer under the list offers New, Browse all records and Clear. No object name is special-cased.
+- 81c37c2: feat(fields): time, code, JSON and location fields edit with the platform's own controls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a `time` field, or edits or reads a `code`, `json` or `location` field, in a record form, an action dialog, a grid cell or a record page's in-place editor.
+  
+  - **Time.** A text box showing the time as the record page writes it (`2:30 pm`, `下午2:30`) replaces the browser's time input, whose clock followed the computer's language rather than the console's. Type a time and press Enter or leave the box: `9:5` is 09:05, `930` is 09:30, `2:30 pm` is 14:30. Text that is not a time is not saved; the box is marked and says how to type it. A clock button opens hour and minute lists, the same ones the date-and-time picker shows under its calendar; in a grid cell those lists show under the box already. The saved value is unchanged: `HH:mm`, or `HH:mm:ss` when the stored time had seconds, which an edit keeps. The picker loads with the date picker, not on the console's first load.
+  
+  - **Code and JSON.** Both fields use one code box: the text is coloured for its language (`json`, `javascript`, `typescript`, `sql`, `python`, `html`, `css`, `yaml`, `bash`; any other language shows plain text), in 13px monospace. The box opens 3 lines tall when empty and grows with the content up to 16 lines; past that it scrolls. Tab indents by two spaces (each selected line when the selection spans lines) and Shift+Tab outdents. Enter is a new line; in a record page's in-place editor, Ctrl/Cmd+Enter saves. The read-only face is the same box, coloured, without the text area; a record page now reads `code` and `json` values through it too, instead of as wrapped prose and a one-line compact JSON. Copying a value is unchanged. In the in-place editor the box is at least 28rem wide.
+  - **JSON formats on leaving the box.** Valid JSON is rewritten with a two-space indent when the box loses focus (`{"a":1}` becomes a block). Invalid text stays as typed, with the existing "Invalid JSON" message, and nothing is written.
+  - **Location.** Two boxes side by side, latitude then longitude, each named and hinted by its coordinate. A pair typed or pasted into either box (`31.23, 121.47`) fills both, and a comma typed after the latitude moves on to the longitude. The range refusal and its message are unchanged, shown under the pair. A "Use my location" button fills both boxes from the device where the browser can locate, and is hidden where it cannot. The saved value is unchanged: `{ lat, lng }`, with any stored `altitude` and `accuracy` kept.
+  - **Loading.** The highlighter loads the first time a code box is shown, in a chunk of its own; it is not part of the console's first load. Until it arrives, and if it cannot be fetched, the text shows plain and edits as before.
+- d4e6020: feat(fields): a rich text field is edited as formatted text with a toolbar, not as HTML tags
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone filling in or editing a `richtext` field in a record form (and in the form's fullscreen editor).
+  
+  - **`richtext` opens a formatted editor.** One toolbar row: bold, italic, strikethrough, heading 2, heading 3, bulleted list, numbered list, quote, inline code, link, clear formatting. Typing, bold, lists and links work without seeing a tag. The editor (TipTap) loads in its own chunk when a form first draws such a field, never in the first page load.
+  - **What it saves is what the read face shows.** The editor writes only elements the read sanitizer keeps, and is seeded with the sanitizer's output, so a saved value renders on the record page the way it was edited. Opening a value and leaving it writes nothing.
+  - **Nothing stored is lost.** A stored value with markup the editor cannot keep (a table, an image, a styled span, a comment) opens in the HTML source editor with a one-line notice, and saving it keeps that markup.
+  - **Paste and keys.** Pasted text keeps basic formatting; pasted or dropped images are dropped (there is no upload path here). Ctrl/Cmd+Enter is left to the host rather than written as a line break. The field's `rows`, `placeholder`, `maxLength` (typing past it is stopped; the counter is unchanged) and `label` apply to the editor.
+  - **Unchanged.** `markdown` and `html` fields keep their source editor. The list grid's cell panel keeps the source editor for all three types; it is the new `RichTextSourceField` export of `@object-ui/fields`.
+  - `@object-ui/i18n`: the toolbar's labels and the source-mode notice, in all 11 languages (`fields.richText.editor.*`).
+  - `@object-ui/console`: the editor and its packages (TipTap, ProseMirror) get their own lazy chunk, `fields-rich-editor`, so the console's first load does not carry them.
+- 296c0e9: feat(plugin-detail): a rich text value is written formatted on the record page, with a Source toggle for its HTML
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing a `richtext`, `markdown` or `html` field in place on a record page.
+  
+  - **`richtext` in the long-content panel.** Clicking a `richtext` value opens the formatted editor (the toolbar the record form already uses) instead of an HTML source box. The panel's "Write | Preview" toggle is replaced for this type by a **Source** toggle at the header's right, which shows the raw HTML; an edit there is what the editor shows when toggled back. The panel's rules hold inside the editor: Ctrl/Cmd+Enter saves, Esc over a change asks first, and the link popover counts as part of the panel. Expand opens the same editor in the fullscreen dialog. `markdown` and `html` keep "Write | Preview".
+  - **Fullscreen fills the dialog.** In the panel's fullscreen dialog the editor now fills the body down to the footer; before, the source box took half the screen and left an empty band under it.
+  - `@object-ui/fields`: `RichTextField` and `RichTextSourceField` take `fill`, for a host that gives the editor a box to fill. Ctrl/Cmd+Enter in the formatted editor now reaches the host unprevented, so a host that saves on it (the record page panel) does.
+  - `@object-ui/i18n`: the "Source" label in all 11 languages (`detail.longContentSource`).
+- 0defe10: feat(console): a profile picture is cropped to a small square before upload, and notification channels are named in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person on their profile page and their notification settings page, and administrators writing a notification template.
+  
+  - **Profile picture.** Picking a photo no longer uploads it as it is. A crop dialog opens with a square box the person drags into place; the picture is then shrunk in the browser to at most 256 × 256 px and stored as JPEG. A stored avatar is now a few kilobytes, small enough for a notification mail to carry the sender's picture inline (a mail leaves out a picture over 64 KiB). Pictures stored before this stay as they are until they are replaced. Cancelling the crop changes nothing.
+  - **The crop dialog speaks the reader's language.** Its title, help line, size and rotation readouts and buttons were English literals; every locale pack now carries them. An image field's own crop is unchanged otherwise: the dialog keeps a square box and a size cap only when asked. On a phone its Cancel and Apply buttons now sit on one row above the rotate button instead of crowding into it.
+  - **Notification settings.** The channel columns read 站内 / 邮件 / 短信 / 推送 (and their equivalents in every locale) instead of `inbox` / `email` / `sms` / `push`; a channel no pack names keeps its id. A channel the deployment has not set up now draws its switches off as well as disabled, next to the existing 「未配置」 note: nothing is sent there, whatever the stored preference says. The source word beside each switch (默认 / Default …) no longer breaks one character per line in a narrow column.
+  - **Notification template and preference forms.** The channel picker names each channel the same way, its id beside the name; the value saved is still the id.
+  - **Outside-recipient avatar setting.** Its help no longer says members "always" see the sender's picture: they see it whenever there is one.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ee43199]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [789893a]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [9979315]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [3fd287b]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [0defe10]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/mobile@19.0.0-next.6
+  - @object-ui/permissions@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

@@ -321,8 +321,10 @@ export const OUTSIDE_FAMILIES: readonly OutsideFamily[] = [
   {
     id: 'console-bootstrap',
     reason:
-      "RuntimeConfigPlugin's bootstrap reads: the console's pre-sign-in branding and runtime posture, no tenant data",
-    match: routeIs('GET /api/v1/runtime/config', 'GET /api/v1/studio/runtime-config'),
+      "RuntimeConfigPlugin's bootstrap reads: the console's pre-sign-in branding and runtime posture, no tenant data; " +
+      'and the branding logo door (GET /api/v1/branding/logo), which serves the configured logo before sign-in only ' +
+      'when the stored file was uploaded by the person who saved the setting (ADR-0138)',
+    match: routeIs('GET /api/v1/runtime/config', 'GET /api/v1/studio/runtime-config', 'GET /api/v1/branding/logo'),
   },
   {
     id: 'dev-metadata-hmr',

@@ -410,6 +410,32 @@ describe('[#28040] connector pull — the input is checked against the action\'s
         expect(h.writes).toEqual([]);
     });
 
+    // [#34151] S1: the first pull sends no watermark, so only a warn can say the action does not declare it.
+    it.each([
+        ['does not declare', 'modified_after', 1],
+        ['declares', 'limit', 0],
+    ] as const)('a first pull whose action %s the watermark parameter (%s) pulls, and warns %s time(s) naming it', async (_label, param, warns) => {
+        const h = harness({
+            inputSchema: SINCE_REQUIRED,
+            mapping: baseMapping({
+                connectorSource: {
+                    connector: 'crm_api', action: 'request', input: { path: '/contacts', query: { since: '2026-01-01' } },
+                    watermark: { field: 'updated_at', param },
+                    deletePolicy: 'ignore',
+                },
+            }),
+            stored: [],
+            result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada', updated_at: '2026-01-02' }] },
+        });
+        const warn = vi.fn();
+        h.deps.logger = { ...h.deps.logger, warn } as typeof h.deps.logger;
+        const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+        expect(h.handler).toHaveBeenCalledTimes(1);
+        expect(res.pulled).toBe(1);
+        const named = warn.mock.calls.filter((c) => String(c[0]).includes(`watermark parameter '${param}'`));
+        expect(named).toHaveLength(warns);
+    });
+
     it('a valid input still pulls and writes', async () => {
         const h = harness({
             inputSchema: SINCE_REQUIRED,

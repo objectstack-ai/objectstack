@@ -108,6 +108,11 @@
  *      `--stateless`, it carries ANY pm-state, one or two: that run acts only
  *      on a card carrying NONE (see below);
  *   5. an OPEN pull request references it (`--skip-pr-referenced`, default on).
+ *      A `pm:mailbox` PR is not a hit: it stays open for its seat's whole life
+ *      and a seat knocks there with the card number, so counting it would make
+ *      every knocked card unclosable. The label is read off the timeline
+ *      event's `source.issue.labels`; labels ABSENT from the event count as a
+ *      hit (fail closed). The SKIP line names the mailbox PRs it ignored.
  *
  * ### `--stateless` — the card that never carried a state
  *
@@ -230,8 +235,12 @@
  *
  * DIRECT — up to three writes, each by the tool that owns it, each only when
  * owed: post-stamped as a child (handed `OS_FLEET_TRANSPORT=direct`, so it
- * cannot pick a route of its own), `runLabelWrite` handed THIS run's route,
- * then the `PATCH`.
+ * cannot pick a route of its own), `runLabelWrite` handed THIS run's route
+ * and `closes: true` in-process (the `PATCH` that follows is the same act's
+ * close, so label-write's stateless rule lets the last pm-state go; a plain
+ * `label-write.mjs --remove` cannot say it), then the `PATCH`. A close that
+ * then fails leaves a stateless open card, reported as the HALF-WRITE it is
+ * and resumed by a later run under `--stateless`.
  *
  * ## Exit codes — capture them BEFORE any pipe
  *
@@ -273,7 +282,7 @@ import {
   resolveSweepRepo,
 } from './check-half-states.mjs';
 import { EXIT_UNCONFIRMED as DISPATCH_EXIT_UNCONFIRMED, exitForResult, packRequest, resolveRoute, sendFleetWrite, stateGuardRows, unconfirmedText } from './fleet-write/dispatch.mjs';
-import { CLIENT_PAYLOAD_MAX_BYTES, TRANSPORT_ENV } from './fleet-write/ops.mjs';
+import { CLIENT_PAYLOAD_MAX_BYTES, MAILBOX_LABEL, TRANSPORT_ENV } from './fleet-write/ops.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import {
   classifyHttp,
@@ -666,23 +675,38 @@ const labelNamesOf = (raw) => (Array.isArray(raw) ? raw : []).map((l) => (typeof
 const loginsOf = (raw) => (Array.isArray(raw) ? raw : []).map((a) => (typeof a === 'string' ? a : a?.login)).filter(Boolean);
 
 /**
- * Does an OPEN pull request reference this card, read off the timeline?
+ * Which OPEN pull requests reference this card, read off the timeline — split
+ * into the ones that count (`open`) and the `pm:mailbox` ones that do not
+ * (`mailbox`).
  *
  * A `cross-referenced` event's `source.issue` is a full issue object; the
  * `pull_request` member is what makes it a PR rather than a card, and `state`
  * is that PR's. ⛔ An event with no `source.issue` is not a silent no — it is
  * simply not a cross-reference, and every other event type is ignored here.
+ *
+ * A mailbox PR is open for its seat's whole life and never lands, and seats
+ * knock there with the card number, so it is not a hit; the label is the
+ * protocol's own marker (`check-half-states.mjs` H76 excepts it the same way).
+ * ⛔ Only the label decides — a draft is still a hit, a title is never read —
+ * and an event whose `labels` is not an array counts as a hit (fail closed).
  */
-export function openPrReferences(timeline) {
-  const hits = [];
+export function prReferences(timeline) {
+  const open = [];
+  const mailbox = [];
   for (const event of Array.isArray(timeline) ? timeline : []) {
     if (event?.event !== 'cross-referenced') continue;
     const source = event?.source?.issue;
     if (!source?.pull_request) continue;
     if (source?.state !== 'open') continue;
-    hits.push(source.number);
+    if (Array.isArray(source.labels) && labelNamesOf(source.labels).includes(MAILBOX_LABEL)) mailbox.push(source.number);
+    else open.push(source.number);
   }
-  return hits;
+  return { open, mailbox };
+}
+
+/** The open PRs that hold a card open — `prReferences(timeline).open`. */
+export function openPrReferences(timeline) {
+  return prReferences(timeline).open;
 }
 
 /**
@@ -744,7 +768,7 @@ export async function readCommentsSince(call, base, sinceMs, opts = {}) {
  * only on a card carrying NO pm-state and skips one carrying any — one state or
  * two. Every other row stands in both modes.
  */
-export function skipReason(card, { expectState, stateless = false, openPrs = [] } = {}) {
+export function skipReason(card, { expectState, stateless = false, openPrs = [], mailboxPrs = [] } = {}) {
   if (card?.state !== 'open') return `not open (state ${card?.state ?? 'unknown'}${card?.state_reason ? `/${card.state_reason}` : ''})`;
   const assignees = loginsOf(card?.assignees).concat(card?.assignee?.login ? [card.assignee.login] : []);
   if (assignees.length > 0) return `has an assignee (${render([...new Set(assignees)])}) — somebody owns it`;
@@ -765,7 +789,10 @@ export function skipReason(card, { expectState, stateless = false, openPrs = [] 
       return `pm-state is \`${states[0]}\` (${PM_STATE_CLAIM[states[0]] ?? 'a state this run does not act on'}), not \`${expectState}\``;
     }
   }
-  if (openPrs.length > 0) return `an open PR references it (${openPrs.map((n) => `#${n}`).join(', ')})`;
+  if (openPrs.length > 0) {
+    const ignored = mailboxPrs.length > 0 ? `; ignored as \`${MAILBOX_LABEL}\`: ${mailboxPrs.map((n) => `#${n}`).join(', ')}` : '';
+    return `an open PR references it (${openPrs.map((n) => `#${n}`).join(', ')}${ignored})`;
+  }
   return null;
 }
 
@@ -1053,7 +1080,10 @@ export async function runCloseCards(options, deps = {}) {
     (async ({ issue, remove }) => {
       const parsed = parseLabelWriteOptions(['--repo', repo, '--issue', String(issue), '--remove', remove.join(',')]);
       if (!parsed.ok) return { exit: EXIT_USAGE, detail: parsed.error };
-      const res = await runLabelWrite(parsed.options, { log: (line) => record(`      ${line}`), route, send: deps.send });
+      // `closes: true` — this strip's own act closes the card (the `PATCH` below), the stateless rule's third exit.
+      // Without it label-write's step ② judges a lone strip and refuses the last pm-state off an open card. In-process
+      // only: `parseOptions` has no spelling for it. `call: deps.call` is undefined live (label-write's own transport).
+      const res = await runLabelWrite({ ...parsed.options, closes: true }, { log: (line) => record(`      ${line}`), route, send: deps.send, call: deps.call });
       return { exit: res.exit, detail: '' };
     });
 
@@ -1148,7 +1178,11 @@ export async function runCloseCards(options, deps = {}) {
         );
         return result(timeline.verdict === 'refusal' ? EXIT_PLATFORM_REFUSAL : EXIT_PREREQUISITE, { stoppedAt: issue });
       }
-      why = skipReason(card, { expectState, stateless, openPrs: openPrReferences(timeline.events) });
+      const refs = prReferences(timeline.events);
+      why = skipReason(card, { expectState, stateless, openPrs: refs.open, mailboxPrs: refs.mailbox });
+      if (!why && refs.mailbox.length > 0) {
+        record(`#${issue} open-PR skip: ignored ${refs.mailbox.map((n) => `#${n}`).join(', ')} as \`${MAILBOX_LABEL}\` — a mailbox PR does not hold a card open`);
+      }
     }
 
     if (why) {
@@ -1422,6 +1456,8 @@ export async function runCloseCards(options, deps = {}) {
 // quiet. The counts are a FLOOR, never an equality.
 // ---------------------------------------------------------------------------
 
+const DIRECT_STRIP_BATTERY =
+  'the direct strip: the REAL label-write in-process, told `closes: true` — a card carrying exactly one pm-state closes on the direct transport, comment → strip → close, each read back';
 const SELF_TEST_BATTERIES = Object.freeze({
   'the CLI: what a typo must never be allowed to mean': 22,
   'the plan file: one card, one reason, one comment file of its own': 12,
@@ -1430,7 +1466,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the pre-flight refusal: a comment refused before the pack is ZERO writes on its card': 7,
   'the skip matrix: every reason a card is left alone': 21,
   'the skip log: a skipped card gets no payload, and the output names why': 8,
-  'the open-PR reading: a cross-reference that is a PR, and open': 7,
+  'the open-PR reading: a cross-reference that is a PR, and open': 15,
   'the timeline walk: one page is not the timeline': 8,
   'the happy path: three writes per card, in order': 10,
   'the half-write refusal: stop at the first card left in a state nobody asked for': 12,
@@ -1443,8 +1479,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay miss: a refused, failed or unconfirmed run is read back, never retried, never fallen back from': 8,
   'the stateless close: `--stateless` closes a card carrying NO pm-state — comment → issue_patch, ONE dispatch': 13,
   'the resume: a half-written close sends only what the board still owes — ⛔ never a second closing comment': 27,
+  [DIRECT_STRIP_BATTERY]: 10,
 });
-const SELF_TEST_BATTERY_FLOOR = 20;
+const SELF_TEST_BATTERY_FLOOR = 21;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -1487,9 +1524,12 @@ export function fakeApi(initial = {}) {
 
   const call = async (path, init = {}) => {
     const method = init.method ?? 'GET';
-    const match = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/timeline|\/comments)?/.exec(path);
+    const match = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/timeline|\/comments|\/labels(?:\/([^/?]+))?)?/.exec(path);
     const number = Number(match?.[1]);
-    const kind = match?.[2] === '/timeline' ? 'timeline' : match?.[2] === '/comments' ? 'comments' : method === 'PATCH' ? 'patch' : 'read';
+    // The label verbs label-write's own step ③ sends (POST `/labels`, DELETE `/labels/{name}`), served so a case can
+    // drive the REAL label write in-process rather than the stub, and read back what it did.
+    const onLabels = match?.[2]?.startsWith('/labels');
+    const kind = match?.[2] === '/timeline' ? 'timeline' : match?.[2] === '/comments' ? 'comments' : onLabels ? (method === 'DELETE' ? 'label-delete' : 'label-add') : method === 'PATCH' ? 'patch' : 'read';
     calls.push({ kind, number, method, path, body: init.body ?? null });
 
     // A `null` in a hook queue is a PASS-THROUGH: that call is served by the
@@ -1516,6 +1556,16 @@ export function fakeApi(initial = {}) {
         all = all.filter((c) => Date.parse(c.updated_at ?? c.created_at) >= since);
       }
       return wrap(200, all.slice((page - 1) * size, page * size));
+    }
+    if (kind === 'label-delete') {
+      const name = decodeURIComponent(match[3] ?? '');
+      if (!card.labels.includes(name)) return wrap(404, { message: 'Label does not exist' });
+      card.labels = card.labels.filter((l) => l !== name);
+      return wrap(200, card.labels.map((n) => ({ name: n })));
+    }
+    if (kind === 'label-add') {
+      card.labels = [...new Set([...card.labels, ...(init.body?.labels ?? [])])];
+      return wrap(200, card.labels.map((n) => ({ name: n })));
     }
     if (kind === 'patch') {
       card.state = init.body?.state ?? card.state;
@@ -1608,11 +1658,17 @@ async function driveOffline(options, initial = {}, stubs = {}) {
         posted.push({ issue, file, exit });
         return { exit, id: 900 + issue, url: null, stored: exit === 0, detail: exit === 0 ? '' : 'stubbed refusal' };
       },
-      labelWrite: async ({ issue, remove }) => {
-        const exit = labelExits.length ? labelExits.shift() : 0;
-        labelled.push({ issue, remove, exit });
-        return { exit, detail: exit === 0 ? '' : 'stubbed label refusal' };
-      },
+      // `realLabelWrite`: no stub — the tool's own label step runs, i.e. label-write's `runLabelWrite` in-process
+      // against this same fake board (handed `deps.call`), refusals and read-back included.
+      ...(stubs.realLabelWrite
+        ? {}
+        : {
+            labelWrite: async ({ issue, remove }) => {
+              const exit = labelExits.length ? labelExits.shift() : 0;
+              labelled.push({ issue, remove, exit });
+              return { exit, detail: exit === 0 ? '' : 'stubbed label refusal' };
+            },
+          }),
     },
   );
   return { res, api, posted, labelled, out, sent, text: out.join('\n') };
@@ -1658,7 +1714,8 @@ const PRIOR_COMMENT = (issue, { id = 7000 + issue, text = ROW_TEXT(issue), at = 
   created_at: new Date(at).toISOString(),
   updated_at: new Date(at).toISOString(),
 });
-const CROSS_REF = (prNumber, state) => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: prNumber, state, pull_request: { url: 'x' } } } });
+const CROSS_REF = (prNumber, state, labels) => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: prNumber, state, pull_request: { url: 'x' }, ...(labels ? { labels } : {}) } } });
+const MAILBOX_REF = (prNumber) => CROSS_REF(prNumber, 'open', [{ name: 'pm:mailbox' }, { name: 'area:fleet' }]);
 
 export async function selfTest() {
   const cases = [];
@@ -1832,6 +1889,19 @@ export async function selfTest() {
   t('⛔ a malformed event does not throw', openPrReferences([{ event: 'cross-referenced' }, null]), []);
   t('⛔ a non-array timeline reads as no references, never as a crash', openPrReferences(null), []);
   t('several open PRs are all reported', openPrReferences([CROSS_REF(1, 'open'), CROSS_REF(2, 'closed'), CROSS_REF(3, 'open')]), [1, 3]);
+  t('⛔ an open `pm:mailbox` PR is not a hit — it is reported as ignored', prReferences([MAILBOX_REF(39843)]), { open: [], mailbox: [39843] });
+  t('an open PR carrying other labels (a draft included) stays a hit', prReferences([{ ...CROSS_REF(8, 'open', ['area:fleet']), draft: true }, CROSS_REF(9, 'open', [])]), { open: [8, 9], mailbox: [] });
+  t('⛔ a PR event with NO `labels` field counts as a hit — fail closed', prReferences([CROSS_REF(10, 'open')]), { open: [10], mailbox: [] });
+  {
+    const mailboxOnly = await driveOffline({ numbers: [39427] }, { cards: { ...QUEUED(39427, { timeline: [MAILBOX_REF(39843), MAILBOX_REF(39280)] }) } });
+    t('a card referenced ONLY by open `pm:mailbox` PRs is CLOSED', [mailboxOnly.res.exit, mailboxOnly.res.counts.closed, mailboxOnly.res.counts.skipped, mailboxOnly.api.cards.get(39427).state], [EXIT_OK, 1, 0, 'closed']);
+    t('…and the run names the mailbox PRs it ignored', /#39427 open-PR skip: ignored #39843, #39280 as `pm:mailbox`/.test(mailboxOnly.text));
+    const mixed = await driveOffline({ numbers: [601] }, { cards: { ...QUEUED(601, { timeline: [MAILBOX_REF(39843), CROSS_REF(9002, 'open', [{ name: 'area:fleet' }])] }) } });
+    t('a card referenced by a mailbox PR AND an open code PR is SKIPPED, untouched', [mixed.res.counts.skipped, mixed.res.counts.closed, mixed.api.cards.get(601).state, mixed.api.cards.get(601).comments.length], [1, 0, 'open', 0]);
+    t('…naming only the code PR as the hit and the mailbox PR as ignored', /#601 SKIP an open PR references it \(#9002; ignored as `pm:mailbox`: #39843\)/.test(mixed.text));
+    const unlabelled = await driveOffline({ numbers: [602] }, { cards: { ...QUEUED(602, { timeline: [CROSS_REF(39843, 'open')] }) } });
+    t('⛔ a would-be mailbox PR event with no `labels` field is SKIPPED (fail closed), untouched', [unlabelled.res.counts.skipped, unlabelled.api.cards.get(602).state, /#602 SKIP an open PR references it \(#39843\)/.test(unlabelled.text)], [1, 'open', true]);
+  }
 
   // ── the timeline walk ─────────────────────────────────────────────────────
   battery('the timeline walk: one page is not the timeline');
@@ -1927,7 +1997,8 @@ export async function selfTest() {
   t('the label step builds options label-write`s own parser accepts', lw.ok && lw.options.remove, ['pm:queue']);
   t('…for the card the step is on', lw.options?.issue, 19325);
   const ownSource = readFileSync(SELF_PATH, 'utf8');
-  t('structural: the label write is handed THIS run\'s route, so one decision serves the direct writes', ownSource.includes('runLabelWrite(parsed.options, { log: (line) => record(`      ${line}`), route, send: deps.send })'));
+  // The needle is joined, so this line never spells it whole: a literal that also matched its own assertion would pass with the call gone.
+  t('structural: the label write is handed THIS run\'s route and the in-process `closes`, so one decision serves the direct writes', ownSource.includes(['runLabelWrite({ ...parsed.options, closes: true }', ', { log: (line) => record(`      ${line}`), route, send: deps.send, call: deps.call })'].join('')));
   t('structural: the direct comment child is handed THIS run\'s transport, never left to pick its own', ownSource.includes("env: { ...process.env, [TRANSPORT_ENV]: 'direct' }"));
   t('the pack`s comment is post-stamped`s own relay action, and its strip is label-write`s own relayActions', ((packed) => [packed.actions[0], packed.actions[1]])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 9, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }), reason: 'completed' })), [relayAction({ mode: 'comment', number: 9 }, 'b'), ...relayActions({ issue: 9, labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }) })]);
 
@@ -2094,6 +2165,34 @@ export async function selfTest() {
     const directLabel = await driveOffline({ numbers: [87] }, { cards: QUEUED(87, { comments: [PRIOR_COMMENT(87)] }) }, { labelExits: [4] });
     t('…a DIRECT resume whose strip fails is a HALF-WRITE naming the comment as on the board before this run', [directLabel.res.exit, /LANDED: `comment` \(on the board before this run\) · OUTSTANDING: `label`, `close`/.test(directLabel.text)], [EXIT_HALF_WRITE, true]);
     t('⛔ one card, one dispatch, whatever the residue: every resumed pack above was sent exactly once', [half, queued, deep, gone, failed].map((r) => r.sent.length), [1, 1, 1, 1, 1]);
+  }
+
+  // ── the direct strip: label-write itself, not its stub ────────────────────
+  // Every other direct-transport case stubs the label step, which is how a strip label-write's stateless rule
+  // refuses (the last pm-state off an OPEN card) stayed invisible here: the default mode could not close a card
+  // carrying exactly one pm-state on the direct transport at all.
+  battery(DIRECT_STRIP_BATTERY);
+  {
+    const direct = await driveOffline({ numbers: [101] }, { cards: QUEUED(101) }, { realLabelWrite: true });
+    t('⭐ default mode, direct transport, a card carrying exactly one pm-state: exit 0, closed', [direct.res.exit, direct.res.counts.closed], [EXIT_OK, 1]);
+    t('…the board reads closed under the row`s reason, the state gone and the other labels kept', [direct.api.cards.get(101).state, direct.api.cards.get(101).state_reason, direct.api.cards.get(101).labels], ['closed', 'not_planned', ['tooling']]);
+    t('…comment first, then the strip as label-write`s directed DELETE, then the close — no other write', [direct.posted.length, direct.api.calls.filter((c) => c.method !== 'GET').map((c) => c.kind)], [1, ['label-delete', 'patch']]);
+    t('…label-write`s step ② passed on the in-process `closes`, and its own step ④ read the strip back', [/② stateless — passes on the caller's in-process `closes`/.test(direct.text), /④ 回读 — 1 label\(s\): `tooling`/.test(direct.text)], [true, true]);
+    t('…and the close was read back from the PATCH answer', /#101 → closed not_planned 1001/.test(direct.text));
+
+    const plain = fakeApi({ cards: QUEUED(102) });
+    const plainRun = await runLabelWrite(parseLabelWriteOptions(['--repo', 'objectstack-ai/objectstack', '--issue', '102', '--remove', 'pm:queue']).options, { call: plain.call, route: DIRECT_ROUTE, log: () => {} });
+    t('⭐ the same strip WITHOUT `closes` — a plain `label-write.mjs --remove pm:queue` on an open card — is still refused at step ②, zero writes', [plainRun.exit, plainRun.stoppedAt, plain.calls.filter((c) => c.method !== 'GET').length, plain.cards.get(102).labels], [EXIT_USAGE, 2, 0, ['pm:queue', 'tooling']]);
+
+    const closeDenied = await driveOffline({ numbers: [103] }, { cards: QUEUED(103), hooks: { patch: [{ status: 403, json: { message: 'Resource not accessible' } }] } }, { realLabelWrite: true });
+    t('a close refused after the real strip is the HALF-WRITE it is: exit 4, comment and label landed', [closeDenied.res.exit, /LANDED: `comment`, `label`/.test(closeDenied.text)], [EXIT_HALF_WRITE, true]);
+    t('…the card left open with no pm-state — the shape a later `--stateless` run resumes as the close alone', [closeDenied.api.cards.get(103).state, closeDenied.api.cards.get(103).labels], ['open', ['tooling']]);
+
+    const twoCards = await driveOffline({ numbers: [104, 105] }, { cards: { ...QUEUED(104), ...QUEUED(105, { labels: ['pm:queue'] }) } }, { realLabelWrite: true });
+    t('two cards in one run both close — a card whose ONLY label is its state included', [twoCards.res.exit, twoCards.api.cards.get(104).state, twoCards.api.cards.get(105).state, twoCards.api.cards.get(105).labels], [EXIT_OK, 'closed', 'closed', []]);
+
+    const relayStill = await driveOffline({ numbers: [106] }, { cards: QUEUED(106) }, { route: dispatchRoute(), relay: 'success', realLabelWrite: true });
+    t('the relay transport is untouched: still ONE dispatch, no direct label write', [relayStill.res.exit, relayStill.sent.length, relayStill.api.calls.some((c) => c.kind === 'label-delete')], [EXIT_OK, 1, false]);
   }
 
   // The floor runs BEFORE the verdict, so a success line can only be printed by

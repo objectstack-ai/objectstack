@@ -76,7 +76,10 @@ const NOT_OUTLETS: Readonly<Record<string, NotOutletEntry>> = {
     why: "declares the built-in html notification templates; service-messaging's renderer escapes every value it renders into them",
   },
   'approval-service.ts': {
-    why: 'wraps a page action-link-pages.ts rendered in a text/html Response; renders no value itself',
+    why: 'hands a page action-link-pages.ts rendered to approval-service/action-page.ts to answer; renders no value itself',
+  },
+  'approval-service/action-page.ts': {
+    why: 'picks which page action-link-pages.ts renders for a redemption outcome and wraps it in a text/html Response; renders no value itself',
   },
   'approval-service/options.ts': {
     why: "declares the 'html' member of a notification template's format union (ApprovalBuiltinTemplate); renders no value",

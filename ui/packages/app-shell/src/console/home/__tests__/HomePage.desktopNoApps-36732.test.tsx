@@ -5,7 +5,7 @@
  * retired platform home page. From 768 px up a viewer with no product app (no
  * app but Setup and the platform's own) is drawn 「No applications yet」, and a
  * viewer who may add an app is offered the sidebar's 「Add app」 doors (a new
- * blank app, start from a template, the marketplace) as buttons; 「Build with
+ * blank app, install from the marketplace) as buttons; 「Build with
  * AI」 is no longer one of them, and the blank app is offered whether or not the
  * build agent is served (objectstack#36908). An administrator
  * without `manage_metadata` is told why there are none (objectstack#8270);
@@ -130,11 +130,11 @@ describe('HomePage — the desktop no-apps empty state (objectstack#36732)', () 
     const doors = Array.from(empty.querySelectorAll('a[data-testid^="home-no-apps-"]'));
     expect(doors.map((a) => a.getAttribute('data-testid'))).toEqual([
       'home-no-apps-new-in-studio',
-      'home-no-apps-template',
       'home-no-apps-marketplace',
     ]);
     expect(screen.getByTestId('home-no-apps-new-in-studio')).toHaveAttribute('href', '/apps/setup/component/developer/packages?face=admin&new=package');
-    expect(screen.getByTestId('home-no-apps-template')).toHaveAttribute('href', '/apps/setup/system/marketplace');
+    // objectstack#39942 — 「Start with a template」 is retired.
+    expect(screen.queryByTestId('home-no-apps-template')).not.toBeInTheDocument();
     expect(screen.getByTestId('home-no-apps-marketplace')).toHaveAttribute('href', '/apps/setup/system/marketplace');
     // The app tiles the retired page drew are gone: Setup and Studio are no app of the viewer's.
     expect(screen.queryByText('Studio')).not.toBeInTheDocument();
@@ -152,7 +152,7 @@ describe('HomePage — the desktop no-apps empty state (objectstack#36732)', () 
     render(<HomePage />);
     expect(screen.queryByTestId('home-no-apps-build-with-ai')).not.toBeInTheDocument();
     expect(screen.getByTestId('home-no-apps-new-in-studio')).toHaveAttribute('href', '/apps/setup/component/developer/packages?face=admin&new=package');
-    expect(screen.getByTestId('home-no-apps-template')).toBeInTheDocument();
+    expect(screen.getByTestId('home-no-apps-marketplace')).toBeInTheDocument();
   });
 
   it('tells an admin without manage_metadata why there is no door', () => {
@@ -170,7 +170,7 @@ describe('HomePage — the desktop no-apps empty state (objectstack#36732)', () 
     const empty = screen.getByTestId('home-no-apps');
     expect(empty).toHaveTextContent('«home.noAppsDescription»');
     expect(empty).not.toHaveTextContent('«home.noAppsAddDescription»');
-    expect(screen.queryByTestId('home-no-apps-template')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-no-apps-marketplace')).not.toBeInTheDocument();
   });
 
   it('is not drawn once the viewer has a product app', () => {

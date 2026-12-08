@@ -30,6 +30,11 @@
  *    registered anyway (ADR-0087: reads diagnose, never drop), with
  *    {@link storedObjectExtensionRefusals} naming why for the boot log.
  *
+ * [#39698] The type is not package-slotted, so its versions are numbered
+ * across every writing package's row of a name: the rollback door refuses a
+ * name two packages hold, with its twin `picklist_extension`
+ * (`refuseAmbiguousExtensionRollback`, `protocol-extension-rollback-refusal.ts`).
+ *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link OBJECT_EXTENSION_ITEM_SCHEMA}), with the
  * envelope every other type's 422 carries. What the gate here adds is the
@@ -302,9 +307,12 @@ export function objectExtensionItemRefusal(
  * The rules other packages ship for an object, by name, each with the package
  * that holds it: every contributor's `validations` (in the registry's order)
  * except the writing package's own and a `.custom` package's, which are the
- * customer's layer, not a package's.
+ * customer's layer, not a package's. The one reading of "a package rule" for
+ * every asker of {@link judgePairValidationRuleNames} that holds a registry:
+ * this gate, the stored rename pass (`protocol-stored-pair-validation-rule-rename.ts`)
+ * and the install-local door.
  */
-function packageRuleHolders(
+export function packageRuleHolders(
     contributors: ReadonlyArray<{ packageId: string; definition?: unknown }> | undefined,
     binding: string,
 ): ReadonlyMap<string, string> {

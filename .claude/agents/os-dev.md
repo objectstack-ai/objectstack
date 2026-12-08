@@ -212,7 +212,7 @@ model: opus
 - 测试:新增/更新覆盖;跑受影响包的 `pnpm test` / `pnpm typecheck`,为报告留真实输出。
 - 范围按本地验证范围节圈定;`packages/cli` 的卡本地只欠 `unit` 层,`integration` 层声明给 CI。
 - `packages/cli` 卡与 driver/kernel 启动路径的分层跑法住 pm-dispatch `references/dev-traps.md`,碰到才读。
-- diff 改 AI 客户端所见或所为(MCP 工具文本或结果、`skills/**`、问数、文档工具、验收写「agent 会…」)⇒ 报告前欠一次真机核查,照 pm-dispatch `references/dev-live-check.md`。
+- diff 改 AI 客户端所见或所为(MCP 工具文本或结果、`skills/**`、问数、文档工具、验收写「agent 会…」)⇒ 报告前欠真机核查;PR 声称 dev 量得出的数字(提速、大小、计数)⇒ `## Tests` 带实测值;皆照 pm-dispatch `references/dev-live-check.md`。
 - diff 触界面 ⇒ 欠不欠 `## Screenshots` 与界面质量自检、欠多少,照 pm-dispatch `references/dev-ui-quality.md`。
 - Draft PR 指向 `main`,正文首行 `Fixes #<n>`;合并不应关卡时用 `Part of #<n>`,并说明留下哪一半。
 - ⛔ 不为压 3,000 行人审线拆卡:超线一个 PR 走人审。

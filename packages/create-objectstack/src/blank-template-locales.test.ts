@@ -139,7 +139,7 @@ describe('blank template — every platform language', () => {
   it('gives every translated language the same keys as zh-Hans', () => {
     const reference = languageKeys('zh-Hans');
     // Vacuity guard: the reference carries the objects, the app and the package.
-    expect(reference).toEqual(expect.arrayContaining(['apps.blank_main_app.label', "packages.com.example.blank.name"]));
+    expect(reference).toEqual(expect.arrayContaining(['apps.blank_starter_app.label', "packages.com.example.blank.name"]));
     expect(reference.some((k) => k.startsWith('objects.blank_company._views.'))).toBe(true);
     for (const tag of PLATFORM_LOCALE_TAGS.filter((t) => t !== 'en' && t !== 'zh-Hans')) {
       expect({ tag, keys: languageKeys(tag) }).toEqual({ tag, keys: reference });

@@ -53,7 +53,10 @@
  * a master, one store read of the lines' foreign keys and one of the closed
  * masters, per edge; then the approvals producer, when one is bound. An object
  * that neither declares the key nor is a line of one that does reads nothing
- * for closed states. A store read that fails is thrown, never read as open.
+ * for closed states. A closed-state store read that fails is thrown, never read
+ * as open. The approvals producer answers by its own rules: its reads of the
+ * approval bookkeeping degrade to "no request" on failure, as its write hooks
+ * do, so a failed bookkeeping read reads as not held by an approval.
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -135,6 +138,17 @@ interface ClosedStateLocks {
  * engine spells them) are closed on their own state, and which are lines of a
  * closed master. The engine's own reads, straight from the store, inside the
  * caller's organization scope.
+ *
+ * Lines are judged with two reads per edge (the lines' foreign keys, then the
+ * closed masters among the ids they name), not with the one-statement line
+ * probe the closed-state WRITE judgement uses (`lineProbeServes` and the
+ * composed `ReadableIds` semi-join in `closed-state-lock.ts`). That probe
+ * serves only where the line and the master share a driver that compiles the
+ * semi-join leaf, the master is not federated and, under a walled posture,
+ * both have the same tenancy class; every other store needs these two reads
+ * anyway. The cost is bounded: at most {@link RECORD_LOCKS_MAX_RECORD_IDS} ids
+ * per read, so one foreign-key read for the page and one master read per
+ * `master_detail` edge, each by an id list of at most that size.
  */
 async function closedStateLocks(
   this: RecordLockStoreHost,

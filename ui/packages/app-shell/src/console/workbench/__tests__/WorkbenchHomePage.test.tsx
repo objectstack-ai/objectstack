@@ -96,7 +96,10 @@ vi.mock('../../../preview/usePublishAllDrafts', () => ({
   usePublishAllDrafts: () => ({ publishAll: async () => ({ ok: true }), publishing: false }),
 }));
 vi.mock('../../../runtime-config', () => ({
-  getRuntimeConfig: () => ({ branding: { productName: 'ObjectStack' } }),
+  getRuntimeConfig: () => ({ branding: { productName: 'ObjectStack' }, features: { installLocal: false } }),
+  // No cloud base: no hosted install door, so the start wizard reads no
+  // scenario list here (`WorkbenchStartWizard.test.tsx` pins the cards).
+  getCloudBase: () => '',
   isMarketplaceEnabled: () => true,
   isAiStudioEnabled: () => true,
 }));
@@ -127,7 +130,7 @@ import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
 import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
 import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
-import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
+import { DOCK_GRID_MAX_APPS, DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
@@ -189,7 +192,7 @@ function sectionOrder(): string[] {
     'workbench-app-dock',
     'workbench-today',
     'home-recent',
-    'workbench-add-apps',
+    'workbench-start-wizard',
   ];
   const nodes = ids.map((id) => screen.queryByTestId(id)).filter((n): n is HTMLElement => !!n);
   return nodes
@@ -209,7 +212,10 @@ describe('WorkbenchHomePage', () => {
       'workbench-ask-slot',
       'workbench-app-dock',
       'workbench-today',
+      // With a product app the start wizard is one collapsed row (objectstack#39874).
+      'workbench-start-wizard',
     ]);
+    expect(screen.getByTestId('workbench-start-wizard')).toHaveAttribute('data-state', 'collapsed');
     // The ask slot holds the ask-AI box (objectstack#39878).
     expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
   });
@@ -219,10 +225,11 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
-      'workbench-ask-slot',
       'workbench-app-dock',
+      'workbench-ask-slot',
       'workbench-today',
       'home-recent',
+      'workbench-start-wizard',
     ]);
     expect(within(screen.getByTestId('home-recent')).getAllByTestId('home-recent-row')).toHaveLength(1);
   });
@@ -264,12 +271,46 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
   });
 
+  // objectstack#40264 — the column follows the workbench menu's own verdict:
+  // the server drops the 审批 entry (gated on the approvals service) where
+  // the service is absent, and the home then draws no column and no
+  // approvals clause in the greeting.
+  const SERVED_MENU = [
+    { id: 'nav_workbench_home', type: 'component', componentRef: 'workbench:home' },
+    { id: 'nav_workbench_approvals', type: 'component', componentRef: 'approvals:inbox', requiresService: 'approvals' },
+  ];
+  it('draws the approvals column where the served workbench menu carries 审批', async () => {
+    appsFixture = [SETUP, { ...WORKBENCH, navigation: SERVED_MENU }, CRM];
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('home-my-work-approvals')).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.approvals»'),
+    );
+  });
+
+  it('draws no approvals column and no approvals count where the menu has no 审批 (no approvals service)', async () => {
+    appsFixture = [SETUP, { ...WORKBENCH, navigation: SERVED_MENU.slice(0, 1) }, CRM];
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-my-work-approvals')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-tasks')).toBeInTheDocument();
+    expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
+    // Two approvals wait in the feed, yet the greeting states only the rest.
+    await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.none»'));
+    expect(screen.getByTestId('home-work-summary')).not.toHaveTextContent('«home.summary.approvals»');
+  });
+
   it('draws no 「Recent」 strip on a phone until there is a recent item', () => {
     recentFixture = [];
     setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
-    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock', 'workbench-today']);
+    expect(sectionOrder()).toEqual([
+      'home-work-summary',
+      'workbench-app-dock',
+      'workbench-ask-slot',
+      'workbench-today',
+      'workbench-start-wizard',
+    ]);
   });
 
   it('draws no right rail: today and what follows take the full width', () => {
@@ -282,16 +323,20 @@ describe('WorkbenchHomePage', () => {
     expect(main.className).not.toMatch(/col-span/);
   });
 
-  it('expands the 「Add app」 doors for an admin on an environment with no product app; the Dock shows only 「All apps」', () => {
+  it('expands the start wizard with the 「Add app」 doors for an admin on an environment with no product app; the Dock shows only 「All apps」', () => {
     appsFixture = [SETUP, WORKBENCH];
     render(<WorkbenchHomePage />);
-    const block = screen.getByTestId('workbench-add-apps');
+    const block = screen.getByTestId('workbench-start-wizard');
+    expect(block).toHaveAttribute('data-state', 'expanded');
+    // No scenario door here: the cards are left out, never drawn as an empty list.
+    expect(within(block).queryByTestId('workbench-start-scenarios')).not.toBeInTheDocument();
+    expect(within(block).getByTestId('workbench-start-wizard-setup')).toHaveAttribute('href', '/apps/com.objectstack.setup');
     const doors = Array.from(block.querySelectorAll('a[data-testid^="workbench-add-apps-"]')).map((a) =>
       a.getAttribute('data-testid'),
     );
-    expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
+    expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
-    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('workbench-today') + 1);
+    expect(sectionOrder().indexOf('workbench-start-wizard')).toBe(sectionOrder().indexOf('workbench-today') + 1);
     const dock = screen.getByTestId('workbench-app-dock');
     expect(within(dock).queryAllByRole('link')).toHaveLength(0);
     expect(within(dock).queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
@@ -309,7 +354,7 @@ describe('WorkbenchHomePage', () => {
     const tail = Array.from(dock.querySelectorAll('[data-testid]')).map((n) => n.getAttribute('data-testid'));
     expect(tail.slice(-3)).toEqual(['workbench-dock-empty', 'workbench-dock-divider', 'workbench-dock-all-apps']);
     // The main column does not repeat it, and offers no door.
-    expect(screen.queryByTestId('workbench-add-apps')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-start-wizard')).not.toBeInTheDocument();
   });
 
   it('tells an admin who may not author why there are no 「Add app」 doors', () => {
@@ -375,7 +420,7 @@ describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack
     expect(tile).toHaveTextContent('Human Resources');
   });
 
-  it('closes the row with 「All apps」 after a divider, which opens the app list', () => {
+  it('closes the row with 「All apps」 after a divider, which opens the 「All apps」 panel (objectstack#39942)', async () => {
     appsFixture = [WORKBENCH, CRM];
     render(<WorkbenchHomePage />);
     const dock = screen.getByTestId('workbench-app-dock');
@@ -386,17 +431,20 @@ describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack
     const allApps = screen.getByTestId('workbench-dock-all-apps');
     expect(allApps).toHaveTextContent('«workbench.dock.allApps»');
     fireEvent.click(allApps);
-    expect(openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('workbench-all-apps-popover')).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-all-apps-app-crm')).toHaveAttribute('href', '/apps/com.acme.crm');
+    // The panel, not the command palette, and no navigation until a tile is chosen.
+    expect(openCommandPalette).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('draws no 「All apps」 where no palette is mounted to open', () => {
+  it('draws 「All apps」 whether or not a command palette is mounted: it opens its own panel', () => {
     paletteMounted = false;
     appsFixture = [WORKBENCH, CRM];
     render(<WorkbenchHomePage />);
     expect(dockApps()).toEqual(['crm']);
-    expect(screen.queryByTestId('workbench-dock-all-apps')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('workbench-dock-divider')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-dock-all-apps')).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-dock-divider')).toBeInTheDocument();
   });
 
   it(`draws at most ${DOCK_MAX_APPS} apps on a wide row`, () => {
@@ -429,6 +477,76 @@ describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack
     expect(dockAppCapacity(400)).toBe(2);
     // A row not laid out yet keeps the design's full row.
     expect(dockAppCapacity(0)).toBe(DOCK_MAX_APPS);
+  });
+});
+
+describe('WorkbenchAppDock on a phone: a four-by-two grid under the greeting (objectstack#39886)', () => {
+  /** The grid's cells, by test id, in document order. */
+  function gridCells(): string[] {
+    const dock = screen.getByTestId('workbench-app-dock');
+    return Array.from(dock.querySelectorAll(':scope > ul > li > [data-testid]')).map((n) => n.getAttribute('data-testid')!);
+  }
+
+  beforeEach(() => setViewportWidth(390));
+
+  it('sits between the greeting and the ask-AI slot, one Dock on the page, as a four-column grid', () => {
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder().slice(0, 3)).toEqual(['home-work-summary', 'workbench-app-dock', 'workbench-ask-slot']);
+    expect(screen.getAllByTestId('workbench-app-dock')).toHaveLength(1);
+    const dock = screen.getByTestId('workbench-app-dock');
+    expect(dock).toHaveAttribute('data-dock-layout', 'grid');
+    expect(dock.querySelector(':scope > ul')!.className).toContain('grid-cols-4');
+    expect(dock).toHaveAccessibleName('«workbench.dock.label»');
+  });
+
+  it('the desktop Dock\'s apps in its order, product apps only, 「All apps」 the last cell, no divider', () => {
+    appsFixture = [SETUP, HR, WORKBENCH, STUDIO, ACCOUNT, CRM];
+    render(<WorkbenchHomePage />);
+    expect(gridCells()).toEqual(['workbench-dock-app-hr', 'workbench-dock-app-crm', 'workbench-dock-all-apps']);
+    expect(screen.queryByTestId('workbench-dock-divider')).not.toBeInTheDocument();
+  });
+
+  it(`at most ${DOCK_GRID_MAX_APPS} apps, so 「All apps」 fills the eighth cell`, () => {
+    appsFixture = [WORKBENCH, ...productApps(11)];
+    render(<WorkbenchHomePage />);
+    const cells = gridCells();
+    expect(cells).toHaveLength(8);
+    expect(cells.slice(0, 7)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'].map((n) => `workbench-dock-app-${n}`));
+    expect(cells[7]).toBe('workbench-dock-all-apps');
+  });
+
+  it('「All apps」 stays the eighth cell whether or not a command palette is mounted', () => {
+    paletteMounted = false;
+    appsFixture = [WORKBENCH, ...productApps(11)];
+    render(<WorkbenchHomePage />);
+    const cells = gridCells();
+    expect(cells).toHaveLength(8);
+    expect(cells[7]).toBe('workbench-dock-all-apps');
+  });
+
+  it('a tile opens its app at its one address; 「All apps」 opens the 「All apps」 panel as a sheet (objectstack#39942)', async () => {
+    appsFixture = [WORKBENCH, HR];
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-dock-app-hr')).toHaveAttribute('href', '/apps/com.acme.hr');
+    fireEvent.click(screen.getByTestId('workbench-dock-all-apps'));
+    expect(await screen.findByTestId('workbench-all-apps-sheet')).toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-all-apps-popover')).not.toBeInTheDocument();
+    expect(openCommandPalette).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('a member with no product app is told in the grid, before 「All apps」', () => {
+    viewer.isAdmin = false;
+    appsFixture = [WORKBENCH, SETUP];
+    render(<WorkbenchHomePage />);
+    expect(gridCells()).toEqual(['workbench-dock-empty', 'workbench-dock-all-apps']);
+  });
+
+  it('CONTROL — from 768 px up the Dock is the one row under the ask-AI slot', () => {
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-app-dock')).not.toHaveAttribute('data-dock-layout');
+    expect(sectionOrder().slice(0, 3)).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock']);
   });
 });
 

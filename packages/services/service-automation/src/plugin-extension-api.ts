@@ -35,35 +35,42 @@ import { ConnectorSchema, isConnectorUpstreamChanged } from '@objectstack/spec/i
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { AutomationEngine, ConnectorActionHandler, ConnectorHold, FlowTrigger, FlowTriggerBinding, NodeExecutor, RegisteredConnector } from './engine.js';
 import type { ConnectorInstances } from './connector-instances.js';
+import type { ConnectorDoorsModule } from './engine-connector-doors.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. Fields go by value: each
- * is assigned once, at construction, and never reassigned, so the value passed
- * is the field, including where a body reads it later (inside the executor
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error. A member of the engine is
+ * typed off `AutomationEngine`; a member a module owns is typed off that
+ * module: `hookSecretResolver` off `ConnectorDoorsModule` (#38905 item 1), and
+ * the node-type registry's executors, descriptors, warned-once set and the two
+ * registration methods off `ExtensionsModule` (#38905 item 3), which calls the
+ * node-executor bodies here with its own state. Each function takes the `Pick`
+ * of the members its own body reads, and its caller passes exactly those.
+ * Methods go as late-bound closures, so a spy or test double set on the
+ * instance is still the one called. Fields go by value: each is assigned once,
+ * at construction, and never reassigned, so the value passed is the field,
+ * including where a body reads it later (inside the executor
  * {@link registerNodeAlias} builds).
  */
 export interface PluginExtensionHost {
-    readonly nodeExecutors: AutomationEngine['nodeExecutors'];
+    readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
     readonly logger: AutomationEngine['logger'];
-    readonly actionDescriptors: AutomationEngine['actionDescriptors'];
-    readonly warnIfResumeAuthorityUndeclared: AutomationEngine['warnIfResumeAuthorityUndeclared'];
-    readonly resumeAuthorityOmissionWarned: AutomationEngine['resumeAuthorityOmissionWarned'];
-    readonly registerNodeExecutor: AutomationEngine['registerNodeExecutor'];
+    readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
+    readonly warnIfResumeAuthorityUndeclared: ExtensionsModule['warnIfResumeAuthorityUndeclared'];
+    readonly resumeAuthorityOmissionWarned: ExtensionsModule['resumeAuthorityOmissionWarned'];
+    readonly registerNodeExecutor: ExtensionsModule['registerNodeExecutor'];
     readonly triggers: AutomationEngine['triggers'];
     readonly flows: AutomationEngine['flows'];
     readonly boundFlowTriggers: AutomationEngine['boundFlowTriggers'];
     readonly resolveTriggerBinding: AutomationEngine['resolveTriggerBinding'];
     readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
-    readonly hookSecretResolver: AutomationEngine['hookSecretResolver'];
+    readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'];
     readonly assertSameOriginOrFree: AutomationEngine['assertSameOriginOrFree'];
     readonly connectors: AutomationEngine['connectors'];
 }
 
-/** The body of {@link AutomationEngine.registerNodeExecutor}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.registerNodeExecutor}, moved unedited; that method's docblock is its contract. */
 export function registerNodeExecutor(this: Pick<PluginExtensionHost, 'nodeExecutors' | 'logger' | 'actionDescriptors' | 'warnIfResumeAuthorityUndeclared'>, executor: NodeExecutor): void {
     for (const type of new Set([executor.type, executor.descriptor?.type])) {
         if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(FLOW_RESERVED_NODE_TYPES, type)) continue;
@@ -99,7 +106,7 @@ export function registerNodeExecutor(this: Pick<PluginExtensionHost, 'nodeExecut
     this.logger.info(`Node executor registered: ${executor.type}`);
 }
 
-/** The body of {@link AutomationEngine.warnIfResumeAuthorityUndeclared}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.warnIfResumeAuthorityUndeclared}, moved unedited; that method's docblock is its contract. */
 export function warnIfResumeAuthorityUndeclared(this: Pick<PluginExtensionHost, 'resumeAuthorityOmissionWarned' | 'logger'>, descriptor: ActionDescriptor): void {
     if (descriptor.supportsPause !== true) return;
     if (descriptor.resumeAuthority !== undefined) return;
@@ -118,7 +125,7 @@ export function warnIfResumeAuthorityUndeclared(this: Pick<PluginExtensionHost, 
     );
 }
 
-/** The body of {@link AutomationEngine.registerNodeAlias}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.registerNodeAlias}, moved unedited; that method's docblock is its contract. */
 export function registerNodeAlias(
     this: Pick<PluginExtensionHost, 'registerNodeExecutor' | 'logger' | 'nodeExecutors'>,
     alias: string,
@@ -478,7 +485,7 @@ export interface ConnectorInstanceOptions {
     readonly soleOfName?: boolean;
 }
 
-/** The body of {@link AutomationEngine.unregisterNodeExecutor}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.unregisterNodeExecutor}, moved unedited; that method's docblock is its contract. */
 export function unregisterNodeExecutor(this: Pick<PluginExtensionHost, 'nodeExecutors' | 'actionDescriptors' | 'logger'>, type: string): void {
     const executor = this.nodeExecutors.get(type);
     this.nodeExecutors.delete(type);

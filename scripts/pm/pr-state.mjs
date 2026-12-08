@@ -27,6 +27,10 @@
  *   4. the queue refs and the base branch's tip (`git ls-remote`, zero quota) — the position, only while a ref exists;
  *   5. the head's check-runs (`filter=latest`, every page, the platform's count checked), judged with
  *      `check-expected-skips.mjs`'s roster (this checkout's workflows), and the head's legacy commit status.
+ *      `filter=latest` keeps the newest run per name WITHIN ONE check suite only: a workflow re-triggered on the same
+ *      sha (a `pull_request` `edited` event from a body edit) opens a NEW suite, and both suites' runs come back. So
+ *      among same-name runs only the newest is judged (`newestRunPerName`), and the line says how many superseded
+ *      runs it dropped and names them, so the reading stays auditable.
  *
  * ## What it does NOT read — named in the footer of every run
  *
@@ -101,6 +105,34 @@ export const UNREAD_LEGS = Object.freeze([
 // ---------------------------------------------------------------------------
 // The pure core
 // ---------------------------------------------------------------------------
+
+/**
+ * Among same-name check-runs, the newest only: the one that STARTED last (`started_at`; `completed_at` stands in when
+ * a row carries no start), the check-run id breaking a tie. Start, not completion, decides "newest": a re-run
+ * triggered while the old run was still going is the newer reading even if the old one finishes after it starts, and
+ * a newer run still in progress makes the name pending, never the older run's verdict. Pure.
+ *
+ * @returns {{ kept: object[], dropped: object[] }} `kept` in input order; `dropped` the superseded runs.
+ */
+export function newestRunPerName(runs) {
+  const at = (r) => String(r?.started_at ?? r?.completed_at ?? '');
+  const newer = (a, b) => at(a) > at(b) || (at(a) === at(b) && Number(a?.id ?? 0) > Number(b?.id ?? 0));
+  const newest = new Map();
+  for (const r of runs ?? []) {
+    const name = String(r?.name ?? '');
+    const prev = newest.get(name);
+    if (!prev || newer(r, prev)) newest.set(name, r);
+  }
+  const kept = [];
+  const dropped = [];
+  for (const r of runs ?? []) (newest.get(String(r?.name ?? '')) === r ? kept : dropped).push(r);
+  return { kept, dropped };
+}
+
+/** The superseded runs as the line names them: `NAME=conclusion` (or status), with the run id when the row has one. */
+export function supersededText(dropped) {
+  return dropped.map((r) => `${r.name}=${r.status === 'completed' ? r.conclusion : r.status}${r.id ? ` (run ${r.id})` : ''}`).join(', ');
+}
 
 /** The newest review per reviewer: the ones on `head`, and apart from them the ones on an older commit. */
 export function reviewsAtHead(reviews, head) {
@@ -225,6 +257,7 @@ export function readPrState({ repo, number, get = ghApi, lsRemote = gitLsRemote,
 
   let checksText;
   let judged = null;
+  let superseded = [];
   const runs = readWrappedAll(get, `/repos/${repo}/commits/${head}/check-runs?filter=latest`, 'check_runs');
   if (!runs.ok) {
     checksText = 'checks unread';
@@ -233,7 +266,9 @@ export function readPrState({ repo, number, get = ghApi, lsRemote = gitLsRemote,
     checksText = `checks unread (listed ${runs.value.length} of ${runs.total})`;
     gaps.push(`the head's check-run listing returned ${runs.value.length} and the platform counts ${runs.total}`);
   } else {
-    judged = judgeCheckRuns({ total_count: runs.value.length, check_runs: runs.value }, roster ?? localRoster());
+    const newest = newestRunPerName(runs.value);
+    superseded = newest.dropped;
+    judged = judgeCheckRuns({ total_count: newest.kept.length, check_runs: newest.kept }, roster ?? localRoster());
     if (judged.kind === 'empty') checksText = 'checks: none on the head';
     else if (judged.kind === 'unreadable') {
       checksText = 'checks unread';
@@ -242,6 +277,7 @@ export function readPrState({ repo, number, get = ghApi, lsRemote = gitLsRemote,
       const failed = judged.other.filter((o) => o.conclusion !== 'neutral');
       checksText = `checks at ${String(head).slice(0, 10)}: ${judged.success} success · ${judged.expected.reduce((s, e) => s + e.count, 0)} expected skip · ${judged.unexpected.length} unexpected skip${judged.unexpected.length ? ` (${judged.unexpected.map((u) => u.name).join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${judged.pending.length} pending`;
     }
+    if (judged.kind !== 'unreadable' && superseded.length) checksText += ` · ${superseded.length} superseded run(s) dropped, the newest of each name judged (${supersededText(superseded)})`;
   }
   const status = get(`/repos/${repo}/commits/${head}/status`);
   let statusText;
@@ -269,7 +305,7 @@ export function readPrState({ repo, number, get = ghApi, lsRemote = gitLsRemote,
       queue_event: event,
       reviews_at_head: rv ? { approved: rv.approved, changes: rv.changes, dismissed: rv.dismissed } : null,
       reviews_older: rv ? rv.older : null,
-      checks: judged && judged.kind !== 'unreadable' ? { kind: judged.kind, success: judged.success ?? 0, expected_skips: judged.expected?.length ?? 0, unexpected_skips: (judged.unexpected ?? []).map((u) => u.name), other: judged.other ?? [], pending: (judged.pending ?? []).map((p) => p.name) } : null,
+      checks: judged && judged.kind !== 'unreadable' ? { kind: judged.kind, success: judged.success ?? 0, expected_skips: judged.expected?.length ?? 0, unexpected_skips: (judged.unexpected ?? []).map((u) => u.name), other: judged.other ?? [], pending: (judged.pending ?? []).map((p) => p.name), superseded: superseded.map((r) => ({ name: r.name, conclusion: r.conclusion ?? null, status: r.status ?? null, id: r.id ?? null })) } : null,
       commit_status: status.ok ? { state: status.value.state, total_count: status.value.total_count } : null,
       auto_merge: pr.auto_merge ?? null,
       gaps,
@@ -451,7 +487,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'mergeable_state: unknown is re-read, bounded, and never printed as a reading': 5,
   'the queue: the timeline decides membership, the parent-tip chain the position': 9,
   'reviews: the newest per reviewer, at the head commit and apart from it on older ones': 6,
-  'checks and status: the head, every page, the count checked': 6,
+  'checks and status: the head, every page, the count checked': 9,
   'the line and the CLI: usage, exits and the footer': 7,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
@@ -562,6 +598,14 @@ export function selfTest() {
     t('⭐ a listing shorter than the platform count is INCOMPLETE', [gap.exit, gap.line.includes('checks unread (listed 2 of 9)')], [EXIT_INCOMPLETE, true]);
     t('a legacy status with entries is printed with its state', read(fixture({ status: { [HEAD]: { state: 'failure', total_count: 1 } } })).line.includes('commit status failure (1)'), true);
     t('unreadable check-runs are INCOMPLETE', read(fixture({ check_runs: { [HEAD]: null } })).exit, EXIT_INCOMPLETE);
+    const timed = (name, conclusion, started, id, status = 'completed') => ({ name, status, conclusion: status === 'completed' ? conclusion : null, started_at: started, completed_at: status === 'completed' ? started.replace(':00Z', ':30Z') : null, id, check_suite: { id } });
+    const GUARD = 'PR-body guards (claim · duplicate · Part-of · single-writer path)';
+    const redThenGreen = read(fixture({ check_runs: { [HEAD]: [run('Test Core'), timed(GUARD, 'failure', '2026-11-28T23:26:00Z', 141154753970), timed(GUARD, 'success', '2026-11-28T23:33:00Z', 141156562353)] } }));
+    t('⭐ a red run superseded by a newer green one of the same name reads 0 failed, and the line names the dropped run', [redThenGreen.exit, redThenGreen.line.includes('2 success · 0 expected skip · 0 unexpected skip · 0 failed · 0 pending'), redThenGreen.line.includes(`1 superseded run(s) dropped, the newest of each name judged (${GUARD}=failure (run 141154753970))`), redThenGreen.json.checks.superseded.map((r) => r.id)], [EXIT_OK, true, true, [141154753970]]);
+    const greenThenRed = read(fixture({ check_runs: { [HEAD]: [run('Test Core'), timed(GUARD, 'success', '2026-11-28T23:26:00Z', 141154753970), timed(GUARD, 'failure', '2026-11-28T23:33:00Z', 141156562353)] } }));
+    t('⭐ the reverse order — green, then a newer red — reads 1 failed', [greenThenRed.line.includes(`1 failed (${GUARD}=failure)`), greenThenRed.line.includes(`(${GUARD}=success (run 141154753970))`)], [true, true]);
+    const overlap = read(fixture({ check_runs: { [HEAD]: [timed(GUARD, 'failure', '2026-11-28T23:26:00Z', 1), timed(GUARD, null, '2026-11-28T23:33:00Z', 2, 'in_progress')] } }));
+    t('a newer run still in progress makes the name pending, never the older run\'s verdict; one name, one run judged', [overlap.line.includes('0 failed · 1 pending'), newestRunPerName([run('a'), run('b')]).dropped.length], [true, 0]);
     const live = readPrState({ repo: REPO, number: 7, ...fixtureReaders(fixture({ check_runs: { [HEAD]: [run('Build Docs', 'skipped')] } }), REPO), roster: null });
     t('⭐ with no injected roster the live one is derived from this checkout and judges a skip', [Array.isArray(localRoster()), localRoster().length > 0, live.exit], [true, true, EXIT_OK]);
   }

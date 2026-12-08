@@ -3254,6 +3254,8 @@ const zhHant = {
         presets: '預設',
         presetOtherSource: '此檢視讀取的是其他資料來源。',
         presetFilterUnsupported: '此檢視的篩選條件無法在此應用：{{message}}',
+        showInternalTrail: '顯示內部記錄',
+        showInternalTrailHint: '同時列出平台在每次操作旁寫下的記錄：設定項的儲存值、設定歷史、中繼資料儲存與版本。',
         action: '操作',
         allActions: '全部操作',
         object: '物件',
@@ -4038,6 +4040,32 @@ const zhHant = {
       allApps: '全部應用',
       empty: '管理員還沒有為你開通應用',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: '你想先用來做什麼？',
+      subtitle: '裝一個現成的場景應用，帶示例資料，馬上就能試用。',
+      subtitleNoScenarios: '新建一個空白應用，或者從應用市場安裝。',
+      collapse: '收起',
+      expand: '展開',
+      hide: '不再顯示',
+      collapsedTitle: '開始嚮導',
+      collapsedHint: '裝一個帶示例資料的場景應用，或者新增應用。',
+      collapsedHintNoScenarios: '新建一個空白應用，或者從應用市場安裝。',
+      sampleData: '含示例資料',
+      contents: '{{count}} 個物件 · 含示例資料',
+      contents_one: '{{count}} 個物件 · 含示例資料',
+      contents_other: '{{count}} 個物件 · 含示例資料',
+      noLanguage: '暫不支援你的語言',
+      install: '安裝並開啟',
+      installing: '正在安裝…',
+      failed: '{{name}} 沒有裝上：{{reason}}',
+      openListing: '去應用市場檢視',
+      otherWays: '或者用其他方式開始',
+      setup: '到系統設定完成組織的初始設定',
+    },
+    allApps: {
+      platform: '平台',
+    },
     ask: {
       placeholder: '問問你的資料，或讓 AI 幫你做事…',
       send: '提問',
@@ -4100,6 +4128,10 @@ const zhHant = {
       title: '從模板開始',
       marketplaceDisabled: '本執行環境未配置應用市場，因此這裡沒有可安裝的模板。',
     },
+    marketplace: {
+      install: '從應用市場安裝',
+      disabled: '本執行環境未配置應用市場，因此這裡沒有可安裝的應用。',
+    },
     open: '開啟',
     loading: '載入中…',
     welcome: '用 AI 搭建你的業務系統',
@@ -4107,7 +4139,7 @@ const zhHant = {
     welcomeAdminDescriptionNoAi: '從左側的「管理」選單建立你的第一個應用。',
     noAppsTitle: '還沒有應用',
     noAppsDescription: '系統正在準備中——管理員共享給你的應用會顯示在這裡。',
-    noAppsAddDescription: '搭建你的第一個應用，或者從模板、應用市場開始。',
+    noAppsAddDescription: '搭建你的第一個應用，或者從應用市場安裝。',
     askAI: '問 AI',
     recoveryReminder: {
       message: '建議設定一個備用密碼，這樣即使單點登入不可用，你仍能直接登入。',
@@ -4177,8 +4209,6 @@ const zhHant = {
   layout: {
     appSwitcher: {
       switchApplication: '切換應用',
-      currentApp: '當前應用',
-      otherApps: '其他應用',
       yourApps: '你的應用',
       searchApps: '搜尋應用…',
       noAppsMatch: '沒有匹配的應用',
@@ -4667,6 +4697,11 @@ const zhHant = {
       accountDescription: '介面以及發給您的通知和訊息所使用的語言，在任何地方登入都生效。',
       browserTitle: '本瀏覽器',
       browserDescription: '只儲存在這個瀏覽器裡，其他瀏覽器或裝置各自儲存。',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: '登入後進入',
+      landingDescription: '登入這個組織後從哪裡開始。管理員指定的預設應用優先。',
+      landingWorkbench: '工作臺',
+      landingLastApp: '上次使用的應用',
     },
   },
   organizations: {

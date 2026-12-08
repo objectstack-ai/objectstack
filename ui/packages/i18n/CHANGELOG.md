@@ -1,5 +1,609 @@
 # @object-ui/i18n
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- b88d069: feat(spec,ui): a field group declares one or two columns for the record page
+  
+  Clause-②: yes (widening: a new optional key on `ObjectFieldGroupSchema`)
+  Metadata-protocol: added
+  
+  `fieldGroups[].columns` is a new optional key: `1` (one field a row) or `2`. There is no default, so a group that leaves it out renders exactly as before. A declared value is a ceiling: a drawer or a phone still shows one column, and a wide field (long text, rich text, a repeater, a multi-file field) takes the whole row of a two-column group. A `record:details` section that references the group with its own `columns` still wins on that page. The key is refused on a group that places a related list, which draws a table. The create and edit forms do not read it.
+  
+  The record page's details lay a declaring group out in that many columns, beside other tabs as on a page of its own. `DetailViewSection` (`@object-ui/types`) gains `fieldGroupColumns`, the group's declared count carried beside `columns`.
+  
+  The field-layout designer (Studio and design mode) sets it from each group's header (Auto, 1 column, 2 columns) and from Studio's group inspector. Its canvas now draws each group in the columns the record page draws: the declared count, else one column. Before, the canvas used the create form's density, so a group the page showed in one column could appear in two or more on the canvas.
+  
+  Studio's object metadata form offers the key as a Columns row in each field group, with its label and help text translated in every shipped locale.
+
+### Patch Changes
+
+- 1a3eb7f: fix(console): clean up the Studio view editor's form-view leftovers, the retired package-less scope's references, and the sidebar's icon and colour resolvers
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The Studio view editor and the runtime view-config panel edit list views only, as a `view` holds since protocol 19 (ADR-0159 D7). The view inspector's form branch (the form-layout type picker, the form-variant schema and the required-field-in-a-gated-section Save gate, which only a form held in a view could reach) is removed, with `toInlineFormType` and the unused studio string `engine.viewPreview.formFailed` and the `engine.inspector.view.gatedRequired.*` strings. A form is edited as a `form` item.
+  - A record create or edit's chrome (`resolveRecordFormChrome`) no longer goes through the named-form-view reader that nothing called with a form; it gives the host's own buttons, labels and layout as before.
+  - The metadata list drops the `emptyListHint` host member that nothing set since the package-less Studio scope retired; two changes-panel comments that described that scope now say who narrows the list today.
+  - The sidebar's icon and colour resolvers (`useNavTargetIcon`, `useNavTargetColor`) answer as of the render that made them, as the label resolver does: an object's tile drawn before its read lands takes the object's colour once it lands, instead of staying gray. `NavTargetLabelResolver`, `NavTargetIconResolver` and `NavTargetColorResolver` (`@object-ui/layout`) now state that a resolver's answers are fixed for its identity and that it may keep them for its own lifetime only.
+  - `@objectstack/spec`: the protocol-19 semantic entry `internal-record-forms-not-loaded` no longer names the lint rule retired in that protocol in its acceptance text, and the `form` liveness note for `buttons` names the console form page's `readFormButton` as the reader, no longer the removed named-form chrome reader.
+- ee43199: fix(plugin-chatbot): a refused AI approve or reject says why, not "HTTP 403"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The approve and reject doors answer a refusal with the error envelope `{ success: false, error: { code, message, details: { reason } } }`. The chat's inline confirmation card read `error` only when it was a bare string, so every refusal drew `Approval failed: HTTP <status>`, a rejection included.
+  
+  - `details.reason: 'pending_action_session_required'` (the request was not admitted by the person's own signed-in session) now draws a localized sentence, new key `aiApprovals.sessionRequired`, in the chat card and in the AI Approvals inbox alike.
+  - Any other refusal draws the server's own `error.message`; a bare-string `error` is still shown as it was.
+  - With no usable body the fallback names the button pressed: a failed rejection reads `Rejection failed: HTTP <status>`, never `Approval failed`.
+  - `ToolDecisionState`'s `error` arm gains an optional `reason`, the server's `details.reason`, for a host that draws its own card.
+  - The `headers` option docs of `useHitlInChat` and `usePendingActions` no longer offer `Authorization` as an example: the decision doors refuse an API key or service token there, whoever it resolves to.
+- e15e96e: feat(app-shell): on a package Studio customizes, the read-only reason says edits are saved as a customization; an installed app's item page links to the console's design mode; the object header and a field's group show the translation readers see
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator customizing an installed (read-only) package in Studio, in particular in a console language other than the package's source language.
+  
+  - **The read-only reason says where an edit goes.** On a read-only package that Studio customizes (listed, not a kernel package, the customization door open to this caller), the package switcher's lock, the package Overview's access chip and Pending tab, and the Data pillar's item-header chip on an object that takes a customization say that changes are saved as this environment's customization and the package stays as installed. A kernel package, or any package while the customization door is walled off for the caller, keeps the read-only reason. On such a package with no customization yet, Overview's greyed revert says there is nothing to revert.
+  - **An installed app links to its design mode.** Under Studio's All metadata, an app of a read-only package reads 可定制 Customizable while the item page saves nothing; the page now says the app's menu and page layout are customized in the app's design mode, and links there: the app opens with the mode on, and the mode's × goes back to the Studio page. No link on a phone, for an app the console does not serve, or behind a walled customization door; those keep the read-only package banner.
+  - **Translated labels beside the source text.** Studio keeps showing and editing a package's source text; where the app's translation bundle translates it for the reader's language, the Data pillar's object header shows the translation after the source label, and the field inspector says what readers see for the field's group, as it already does for the display name. How translations resolve is unchanged.
+  - `@object-ui/i18n` `studio` namespace (en, zh): new keys `engine.studio.pkg.customizableHint`, `engine.studio.shownTranslated`, `engine.edit.appDesignModeHint`, `engine.edit.appDesignModeOpen`.
+- 4b7826d: feat(recycle-bin): an overview of every deleted record whose recycle bin the admin manages, newest first, with per-object counts
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator opening Setup → Recycle bin. The page used to open empty until an object was picked; it now opens on the deleted records of every object whose recycle bin the administrator manages, with each object's count beside it in the list. The boundary is the maintainer's ruling: only objects whose bin the admin manages, unreadable objects omitted, field-level masking applied, no purge-all.
+  
+  - `@objectstack/objectql`: `ObjectQL.listRecycleBinOverview({ context, limit, offset, object, admit })` answers one page of the entries of every object whose `manageRecycleBin` the caller holds (read bounds it, `modifyAllRecords` implies it), newest first, and each object's entry count, in the caller's organization. The object set is built from the caller's effective permissions before any bin read, and both reads name exactly that set; no permission resolver, or one that throws, is refused `403 PERMISSION_DENIED`. `object` narrows the entries, never the counts; `admit` narrows the set, never widens it. Served unmasked, as `listRecycleBin`. New exported types `RecycleBinOverviewOptions`, `RecycleBinOverviewResult`, `RecycleBinObjectCount`.
+  - `@objectstack/rest`: `GET {data}/recycle-bin` serves it, with the closed query set `limit`, `offset`, `object`. Each object's API exposure narrows the set as the per-object listing gates it (`restore`), and every snapshot row is masked by its own object's queryable fields. It is the only new door: restore, purge and empty stay per object, and there is no cross-object empty. An engine without the overview answers `501`.
+  - `@objectstack/client`: `recycleBin.overview({ limit, offset, object })`.
+  - `@object-ui/app-shell`: the Recycle bin page opens on the overview (an Object column, Restore per entry under its own object, Load more, no Empty), shows each object's count in the list, and keeps the per-object page with its Empty when an object is picked. `CatalogAssignmentPage` takes two optional props, `renderUnpicked` and `entryBadge`; a page that passes neither renders as before.
+  - `@object-ui/i18n`: `recycleBin.page.allTitle`, `colObject`, `overviewEmpty`, `overviewLoadFailed` and the `entryCount` count family in every pack; `recycleBin.page.subtitle` now says the page opens on every managed object's records.
+- 789893a: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(console): a cited passage opens where the answer quotes it, in a body reader beside the conversation
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading an AI answer that cites records (ADR-0160 D9, as amended for objectstack-ai/objectstack#39505). What is drawn as a citation is the turn's verified list, no more and no fewer: a passage the answer quotes that the turn did not cite stays plain text.
+  
+  - **The passages the answer quotes are the links** (`@object-ui/plugin-chatbot`, inside `ChatbotEnhanced`). Once the answer has finished, each passage of the answer that quotes a verified citation, whole or as an excerpt inside quotation marks, is underlined; a click opens that citation's record at the passage through the host's `onOpenRecord`, which now also receives `quote`, `context` and `siblingQuotes` (the answer's other cited passages of the same record). An ellipsis, or the `｜` of a quoted table row, splits an excerpt into pieces that each must be in the passage; the block quoting the most of a passage is the one marked. A record link in a cited answer opens its record with every passage of it the answer cites. A citation the answer does not quote is listed as a chip under it, as before. A turn's citations are drawn once, under its answer.
+  - **Citations survive a reload.** The chat (`@object-ui/plugin-chatbot`, internally) reads a stored message's verified list back off its last `cite_records` result when the message carries no citation part. The exported `hydratedMessagesToChatMessages` (`@object-ui/app-shell`) now moves a turn's `recordCitations` to the turn's last assistant message and removes them from the turn's earlier rows.
+  - **The body reader** (`@object-ui/app-shell`, internal to the console's chat). A cited open shows the record's body alone, beside the conversation: the field its context pack declares as `body` (else a long-text field that holds the passage), scrolled to the passage and marked, with the answer's other cited passages of that record marked lightly. Its inner edge resizes it (remembered per browser), and it closes when the page changes. The `ai:chat` page opens it on the right, the assistant drawer's rail on the left (the right in its full window); on a phone there is no reader. Only a cited open goes to the reader; every other record link and the `open_record` card open as before.
+  - `@object-ui/i18n`: `chatbot.recordReader.*` and `chatbot.toolCalls.cite_records` in every pack.
+- fcfe54b: feat(app-shell): a shared picklist's page offers Add option, which adds a customer's value to an installed package's list through the customization package; the picklist page and the field inspector say so
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator of an installed app (HotCRM's lead source, say) who needs one more value in a list the vendor's package owns.
+  
+  - **Add option on the picklist page.** Under Extensions, Add option asks a label and a value. The value must end in `__c`: the form says so as soon as a value is typed and sends nothing until it does; the label is free text. The value is saved as the `picklist_extension` item of the owning package's paired `.custom` package (created on first use), keeping the values that package already added, and published at once, so every field bound to the list offers it. A refusal the server sends (a value the list already carries, a caller who may not customize) is shown as it was sent, and a refused publish leaves no draft behind. No Add option on a list with no owning package, or while the customization door is walled off for the caller.
+  - **The customer's own values are listed.** The Extensions section shows the values stored in the customization package beside the ones other packages declare.
+  - **Both notices point at it.** The picklist page's read-only line and the field inspector's note on a picklist-bound field now say to use Add option under the list's Extensions, that the value is saved in the customization package, and that it ends in `__c`, instead of sending the reader to a package they cannot edit.
+  - `@object-ui/i18n` `studio` namespace (en, zh): new `engine.picklistPreview.add*`, `engine.picklistPreview.readOnlyAddBelow` and `engine.picklistPreview.addedByPair` keys; `designer.field.picklistBound`, `designer.field.picklistOwnValues` and `engine.picklistPreview.extensionsHint` reworded.
+- 5796b9b: feat(studio): the email-template preview shows the server's real rendering of the saved template, with the sample values you type
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator previewing an email template in Studio.
+  
+  - **Before:** the pane substituted `{{var}}` and `${var}` in the browser with its own two regular expressions. It left formatter holes (`{{ amount | currency:EUR }}`) raw, wrapped triple-brace link holes in stray braces, did not escape values, substituted `${name}` (which the mail leaves as text), and showed a dash in From and To rows read off keys the template schema does not declare.
+  - **Now:** the pane asks the render door (`POST /api/v1/email/render`) to render the saved template, its pending draft included, with the typed sample values, and shows the subject and body exactly as a send would produce them, or the refusal a send would raise (a missing required variable, a refused hole). It labels whether it rendered the pending draft or the published version, and in which language. For a draft it shows the publish verdict: passes, would be refused (with the reasons), or not checked (the draft may have been published or discarded since), never "passes" without a verdict. The sample inputs are the holes the mail grammar reads. The From and To rows are removed. Edits show after they are saved and the preview is refreshed.
+- 9979315: feat(fields): the notification topic picker shows each registered topic's label and description, and a notification template's form lists the chosen topic's variables
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: administrators picking a topic on a notification preference or a notification template in the console.
+  
+  - **Before:** the topic list showed bare topic ids, and the template form named only the generic variables in the subject and body help.
+  - **Now:** a topic a platform feature registered is listed by its label, with its id beside it and its one-line description under it, as the messaging service serves them. On a notification template's form, the chosen topic's variables are listed under the picker: the ones its sending feature declared, a line saying it sends none when it declared none, or the generic ones (`title`, `body`, `topic` and any `payload` key) for any other topic.
+  - Nothing stored changes; a typed topic the list does not hold is still stored as written.
+- 7642f26: fix(i18n): Setup pages carry their menu entry's name in Simplified and Traditional Chinese
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator using Setup in Simplified or Traditional Chinese.
+  
+  - **共享明细 / 共用明細** opens the record-sharing list, which is now titled 共享明细 / 共用明細 (it read 记录共享 / 記錄共用); the 新建 button and the object's singular name follow.
+  - **权限集授权 / 權限集授權** opens a page now headed 权限集授权 / 權限集授權 (it read 权限集分配 / 權限集分配).
+  - The Simplified Chinese 岗位成员 page already matched its menu. In Traditional Chinese that page is still headed 崗位成員 under the menu entry 職位成員: the Traditional pack is generated from the Simplified one, and this change does not alter the conversion.
+  - English and the other locales are unchanged.
+- cadf919: fix(plugin-chatbot): a chart in the chat fits its column; a turn says its answer is being written; a one-question card offers no Send beside its options
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A chart in an assistant answer is now as wide as the message column, at most 520px. It was sized from the viewport (`min(520px, 80vw)`), so in the docked chat it ran past the column and its last bars were clipped. A bubble that carries a chart takes its column's full width (`MESSAGE_CONTENT_WITH_CHART_CLASS`), as a bubble with a diagram already did, so the chart keeps a definite width.
+  - While a turn is still streaming, every tool it called has finished and no answer text has arrived, the message shows "Writing the answer…" under its finished step line instead of nothing. New key `chatbot.phase.writing`, in every shipped locale.
+  - A clarifying card with one question answers on the pick, so it no longer draws a Send button beside the options; Send appears once the "type something else" row holds text. "Pick, then Send" used to send the answer, close the card and land the second click on the composer's Stop. To retry a pick after a failed send, pick the option again. Cards with several questions keep Next and Send.
+- 715cb7f: fix(ai-chat): authoring step titles, the page chip and answer-source filters no longer show internal names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone using the in-app assistant, most visibly in a non-English console.
+  
+  - **Step titles.** The seven tools of an in-app build turn (`start_app_building`, `read_skill`, `list_metadata_items`, `get_metadata_item`, `list_drafts`, `save_metadata_draft`, `delete_metadata_draft`) now have a step title in every shipped language pack. Before, they read as English title-case (`Save metadata draft`) beside localized steps. The label-coverage test now also reads the light authoring door's tool list, so a tool the door gains fails it until every pack titles it.
+  - **Page chip.** On a dashboard, report or page the chip reads the label that page's menu entry shows ("Viewing: System overview"), as an object page already did. While a label is still loading the chip shows nothing; it never prints the internal `type · name` pair, which stays on the chip's tooltip.
+  - **Answer source.** A filter on a reference field (a lookup, a master-detail or a user field) in "How this was computed" names the record it compares with ("account Equals Acme Corp") instead of its id. The names are read as the viewer, one read per referenced object; the id stays on the name's tooltip, and a record the viewer cannot read keeps its id.
+- 8e8b136: fix: small UX sweep — Setup paths in the Studio refusal, the no-mail password notice and the home-currency refusals; one pair read for a renamed object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@object-ui/i18n`, `@object-ui/console`, `@object-ui/auth`**: four sentences named a Setup place that is no longer there, or skipped its group. The App Studio access refusal ("Setup → Permission Set Assignment") now names `Setup → Access & Sharing → Permission Set Assignment`; the forgot-password notice of a deployment that sends no mail ("from Setup → Users") names `Setup → Users & Organization → Users`; the first-run checklist's external-assistant row ("Setup → AI & Embedder") names `Setup → Apps & AI → AI Model Service`; and the cloud welcome page's timezone line ("Settings → Localization") names `Setup → Company Settings → Language & Region`. All eleven languages follow, in the words that language's Setup menu shows, with one exception: Traditional Chinese, whose pack is converted from Simplified Chinese, writes 權限與共享, 應用與 AI and 語言與區域 where its Setup menu shows 權限與共用, 應用程式與 AI and 語言與地區. The English fallbacks in the console and the auth form follow.
+  - **`@objectstack/objectql`**: the refusal of a write that needs a home currency, and the `home_currency_unset` and `rate_missing` remedies of the home-amount recompute report, named "Localization → Default currency" and "Setup → Exchange Rates". They now name `Setup → Company Settings → Language & Region → Default currency` and `Setup → Currency & Units → Exchange Rates`.
+  - **`@objectstack/rest`**: the by-name read of an object whose `.custom` arrangement changes a tab title and that renames the object's label without a plural asked the pair's catalog twice. It asks once, as the list read already did. What is served is unchanged.
+- c5e4900: fix(i18n): Traditional Chinese writes the access position as 職位 everywhere
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A zh-Hant admin who clicked the Setup entry 職位成員 landed on a page headed 崗位成員, and the invite, import, user-list and marketplace screens said 崗位 while the platform's own menus, objects and approval texts said 職位. The Console's zh-Hant pack is generated from zh-Hans by OpenCC, which renders 岗位 character for character; the converter now carries one phrase rule 岗位 → 職位, and the pack and the marketplace catalogue are regenerated with it. 在岗 ("on duty") is not the position term and keeps its reading. The two approval-approver lint messages that still said 崗位 now say 職位. Display text only: no key, value or metadata meaning changes.
+- aa37e2d: fix(i18n): Studio names a report's stored type "Report format" (报表格式), apart from the report builder's "Report type"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's report inspector called the stored layout (tabular / summary / matrix / joined) "Report type" / 报表类型, the same field name the report builder uses for its analysis kind (Current state / 现状分析). An admin read 汇总 on one screen and 现状分析 on the other under one field name. Studio's field now reads "Report format" / 报表格式; the builder keeps "Report type" / 报表类型. The zh metadata form's report `type` row reads 报表格式, and its help line names the four formats as the inspector does: 表格、汇总、矩阵或联合. The Studio report list's served `type` column heading follows: the spec's report list layout and the report form's `type` field label read "Report format" (help line "Report format: tabular, summary, matrix or joined."), and the platform zh-CN metadata-forms pack reads 报表格式 (help 报表格式：表格、汇总、矩阵或联合). No stored value or key changes.
+- ec852d7: feat(plugin-auth): the email-verification mail carries a 6-digit code beside the link
+  
+  Clause-②: yes
+  Metadata-protocol: semantic
+  
+  Who sees it: anyone who signs up, or asks for a new verification mail, on a deployment that requires email verification. The link keeps working as before; the code lets a person verify on a device other than the one that holds the mail.
+  
+  - **The mail.** `auth.verify_email` now shows a 6-digit code below the button, with the same expiry as the link (one hour by default), in all four built-in locales. The template takes a new required variable, `verificationCode`, and an optional `expiresInMinutes`. A deployment that overrides `auth.verify_email` keeps its own copy, which shows no code until it adds `{{verificationCode}}`. A caller that sends the built-in `auth.verify_email` itself, without passing `verificationCode`, is now refused with `MISSING_VARIABLES`; pass the code, or send the link with a template of its own.
+  - **The verify page.** The Console's "check your inbox" page has a code field. It reads digits only (pasting `305 417` or `305-417` works) and sends the code on the sixth digit. A correct code verifies the address and signs the person in, landing where the link would have. A wrong, expired or exhausted code is said in the UI language and the field clears. The resend button waits 60 seconds after every send and shows the countdown.
+  - **The server.** `GET /api/v1/auth/verify-email?email=…&code=…` redeems a code. The code is a short alias of the link: a correct one is answered by the same verification door as the link, with every check the link gets (lockouts, two-factor, sign-in after verification). Only a keyed hash of the code is stored, compared in constant time. An address may check at most five codes in any hour; the fifth wrong one ends the code for that hour, and a spent allowance stays spent for up to two hours (with the default one-hour link expiry the code has expired by then; a longer expiry lets it be checked again, still at most five an hour). The count is kept per address in rows of its own, apart from the code: a resend never resets it, also when a check is in flight, and a link that expires sooner than an hour does not end it. A code past its expiry, a malformed code, or an address that holds no code takes no attempt. A correct code works once, also when two checks carrying it arrive together.
+  - **Rate limit.** Where better-auth's rate limiter is on (production by default), code requests to `/verify-email` are limited to 10 a minute per client address, counted before a code is read and apart from link clicks. Link clicks keep the limit they had, so many people behind one address can still use their links, and they never use up the codes' count. A deployment's own `rateLimit.customRules['/verify-email']` still wins, for codes and links alike, each counted on its own.
+  - **New error codes** (`@objectstack/plugin-auth` in the error-code ledger): `VERIFICATION_CODE_INVALID` (400; also for an address that holds no code, and for a malformed code), `VERIFICATION_CODE_EXPIRED` (400), `VERIFICATION_CODE_ATTEMPTS_EXHAUSTED` (429).
+  - **Email-change confirmations carry no code.** The mail that confirms a new address now uses its own template, `auth.confirm_email_change` (link only, four locales). Until now it used `auth.verify_email`, so a deployment that customised `auth.verify_email` for that mail as well should copy its customisation to `auth.confirm_email_change`.
+- b37e2a0: fix(console): the sign-up names what creating the account agrees to, the first-run checklist's one line offers the rows it counts, and an empty marketplace offers a way on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a person signing up, and a first-time administrator on a new environment (objectstack-ai/objectstack#39869).
+  
+  - **The consent line on the sign-up.** Under the 「Create account」 button the console's register page now says what creating the account agrees to, with the terms of service and the privacy policy as links: one translated sentence per set of links the server's auth config serves (`features.termsUrl`, `features.privacyUrl`), and no line when it serves none. The footer keeps its links. `@object-ui/auth`: `RegisterForm` takes an optional `consent` node, drawn right under its submit button; unset, the form is unchanged.
+  - **The create-organization dialog** now says what creating it does: the organization is the team's shared space, and creating it also sets up its environment, where the team's apps and data live (`workspace.createDescription`, every pack). The first organization's name is still prefilled from a work e-mail's domain.
+  - **The first-run checklist's one line.** Above Home's no-apps page, with two rows left or fewer, the checklist folds to one line that listed only the rows left while its progress counted every row (「2 of 4 done」 beside two rows). The line now also offers 「Show completed (n)」, which opens the whole card with the done rows drawn; hiding them there folds it back to the line.
+  - **An empty marketplace.** Where the catalog lists no approved app, the page now offers 「New blank app」 under its sentence, the build door of the 「Add app」 list, to the viewers that list admits. A filter that matches nothing is unchanged.
+  - `@object-ui/i18n`: `auth.register.consent.*` and `marketplace.emptyNextStep` in every pack; `workspace.createDescription` reworded in every pack.
+- b4fe7d7: feat(console): the workbench greeting counts your open tasks
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the workbench home and may read tasks.
+  
+  - **Before:** the line under the greeting counted approvals only ("You have 2 approvals waiting today", or "Nothing is waiting for you today"), even with tasks assigned to you.
+  - **Now:** it also counts the open tasks assigned to you, and says how many are overdue: "You have 3 open tasks, 1 overdue", or after the approvals, "…, and 3 open tasks (1 overdue)". "Nothing is waiting" is said only when there is no approval and no open task. The line still makes no claim until both reads have answered.
+  - The workbench home now reads your tasks once and hands that reading to the 「My tasks」 column, the ask box's suggested questions and the greeting; with the ask box drawn it used to ask the server twice. The column and the ask box still read for themselves where they are mounted alone (the phone menu's ask box).
+  - A person who may not read tasks keeps the approvals-only line.
+  - Every locale pack carries the new summary strings.
+- b8b7727: feat(app-shell): the workbench home's 「My tasks」 column lists the open tasks assigned to you
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the workbench home (`workbench:home`).
+  
+  - **New:** 「My tasks」 lists the open platform tasks (`sys_task`) assigned to you, read with the `assigned_to_me` list view's filter: tasks with a due time first, soonest first, an overdue one's time in red; the first three rows, with the total in the column's pill. A row opens the task; 「View all」 opens the `assigned_to_me` list, in the app the home is open in.
+  - The column says it is loading until the read answers, says "No tasks assigned to you yet" only once it has, and says a failed read failed. A task changed anywhere in the console (completed, reassigned) updates the column in place.
+  - Someone who may not read tasks keeps the single line that opens the list, with no count.
+- 9d033b7: feat(console): add a task from the workbench home's 「My tasks」 column
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the workbench home and may create tasks.
+  
+  - **Before:** the 「My tasks」 column only listed the open tasks assigned to you; a new task meant opening the task list and its form. An empty column said only that nothing was assigned.
+  - **Now:** an 「Add a task」 row sits under the list. It opens a small form: a title, an optional due time and an assignee (you, unless you pick someone else). 「Add task」 creates the task through the same data path as the task form, and the column re-reads in place, so a task for you shows up at once. A task given to someone else says so instead of silently not appearing; a refused create keeps what you typed and shows the server's reason. An empty column now invites you to add your first task.
+  - A person who may not create tasks sees the column as before, without the add row.
+  - `@object-ui/core`: the affordance-to-grant map gains the `workbenchTaskQuickAdd` row (create, asked of `sys_task`); the column reads it through `resolveAffordance` instead of its own grant check.
+  - Every locale pack carries the new 「My tasks」 strings.
+- 43b0afa: feat(app-shell): the workbench start wizard installs a scenario app with sample data in one click
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: administrators who may add apps, on the workbench home of a hosted environment.
+  
+  - **New:** on an environment with no product app, the workbench's 「Add app」 slot is now the start wizard, 「What do you want to do first?」. It lists the scenario apps the platform flags for it (`GET /api/v1/marketplace/start-scenarios`, through the environment's marketplace proxy): each card shows the app's one line, how many objects it adds, its languages (and says so when it does not ship yours) and that it includes sample data. One click installs it as the environment's own copy with its sample data, through the same install door the package page uses, and opens the copy's app. A refused install says why and links the app's marketplace listing.
+  - With no scenario to offer (an empty list, a failed read, or a runtime that installs locally) the wizard shows the 「Add app」 entries alone, never an empty list. It links Setup's home for the organization's first-run checklist instead of listing it again.
+  - Once the environment has a product app, or the administrator closes it, the wizard is one collapsed row that opens it again; with an app installed it can also be hidden for good. The choice is kept per person in this browser.
+  - Members still read the Dock's line that no app has been set up for them; an administrator without the "Manage Metadata" permission still reads why there is no door.
+- 3d1482a: feat(app-shell): the workbench ask box takes attachments, and the AI drawer says "Scope: all apps" for a question asked outside any app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who asks AI from the workbench home (desktop and the phone home).
+  
+  - **Attachments:** the ask box under the workbench greeting has an attach button. It offers the same file types as the drawer's composer, shows the attached files with a way to remove each, and sends them with the question (or with a suggested question). The drawer sends them with the new thread's first message, the same way the composer sends attachments, and names any file it cannot read in that turn. A question is still required to send. Under a layout with no drawer, the files go with the question in navigation state, as the question already did.
+  - **Scope label:** an `ask` thread opened outside any app (the workbench home, Home, or a built-in app) shows "Scope: all apps" (zh-Hans 「范围：全部应用」) above the chat. Inside a product app nothing changes: the composer's "Viewing: …" page chip is still the only context shown. Build threads and the app's own AI page are unchanged.
+  - **Developer note:** `BuilderHandoffState` gains an optional `files: File[]`, and `readBuilderHandoffState` keeps only real `File` members of it.
+- 04c6bb7: feat(app-shell): the workbench home's ask-AI box — a question typed under the greeting opens the right-side AI drawer and is sent there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the built-in workbench app's home, on a runtime that deploys the `ask` agent.
+  
+  - **New:** under the greeting, a full-width box, 「问问你的数据，或让 AI 帮你做事…」 / "Ask about your data, or have AI do something for you…". Enter (or the send button) opens the right-side AI drawer on a new conversation whose first message is the question; the workbench page stays where it is. Shift+Enter breaks the line, and an Enter that ends an input-method composition (pinyin, kana) sends nothing. The question is asked across every app: the conversation is filed under no app, so it shows under 「All」 in the drawer's history. Where the runtime deploys no `ask` agent the box is not drawn. It replaces the 「Ask AI」 button the slot held until now.
+  - **Fixed:** the drawer handle's `open(target, handoff)` documented that a handoff's prompt is sent once as the target thread's first message, but nothing delivered it: the drawer body never received the handoff. The prompt is now sent as the first message of the fresh thread it was opened with, once that thread is in view with no conversation yet — never into a thread that already exists — and the body moving its own thread afterwards (its first send, a history row, ＋) spends it, so reopening the drawer never sends it twice.
+- 7e7f128: feat(app-shell): the workbench's ask-AI box offers suggested questions from the person's own state, and sits above the workbench's menu on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the workbench home where the runtime serves the `ask` agent.
+  
+  - **Suggested questions under the box, up to four.** An open task assigned to the person whose due time has passed offers "Which of my tasks are overdue?"; an approval waiting on the person offers "What is waiting for my approval?"; then the questions the installed apps already declare on their AI inquiry page (the `suggestions` of an app's `ai:chat` navigation entry); and, for an administrator who may build where the runtime serves the build agent, one building suggestion, "Help me add a field to an app". A chip sends its question to a new conversation in the right-hand drawer, as the box does; the building chip opens the build agent. The chips follow the data: the overdue chip appears with the first overdue task and goes when none is left.
+  - **No chip on an environment with no product app**, and nothing behind the chips is read where the runtime serves no AI.
+  - **On a phone, the workbench's home (its menu) draws the same box above the menu.** No other app's phone home draws it.
+  - `@object-ui/i18n`: `workbench.ask.suggestions.overdueTasks`, `.pendingApprovals` and `.addField`, in every pack.
+- c8bd98f: feat(cloud-connection, console): the marketplace listing shows a package the environment holds as an unmanaged copy as installed
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator of a hosted environment who opens the marketplace listing of a package the environment already holds as an unmanaged copy (for example, the starter app a new workspace installs on its first open).
+  
+  - **Before:** the listing read as if the package were not installed: the managed / unmanaged choice and an "Install to cloud…" button, whose install could only be refused (`Package '…-copy' already exists`).
+  - **Now:** the listing says "Installed as a copy", names the copy's base, and offers the copy's app (when the environment serves one) instead of the choice and the button. A managed installation shows as before.
+  - **Limit on hosted environments:** the copy is recognised from the install door's own record of the copies it made, kept on the runtime container's own disk. After a redeploy, or on a replica other than the one that made the copy, the record is gone and the listing falls back to the old offer (an install the door refuses). Copies made before the current container started are therefore not recognised. A record that survives the container is follow-up work.
+  - A Console bundle from before this change, if cached, reads the new copy answer as a managed install with an unknown version (it shows "Installed").
+  - `GET /api/v1/cloud-connection/installation` takes an optional `manifest_id` beside `package_id`. When the control plane holds no installation of the package, it asks the environment's install-local door for a copy of it (read by `manifest_id`, else `package_id`) and, when one is held, answers `{ installed: true, installMode: 'unmanaged', copy: { packageId, version? } }`. A managed installation answers as before, with neither key.
+  - A copy counts as held only while its base is still installed and writable, and is still the base the copy landed as. A copy made before the door kept its record of copies is not shown.
+- b1df2c9: feat(app-shell): the workbench home, registered as the component `workbench:home`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the built-in workbench app (`com.objectstack.workbench`), whose Home menu entry is a `type: 'component'` item naming `workbench:home`.
+  
+  - **New:** the console registers `workbench:home`, a home page drawn inside the app shell from the retired desktop home's sections: the greeting and the line summing up what is waiting; an ask-AI slot (the 「Ask AI」 button that opens the right-side drawer, for now); 「Today」 with three columns — 「Awaiting approval」, 「My tasks」 (a link to the open tasks assigned to you, for now) and 「Notifications」, read from the same feed the sidebar bell reads; 「Recently accessed」, once you have opened something; and, from 1280 px, a right rail exactly one Today column wide with 「My apps」 (your other apps in the switcher's order, System Settings last) and, as its own card, 「Add app」 for those who may add apps. The Today columns and 「My apps」 share one height, so the first row's boxes line up. Below 1280 px the rail's cards follow the main column on the same three tracks.
+  - Home's activity card draws its rows edge to edge with a rule between them, like the other Home cards.
+  - On an environment with no product app, the 「Add app」 doors (a new blank app, a template, the marketplace) are expanded in the main column for an administrator who may add apps; a member reads "Your administrator hasn't installed any apps yet."
+  - The pending-drafts row and the activity feed stay for builders, below the fold.
+  - `HomeApprovalsColumn`, `HomeNotificationsColumn`, `HomeGreeting` and `useHomeRecentRows` are now shared by the retired home and the workbench home; the retired home draws exactly what it drew before.
+- 4bdc776: feat(console): each person chooses where a sign-in starts — the workbench or the app they used last
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in user who is served the workbench, on the Account app's Preferences page, and wherever they land after sign-in.
+  
+  - **A new choice on Preferences: 「When you sign in」 — "The workbench" or "The app I used last".** It is kept per person and per organization, on one `sys_user_preference` row (`ui.landing`, holding `workbench` or `last_app`), so it follows them to every device. With no choice stored the page checks where the person lands today: "The app I used last" while they have one, else "The workbench".
+  - **Both landing readers honour it.** `/` and `/home` (`resolveLandingPath`) and the chrome's Home (`resolveHomePath`, read by `useHomePath`) apply one order: a deep link, the product's `isDefault` app, a held permission set's `default_on` app, then the person's choice — "The workbench" puts the workbench ahead of the last app, "The app I used last" (or no choice) keeps the last app first — and then the first product app. A workbench the person is not served cannot be honoured, so the last app still follows it.
+  - **The choice rides the console's one preference read**, now six keys and the record-state prefix; `/` waits for it as it waits for the last app (at most two seconds), so a person who chose the workbench is not landed in their last app by a late read.
+  - The choice is not offered to a person whose permission sets do not serve the workbench: it could not change where they land.
+  - In `@object-ui/app-shell`: `resolveHomePath` takes the choice as an optional fourth argument; `useLandingPreference`, the `LandingPreference` type and `WORKBENCH_APP_PACKAGE_ID` are exported.
+- a817739: feat(console): the account menu's language becomes one row opening a language dialog, and browser preferences move to an Account Preferences page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person, in the account menu (the avatar at the foot of the sidebar, and the phone's top bar).
+  
+  - **Before:** the account menu ended in a Preferences block: a theme toggle, a language globe with its own dropdown, and the in-app alert and desktop notification switches; on the desktop it also showed the product name with its Preview / Beta chip. The profile page carried a separate language card.
+  - **Now:** the menu has one 「Language」 row (icon and label, no current value) right after Connect an AI Assistant. Choosing it opens a language dialog: three columns from 768 px and one below, each language named in its own script with its English name underneath, the current language checked (a `zh-CN` session checks 简体中文). The order is fixed whatever the interface language: 简体中文, 繁體中文, English, 日本語, 한국어, then the rest by English name, Arabic last. With unsaved edits on the page, any pick asks first; Cancel keeps the language, the edits and the dialog. A pick closes the dialog and switches the interface.
+  - The Account app has a new **Preferences** page (`nav_account_preferences`, `account:preferences_card`) right after Profile. **This account**: the language, including "Use the deployment default", read-only with a reason where the administrator manages it. **This browser**: theme, in-app alerts and desktop notifications.
+  - The profile page no longer has a language card.
+  - The product name with its Preview / Beta chip moved to the help menu, still driven by the platform stage.
+  - The sign-in page's globe is unchanged, apart from listing languages in the same order.
+  - Every locale pack carries the new strings, and every Account app pack the Preferences label.
+- 111b057: feat(console): Connect an AI Assistant is now pick your assistant, three steps, and a Connected panel where each assistant and API key is revoked in place
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens Account → Connect an AI Assistant.
+  
+  - **Before:** one long page: what an assistant can do, the address, a tab per assistant, a collapsed "Advanced: scripts and CI" section for API keys, then the list of what can act as you at the very bottom. "Acts as you" was said three times.
+  - **Now:** "Which AI assistant do you use?" offers six tiles (remembered on this browser). Three steps follow for the chosen one: copy the address, add it in the assistant, try a request. For Claude a switch picks claude.ai / Desktop or Claude Code; when this system is not at a public HTTPS address, Claude opens on Claude Code, the web way is struck through and the reason is shown in step 2. The Connected panel beside the steps counts and lists the AI assistants and the API keys that still work; Revoke asks in the row itself and takes effect at once. New API key sits at the bottom of the panel: the key must be named, is shown once with a copy button, and the request-header spellings wait behind one button. On a phone the panel moves under the steps and a bar on top says how many are connected. When connecting assistants is turned off, the panel still shows, so earlier access can still be revoked.
+  - The page's subtitle is now one line on what connecting does; that each assistant acts as you is said once, under the Connected title, in all eleven languages.
+  - An administrator's view of a person's AI assistants (the user record page) revokes in the row the same way.
+- b0478d0: feat(app-shell): skeletons the content lands into — a page skeleton, the grid skeleton in the list page's frame, the list's first load in the same rows, one pulse, and an honest slow-load line
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A page route's skeleton (the route slot, the boot frame and the page's own hold) is a page header over one wide column of two cards, no longer the record-detail skeleton.
+  - The grid skeleton is drawn in the frame of an object's list page: the page bar, the view bar and the condition row at the list's heights, then a header row and body rows of the grid's row height. On its first load in the grid view the list draws those same table rows below its real bars, so the grey rows turn into the grid's rows in place instead of a second loader at other offsets. A later reload, and a first load in another view, keep the stack of rows they drew before.
+  - Every route skeleton, the boot frame's chrome and the list's loader pulse through the one `Skeleton` primitive: one keyframe, one duration, one opacity range. The list's loader no longer fades its rows with its own opacities.
+  - A route skeleton still up after about 10 seconds says so in a quiet line under it: "Still loading", or "Loading slowly, retrying…" only while the data adapter reports that it is in its retry window (`reconnecting`). Once that window is spent (`error`), the skeleton gives way to an error state with Retry, which reloads the page. New `console.routeLoad.*` strings in every locale pack.
+  - A home skeleton (greeting, a row of app tiles, two list cards) is drawn on the workbench home: the boot frame, the route slot and the landing redirect into it draw it, and so does the workbench home's module while it loads, where a "Loading workbench home…" line used to be. An app's root, whose landing entry its URL does not name, keeps the grid skeleton.
+- adfb29e: fix(console): the fallback locale's translations are fetched when a flow label is first read, not on every boot
+  
+  Clause-②: yes (widening) — `@object-ui/i18n` adds the exports `setDeclaredFlowsFetcher` and `DeclaredFlowsFetcher`, an optional `addResourceBundle` member on the exported `TranslationResourceReader`, and an optional `deferred` member on the exported `DeclaredFlowsFallback`
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in Console user whose language is not the stack's authored language, on a stack that declares a translation fallback chain (for example `fallbackChain: ['en']`).
+  
+  - **Before:** every boot in such a language also fetched the whole bundle of each fallback locale (`GET /api/v1/i18n/translations/en`) beside its own, though only the `flows` group of that bundle is ever read, and only on pages that name a flow.
+  - **Now:** the boot fetches only the active language's bundle and records the declared chain. The first time a page reads a flow label in that language, the Console fetches each fallback locale once and adds its `flows` group to the loaded translations; the labels already on screen re-render with the fallback text. A page that names no flow never asks for it. Which text a flow label shows is unchanged.
+  - `@object-ui/i18n` adds `setDeclaredFlowsFetcher` and the optional `deferred` member of `DeclaredFlowsFallback`, through which a host defers the fallback locales to the first `activeFlowsBundle` read. A host that lays the fallback groups in `bundles` as before is unaffected.
+- 51ec127: fix(i18n): the Approvals Inbox's decision-inputs hint is translated in every built-in language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The hint on the inbox's quick-decision buttons ("This approval collects decision outputs — open it to decide.") existed only as the call site's inline English default, so members in every language read it in English. Every built-in pack now carries `approvalsInbox.needsDecisionInputs`.
+- 10023a6: feat(app-shell): the workbench home shows your apps as an untitled Dock under the greeting; the 「My apps」 right rail is gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens the workbench home.
+  
+  - **Before:** the apps sat in a 「My apps」 rail on the right from 1280 px; below that width the rail dropped to the bottom of the page, so a new user scrolled to the end to find any app.
+  - **Now:** one row of large app icons sits right under the greeting (and under the ask-AI box), with no title. It lists your product apps only (the workbench, Setup, Studio and the other platform apps are left out), in the app switcher's order, as many as fit the width and at most eight, then a thin divider and an 「All apps」 tile that opens the command palette's app list. Nothing wraps to a second row. 「Today」, 「Recently accessed」 and the activity feed now take the full width.
+  - A member with no product app sees 「No apps have been set up for you yet」 in the row, before 「All apps」. An administrator with none keeps the 「Add app」 doors in the main column, as before. With product apps installed, an administrator adds an app from the sidebar app menu's 「Add app」 on screens 768 px and wider; on a phone (below 768 px) the shell draws no sidebar app menu, so the workbench home offers no 「Add app」 until the 「All apps」 panel (#39942) brings one.
+  - The launcher strip no longer sorts apps starred with the retired app-card star first; it keeps the app list's order.
+- e913b3b: feat(app-shell): the workbench's 「All apps」 panel, and 「Start with a template」 retired
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **「All apps」 opens its own panel.** The workbench Dock's 「All apps」 tile now opens a panel of every app the person may open: a popover from 768 px up, a bottom sheet on a phone. A search field sits on top and matches as the app switcher's search does. Product apps come first, as tiles; the platform's own apps (Setup, Studio) follow under 「Platform」; the workbench itself is never listed. A viewer who may add apps sees 「New blank app」 and 「Install from Marketplace」 at the bottom. On desktop, focus lands in the search field; the arrow keys move through the tiles, Enter opens and Escape closes. The tile no longer opens the command palette, and it is drawn whether or not a palette is mounted.
+  - **「Start with a template」 is gone.** It opened the same marketplace page as the marketplace entry, under a second name. The app switcher's 「Add app」 submenu, the workbench's add doors and the no-apps empty state now offer 「New blank app」 and 「Install from Marketplace」 only, and the no-apps Home's builder chip reads 「Install from Marketplace」. The empty-state sentence no longer mentions templates.
+  - **Translation keys.** The marketplace entry and its no-marketplace hint read the new `home.marketplace.install` and `home.marketplace.disabled`, in all ten packs; `workbench.allApps.platform` is new. The released `home.template.title` and `home.template.marketplaceDisabled` stay in every pack with their values unchanged, but nothing reads them any more.
+- 14fce1d: feat(app-shell): a favorite belongs to the app its address names; a star in another app reads "Starred in X"
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: a console user who starred a record, a list view or an object in one app and meets the same item in another app.
+  
+  - **One favorite per item, owned by one app.** A favorite still has one id that names no app (`view:OBJECT:VIEW`, `object:NAME`, `record:OBJECT:ID`); the app it belongs to is the one its stored address names (`/apps/APP/…`), resolved the way the `/apps/:appName/*` route resolves its segment (the package id, then the name). Nothing is migrated. A conversation (`/ai…`), an address off the console, an app that no longer resolves and a nav pin belong to no app and read as starred here in every app.
+  - **The list-view switcher's ☆.** A view starred in another app shows its ☆ lit; the press opens a small popover, "Starred in X" (已收藏于 X), with "Open in X" (the stored address) and "Remove from favorites" (取消收藏). It never stars the view a second time and never moves the favorite.
+  - **The ⋯ menus' favorites entry.** `FavoriteMenuItem` takes an optional `elsewhere`; given one, the entry reads "Starred in X" with the same two choices as a submenu. `useObjectListFavorite` answers `elsewhere` for an object favorite starred in another app, and `SidebarItemMenu` takes an optional `favoriteElsewhere`.
+  - **The record header star.** `RecordContext` takes an optional `favoriteElsewhere` (`{ appLabel, onOpen, onRemove }`, type `RecordFavoriteElsewhere` in `@object-ui/react`), `page:header` hands it to `RecordTitleChip`, and the chip's new optional `favoriteElsewhere` prop draws the star lit with the same popover in place of the toggle. `RecordDetailView` fills it from `useRecordFavoriteElsewhere`. A host that passes nothing draws exactly as before.
+  - **The list's ⋮ More, the sidebar's Favorites rows and the ⌘K palette's Current page row** read the same three states: the ⋮ More entry and a Favorites row's ⋯ read "Starred in X" with the two choices as a submenu; the palette offers "Open in X" and "Remove from favorites" as two rows instead of a toggle.
+  - **One reading for every surface.** `favoriteOwner`, `favoriteStarState`, `useFavoriteElsewhere` and `useRecordFavoriteElsewhere` (`layout/favoriteOwner.ts`) are the one helper the star surfaces read; `favoriteAppSegment` moved there and is still exported from `layout/listViewFavorites.ts`.
+  - New strings `common.starredInApp`, `common.openInApp` and `common.unstar` in every locale pack.
+- b9183ea: feat(app-shell): each business app's sidebar lists only its own favorites; the workbench's lists every app's, compact, after its menu
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: a console user who stars records, list views, objects, dashboards or conversations in more than one app.
+  
+  - **A business app lists its own favorites.** Its sidebar's Favorites rows are the favorites whose stored address names that app (the same reading `favoriteOwner` gives every star surface), plus those whose address names no app, such as a conversation (`/ai…`). A favorite starred in another app, or in an app that no longer resolves, is not listed there. Nav pins are unchanged: they were already per app.
+  - **The workbench lists every app's.** Its Favorites section holds every content favorite (other apps' nav pins are not included) and sits after the workbench menu instead of above it. Business apps keep the section where it was.
+  - **Compact rows in the workbench.** Each row is a tile and the name, one line, truncated. The tile draws the favorite's icon in the colour of the app it belongs to, the same face the app's icon tile has (its declared `branding.primaryColor`, else its automatic colour); a favorite no app owns draws the neutral tile. The tooltip carries the full name, the kind (a record's object), the app and when it was starred. The ⋯ menu is unchanged.
+  - **An app the member can no longer open.** A favorite whose address names an app that is not among the apps served to the member is drawn dimmed in the workbench, opens nothing on click, and its tooltip reads "App unavailable" (应用不可用); its ⋯ menu still removes it.
+  - **Inert favorite rows take the mouse.** A favorite row that opens nothing (its app is unavailable, or its conversation is gone) stays `aria-disabled` for screen readers, but no longer inherits the sidebar button's `pointer-events: none`, so hovering it opens the tooltip that says why; a click or a middle click on it still opens nothing.
+  - Both sidebars still list at most eight favorites.
+  - `NavigationRenderer` (`@object-ui/layout`) takes an optional `favoritesPlacement` (`'start'`, the default, or `'end'`): where the Favorites section sits relative to the menu. A host that passes nothing draws exactly as before.
+  - New strings `sidebar.appUnavailable`, `sidebar.starredWhen` and `home.recentApps.itemType.conversation` in every locale pack.
+- 08f57e2: feat(app-shell): a 全部收藏 (All favorites) list grouped by app, the 20-favorite cap shown as n/20, and the 21st star no longer pushes a favorite out silently
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a console user who keeps more favorites than the sidebar lists, or who stars past the cap of 20.
+  
+  - **An entry to every favorite.** The sidebar's Favorites section ends with an "All favorites" row (全部收藏). The workbench shows it whenever there is any favorite; a business app shows it when its eight rows hide some of the favorites it lists, or when the member holds 15 favorites or more.
+  - **The list.** The row opens a popover beside the sidebar on a desktop, and a sheet from the bottom on a phone. It holds every favorite (nav pins excepted), grouped by the app it belongs to in the order of the apps, then those whose app the member can no longer open, then those that belong to no app (a conversation), last. Each row shows the tile, the name over its kind and a remove control; clicking a row opens the favorite and closes the list. The header reads the count against the cap, "Favorites 12/20" (收藏 12/20).
+  - **The cap is unchanged, and now visible.** Starring a 21st favorite still works as before: the new star leads and the last favorite in the list leaves. A toast now names the favorite that left, "Reached the limit of 20 favorites: “X” was removed from favorites" (已达 20 个上限，「X」已移出收藏), with Undo (撤销), which un-stars the new one and puts the old one back where it was. Undo never adds a favorite twice, nor past the cap.
+  - New strings `sidebar.allFavorites`, `sidebar.favoritesUnowned` and `sidebar.favoriteEvicted` in every locale pack.
+- 3591ecf: feat(console): the sidebar's Favorites and Recent collapse and remember it; the workbench's Recent lists every app's entries
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: every console member, in every app's sidebar, and on the workbench home.
+  
+  - **Favorites and Recent collapse, and the choice is kept.** Each section's header is a button that opens and closes it, reachable from the keyboard and announcing whether it is open. The choice is one per person, the same in every app, and survives a reload and a switch to another app or device: it is kept with the person's other console preferences (the `ui.sidebar.sections` key), read in the same request as those, not in a new one, and written only when the person toggles a section. With no choice made, Favorites is open and Recent is closed. In the sidebar collapsed to icons both headers stay hidden, as before.
+  - **The workbench's Recent lists every app's entries.** A business app's Recent still lists what was opened in that app; the workbench's lists the newest five entries from every app. Each row is one compact line, the entry's icon on a tile in the colour of the app it was opened in and its name; the full name, its kind, its app and when it was opened are in the row's tooltip.
+  - **The workbench home drops its recent block from 768 px up**, where the sidebar lists the same entries; a phone keeps it. The block is titled 「最近使用」 / "Recent" in every language, the sidebar's own label.
+  - `@object-ui/layout`: `NavigationRenderer` takes an optional `favoritesCollapsed` / `onFavoritesCollapsedChange` pair; with the handler the Favorites header is a disclosure button, without it the header and section are unchanged.
+  - `@object-ui/i18n`: `home.recentApps.title` reads as each pack's `sidebar.recent`.
+- e4ac351: fix(app-shell): the Studio create page refuses a name its package already holds, instead of saving over the published item
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a Studio author creating an item on the create page (`/studio/PACKAGE/metadata/TYPE/new`).
+  
+  - **Before:** a name that a published item already held in the same package was accepted. The create's draft write pins `If-None-Match: *`, which the server refuses only over a draft, so the draft was written and the publish that follows replaced the live item with the new, near-empty one. For a permission set, every holder lost its grants at once.
+  - **Now:** before anything is written, the page reads the target package's published items and drafts of that type. A name either holds is refused with a translated sentence naming the item that holds it, and nothing is sent. The same name in another package is still allowed (ADR-0150 D2/D9).
+  - A create the server still refuses `409 METADATA_CONFLICT` (a draft saved after the check) says the same translated sentence, never the server's English conflict text.
+  - `@object-ui/i18n` `studio` namespace (en, zh): new key `engine.studio.create.taken`, the type-neutral sentence. A permission set, an object and a flow say their own existing sentences.
+- a7886d3: feat(fields): a select, multi-select, tags, radio or checkboxes field edited in place lists its options as the coloured badges its read view shows, with the check on the right
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits one of these fields in place, on a record page or in a list cell.
+  
+  - **Before:** the in-place list drew each option as plain text with a check in front of it, while the read view drew the same option as a coloured badge. A multi-value list kept the declared order, so the chosen options were scattered through a long list. A radio or checkboxes field edited in place drew its form radio group or checkbox group inside the popover.
+  - **Now:** each row draws the option's badge, in the colour the option declares (neutral when it declares none), with the check last on the right of a selected row. A multi-value list (multi-select, tags, checkboxes) opens with the options already chosen first, then a separator, then the rest; that order holds while rows are toggled, until the list is opened again. A radio field edited in place picks, saves and closes on one click; a checkboxes field toggles and saves when you click away. The search box is a borderless row with a search icon, and a tags field's "Add" row draws the typed text as the badge it will become. Forms are unchanged.
+  - `@object-ui/fields` exports `OptionBadge`, the one badge the read view and the in-place list both draw for an option.
+  - The tags "Add" row's copy (`fields.tags.add`) loses the quotes around the typed text in every language, since the text is now drawn as a badge.
+- 81c37c2: feat(fields): time, code, JSON and location fields edit with the platform's own controls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a `time` field, or edits or reads a `code`, `json` or `location` field, in a record form, an action dialog, a grid cell or a record page's in-place editor.
+  
+  - **Time.** A text box showing the time as the record page writes it (`2:30 pm`, `下午2:30`) replaces the browser's time input, whose clock followed the computer's language rather than the console's. Type a time and press Enter or leave the box: `9:5` is 09:05, `930` is 09:30, `2:30 pm` is 14:30. Text that is not a time is not saved; the box is marked and says how to type it. A clock button opens hour and minute lists, the same ones the date-and-time picker shows under its calendar; in a grid cell those lists show under the box already. The saved value is unchanged: `HH:mm`, or `HH:mm:ss` when the stored time had seconds, which an edit keeps. The picker loads with the date picker, not on the console's first load.
+  
+  - **Code and JSON.** Both fields use one code box: the text is coloured for its language (`json`, `javascript`, `typescript`, `sql`, `python`, `html`, `css`, `yaml`, `bash`; any other language shows plain text), in 13px monospace. The box opens 3 lines tall when empty and grows with the content up to 16 lines; past that it scrolls. Tab indents by two spaces (each selected line when the selection spans lines) and Shift+Tab outdents. Enter is a new line; in a record page's in-place editor, Ctrl/Cmd+Enter saves. The read-only face is the same box, coloured, without the text area; a record page now reads `code` and `json` values through it too, instead of as wrapped prose and a one-line compact JSON. Copying a value is unchanged. In the in-place editor the box is at least 28rem wide.
+  - **JSON formats on leaving the box.** Valid JSON is rewritten with a two-space indent when the box loses focus (`{"a":1}` becomes a block). Invalid text stays as typed, with the existing "Invalid JSON" message, and nothing is written.
+  - **Location.** Two boxes side by side, latitude then longitude, each named and hinted by its coordinate. A pair typed or pasted into either box (`31.23, 121.47`) fills both, and a comma typed after the latitude moves on to the longitude. The range refusal and its message are unchanged, shown under the pair. A "Use my location" button fills both boxes from the device where the browser can locate, and is hidden where it cannot. The saved value is unchanged: `{ lat, lng }`, with any stored `altitude` and `accuracy` kept.
+  - **Loading.** The highlighter loads the first time a code box is shown, in a chunk of its own; it is not part of the console's first load. Until it arrives, and if it cannot be fetched, the text shows plain and edits as before.
+- 9804d81: feat(plugin-detail): a password, secret or container field on the record page opens the record form at that field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who may change a `password`, `secret` or container field (`object`, `grid`, and their `composite`, `record` and `repeater` spellings) on a record page.
+  
+  What changes:
+  - The row now shows **Edit in form** on hover and on keyboard focus.
+  - The button opens the same record form as the header's Edit. The form scrolls to that field and puts focus on it.
+  - If the object declares that field's section collapsed, the section is drawn open.
+  
+  What stays the same:
+  - No editor opens on the page. The form is still the only place these values are written.
+  - On a page with body tables, the header's Edit enters the edit state, and that state still draws no input for these rows. The button still opens the form there.
+  - The button shows only while the header's Edit is offered and can be pressed.
+  
+  API surface:
+  - `@object-ui/plugin-detail` exports `RecordFormOpenerContext` and the `RecordFormOpener` type.
+  - `@object-ui/plugin-form`'s `ModalForm` takes `focusField`, and `@object-ui/plugin-form` exports `watchNamedFieldFocus`.
+  - `RecordDetailView`'s `onEdit` gets `{ focusField }` as a third argument.
+  - New locale key `detail.editInForm` in all 11 packs.
+- af545ea: feat(plugin-detail): Markdown, HTML and rich text are edited from the record page in an editor panel with a preview
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits a `markdown`, `html` or `richtext` field on a record page.
+  
+  - **Before:** a click on a `markdown` value opened a bare source text box over the rows below it, with no preview and no visible save. `html` and `richtext` could not be edited on the record page at all.
+  - **Now:** one click on any of the three opens an editing panel: the field's label, a Write | Preview toggle and an Expand button on top, the source editor below, and Cancel / Save in a footer with the keyboard hint. Preview draws the value the way the page will show it; HTML goes through the same sanitizer as the read face, so a `<script>` never runs. Enter is a new line; Cmd/Ctrl+Enter, Save or a click outside saves; an unchanged value writes nothing. Esc over a changed value asks "Discard changes?" first. Expand moves the editing into the fullscreen editor, where Save writes once and Cancel returns to the page. In the header's Edit, `html` and `richtext` now edit as a multi-line source text box, like `markdown`.
+  - `FullscreenEditor` (`@object-ui/components`) takes an optional controlled `open` / `onOpenChange` (no expand button drawn) and a `commitLabel`; left out, it behaves as before.
+  - New labels for the panel in all 11 language packs.
+- d4e6020: feat(fields): a rich text field is edited as formatted text with a toolbar, not as HTML tags
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone filling in or editing a `richtext` field in a record form (and in the form's fullscreen editor).
+  
+  - **`richtext` opens a formatted editor.** One toolbar row: bold, italic, strikethrough, heading 2, heading 3, bulleted list, numbered list, quote, inline code, link, clear formatting. Typing, bold, lists and links work without seeing a tag. The editor (TipTap) loads in its own chunk when a form first draws such a field, never in the first page load.
+  - **What it saves is what the read face shows.** The editor writes only elements the read sanitizer keeps, and is seeded with the sanitizer's output, so a saved value renders on the record page the way it was edited. Opening a value and leaving it writes nothing.
+  - **Nothing stored is lost.** A stored value with markup the editor cannot keep (a table, an image, a styled span, a comment) opens in the HTML source editor with a one-line notice, and saving it keeps that markup.
+  - **Paste and keys.** Pasted text keeps basic formatting; pasted or dropped images are dropped (there is no upload path here). Ctrl/Cmd+Enter is left to the host rather than written as a line break. The field's `rows`, `placeholder`, `maxLength` (typing past it is stopped; the counter is unchanged) and `label` apply to the editor.
+  - **Unchanged.** `markdown` and `html` fields keep their source editor. The list grid's cell panel keeps the source editor for all three types; it is the new `RichTextSourceField` export of `@object-ui/fields`.
+  - `@object-ui/i18n`: the toolbar's labels and the source-mode notice, in all 11 languages (`fields.richText.editor.*`).
+  - `@object-ui/console`: the editor and its packages (TipTap, ProseMirror) get their own lazy chunk, `fields-rich-editor`, so the console's first load does not carry them.
+- 296c0e9: feat(plugin-detail): a rich text value is written formatted on the record page, with a Source toggle for its HTML
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing a `richtext`, `markdown` or `html` field in place on a record page.
+  
+  - **`richtext` in the long-content panel.** Clicking a `richtext` value opens the formatted editor (the toolbar the record form already uses) instead of an HTML source box. The panel's "Write | Preview" toggle is replaced for this type by a **Source** toggle at the header's right, which shows the raw HTML; an edit there is what the editor shows when toggled back. The panel's rules hold inside the editor: Ctrl/Cmd+Enter saves, Esc over a change asks first, and the link popover counts as part of the panel. Expand opens the same editor in the fullscreen dialog. `markdown` and `html` keep "Write | Preview".
+  - **Fullscreen fills the dialog.** In the panel's fullscreen dialog the editor now fills the body down to the footer; before, the source box took half the screen and left an empty band under it.
+  - `@object-ui/fields`: `RichTextField` and `RichTextSourceField` take `fill`, for a host that gives the editor a box to fill. Ctrl/Cmd+Enter in the formatted editor now reaches the host unprevented, so a host that saves on it (the record page panel) does.
+  - `@object-ui/i18n`: the "Source" label in all 11 languages (`detail.longContentSource`).
+- 784e769: feat(spec,console): the chat protocol carries an explicit stop for a turn, and the console's Stop sends it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Stop in the AI chat used to close the stream only. The server was never told, so the turn kept running its remaining rounds, stored them and drew on the AI allowance. Ruled on objectstack-ai/objectstack#39750 (ruling A, 「A 真停(推荐)」): Stop really stops.
+  
+  - **Spec (`@objectstack/spec/api`)**: new `POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, declared in `ai-turn-stop.zod.ts`. Success `data` is `StopAiTurnResponseSchema` (`conversationId`, `turnId`, `outcome`), with `outcome` one of `stopped`, `already_stopped`, `already_ended`. Idempotent, and safe to race the turn: a stop that arrives before the turn starts holds it stopped (kept at least 10 minutes). A stopped turn is never run again: a retry by its `turnId` or a resume by `resume.turnId` runs nothing and answers a stream carrying only the stopped turn end. A stop of a turn that ended resumable answers `stopped` and takes the resume away; `already_ended` answers only a turn that ended for good. Refusals use standard codes only (`AiTurnStopErrorCodeSchema`): 403 for a conversation that is not the caller's, 404 for one that does not exist, plus the AI door's 401, 501 and 503. The route is served by the cloud AI service; until it ships, the console's stop gets no `stopped` answer and nothing changes on screen.
+  - **Spec (`@objectstack/spec/ai`)**: `TurnEndSchema` gains optional `stopped`. The server stores the stopped turn's end with `stopped: true` and `resumable: false` on the turn's last stored message, whatever its role (`AiConversationMessageSchema.turnEnd`): with no answer stored after the stop, that can be the person's own message or a `tool` row. A reloaded conversation still shows the turn as stopped. Absent reads as `false`. An older console that still reads `TurnEndSchema` closed treats a turn end carrying the key as no turn end: on that turn it draws no Continue.
+  - **Console**: with `turnStopApiBase` (the AI page and dock pass the AI service base), Stop first sends the stop for the turn in flight, through the host's authenticated `apiFetch` with cookies, then closes the stream. Until cloud#5516 serves the route, the turn still runs on the server as before. The turn's last message shows "Stopped · Changes already made are not undone." only when the server answers `stopped` or `already_stopped`, or the stored turn end says `stopped: true`. The history reload reads a stored turn end from the person's message or a `tool` row too, so the label survives a reload when no answer was stored. New keys `chatbot.turnStopped.label` and `chatbot.turnStopped.note`, in every shipped locale.
+- 57bffa6: fix(app-shell): the console's create-app page, the new-package dialog's app step and New dataset refuse a name their package already holds, instead of overwriting it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author creating an app from the console's create-app page or from the new-package dialog with "Also create an app" ticked, and an author creating a dataset with New dataset (Studio's widget inspector, the report builder, a dashboard widget in the app's design mode).
+  
+  - **Before:** these creates sent only the first-write pin (`If-None-Match: *`). The pin only checks for a pending draft, so a create over an app or dataset that the package already held published, with no pending draft, saved the new body as that item's draft. The create-app page, the app step and the design-mode New dataset then published it, replacing the live item.
+  - **Now:** each create also sends `createOnly: true` (`?createOnly=true`). The server refuses the save `409 METADATA_CONFLICT` and writes nothing when the package holds the name published or as a pending draft. The create-app page and the app step show the Studio taken-name sentence ("This package already has an item of type Application with the identifier “field_ops”: Field Operations. Open it, or choose another identifier."), naming the label of the app that holds the name. New dataset shows its own "A dataset with the identifier … already exists" sentence. Nothing is published. An item with the same name in another package is still allowed.
+  - **The taken-name sentence names the identifier once.** Where the item that holds the name has no label of its own, every Studio create's taken-name sentence now says only the identifier ("This package already has an item of type Application with the identifier “field_ops”. Open it, or choose another identifier."), instead of repeating it in the label slot ("…“field_ops”: field_ops."). `@object-ui/i18n` adds the four no-label sentences (`engine.studio.create.takenNoLabel`, `engine.studio.access.createTakenNoLabel`, `engine.studio.data.createTakenNoLabel`, `engine.studio.auto.createTakenNoLabel`) in English and Chinese.
+- 3fd287b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup › Audit log now reads as a record of what people did. The Record column names a setting by its section and label (for example "Locale & region · Default time zone"), a granted permission set or position by its label, and a member by name; the stored id stays in the cell's tooltip and is still shown when nothing better resolves. The browser opens with the `recent` view's exclusions applied, so one setting save shows one row; a "Show internal trail" switch lists the store and history rows again. The `recent` view now also hides the metadata store (`sys_metadata`) and its history (`sys_metadata_history`); `sys_metadata_audit` stays listed.
+  
+  A recycle-bin restore is now written to the audit log as a `restore` row (ADR-0148 D2), one per restored record, with the recycle-bin entry id in its metadata. `restore` returns to the `sys_audit_log.action` options, appended last, and is readable through the same gate as create, update and delete. The sharing rule backfill object ("Sharing Rule Backfill") now has a Chinese name in zh-CN and zh-Hant.
+- 0defe10: feat(console): a profile picture is cropped to a small square before upload, and notification channels are named in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person on their profile page and their notification settings page, and administrators writing a notification template.
+  
+  - **Profile picture.** Picking a photo no longer uploads it as it is. A crop dialog opens with a square box the person drags into place; the picture is then shrunk in the browser to at most 256 × 256 px and stored as JPEG. A stored avatar is now a few kilobytes, small enough for a notification mail to carry the sender's picture inline (a mail leaves out a picture over 64 KiB). Pictures stored before this stay as they are until they are replaced. Cancelling the crop changes nothing.
+  - **The crop dialog speaks the reader's language.** Its title, help line, size and rotation readouts and buttons were English literals; every locale pack now carries them. An image field's own crop is unchanged otherwise: the dialog keeps a square box and a size cap only when asked. On a phone its Cancel and Apply buttons now sit on one row above the rotate button instead of crowding into it.
+  - **Notification settings.** The channel columns read 站内 / 邮件 / 短信 / 推送 (and their equivalents in every locale) instead of `inbox` / `email` / `sms` / `push`; a channel no pack names keeps its id. A channel the deployment has not set up now draws its switches off as well as disabled, next to the existing 「未配置」 note: nothing is sent there, whatever the stored preference says. The source word beside each switch (默认 / Default …) no longer breaks one character per line in a narrow column.
+  - **Notification template and preference forms.** The channel picker names each channel the same way, its id beside the name; the value saved is still the id.
+  - **Outside-recipient avatar setting.** Its help no longer says members "always" see the sender's picture: they see it whenever there is one.
+- 425b0ab: fix(plugin-detail): a related list bound by `parentDataSource` waits with the list's skeleton, and its no-parent sentence is translated
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every viewer of an `app` page whose `record:related_list` names its parent with `parentDataSource`, such as a members page bound to the active organization.
+  
+  - While the parent is not known yet, the list draws its heading and three placeholder rows. Before, a binding filtered by `{current_org_id}` was read while the console still had no active organization, answered no row, and drew the English "No … record matches this related list's parent binding" sentence until the organization arrived.
+  - `FilterScopeProvider` (`@object-ui/react`) takes an optional `resolving` flag, published as `FilterTokenScope.sessionResolving` (`@object-ui/core`). The console sets it until the organization list has answered. A bound one-row read whose filter still carries a session placeholder sends nothing while it is set. Hosts that do not set it behave as before.
+  - The same wait applies to `record:details`, `record:highlights` and `record:quick_actions` bound by `dataSource`: they no longer show their "record not found" or empty state for a moment before a session-filtered row arrives.
+  - The no-parent sentence reads `element.relatedList.parentAbsent` from the bundle in every platform language. When no row answers once the session is known, it is still drawn, and a failed parent read still draws the same error panel.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [9d033b7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

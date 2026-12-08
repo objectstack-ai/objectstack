@@ -7,7 +7,7 @@
  * reads this repository's settings still refuses those tools.
  *
  *   node scripts/pm/install-settings-deny-roster.mjs                     # ~/.claude/settings.json
- *   node scripts/pm/install-settings-deny-roster.mjs --settings <path>   # another file
+ *   node scripts/pm/install-settings-deny-roster.mjs --settings <path>   # another file (or --settings=<path>)
  *   node scripts/pm/install-settings-deny-roster.mjs --dry-run           # say what would change, write nothing
  *   node scripts/pm/install-settings-deny-roster.mjs --self-test         # verify the installer
  *
@@ -63,17 +63,20 @@
  *      `mcp__github__` tool the roster does not declare. Left in place (see
  *      above); the gate's equality check will name it.
  *   2  REFUSED -- the imported roster is unusable (empty, repeated, or outside
- *      its namespace). Nothing was written.
+ *      its namespace), or an argument is not one this script reads
+ *      (`parseArgv`). Nothing was written.
  *   3  PREREQUISITE NOT MET -- the file exists but cannot be read or parsed,
- *      or carries a `permissions`/`deny` of the wrong shape. Nothing was
- *      written: overwriting a file this script cannot read would destroy
- *      whatever else it holds.
+ *      or carries a `permissions`/`deny` of the wrong shape; or `--settings`
+ *      has no value. Nothing was written: overwriting a file this script
+ *      cannot read would destroy whatever else it holds.
  */
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import {
@@ -95,19 +98,47 @@ export function defaultSettingsPath(home = homedir()) {
   return join(home, '.claude', 'settings.json');
 }
 
+const KNOWN_ARGS = Object.freeze(['--settings', '--dry-run', '--self-test']);
+
 /**
  * Which file to write and whether to write at all. Pure apart from
  * `process.cwd()`, which a relative `--settings` is relative to.
+ *
+ * `--settings` is read in both spellings, `--settings PATH` and
+ * `--settings=PATH`. Any other argument -- an unknown flag, a stray
+ * positional, `--settings` given twice -- is refused with
+ * `code: EXIT_REFUSED` before anything is written: a flag this parser skipped
+ * would leave the run aimed at the user-scope default, the file the caller
+ * most likely meant to spare. `--settings` with no value is refused with
+ * `code: EXIT_PREREQUISITE_NOT_MET`, never defaulted.
  */
 export function parseArgv(argv, home = homedir()) {
-  const dryRun = argv.includes('--dry-run');
-  const at = argv.indexOf('--settings');
-  if (at === -1) return { ok: true, path: defaultSettingsPath(home), dryRun };
-  const value = argv[at + 1];
-  if (value === undefined || value.startsWith('--')) {
-    return { ok: false, reason: '`--settings` needs a path argument' };
+  let dryRun = false;
+  let path = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--dry-run') {
+      dryRun = true;
+      continue;
+    }
+    if (arg === '--self-test') continue;
+    if (arg !== '--settings' && !arg.startsWith('--settings=')) {
+      return { ok: false, code: EXIT_REFUSED, reason: `unknown argument \`${arg}\` (known: ${KNOWN_ARGS.join(', ')})` };
+    }
+    if (path !== null) return { ok: false, code: EXIT_REFUSED, reason: '`--settings` is given more than once' };
+    let value;
+    if (arg === '--settings') {
+      value = argv[i + 1];
+      i++;
+    } else {
+      value = arg.slice('--settings='.length);
+    }
+    if (value === undefined || value === '' || value.startsWith('--')) {
+      return { ok: false, code: EXIT_PREREQUISITE_NOT_MET, reason: '`--settings` needs a path argument' };
+    }
+    path = resolve(process.cwd(), value);
   }
-  return { ok: true, path: resolve(process.cwd(), value), dryRun };
+  return { ok: true, path: path ?? defaultSettingsPath(home), dryRun };
 }
 
 /**
@@ -220,10 +251,11 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'install — on a real filesystem': 12,
   'install — refusals write nothing': 5,
   'one roster — imported, never restated': 3,
-  'parseArgv': 4,
+  'the entrypoint — argv names the file written, or nothing is': 4,
+  'parseArgv': 9,
 });
 
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 7;
 
 const UNATTRIBUTED_BATTERY = '(no battery open)';
 
@@ -331,6 +363,39 @@ function selfTest() {
       EXIT_REFUSED,
       false,
     ]);
+
+    // --- the entrypoint: the file argv names is the file written ------------
+    // Run as a child with HOME pointed at a scratch directory, so a flag the
+    // parser skipped shows up as a write to the user-scope default instead of
+    // to the named target.
+    battery('the entrypoint — argv names the file written, or nothing is');
+    // Every child gets a HOME of its own, so no case reads a write an earlier one left.
+    let fakeHome = null;
+    let homeSettings = null;
+    const run = (...args) => {
+      fakeHome = mkdtempSync(join(scratch, 'entrypoint-home-'));
+      homeSettings = defaultSettingsPath(fakeHome);
+      return spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    };
+    const eqTarget = join(scratch, 'eq.json');
+    assert('--settings=PATH writes PATH and leaves the user scope alone (exit 0)', [run(`--settings=${eqTarget}`), existsSync(eqTarget), existsSync(homeSettings)], [
+      EXIT_OK,
+      true,
+      false,
+    ]);
+    const spaceTarget = join(scratch, 'space.json');
+    assert('--settings PATH writes PATH and leaves the user scope alone (exit 0)', [run('--settings', spaceTarget), existsSync(spaceTarget), existsSync(homeSettings)], [
+      EXIT_OK,
+      true,
+      false,
+    ]);
+    const unknownTarget = join(scratch, 'unknown.json');
+    assert(
+      'an unknown flag is refused (exit 2) and nothing is written anywhere',
+      [run('--settings', unknownTarget, '--bogus'), existsSync(unknownTarget), existsSync(homeSettings)],
+      [EXIT_REFUSED, false, false],
+    );
+    assert('an unknown flag alone is refused (exit 2), the user scope untouched', [run('--setings=x.json'), existsSync(homeSettings)], [EXIT_REFUSED, false]);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -350,6 +415,19 @@ function selfTest() {
   assert('an absolute --settings is used as given', parseArgv(['--settings', '/tmp/s.json'], '/home/u').path, '/tmp/s.json');
   assert('--settings with no value is refused, not defaulted', parseArgv(['--settings'], '/home/u').ok, false);
   assert('--dry-run is read', parseArgv(['--dry-run'], '/home/u').dryRun, true);
+  assert('--settings=PATH reads the same as --settings PATH', parseArgv(['--settings=/tmp/s.json', '--dry-run'], '/home/u'), parseArgv(['--settings', '/tmp/s.json', '--dry-run'], '/home/u'));
+  assert('--settings= with an empty value is refused, not defaulted', [parseArgv(['--settings='], '/home/u').ok, parseArgv(['--settings='], '/home/u').code], [false, EXIT_PREREQUISITE_NOT_MET]);
+  assert(
+    'an unknown flag, a stray positional and a repeated --settings are each refused with exit 2',
+    [['--bogus'], ['--dry-run=1'], ['stray'], ['--settings', '/a', '--settings=/b']].map((argv) => [parseArgv(argv, '/home/u').ok, parseArgv(argv, '/home/u').code]),
+    [[false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED]],
+  );
+  assert('--dry-run is false without it', parseArgv([], '/home/u').dryRun, false);
+  assert(
+    'a bare argument named after an Object.prototype member is refused with exit 2',
+    ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__'].map((name) => [name, parseArgv([name, '/x'], '/home/u').code]),
+    ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__'].map((name) => [name, EXIT_REFUSED]),
+  );
 
   // ── The floor ─────────────────────────────────────────────────────────────
   const floorFailure = (message) => cases.push({ name: message, ok: false, actual: 'did not run', expected: 'runs' });
@@ -393,8 +471,8 @@ if (isEntrypoint(import.meta.url)) {
   }
   const args = parseArgv(argv);
   if (!args.ok) {
-    console.error(`${NAME}: PREREQUISITE NOT MET — ${args.reason}. Nothing was written.`);
-    process.exit(EXIT_PREREQUISITE_NOT_MET);
+    console.error(`${NAME}: ${args.code === EXIT_REFUSED ? 'REFUSED' : 'PREREQUISITE NOT MET'} — ${args.reason}. Nothing was written.`);
+    process.exit(args.code);
   }
   const { code, lines } = install(args.path, { dryRun: args.dryRun });
   for (const line of lines) (code === EXIT_OK ? console.log : console.error)(line);

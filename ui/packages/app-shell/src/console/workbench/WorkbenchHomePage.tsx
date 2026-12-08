@@ -10,15 +10,18 @@
  * 1. the greeting and the line summing up what is waiting (`HomeGreeting`);
  * 2. the ask-AI slot (`WorkbenchAskSlot`), the full width of the page;
  * 3. the app Dock (`WorkbenchAppDock`): one untitled row of the person's
- *    product apps, then 「All apps」;
+ *    product apps, then 「All apps」; on a phone (below 768 px) the same apps
+ *    as a four-by-two grid right under the greeting, above the ask-AI slot,
+ *    「All apps」 its last cell (objectstack#39886);
  * 4. then one column, the full width of the page: 「Today」, three columns —
  *    「My tasks」 (`WorkbenchTaskColumn`), 「Awaiting approval」 and
  *    「Notifications」 (the bell's shared read, `useHomeInbox`); on a phone
  *    only, 「Recent」 (`HomeContinue`, `ui.recent`) — from 768 px up the
  *    sidebar's Recent lists the same rows (objectstack#39948,
  *    `workbenchRecentRow`); on an environment with no product app, the 「Add
- *    app」 doors expanded (`WorkbenchAddApps`, where the start wizard will
- *    sit); then, below the fold, the builder's pending-drafts row and the
+ *    app」 slot: the start wizard (`WorkbenchStartWizard`, objectstack#39874),
+ *    expanded on an environment with no product app, collapsed to one row once
+ *    it has one; then, below the fold, the builder's pending-drafts row and the
  *    activity feed, each drawn only for a caller who may read its source, and
  *    the connect-an-AI-assistant card.
  *
@@ -62,9 +65,12 @@ import {
   HomeNotificationsColumn,
 } from '../home/HomeRail.js';
 import { WorkbenchAskSlot } from './WorkbenchAskSlot.js';
+import { workbenchServesApprovals } from './workbenchApp.js';
 import { WorkbenchTaskColumn, useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
-import { WorkbenchAddApps, WorkbenchAppDock } from './WorkbenchAppDock.js';
+import { WorkbenchAppDock } from './WorkbenchAppDock.js';
+import { WorkbenchStartWizard } from './WorkbenchStartWizard.js';
+import { resolveSetupAppPath } from '../ConsoleShell.js';
 
 export function WorkbenchHomePage() {
   const navigate = useNavigate();
@@ -114,7 +120,11 @@ export function WorkbenchHomePage() {
   }
 
   const noProductApp = !launcher.apps.some(isProductApp);
-  const todayColumns = 1 + (pendingApprovalsReadable ? 1 : 0) + (notificationsReadable ? 1 : 0);
+  // objectstack#40264 — the 待审批 column, and the approvals clause of the
+  // greeting, only where the workbench menu serves 审批: a stack without the
+  // approvals service gets neither, as its menu gets no entry.
+  const approvalsShown = pendingApprovalsReadable && workbenchServesApprovals(apps);
+  const todayColumns = 1 + (approvalsShown ? 1 : 0) + (notificationsReadable ? 1 : 0);
 
   return (
     <div className="relative min-h-full bg-background" data-testid="workbench-home">
@@ -123,13 +133,23 @@ export function WorkbenchHomePage() {
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
           <HomeGreeting
-            summary={homeWorkSummary(t, pendingApprovalsStatus, pendingApprovalsCount, summaryTasks(tasks))}
+            summary={homeWorkSummary(
+              t,
+              approvalsShown ? pendingApprovalsStatus : 'ready',
+              approvalsShown ? pendingApprovalsCount : 0,
+              summaryTasks(tasks),
+            )}
             t={t}
           />
 
+          {/* A phone: greeting → the Dock as a grid → the rest
+              (objectstack#39886). From 768 px up the Dock is one row under
+              the ask-AI slot. */}
+          {phone && <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} layout="grid" />}
+
           <WorkbenchAskSlot tasks={tasks} />
 
-          <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} />
+          {!phone && <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} />}
 
           <div className="@container flex min-w-0 flex-col gap-6" data-testid="workbench-main">
             <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
@@ -147,7 +167,7 @@ export function WorkbenchHomePage() {
                 )}
               >
                 {/* Approvals first, matching the workbench menu order (#39896). */}
-                {pendingApprovalsReadable && (
+                {approvalsShown && (
                   <HomeApprovalsColumn
                     pendingApprovals={pendingApprovals}
                     pendingApprovalsCount={pendingApprovalsCount}
@@ -206,7 +226,7 @@ export function WorkbenchHomePage() {
               />
             )}
 
-            {noProductApp && <WorkbenchAddApps />}
+            <WorkbenchStartWizard noProductApp={noProductApp} setupPath={resolveSetupAppPath(activeApps)} />
 
             {draftsRow}
             <HomeActivity

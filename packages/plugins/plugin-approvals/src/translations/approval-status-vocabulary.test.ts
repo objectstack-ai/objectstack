@@ -27,21 +27,13 @@
 //     verbatim copy of the contract labels, so for `en` alone bundle-reach is
 //     indistinguishable from source fallback — by design.)
 //
-//   • Pinning each locale in isolation lets the layers drift apart again, which
-//     is the whole defect. The parity case compares this plugin's `my_pending`
-//     view label against the account-app nav label in platform-objects, so
-//     moving either side alone goes red.
-//
-// en is deliberately NOT in the parity set: its nav entry reads "Approvals"
-// (the destination) while the view reads "My Pending" (the filter), and #7232's
-// glossary keeps that split. Only the locales whose two layers say the same
-// thing are pinned to keep saying it.
+//   • The account-app nav entry this view's label once had to agree with is
+//     retired (objectstack#39886); the last case pins the agreed wording per
+//     locale instead.
 
 import { describe, it, expect } from 'vitest';
 import { APPROVAL_STATUSES, APPROVAL_STATUS_LABELS } from '@objectstack/spec/contracts';
 import { translateObject, resolveViewLabel } from '@objectstack/spec/system';
-import type { TranslationData } from '@objectstack/spec/system';
-import { zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko } from '@objectstack/platform-objects/apps';
 
 import { ApprovalsTranslations } from './index.js';
 import { SysApprovalRequest } from '../sys-approval-request.object.js';
@@ -59,9 +51,6 @@ const resolvedMyPendingLabel = (locale: string): string =>
   resolveViewLabel(ApprovalsTranslations, (SysApprovalRequest as any).listViews.my_pending, {
     locale,
   });
-
-const navApprovalsLabel = (data: TranslationData): string | undefined =>
-  (data as any)?.apps?.account?.navigation?.nav_account_approvals?.label;
 
 describe('approval status vocabulary (#7232)', () => {
   it('guard the guard: the DECLARED option label is the authored contract label', () => {
@@ -151,25 +140,29 @@ describe('approval status vocabulary (#7232)', () => {
     expect(resolvedMyPendingLabel('es-ES')).toBe('Aprobaciones pendientes');
   });
 
-  it('the my_pending view label matches the account-app nav label (problem 4)', () => {
-    // The cross-layer half: the object view and the navigation entry are owned
-    // by different packages and reached by different code paths. This is the
-    // assertion that goes red when one of them is reworded alone.
-    for (const [locale, nav] of [
-      ['zh-CN', zhCN],
-      ['ja-JP', jaJP],
-      ['es-ES', esES],
-      ['zh-Hant', zhHant],
-      ['ar', ar],
-      ['fr', fr],
-      ['pt-BR', ptBR],
-      ['ru', ru],
-      ['de', de],
-      ['ko', ko],
-    ] as const) {
-      const navLabel = navApprovalsLabel(nav);
-      expect(navLabel, `platform-objects lost the ${locale} nav_account_approvals label`).toBeTruthy();
-      expect(resolvedMyPendingLabel(locale), `${locale} view/nav wording diverged`).toBe(navLabel);
-    }
+  it('the my_pending view keeps the wording the retired account-app entry agreed with (problem 4)', () => {
+    // This case compared the view label with the Account app's Approvals
+    // entry label, a second layer that had to say the same thing. That entry
+    // is gone (objectstack#39886: approvals have one menu home, the
+    // workbench's 审批, which names the destination, not the filter), so
+    // there is no second layer left to agree with; the view keeps the
+    // wording both layers had agreed on, pinned per locale.
+    expect({
+      'zh-Hant': resolvedMyPendingLabel('zh-Hant'),
+      ar: resolvedMyPendingLabel('ar'),
+      fr: resolvedMyPendingLabel('fr'),
+      'pt-BR': resolvedMyPendingLabel('pt-BR'),
+      ru: resolvedMyPendingLabel('ru'),
+      de: resolvedMyPendingLabel('de'),
+      ko: resolvedMyPendingLabel('ko'),
+    }).toEqual({
+      'zh-Hant': '待我核准',
+      ar: 'بانتظار موافقتي',
+      fr: 'Mes approbations en attente',
+      'pt-BR': 'Minhas aprovações pendentes',
+      ru: 'Ждут моего решения',
+      de: 'Meine ausstehenden Genehmigungen',
+      ko: '내 승인 대기',
+    });
   });
 });

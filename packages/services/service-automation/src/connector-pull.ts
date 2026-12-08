@@ -886,11 +886,11 @@ async function pullOnce(
     // once the target holds a value. Whether THAT key is the undeclared one is
     // asked by judging it alone, so the refusal names it and its fix.
     const inputSchema = findConnectorActionInputSchema(registry, connector, action, instancePackage);
-    const verdict = judgeConnectorInput(inputSchema, input, { refuseUndeclaredKeys: true });
+    const verdict = judgeConnectorInput(inputSchema, input);
     if (verdict) {
         const addedParam = watermark && watermark.from !== undefined ? watermark.param : undefined;
         const addedUndeclared = verdict.undeclaredKey && addedParam !== undefined
-            && judgeConnectorInput(inputSchema, { query: { [addedParam]: watermark?.from } }, { refuseUndeclaredKeys: true })
+            && judgeConnectorInput(inputSchema, { query: { [addedParam]: watermark?.from } })
                 ?.undeclaredKey === true;
         return refuse(
             'VALIDATION_ERROR', 400, 'input_schema_mismatch',
@@ -912,6 +912,20 @@ async function pullOnce(
                     + `must declare it: for an openapi connector, declare '${addedParam}' as an in: query `
                     + 'parameter of the operation in the OpenAPI document.'
                 : ''),
+        );
+    }
+    // [#34151] A first pull holds no starting point, so the watermark parameter
+    // is not sent and the judgment above cannot see whether the action
+    // declares it; every later pull sends it and is refused if it does not.
+    // Asked here alone, so the author learns it on the green first run, once
+    // per first pull, as a warn: this adds no refusal.
+    if (watermark && watermark.from === undefined
+        && judgeConnectorInput(inputSchema, { query: { [watermark.param]: '' } })?.undeclaredKey === true) {
+        logger.warn(
+            `[Automation] connector pull: mapping "${mappingName}" pulls the full set this time, but every later `
+            + `pull will be refused: it adds the watermark parameter '${watermark.param}' to input.query once the `
+            + `target holds a value, and '${connector}.${action}' does not declare it. Declare '${watermark.param}' `
+            + 'as an in: query parameter of the operation (for an openapi connector, in its OpenAPI document).',
         );
     }
     // [ADR-0153 D7] The run record says where it reads. A connector source

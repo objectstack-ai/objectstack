@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 282,
-    "droppedRefinementSites": 1231,
+    "droppedRefinementSites": 1233,
     "refinementSitesThatDidProject": 728,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -2012,6 +2012,7 @@
     "ui/ElementButtonProps": {
       "sites": [
         "action.out",
+        "action.out.onSuccess",
         "action.out.params.element.in"
       ]
     },
@@ -2074,6 +2075,7 @@
     "ui/InlineAction": {
       "sites": [
         "out",
+        "out.onSuccess",
         "out.params.element.in"
       ]
     },

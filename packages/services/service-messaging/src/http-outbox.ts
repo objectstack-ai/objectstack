@@ -526,14 +526,16 @@ export function assertHttpRedeliverable(row: HttpDelivery): void {
         );
     }
     if (row.attempts === 0) {
+        // [#34243] The sentence names no cause of its own: a row is parked for
+        // an unresolvable signing secret OR for a retired GET method (#34098),
+        // and only the reason recorded on the row says which.
         throw new HttpRedeliverError(
             `Delivery row '${row.id}' was never sent — it is a PARKED record of a delivery that `
                 + 'could not be prepared (0 attempts), not a delivery that failed. Reason recorded on '
                 + `the row: ${row.error ?? '(none recorded)'}. Redelivering it would send the payload `
-                + 'for the first time, and a parked row carries no HMAC signature because the signing '
-                + 'secret it needed could not be resolved — so the delivery would go out UNSIGNED '
-                + '— which is never allowed. Fix the underlying configuration instead; the subscription re-arms '
-                + 'on its own and future events are delivered signed.',
+                + 'for the first time, past the preparation that failed, and a parked row carries no HMAC '
+                + 'signature — so the delivery would go out UNSIGNED, which is never allowed. Fix the cause '
+                + 'the recorded reason names instead; once it is fixed, future events are delivered signed.',
             'DELIVERY_NEVER_SENT',
         );
     }

@@ -46,7 +46,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "SCIM Refused",
           audit_signing_key_change: "Audit Signing Key Change",
           dataset_query: "Dataset Query",
-          scim_manager_unresolved: "SCIM Manager Unresolved"
+          scim_manager_unresolved: "SCIM Manager Unresolved",
+          restore: "Restore"
         }
       },
       user_id: {

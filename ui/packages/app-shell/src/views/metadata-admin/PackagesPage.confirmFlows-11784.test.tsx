@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectui#11784 — the package sheet's three confirmations are in-app.
+ * objectui#11784 — the package sheet's confirmations are in-app.
  *
  * Before: *Delete app* chained two `window.confirm` calls, and the second one
  * picked `?keepData=true` on Cancel, so an author who pressed Cancel there
@@ -15,11 +15,12 @@
  *     data* choice (no default), the package name typed to arm the destructive
  *     button, and a Cancel that sends nothing. *structure only* sends
  *     `?keepData=true`; *structure and data* sends no query.
- *   - Discard asks once, naming the draft count; its Cancel sends nothing.
- *   - Duplicate is the Studio landing's inline form: the typed id is what is
- *     sent, and an id the spec's id rule (`isSpecPackageId`, objectui#11855)
- *     refuses never reaches the server.
- *   - None of the three calls `window.confirm` or `window.prompt`.
+ *   - Neither Delete nor Disable calls `window.confirm` or `window.prompt`.
+ *
+ * Discard and Duplicate retired from the sheet with the Packages page's
+ * development face (objectstack#37401): Studio's 概览 revert and 「⋯」 menu
+ * hold them, and their pins live there (`StudioPackageMenu-37139.test.tsx`,
+ * `PackagesPage.duplicateIdRule-11855.test.tsx`).
  *
  * Every request is recorded by the fetch stub, so "sends nothing" is read off
  * the wire, not off the UI.
@@ -299,97 +300,8 @@ describe('PackageDetailSheet — Delete package is one in-app dialog (objectui#1
   });
 });
 
-describe('PackageDetailSheet — Discard changes asks first (objectui#11784)', () => {
-  it('names the draft count, and its Cancel sends no request', async () => {
-    renderSheet();
-    fireEvent.click(await screen.findByRole('button', { name: `Discard changes (${DRAFTS.length})` }));
-    const dialog = await screen.findByTestId('pkg-detail-discard-dialog');
-    expect(dialog.textContent).toContain(`(${DRAFTS.length})`);
-    fireEvent.click(within(dialog).getByTestId('pkg-detail-discard-cancel'));
-    await waitFor(() => expect(screen.queryByTestId('pkg-detail-discard-dialog')).toBeNull());
-    await settle();
-    expect(writes()).toEqual([]);
-  });
-
-  it('its confirm discards once', async () => {
-    const { onChanged } = renderSheet();
-    fireEvent.click(await screen.findByRole('button', { name: `Discard changes (${DRAFTS.length})` }));
-    const dialog = await screen.findByTestId('pkg-detail-discard-dialog');
-    fireEvent.click(within(dialog).getByTestId('pkg-detail-discard-confirm'));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toMatchObject({ method: 'POST', url: `/api/v1/packages/${PKG_ID}/discard-drafts` });
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-  });
-});
-
-describe('PackageDetailSheet — Duplicate is the landing inline form (objectui#11784)', () => {
-  it('sends the typed id and name', async () => {
-    const { onChanged } = renderSheet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
-    const form = await screen.findByTestId('pkg-detail-dup-form');
-    fireEvent.change(within(form).getByTestId('pkg-detail-dup-id-input'), {
-      target: { value: 'com.acme.crm2' },
-    });
-    fireEvent.change(within(form).getByTestId('pkg-detail-dup-name-input'), {
-      target: { value: 'Acme CRM two' },
-    });
-    fireEvent.click(within(form).getByRole('button', { name: 'Create copy' }));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toEqual({
-      method: 'POST',
-      url: `/api/v1/packages/${PKG_ID}/duplicate`,
-      body: { targetPackageId: 'com.acme.crm2', targetName: 'Acme CRM two' },
-    });
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    expect(screen.queryByTestId('pkg-detail-dup-form')).toBeNull();
-  });
-
-  it('refuses an id the spec rule rejects: the button stays disabled and nothing is sent', async () => {
-    renderSheet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
-    const form = await screen.findByTestId('pkg-detail-dup-form');
-    const idInput = within(form).getByTestId('pkg-detail-dup-id-input');
-    // A bare segment is not a reverse-domain package id.
-    fireEvent.change(idInput, { target: { value: 'crmcopy' } });
-    const go = within(form).getByRole('button', { name: 'Create copy' });
-    expect(go).toBeDisabled();
-    expect(within(form).getByTestId('pkg-id-format-hint')).toBeTruthy();
-    fireEvent.click(go);
-    fireEvent.keyDown(idInput, { key: 'Enter' });
-    await settle();
-    expect(writes()).toEqual([]);
-  });
-
-  it('a 200 whose verdict is `success: false` is an error, not "duplicated"', async () => {
-    // What the landing's call already refused (`duplicatePackage`); the sheet's
-    // own reader looked only at the envelope's `success` and said "duplicated".
-    duplicateAnswer = { success: true, data: { success: false, copiedCount: 0, failedCount: 0 } };
-    const { onChanged } = renderSheet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
-    const form = await screen.findByTestId('pkg-detail-dup-form');
-    fireEvent.change(within(form).getByTestId('pkg-detail-dup-id-input'), {
-      target: { value: 'com.acme.crm2' },
-    });
-    fireEvent.click(within(form).getByRole('button', { name: 'Create copy' }));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(await screen.findByText(/Nothing was copied/)).toBeTruthy();
-    expect(screen.queryByText('Package duplicated into a new base.')).toBeNull();
-    expect(onChanged).not.toHaveBeenCalled();
-  });
-
-  it('its Cancel closes the form and sends nothing', async () => {
-    renderSheet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
-    const form = await screen.findByTestId('pkg-detail-dup-form');
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByTestId('pkg-detail-dup-form')).toBeNull());
-    await settle();
-    expect(writes()).toEqual([]);
-  });
-});
-
-describe('PackageDetailSheet — no native dialog on these three paths (objectui#11784)', () => {
-  it('Delete, Discard and Duplicate never call window.confirm or window.prompt', async () => {
+describe('PackageDetailSheet — no native dialog on Delete or Disable (objectui#11784)', () => {
+  it('Delete and Disable never call window.confirm or window.prompt', async () => {
     renderSheet();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete package' }));
     await settle();
@@ -397,13 +309,10 @@ describe('PackageDetailSheet — no native dialog on these three paths (objectui
     if (del) fireEvent.click(within(del).getByTestId('pkg-detail-delete-cancel'));
     await settle();
 
-    fireEvent.click(await screen.findByRole('button', { name: `Discard changes (${DRAFTS.length})` }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
     await settle();
-    const dis = screen.queryByTestId('pkg-detail-discard-dialog');
-    if (dis) fireEvent.click(within(dis).getByTestId('pkg-detail-discard-cancel'));
-    await settle();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+    const dis = screen.queryByTestId('pkg-detail-disable-dialog');
+    if (dis) fireEvent.click(within(dis).getByTestId('pkg-detail-disable-cancel'));
     await settle();
 
     expect(confirmSpy).not.toHaveBeenCalled();

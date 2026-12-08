@@ -2450,6 +2450,37 @@ export class SettingsService {
   }
 
   /**
+   * {@link get}'s answer for one key, with the stored row that answers it:
+   * its writer (`updated_by`) and its organization. `row` is absent when no
+   * stored row answers: an `OS_*` override in force, or the declared default.
+   * A reader that judges a value by who saved it (the branding logo door)
+   * reads it here, never from the value alone.
+   */
+  async getWithRow<T = unknown>(
+    namespace: string,
+    key: string,
+    ctx: SettingsContext = {},
+  ): Promise<{ resolved: ResolvedSettingValue<T>; row?: { updatedBy: string | null; organizationId: string | null } }> {
+    const reg = this.registry.get(namespace);
+    if (!reg) throw new UnknownNamespaceError(namespace);
+    if (!reg.scopes.has(key)) throw new UnknownKeyError(namespace, key);
+    if (this.effectiveEnvOverride(reg, namespace, key)) return { resolved: await this.get<T>(namespace, key, ctx) };
+    // The cascade materialises its rungs' rows in chain order, so the
+    // effective entry's index names the row it came from; the default rung
+    // materialises none.
+    const read: SettingsRow[] = [];
+    const resolved = await this.resolveStored<T>(reg, namespace, key, ctx, (row) => {
+      read.push(row);
+      return this.materialiseRow(row);
+    });
+    const at = resolved.cascadeChain?.findIndex((entry) => entry.effective) ?? -1;
+    const row = at >= 0 ? read[at] : undefined;
+    return row
+      ? { resolved, row: { updatedBy: row.updated_by ?? null, organizationId: row.organization_id ?? null } }
+      : { resolved };
+  }
+
+  /**
    * The stored cascade of one key, below any env override: what {@link get}
    * answers when no override is in force, and what a key an override pins
    * falls back to once the override is removed ({@link resetNamespace} reads
@@ -2460,6 +2491,7 @@ export class SettingsService {
     namespace: string,
     key: string,
     ctx: SettingsContext,
+    materialise?: (row: SettingsRow) => Promise<unknown>,
   ): Promise<ResolvedSettingValue<T>> {
     const scope = reg.scopes.get(key)!;
     // For 'user' scope we pre-filter by user_id; for 'tenant' and 'global'
@@ -2472,7 +2504,7 @@ export class SettingsService {
     // posture for one.
     const reach = scope === 'global' ? UNOWNED : await this.organizationReachOf(ctx);
     const rows = await this.loadRows(namespace, userId, reach);
-    return this.resolveKeyFromRows<T>(reg, key, scope, rows, userId, reach);
+    return this.resolveKeyFromRows<T>(reg, key, scope, rows, userId, reach, materialise);
   }
 
   /**

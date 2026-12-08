@@ -1,0 +1,339 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Where a person's organizations live when the host serves its own
+ * organization entries (objectstack#40181).
+ *
+ * On a cloud-managed environment (`features.cloudManaged`) and on a host that
+ * serves its own organization rows (`features.hostOrganizationMenu`, the cloud
+ * control plane, objectstack#40089), organizations are not this console's to
+ * draw: the account menu's built-in My Organizations / Create Organization
+ * rows yield there (`account.app.ts`), and the host contributes its own row
+ * into the Account app's `grp_account_menu_organization` (objectstack#39901).
+ * The legacy organization pages (`/organizations`, `/organizations/:slug/*`)
+ * stayed routed, so an old link, the sign-in and register pages, the
+ * accept-invitation page and the shell's no-organization redirect still drew
+ * them, with another layout and the slug.
+ *
+ * Here, on such a host, those routes send the person to the page the host's
+ * row names. The console names no cloud page: the target is the first row the
+ * served Account app carries in its organization section that is not one of
+ * the built-in rows, opened as the account menu opens it (`resolveHref`, the
+ * same base path, a server path or an absolute address by a document load).
+ * No new metadata key and no setting: the host's own declaration is the
+ * answer.
+ *
+ * Self-hosted and local deployments, where neither flag is on, draw the
+ * legacy pages exactly as before. A host that turns a flag on but contributes
+ * no usable row also keeps them: there is nowhere else to send the person.
+ *
+ * ⛔ A target that resolves back under `/organizations` is never taken: that is
+ * a loop, not a destination.
+ *
+ * @module
+ */
+
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { classifyNavigationTarget } from '@object-ui/core';
+import { resolveHref } from '@object-ui/layout';
+import { useMetadata } from '../providers/MetadataProvider.js';
+import type { NavigationItem } from '@object-ui/types';
+import { useAuth, type AuthPublicConfig } from '@object-ui/auth';
+import { ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID } from '../layout/accountMenuNav.js';
+import { appAddressSegment } from '../utils/appRoute.js';
+import { ConsoleBootFallback } from './ConsoleBootShell.js';
+import { resolveRootUrl } from './organizations/resolveHomeUrl.js';
+
+/** The Account app's own organization rows (`account.app.ts`): they open the legacy pages. */
+export const BUILT_IN_ORGANIZATION_ROW_IDS: readonly string[] = [
+  'nav_account_menu_organizations',
+  'nav_account_menu_create_organization',
+];
+
+/** Whether the host serves its own organization entries, the reading the built-in rows yield on. */
+export function hostServesOrganizations(features: AuthPublicConfig['features'] | null | undefined): boolean {
+  return features?.cloudManaged === true || features?.hostOrganizationMenu === true;
+}
+
+/**
+ * Where the host's organizations page is: `href`, and `leaves` when it is not
+ * a console route (an absolute address, or a path the server answers) and so
+ * is opened by a document load instead of the router.
+ */
+export interface HostOrganizationsTarget {
+  href: string;
+  leaves: boolean;
+}
+
+type ServedApp = Record<string, unknown> & {
+  name?: unknown;
+  _packageId?: unknown;
+  active?: unknown;
+  navigation?: unknown;
+};
+
+/**
+ * Under `/organizations`, the legacy pages themselves: never a target. Case is
+ * ignored, as the router matches routes regardless of it.
+ */
+function isLegacyOrganizationsPath(href: string): boolean {
+  const path = (href.split(/[?#]/, 1)[0] ?? '').toLowerCase();
+  return path === '/organizations' || path.startsWith('/organizations/');
+}
+
+/**
+ * An absolute address on this console's own origin and under its mount, as a
+ * console path (`https://host/_console/organizations` → `/organizations`), or
+ * `null` when it is elsewhere. A same-origin address back to the legacy pages
+ * would reload them forever.
+ */
+function consolePathOf(href: string, consoleRoot: string): string | null {
+  let url: URL;
+  let root: URL;
+  try {
+    url = new URL(href);
+    root = new URL(consoleRoot);
+  } catch {
+    return null;
+  }
+  if (url.origin !== root.origin) return null;
+  const mount = root.pathname.endsWith('/') ? root.pathname : `${root.pathname}/`;
+  const path = url.pathname.toLowerCase();
+  if (!path.startsWith(mount.toLowerCase()) && path !== mount.slice(0, -1).toLowerCase()) return null;
+  return `/${url.pathname.slice(mount.length)}${url.search}${url.hash}`;
+}
+
+/** This console's mount (`resolveRootUrl`), or `''` where it cannot be read. */
+function currentConsoleRoot(): string {
+  try {
+    return resolveRootUrl();
+  } catch {
+    return '';
+  }
+}
+
+/** Which declared menu rows to read, and which of them never to take. */
+export interface DeclaredMenuTargetQuery {
+  /** The served app whose navigation declares the rows. */
+  app: string;
+  /** The group path to the rows, outermost first; its leaves at every depth are read in order. */
+  groupPath: readonly string[];
+  /** Rows the console itself declares there: never a host's target. */
+  skipIds: readonly string[];
+  /** A console path that must never be the target (a loop back to where the person is). */
+  isLoop: (consolePath: string) => boolean;
+}
+
+function leavesOf(items: readonly NavigationItem[] | undefined): NavigationItem[] {
+  const out: NavigationItem[] = [];
+  for (const item of items ?? []) {
+    if (!item || item.type === 'separator') continue;
+    if (item.type === 'group') out.push(...leavesOf(item.children));
+    else out.push(item);
+  }
+  return out;
+}
+
+function groupAt(navigation: readonly NavigationItem[], path: readonly string[]): NavigationItem[] | undefined {
+  let level: readonly NavigationItem[] | undefined = navigation;
+  for (const id of path) {
+    const group: NavigationItem | undefined = level?.find((item) => item?.type === 'group' && item.id === id);
+    if (!group) return undefined;
+    level = group.children;
+  }
+  return leavesOf(level);
+}
+
+/**
+ * The first row a host declares in a served app's menu group that this
+ * console can open, as the menus open it (`resolveHref` under the app's own
+ * base path, `classifyNavigationTarget`), or `null`. Rows the console declares
+ * itself, actions, components, relative `./` rows and any row that resolves
+ * to a loop (a console path, or an absolute address on this console's own
+ * origin and mount) are skipped. Pure: callers decide when inputs are
+ * conclusive.
+ */
+export function declaredMenuTargetFrom(
+  apps: readonly unknown[] | null | undefined,
+  query: DeclaredMenuTargetQuery,
+  consoleRoot: string = currentConsoleRoot(),
+): HostOrganizationsTarget | null {
+  const served = (apps ?? []) as ServedApp[];
+  const app = served.find((a) => a?.name === query.app && a.active !== false);
+  if (!app || !Array.isArray(app.navigation)) return null;
+  const rows = groupAt(app.navigation as NavigationItem[], query.groupPath) ?? [];
+  const basePath = `/apps/${appAddressSegment(served, app) ?? query.app}`;
+  for (const item of rows) {
+    if (!item?.id || query.skipIds.includes(item.id)) continue;
+    if (item.type === 'action' || item.type === 'component') continue;
+    const { href, server } = resolveHref(item, basePath);
+    const kind = classifyNavigationTarget(href);
+    if (kind !== 'web' && kind !== 'path') continue;
+    // A relative `./` row resolves against the route it would leave from.
+    if (kind === 'path' && href.startsWith('./')) continue;
+    if (kind === 'path' && query.isLoop(href)) continue;
+    if (kind === 'web') {
+      const consolePath = consolePathOf(href, consoleRoot);
+      if (consolePath !== null && query.isLoop(consolePath)) continue;
+    }
+    return { href, leaves: kind === 'web' || Boolean(server) };
+  }
+  return null;
+}
+
+/** The organizations rows: the Account app's organization section (objectstack#39901). */
+const ORGANIZATIONS_QUERY: DeclaredMenuTargetQuery = {
+  app: 'account',
+  groupPath: [ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID],
+  skipIds: BUILT_IN_ORGANIZATION_ROW_IDS,
+  isLoop: isLegacyOrganizationsPath,
+};
+
+/**
+ * The host's organizations page as the served Account app declares it, or
+ * `null` when it declares none this console can open.
+ */
+export function hostOrganizationsTargetFrom(
+  apps: readonly unknown[] | null | undefined,
+  consoleRoot: string = currentConsoleRoot(),
+): HostOrganizationsTarget | null {
+  return declaredMenuTargetFrom(apps, ORGANIZATIONS_QUERY, consoleRoot);
+}
+
+/**
+ * The host's organizations page for this console:
+ *
+ * - `undefined` while the served features or the app list are still out;
+ * - `null` when the host serves no organization entries of its own (the
+ *   self-hosted case), or declares no row this console can open;
+ * - the target otherwise.
+ *
+ * Reads the app list only on such a host: elsewhere it answers from the
+ * features alone.
+ */
+export function useHostOrganizationsTarget(): HostOrganizationsTarget | null | undefined {
+  const hostServes = useHostServesOrganizations();
+  const { apps, getTypeStatus } = useMetadata();
+  // `getTypeStatus` absent means always ready (hand-rolled contexts); any
+  // settled answer, `error` included, is conclusive: an unreadable app list
+  // names no target, and the legacy page stays.
+  const appStatus = getTypeStatus?.('app');
+  const appsSettled = appStatus === undefined || appStatus === 'ready' || appStatus === 'error';
+  return useMemo(() => {
+    if (hostServes === undefined) return undefined;
+    if (!hostServes) return null;
+    if (!appsSettled) return undefined;
+    return hostOrganizationsTargetFrom(apps);
+  }, [hostServes, appsSettled, apps]);
+}
+
+/**
+ * {@link hostServesOrganizations} for the served `GET /auth/config`:
+ * `undefined` until it answers, `false` when it fails or carries no features.
+ * Held as a boolean, so a re-read that answers the same keeps the same state.
+ */
+function useHostServesOrganizations(): boolean | undefined {
+  const { getAuthConfig } = useAuth();
+  const [hostServes, setHostServes] = useState<boolean | undefined>(() =>
+    typeof getAuthConfig === 'function' ? undefined : false,
+  );
+  useEffect(() => {
+    if (typeof getAuthConfig !== 'function') return;
+    let cancelled = false;
+    getAuthConfig()
+      .then((cfg) => {
+        if (!cancelled) setHostServes(hostServesOrganizations(cfg?.features));
+      })
+      .catch(() => {
+        if (!cancelled) setHostServes(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [getAuthConfig]);
+  return hostServes;
+}
+
+/** Sends the person to `target`, replacing the legacy address in history. */
+function GoToHostOrganizations({ target }: { target: HostOrganizationsTarget }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (target.leaves) window.location.replace(target.href);
+    else navigate(target.href, { replace: true });
+  }, [target, navigate]);
+  // The splash the guard above was showing stays up until the target paints.
+  return <ConsoleBootFallback />;
+}
+
+/**
+ * Wraps a legacy organization page. On a host that serves its own
+ * organization entries it draws none of the page, not for a frame: the splash
+ * while the answer is out, then the host's page. Elsewhere it draws
+ * `children` once the served features are in (the same wait the account menu
+ * makes before drawing its organization rows).
+ */
+export function HostOrganizationsGate({ children }: { children: ReactNode }) {
+  const target = useHostOrganizationsTarget();
+  if (target === undefined) return <ConsoleBootFallback />;
+  if (target === null) return <>{children}</>;
+  return <GoToHostOrganizations target={target} />;
+}
+
+/**
+ * A console path with its `/apps/<segment>` written as the app's one address
+ * (`appAddressSegment`, the package id where it is unambiguous), the address
+ * `AppContent` rewrites the URL to (`canonicalAppPathname`, #26183). A host's
+ * row naming its app by name (`/apps/cloud_control/…`) and the URL the console
+ * settled on (`/apps/<packageId>/…`) are then the same page
+ * (objectstack#40314). A segment no served app answers to is kept as it is.
+ * Case is ignored, as the router matches routes regardless of it.
+ */
+function canonicalConsolePath(path: string, apps: readonly unknown[] | null | undefined): string {
+  const trimmed = (path.length > 1 ? path.replace(/\/+$/, '') : path).toLowerCase();
+  const parts = trimmed.split('/');
+  if (parts[1] !== 'apps' || !parts[2]) return trimmed;
+  let segment: string;
+  try {
+    segment = decodeURIComponent(parts[2]);
+  } catch {
+    return trimmed;
+  }
+  const served = (apps ?? []) as ServedApp[];
+  const lower = (v: unknown) => (typeof v === 'string' ? v.toLowerCase() : v);
+  const app =
+    served.find((a) => lower(a?._packageId) === segment) ?? served.find((a) => lower(a?.name) === segment);
+  const address = app ? appAddressSegment(served, app) : undefined;
+  if (address) parts[2] = encodeURIComponent(address).toLowerCase();
+  return parts.join('/');
+}
+
+/**
+ * Whether the current address is the host's organizations page, a console
+ * route (objectstack#40181): the shell's organization gate lets it through
+ * without an active organization, as it let the legacy list through, so a
+ * person with no organization, or none chosen, reaches it instead of looping
+ * between it and `/organizations`.
+ *
+ * The two are compared as the app's one address (objectstack#40314): the
+ * host's row may name its app by name while the console has rewritten the URL
+ * to the package id, and a literal comparison then never matched, so the gate
+ * sent the person back to `/organizations`, which sent them here, forever.
+ * `apps` is the served app list the target was read from.
+ */
+export function isAtHostOrganizations(
+  target: HostOrganizationsTarget | null | undefined,
+  pathname: string,
+  apps?: readonly unknown[] | null,
+): boolean {
+  if (!target || target.leaves) return false;
+  const path = target.href.split(/[?#]/, 1)[0] ?? '';
+  return canonicalConsolePath(path, apps) === canonicalConsolePath(pathname, apps);
+}
+
+/** {@link isAtHostOrganizations} for the router's current location and the served apps. */
+export function useIsAtHostOrganizations(target: HostOrganizationsTarget | null | undefined): boolean {
+  const { pathname } = useLocation();
+  const { apps } = useMetadata();
+  return isAtHostOrganizations(target, pathname, apps);
+}

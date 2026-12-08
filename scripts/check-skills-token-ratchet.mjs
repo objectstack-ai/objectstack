@@ -2099,7 +2099,39 @@ export const CEILINGS = new Map([
   // gate) was RELOCATED into step 3, not restated, leaving a pointer, so the whole delta is the
   // new text. 19864 -> 20651 bytes, ceiling +197, the measured delta, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(20651 / 4)
-  ['skills/objectstack-data/rules/security.md', 5163],
+  // 5163 -> 5346 (objectstack#40215, the Skills-docs follow-up owed by the change that put record
+  // access beside an authored update policy; rulings of record 7403226966, 7403479935, 7403225870):
+  // the Row-Level Security paragraph said "a row none admits is denied" and stopped, so an author
+  // read an `update` policy as a way to stop owners or sharers from editing. It now says an
+  // `update`/`delete` policy only adds rows to those the caller could write without it (on update
+  // the owner, `writeScope` depth, an `edit` share, the record's queue, every internal member on
+  // `public_read_write`, with no `using` stand-in); that on delete, and on update of a `private` or
+  // `public_read` object, `modifyAllRecords` adds no row beside the policy, and its holder's update
+  // still gets the stand-in (the stored row matches a `using` or stays one the holder owns or
+  // created, so transferring away a row the holder did not create needs a matching `using`); that a
+  // `controlled_by_parent` detail policy bounds every row; and the two settings that do restrict
+  // edit. Standing ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」 (record
+  // 6513306068). PAID DOWN FIRST, 15 bytes, word tightening inside the sentence the new text
+  // follows, no sentence removed: "the policies" -> "they" (8 bytes) and " target" (7 bytes), same
+  // meaning; nothing else in the file restates this teaching. 20651 -> 21383 bytes -> 5346 tokens,
+  // zero headroom before, ceiling +183 over 5163, the measured remainder, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21383 / 4)
+  // 5346 -> 5374 (objectstack#40258, the text follow-up to objectstack#40216): the Row-Level
+  // Security paragraph said a `modifyAllRecords` holder's `edit` share or queue "gives nothing"
+  // beside an authored update policy; that stopped being true when the share and the record's
+  // queue began to admit the holder as they admit any member. The parenthetical is REPLACED,
+  // nothing kept beside it: on `update` an `edit` share or the queue admits the holder as any
+  // member, with no stand-in; transferring a row only those give the holder needs `allowTransfer`;
+  // the holder's other updates still get the stand-in. Standing ruling, verbatim and untranslated:
+  // 「A:先削重复,余额按实测提高」 (record 6513306068). Nothing else was paid down: the replaced
+  // parenthetical (40 bytes, 41 with its leading space) is the only text removed, and no other
+  // sentence in the file restates this teaching (the word tightening this paragraph allowed is the
+  // row above's).
+  // 21383 -> 21496 bytes -> 5374 tokens, zero headroom before, ceiling +28 over 5346, the measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21496 / 4)
+  ['skills/objectstack-data/rules/security.md', 5374],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2391,7 +2423,25 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16284 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4071],
+  // 4071 -> 4172 (PR #39773, maintainer ruling 2026-12-07 19:58Z 「你接手吧，我同意。」 on the
+  // security seat's suggestion): the `ctx` section says a record id in an action's own params is
+  // input, read as the caller only for `recordId` / `_selectedIds`, so the body reads that row
+  // and refuses unless the app's rule for that object lets `ctx.user` use it. The page's own
+  // examples now follow it: `crm_create_campaign` reads the campaign and refuses one the caller
+  // does not own (a declared `NOT_OWNER` refusal), `crm_add_invoice_line` refuses an inactive
+  // product, and `crm_convert_lead` keeps the `is_converted` guard and `successMessage` its eval
+  // (views 3) is accepted against. PAID DOWN FIRST in this file: "server-side", "target" and
+  // "scoped" in the `ctx` sentence, the `errorMessage` line of the reassign example (the
+  // bullet above still teaches it), the `timeoutMs` line and `status` value of the campaign
+  // example (`timeoutMs` is taught in objectstack-data, references/data-hooks.md), and
+  // connecting words in the new-tab warning and the closing note on lines written past the
+  // action. Nothing else in the file restates another passage (see the notes above).
+  // Arithmetic: 16282 bytes on main; net of the cuts the file is 16688 bytes (+406) -> 4172
+  // tokens, headroom 0 before, ceiling +101, the measured remainder only, pinned AT the
+  // measurement. Ruling (2026-10-27, tap A): 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B).
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16688 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4172],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling

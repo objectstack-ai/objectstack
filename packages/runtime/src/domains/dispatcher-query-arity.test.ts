@@ -176,7 +176,9 @@ describe('[#23214] /meta — the four arity doors, over the list both transports
     describe('GET /meta/:type — the list', () => {
         it.each(META_QUERY_ARITY_DOORS.list)('refuses a repeated `%s` before any list read', async (name) => {
             const { dispatcher, protocol } = boot();
-            const answer = await get(dispatcher, '/meta/view', { [name]: ['a', 'b'] });
+            // [#39708] `id` is read on the app list alone; on the view list it is
+            // refused as not served, before arity is asked.
+            const answer = await get(dispatcher, name === 'id' ? '/meta/app' : '/meta/view', { [name]: ['a', 'b'] });
             expectArityRefusal(answer, name);
             expect(protocol.getMetaItems).not.toHaveBeenCalled();
         });
@@ -184,7 +186,7 @@ describe('[#23214] /meta — the four arity doors, over the list both transports
         it('names the count it saw, and answers two repeated names for the first declared', async () => {
             const three = await get(boot().dispatcher, '/meta/view', { object: ['a', 'b', 'c'] });
             expectArityRefusal(three, 'object', 3);
-            const two = await get(boot().dispatcher, '/meta/view', { id: ['a', 'b'], package: ['c', 'd'] });
+            const two = await get(boot().dispatcher, '/meta/app', { id: ['a', 'b'], package: ['c', 'd'] });
             expectArityRefusal(two, 'package');
         });
 

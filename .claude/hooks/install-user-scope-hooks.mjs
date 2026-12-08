@@ -7,9 +7,10 @@
  * with every `$CLAUDE_PROJECT_DIR` resolved to this checkout's absolute path.
  *
  *   node .claude/hooks/install-user-scope-hooks.mjs                     # ~/.claude/settings.json
- *   node .claude/hooks/install-user-scope-hooks.mjs --settings <path>   # another settings file
- *   node .claude/hooks/install-user-scope-hooks.mjs --checkout <dir>    # another primary checkout
+ *   node .claude/hooks/install-user-scope-hooks.mjs --settings <path>   # another settings file (or --settings=<path>)
+ *   node .claude/hooks/install-user-scope-hooks.mjs --checkout <dir>    # another primary checkout (or --checkout=<dir>)
  *   node .claude/hooks/install-user-scope-hooks.mjs --dry-run           # say what would change
+ *   node .claude/hooks/install-user-scope-hooks.mjs --check             # is the projection stale? writes nothing
  *   node .claude/hooks/install-user-scope-hooks.mjs --self-test         # verify the installer
  *
  * ## Why this exists
@@ -66,6 +67,17 @@
  *   the order of the events themselves is not judged, because a foreign event the target
  *   already holds keeps its place ahead of a projected event the roster lists first.
  *
+ * ## `--check`: a projection goes stale without a word
+ *
+ * The projection is written once; when the roster later changes (a hook added, removed or
+ * re-pointed) the target keeps the old set, and every session that starts from it runs that
+ * old set without any sign. `--check` reads the target and the roster, writes nothing, and
+ * answers through the same `prepare` and `projectHooks` a run uses, so it cannot disagree with
+ * what a run would write: exit 0 when the target holds the projection (or holds none of this
+ * checkout's hooks at all, which it names as not installed), exit 1 naming each missing, extra
+ * and re-pointed entry and the exact re-run command. `scripts/pm/check-harness-current.mjs`
+ * prints it as one of the seat's round-open readings.
+ *
  * ## What installing it reaches: every primary checkout, not only this one
  *
  * At the user scope the projected hooks run in EVERY session on the host, whatever repository
@@ -81,12 +93,15 @@
  *
  * ## Exit contract
  *
- *   0  the target holds exactly the projected roster, event by event (written now, or already).
+ *   0  the target holds exactly the projected roster, event by event (written now, or already);
+ *      under `--check`, also a target that holds no projection of this checkout.
  *   1  FINDING -- after the write the target does not hold exactly the projection; the line
- *      names the events whose owned commands differ.
- *   2  REFUSED -- the checkout or its roster cannot be projected. Nothing was written.
+ *      names the events whose owned commands differ. Under `--check`: the projection is stale.
+ *   2  REFUSED -- the checkout or its roster cannot be projected, or an argument is not one
+ *      this script reads (`parseArgv`). Nothing was written.
  *   3  PREREQUISITE NOT MET -- the target exists but cannot be read, parsed, or carries a
- *      `hooks` of a shape this script will not rewrite. Nothing was written.
+ *      `hooks` of a shape this script will not rewrite; or a path flag has no value.
+ *      Nothing was written.
  *
  * Needs node and git; the self-test also runs the projected guards, so it needs bash.
  * Self-test (no network, no build): .claude/hooks/install-user-scope-hooks.selftest.sh
@@ -137,16 +152,55 @@ export function defaultSettingsPath(home = homedir()) {
   return join(home, '.claude', 'settings.json');
 }
 
-/** Pure apart from `process.cwd()`, which a relative path argument is relative to. */
+/**
+ * The flags `parseArgv` reads: a path flag maps to its result key; a boolean flag (`--dry-run`,
+ * `--check`, `--self-test`) takes no value. `PATH_FLAGS` is read only through its OWN keys: a plain object
+ * inherits `Object.prototype`, so an indexed lookup would answer a bare `constructor`,
+ * `toString` or `__proto__` with an inherited member and read it as a path flag.
+ */
+const PATH_FLAGS = Object.freeze({ '--settings': 'settingsPath', '--checkout': 'checkout' });
+const BOOLEAN_FLAGS = Object.freeze(['--dry-run', '--check', '--self-test']);
+
+/**
+ * Pure apart from `process.cwd()`, which a relative path argument is relative to.
+ *
+ * A path flag is read in both spellings, `--settings PATH` and `--settings=PATH`. Any other
+ * argument -- an unknown flag, a stray positional, a path flag given twice -- is refused with
+ * `code: EXIT_REFUSED` before anything is written: a flag this parser skipped would leave the
+ * run aimed at the user-scope default, the file the caller most likely meant to spare. A path
+ * flag with no value is refused with `code: EXIT_PREREQUISITE_NOT_MET`, never defaulted.
+ */
 export function parseArgv(argv, home = homedir()) {
-  const out = { ok: true, settingsPath: defaultSettingsPath(home), checkout: OWN_CHECKOUT, dryRun: argv.includes('--dry-run') };
-  for (const [flag, key] of [['--settings', 'settingsPath'], ['--checkout', 'checkout']]) {
-    const at = argv.indexOf(flag);
-    if (at === -1) continue;
-    const value = argv[at + 1];
-    if (value === undefined || value.startsWith('--')) return { ok: false, reason: `\`${flag}\` needs a path argument` };
+  const out = { ok: true, settingsPath: defaultSettingsPath(home), checkout: OWN_CHECKOUT, dryRun: false, check: false };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (BOOLEAN_FLAGS.includes(arg)) {
+      if (arg === '--dry-run') out.dryRun = true;
+      if (arg === '--check') out.check = true;
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    const flag = arg.startsWith('--') && eq !== -1 ? arg.slice(0, eq) : arg;
+    const key = Object.hasOwn(PATH_FLAGS, flag) ? PATH_FLAGS[flag] : undefined;
+    if (key === undefined) {
+      return { ok: false, code: EXIT_REFUSED, reason: `unknown argument \`${arg}\` (known: ${[...Object.keys(PATH_FLAGS), ...BOOLEAN_FLAGS].join(', ')})` };
+    }
+    if (seen.has(flag)) return { ok: false, code: EXIT_REFUSED, reason: `\`${flag}\` is given more than once` };
+    seen.add(flag);
+    let value;
+    if (flag === arg) {
+      value = argv[i + 1];
+      i++;
+    } else {
+      value = arg.slice(eq + 1);
+    }
+    if (value === undefined || value === '' || value.startsWith('--')) {
+      return { ok: false, code: EXIT_PREREQUISITE_NOT_MET, reason: `\`${flag}\` needs a path argument` };
+    }
     out[key] = resolve(process.cwd(), value);
   }
+  if (out.check && out.dryRun) return { ok: false, code: EXIT_REFUSED, reason: '`--check` and `--dry-run` are two answers to one question; give one' };
   return out;
 }
 
@@ -275,16 +329,21 @@ export function serialise(doc) {
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
-/** One run. Returns `{ code, lines }`; the caller prints. */
-export function install({ settingsPath, checkout = OWN_CHECKOUT, dryRun = false }) {
+/**
+ * What `install` and `check` both judge before they act: the checkout, its roster, and the
+ * target's shape. Returns `{ ok: true, lines, projection, repoSettingsPath, before, current, merged }`
+ * or `{ ok: false, result }`, where `result` is the refusal the caller returns as it stands.
+ * Writes nothing: both modes refuse the same inputs with the same words.
+ */
+function prepare({ settingsPath, checkout }) {
   const lines = [];
   const refuse = (why) => {
     lines.push(`✗ ${NAME}: REFUSED — ${why}. Nothing was written.`);
-    return { code: EXIT_REFUSED, lines };
+    return { ok: false, result: { code: EXIT_REFUSED, lines, state: 'refused' } };
   };
   const unmet = (why) => {
     lines.push(`${NAME}: PREREQUISITE NOT MET — ${settingsPath}: ${why}. Nothing was written.`);
-    return { code: EXIT_PREREQUISITE_NOT_MET, lines };
+    return { ok: false, result: { code: EXIT_PREREQUISITE_NOT_MET, lines, state: 'unreadable' } };
   };
 
   const primary = linkedWorktreePrimary(checkout);
@@ -324,6 +383,14 @@ export function install({ settingsPath, checkout = OWN_CHECKOUT, dryRun = false 
   }
   const merged = mergeHooks(current, projection, checkout);
   if (!merged.ok) return unmet(merged.reason);
+  return { ok: true, lines, projection, repoSettingsPath, before, current, merged };
+}
+
+/** One run. Returns `{ code, lines }`; the caller prints. */
+export function install({ settingsPath, checkout = OWN_CHECKOUT, dryRun = false }) {
+  const prep = prepare({ settingsPath, checkout });
+  if (!prep.ok) return { code: prep.result.code, lines: prep.result.lines };
+  const { lines, projection, repoSettingsPath, before, current, merged } = prep;
 
   const bytes = serialise(merged.doc);
   const count = projection.commands.length;
@@ -367,6 +434,119 @@ export function install({ settingsPath, checkout = OWN_CHECKOUT, dryRun = false 
   return { code: EXIT_OK, lines };
 }
 
+// ── --check: is the projection on disk still the roster's? ──────────────────
+
+/** The owned script a command runs: the key that pairs a removed entry with its re-pointed successor. */
+function scriptOf(command, checkout) {
+  const at = command.indexOf(ownedPrefix(checkout));
+  return command.slice(at).match(/^[^"'\s;|&]*/)[0];
+}
+
+/**
+ * Every owned hook under `hooks`, event by event in document order. An entry's `key` is the
+ * event, its group's other fields (the matcher) and the whole hook object (command, timeout, …),
+ * so two entries are equal exactly when a run would leave the one in place of the other. Pure.
+ */
+export function ownedEntries(hooks, checkout) {
+  const out = [];
+  for (const [event, groups] of Object.entries(isPlainObject(hooks) ? hooks : {})) {
+    for (const group of Array.isArray(groups) ? groups : []) {
+      if (!isPlainObject(group) || !Array.isArray(group.hooks)) continue;
+      const { hooks: members, ...fields } = group;
+      for (const hook of members) {
+        if (!(isPlainObject(hook) && isOwned(hook.command, checkout))) continue;
+        out.push({ event, matcher: group.matcher, command: hook.command, script: scriptOf(hook.command, checkout), key: JSON.stringify([event, fields, hook]) });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * How the owned entries of `doc` differ from the projection. Pure. `missing`: in the roster, not
+ * installed. `extra`: installed, no longer in the roster. `repointed`: one missing and one extra
+ * entry running the same script (`{ was, now }`: its matcher, arguments or event moved).
+ * `reordered`: the events whose entries are the same set in another order -- the hook order a
+ * run would restore. `installed: 0` means nothing was ever projected here, which is not drift.
+ */
+export function projectionDrift(doc, projection, checkout) {
+  const actual = ownedEntries(doc?.hooks, checkout);
+  const expected = ownedEntries(projection.hooks, checkout);
+  const unmatched = (from, against) => {
+    const pool = new Map();
+    for (const e of against) pool.set(e.key, (pool.get(e.key) ?? 0) + 1);
+    return from.filter((e) => {
+      const left = pool.get(e.key) ?? 0;
+      if (left > 0) pool.set(e.key, left - 1);
+      return left === 0;
+    });
+  };
+  const missing = unmatched(expected, actual);
+  const extra = unmatched(actual, expected);
+  const repointed = [];
+  for (const was of [...extra]) {
+    const now = missing.find((e) => e.script === was.script);
+    if (now === undefined) continue;
+    repointed.push({ was, now });
+    missing.splice(missing.indexOf(now), 1);
+    extra.splice(extra.indexOf(was), 1);
+  }
+  const sequence = (entries, event) => JSON.stringify(entries.filter((e) => e.event === event).map((e) => e.key));
+  const reordered =
+    missing.length + extra.length + repointed.length > 0
+      ? []
+      : [...new Set(expected.map((e) => e.event))].filter((event) => sequence(actual, event) !== sequence(expected, event)).sort();
+  const clean = missing.length + extra.length + repointed.length + reordered.length === 0;
+  return { installed: actual.length, expected: expected.length, missing, extra, repointed, reordered, clean };
+}
+
+/** The command that re-projects `checkout` into `settingsPath`: the checkout's own installer, as the setup line runs it. */
+export function rerunCommand(checkout, settingsPath, home = homedir()) {
+  const word = (s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+  const target = settingsPath === defaultSettingsPath(home) ? [] : ['--settings', word(settingsPath)];
+  return ['node', word(join(checkout, '.claude', 'hooks', `${NAME}.mjs`)), ...target].join(' ');
+}
+
+/**
+ * `--check`: compare the target with what a run would project now, and write nothing. Returns
+ * `{ code, lines, state }` with `state` one of `current` (exit 0), `absent` (exit 0: the target
+ * holds no hook projected from this checkout, so there is no projection to be stale), `drift`
+ * (exit 1: each differing entry named, then the re-run command), or the refusals `install`
+ * answers with the same words (`refused` exit 2, `unreadable` exit 3). It judges the checkout's
+ * WORKING-TREE roster, the one a re-run would project; whether that checkout is behind
+ * `origin/main` is `scripts/pm/check-harness-current.mjs`'s `.claude/settings.json` reading.
+ */
+export function check({ settingsPath, checkout = OWN_CHECKOUT }) {
+  const prep = prepare({ settingsPath, checkout });
+  if (!prep.ok) return prep.result;
+  const { lines, projection, repoSettingsPath, current } = prep;
+  const rerun = rerunCommand(checkout, settingsPath);
+  const drift = projectionDrift(current, projection, checkout);
+  if (drift.installed === 0) {
+    lines.push(`- ${NAME}: --check — ${settingsPath} holds no hook projected from ${checkout} (not installed); nothing to compare. To install: ${rerun}`);
+    return { code: EXIT_OK, lines, state: 'absent' };
+  }
+  if (drift.clean) {
+    lines.push(`✓ ${NAME}: --check — ${settingsPath} holds the current ${drift.expected}-command hook roster of ${repoSettingsPath}.`);
+    return { code: EXIT_OK, lines, state: 'current' };
+  }
+  const entry = (e) => `${e.event}${e.matcher === undefined ? '' : `[${e.matcher}]`} ${e.command}`;
+  const counts = [
+    [drift.missing.length, 'missing'],
+    [drift.extra.length, 'extra'],
+    [drift.repointed.length, 're-pointed'],
+  ]
+    .filter(([n]) => n > 0)
+    .map(([n, what]) => `${n} ${what}`);
+  if (drift.reordered.length > 0) counts.push(`reordered under ${drift.reordered.join(', ')}`);
+  lines.push(`✗ ${NAME}: --check — ${settingsPath} holds a STALE projection of ${repoSettingsPath} (${counts.join(', ')}); sessions that start from it run the old hook set.`);
+  for (const e of drift.missing) lines.push(`  + missing     ${entry(e)}`);
+  for (const e of drift.extra) lines.push(`  - extra       ${entry(e)}`);
+  for (const { was, now } of drift.repointed) lines.push(`  ~ re-pointed  ${entry(now)} (installed as ${entry(was)})`);
+  lines.push(`  re-run: ${rerun} — sessions that start after it run the current roster; a running session keeps the set it started with.`);
+  return { code: EXIT_FINDINGS, lines, state: 'drift' };
+}
+
 // ── The self-test's own battery roster and floor ────────────────────────────
 //
 // Copied from the landed shape in `scripts/pm/install-settings-deny-roster.mjs`: every
@@ -379,13 +559,19 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'mergeHooks — foreign keys and hooks survive, owned ones are replaced': 8,
   'mergeHooks — refusals leave the shape alone': 3,
   'ownedRosterDiff — the post-write check judges events, not their order': 4,
+  'projectionDrift — missing, extra, re-pointed, reordered': 7,
   'install — on a real filesystem': 13,
   'install — refusals write nothing': 7,
+  'check — reads, names the drift and the re-run, writes nothing': 12,
   'the shipped roster — resolves, and refuses through the projection': 7,
-  'parseArgv': 4,
+  'the entrypoint — argv names the file written, or nothing is': 7,
+  'parseArgv': 11,
 });
 
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 10;
+
+/** Names a plain object inherits from `Object.prototype`; `parseArgv` must refuse each bare. */
+const INHERITED_NAMES = Object.freeze(['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__']);
 
 const UNATTRIBUTED_BATTERY = '(no battery open)';
 
@@ -487,6 +673,23 @@ function selfTest() {
   const extra = { hooks: { ...p.hooks, Stop: [{ hooks: [{ type: 'command', command: `"${CO}/.claude/hooks/old.sh"` }] }] } };
   assert('an owned command under an event the projection lacks is a finding', ownedRosterDiff(extra, p.hooks, CO), ['Stop']);
 
+  battery('projectionDrift — missing, extra, re-pointed, reordered');
+  const scripts = (entries) => entries.map((e) => e.script.slice(CO.length));
+  assert('the projection itself is clean', [projectionDrift({ hooks: p.hooks }, p, CO).clean, projectionDrift({ hooks: p.hooks }, p, CO).installed], [true, 3]);
+  assert('a document with no owned hook is not drift: installed 0', [projectionDrift({ hooks: { Stop: [foreignStop] } }, p, CO).installed, projectionDrift(null, p, CO).installed], [0, 0]);
+  const dropped = projectionDrift({ hooks: { PreToolUse: p.hooks.PreToolUse } }, p, CO);
+  assert('a roster hook the document lacks is missing', [scripts(dropped.missing), dropped.extra, dropped.clean], [['/.claude/hooks/s.sh'], [], false]);
+  const stray = projectionDrift(extra, p, CO);
+  assert('an owned hook the roster no longer has is extra', [stray.missing, scripts(stray.extra)], [[], ['/.claude/hooks/old.sh']]);
+  const moved = structuredClone(p.hooks);
+  moved.PreToolUse[1].matcher = 'Edit|Write';
+  const repointed = projectionDrift({ hooks: moved }, p, CO);
+  assert('the same script under another matcher is re-pointed, not a missing plus an extra', [repointed.missing, repointed.extra, repointed.repointed.map((r) => [r.was.matcher, r.now.matcher])], [[], [], [['Edit|Write', 'Edit']]]);
+  const timed = structuredClone(p.hooks);
+  timed.SessionStart[0].hooks[0].timeout = 9;
+  assert('a hook field the roster does not carry (a timeout) is re-pointed too', scripts(projectionDrift({ hooks: timed }, p, CO).repointed.map((r) => r.now)), ['/.claude/hooks/s.sh']);
+  assert('the same entries in another order are reordered under that event, nothing else', [projectionDrift(swapped, p, CO).reordered, projectionDrift(reordered, p, CO).clean], [['PreToolUse'], true]);
+
   const scratch = mkdtempSync(join(tmpdir(), `${NAME}-`));
   try {
     battery('install — on a real filesystem');
@@ -569,6 +772,97 @@ function selfTest() {
     const linkedRun = install({ settingsPath: linkedTarget, checkout: linked });
     assert('a linked worktree as the checkout is refused (exit 2), no file', [linkedRun.code, existsSync(linkedTarget)], [EXIT_REFUSED, false]);
 
+    battery('check — reads, names the drift and the re-run, writes nothing');
+    const watched = join(scratch, 'watched.json');
+    writeFileSync(watched, serialise({ permissions: { deny: ['x'] }, hooks: { Stop: [foreignStop] } }));
+    const absent = check({ settingsPath: watched, checkout: co });
+    assert('a target holding none of this checkout\'s hooks is named not installed, exit 0', [absent.code, absent.state, /not installed/.test(absent.lines.at(-1))], [EXIT_OK, 'absent', true]);
+    const nowhere = join(scratch, 'never-written.json');
+    assert('an absent target reads absent and is not created', [check({ settingsPath: nowhere, checkout: co }).state, existsSync(nowhere)], ['absent', false]);
+    install({ settingsPath: watched, checkout: co });
+    assert('right after a run the target reads current, exit 0', [check({ settingsPath: watched, checkout: co }).code, check({ settingsPath: watched, checkout: co }).state], [EXIT_OK, 'current']);
+    assert('and so does the target whose foreign event precedes the roster order', check({ settingsPath: sessionFirst, checkout: co }).state, 'current');
+
+    // The roster on disk moves after the run: a hook added, one removed, one re-pointed.
+    const drifted = structuredClone(roster);
+    drifted.hooks.Stop = [{ hooks: [{ type: 'command', command: '"$CLAUDE_PROJECT_DIR/.claude/hooks/gone.sh"' }] }];
+    drifted.hooks.SessionStart = [];
+    drifted.hooks.PreToolUse[0].matcher = 'Bash|Write';
+    fixtureCheckout(co, drifted, []);
+    const watchedBytes = readFileSync(watched, 'utf8');
+    const watchedMtime = statSync(watched).mtimeMs;
+    const stale = check({ settingsPath: watched, checkout: co });
+    assert('a target behind its roster is a finding, exit 1', [stale.code, stale.state], [EXIT_FINDINGS, 'drift']);
+    assert('⛔ and --check wrote nothing: bytes and mtime unchanged', [readFileSync(watched, 'utf8'), statSync(watched).mtimeMs], [watchedBytes, watchedMtime]);
+    assert('the verdict line counts each kind', /STALE projection .*\(1 missing, 1 extra, 1 re-pointed\)/.test(stale.lines[0]), true);
+    assert(
+      'each differing entry is named with its event, matcher and command',
+      stale.lines.slice(1, 4),
+      [
+        `  + missing     Stop "${co}/.claude/hooks/gone.sh"`,
+        `  - extra       SessionStart "${co}/.claude/hooks/s.sh"`,
+        `  ~ re-pointed  PreToolUse[Bash|Write] "${co}/.claude/hooks/a.sh" (installed as PreToolUse[Bash] "${co}/.claude/hooks/a.sh")`,
+      ],
+    );
+    assert('the last line is the re-run command, naming the checkout\'s installer and the non-default target', stale.lines.at(-1).startsWith(`  re-run: node ${co}/.claude/hooks/${NAME}.mjs --settings ${watched} — `), true);
+    install({ settingsPath: watched, checkout: co });
+    assert('after the run it names, the same target reads current', check({ settingsPath: watched, checkout: co }).state, 'current');
+    assert('the default target is named by no flag; a path with a space is quoted as one word', [rerunCommand('/r/co', '/h/.claude/settings.json', '/h'), rerunCommand('/r/co', '/h/my settings.json', '/h')], [
+      `node /r/co/.claude/hooks/${NAME}.mjs`,
+      `node /r/co/.claude/hooks/${NAME}.mjs --settings '/h/my settings.json'`,
+    ]);
+    assert(
+      '--check refuses what a run refuses, in the same words',
+      [check({ settingsPath: watched, checkout: missing }).lines, check({ settingsPath: broken, checkout: co }).code],
+      [install({ settingsPath: watched, checkout: missing }).lines, EXIT_PREREQUISITE_NOT_MET],
+    );
+    fixtureCheckout(co, roster, []);
+
+    // ── The entrypoint: the file argv names is the file written ─────────────
+    // Run as a child with HOME pointed at a scratch directory, so a flag the parser skipped
+    // shows up as a write to the user-scope default instead of to the named target.
+    battery('the entrypoint — argv names the file written, or nothing is');
+    // Every child gets a HOME of its own, so no case reads a write an earlier one left.
+    let fakeHome = null;
+    let homeSettings = null;
+    const run = (...args) => {
+      fakeHome = mkdtempSync(join(scratch, 'entrypoint-home-'));
+      homeSettings = defaultSettingsPath(fakeHome);
+      return spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    };
+    const eqTarget = join(scratch, 'eq.json');
+    assert(
+      '--settings=PATH writes PATH and leaves the user scope alone (exit 0)',
+      [run(`--settings=${eqTarget}`, `--checkout=${co}`), existsSync(eqTarget), existsSync(homeSettings)],
+      [EXIT_OK, true, false],
+    );
+    const spaceTarget = join(scratch, 'space.json');
+    assert(
+      '--settings PATH writes PATH and leaves the user scope alone (exit 0)',
+      [run('--settings', spaceTarget, '--checkout', co), existsSync(spaceTarget), existsSync(homeSettings)],
+      [EXIT_OK, true, false],
+    );
+    const unknownTarget = join(scratch, 'unknown.json');
+    assert(
+      'an unknown flag is refused (exit 2) and nothing is written anywhere',
+      [run('--settings', unknownTarget, '--checkout', co, '--bogus'), existsSync(unknownTarget), existsSync(homeSettings)],
+      [EXIT_REFUSED, false, false],
+    );
+    assert('an unknown flag alone is refused (exit 2), the user scope untouched', [run('--checkout', co, '--setings=x.json'), existsSync(homeSettings)], [EXIT_REFUSED, false]);
+    const inheritedTarget = join(scratch, 'inherited.json');
+    assert(
+      'a bare `constructor` is refused (exit 2) and nothing is written anywhere',
+      [run('--checkout', co, 'constructor', inheritedTarget), existsSync(inheritedTarget), existsSync(homeSettings)],
+      [EXIT_REFUSED, false, false],
+    );
+    // `watched` still holds the drifted-roster projection the check battery left; the roster is back.
+    install({ settingsPath: watched, checkout: co });
+    fixtureCheckout(co, drifted, []);
+    const watchedBefore = readFileSync(watched, 'utf8');
+    assert('--check on a stale target exits 1 and writes neither it nor the user scope', [run('--check', `--settings=${watched}`, `--checkout=${co}`), readFileSync(watched, 'utf8') === watchedBefore, existsSync(homeSettings)], [EXIT_FINDINGS, true, false]);
+    fixtureCheckout(co, roster, []);
+    assert('--check with no --settings reads the user scope and creates nothing there (exit 0, absent)', [run('--check', '--checkout', co), existsSync(homeSettings)], [EXIT_OK, false]);
+
     // ── The shipped roster, end to end ──────────────────────────────────────
     battery('the shipped roster — resolves, and refuses through the projection');
     const shipped = projectHooks(JSON.parse(readFileSync(join(OWN_CHECKOUT, '.claude', 'settings.json'), 'utf8')), OWN_CHECKOUT);
@@ -625,6 +919,21 @@ function selfTest() {
     '/r/co',
   ]);
   assert('a flag with no value is refused, not defaulted', [parseArgv(['--settings'], '/home/u').ok, parseArgv(['--checkout', '--dry-run'], '/home/u').ok], [false, false]);
+  assert('--settings=PATH and --checkout=DIR read the same as the spaced spelling', parseArgv(['--settings=/r/.claude/settings.json', '--checkout=/r/co'], '/home/u'), parseArgv(['--settings', '/r/.claude/settings.json', '--checkout', '/r/co'], '/home/u'));
+  assert('--settings= with an empty value is refused, not defaulted', [parseArgv(['--settings='], '/home/u').ok, parseArgv(['--settings='], '/home/u').code], [false, EXIT_PREREQUISITE_NOT_MET]);
+  assert(
+    'an unknown flag, a stray positional and a repeated flag are each refused with exit 2',
+    [['--bogus'], ['--dry-run=1'], ['stray'], ['--settings', '/a', '--settings=/b']].map((argv) => [parseArgv(argv, '/home/u').ok, parseArgv(argv, '/home/u').code]),
+    [[false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED]],
+  );
+  assert('--dry-run is read, and is false without it', [parseArgv(['--dry-run'], '/home/u').dryRun, parseArgv([], '/home/u').dryRun], [true, false]);
+  assert('--check is read, and is false without it', [parseArgv(['--check'], '/home/u').check, parseArgv([], '/home/u').check], [true, false]);
+  assert('--check with --dry-run is refused with exit 2', [parseArgv(['--check', '--dry-run'], '/home/u').ok, parseArgv(['--dry-run', '--check'], '/home/u').code], [false, EXIT_REFUSED]);
+  assert(
+    'a bare argument named after an Object.prototype member is refused with exit 2, not read as a path flag',
+    INHERITED_NAMES.map((name) => [name, parseArgv([name, '/x'], '/home/u').code, parseArgv([name], '/home/u').code]),
+    INHERITED_NAMES.map((name) => [name, EXIT_REFUSED, EXIT_REFUSED]),
+  );
 
   // ── The floor ─────────────────────────────────────────────────────────────
   const floorFailure = (message) => cases.push({ name: message, ok: false, actual: 'did not run', expected: 'runs' });
@@ -668,10 +977,10 @@ if (isEntrypoint(import.meta.url)) {
   }
   const args = parseArgv(argv);
   if (!args.ok) {
-    console.error(`${NAME}: PREREQUISITE NOT MET — ${args.reason}. Nothing was written.`);
-    process.exit(EXIT_PREREQUISITE_NOT_MET);
+    console.error(`${NAME}: ${args.code === EXIT_REFUSED ? 'REFUSED' : 'PREREQUISITE NOT MET'} — ${args.reason}. Nothing was written.`);
+    process.exit(args.code);
   }
-  const { code, lines } = install(args);
+  const { code, lines } = args.check ? check(args) : install(args);
   for (const line of lines) (code === EXIT_OK ? console.log : console.error)(line);
   process.exit(code);
 }

@@ -51,37 +51,35 @@ An official ObjectStack listing's `manifestId` is `app.objectstack.<app>` (`app.
 
 [HotCRM](https://github.com/objectstack-ai/hotcrm/blob/main/objectstack.manifest.json)
 is a worked example for the keys it carries (shown with the business functions
-that replace its retired `category`):
+that replace its retired `category`; its long `description` and `tags` are
+trimmed here):
 
 ```json
 {
   "manifestId": "app.objectstack.hotcrm",
   "displayName": "HotCRM",
-  "businessFunctions": ["sales", "customer_service", "marketing"],
+  "tagline": "Leads, orders, projects, cash and expenses in one open-source business system.",
+  "businessFunctions": ["sales", "finance", "project"],
   "license": "Apache-2.0",
   "iconUrl": "https://raw.githubusercontent.com/objectstack-ai/hotcrm/main/assets/icon.svg",
-  "homepageUrl": "https://github.com/objectstack-ai/hotcrm",
-  "readmePath": "README.md"
-}
-```
-
-HotCRM carries no `translations`. A listing in two locales adds one entry per
-locale; a `readme` entry may be inline markdown or a path to a `.md` file next
-to the manifest:
-
-```json
-{
+  "homepageUrl": "https://www.hotcrm.com",
+  "readmePath": "README.md",
   "translations": {
-    "en": { "tagline": "Repair tickets, end to end.", "readme": "README.md" },
     "zh-CN": {
-      "displayName": "维修工单",
-      "description": "从报修到结单的维修工单应用。",
-      "tagline": "报修到结单，一个应用。",
+      "description": "线索、订单、项目、回款、报销，一套开源的业务系统。……",
+      "tagline": "线索、订单、项目、回款、报销，一套开源的业务系统",
       "readme": "README.zh-CN.md"
     }
   }
 }
 ```
+
+HotCRM's base keys are its English listing, and its `translations` carry one
+`zh-CN` entry with a `description`, a `tagline` and a `readme`. It sets no
+`displayName` there, so a Chinese viewer still reads "HotCRM". A `readme` entry
+may be inline markdown or a path to a `.md` file next to the manifest; HotCRM's
+`README.zh-CN.md` is a path, read at publish time. Add one entry per locale you
+list in.
 
 The Console picks the entry for the viewer's language — the exact locale, then
 the bare language (`zh` reaches `zh-CN`), then `en` — and falls back to the base

@@ -758,6 +758,21 @@ a near-miss spelling of a built-in — `selectedIds`, `__selectedIds`, `_recordI
 which is refused `400` naming the built-in it meant, so a selection only ever
 arrives under the key the platform reads.
 
+**A record id in the action's own params is not read.** For a script body or a
+registered handler, the call's `recordId` and its `params._selectedIds` are the
+only ids the platform reads as the caller. A record id that arrives in the
+action's own params — a declared lookup param such as `campaign_id`, or a
+custom key a param-less handler action passes through — is the body's input.
+The param contract judges a declared param's presence and value shape and reads
+no row, so nothing has shown that this caller can read the row the id names,
+and the elevated `ctx.api` reads and writes that row either way. Check such an
+id as the caller before the body acts on it: decide from `ctx.user` and the row
+whether this caller may use it, by the rule your app holds for that object (its
+owner, say), and refuse if not. A `type: 'flow'` action gets one more read from
+the platform: an input the flow's own definition reads as a record id is loaded
+in the caller's own scope before the run starts
+([Run a flow via API](/docs/automation/flows#run-a-flow-via-api)).
+
 **Flow actions.** A `type: 'flow'` action hands its target flow the same
 `record` — `record.id` stamped the same way — and the flow run's context
 (`AutomationContext`, the `@objectstack/spec` contract) declares the same key

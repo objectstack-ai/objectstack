@@ -37,6 +37,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const FLOW = 'vendor_lead_router';
 const DEFINITION = { name: FLOW, label: 'Vendor Lead Router', type: 'autolaunched', nodes: [], edges: [] };
@@ -280,7 +282,10 @@ describe('ADR-0126 §5 — the activation write is operator-gated in walled post
             it('does not over-block the legacy execution door for a flow named `toggle`', async () => {
                 const h = boot(posture);
 
-                await h.dispatcher.handleAutomation('/trigger/toggle', 'POST', {}, TENANT_ADMIN(), undefined);
+                // The body carries `enabled`: this harness's service has no
+                // `execute`, so the path falls through to the toggle arm, which
+                // refuses a body without the key before the gate is in question.
+                await h.dispatcher.handleAutomation('/trigger/toggle', 'POST', { enabled: true }, TENANT_ADMIN(), undefined);
 
                 // `POST /automation/trigger/toggle` RUNS a flow literally named
                 // `toggle`; gating it would over-block an execution door, which

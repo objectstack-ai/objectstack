@@ -13,6 +13,9 @@
  * of a row it had not typed in (assigned, imported, handed over, written by
  * the system) was refused, while the row's former creator kept the delete.
  *
+ * Principals the floor never binds (a custom membership role, and a session
+ * with no organization at all) are pinned at the door too, with explain.
+ *
  * Every case here is read off ONE real stack — an `ObjectKernel` with
  * `ObjectQLPlugin` over better-sqlite3, the real `SecurityPlugin` (the real
  * `member_default` seed, whose `owner_only_deletes` is the floor in question)
@@ -110,6 +113,8 @@ const SYS = { context: SYSTEM } as never;
 const member = (userId: string, set: string) => ({ userId, tenantId: ORG, positions: ['org_member'], permissions: [set] });
 /** [Ruling of record 7363759845] A member whose membership role is a custom string: the creator floor never binds it. */
 const customRole = (userId: string, set: string) => ({ userId, tenantId: ORG, positions: ['qa_custom_role'], permissions: [set] });
+/** [Ruling of record 7363759845] A session with no organization: no tenant, no position, so the creator floor never binds it. */
+const orgLess = (userId: string, set: string) => ({ userId, positions: [], permissions: [set] });
 /** [ADR-0105 D4] An org admin on a wall-less posture holds the no-bypass admin set, never `org_member`. */
 const orgAdmin = (userId: string) => ({ userId, tenantId: ORG, positions: ['org_admin'], permissions: ['organization_admin_no_bypass'] });
 const external = (userId: string, set: string) => ({
@@ -372,6 +377,19 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
         expect(await exists(object, others)).toBe(true);
       });
     }
+
+    it(`${DEAL}: an org-less session is refused another user's row at the door, and explain agrees`, async () => {
+      const others = await seed(DEAL, OWNER, CREATOR);
+      expect(await explainDelete(DEAL, others, orgLess(STRANGER, REP.name)), 'explain agrees').toBe(false);
+      expect(await deleteById(DEAL, others, orgLess(STRANGER, REP.name))).toMatchObject(REFUSED(DEAL));
+      expect(await exists(DEAL, others)).toBe(true);
+    });
+
+    it(`control: ${DEAL}: the same org-less session deletes the row it owns`, async () => {
+      const own = await seed(DEAL, STRANGER, OWNER);
+      expect(await explainDelete(DEAL, own, orgLess(STRANGER, REP.name))).toBe(true);
+      expect(await deleteById(DEAL, own, orgLess(STRANGER, REP.name))).toEqual({ kind: 'landed' });
+    });
 
     it('control: on the object with no owner column the custom-role member is still unbound and deletes any row', async () => {
       const memo = await seed(MEMO, null, CREATOR);

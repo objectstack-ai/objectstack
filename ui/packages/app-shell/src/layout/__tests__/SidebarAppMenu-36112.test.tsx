@@ -259,15 +259,16 @@ describe('the sidebar app menu only switches apps (objectstack#36112)', () => {
     expect(menu().getByTestId('sidebar-app-menu-empty')).toBeInTheDocument();
   });
 
-  it('「Add app」 is offered to a workspace admin who may author: a blank app, a template, the marketplace', () => {
+  it('「Add app」 is offered to a workspace admin who may author: a blank app and the marketplace, no template (objectstack#39942)', () => {
     apps = [CRM];
     admin = true;
     renderMenu('crm');
     expect(menu().getByTestId('sidebar-app-menu-add')).toHaveTextContent('Add app');
     const choices = within(screen.getByTestId('add-app-choices'));
     expect(choices.getByTestId('sidebar-app-menu-add-new-in-studio')).toHaveAttribute('href', '/apps/setup/component/developer/packages?face=admin&new=package');
-    expect(choices.getByTestId('sidebar-app-menu-add-template')).toHaveAttribute('href', '/apps/setup/system/marketplace');
+    expect(choices.queryByTestId('sidebar-app-menu-add-template')).toBeNull();
     expect(choices.getByTestId('sidebar-app-menu-add-marketplace')).toHaveAttribute('href', '/apps/setup/system/marketplace');
+    expect(choices.getByTestId('sidebar-app-menu-add-marketplace')).toHaveTextContent('Install from Marketplace');
   });
 
   it('control: a member, or an admin who may not author, gets no 「Add app」', () => {
@@ -302,7 +303,7 @@ describe('「Add app」 offers 「New blank app」 whatever the catalog serves, 
     ['in-app building closed (`ask` only)', [{ name: 'ask' }]],
     ['other agents only', [{ name: 'custom_helper' }]],
     ['no agent at all', []],
-  ])('%s: 「New blank app」 to New Package, a template, the marketplace — never 「Build with AI」', (_case, served) => {
+  ])('%s: 「New blank app」 to New Package, the marketplace — never 「Build with AI」', (_case, served) => {
     catalog = served;
     const choices = addChoices();
     expect(choices.getByTestId('sidebar-app-menu-add-new-in-studio')).toHaveAttribute(
@@ -314,7 +315,6 @@ describe('「Add app」 offers 「New blank app」 whatever the catalog serves, 
     expect(choices.queryByText('Build with AI')).toBeNull();
     expect(choiceIds()).toEqual([
       'sidebar-app-menu-add-new-in-studio',
-      'sidebar-app-menu-add-template',
       'sidebar-app-menu-add-marketplace',
     ]);
   });
@@ -330,7 +330,7 @@ describe('「Add app」 offers 「New blank app」 whatever the catalog serves, 
 
   it.each([
     ['metadata authoring offered, no marketplace', true, false, ['sidebar-app-menu-add-new-in-studio']],
-    ['a marketplace, no metadata authoring', false, true, ['sidebar-app-menu-add-template', 'sidebar-app-menu-add-marketplace']],
+    ['a marketplace, no metadata authoring', false, true, ['sidebar-app-menu-add-marketplace']],
   ])('never empty for an admitted viewer — %s', (_case, ai, market, expected) => {
     aiStudio = ai;
     marketplace = market;
@@ -740,9 +740,11 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
     expect(fetcher).toHaveBeenCalledTimes(1);
   }
 
-  it('first row from inside any app, the other apps in their order, Setup among them', async () => {
-    apps = [CRM, SERVICE, SETUP, WORKBENCH];
-    await renderServed(['crm', 'service', 'setup', 'workbench']);
+  it('first row from inside any app, the other apps in their order, Setup last (objectstack#39886)', async () => {
+    // Setup served between the product apps on purpose: the menu, not the
+    // server's order, puts it last, as the phone's app list does.
+    apps = [CRM, SETUP, SERVICE, WORKBENCH];
+    await renderServed(['crm', 'setup', 'service', 'workbench']);
     expect(rowIds()).toEqual([
       'sidebar-app-menu-row-workbench',
       'sidebar-app-menu-row-crm',

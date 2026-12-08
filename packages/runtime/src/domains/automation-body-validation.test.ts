@@ -24,7 +24,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
-import { validationFailureDetails } from '../validation-failure.js';
+import { VALIDATION_FAILED_STATUS, validationFailureDetails } from '../validation-failure.js';
 // Pays these dist-resolved deps' first load at collection, never inside a clocked case.
 import '@objectstack/metadata';
 
@@ -96,7 +96,7 @@ describe('#3899 ③ — POST /automation (retired by #38174) registers nothing',
     });
 });
 
-describe('#3899 ③ — POST /automation/:name/toggle is { enabled?: boolean }, strictly', () => {
+describe('#3899 ③ — POST /automation/:name/toggle is { enabled: boolean }, strictly', () => {
     it('rejects the one-letter-off key that used to ENABLE a flow being switched off', async () => {
         const { dispatcher, spies } = makeDispatcher();
         const thrown = await expectValidationFailure(
@@ -129,11 +129,54 @@ describe('#3899 ③ — POST /automation/:name/toggle is { enabled?: boolean }, 
         expect(spies.toggleFlow).toHaveBeenCalledWith('welcome_flow', false, expect.anything());
     });
 
-    it('keeps the documented legacy shape: an empty body enables', async () => {
+});
+
+/**
+ * The toggle body's one key is required (`ToggleFlowRequestSchema.enabled`,
+ * spec `api/automation-api.zod.ts`, declares no `.optional()`). An empty or
+ * absent body used to read as "enable": a malformed call switched a flow an
+ * admin had turned off back ON and wrote its activation-ledger row.
+ *
+ * The door throws the shared validation failure; both HTTP error exits map it
+ * to `VALIDATION_FAILED_STATUS` (`dispatcher-validation-error.test.ts`), the
+ * same reading `field-error-code-catalog.test.ts` takes.
+ */
+describe('POST /automation/:name/toggle refuses a body without `enabled`', () => {
+    async function refusalOf(body: unknown) {
         const { dispatcher, spies } = makeDispatcher();
-        const result = await dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', undefined, CTX);
-        expect(result.response?.status).toBe(200);
-        expect(spies.toggleFlow).toHaveBeenCalledWith('welcome_flow', true, expect.anything());
+        const thrown = await expectValidationFailure(
+            dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', body, CTX),
+            JSON.stringify(body ?? null),
+        );
+        return { details: validationFailureDetails(thrown), spies };
+    }
+
+    it.each([
+        ['an empty object', {}],
+        ['no body at all', undefined],
+        ['a null body', null],
+        ['`enabled` explicitly undefined', { enabled: undefined }],
+    ])('%s: 400 VALIDATION_FAILED naming `enabled` as `required`, and nothing is switched', async (_label, body) => {
+        const { details, spies } = await refusalOf(body);
+        expect(VALIDATION_FAILED_STATUS).toBe(400);
+        expect(details?.code).toBe('VALIDATION_FAILED');
+        expect(details?.fields).toMatchObject([{ field: 'enabled', code: 'required' }]);
+        expect(spies.toggleFlow).not.toHaveBeenCalled();
+    });
+
+    it('answers the refusal the wrong-type body does, on the same field', async () => {
+        const { details, spies } = await refusalOf({ enabled: 'no' });
+        expect(details?.code).toBe('VALIDATION_FAILED');
+        expect(details?.fields).toMatchObject([{ field: 'enabled', code: 'invalid_type' }]);
+        expect(spies.toggleFlow).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL — an explicit `enabled` still switches the flow, both ways', async () => {
+        const { dispatcher, spies } = makeDispatcher();
+        expect((await dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', { enabled: true }, CTX)).response?.status).toBe(200);
+        expect(spies.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', true, expect.anything());
+        expect((await dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', { enabled: false }, CTX)).response?.status).toBe(200);
+        expect(spies.toggleFlow).toHaveBeenLastCalledWith('welcome_flow', false, expect.anything());
     });
 });
 

@@ -12,6 +12,11 @@
  *    is read-only and says the administrator manages it. A failed read of the
  *    row hides the section: a control that cannot state the current value is
  *    worse than no control.
+ *  - **When you sign in** — where a sign-in starts: the workbench or the app
+ *    used last (objectstack#39887), the person's `ui.landing` preference row,
+ *    which both landing resolvers read after the product's `isDefault` and a
+ *    permission set's `default_on`. Shown only where the person is served the
+ *    workbench: elsewhere the choice could not change where they land.
  *  - **This browser** — the theme and the two inbox announcement switches,
  *    kept in this browser's storage.
  *
@@ -20,11 +25,21 @@
  * interface and writes the column. The console remounts its pages under the
  * new language, so this page reads the stored value again and shows it.
  *
+ * "Use the deployment default" also forgets the language this browser cached
+ * for the person (objectstack#40297): the explicit choice, the server seed and
+ * the boot language, each still holding the language picked before. Left in
+ * place they decide every later boot, because an unset column applies nothing
+ * on its own (`useSignedInUserLocale`), and the every-boot localization read
+ * states the cached choice as its `Accept-Language`, so the server answers it
+ * back. Once they are gone the page asks the server what a person with no
+ * language of their own is served, caches that as the seed, and switches the
+ * interface to it, exactly as a boot of the emptied storage would.
+ *
  * @module
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { History, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, cn } from '@object-ui/components';
 import {
@@ -32,17 +47,89 @@ import {
   LanguageOptions,
   NotificationPreferencesMenu,
   confirmUnsavedLeave,
+  WORKBENCH_APP_PACKAGE_ID,
+  useLandingPreference,
+  useLastApp,
   useLanguageOptions,
+  useLauncherApps,
+  useMetadata,
   useTheme,
 } from '@object-ui/app-shell';
+import type { LandingPreference } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
-import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
+import {
+  LOCALE_SEED_STORAGE_KEY,
+  LOCALE_STORAGE_KEY,
+  cacheLanguageSeed,
+  readStoredLanguage,
+  resolveBootstrapLanguage,
+  resolveBuiltInLanguage,
+  useObjectTranslation,
+} from '@object-ui/i18n';
 import { useAdapter, extractWriteErrorMessage } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { resolveFieldAffordance } from '@object-ui/core';
+import { sharedGetJson } from '@object-ui/types';
+import { loadPreferredLocale, meLocalizationInit } from '../../languageSeed';
 
 /** The stored column as the list carries it: a table tag, or `null` when unset. */
 type StoredLocale = string | null;
+
+/** The server origin every console read goes to, as `main.tsx` spells it. */
+const SERVER_BASE = (import.meta.env.VITE_SERVER_URL || '').replace(/\/+$/, '');
+
+/**
+ * The keys this browser caches a person's language under: the explicit choice
+ * and the server seed (`@object-ui/i18n`), and the language the last load
+ * booted in (`os:boot:lang`, which `main.tsx` keeps for `index.html`'s
+ * parse-time reads and writes again on every later language switch).
+ */
+const CACHED_LANGUAGE_KEYS = [LOCALE_STORAGE_KEY, LOCALE_SEED_STORAGE_KEY, 'os:boot:lang'] as const;
+
+/**
+ * Forget the language this browser cached for the person, and return what puts
+ * it back. Blocked storage holds nothing to forget and nothing to restore.
+ */
+function forgetCachedLanguage(): () => void {
+  const kept: Array<[string, string]> = [];
+  try {
+    for (const key of CACHED_LANGUAGE_KEYS) {
+      const value = window.localStorage.getItem(key);
+      if (value !== null) kept.push([key, value]);
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage blocked: nothing was cached.
+  }
+  return () => {
+    try {
+      for (const [key, value] of kept) window.localStorage.setItem(key, value);
+    } catch {
+      // Storage blocked: nothing to put back.
+    }
+  };
+}
+
+/**
+ * Ask the server what this person is served now that they have no language of
+ * their own, through the request a boot with no choice sends, and cache the
+ * answer as the seed. `false` when the answer says nothing about this person
+ * (signed out). Rejects when the read fails.
+ *
+ * Its own request, never one already in flight: a request that left before
+ * the column was cleared answers the old language (`sharedGetJson` does not
+ * share a request that carries a signal).
+ */
+async function refreshLanguageSeed(): Promise<boolean> {
+  const preferred = await loadPreferredLocale(SERVER_BASE);
+  const json = await sharedGetJson<{ authenticated?: boolean; locale?: string | null }>(
+    `${SERVER_BASE}/api/v1/auth/me/localization`,
+    { ...meLocalizationInit(preferred), signal: new AbortController().signal },
+  );
+  if (json?.authenticated === false) return false;
+  cacheLanguageSeed(json?.locale);
+  return true;
+}
 
 export function PreferencesPage() {
   const { t } = useObjectTranslation();
@@ -55,6 +142,7 @@ export function PreferencesPage() {
       {/* The same column as the profile page beside it (`ProfilePage`), so the two read as one app. */}
       <div className="flex flex-col gap-4 sm:gap-6 p-4 sm:p-6 max-w-2xl" data-testid="preferences-body">
         <AccountLanguageCard />
+        <LandingPreferenceCard />
         <BrowserPreferencesCard />
       </div>
     </div>
@@ -62,7 +150,7 @@ export function PreferencesPage() {
 }
 
 function AccountLanguageCard() {
-  const { t } = useObjectTranslation();
+  const { t, language, changeLanguage } = useObjectTranslation();
   const { user } = useAuth();
   const adapter = useAdapter();
   const perms = usePermissions();
@@ -125,15 +213,28 @@ function AccountLanguageCard() {
   const useDeploymentDefault = () =>
     confirmUnsavedLeave(async () => {
       setBusy(true);
+      // Forgotten BEFORE the write: the write re-runs the every-boot
+      // localization read, which states a cached choice as its
+      // `Accept-Language` and would cache the old language as the seed again.
+      const restoreCachedLanguage = forgetCachedLanguage();
       try {
         // `null`, not `''`: an unset column is the documented "use the
         // deployment default".
         await adapter.update('sys_user', userId, { locale: null });
         setStored(null);
       } catch (err) {
+        restoreCachedLanguage();
         toast.error(t('form.saveError', { defaultValue: 'Failed to save' }), {
           description: extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err)),
         });
+        setBusy(false);
+        return;
+      }
+      try {
+        await followDeploymentLanguage(language, changeLanguage);
+      } catch (err) {
+        // The caches stay empty, so the next boot asks the server.
+        console.warn('[preferences] Could not read the deployment language:', err);
       } finally {
         setBusy(false);
       }
@@ -173,6 +274,82 @@ function AccountLanguageCard() {
             })}
           </p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Switch the interface to the language a person with no language of their own
+ * is served, once the column is cleared and the caches are forgotten: the
+ * language a boot of that storage resolves (`resolveBootstrapLanguage`, now
+ * the fresh seed). The switch persists itself as an explicit choice, as every
+ * switch does, so that choice is forgotten again after it: it is nobody's.
+ */
+async function followDeploymentLanguage(current: string, changeLanguage: (lang: string) => Promise<void>) {
+  if (!(await refreshLanguageSeed())) return;
+  const target = resolveBootstrapLanguage({ hasLoader: true });
+  if (current === target) return;
+  await changeLanguage(target);
+  if (readStoredLanguage() !== target) return; // a pick made meanwhile is the person's to keep
+  try {
+    window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+  } catch {
+    // Storage blocked: nothing was persisted either.
+  }
+}
+
+const LANDINGS = [
+  { value: 'workbench', icon: LayoutGrid, key: 'user.preferencesPage.landingWorkbench', fallback: 'The workbench' },
+  { value: 'last_app', icon: History, key: 'user.preferencesPage.landingLastApp', fallback: 'The app I used last' },
+] as const satisfies ReadonlyArray<{ value: LandingPreference; icon: unknown; key: string; fallback: string }>;
+
+/**
+ * objectstack#39887 — 「登录后进入：工作台 / 上次使用的应用」. No stored
+ * choice checks where such a person lands: "the app I used last" while they
+ * have a last app, else the workbench, so the page shows what is true.
+ */
+function LandingPreferenceCard() {
+  const { t } = useObjectTranslation();
+  const { apps } = useMetadata();
+  const { apps: offered } = useLauncherApps(apps as Array<{ name?: string; _packageId?: string }> | undefined);
+  const { landing, setLanding } = useLandingPreference();
+  const { lastApp } = useLastApp();
+  if (!offered.some((app) => app?._packageId === WORKBENCH_APP_PACKAGE_ID)) return null;
+  // No stored choice: show where this person actually lands — their last
+  // app while they have one, else the workbench.
+  const current: LandingPreference = landing ?? (lastApp ? 'last_app' : 'workbench');
+  return (
+    <Card data-testid="preferences-landing">
+      <CardHeader>
+        <CardTitle className="text-base sm:text-lg" id="preferences-landing-label">
+          {t('user.preferencesPage.landingTitle', { defaultValue: 'When you sign in' })}
+        </CardTitle>
+        <CardDescription>
+          {t('user.preferencesPage.landingDescription', {
+            defaultValue:
+              'Where you start after signing in to this organization. A landing app your administrator sets comes first.',
+          })}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-2 px-2" role="radiogroup" aria-labelledby="preferences-landing-label">
+          {LANDINGS.map(({ value, icon: Icon, key, fallback }) => (
+            <Button
+              key={value}
+              type="button"
+              variant="outline"
+              role="radio"
+              aria-checked={current === value}
+              className={cn('min-h-11 gap-2 md:min-h-9', current === value && 'border-primary/40 bg-primary/10')}
+              onClick={() => setLanding(value)}
+              data-testid={`preferences-landing-${value}`}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+              {t(key, { defaultValue: fallback })}
+            </Button>
+          ))}
+        </div>
       </CardContent>
     </Card>
   );

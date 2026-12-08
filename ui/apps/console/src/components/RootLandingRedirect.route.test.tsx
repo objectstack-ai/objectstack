@@ -94,6 +94,11 @@ const phone = vi.hoisted(() => ({
  */
 const served = vi.hoisted(() => ({ value: { hidden: [] as string[], pending: false } }));
 
+/** objectstack#39887 — the person's landing choice (`ui.landing`), and whether it has been read. */
+const choice = vi.hoisted(() => ({
+  value: { landing: null as 'workbench' | 'last_app' | null, settled: true },
+}));
+
 /** The auth verdict each case varies. */
 const auth = vi.hoisted(() => ({
   value: { isAuthenticated: false, isLoading: false, user: null as any },
@@ -126,6 +131,7 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
     pending: served.value.pending,
   }),
   useLastApp: () => ({ lastApp: phone.value.lastApp, settled: phone.value.settled, rememberApp: () => {} }),
+  useLandingPreference: () => ({ landing: choice.value.landing, settled: choice.value.settled, setLanding: () => {} }),
   SETUP_APP_PACKAGE_ID: 'com.objectstack.setup',
   SETUP_APP_NAME: 'setup',
   useMetadata: () => ({
@@ -212,6 +218,7 @@ beforeEach(() => {
   auth.value = { isAuthenticated: false, isLoading: false, user: null };
   phone.value = { isPhone: false, lastApp: null, settled: true };
   served.value = { hidden: [], pending: false };
+  choice.value = { landing: null, settled: true };
 });
 
 // ── (b) The control QA used to isolate the defect ────────────────────────
@@ -522,6 +529,67 @@ describe('every width lands by one order: isDefault, default_on, the last app, t
         vi.advanceTimersByTime(2000);
       });
       expect(location()).toBe('/apps/com.objectstack.workbench');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// ── objectstack#39887 — the person's own choice: the workbench or the last app ──
+describe('the landing choice orders the workbench and the last app, after isDefault and default_on', () => {
+  const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench' };
+  const WIDTHS = [false, true];
+
+  beforeEach(() => {
+    auth.value.isAuthenticated = true;
+  });
+
+  it.each(WIDTHS)('phone=%s: "the workbench" lands on the workbench even with a last app', (isPhone) => {
+    metadata.value.apps = [OTHER_APP, WORKBENCH];
+    phone.value = { isPhone, lastApp: 'showcase_app', settled: true };
+    choice.value = { landing: 'workbench', settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it.each(WIDTHS)('phone=%s: "the app I used last" lands on the last app', (isPhone) => {
+    metadata.value.apps = [OTHER_APP, WORKBENCH];
+    phone.value = { isPhone, lastApp: 'showcase_app', settled: true };
+    choice.value = { landing: 'last_app', settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/showcase_app');
+  });
+
+  it.each(WIDTHS)('phone=%s: the declared default still beats "the workbench"', (isPhone) => {
+    metadata.value.apps = [OTHER_APP, DEFAULT_APP, WORKBENCH];
+    phone.value = { isPhone, lastApp: 'showcase_app', settled: true };
+    choice.value = { landing: 'workbench', settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/crm_app');
+  });
+
+  it.each(WIDTHS)('phone=%s: "the workbench" with the workbench hidden by a set falls to the last app', (isPhone) => {
+    metadata.value.apps = [WORKBENCH, { name: 'crm' }, OTHER_APP];
+    served.value = { hidden: ['workbench'], pending: false };
+    phone.value = { isPhone, lastApp: 'showcase_app', settled: true };
+    choice.value = { landing: 'workbench', settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/showcase_app');
+  });
+
+  it('waits while the choice is still being read, then resolves without it', () => {
+    vi.useFakeTimers();
+    try {
+      metadata.value.apps = [OTHER_APP, WORKBENCH];
+      phone.value = { isPhone: false, lastApp: 'showcase_app', settled: true };
+      choice.value = { landing: null, settled: false };
+      renderAt('/');
+      expect(location()).toBe('/home');
+      expect(screen.getByTestId('loading-fallback')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(location()).toBe('/apps/showcase_app');
     } finally {
       vi.useRealTimers();
     }

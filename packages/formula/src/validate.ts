@@ -382,11 +382,36 @@ export interface ExprSchemaHint {
    *
    * Both doors set it with the same inputs — `@objectstack/lint`'s
    * `validateStackExpressions` and `@objectstack/service-automation`'s
-   * `registerFlow` — so they refuse one set. The run-time evaluator does not
-   * set it: an envelope that registered is evaluated exactly as before.
+   * `registerFlow` — so they refuse one set, but for the shapes
+   * {@link flowValueEnvelopeWriteDoor} adds, which the write door alone
+   * refuses. The run-time evaluator does not set it: an envelope that
+   * registered is evaluated exactly as before.
    * Absent ⇒ every verdict is exactly as before this key.
    */
   flowValueEnvelope?: boolean;
+  /**
+   * [#39107] With {@link flowValueEnvelope}: the door WRITES the flow — `os
+   * validate` and the runtime publish gate (`@objectstack/lint`'s
+   * `validateStackExpressions`) — rather than loading one already stored.
+   *
+   * The envelope's date-text check stands down where the type-mismatch check
+   * finds a mismatch. Unset, that check is asked with the macro typing it had
+   * before #38959, under which a macro variable proves nothing: a comparison
+   * reading one (`[record.due_date].exists(d, d > '2026-01-01')`) keeps a
+   * mismatch the run never meets, and the check stands down on the whole
+   * envelope, so `… ? isoDate(record.picked_up_at) : 'x'` passes and faults
+   * on every row where the macro answers true. Set, the macro variable is
+   * typed as an element of its list, the false mismatch is gone, and the
+   * date-text verdict is served. The element typing keeps a mismatch only
+   * where the earlier typing keeps one too, so the write door refuses every
+   * envelope the load refuses, and more.
+   *
+   * `registerFlow` does not set it for its verdict: a flow stored before this
+   * key keeps loading. It asks once more with the key set, and LOGS what that
+   * answer adds (ruling 7340768551, option B: refuse at publish, log at
+   * registration). Absent ⇒ every verdict is exactly as before this key.
+   */
+  flowValueEnvelopeWriteDoor?: boolean;
 }
 
 /**
@@ -1131,15 +1156,19 @@ function flowValueEnvelopeDateTextIssue(
   source: string,
   fieldTypes: Readonly<Record<string, string>>,
   ast: () => CelAstNode | null,
+  writeDoor: boolean,
 ): ExprValidationError | null {
   const celFieldTypes = toCelFieldTypes(fieldTypes);
   if (!Object.values(celFieldTypes).includes('timestamp')) return null;
   const tree = ast();
   if (!tree || readRootMembers(tree, ['input']).length > 0) return null;
-  // [#38959] With the macro typing it had before (`macroElements: false`): a
-  // mismatch found there stands this check down, so typing a macro variable as
-  // its element would turn on refusals a stored flow registered without.
-  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: false })) return null;
+  // [#38959] At the load, with the macro typing it had before
+  // (`macroElements: false`): a mismatch found there stands this check down,
+  // so a stored flow that registered keeps registering. [#39107] At the write
+  // door (`writeDoor`), with a macro variable typed as its element: the
+  // mismatch the earlier typing keeps on a macro over a date read is false,
+  // and standing down on it passed a value that faults on every matching row.
+  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: writeDoor })) return null;
   const dateOnly = new Set(Object.keys(fieldTypes).filter((name) => fieldTypes[name] === 'date'));
   const found = dateTextIssue(source, celFieldTypes, 'record', 'value', 'value-run-may-fail', dateOnly);
   return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found.issue : null;
@@ -2197,7 +2226,7 @@ export function validateExpression(
   } else if (schema?.flowValueEnvelope === true) {
     // [#34451] A flow value envelope: the date-text family alone (see the key's docblock).
     const issue = role === 'value' && schema.fieldTypes
-      ? flowValueEnvelopeDateTextIssue(source, schema.fieldTypes, ast)
+      ? flowValueEnvelopeDateTextIssue(source, schema.fieldTypes, ast, schema.flowValueEnvelopeWriteDoor === true)
       : null;
     if (issue) errors.push(issue);
   } else {

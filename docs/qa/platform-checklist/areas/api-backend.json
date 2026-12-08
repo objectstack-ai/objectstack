@@ -1924,7 +1924,7 @@
       "title": "POST /actions/_activation/:object/:action — the activation door's ordered arms: authority before body and lookup, the exact 400 shapes, 404 undeclared, 409 ambiguity, 501/503 honesty, and the reserved segment surviving the real mount",
       "since": "v17",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -1974,9 +1974,9 @@
           "evidence": "the four envelopes"
         },
         {
-          "clause": "an EMPTY body ENABLES — {} answers 200 with enabled true (the documented legacy shape: `enabled` defaults true, same as the flow toggle). A runner must not read the empty-body 200 as a body-contract failure",
+          "clause": "an EMPTY body is REFUSED, never read as a direction: {} answers 400 VALIDATION_FAILED with fields[0] {field:'enabled', code:'required'} and nothing is switched — `enabled` is required by the one activation body contract (ActivationRequestSchema, @objectstack/spec/api), the same rule as the flow toggle. A 200 here means a request that named no direction switched the action ON",
           "oracle": "api",
-          "verify": "the {} trace: 200, response enabled: true",
+          "verify": "the {} trace: 400, code VALIDATION_FAILED, fields[0] {field:'enabled', code:'required'}; the step-5 ledger read shows no row written by it",
           "evidence": "the trace"
         },
         {
@@ -2012,7 +2012,7 @@
       ],
       "automated": {
         "kind": "dogfood",
-        "ref": "packages/runtime/src/domains/action-activation-posture-gate.test.ts (the door's own contract: both authority tiers across all three postures, unknown-key/non-boolean 400s by status and code VALIDATION_FAILED only, never fields[0] or the non-object-body arm, empty-body-enables, undeclared 404 + no row, ambiguity 409 + no write with one owner (the twin 'crm_account') asserted in the message, 501 no-projection, 503 non-durable) + packages/qa/dogfood/test/action-params-contract.dogfood.test.ts ('[#12160] the reserved `_activation` segment survives the real mount' — the 2-segment 400 and undeclared 404 measured through the live dispatcher reconstruction) + packages/qa/dogfood/test/packaged-activation-ledger-reach.dogfood.test.ts (the live happy path: 200 flip, then 'writes ONE deployment-level row, and the TABLE has no tenant column at all' — a key-set reading off the driver's own SELECT, not a value read, on the row rows.find returns, so 'exactly one row' is not asserted — and re-enable updates; the flip is asserted by status, not by its {name, objectName, enabled} body) + packages/qa/dogfood/test/action-activation-door-live.dogfood.test.ts (#26572 — the door over HTTP on its own showcase boot: acceptance[0] a signed-up member's mis-bodied undeclared probe → 403 PERMISSION_DENIED with the manage_metadata sentence and no clone wording, never the 400 or the 404, and the anonymous twin → 401 UNAUTHENTICATED; acceptance[1] the 2-segment shape sentence and the 4-segment path's 404 with code ROUTE_NOT_FOUND, the dispatcher's no-route answer (not byte-identical to an unmounted path, which answers the transport's 404 ENDPOINT_NOT_FOUND); acceptance[2] fields[0] {enable, unknown_field} with the did-you-mean, {enabled, invalid_type} and {(body), invalid_type}; acceptance[4] the undeclared 404 sentence and ZERO ledger rows after every refusal; acceptance[3] {} → 200 data {name, objectName, enabled: true}; acceptance[5] the flip body, exactly ONE row for the name with no organization_id key, the same row id after flipping back. acceptance[6] live on the scratch fixtures/activation-ambiguity-fixture.ts: both owners' flips → 409 RESOURCE_CONFLICT naming both objects, zero rows, the action still dispatching)"
+        "ref": "packages/runtime/src/domains/action-activation-posture-gate.test.ts (the door's own contract: both authority tiers across all three postures, unknown-key/non-boolean 400s by status and code VALIDATION_FAILED only, never fields[0] or the non-object-body arm, the empty/absent/null body refused 400 on `enabled` (`required`) with no write, undeclared 404 + no row, ambiguity 409 + no write with one owner (the twin 'crm_account') asserted in the message, 501 no-projection, 503 non-durable) + packages/qa/dogfood/test/action-params-contract.dogfood.test.ts ('[#12160] the reserved `_activation` segment survives the real mount' — the 2-segment 400 and undeclared 404 measured through the live dispatcher reconstruction) + packages/qa/dogfood/test/packaged-activation-ledger-reach.dogfood.test.ts (the live happy path: 200 flip, then 'writes ONE deployment-level row, and the TABLE has no tenant column at all' — a key-set reading off the driver's own SELECT, not a value read, on the row rows.find returns, so 'exactly one row' is not asserted — and re-enable updates; the flip is asserted by status, not by its {name, objectName, enabled} body) + packages/qa/dogfood/test/action-activation-door-live.dogfood.test.ts (#26572 — the door over HTTP on its own showcase boot: acceptance[0] a signed-up member's mis-bodied undeclared probe → 403 PERMISSION_DENIED with the manage_metadata sentence and no clone wording, never the 400 or the 404, and the anonymous twin → 401 UNAUTHENTICATED; acceptance[1] the 2-segment shape sentence and the 4-segment path's 404 with code ROUTE_NOT_FOUND, the dispatcher's no-route answer (not byte-identical to an unmounted path, which answers the transport's 404 ENDPOINT_NOT_FOUND); acceptance[2] fields[0] {enable, unknown_field} with the did-you-mean, {enabled, invalid_type} and {(body), invalid_type}; acceptance[4] the undeclared 404 sentence and ZERO ledger rows after every refusal; acceptance[3] {} → 400 VALIDATION_FAILED with fields[0] {enabled, required} and no ledger row for the action; acceptance[5] the flip body, exactly ONE row for the name with no organization_id key, the same row id after flipping back. acceptance[6] live on the scratch fixtures/activation-ambiguity-fixture.ts: both owners' flips → 409 RESOURCE_CONFLICT naming both objects, zero rows, the action still dispatching)"
       },
       "traps": [
         "dispatcher-vs-hono-route",
@@ -2084,6 +2084,12 @@
           "date": "2026-11-15",
           "change": "automated.ref re-pointed: it said the dogfood pin reads the 4-segment 404 as byte-identical to an unmounted path, but the pin (action-activation-door-live.dogfood.test.ts, the acceptance[1] case) asserts code ROUTE_NOT_FOUND, the dispatcher's no-route answer, while an unmounted path answers ENDPOINT_NOT_FOUND (plugin-hono-server adapter.ts). acceptance[1] already said so (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 19). The same stale words in that test file's header comment are code and stay out of this edit. No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-08",
+          "change": "acceptance[3] inverted by ruling 7493986190 (option A): the empty body no longer ENABLES; {} (and no body, null) is refused 400 VALIDATION_FAILED on `enabled` (`required`) and switches nothing, because the activation body declares `enabled` required (ActivationRequestSchema, @objectstack/spec/api) as the flow toggle's does. automated.ref's unit-pin and dogfood acceptance[3] summaries follow; the dogfood acceptance[3] case now asserts the refusal and that no row was written",
+          "ref": "#40203"
         }
       ]
     },

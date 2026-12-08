@@ -7,16 +7,17 @@
  *   and the ask-AI box (its accessible name is 「Apps」): the person's product
  *   apps (`isProductApp` — the workbench, Setup, Studio and every other
  *   `com.objectstack.*` app left out), as many as fit the row, at most
- *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile.
- *   Nothing wraps to a second row. Read-only: no drag, pin or reorder.
- * - {@link WorkbenchAddApps} — on an environment with no product app, the
- *   「Add app」 doors expanded as buttons in the main column, where the start
- *   wizard will sit; for an administrator who may not author metadata, why
- *   there are none (objectstack#8270). No 「Build with AI」 (objectstack#37227).
- *
- * The two share one answer, {@link useWorkbenchAddAppsKind}: a viewer the
- * block has nothing for (a member who may not add apps) is told by the Dock
- * instead, in a dashed box before 「All apps」.
+ *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile,
+ *   which opens the 「All apps」 panel (`WorkbenchAllAppsPanel`,
+ *   objectstack#39942). Nothing wraps to a second row. Read-only: no drag, pin
+ *   or reorder. On a phone (`layout="grid"`, objectstack#39886) the same apps
+ *   in the same order sit in a four-by-two grid under the greeting:
+ *   {@link DOCK_GRID_MAX_APPS} app cells at most, then 「All apps」 as the
+ *   last cell, which opens the same panel as a bottom sheet.
+ * - {@link useWorkbenchAddAppsKind} — what the main column's 「Add app」 slot,
+ *   the start wizard (`WorkbenchStartWizard`), draws for this viewer. A viewer
+ *   it has nothing for (a member who may not add apps) is told by the Dock
+ *   instead, in a dashed box before 「All apps」.
  *
  * @module
  */
@@ -24,20 +25,33 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LayoutGrid } from 'lucide-react';
-import { Button, cn } from '@object-ui/components';
+import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
-import { useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
+import { useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
-import { useCommandPalette, useCommandPaletteProviderMounted } from '../../context/CommandPaletteProvider.js';
 import { appAddressSegment } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
-import { DOCK_ICON_BOX_CLASSES, DOCK_TILE_CLASSES, DOCK_TILE_WIDTH_PX } from '../home/launcherTile.js';
+import {
+  DOCK_GRID_TILE_CLASSES,
+  DOCK_ICON_BOX_CLASSES,
+  DOCK_TILE_CLASSES,
+  DOCK_TILE_WIDTH_PX,
+} from '../home/launcherTile.js';
+import { WorkbenchAllAppsPanel } from './WorkbenchAllAppsPanel.js';
 
 /** The most apps the Dock draws before 「All apps」. */
 export const DOCK_MAX_APPS = 8;
+
+/** The phone grid's columns and rows: four by two, eight cells. */
+const DOCK_GRID_CELLS = 4 * 2;
+/**
+ * The most apps the phone's grid draws: its eight cells less the one
+ * 「All apps」 takes, the last.
+ */
+export const DOCK_GRID_MAX_APPS = DOCK_GRID_CELLS - 1;
 
 /** The row's gap between tiles (`gap-1`), in px. */
 const DOCK_GAP_PX = 4;
@@ -102,30 +116,102 @@ export interface WorkbenchAppDockProps {
   launcherApps: readonly any[];
   /** Every app the router knows, for each app's address (`appAddressSegment`). */
   routeApps: readonly any[];
+  /**
+   * `row` (the default): one row, as many as fit. `grid`: a phone's four-by-two
+   * grid, 「All apps」 the last cell (objectstack#39886).
+   */
+  layout?: 'row' | 'grid';
 }
 
-export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockProps) {
+export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: WorkbenchAppDockProps) {
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const addAppsKind = useWorkbenchAddAppsKind();
-  // 「All apps」 opens the command palette, whose 「Switch app」 group lists
-  // every app the person may open, the ones left out here included. Drawn
-  // only where a palette is mounted (objectui#11912).
-  const { openCommandPalette } = useCommandPalette();
-  const hasAllApps = useCommandPaletteProviderMounted();
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const capacity = useDockCapacity(row, hasAllApps);
+  const capacity = useDockCapacity(row, true);
 
   // The switcher's order: `/meta/app`'s, through `filterActiveApps` and the
   // `/me/apps` hide (`useLauncherApps`). No app carries a sort key, so this is
   // in effect install order.
   const productApps = launcherApps.filter(isProductApp);
-  const shown = productApps.slice(0, capacity);
+  const grid = layout === 'grid';
+  const shown = productApps.slice(
+    0,
+    grid ? DOCK_GRID_MAX_APPS : capacity,
+  );
   // A member with no product app and no 「Add app」 block is told here.
   const showEmpty = productApps.length === 0 && addAppsKind === null;
-  if (productApps.length === 0 && !showEmpty && !hasAllApps) return null;
 
   const allAppsLabel = t('workbench.dock.allApps', { defaultValue: 'All apps' });
+  const emptyText = t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' });
+  const appTile = (app: any, tileClasses: string) => {
+    const label = appLabel(app);
+    return (
+      <Link
+        // ADR-0048: the app's one address — its package id, or its
+        // name when it is not its package's first app.
+        to={`/apps/${appAddressSegment(routeApps as any[], app) ?? app.name}`}
+        title={label}
+        data-testid={`workbench-dock-app-${app.name}`}
+        className={tileClasses}
+      >
+        <LauncherAppIcon app={app} boxClassName={DOCK_ICON_BOX_CLASSES} glyphClassName="size-[22px]" />
+        <span className="w-full truncate text-xs font-medium">{label}</span>
+      </Link>
+    );
+  };
+  // objectstack#39942 — 「All apps」 opens the panel of every app the person
+  // may open, the ones left out here and the platform's own: a popover from
+  // 768 px up, a bottom sheet in the phone grid.
+  const allAppsTile = (tileClasses: string, variant: 'auto' | 'sheet') => (
+    <WorkbenchAllAppsPanel launcherApps={launcherApps} routeApps={routeApps} variant={variant}>
+      <button
+        type="button"
+        title={allAppsLabel}
+        aria-haspopup="dialog"
+        data-testid="workbench-dock-all-apps"
+        className={cn(tileClasses, 'text-muted-foreground hover:text-foreground')}
+      >
+        <span className={cn(DOCK_ICON_BOX_CLASSES, 'bg-muted transition-transform group-hover:scale-105')}>
+          <LayoutGrid className="size-[22px]" aria-hidden />
+        </span>
+        <span className="w-full truncate text-xs font-medium">{allAppsLabel}</span>
+      </button>
+    </WorkbenchAllAppsPanel>
+  );
+
+  if (grid) {
+    // Greeting → grid → the rest (objectstack#39886): no divider, 「All apps」
+    // is the last cell, after the apps or the empty note.
+    return (
+      <nav
+        aria-label={t('workbench.dock.label', { defaultValue: 'Apps' })}
+        data-testid="workbench-app-dock"
+        data-dock-layout="grid"
+        className="w-full min-w-0"
+      >
+        <ul className="grid grid-cols-4 gap-1">
+          {shown.map((app) => (
+            <li key={app.name} className="min-w-0">
+              {appTile(app, DOCK_GRID_TILE_CLASSES)}
+            </li>
+          ))}
+          {showEmpty && (
+            <li className="col-span-3 flex min-w-0">
+              <p
+                className="flex min-h-12 flex-1 items-center rounded-lg border border-dashed px-3 text-sm text-muted-foreground"
+                data-testid="workbench-dock-empty"
+              >
+                {emptyText}
+              </p>
+            </li>
+          )}
+          <li className="min-w-0">{allAppsTile(DOCK_GRID_TILE_CLASSES, 'sheet')}</li>
+        </ul>
+      </nav>
+    );
+  }
+
   return (
     <nav
       ref={setRow}
@@ -135,24 +221,11 @@ export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockPr
     >
       {shown.length > 0 && (
         <ul className="flex min-w-0 items-center gap-1">
-          {shown.map((app) => {
-            const label = appLabel(app);
-            return (
-              <li key={app.name} className="shrink-0">
-                <Link
-                  // ADR-0048: the app's one address — its package id, or its
-                  // name when it is not its package's first app.
-                  to={`/apps/${appAddressSegment(routeApps as any[], app) ?? app.name}`}
-                  title={label}
-                  data-testid={`workbench-dock-app-${app.name}`}
-                  className={DOCK_TILE_CLASSES}
-                >
-                  <LauncherAppIcon app={app} boxClassName={DOCK_ICON_BOX_CLASSES} glyphClassName="size-[22px]" />
-                  <span className="w-full truncate text-xs font-medium">{label}</span>
-                </Link>
-              </li>
-            );
-          })}
+          {shown.map((app) => (
+            <li key={app.name} className="shrink-0">
+              {appTile(app, DOCK_TILE_CLASSES)}
+            </li>
+          ))}
         </ul>
       )}
       {showEmpty && (
@@ -160,81 +233,13 @@ export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockPr
           className="flex min-h-12 flex-1 items-center self-stretch rounded-lg border border-dashed px-4 text-sm text-muted-foreground"
           data-testid="workbench-dock-empty"
         >
-          {t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' })}
+          {emptyText}
         </p>
       )}
-      {hasAllApps && (
-        <>
-          {(shown.length > 0 || showEmpty) && (
-            <span aria-hidden className="mx-1 h-10 w-px shrink-0 bg-border" data-testid="workbench-dock-divider" />
-          )}
-          <button
-            type="button"
-            onClick={openCommandPalette}
-            title={allAppsLabel}
-            data-testid="workbench-dock-all-apps"
-            className={cn(DOCK_TILE_CLASSES, 'text-muted-foreground hover:text-foreground')}
-          >
-            <span className={cn(DOCK_ICON_BOX_CLASSES, 'bg-muted transition-transform group-hover:scale-105')}>
-              <LayoutGrid className="size-[22px]" aria-hidden />
-            </span>
-            <span className="w-full truncate text-xs font-medium">{allAppsLabel}</span>
-          </button>
-        </>
+      {(shown.length > 0 || showEmpty) && (
+        <span aria-hidden className="mx-1 h-10 w-px shrink-0 bg-border" data-testid="workbench-dock-divider" />
       )}
+      {allAppsTile(DOCK_TILE_CLASSES, 'auto')}
     </nav>
-  );
-}
-
-export function WorkbenchAddApps() {
-  const { t } = useObjectTranslation();
-  const kind = useWorkbenchAddAppsKind();
-  if (kind === null) return null;
-  return (
-    <section
-      data-testid="workbench-add-apps"
-      data-workbench-slot="add-apps"
-      aria-labelledby="workbench-add-apps-title"
-      className="rounded-lg border border-dashed bg-card px-3 py-4"
-    >
-      <h2 id="workbench-add-apps-title" className="text-sm font-medium tracking-tight">
-        {t('home.noAppsTitle', { defaultValue: 'No applications yet' })}
-      </h2>
-      {kind === 'doors' ? (
-        <>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('home.noAppsAddDescription', {
-              defaultValue: 'Build your first app, or start from a template or the app marketplace.',
-            })}
-          </p>
-          <AddAppButtons />
-        </>
-      ) : (
-        <p className="mt-1 text-xs text-muted-foreground" data-testid="workbench-add-apps-authoring-gate">
-          {t('home.build.noCapability', {
-            defaultValue:
-              "Building apps isn't available in this system — it requires the “Manage Metadata” permission, which your account doesn't have.",
-          })}
-        </p>
-      )}
-    </section>
-  );
-}
-
-/** The 「Add app」 doors as buttons, the first one primary. */
-function AddAppButtons() {
-  const entries = useAddAppEntries();
-  if (entries.length === 0) return null;
-  return (
-    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-      {entries.map((entry, index) => (
-        <Button key={entry.key} asChild variant={index === 0 ? 'default' : 'outline'} size="sm" className="max-sm:h-11">
-          <Link to={entry.to} data-testid={`workbench-add-apps-${entry.key}`}>
-            <entry.icon className="mr-2 h-4 w-4" />
-            {entry.label}
-          </Link>
-        </Button>
-      ))}
-    </div>
   );
 }

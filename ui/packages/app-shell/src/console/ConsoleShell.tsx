@@ -26,6 +26,7 @@ import {
 import { AdapterProvider, useAdapter } from '../providers/AdapterProvider.js';
 import { withSettleSignal } from '../observability/settleSignal.js';
 import { MetadataProvider, useMetadata } from '../providers/MetadataProvider.js';
+import { useHostOrganizationsTarget, useIsAtHostOrganizations } from './hostMenuTarget.js';
 import { useAppObjectScopePrefetch } from './appObjectScope.js';
 import { appRouteSegment } from '../utils/appRoute.js';
 import { SETUP_APP_PACKAGE_ID, SETUP_APP_NAME } from './setupApp.js';
@@ -40,6 +41,7 @@ import { RecentItemsProvider, useDropDeletedRecordsFromRecents } from '../contex
 import { FlowPaletteRecentsProvider } from '../context/FlowPaletteRecentsProvider.js';
 import { LastAppProvider, LAST_APP_PREFERENCE_KEY } from '../context/LastAppProvider.js';
 import { SidebarSectionsProvider, SIDEBAR_SECTIONS_PREFERENCE_KEY } from '../context/SidebarSectionsProvider.js';
+import { LandingPreferenceProvider, LANDING_PREFERENCE_KEY } from '../context/LandingPreferenceProvider.js';
 import {
   UserStateAdaptersProvider,
   useAttachRecordStateFamily,
@@ -206,6 +208,7 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                 <FlowPaletteRecentsProvider>
                   <LastAppProvider>
                     <SidebarSectionsProvider>
+                    <LandingPreferenceProvider>
                     <RecordPreferencesProvider>
                       {/* objectstack#36112 — inside an app from 768 px up the three
                           are drawn at the top of the content area instead
@@ -243,6 +246,7 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                       <NotificationSnackbar />
                       <NotificationAlerts />
                     </RecordPreferencesProvider>
+                    </LandingPreferenceProvider>
                     </SidebarSectionsProvider>
                   </LastAppProvider>
                 </FlowPaletteRecentsProvider>
@@ -403,6 +407,7 @@ function UserStateBridge() {
       attach('flowPaletteRecents', null);
       attach('lastApp', null);
       attach('sidebarSections', null);
+      attach('landing', null);
       attachRecordState(null);
       return;
     }
@@ -436,8 +441,15 @@ function UserStateBridge() {
       userId: user.id,
       key: SIDEBAR_SECTIONS_PREFERENCE_KEY,
     });
+    // objectstack#39887 — where a sign-in starts: the workbench or the last app.
+    const landing = createObjectStackUserStateAdapter<string>({
+      dataSource,
+      userId: user.id,
+      key: LANDING_PREFERENCE_KEY,
+    });
     attach('lastApp', lastApp);
     attach('sidebarSections', sidebarSections);
+    attach('landing', landing);
     // objectstack#25883 — every object's record-page state, `ui.record.<object>`
     // ("show empty fields"): a key family loaded by prefix in the same one
     // read as the slots above.
@@ -453,6 +465,7 @@ function UserStateBridge() {
       attach('flowPaletteRecents', null);
       attach('lastApp', null);
       attach('sidebarSections', null);
+      attach('landing', null);
       attachRecordState(null);
     };
   }, [user?.id, dataSource, attach, attachRecordState]);
@@ -488,9 +501,21 @@ export function RequireOrganization({ children }: { children: ReactNode }) {
       .catch(() => { if (!cancelled) setMultiOrgEnabled(false); });
     return () => { cancelled = true; };
   }, [getAuthConfig]);
+  // objectstack#40181 — the host's own organizations page (a console route on
+  // the cloud control plane) is where `/organizations` sends a person there,
+  // so it is let through without an active organization, as the legacy list
+  // was; redirecting it would loop between the two.
+  const hostOrganizations = useHostOrganizationsTarget();
+  const atHostOrganizations = useIsAtHostOrganizations(hostOrganizations);
   if (isOrganizationsLoading) return <LoadingFallback />;
   const orgList = organizations ?? [];
   const orgFeatureEnabled = orgList.length > 0 || !!activeOrganization;
+  const wouldRedirect =
+    !activeOrganization && (orgFeatureEnabled || (orgList.length === 0 && multiOrgEnabled !== false));
+  if (wouldRedirect) {
+    if (hostOrganizations === undefined) return <LoadingFallback />;
+    if (atHostOrganizations) return <>{children}</>;
+  }
   // `RedirectWithSplash` at every DECIDE below, not a bare `<Navigate>`
   // (objectui#6378 / #6507): this gate renders `LoadingFallback` while it waits
   // (one line up), and a bare redirect renders null — so the splash the user is
