@@ -520,6 +520,21 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect((await rig.values()).registry).toEqual([...VENDOR, 'trade_show__c']);
     }, 60_000);
 
+    it('the ruled residue: a deleted holder\'s version recorded before the writer was restores into the sole holder\'s row', async () => {
+        // Ruling A takes no back-fill and no inference: a version with no
+        // recorded writer (and no package named in its body) is the sole
+        // holder's, whoever wrote it. Only versions written after the column
+        // was recorded for the type are refused.
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'partner__c');
+        const unrecorded = (await log(rig)).find((row) => row.version === toVersion)!;
+        await rig.engine.update('sys_metadata_history', { id: unrecorded.id, package_id: null }, { context: { isSystem: true } } as any);
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion });
+
+        expect((await rig.values()).registry).toEqual([...VENDOR, 'partner__c']);
+    }, 60_000);
+
     it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
         for (const values of ['trade_show__c', 'partner__c']) {
             const rig = await partnerDeleted();

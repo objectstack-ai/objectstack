@@ -1327,6 +1327,21 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'], description: null }]);
     }, 60_000);
 
+    it('the ruled residue: a deleted holder\'s version recorded before the writer was restores into the sole holder\'s row', async () => {
+        // Ruling A takes no back-fill and no inference: a version with no
+        // recorded writer (and no package named in its body) is the sole
+        // holder's, whoever wrote it. Only versions written after the column
+        // was recorded for the type are refused.
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, '');
+        const unrecorded = (await log(rig)).find((row) => row.version === toVersion)!;
+        await rig.engine.update('sys_metadata_history', { id: unrecorded.id, package_id: null }, { context: { isSystem: true } } as any);
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
+
+        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: [], description: 'Accounts the partner resells' }]);
+    }, 60_000);
+
     it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
         for (const fields of ['region__c', '']) {
             const rig = await partnerDeleted();
