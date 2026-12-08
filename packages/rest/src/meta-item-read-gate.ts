@@ -2957,10 +2957,13 @@ export function metaListUnknownParamRefusal(metaType: string, query: unknown): M
     if (metaType === 'package' && Object.prototype.hasOwnProperty.call(query, 'names')) {
         return { status: 400, code: 'VALIDATION_ERROR', message: NAMES_ON_PACKAGE_LIST_MESSAGE, rule: 'names-on-package' };
     }
-    // [#39708] `?object=` on a type no key of whose items names an object (or
-    // the object list, whose items are objects), and `?id=` on
-    // any type but `app`: admitted by the closed set, read by no step, so they
-    // answered every item. Refused here, before any read, on both transports.
+    // [#39708] `?object=` on a type whose items reach no object (no key of
+    // them names one, and no item they name reaches one, at any depth), or on
+    // the object list, whose items are objects, and `?id=` on any type but
+    // `app`: admitted by the closed set, read by no step, so they answered
+    // every item. Refused here, before any read, on both transports. A type
+    // whose items reach objects but not one at one key is left as it was
+    // (`META_LIST_OBJECT_FILTER_UNRULED`).
     return metaListFilterNotServedRefusal(metaType, query);
 }
 
@@ -4890,10 +4893,12 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *     (`META_LIST_OBJECT_BINDINGS` in `./meta-list-object-filter.ts`) —
  *     `?object=<object>` keeps the items bound to that object, in the list's
  *     order; an EMPTY value or a bracketed key is refused as step 4 refuses
- *     it. On a type no key of whose items names an object (and on the object
- *     list, whose items are objects), `?object=` — and `?id=` on any
- *     type but `app` — was refused before the read, by the list's recognition
- *     step (`metaListFilterNotServedRefusal`).
+ *     it. On a type whose items reach no object, at any key or through the
+ *     items they name (and on the object list, whose items are objects),
+ *     `?object=` — and `?id=` on any type but `app` — was refused before the
+ *     read, by the list's recognition step (`metaListFilterNotServedRefusal`);
+ *     a type whose items reach objects but not one at one key
+ *     (`META_LIST_OBJECT_FILTER_UNRULED`) reads neither step.
  *  5. `doc` — the ADR-0046 locale collapse (the request's own preference; the
  *     `translations` map is dropped whatever the locale).
  *  6. `doc` — the ADR-0046 content slim, unless `?include=content`.
@@ -5025,8 +5030,9 @@ export function createMetaListAnswer(
         // bound to that object, in the list's order; an item that binds none,
         // and an object no item names, answer the empty list. An EMPTY one, and
         // a bracketed spelling of the key, are refused as step 4 refuses them.
-        // A type no key of whose items names an object refused the parameter at the
-        // list's recognition step, before any read.
+        // A type whose items reach no object refused the parameter at the
+        // list's recognition step, before any read; an unruled type
+        // (`META_LIST_OBJECT_FILTER_UNRULED`) reaches neither.
         if (Object.prototype.hasOwnProperty.call(META_LIST_OBJECT_BINDINGS, metaType)) {
             refuseBracketedListFilter(query, 'object', 'object', metaType);
             if (query?.object === '') refuseEmptyListFilter('object', 'object', metaType);

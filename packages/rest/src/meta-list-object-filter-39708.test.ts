@@ -11,13 +11,16 @@
  *  - a type whose items bind ONE object narrows to that object's items
  *    (`META_LIST_OBJECT_BINDINGS`), and refuses an empty or bracketed filter as
  *    the view list does;
- *  - a type no key of whose items names an object refuses `?object=` with
- *    `400 VALIDATION_ERROR`, before any store read, with a reason true of the
- *    type; `?id=` is refused so on every type but `app`;
- *  - a type whose items reference objects but not one at one key of the
- *    listed item (`META_LIST_OBJECT_FILTER_UNRULED`: an app's navigation, a
- *    field's stored row name, a pull job's mapping, a skill's context pack)
- *    answers as before.
+ *  - a type whose items reach no object (no key of them names one, and no
+ *    item they name reaches one, at any depth), and the object list, refuse
+ *    `?object=` with `400 VALIDATION_ERROR`, before any store read, with a
+ *    reason true of the type; `?id=` is refused so on every type but `app`;
+ *  - a type whose items reach objects but not one at one key of the listed
+ *    item (`META_LIST_OBJECT_FILTER_UNRULED`: an app's navigation, a field's
+ *    stored row name, a cube's `sql`, a package's seed datasets, a pull job's
+ *    mapping, a skill's context pack, an agent's skills, a position's
+ *    permission sets, a queue's positions, a book's audience) answers as
+ *    before.
  *
  * Pinned at `RestServer`'s list route over a protocol double (the runtime
  * dispatcher's twin is held equal to this route by
@@ -28,7 +31,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
-import { ObjectExtensionSchema } from '@objectstack/spec/data';
+import { ExternalCatalogSchema, ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
+import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 // Pays `@objectstack/objectql`'s first load at collection, never inside a clocked case
 // (the source under test imports it lazily; `check:test-source-alias`).
 import '@objectstack/objectql';
@@ -66,13 +70,20 @@ const STORE: Record<string, any[]> = {
     sharing_rule: [{ name: 'share_leads', object: 'lead' }, { name: 'share_accounts', object: 'account' }],
     tool: [{ name: 'lead_lookup', objectName: 'lead' }, { name: 'account_lookup', objectName: 'account' }, { name: 'calculator' }],
     webhook: [{ name: 'lead_changed', object: 'lead' }, { name: 'account_changed', object: 'account' }],
-    // No key of the item names an object (an `object` item is one; a cube names its base in SQL).
-    agent: [{ name: 'helper', skills: ['lead_skill'] }],
-    analytics_cube: [{ name: 'lead_cube', sql: 'lead' }],
+    // Refused: no key of the item names an object, and no item it names reaches one (an `object` item is one).
+    capability: [{ name: 'crm.export', label: 'Export' }],
     doc: [{ name: 'guide', content: 'x' }],
+    email_template: [{ name: 'welcome', subject: 'Hi', bodyHtml: '<p>Hi</p>' }],
     object: [{ name: 'lead', fields: {} }, { name: 'account', fields: {} }],
-    package: [{ id: 'crm', name: 'crm' }],
-    // Unruled: reference objects, not one at one key of the listed item.
+    picklist: [{ name: 'industry', options: [{ label: 'Tech', value: 'tech' }] }],
+    // Unruled: reach objects, not one at one key of the listed item.
+    agent: [{ name: 'helper', skills: ['lead_skill'] }],
+    analytics_cube: [{ name: 'lead_cube', sql: 'lead' }, { name: 'won_cube', sql: 'select * from opportunity' }],
+    // (A book's `audience.permissionSet` reaches objects; the fixture states none, so the caller is in its audience.)
+    book: [{ name: 'sales_handbook', groups: [] }],
+    package: [{ id: 'crm', name: 'crm', manifest: { id: 'crm', data: [{ object: 'lead', records: [] }] } }],
+    position: [{ name: 'sales_rep', permissionSets: ['lead_editor'] }],
+    queue: [{ name: 'intake', members: [{ type: 'position', value: 'sales_rep' }] }],
     hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_many', object: ['lead', 'account'] }, { name: 'on_all', object: '*' }],
     report: [{ name: 'by_stage', dataset: 'lead_metrics' }],
     job: [{ name: 'lead_pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep' }],
@@ -190,8 +201,8 @@ describe('[#39708] a type whose items bind one object narrows ?object= to that o
     });
 });
 
-describe('[#39708] a type no key of whose items names an object refuses ?object=, before any read', () => {
-    for (const type of ['agent', 'analytics_cube', 'doc', 'object', 'package']) {
+describe('[#39708] a type whose items reach no object refuses ?object=, before any read', () => {
+    for (const type of ['capability', 'doc', 'email_template', 'object', 'picklist']) {
         it(`GET /meta/${type}?object=lead is 400 VALIDATION_ERROR and the store is never read`, async () => {
             const answer = await list(type, { object: 'lead' });
             expect({ status: answer.status, code: answer.code, storeRead: answer.storeRead })
@@ -203,31 +214,74 @@ describe('[#39708] a type no key of whose items names an object refuses ?object=
         });
     }
 
-    it('the refusal\'s reason is true of the type: none says its items bind no object', () => {
+    it('the refusal\'s reason is true of the type', () => {
         const reason = (type: string) => metaListFilterNotServedRefusal(type, { object: 'lead' })?.message ?? '';
-        for (const type of ['agent', 'doc', 'package', 'picklist', 'queue']) {
+        for (const type of ['capability', 'connector', 'datasource', 'doc', 'picklist']) {
             expect(reason(type), type).toContain(': no key of its items names an object, so no object name could narrow it.');
         }
-        // An `object` item is an object; a cube names its base table in SQL.
+        // An `object` item is an object.
         expect(reason('object')).toContain(': each item is an object itself, not an item bound to one');
         expect(reason('object')).toContain('send ?names=NAME');
-        expect(reason('analytics_cube')).toContain(': a cube names its base table or statement in raw SQL (`sql`)');
-        for (const type of ['agent', 'analytics_cube', 'object']) expect(reason(type)).not.toMatch(/bind no object/);
+        expect(reason('object')).not.toMatch(/no key of its items/);
     });
 
-    it('no registered type it refuses declares a key that names an object, or an item that binds one', () => {
-        // The class guard: a type whose items bind an object (at a key of the
-        // item, or through another item it names) is filtered or unruled,
-        // never refused. Read from each refused type's schema, at any depth:
-        // the keys that name an object, and the keys that name an item
-        // binding one (a dataset, a mapping, a context pack). `object` is
-        // exempt: its item IS an object, and the objects its parts name
-        // (actions, list views) are parts of that definition.
-        const BINDING_KEYS = /^(object|objectName|objects|targetObject|sourceObject|requiresObject|dataset|mapping|context)$/;
-        const bindingPaths = (schema: z.ZodType): string[] => {
+    describe('the class guard: no type whose items reach an object is refused, at any depth', () => {
+        // What a key of a listed item names: an object (OBJECT), or an item of
+        // another type, which may reach one in turn. `at` matches the key's
+        // whole path where the key alone would be ambiguous; `on` limits an
+        // entry to the types whose key means this. `control` is where the
+        // key is declared: each entry is asserted to match there, so the
+        // table holds no key no schema carries.
+        //
+        // Not a binding, so not here: the package an item belongs to
+        // (`_packageId`, a capability's `packageId`, `overrides.package`, a
+        // book group's `package` scope). Every item has one; counted, every
+        // type would reach every object its package ships, and the refusing
+        // arm would be empty.
+        const OBJECT = '(object)';
+        type Ref = { key: string; at?: RegExp; on?: readonly string[]; names: string; control: readonly [string, string] };
+        const REFERENCES: readonly Ref[] = [
+            { key: 'object', names: OBJECT, control: ['webhook', 'object'] },
+            { key: 'objectName', names: OBJECT, control: ['tool', 'objectName'] },
+            { key: 'objects', names: OBJECT, control: ['permission', 'objects'] },
+            { key: 'targetObject', names: OBJECT, control: ['mapping', 'targetObject'] },
+            { key: 'requiresObject', names: OBJECT, control: ['app', 'navigation[].requiresObject'] },
+            { key: 'reference', names: OBJECT, control: ['field', 'reference'] },
+            // A cube's base: a bare name is read as the cube's object; the
+            // members' `sql` are columns of it, not a second base.
+            { key: 'sql', at: /^sql$/, on: ['analytics_cube'], names: OBJECT, control: ['analytics_cube', 'sql'] },
+            { key: 'name', at: /^joins\{\*\}\.name$/, on: ['analytics_cube'], names: 'analytics_cube', control: ['analytics_cube', 'joins{*}.name'] },
+            { key: 'skills', names: 'skill', control: ['agent', 'skills'] },
+            { key: 'context', names: 'ai_context', control: ['skill', 'context'] },
+            { key: 'tools', names: 'tool', control: ['skill', 'tools'] },
+            { key: 'permissionSets', names: 'permission', control: ['position', 'permissionSets'] },
+            { key: 'permissionSet', names: 'permission', control: ['book', 'audience.permissionSet'] },
+            { key: 'value', at: /^members\[\]\.value$/, on: ['queue'], names: 'position', control: ['queue', 'members[].value'] },
+            { key: 'dataset', names: 'dataset', control: ['report', 'dataset'] },
+            { key: 'mapping', names: 'mapping', control: ['job', 'pull.mapping'] },
+            { key: 'doc', names: 'doc', control: ['book', 'groups[].pages[].doc'] },
+            { key: 'picklist', names: 'picklist', control: ['field', 'picklist'] },
+            { key: 'extend', on: ['picklist_extension'], names: 'picklist', control: ['picklist_extension', 'extend'] },
+            { key: 'datasource', names: 'datasource', control: ['external_catalog', 'datasource'] },
+            { key: 'connector', names: 'connector', control: ['datasource', 'external.connector'] },
+        ];
+
+        // The listed item's schema. `object_extension` and the unregistered
+        // kinds are read from their own schemas; `data` is the stack's seed
+        // datasets, the `seed` shape. `package` has none here: its listed item
+        // is the registry record that wraps its manifest (it is unruled).
+        const schemaOf = (type: string): z.ZodType | undefined => {
+            if (type === 'object_extension') return ObjectExtensionSchema as unknown as z.ZodType;
+            if (type === 'picklist_extension') return PicklistExtensionSchema as unknown as z.ZodType;
+            if (type === 'external_catalog') return ExternalCatalogSchema as unknown as z.ZodType;
+            return getMetadataTypeSchema(type === 'data' ? 'seed' : type);
+        };
+        const pathsOf = (type: string): string[] => {
+            const schema = schemaOf(type);
+            if (!schema) return [];
             const root: any = z.toJSONSchema(schema, { unrepresentable: 'any', io: 'input' });
             const defs: Record<string, any> = root.$defs ?? {};
-            const hits = new Set<string>();
+            const out = new Set<string>();
             const seen = new Set<string>();
             const walk = (n: any, path: string, depth: number): void => {
                 if (!n || typeof n !== 'object' || depth > 14) return;
@@ -243,29 +297,77 @@ describe('[#39708] a type no key of whose items names an object refuses ?object=
                 if (n.additionalProperties && typeof n.additionalProperties === 'object') walk(n.additionalProperties, `${path}{*}`, depth + 1);
                 for (const [k, v] of Object.entries(n.properties ?? {})) {
                     const at = path ? `${path}.${k}` : k;
-                    if (BINDING_KEYS.test(k)) hits.add(at);
+                    out.add(at);
                     walk(v, at, depth + 1);
                 }
             };
             walk(root, '', 0);
-            return [...hits];
+            return [...out];
         };
-        const refused = DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type)
-            .filter((type) => metaListFilterNotServedRefusal(type, { object: 'lead' }) !== undefined);
-        // Control: the walk sees a binding where one is declared.
-        expect(bindingPaths(getMetadataTypeSchema('job')!)).toContain('pull.mapping');
-        expect(bindingPaths(getMetadataTypeSchema('app')!)).toContain('navigation[].objectName');
-        expect(refused).toContain('agent');
-        const binding = refused
-            .filter((type) => type !== 'object')
-            .flatMap((type) => { const s = getMetadataTypeSchema(type); return s ? bindingPaths(s).map((p) => `${type}: ${p}`) : []; });
-        expect(binding).toEqual([]);
+        const lastKey = (path: string): string => path.split('.').pop()!.replace(/(\[\]|\{\*\})+$/, '');
+        const matches = (ref: Ref, type: string, path: string): boolean =>
+            (!ref.on || ref.on.includes(type)) && (ref.at ? ref.at.test(path) : lastKey(path) === ref.key);
+        /** The references `type`'s items make: `path → names`. */
+        const referencesOf = (type: string): Array<[string, string]> =>
+            pathsOf(type).flatMap((path) => REFERENCES.filter((r) => matches(r, type, path)).map((r) => [path, r.names] as [string, string]));
+        /** How `type`'s items reach an object (`a.b → type: c → (object)`), or `undefined`; no hop limit. */
+        const reach = (type: string, visiting: ReadonlySet<string> = new Set()): string | undefined => {
+            if (visiting.has(type)) return undefined;
+            for (const [path, names] of referencesOf(type)) {
+                if (names === OBJECT) return `${path} → ${OBJECT}`;
+                const further = reach(names, new Set([...visiting, type]));
+                if (further) return `${path} → ${names}: ${further}`;
+            }
+            return undefined;
+        };
+        const universe = [...new Set([
+            ...DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type), ...Object.values(PLURAL_TO_SINGULAR),
+            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...META_LIST_OBJECT_FILTER_UNRULED, 'package',
+        ])].sort();
+        const refused = universe.filter((type) => metaListFilterNotServedRefusal(type, { object: 'lead' }) !== undefined);
+
+        it('control: each reference key is declared where the table says (no entry is a key no schema carries)', () => {
+            const undeclared = REFERENCES
+                .filter((r) => !pathsOf(r.control[0]).some((path) => path === r.control[1] && matches(r, r.control[0], path)))
+                .map((r) => `${r.key} (${r.control.join(': ')})`);
+            expect(undeclared).toEqual([]);
+        });
+
+        it('control: the walk follows a reference through other items, with no hop limit', () => {
+            expect(reach('job')).toBe(`pull.mapping → mapping: targetObject → ${OBJECT}`);
+            expect(reach('agent')).toMatch(/^skills → skill: /);
+            expect(reach('queue')).toMatch(/^members\[\]\.value → position: permissionSets → permission: /);
+            expect(reach('analytics_cube')).toBe(`sql → ${OBJECT}`);
+        });
+
+        it('every refused type but object has a schema here, and its items reach no object', () => {
+            expect(refused.filter((type) => type !== 'object' && !schemaOf(type))).toEqual([]);
+            const reaching = refused
+                .filter((type) => type !== 'object')
+                .map((type) => [type, reach(type)] as const)
+                .filter(([, how]) => how !== undefined)
+                .map(([type, how]) => `${type}: ${how}`);
+            expect(reaching).toEqual([]);
+        });
+
+        it('the refusing arm is these types (a type added to it is read through this guard first)', () => {
+            expect(refused).toEqual([
+                'capability', 'connector', 'datasource', 'doc', 'email_template', 'external_catalog', 'object',
+                'picklist', 'picklist_extension',
+            ]);
+        });
+
+        it('every unruled type with a schema here reaches an object through the same table (no type is unruled for nothing)', () => {
+            const unreached = [...META_LIST_OBJECT_FILTER_UNRULED]
+                .filter((type) => schemaOf(type) !== undefined && reach(type) === undefined);
+            expect(unreached).toEqual([]);
+        });
     });
 
     it('control: the list without the parameter is still served', async () => {
-        const answer = await list('agent');
+        const answer = await list('doc');
         expect({ status: answer.status, names: answer.names, storeRead: answer.storeRead })
-            .toEqual({ status: 200, names: ['helper'], storeRead: true });
+            .toEqual({ status: 200, names: ['guide'], storeRead: true });
     });
 });
 
@@ -304,9 +406,12 @@ describe('[#39708] unruled types answer ?object= as before, and the existing ste
     // Each of these items reaches an object, but not at one key of the listed
     // item, so the list neither narrows nor refuses: an app names one per
     // navigation item; a field row's object is on the stored row's name, which
-    // a row whose body states its column name is not listed under; a pull job
-    // and a skill reach theirs through another item (a mapping, a context pack).
-    for (const type of ['app', 'field', 'job', 'skill']) {
+    // a row whose body states its column name is not listed under; a cube
+    // names its base in `sql`, a table or a statement; a package's manifest
+    // carries seed datasets; a pull job, a skill, an agent, a position, a queue
+    // and a book reach theirs through other items (a mapping, a context pack,
+    // skills, permission sets, positions).
+    for (const type of ['agent', 'analytics_cube', 'app', 'book', 'field', 'job', 'package', 'position', 'queue', 'skill']) {
         it(`GET /meta/${type}?object=lead answers every ${type}, as it did, and reads the list`, async () => {
             const answer = await list(type, { object: 'lead' });
             expect({ status: answer.status, names: answer.names, storeRead: answer.storeRead })

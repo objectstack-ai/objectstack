@@ -20,16 +20,22 @@
  *     type spells the same way ({@link META_LIST_OBJECT_BINDINGS}, plus `view`
  *     and `form`, whose steps the chain keeps): `?object=NAME` keeps the items
  *     bound to that object. An item that binds none is not one of its items.
- *  2. **unruled** — its items reference objects, but not ONE at one key of
- *     the listed item ({@link META_LIST_OBJECT_FILTER_UNRULED}): what "the
- *     items of object X" means there is a decision this card does not take (a
- *     hook names one object, several, or the `'*'` wildcard; an app names one
- *     per navigation item; a report reaches its object through its dataset,
- *     a read of another item). The parameter is left as it was on these types,
- *     neither read nor refused, until that is ruled.
- *  3. **refused** — every other type: no key of its items names an object (an
- *     `object` item IS an object; a cube names its base table in raw SQL), so
- *     no object name could narrow the list. `400 VALIDATION_ERROR`
+ *  2. **unruled** — its items reach objects, but not ONE at one key of the
+ *     listed item ({@link META_LIST_OBJECT_FILTER_UNRULED}): what "the items
+ *     of object X" means there is a decision this card does not take (a hook
+ *     names one object, several, or the `'*'` wildcard; an app names one per
+ *     navigation item; a cube names its base in `sql`, a table or a
+ *     statement; a package's manifest carries seed datasets bound to objects;
+ *     a report, a skill, an agent, a book, a position or a queue reaches its
+ *     objects through other items it names, at any depth: a dataset, a
+ *     context pack, skills, permission sets, positions). The parameter is
+ *     left as it was on these types, neither read nor refused, until that is
+ *     ruled.
+ *  3. **refused** — every other type: no key of its items names an object,
+ *     and no item they name reaches one, at any depth (the package an item
+ *     belongs to is not a binding: every item has one), so no object name
+ *     could narrow the list. The `object` list is refused too: each of its
+ *     items IS an object. `400 VALIDATION_ERROR`
  *     ({@link metaListFilterNotServedRefusal}), before any read, with a reason
  *     that is true of the type ({@link metaListObjectFilterRefusalReason}).
  *
@@ -73,16 +79,29 @@ export const META_LIST_OBJECT_BINDINGS: Readonly<Record<string, readonly string[
 });
 
 /**
- * [#39708] The list types whose items reference objects, but not one object at
- * one key, so what `?object=NAME` should keep there is not ruled. The parameter
- * is neither read nor refused on them (the answer they gave before this card),
- * so a ruling either way is a change of its own, not a reversal of a refusal.
+ * [#39708] The list types whose items reach objects, but not one object at one
+ * key of the listed item, so what `?object=NAME` should keep there is not
+ * ruled. A type whose items reach an object through other items they name
+ * counts here, at any depth: filtering it needs a read of those items, which
+ * this card does not add. The parameter is neither read nor refused on them
+ * (the answer they gave before this card), so a ruling either way is a change
+ * of its own, not a reversal of a refusal.
  *
+ *  - `agent` — an agent names its skills (`skills`), each of which reaches
+ *    objects through its context pack and its tools: a read of other items;
+ *  - `analytics_cube` — a cube names its base in `sql`: a table, which the
+ *    analytics service reads as the cube's object when it is a bare name, or a
+ *    statement; its `joins` reach other cubes and their objects. Which cubes
+ *    are an object's (the base alone, or the joined ones too; a statement
+ *    base) is not ruled;
  *  - `api` — only an `object_operation` endpoint names an object
  *    (`objectParams.object`); a `flow` endpoint reaches one through its flow;
  *  - `app` — each object navigation item names its own object
  *    (`objectName`, under `navigation` and under each area's `navigation`),
  *    so an app names none, one or many;
+ *  - `book` — a book's audience may name a permission set
+ *    (`audience.permissionSet`), which grants on objects: a read of another
+ *    item;
  *  - `dashboard` — each widget binds its own object or dataset;
  *  - `field` — a field row is named `object.field`, but the listed item
  *    carries that name only when its body states none: a row whose body
@@ -93,7 +112,14 @@ export const META_LIST_OBJECT_BINDINGS: Readonly<Record<string, readonly string[
  *  - `hook` — `object` names one object, several, or the `'*'` wildcard;
  *  - `job` — a pull job names a mapping (`pull.mapping`), which binds the
  *    object (`targetObject`): a read of another item; other jobs bind none;
+ *  - `package` — a package's manifest may carry seed datasets, each bound to
+ *    an object (`manifest.data[].object`): which packages are an object's is
+ *    not ruled;
  *  - `permission` — a set grants on many objects (`objects`);
+ *  - `position` — a position names the permission sets it distributes
+ *    (`permissionSets`), which grant on objects: a read of other items;
+ *  - `queue` — a queue's members name positions (`members[].value`), which
+ *    name permission sets that grant on objects: a read of other items;
  *  - `report` — bound to a dataset, which binds the object: a read of another
  *    item;
  *  - `skill` — a skill names its context pack (`context`, an `ai_context`),
@@ -102,20 +128,18 @@ export const META_LIST_OBJECT_BINDINGS: Readonly<Record<string, readonly string[
  *  - `translation` — a bundle carries the labels of many objects.
  */
 export const META_LIST_OBJECT_FILTER_UNRULED: ReadonlySet<string> = Object.freeze(new Set([
-    'api', 'app', 'dashboard', 'field', 'flow', 'hook', 'job', 'permission', 'report', 'skill', 'translation',
+    'agent', 'analytics_cube', 'api', 'app', 'book', 'dashboard', 'field', 'flow', 'hook', 'job', 'package',
+    'permission', 'position', 'queue', 'report', 'skill', 'translation',
 ])) as ReadonlySet<string>;
 
 /**
  * [#39708] Why `?object=` cannot narrow a refused type's list, where the
  * general reason ("no key of its items names an object") would not be true of
- * it: an `object` item is an object itself, and a cube names its base table or
- * statement in raw SQL.
+ * it: an `object` item is an object itself.
  */
 const OBJECT_FILTER_REFUSAL_REASONS: Readonly<Record<string, string>> = Object.freeze({
     object: 'each item is an object itself, not an item bound to one, so no object name could narrow it. '
         + 'To read one object\'s definition, send ?names=NAME.',
-    analytics_cube: 'a cube names its base table or statement in raw SQL (`sql`), not at a key the list reads as an '
-        + 'object, so no object name could narrow it.',
 });
 
 /** The reason `?object=` cannot narrow `metaType`'s list, true of that type (FOLDED, singular). */
