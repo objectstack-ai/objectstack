@@ -19,6 +19,8 @@ import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
 import { SchemaRegistry, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { createMemoryI18n } from '@objectstack/core';
+import { ApprovalsTranslations } from './translations/index.js';
 
 // [#29604] A pass-through spy on the ADR-0105 D9 read filter, so one describe
 // below can make it reject. Every other case runs the real filter through it.
@@ -2184,6 +2186,52 @@ describe('ApprovalService (node era)', () => {
     // wrong sort key it compared against reminder #1 (now >4h old) and let
     // unlimited reminders through.
     await expect(localSvc.remind(req.id, { actorId: 'u1' }, CTX)).rejects.toThrow(/THROTTLED/);
+  });
+
+  // The throttle refusal names the wait in the submitter's language: the
+  // thrown error's `userMessage` (the REST door carries it to the wire), the
+  // `message` keeping its English. The wait is counted from the newest
+  // reminder and the cool-down the throttle tests, rounded up to a minute.
+  it('remind: the throttle refusal carries the wait in the reader\'s language as its userMessage', async () => {
+    const i18n = createMemoryI18n();
+    for (const [locale, data] of Object.entries(ApprovalsTranslations)) {
+      i18n.loadTranslations(locale, data as Record<string, unknown>);
+    }
+    let nowMs = baseTime;
+    const localSvc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(nowMs) },
+      i18nServiceSource: () => i18n,
+    });
+    const refusalOf = (requestId: string, context: any): Promise<any> =>
+      localSvc.remind(requestId, { actorId: 'u1' }, context).then(
+        () => { throw new Error('expected a refusal'); }, (err) => err);
+    const req = await localSvc.openNodeRequest(openInput(['u9']), CTX);
+    await localSvc.remind(req.id, { actorId: 'u1' }, CTX);
+
+    // 55 min 30 s after the reminder: 3 h 4 min 30 s left, read as 3 h 5 min.
+    nowMs += 55 * 60_000 + 30_000;
+    const zh = await refusalOf(req.id, { ...CTX, locale: 'zh-CN' });
+    expect(zh.message).toBe('THROTTLED: a reminder was already sent recently');
+    expect(zh.userMessage).toBe('此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。');
+    // The console sends its language tag, which the bundle answers too.
+    expect((await refusalOf(req.id, { ...CTX, locale: 'zh-Hans' })).userMessage)
+      .toBe('此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。');
+    // CONTROL: an English reader, and a caller who asked in no language.
+    const english = 'A reminder for this request was already sent recently. You can send the next one in 3 h 5 min.';
+    expect((await refusalOf(req.id, { ...CTX, locale: 'en' })).userMessage).toBe(english);
+    expect((await refusalOf(req.id, CTX)).userMessage).toBe(english);
+
+    // On the hour, and under one: whole hours, then minutes alone.
+    nowMs = baseTime + REMIND_COOLDOWN_MS - 2 * 60 * 60_000;
+    expect((await refusalOf(req.id, CTX)).userMessage)
+      .toBe('A reminder for this request was already sent recently. You can send the next one in 2 h.');
+    nowMs = baseTime + REMIND_COOLDOWN_MS - 1;
+    expect((await refusalOf(req.id, { ...CTX, locale: 'zh-CN' })).userMessage)
+      .toBe('此请求刚刚已发送过催办。1 分钟后可再次催办。');
+    // The cool-down over, the reminder goes out.
+    nowMs = baseTime + REMIND_COOLDOWN_MS;
+    await expect(localSvc.remind(req.id, { actorId: 'u1' }, CTX)).resolves.toMatchObject({ request: { id: req.id } });
   });
 
   it('remind: only the submitter may nudge', async () => {
