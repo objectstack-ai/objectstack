@@ -327,10 +327,11 @@ export interface ExpressionRefusalParams {
    * operator, always an ordering (`<` `<=` `>` `>=`) — an equality of a date
    * field with text is never served this code (#38959 remainder (b));
    * `operands` are its operand types as the Timestamp typing spells them
-   * (`google.protobuf.Timestamp > string`); and `reference` is its text counterpart as written, present only where that
-   * counterpart is a text field read (`record.title`, an index read by its
-   * member spelling, a bare `title` in a flow condition) — absent for computed
-   * text (`isoDate(today())`), whatever other text field the source reads.
+   * (`google.protobuf.Timestamp > string`); and `reference` is its text
+   * counterpart as written, present only where that counterpart is a text
+   * field read (`record.title`, an index read by its member spelling, a bare
+   * `title` in a flow condition) — absent for computed text
+   * (`isoDate(today())`), whatever other text field the source reads.
    * Served under the `type-mismatch*` codes until this code gave the sentence
    * its own name.
    */

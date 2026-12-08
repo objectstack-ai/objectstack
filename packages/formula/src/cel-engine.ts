@@ -1059,9 +1059,9 @@ const EQUALITY_OPS: ReadonlySet<string> = new Set(['==', '!=']);
  * does not reach it. `keepEqualities: true` keeps them as before, for the flow
  * value envelope's stand-down alone (`throughEquality: false`,
  * {@link firstTypeMismatch}): a mismatch it finds stands that check down, so
- * dropping one would refuse a value that registers today. Each operand's type is read off `env` (the
- * date-text typing the caller confirmed against) by checking that operand on
- * its own. [#38959] An operand that reads a variable an enclosing macro binds
+ * dropping one would refuse a value that registers today. Each operand's
+ * type is read off `env` (the date-text typing the caller confirmed against)
+ * by checking that operand on its own. [#38959] An operand that reads a variable an enclosing macro binds
  * (`all`, `exists`, `exists_one`, `map`, `filter`) proves nothing on its own
  * — in a flattened condition it checks as `dyn`, in record scope not at all —
  * so the variable is read as what it ranges over: an element of the macro's
@@ -1082,7 +1082,11 @@ const EQUALITY_OPS: ReadonlySet<string> = new Set(['==', '!=']);
  *
  * The FIRST kept comparison in source order is the one reported: the walk
  * stops there (`record.due_date < record.notes && record.due_date >
- * record.title` names `<` and `record.notes`).
+ * record.title` names `<` and `record.notes`). With `keepEqualities` that is
+ * the first kept comparison of EITHER kind, an ordering or an equality, so an
+ * equality ahead of an ordering is the one reported there
+ * (`record.due_date == record.title && record.due_date < record.notes` names
+ * `==`); without it no equality is kept, so only orderings are reported.
  */
 function comparesDateTextAgainstUndeclared(
   source: string,

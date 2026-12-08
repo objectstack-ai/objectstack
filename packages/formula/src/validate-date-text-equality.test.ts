@@ -119,6 +119,40 @@ describe('a date equated with text validates beside any other shape (#38959 rema
     },
   );
 
+  /**
+   * L2 S1 on PR #40483: a bare equality written first in a mixed-spelling flow
+   * condition no longer ends the check, so the record-root pass judges the
+   * tail as it judges it alone. The prefix is clean on its own.
+   */
+  const PREFIX = "due_date == title && due_date < '2026-01-01' && ";
+
+  it.each(
+    FLOW_SITES.map(([site, hint], i) => [site, hint, (['error', 'error', 'warning', 'error'] as const)[i]] as const),
+  )('at %s row 1 (a record-root date ordered against a text field) takes the finding the tail takes alone (L2 S1)', (_site, hint, grade) => {
+    const tail = 'record.due_date < record.notes';
+    const got = findings(PREFIX + tail, hint);
+    expect(got).toEqual(findings(tail, hint));
+    const graded = grade === 'error' ? got.errors : got.warnings;
+    expect([...got.errors, ...got.warnings]).toHaveLength(1);
+    expect(graded).toHaveLength(1);
+    expect(graded[0]).toMatchObject({ code: 'date-text-ordering', params: { operator: '<', reference: 'record.notes' } });
+    // The run answers it: the ordering compares the text.
+    expect(run(PREFIX + tail).ok).toBe(true);
+  });
+
+  it.each(FLOW_SITES)('at %s row 3 (text arithmetic, a boolean ordered against a number) takes the finding the tail takes alone (L2 S1)', (_site, hint) => {
+    const withBool: ExprSchemaHint = { ...hint, fields: [...fields, 'done'], fieldTypes: { ...fieldTypes, done: 'boolean' } };
+    for (const tail of ['record.title - 5 > 0', 'record.done > 5']) {
+      const alone = findings(tail, withBool);
+      expect([...alone.errors, ...alone.warnings].map((e) => e.code), tail).toEqual([expect.stringMatching(/^type-mismatch/)]);
+      expect(findings(PREFIX + tail, withBool), tail).toEqual(alone);
+      // The run faults on the tail once the conjunction reaches it.
+      const reach = { ...ROW, due_date: '2025-12-01', title: '2025-12-01', done: true };
+      const out = celEngine.evaluate({ dialect: 'cel', source: PREFIX + tail }, { extra: { ...reach, record: reach } });
+      expect(out.ok, tail).toBe(false);
+    }
+  });
+
   it('CONTROL: a flow value envelope keeps its stand-down answer, unchanged by this change', () => {
     // The envelope stands down where its earlier typing finds a mismatch; an
     // equality kept there still counts as one, so a value that registers and
