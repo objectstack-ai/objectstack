@@ -613,6 +613,7 @@ const en = {
       genericBody: "The notification's own text",
       genericTopic: 'The topic it was sent under',
       genericPayload: 'Any other value its topic sends, by its key',
+      senderAvatar: 'In an HTML email, the picture of the person who acted. Empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it.',
     },
     quietHours: {
       timeZone: 'Time zone',

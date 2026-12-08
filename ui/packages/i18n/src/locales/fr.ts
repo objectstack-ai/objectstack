@@ -435,6 +435,7 @@ const fr = {
       genericBody: "Le texte propre de la notification",
       genericTopic: "Le sujet sous lequel elle a été envoyée",
       genericPayload: "Toute autre valeur envoyée par son sujet, par sa clé",
+      senderAvatar: "Dans un e-mail HTML, la photo de la personne qui a agi. Vide ailleurs, si personne n'a agi ou si sa photo ne convient pas, et pour un destinataire qui ne peut pas la voir.",
     },
     quietHours: {
       timeZone: "Fuseau horaire",

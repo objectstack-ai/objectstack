@@ -440,6 +440,7 @@ const es = {
       genericBody: "El texto propio de la notificación",
       genericTopic: "El tema con el que se envió",
       genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
+      senderAvatar: "En un correo HTML, la foto de la persona que actuó. Vacío en cualquier otro lugar, si nadie actuó o su foto no es apta, y para un destinatario que no puede verla.",
     },
     quietHours: {
       timeZone: "Zona horaria",

@@ -431,6 +431,7 @@ const ko = {
       genericBody: '알림 자체의 본문',
       genericTopic: '전송에 사용된 주제',
       genericPayload: '이 주제가 보내는 그 밖의 값(키 이름으로 지정)',
+      senderAvatar: 'HTML 이메일에서는 작업한 사람의 프로필 사진입니다. 그 밖의 곳, 작업한 사람이 없거나 사진이 조건에 맞지 않을 때, 볼 수 없는 수신자에게는 비어 있습니다.',
     },
     quietHours: {
       timeZone: "시간대",

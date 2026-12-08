@@ -431,6 +431,7 @@ const ja = {
       genericBody: "通知自体の本文",
       genericTopic: "送信に使われたトピック",
       genericPayload: "このトピックが送るその他の値（キー名で指定）",
+      senderAvatar: "HTML メールでは、操作した人のアバター。それ以外の場所、操作した人がいない・画像が条件に合わない場合、閲覧できない受信者には空になります。",
     },
     quietHours: {
       timeZone: "タイムゾーン",
