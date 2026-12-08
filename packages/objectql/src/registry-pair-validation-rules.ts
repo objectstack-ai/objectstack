@@ -76,3 +76,126 @@ export function reportHeldPairRules(
     );
   }
 }
+
+/**
+ * [ruling 7411414171 (B); #39738] One validation rule of a served object, as
+ * the fold that serves it decided: the package whose rule it is, and whether
+ * it runs. `active`: the rule is in the served `validations` (its own
+ * `active: false` aside, which is the rule's switch, not this). `held`: a
+ * `.custom` package's copy under a name a package ships ({@link
+ * packageRuleHoldersOf}); the fold left it out, so it does not run, and
+ * `heldBy` names the package whose rule runs under that name.
+ */
+export interface ValidationRuleProvenance {
+  readonly name: string;
+  /** The package that contributes the rule; absent when its contributor names none. */
+  readonly packageId?: string;
+  readonly state: 'active' | 'held';
+  /** `held` only: the package whose rule runs under the name; absent when its contributor names none. */
+  readonly heldBy?: string;
+}
+
+/**
+ * [#39738] What the fold did with each rule name, recorded as it merges:
+ * which contributor's rule a name ends on, and which `.custom` copies it left
+ * out. Filled by {@link noteFoldedRules} with the same `packaged` set the merge
+ * is handed, so the record and the served `validations` are one decision.
+ */
+export interface FoldedRuleLedger {
+  readonly owners: Map<string, string | undefined>;
+  readonly held: Map<string, ValidationRuleProvenance>;
+  /** Whether any `extend` contributor was folded: without one, every served rule is the owner's. */
+  extended: boolean;
+}
+
+export function newFoldedRuleLedger(): FoldedRuleLedger {
+  return { owners: new Map(), held: new Map(), extended: false };
+}
+
+/**
+ * [#39738] Record one `extend` contributor's rules as the merge takes them
+ * (`mergeValidationsByName`): a rule of a name in `packaged` (handed only for a
+ * `.custom` layer, as the merge is) is held; any other ends the name on this
+ * contributor, a later layer's rule replacing an earlier one's (D9.2a).
+ */
+export function noteFoldedRules(
+  ledger: FoldedRuleLedger,
+  contrib: ObjectContributor,
+  packaged: ReadonlyMap<string, string | undefined> | undefined,
+): void {
+  ledger.extended = true;
+  const rules = contrib.definition?.validations;
+  if (!Array.isArray(rules)) return;
+  for (const rule of rules) {
+    const name = validationRuleName(rule);
+    if (name === undefined) continue;
+    if (packaged?.has(name)) {
+      const holder = packaged.get(name);
+      ledger.held.set(name, {
+        name,
+        ...(contrib.packageId === undefined ? {} : { packageId: contrib.packageId }),
+        state: 'held',
+        ...(holder === undefined ? {} : { heldBy: holder }),
+      });
+    } else {
+      ledger.owners.set(name, contrib.packageId);
+    }
+  }
+}
+
+/**
+ * The served objects whose rules more than one package folds, each with its
+ * rules' provenance. Keyed on the served body's identity, as the related-list
+ * arrangement is (`registry-custom-arrangement.ts`), so a fold of other
+ * contributors (a package's own export layer) answers for itself and an entry
+ * leaves with the body it describes.
+ */
+const servedRuleProvenance = new WeakMap<object, readonly ValidationRuleProvenance[]>();
+
+/**
+ * [#39738] Record, once per served body, each served rule with the package it
+ * ends on (a name no `extend` contributor folded is the owner's, `ownerPackageId`),
+ * then each held copy. Nothing is recorded when no `extend` contributor was
+ * folded: every served rule is then the owner's, and the read says so by
+ * carrying no decoration.
+ */
+export function rememberValidationRuleProvenance(
+  served: unknown,
+  ledger: FoldedRuleLedger,
+  ownerPackageId: string | undefined,
+): void {
+  if (!ledger.extended || typeof served !== 'object' || served === null) return;
+  const out: ValidationRuleProvenance[] = [];
+  const rules = (served as { validations?: unknown }).validations;
+  const seen = new Set<string>();
+  for (const rule of Array.isArray(rules) ? rules : []) {
+    const name = validationRuleName(rule);
+    if (name === undefined || seen.has(name)) continue;
+    seen.add(name);
+    const packageId = ledger.owners.has(name) ? ledger.owners.get(name) : ownerPackageId;
+    out.push({ name, ...(packageId === undefined ? {} : { packageId }), state: 'active' });
+  }
+  out.push(...ledger.held.values());
+  if (out.length > 0) servedRuleProvenance.set(served, out);
+}
+
+/** [#39738] A served body's rule provenance, or `undefined` when no `extend` contributor folds the object. */
+export function validationRuleProvenanceOf(served: unknown): readonly ValidationRuleProvenance[] | undefined {
+  return typeof served === 'object' && served !== null ? servedRuleProvenance.get(served) : undefined;
+}
+
+/**
+ * [#39738] The body of `SchemaRegistry#getValidationRuleProvenance`: the
+ * provenance the served fold of `name` recorded ({@link
+ * rememberValidationRuleProvenance}), read off the served fold's own body so
+ * this answer and the served `validations` cannot disagree. Accepts a short
+ * name or an FQN, as `getObject` does.
+ */
+export function getValidationRuleProvenance(
+  this: { resolveObjectKey(name: string): string | undefined; resolveObject(fqn: string): unknown },
+  name: string,
+): ValidationRuleProvenance[] | undefined {
+  const fqn = this.resolveObjectKey(name);
+  const provenance = fqn === undefined ? undefined : validationRuleProvenanceOf(this.resolveObject(fqn));
+  return provenance === undefined ? undefined : provenance.map((entry) => ({ ...entry }));
+}

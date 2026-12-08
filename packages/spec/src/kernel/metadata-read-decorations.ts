@@ -49,6 +49,14 @@
  *    `RelatedListsArrangement` in `@objectstack/spec/data`). Derived from the
  *    packages that extend the object at read time, so a copy saved into a
  *    body would outlive the `.custom` arrangement it describes.
+ *  - `_validationRuleProvenance` — on a served `object` read that some package
+ *    extends, each served validation rule with the package the registry fold
+ *    took it from (`{ name, packageId, state: 'active' }`), then each paired
+ *    `.custom` copy the fold holds because a package ships a rule under its
+ *    name (`{ name, packageId, state: 'held', heldBy }`, the copy does not
+ *    run). Absent when no package extends the object: every served rule is
+ *    then the owner's. Derived from the packages that fold the object at read
+ *    time, so a copy saved into a body would outlive the fold it describes.
  *
  * Deliberately NOT members, though they share the underscore spelling: the
  * ADR-0010 protection envelope (`_lock`, `_lockReason`, `_lockSource`,
@@ -57,7 +65,7 @@
  * legitimately carries and merges, and the closed metadata schemas allowlist
  * them precisely so a served document keeps its provenance on re-parse.
  */
-export const METADATA_READ_DECORATIONS = ['_diagnostics', '_draft', '_withheldFields', '_relatedListsArrangement'] as const;
+export const METADATA_READ_DECORATIONS = ['_diagnostics', '_draft', '_withheldFields', '_relatedListsArrangement', '_validationRuleProvenance'] as const;
 
 /** Union of the keys in {@link METADATA_READ_DECORATIONS}. */
 export type MetadataReadDecoration = (typeof METADATA_READ_DECORATIONS)[number];

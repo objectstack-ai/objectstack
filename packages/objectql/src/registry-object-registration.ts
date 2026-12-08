@@ -58,7 +58,7 @@ import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
-import { packageRuleHoldersOf, reportHeldPairRules } from './registry-pair-validation-rules.js';
+import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
 import { recordUnitSummaryRefusal } from './record-unit-aggregate-door.js';
@@ -937,6 +937,8 @@ export class ObjectRegistrationFacet {
     // object: a `.custom` package's extension never replaces or switches off
     // one of them. Computed once, over the contributors, as the sets above are.
     const packaged = packageRuleHoldersOf(contributors);
+    // [#39738] …and which package each served rule ends on, recorded as the merge takes it.
+    const ruleLedger = newFoldedRuleLedger();
     // [#28835] Each extension's `fields` as the merge took them, in fold order.
     const folded: FoldedExtensionFields[] = [];
     for (const contrib of contributors) {
@@ -965,6 +967,7 @@ export class ObjectRegistrationFacet {
         const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
         merged = mergeObjectDefinitions(merged, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
         if (customerLayer) reportHeldPairRules.call(this, String(baseDefinition.name ?? extension.name ?? ''), contrib, packaged);
+        noteFoldedRules(ruleLedger, contrib, customerLayer ? packaged : undefined);
         // [#28809] …and the same judge once more, over the admitted patches
         // against the owner's fields as MERGED, which only names: an admitted
         // option an earlier layer left out (an extension's `fields`
@@ -1020,6 +1023,8 @@ export class ObjectRegistrationFacet {
     // …and what the `.custom` tab list says that `relatedLists` cannot travels
     // beside the body it describes ({@link getRelatedListsArrangement}).
     rememberRelatedListsArrangement(served, arranged.relatedLists);
+    // [#39738] …and so does each served rule's package (`getValidationRuleProvenance`).
+    rememberValidationRuleProvenance(served, ruleLedger, contributors.find((c) => c.ownership === 'own')?.packageId);
     return served;
   }
 

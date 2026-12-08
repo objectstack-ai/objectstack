@@ -49,6 +49,7 @@ import type { PrereadActiveRows } from './protocol-meta-item-reads.js';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { RELATED_LISTS_ARRANGEMENT_DECORATION, type RelatedListsArrangement } from '@objectstack/spec/data';
+import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
@@ -906,14 +907,50 @@ export function withRelatedListsArrangementDecoration(registry: unknown, item: u
     };
 }
 
+/** [#39738] The served object read's validation-rule provenance key, one of `METADATA_READ_DECORATIONS`. */
+const VALIDATION_RULE_PROVENANCE_DECORATION = '_validationRuleProvenance' satisfies MetadataReadDecoration;
+
+/**
+ * [#39738, ruling 7411414171 (B)] `item` with the served object read's
+ * `_validationRuleProvenance` decoration: each served validation rule with
+ * the package it is folded from and `state: 'active'`, then each `.custom`
+ * copy the fold holds (`state: 'held'`, `heldBy` the package whose rule runs
+ * under its name), as `SchemaRegistry.getValidationRuleProvenance` answers.
+ * `item` itself when no package extends the object (every served rule is
+ * then the owner's), or when the registry cannot answer.
+ *
+ * Why it is served: which package a served rule comes from, and that a
+ * customer's copy does not run, are decisions of the registry fold. A console
+ * that compared rule bodies to guess them answered wrong for a copy identical
+ * to the package's rule and for an extender's rule; it reads this instead.
+ *
+ * A read decoration (`METADATA_READ_DECORATIONS`, `@objectstack/spec`), on the
+ * faces {@link withWithheldFieldsDecoration} is stamped on and no other.
+ */
+export function withValidationRuleProvenanceDecoration(registry: unknown, item: unknown, name?: string): unknown {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const body = item as Record<string, unknown>;
+    const objectName = typeof name === 'string' && name !== '' ? name : body.name;
+    const r = registry as { getValidationRuleProvenance?: (name: string) => unknown[] | undefined } | null | undefined;
+    if (typeof objectName !== 'string' || typeof r?.getValidationRuleProvenance !== 'function') return item;
+    const provenance = r.getValidationRuleProvenance(objectName);
+    if (provenance === undefined) return item;
+    return { ...body, [VALIDATION_RULE_PROVENANCE_DECORATION]: provenance };
+}
+
 /**
  * `item` with every decoration the served object read derives from the
- * registry: {@link withWithheldFieldsDecoration} and
- * {@link withRelatedListsArrangementDecoration}. `item` itself when neither
+ * registry: {@link withWithheldFieldsDecoration},
+ * {@link withRelatedListsArrangementDecoration} and
+ * {@link withValidationRuleProvenanceDecoration}. `item` itself when none
  * applies. The one call of the served by-name read and the served list.
  */
 export function withServedObjectDecorations(registry: unknown, item: unknown, name?: string): unknown {
-    return withRelatedListsArrangementDecoration(registry, withWithheldFieldsDecoration(registry, item, name), name);
+    return withValidationRuleProvenanceDecoration(
+        registry,
+        withRelatedListsArrangementDecoration(registry, withWithheldFieldsDecoration(registry, item, name), name),
+        name,
+    );
 }
 
 /** The body of `ObjectStackProtocolImplementation#readMetaItemFace`; the method's docblock there is its contract. */

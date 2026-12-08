@@ -183,6 +183,7 @@ import { AppsFacet } from './registry-apps.js';
 // [#33949 codemod] Plugins, kinds, shared picklists and reset: the methods of the same names below hand the bodies what they read (`PicklistsHost`).
 import { PicklistsFacet, type StoredPicklistExtensionAnswer, type StoredPicklistExtensionRequest } from './registry-picklists.js';
 import { installSchemaRegistryRevision, schemaRegistryRevisionOf } from './registry-revision.js';
+import { getValidationRuleProvenance, type ValidationRuleProvenance } from './registry-pair-validation-rules.js';
 // [#33949 codemod] The facets' hosts, one per registry, which the static block at the end of the class builds.
 import {
   appsHost, bareNamesHost, itemsHost, namespacesAndClaimsHost, objectRegistrationHost, packageAddressingHost,
@@ -2957,6 +2958,10 @@ export class SchemaRegistry {
 
   getRelatedListsArrangement(name: string): RelatedListsArrangement | undefined { // [ADR-0146 D10] contract: `ObjectRegistrationFacet.getRelatedListsArrangement`
     return ObjectRegistrationFacet.getRelatedListsArrangement.call(objectRegistrationHost.of(this), name);
+  }
+
+  getValidationRuleProvenance(name: string): ValidationRuleProvenance[] | undefined { // [#39738] contract: `getValidationRuleProvenance` in registry-pair-validation-rules.ts
+    return getValidationRuleProvenance.call(objectRegistrationHost.of(this), name);
   }
 
   private withholdDisabledExtensions(contributors: readonly ObjectContributor[], asEnabled?: string): WithheldExtensions | undefined {

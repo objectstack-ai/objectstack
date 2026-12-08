@@ -89,6 +89,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getObjectContributors: 'read',
   getWithheldExtensionFields: 'read',
   getRelatedListsArrangement: 'read',
+  getValidationRuleProvenance: 'read',
   getObjectExtensionsOf: 'read',
   getObjectOwner: 'read',
   getPackagedObjectOwner: 'read',
