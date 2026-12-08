@@ -311,12 +311,12 @@ export function MarkdownEditor(props: RichTextEditorProps) {
     <div ref={containerRef} className={cn(fullHeight && 'flex h-full flex-col')} data-testid={`markdown-editor-${opened.mode}`}>
       <div className="mb-1 flex items-center justify-end gap-2">
         {fallback && (
-          <p id={noticeId} role="note" className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={notice} data-testid="richtext-source-notice">
+          <p id={noticeId} role="note" className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="richtext-source-notice">
             {notice}
           </p>
         )}
         {imageDropped && (
-          <p role="status" className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-testid="markdown-image-dropped">
+          <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="markdown-image-dropped">
             {t('fields.richText.editor.imageDropped', { defaultValue: 'Images are not supported here yet, so the pasted image was left out.' })}
           </p>
         )}
