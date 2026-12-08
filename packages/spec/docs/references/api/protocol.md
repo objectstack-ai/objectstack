@@ -46,6 +46,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **messages** | `({ role: Enum<'system' \| 'user' \| 'assistant' \| 'tool'>; content?: any; parts?: any[] } & Record<string, any>)[]` | ✅ | Conversation messages (at least one) |
 | **context** | `Record<string, any>` | optional | Agent context (app, object, record, …) |
 | **options** | `Record<string, any>` | optional | Request options (model, temperature, …) |
+| **streamRounds** | `boolean` | optional | Streaming only. `true` says the client can take text back: the server may send the text of a round that can call tools as the model writes it, and marks it as narration (`isRoundNarrationPart` in `@objectstack/spec/ai`) when the round goes on to call tools. A server may ignore it; absent or `false`, such a round's text is sent only once it is known to be the answer |
 
 ### Nested Shape: `AiAgentChatRequest.messages[number]`
 
