@@ -621,9 +621,20 @@ function preferenceText(
       value: item.name,
     });
   }
-  if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: item.name });
-  // A registered topic reads as its label beside its value, as a registry item does.
-  return itemText(item);
+  // A registered topic reads as its label beside its value, as a registry
+  // item does. A channel the door labels reads the same way; one it does not
+  // label reads as its name in the reader's language beside its id
+  // (`notificationChannels.<id>`, objectstack#40048), or as its id when the
+  // pack names none. The door's label wins: it is the registrant's own word.
+  const text = list === 'topics' || item.label ? itemText(item) : channelText(item.name, t);
+  if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: text });
+  return text;
+}
+
+/** A notification channel by its name beside its id, or its id when the pack names none. */
+function channelText(id: string, t: (key: string, params?: Record<string, unknown>) => string): string {
+  const name = t(`notificationChannels.${id}`, { defaultValue: id });
+  return name && name !== id ? `${name} (${id})` : id;
 }
 
 interface FillableOption {

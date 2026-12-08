@@ -329,6 +329,14 @@ const ko = {
       enlarge: "{{name}} 확대",
       preview: "이미지 미리보기",
       cropPreview: "이미지 자르기 미리보기",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "이미지 자르기 및 회전",
+      cropDescription: "강조 표시된 상자를 끌어 자를 위치를 조정하세요. 회전 버튼으로 이미지를 90°씩 회전할 수 있습니다.",
+      cropLoading: "이미지 불러오는 중…",
+      cropSize: "자르기: {{width}} × {{height}} px",
+      cropRotation: "회전: {{degrees}}°",
+      cropRotate: "90° 회전",
+      cropApply: "자르기 적용",
       previous: "이전 이미지",
       next: "다음 이미지",
       counter: "{{current}} / {{total}}",
@@ -6194,6 +6202,16 @@ const ko = {
     insecureBody: "이 서버의 주소는 {{address}}입니다. 모바일 앱은 이 주소로 로그인하므로 HTTPS를 사용해야 하며, 코드를 표시하지 않습니다. 서버를 HTTPS로 제공하고 {{setting}}을(를) https:// 주소(예: {{example}})로 설정한 뒤 서버를 다시 시작하세요.",
     unpublishedTitle: "이 서버는 공개 주소를 게시하지 않습니다",
     unpublishedBody: "코드를 표시하지 않습니다. 이 서버는 아직 모바일 앱에 공개 주소를 제공하지 않습니다. 이를 지원하는 버전으로 서버를 업데이트하세요.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "앱 내",
+    email: "이메일",
+    sms: "SMS",
+    push: "푸시",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "알림 설정",

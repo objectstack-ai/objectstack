@@ -59,7 +59,7 @@ export const esES: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: 'Mostrar la foto del remitente a destinatarios externos',
-          help: 'Un correo de notificación muestra la foto de la persona que actuó, incluida en el propio mensaje. Los miembros de la organización siempre la ven; los destinatarios externos solo la ven si esta opción está activada.',
+          help: 'Un correo de notificación muestra la foto de la persona que actuó, incluida en el propio mensaje. Los miembros de la organización la ven siempre que haya una; los destinatarios externos solo la ven si esta opción está activada.',
         },
       },
       actions: {

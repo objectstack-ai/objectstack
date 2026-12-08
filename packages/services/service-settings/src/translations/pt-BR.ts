@@ -50,7 +50,7 @@ export const ptBR: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: 'Mostrar a foto do remetente a destinatários externos',
-          help: 'Um e-mail de notificação mostra a foto da pessoa que agiu, incorporada à mensagem. Membros da organização sempre a veem; destinatários externos só a veem quando esta opção está ativada.',
+          help: 'Um e-mail de notificação mostra a foto da pessoa que agiu, incorporada à mensagem. Membros da organização a veem sempre que houver uma; destinatários externos só a veem quando esta opção está ativada.',
         },
       },
       actions: {

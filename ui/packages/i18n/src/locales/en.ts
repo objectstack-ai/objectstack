@@ -534,6 +534,14 @@ const en = {
       enlarge: 'Enlarge {{name}}',
       preview: 'Image preview',
       cropPreview: 'Image crop preview',
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "Crop & rotate image",
+      cropDescription: "Drag the highlighted box to reposition the crop. Use the rotate button to spin the image in 90° increments.",
+      cropLoading: "Loading image…",
+      cropSize: "Crop: {{width}} × {{height}} px",
+      cropRotation: "Rotation: {{degrees}}°",
+      cropRotate: "Rotate 90°",
+      cropApply: "Apply crop",
       previous: 'Previous image',
       next: 'Next image',
       counter: '{{current}} / {{total}}',
@@ -7117,6 +7125,16 @@ const en = {
     insecureBody: "This server's address is {{address}}. The mobile app signs in through it, so it must use HTTPS, and no code is shown. Serve this server over HTTPS, set {{setting}} to its https:// address, for example {{example}}, and restart it.",
     unpublishedTitle: "This server does not publish its public address",
     unpublishedBody: "No code is shown: this server does not offer its public address to the mobile app yet. Update the server to a version that does.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "In-app",
+    email: "Email",
+    sms: "SMS",
+    push: "Push",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "Notification Settings",

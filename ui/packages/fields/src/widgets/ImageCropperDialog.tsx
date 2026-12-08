@@ -8,6 +8,11 @@
  *   and a rotate-by-90° button.
  * - On confirm, returns a `Blob` of the cropped image (PNG by default) so callers
  *   can wire it into upload providers or `URL.createObjectURL()`.
+ * - `aspectRatio` fixes the crop box's shape (`1` = a square), and
+ *   `maxOutputSize` caps the longest edge of the output, so a caller that
+ *   stores a small picture (the profile avatar, objectstack#39752) gets one
+ *   from any photo. Both are optional: without them the box is the centred
+ *   80% of the image and the output keeps the crop's own size.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -31,6 +36,16 @@ export interface ImageCropperDialogProps {
   outputType?: string;
   /** Suggested filename (passed back via onConfirm). Defaults to "cropped.png". */
   outputName?: string;
+  /**
+   * Width ÷ height the crop box keeps (`1` = a square). Unset: the box is the
+   * centred 80% of the image, whatever its shape.
+   */
+  aspectRatio?: number;
+  /**
+   * The longest edge of the output, in pixels: a larger crop is scaled down to
+   * it, a smaller one is left as it is. Unset: the crop's own size.
+   */
+  maxOutputSize?: number;
   /** Called when the user confirms the crop. */
   onConfirm: (blob: Blob, name: string) => void;
 }
@@ -42,12 +57,35 @@ interface CropRect {
   height: number;
 }
 
+/**
+ * The crop box a freshly loaded image starts with: the centred 80% of it, or,
+ * with an `aspectRatio`, the largest box of that shape inside that 80%.
+ */
+export function initialCropRect(naturalWidth: number, naturalHeight: number, aspectRatio?: number): CropRect {
+  let width = naturalWidth * 0.8;
+  let height = naturalHeight * 0.8;
+  if (aspectRatio !== undefined && aspectRatio > 0) {
+    if (width / height > aspectRatio) width = height * aspectRatio;
+    else height = width / aspectRatio;
+  }
+  return { x: (naturalWidth - width) / 2, y: (naturalHeight - height) / 2, width, height };
+}
+
+/** The output's size for a `width` × `height` crop whose longest edge may not pass `maxOutputSize`. */
+export function outputDimensions(width: number, height: number, maxOutputSize?: number): { width: number; height: number } {
+  const longest = Math.max(width, height);
+  const scale = maxOutputSize !== undefined && maxOutputSize > 0 && longest > maxOutputSize ? maxOutputSize / longest : 1;
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
 export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
   open,
   onOpenChange,
   src,
   outputType = 'image/png',
   outputName = 'cropped.png',
+  aspectRatio,
+  maxOutputSize,
   onConfirm,
 }) => {
   const { t } = useFieldTranslation();
@@ -66,21 +104,13 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       imgRef.current = img;
-      // Default crop = centred 80% box
-      const w = img.naturalWidth * 0.8;
-      const h = img.naturalHeight * 0.8;
-      setCrop({
-        x: (img.naturalWidth - w) / 2,
-        y: (img.naturalHeight - h) / 2,
-        width: w,
-        height: h,
-      });
+      setCrop(initialCropRect(img.naturalWidth, img.naturalHeight, aspectRatio));
       setRotation(0);
       setImageReady(true);
     };
     img.onerror = () => setImageReady(false);
     img.src = src;
-  }, [open, src]);
+  }, [open, src, aspectRatio]);
 
   // Render image + crop overlay
   useEffect(() => {
@@ -161,33 +191,36 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
     const img = imgRef.current;
     const out = document.createElement('canvas');
     // After rotation, swap width/height when needed
-    const cw = crop.width;
-    const ch = crop.height;
+    const size = outputDimensions(crop.width, crop.height, maxOutputSize);
+    const cw = size.width;
+    const ch = size.height;
     out.width = rotation % 180 === 0 ? cw : ch;
     out.height = rotation % 180 === 0 ? ch : cw;
     const ctx = out.getContext('2d');
     if (!ctx) return;
+    // JPEG has no transparency: a transparent pixel would come out black.
+    if (outputType === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, out.width, out.height);
+    }
     ctx.save();
     ctx.translate(out.width / 2, out.height / 2);
     ctx.rotate((rotation * Math.PI) / 180);
-    ctx.drawImage(img, crop.x, crop.y, cw, ch, -cw / 2, -ch / 2, cw, ch);
+    ctx.drawImage(img, crop.x, crop.y, crop.width, crop.height, -cw / 2, -ch / 2, cw, ch);
     ctx.restore();
     const blob: Blob | null = await new Promise((resolve) => out.toBlob(resolve, outputType));
     if (blob) {
       onConfirm(blob, outputName);
       onOpenChange(false);
     }
-  }, [crop, rotation, outputName, outputType, onConfirm, onOpenChange]);
+  }, [crop, rotation, maxOutputSize, outputName, outputType, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Crop & rotate image</DialogTitle>
-          <DialogDescription>
-            Drag the highlighted box to reposition the crop. Use the rotate button to spin the image
-            in 90° increments.
-          </DialogDescription>
+          <DialogTitle>{t('fields.image.cropTitle')}</DialogTitle>
+          <DialogDescription>{t('fields.image.cropDescription')}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col items-center gap-3">
@@ -205,18 +238,19 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
             />
           ) : (
             <div className="flex h-[270px] w-full items-center justify-center text-sm text-muted-foreground">
-              Loading image…
+              {t('fields.image.cropLoading')}
             </div>
           )}
           <div className="flex w-full items-center justify-between text-xs text-muted-foreground">
             <span>
-              Crop: {Math.round(crop.width)} × {Math.round(crop.height)} px
+              {t('fields.image.cropSize', { width: Math.round(crop.width), height: Math.round(crop.height) })}
             </span>
-            <span>Rotation: {rotation}°</span>
+            <span>{t('fields.image.cropRotation', { degrees: rotation })}</span>
           </div>
         </div>
 
-        <DialogFooter className="flex justify-between sm:justify-between">
+        {/* Below `sm` the footer stacks: the two exits on one row, the rotate button under them. */}
+        <DialogFooter className="gap-2 sm:justify-between">
           <Button
             type="button"
             variant="outline"
@@ -224,11 +258,11 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
             data-testid="image-cropper-rotate"
           >
             <RotateCw className="size-4 mr-2" />
-            Rotate 90°
+            {t('fields.image.cropRotate')}
           </Button>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="button"
@@ -237,7 +271,7 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
               data-testid="image-cropper-confirm"
             >
               <CropIcon className="size-4 mr-2" />
-              Apply crop
+              {t('fields.image.cropApply')}
             </Button>
           </div>
         </DialogFooter>

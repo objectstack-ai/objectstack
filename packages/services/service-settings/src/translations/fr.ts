@@ -56,7 +56,7 @@ export const fr: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: 'Afficher la photo de l’expéditeur aux destinataires externes',
-          help: 'Un e-mail de notification affiche la photo de la personne qui a agi, intégrée au message. Les membres de l’organisation la voient toujours ; les destinataires externes ne la voient que si cette option est activée.',
+          help: 'Un e-mail de notification affiche la photo de la personne qui a agi, intégrée au message. Les membres de l’organisation la voient dès qu’il y en a une ; les destinataires externes ne la voient que si cette option est activée.',
         },
       },
       actions: {
