@@ -1168,7 +1168,10 @@ function flowValueEnvelopeDateTextIssue(
   // door (`writeDoor`), with a macro variable typed as its element: the
   // mismatch the earlier typing keeps on a macro over a date read is false,
   // and standing down on it passed a value that faults on every matching row.
-  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: writeDoor })) return null;
+  // [#38959] At both, with an equality still ending the check
+  // (`throughEquality: false`): a mismatch found only past one would stand
+  // this check down on a value it refuses today.
+  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: writeDoor, throughEquality: false })) return null;
   const dateOnly = new Set(Object.keys(fieldTypes).filter((name) => fieldTypes[name] === 'date'));
   const found = dateTextIssue(source, celFieldTypes, 'record', 'value', 'value-run-may-fail', dateOnly);
   return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found.issue : null;

@@ -1254,3 +1254,85 @@ describe('a date ordered against a text field is served under its own code, with
     expect(celEngine.evaluate({ dialect: 'cel', source }, { extra: { record: { ...ROW, title: '0' } } }).ok).toBe(false);
   });
 });
+
+/**
+ * [#38959 remainder (a)] An equality between two different types
+ * (`record.due_date == record.title`, `record.title == 5`) was the Timestamp
+ * typing's first fault, and the check stopped there, so a date ordered against
+ * a text field after it was never reached: `record.due_date == record.title &&
+ * record.due_date < record.notes` validated clean at every site while
+ * `record.due_date < record.notes` alone is refused. The check now reaches past
+ * the equality, and the ordering is judged exactly as it is without it.
+ */
+describe('an equality ahead of a date ordered against text no longer masks it (#38959 remainder (a))', () => {
+  const fieldTypes = { title: 'text', notes: 'text', due_date: 'date', borrow_date: 'date', picked_up_at: 'datetime' };
+  const fields = Object.keys(fieldTypes);
+  const ROW = { title: 'Dune', notes: 'n', due_date: '2026-11-30', borrow_date: '2026-11-16', picked_up_at: '2026-11-16T09:30:00.000Z' };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+  const SITES: ReadonlyArray<readonly [string, ExprSchemaHint]> = [
+    ['a formula field', { scope: 'record', fields, fieldTypes }],
+    ['a fail-closed rule', { scope: 'record', fields, fieldTypes, faultOutcome: 'fail-closed' }],
+    ['an advisory rule', { scope: 'record', fields, fieldTypes, faultOutcome: 'fail-open' }],
+    ['a record-triggered flow', { fields, fieldTypes, faultOutcome: 'run-fails' }],
+    ['a sweep of the object', { fields, fieldTypes, faultOutcome: 'run-fails', timeRelativeSweep: true }],
+    ['a flow with no declared outcome', { fields, fieldTypes }],
+    ['a flow whose bare names are unproven', { fields, fieldTypes, faultOutcome: 'run-fails', bareNamesUnproven: true }],
+  ];
+  /** Every finding, graded, with its code, params and sentence. */
+  const findings = (source: string, hint: ExprSchemaHint) => {
+    const r = validateExpression('predicate', source, hint);
+    const strip = (e: ExprValidationError) => ({ code: e.code, params: e.params, message: e.message.split(' — source:')[0] });
+    return { errors: r.errors.map(strip), warnings: r.warnings.map(strip) };
+  };
+  /** [masked source, the ordering alone] — the finding must be the same. */
+  const MASKED: ReadonlyArray<readonly [string, string]> = [
+    ['record.due_date == record.title && record.due_date < record.notes', 'record.due_date < record.notes'],
+    ['record.due_date != record.title && record.due_date < record.notes', 'record.due_date < record.notes'],
+    ['[record.title].exists(x, record.due_date == x) && record.due_date < record.notes', 'record.due_date < record.notes'],
+    ['record.title == 5 && record.due_date < record.notes', 'record.due_date < record.notes'],
+    ['due_date == title && due_date < notes', 'due_date < notes'],
+    ['record.due_date < record.notes && record.due_date == record.title', 'record.due_date < record.notes'],
+  ];
+
+  for (const [masked, alone] of MASKED) {
+    it.each(SITES)(`\`${masked}\` at %s: the finding \`${alone}\` alone gets`, (_site, hint) => {
+      const expected = findings(alone, hint);
+      // The ordering alone is refused or warned at every site, never clean (a
+      // bare name at a record-scoped site is refused as a bare reference).
+      expect([...expected.errors, ...expected.warnings].map((e) => e.code)).toContain(
+        hint.scope === 'record' && !alone.startsWith('record.') ? 'bare-reference' : 'date-text-ordering',
+      );
+      expect(findings(masked, hint)).toEqual(expected);
+    });
+  }
+
+  it('every masked source evaluates: the verdict is the #32595 ordering, not a fault', () => {
+    for (const [masked] of MASKED) expect(run(masked), masked).toEqual({ ok: true, value: expect.any(Boolean) });
+  });
+
+  it.each(SITES)('CONTROL at %s: the ordering alone keeps date-text-ordering, naming `<` and record.notes', (_site, hint) => {
+    const all = [...findings('record.due_date < record.notes', hint).errors, ...findings('record.due_date < record.notes', hint).warnings];
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ code: 'date-text-ordering', params: { operator: '<', reference: 'record.notes' } });
+  });
+
+  it.each(SITES)('CONTROL at %s: the equality alone, and beside a date()-parsed ordering, stay clean', (_site, hint) => {
+    for (const s of [
+      'record.due_date == record.title',
+      'record.due_date != record.title',
+      'record.due_date == record.title && date(record.notes) > record.due_date',
+      'record.due_date == record.title && record.due_date < date(record.notes)',
+    ]) expect(findings(s, hint), s).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('CONTROL: a flow value envelope keeps its answer, the equality still ends its stand-down check', () => {
+    // An equality ahead of a mismatch the value check does not judge, beside a
+    // date-text fault: refused before this change, and still refused, at the
+    // load and at the write door.
+    const source = "record.title == 5 && record.title > 5 ? isoDate(record.picked_up_at) : 'x'";
+    for (const writeDoor of [false, true]) {
+      const r = validateExpression('value', source, { fieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: writeDoor });
+      expect([...r.errors, ...r.warnings].map((e) => e.code), `writeDoor ${writeDoor}`).toEqual(['date-text-call-value-run-may-fail']);
+    }
+  });
+});
