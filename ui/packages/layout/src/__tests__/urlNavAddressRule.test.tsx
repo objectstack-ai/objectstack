@@ -29,7 +29,7 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { NavigationItem } from '@object-ui/types';
@@ -114,7 +114,8 @@ describe('the sidebar row and the bottom-bar tab never link to an address outsid
 
 describe('one rule', () => {
   it('resolveHref asks `classifyNavItemUrl` from @object-ui/core and keeps no scheme list of its own', () => {
-    const src = readFileSync(fileURLToPath(new URL('../NavigationRenderer.tsx', import.meta.url)), 'utf8');
+    const HERE = __dirname;
+    const src = readFileSync(resolve(HERE, '../NavigationRenderer.tsx'), 'utf8');
     expect(src).toMatch(/import \{[^}]*\bclassifyNavItemUrl\b[^}]*\} from '@object-ui\/core'/);
     const urlCase = src.slice(src.indexOf("case 'url': {"), src.indexOf("case 'component': {"));
     expect(urlCase).toMatch(/classifyNavItemUrl\(item\.url\) === null\) return \{ href: '#', external: false \}/);
