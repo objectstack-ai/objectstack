@@ -22,26 +22,38 @@
  *
  *   a write whose TARGET leaves the card at `priority:p3` with `pm:queue` or `pm:blocked`, folding a
  *   comment with a line-initial `Triage:`, is refused (exit 2, zero writes) unless that comment carries
- *   `If-never-done:` opening with a value of the vocabulary other than `nothing`.
+ *   `If-never-done:` opening with a value of the vocabulary other than `nothing` — or with a `nothing`
+ *   the rule keeps.
  *
  * The refusal names the two legal routes for a card nobody would miss: close it `not_planned` with the
  * reason, or fold it as one row of the area's weekly sweep card and close it.
  *
+ * ## A `nothing` the rule keeps
+ *
+ * The same first-touch order keeps a card that answers `nothing`: the kept grounds of the p3 close rule the
+ * vocabulary has no value for (the maintainer directed it; it is irreversible or has a hard deadline), and an
+ * `area:fleet` card that names the fleet decision or action that differs once it lands (the North Star,
+ * "Instruments serve the fleet": such a card competes with product cards). The vocabulary names an effect on
+ * the product and stays closed, so such an audit answers `nothing` truthfully and names its class on the same
+ * line, `If-never-done: nothing — kept: CLASS — evidence`; the door lets that p3 queue, and a refused
+ * `nothing` is told the line. `fleet-decision` holds only on a target carrying `area:fleet`.
+ *
  * ## One vocabulary
  *
- * The key, the values and the reader are IMPORTED from `issue-create.filing-gate.mjs`, the filing door's
- * module, which asks the same question of a fleet p3 card at filing — ⛔ never a second list here.
+ * The key, the values, the kept classes and the reader are IMPORTED from `issue-create.filing-gate.mjs`, the
+ * filing door's module, which asks the same question of a fleet p3 card at filing — ⛔ never a second list here.
  *
  * ## What it deliberately does not judge
  *
  *   - A write that folds no comment, or folds a comment with no line-initial `Triage:` (a claim, a release,
  *     a verdict), is not a first-touch audit and is not asked.
  *   - Only the target's labels decide: a p3 card moved to `pm:dispatched`, or a p2 queued, is not asked.
- *   - It does not read the evidence after the value; triage's review of the audit reads that.
+ *   - It does not read the evidence after the value or after the kept class; triage's review of the audit
+ *     reads that.
  *   - It is the label door's rule and claims nothing about a write that reaches the board another way.
  */
 
-import { IF_NEVER_DONE_KEY, IF_NEVER_DONE_LABEL, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES, readIfNeverDone } from './issue-create.filing-gate.mjs';
+import { IF_NEVER_DONE_KEY, IF_NEVER_DONE_LABEL, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES, ifNeverDoneKept, ifNeverDoneKeptPrescription, readIfNeverDone } from './issue-create.filing-gate.mjs';
 
 /** The rule file the refusal points at. */
 export const FIRST_TOUCH_RULE_PATH = '.claude/skills/pm-dispatch/references/triage-duties.md';
@@ -61,7 +73,7 @@ export function isTriageAudit(comment) {
 /**
  * The refusal, or `null`. `target` is the write's target label set; `comment` the folded comment's text
  * (`''` when none). Asked only of a target at `priority:p3` beside `pm:queue` or `pm:blocked` with a
- * `Triage:` audit folded.
+ * `Triage:` audit folded; a `nothing` that names a kept class holding on the target is let through.
  */
 export function firstTouchExistenceRefusal({ target = [], comment = '', ref = 'the card' } = {}) {
   const labels = lowerSet(target);
@@ -71,6 +83,7 @@ export function firstTouchExistenceRefusal({ target = [], comment = '', ref = 't
   if (!isTriageAudit(comment)) return null;
   const answer = readIfNeverDone(comment);
   if (answer.present && answer.value !== null && answer.value !== IF_NEVER_DONE_NOTHING) return null;
+  if (ifNeverDoneKept(answer, target)) return null;
   const at = `this write leaves ${ref} at \`${IF_NEVER_DONE_LABEL}\` with \`${parked.join('` and `')}\` under a \`Triage:\` audit`;
   const why =
     !answer.present
@@ -82,5 +95,5 @@ export function firstTouchExistenceRefusal({ target = [], comment = '', ref = 't
   const routes =
     `A p3 nobody would miss is not queued; it takes one of the two legal routes: (1) close it \`not_planned\` with the reason; ` +
     `(2) fold it as one row of the area's weekly sweep card and close it (${FIRST_TOUCH_RULE_PATH}, the first-touch order).`;
-  return `${at} ${why}. ${answer.value === IF_NEVER_DONE_NOTHING ? routes : `${write} ${routes}`}`;
+  return `${at} ${why}. ${answer.value === IF_NEVER_DONE_NOTHING ? `${routes} ${ifNeverDoneKeptPrescription(answer)}` : `${write} ${routes}`}`;
 }

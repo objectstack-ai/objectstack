@@ -159,7 +159,8 @@
  * A write whose TARGET leaves the card at `priority:p3` beside `pm:queue` or `pm:blocked`, folding a comment
  * with a line-initial `Triage:` (a first-touch audit), is REFUSED at step ② (exit 2, zero writes, dry run
  * included) unless that audit carries `If-never-done:` opening with a value of the closed vocabulary other than
- * `nothing`; the refusal names the two legal routes (close it, or fold it as a sweep-card row). The predicate and
+ * `nothing`, or with a `nothing` naming a kept class of the first-touch order on the same line (`kept: CLASS`);
+ * the refusal names the two legal routes (close it, or fold it as a sweep-card row). The predicate and
  * its reasons live in `label-write.first-touch.mjs`, which imports the key, the values and the reader from
  * `issue-create.filing-gate.mjs` — one vocabulary for the filing door and this one. A write folding no comment,
  * or a comment that is not a `Triage:` audit, is not asked.
@@ -512,7 +513,7 @@ import * as recordRecognisersModule from './record-recognisers.mjs';
 import * as checkHandoverModule from './check-handover.mjs';
 // The first-touch existence test (header): its own module, the vocabulary imported there from the filing door's.
 import { FIRST_TOUCH_RULE_PATH, firstTouchExistenceRefusal } from './label-write.first-touch.mjs';
-import { IF_NEVER_DONE_KEY, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES } from './issue-create.filing-gate.mjs';
+import { IF_NEVER_DONE_FLEET_KEPT, IF_NEVER_DONE_KEPT, IF_NEVER_DONE_KEPT_KEY, IF_NEVER_DONE_KEY, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES } from './issue-create.filing-gate.mjs';
 // The first-touch existence test (header; `label-write.first-touch.mjs`), declared beside its import.
 const FIRST_TOUCH_BATTERY = "the first-touch existence test: a `Triage:` audit that leaves a card at priority:p3 beside pm:queue or pm:blocked answers If-never-done with a real value of the imported vocabulary, or the write is refused naming the two legal routes — the five replayed audits among them — before the transport, zero writes";
 // The comment half of a release, borrowed exactly as close-cards borrows it:
@@ -3156,7 +3157,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the release: a silent claim reclaimed in ONE relay stroke — Release: comment → pm:queue on → pm:dispatched off → unassign — on the knock\'s SERVER-clock age, RELAY-ONLY, never a direct write': 34,
   [FOLD_BATTERY]: 28,
   [REAL_TRANSPORT_BATTERY]: 5,
-  [FIRST_TOUCH_BATTERY]: 28,
+  [FIRST_TOUCH_BATTERY]: 38,
   [STATELESS_BATTERY]: 23,
   // Re-pinned 70 → 64 by maintainer ruling 7269391948 (letter D): the door reads the opt-in lane's check run on the head
   // and nothing an agent typed, so the report, sibling-pull, tie and commit-walk cases left with the code they drove
@@ -3952,6 +3953,15 @@ export async function selfTest() {
     }
     const nothing = ask(audit(`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}`));
     t('⭐ `nothing` is REFUSED, naming the answer and the two legal routes, and asks for no other line', [routed(nothing), String(nothing).includes(`\`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}\``), String(nothing).includes('add one line')], [true, true, false], nothing);
+    // A `nothing` the rule keeps (the first-touch order's kept classes): one row per class of the imported list.
+    const keptLine = (cls) => `${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: ${cls} — the ground and its evidence`;
+    const OTHER_AREA = ['area:ux', 'priority:p3', 'pm:queue'];
+    for (const cls of IF_NEVER_DONE_KEPT) t(`a kept \`nothing\` lands on an \`area:fleet\` card: \`${keptLine(cls)}\``, ask(audit(keptLine(cls))), null);
+    const offArea = ask(audit(keptLine(IF_NEVER_DONE_FLEET_KEPT)), OTHER_AREA);
+    t('⭐ the fleet class holds only on an `area:fleet` target: on another area it is REFUSED, saying so, with the two routes — and every other class lands there', [routed(offArea), String(offArea).includes('holds only on an `area:fleet` card'), IF_NEVER_DONE_KEPT.filter((c) => c !== IF_NEVER_DONE_FLEET_KEPT).map((c) => ask(audit(keptLine(c)), OTHER_AREA))], [true, true, [null, null, null]], offArea);
+    t('⭐ a `kept:` naming no class of the list, a word that only STARTS like a class, and a class on ANOTHER line are no keep: each REFUSED as `nothing`', [`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: the filer's grade stands`, `${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}s`, `${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}\n${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`].map((line) => routed(ask(audit(line)))), [true, true, true]);
+    t('…and the refused `nothing` is told the line a kept card writes, with every class of the list', [String(nothing).includes(`\`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: CLASS — evidence\``), IF_NEVER_DONE_KEPT.filter((c) => !String(nothing).includes(c))], [true, []], nothing);
+    t('a kept class rescues only `nothing`: beside a real value it changes nothing, and a missing or off-vocabulary answer is still REFUSED', [ask(audit(`${IF_NEVER_DONE_KEY}: eval — ${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`)), routed(ask(audit(`${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`))), routed(ask(audit(`${IF_NEVER_DONE_KEY}: tidy — ${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`)))], [null, true, true]);
     const missing = ask(audit(null));
     t('⭐ an audit with no `If-never-done:` line is REFUSED, naming the key, every real value and the two legal routes', [routed(missing), String(missing).includes(`no line-initial \`${IF_NEVER_DONE_KEY}:\``), filed.every((v) => String(missing).includes(v))], [true, true, true], missing);
     const outside = ask(audit(`${IF_NEVER_DONE_KEY}: rare edge, retry works`));
@@ -3971,7 +3981,7 @@ export async function selfTest() {
     ];
     for (const [id, body] of REPLAY) t(`⭐ replay: first-touch audit ${id} (p3 queued, no effect stated) is REFUSED with the two legal routes`, routed(ask(body, ['area:ux', 'priority:p3', 'pm:queue'])), true);
     t('…control: the same five audits, each given a real answer, land', REPLAY.map(([, body]) => ask(`${body}${IF_NEVER_DONE_KEY}: customer-visible — the entry point and what is seen`, ['area:ux', 'priority:p3', 'pm:queue'])), REPLAY.map(() => null));
-    t('no prescription carries a tracker number beyond the card it names: the lesson is in the text', [nothing, missing, outside].some((r) => /#\d/u.test(String(r).replaceAll('o/r#7', ''))), false);
+    t('no prescription carries a tracker number beyond the card it names: the lesson is in the text', [nothing, missing, outside, offArea].some((r) => /#\d/u.test(String(r).replaceAll('o/r#7', ''))), false);
 
     const AUDIT_FILE = '/tmp/self-test/audit.md';
     const relayRoute = { requested: 'auto', transport: 'dispatch', reason: 'self-test: dispatch', error: null, session: SESSION };
@@ -3986,12 +3996,15 @@ export async function selfTest() {
     t('⭐ …under an audit answering `nothing`, the same: exit 2, nothing sent', [saidNothing.exit, saidNothing.sent.length, saidNothing.fake.board.labels], [EXIT_USAGE, 0, ['finding']], saidNothing.text);
     const real = await touch(`${IF_NEVER_DONE_KEY}: wrong-data — the import door stores the row twice`);
     t('⭐ …under an audit with a real answer it lands: ONE dispatch, exit 0, the card at p3 in `pm:queue`', [real.exit, real.sent.length, real.fake.board.labels], [EXIT_OK, 1, ['finding', 'area:fleet', 'priority:p3', 'pm:queue']], real.text.slice(-600));
+    const keptTouch = await touch(keptLine(IF_NEVER_DONE_FLEET_KEPT));
+    t('⭐ …under an audit answering `nothing` with a kept class that holds on the target it lands: ONE dispatch, exit 0, the card at p3 in `pm:queue`', [keptTouch.exit, keptTouch.sent.length, keptTouch.fake.board.labels], [EXIT_OK, 1, ['finding', 'area:fleet', 'priority:p3', 'pm:queue']], keptTouch.text.slice(-600));
     const dry = await touch(null, [...FIRST_TOUCH, '--dry-run']);
     t('…a dry run is refused the same, before the transport', [dry.exit, dry.res.stoppedAt, dry.sent.length], [EXIT_USAGE, 2, 0]);
-    t('structural: the vocabulary is imported, never restated — the sibling reads it from the filing door, and neither caller spells a value list', [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8').includes("from './issue-create.filing-gate.mjs'"), [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8'), readFileSync(SELF_PATH, 'utf8')].some((src) => /['"]shipped-text['"]/u.test(src))], [true, false]);
+    t('structural: the vocabulary is imported, never restated — the sibling reads it from the filing door, and neither caller spells a value list', [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8').includes("from './issue-create.filing-gate.mjs'"), [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8'), readFileSync(SELF_PATH, 'utf8')].some((src) => /['"]shipped-text['"]/u.test(src) || /['"]fleet-decision['"]/u.test(src))], [true, false]);
     t('structural: the predicate sits before the fold in runLabelWrite', String(runLabelWrite).indexOf('firstTouchExistenceRefusal(') > 0 && String(runLabelWrite).indexOf('firstTouchExistenceRefusal(') < String(runLabelWrite).indexOf('foldStroke('));
     const rule = readFileSync(new URL(FIRST_TOUCH_RULE_PATH, REPO_ROOT), 'utf8');
     t('↔ the rule text spells the key and every value this check imports, and names this door', [rule.includes(`\`${IF_NEVER_DONE_KEY}:\``), IF_NEVER_DONE_VALUES.filter((v) => !rule.includes(`\`${v}\``)), rule.includes('label-write.mjs')], [true, [], true]);
+    t('↔ …and it spells the kept line and every kept class, on the first-touch order line', [rule.split('\n').filter((l) => l.includes('首触序(唯此一处)') && l.includes(`\`${IF_NEVER_DONE_KEPT_KEY}: `)).length, IF_NEVER_DONE_KEPT.filter((c) => !rule.includes(`\`${c}\``))], [1, []]);
   }
 
   battery(LAND_DOGFOOD_BATTERY);
