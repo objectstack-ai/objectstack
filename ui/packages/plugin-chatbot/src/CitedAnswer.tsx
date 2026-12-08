@@ -148,7 +148,7 @@ export function CitedAnswer({
     if (!root || streaming || !canOpen) return;
     ensureHighlightStyle();
     const blocks = Array.from(root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)).filter(
-      (el, _i, all) => !all.some((o) => o !== el && el.contains(o)),
+      (el) => !el.querySelector(BLOCK_SELECTOR),
     );
     const ranges: Range[] = [];
     const found = new Set<number>();

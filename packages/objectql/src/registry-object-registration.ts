@@ -1506,6 +1506,11 @@ export class ObjectRegistrationFacet {
    * is compared with ({@link tenantRuleCopyRefusal},
    * {@link reportChangedRuleCopies}) and what {@link getPackagedObjectBase}
    * serves as the packaged rule set.
+   *
+   * [ruling 7411414171 (B)] A `.custom` package's extension is the customer's
+   * layer even when it is installed as a built artifact (a code body): its
+   * rules never replace a package rule by name here, as the fold never lets
+   * them ({@link packageRuleHoldersOf}).
    */
   static packagedRules(contributors: readonly ObjectContributor[]): unknown[] | undefined {
     let rules: unknown[] | undefined;
@@ -1515,6 +1520,7 @@ export class ObjectRegistrationFacet {
     }
     for (const contrib of contributors) {
       if (contrib.ownership !== 'extend' || !isCodeArtifactBody(contrib.definition)) continue;
+      if (typeof contrib.packageId === 'string' && isCustomizationPackage(contrib.packageId)) continue;
       const list = contrib.definition.validations;
       if (!Array.isArray(list) || list.length === 0) continue;
       rules = mergeValidationsByName(rules, list, undefined);

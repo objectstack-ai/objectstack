@@ -35,6 +35,7 @@ import { ConnectorSchema, isConnectorUpstreamChanged } from '@objectstack/spec/i
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { AutomationEngine, ConnectorActionHandler, ConnectorHold, FlowTrigger, FlowTriggerBinding, NodeExecutor, RegisteredConnector } from './engine.js';
 import type { ConnectorInstances } from './connector-instances.js';
+import type { ConnectorDoorsModule } from './engine-connector-doors.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -58,7 +59,7 @@ export interface PluginExtensionHost {
     readonly boundFlowTriggers: AutomationEngine['boundFlowTriggers'];
     readonly resolveTriggerBinding: AutomationEngine['resolveTriggerBinding'];
     readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
-    readonly hookSecretResolver: AutomationEngine['hookSecretResolver'];
+    readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'];
     readonly assertSameOriginOrFree: AutomationEngine['assertSameOriginOrFree'];
     readonly connectors: AutomationEngine['connectors'];
 }
