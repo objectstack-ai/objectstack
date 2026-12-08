@@ -17,12 +17,12 @@
  * token as {@link CONFIRM_UPGRADE_BODY_KEY} installs. A plan with no finding
  * (additions, declared renames) installs with no question.
  *
- * The refusal carries the verdict's findings, not the whole plan, and the
- * control plane previews only a version it already stores, so a version this
- * command is about to publish has no hosted plan to print first. What is
- * printed here is what the refusal carries, through the shared printer
- * (`utils/upgrade-plan.ts`), so the hosted and the self-hosted stop read the
- * same.
+ * The refusal carries the verdict's findings, not the whole plan. Where the
+ * control plane offers a dry run of the install (cloud#5409), the plan is read
+ * and printed first and the stop is read off it (`utils/publish-dry-run.ts`);
+ * where it does not, what is printed is what the refusal carries. Both go
+ * through the shared printer (`utils/upgrade-plan.ts`), so the hosted and the
+ * self-hosted stop read the same.
  */
 
 import { printError } from './format.js';

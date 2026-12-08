@@ -105,6 +105,11 @@
  * platform's own verdict, before any write (`utils/publish-confirm-upgrade.ts`
  * says what its door serves). So on this target:
  *
+ *   - where the control plane offers a dry run of the install (cloud#5409,
+ *     confirmed by a capability read that cannot write — `utils/publish-dry-run.ts`),
+ *     the plan prints first, grouped by change, and the renames the package
+ *     declared print under the install result; where it does not, nothing is
+ *     previewed and the install's own refusal is the stop;
  *   - a plan with no finding installs with no question, as above;
  *   - the Q3 refusal stops the deploy with its findings and both ways forward
  *     (`renamedFrom` on the new field, or `os deploy --env <refused env>
@@ -113,14 +118,14 @@
  *   - on a terminal the refusal is followed by the same question as on a
  *     self-hosted runtime: yes sends the same version again with the token;
  *   - `--confirm-upgrade` sends the token on the first POST;
- *   - `--json` prints the one document: `plan` and `environment` stay `null`,
- *     because the refusal carries the verdict's findings and not the plan.
+ *   - `--json` prints the one document: `plan` and `environment` are the dry
+ *     run's, and `null` where the control plane offers none.
  *
- * `--dry-run` stays refused by name on this target, before anything is built
- * or sent: the control plane previews only a version it already stores, and
- * every deploy publishes a new one, so there is no plan to read without a
- * write — and a flag that previews nothing must never let a deploy through.
- * The self-hosted confirmations `--confirm-global-uniques` and
+ * `--dry-run` builds, reads the dry run and stops, exit 0, writing nothing:
+ * the package is addressed by its manifest id, so not even its row is
+ * upserted. Where the control plane offers no dry run it exits 1 having sent
+ * only the capability read — a flag that previews nothing must never let a
+ * deploy through. The self-hosted confirmations `--confirm-global-uniques` and
  * `--confirm-access-upgrade` are refused there too.
  */
 
@@ -171,9 +176,9 @@ const CLOUD_RETRY_FLAGS: ReadonlySet<string> = new Set(['server', 'wait', 'wait-
 /**
  * `os deploy --json`'s one document, on either target.
  *
- * `plan` and `environment` are the self-hosted runtime's dry-run reading,
- * verbatim (`null` on ObjectOS Cloud, whose refusal carries the verdict's
- * findings and not the plan); `refusal` is the door's error envelope,
+ * `plan` and `environment` are the dry-run reading, verbatim — the self-hosted
+ * runtime's, or the control plane's where it offers one (`null` where it
+ * does not, its refusal carrying the verdict's findings and not the plan); `refusal` is the door's error envelope,
  * verbatim, when it refused; `wouldStop` is the Q3 findings the install asks
  * to confirm — on a runtime the dry run's preview of them, on ObjectOS Cloud
  * the ones its refusal listed (`null`: none read); `confirm` is the command
@@ -213,7 +218,7 @@ export default class Deploy extends Command {
     '$ os deploy --confirm-global-uniques                 # self-hosted: confirm installation-wide uniques',
     '$ os deploy --confirm-access-upgrade <finding-set>   # self-hosted: confirm the findings the runtime printed',
     '$ os deploy --confirm-upgrade <finding-set>          # confirm the schema findings the refusal printed',
-    '$ os deploy --dry-run                                # self-hosted: print the upgrade plan, install nothing',
+    '$ os deploy --dry-run                                # print the upgrade plan, install nothing',
     '$ os deploy --json                                   # the plan (self-hosted), the result and any refusal as one JSON document',
   ];
 
