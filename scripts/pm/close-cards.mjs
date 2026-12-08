@@ -279,16 +279,22 @@ import {
   protocolStamps,
   proxyRearmPlan,
   proxyRoute,
+  readSignatureLine,
   resolveSweepRepo,
+  stripSignatureLine,
 } from './check-half-states.mjs';
 import { EXIT_UNCONFIRMED as DISPATCH_EXIT_UNCONFIRMED, exitForResult, packRequest, resolveRoute, sendFleetWrite, stateGuardRows, unconfirmedText } from './fleet-write/dispatch.mjs';
 import { CLIENT_PAYLOAD_MAX_BYTES, MAILBOX_LABEL, TRANSPORT_ENV } from './fleet-write/ops.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import {
+  GRADE_LABEL_PREFIX,
+  RULING_REF_KEY,
   classifyHttp,
   computeLabelTarget,
   readBackVerdict as labelReadBackVerdict,
+  labelKey,
   parseOptions as parseLabelWriteOptions,
+  refuseHandSetGrade,
   relayActions,
   runLabelWrite,
   verdictIsClean,
@@ -336,7 +342,7 @@ export const STEPS = Object.freeze(['comment', 'label', 'close']);
  * them. The executor stops at its first failure, so this order IS the
  * invariant "no strip and no close without the comment".
  */
-export const PACK_ORDER = Object.freeze(['comment', 'labels_remove', 'issue_patch']);
+export const PACK_ORDER = Object.freeze(['comment', 'labels_add', 'labels_remove', 'issue_patch']);
 
 /** The flags the plan file retired — each is refused BY NAME with the spelling that replaced it. */
 export const RETIRED_FLAGS = Object.freeze(['--list', '--comment', '--reason']);
@@ -664,7 +670,170 @@ export function preflightComment(text, nowMs = Date.now()) {
   }
   const keyed = claimKeyedLineRefusals(rendered.body);
   if (keyed.length > 0) return { ok: false, kind: 'keyed-line', error: keyedLineRefusalText(keyed) };
+  const closedAs = closedAsRefusal(rendered.body);
+  if (closedAs) return { ok: false, kind: 'closed-as', error: closedAs };
   return { ok: true, rendered };
+}
+
+// ---------------------------------------------------------------------------
+// The lean close — what a closing comment must say, and which cards the fleet
+// may not close `not_planned` on its own word. Pure but for `readKeepSignals`,
+// which is handed its transport. The class list is exported for the weekly
+// backlog review, so the two speak one vocabulary.
+// ---------------------------------------------------------------------------
+
+/** The label written in the same stroke as every close this tool makes: `label:lean-close` lists them all. */
+export const LEAN_CLOSE_LABEL = 'lean-close';
+
+/**
+ * The fixed close classes (header: the lean close), shared with the weekly
+ * backlog review. ⛔ Never a free string: the weekly count reads closures by
+ * class, and a misspelt class is one nobody counts.
+ */
+export const LEAN_CLOSE_CLASSES = Object.freeze([
+  'no-effect', // an internal change with no behaviour change
+  'delivered', // the fix landed; the comment names the evidence
+  'premise-gone', // the premise no longer holds on main; the comment names the evidence
+  'fleet-wording', // fleet process wording
+  'adr-backfill', // ADR backfill wording, folded into the ADR revisions card
+  'sweep-row', // small real work, folded as a sweep row
+  'rare-edge', // only coincidence or bad input, a retry cures it, no wrong data, no security effect
+  'paused-line', // a fleet leaf card on a paused line
+  'duplicate', // the same mechanism as a named card
+  'cost-benefit', // cost weighed against benefit: the maintainer's alone
+]);
+
+/** The classes only the maintainer closes (ruling R1): refused without a `Ruling-ref:` line quoting him. */
+export const MAINTAINER_ONLY_CLASSES = Object.freeze(['cost-benefit']);
+
+export const CLOSED_AS_KEY = 'Closed-as:';
+export const REOPEN_WHEN_KEY = 'Reopen-when:';
+export const KEPT_OPEN_MARK = 'Kept open ·';
+export const SECURITY_LABEL = 'security';
+export const EPIC_LABEL = 'pm:epic';
+/** The kept classes, in the order `keepReasons` reports them (header: the lean close). */
+export const KEPT_CLASSES = Object.freeze(['maintainer-source', 'hand-set-grade', 'security', 'epic-child', 'kept-open', 'eval']);
+
+/** The line the contract asks for, spelled once for every refusal. */
+export const CLOSED_AS_SHAPE = `${CLOSED_AS_KEY} CLASS · ${REOPEN_WHEN_KEY} OBSERVABLE CONDITION`;
+
+/** Reopen conditions that name nothing a reader could observe. */
+const EMPTY_CONDITIONS = new Set(['', '-', 'none', 'n/a', 'na', 'never', 'tbd', 'todo']);
+
+/** A non-empty quotation: 「…」, “…” or "…" with a non-blank inside. */
+const QUOTED = /「[^」]*\S[^」]*」|“[^”]*\S[^”]*”|"[^"]*\S[^"]*"/u;
+
+/** Does this text carry a non-empty quotation? Pure. */
+export function quotesWords(text) {
+  return QUOTED.test(String(text ?? ''));
+}
+
+const linesOf = (text) => String(text ?? '').split(/\r?\n/u);
+
+/** The first `Ruling-ref:` line that quotes the maintainer, or null. A bare comment id after the key is not a quote of him. Pure. */
+export function rulingRefQuote(text) {
+  return linesOf(text).find((line) => line.startsWith(RULING_REF_KEY) && quotesWords(line.slice(RULING_REF_KEY.length))) ?? null;
+}
+
+/**
+ * The comment's `Closed-as:` line, read off the first non-empty line after
+ * one leading signature: `{ ok: true, cls, reopenWhen, line }`, or
+ * `{ ok: false, line, why }`. Pure.
+ */
+export function readClosedAs(text) {
+  const body = readSignatureLine(text) === null ? String(text ?? '') : stripSignatureLine(text);
+  const line = linesOf(body).find((l) => l.trim() !== '')?.trim() ?? '';
+  const m = new RegExp(`^${CLOSED_AS_KEY}\\s*\`?([A-Za-z-]+)\`?\\s*·\\s*${REOPEN_WHEN_KEY}(.*)$`, 'u').exec(line);
+  if (!m) return { ok: false, line, why: `the first line after the signature is not \`${CLOSED_AS_SHAPE}\`` };
+  const cls = m[1].toLowerCase();
+  const reopenWhen = m[2].trim();
+  if (!LEAN_CLOSE_CLASSES.includes(cls)) return { ok: false, line, why: `\`${m[1]}\` is not a close class` };
+  if (EMPTY_CONDITIONS.has(reopenWhen.toLowerCase().replace(/[.`]/gu, ''))) return { ok: false, line, why: `\`${REOPEN_WHEN_KEY}\` names no observable condition` };
+  return { ok: true, cls, reopenWhen, line };
+}
+
+/** Why this closing comment is refused under the contract (header: the lean close), or null. Pure. */
+export function closedAsRefusal(text) {
+  const read = readClosedAs(text);
+  if (!read.ok) {
+    return (
+      `close-cards: REFUSED — ${read.why}.\n` +
+      `  line:  ${read.line.length > 160 ? `${read.line.slice(0, 160)}…` : read.line || '(none)'}\n` +
+      `  write: \`${CLOSED_AS_SHAPE}\` as the first line after the signature; CLASS one of ${render(LEAN_CLOSE_CLASSES)}, and a reopen condition a reader can observe.\n` +
+      '  The weekly count reads closures by class, and the reopen line is how a wrong close is found.'
+    );
+  }
+  if (MAINTAINER_ONLY_CLASSES.includes(read.cls) && rulingRefQuote(text) === null) {
+    return (
+      `close-cards: REFUSED — \`${read.cls}\` is the maintainer's to close (ruling R1, ruling record 7509993518), and the comment carries no ` +
+      `\`${RULING_REF_KEY}\` line quoting him. Put his words on a line opening \`${RULING_REF_KEY}\`, or leave the card open.`
+    );
+  }
+  return null;
+}
+
+/** Eval paths a card body may name (`triage-duties.md`: scenario cards, scorers, `skill-evals`). */
+export const EVAL_PATH_PATTERNS = Object.freeze([
+  /\bdocs\/qa\/scenarios\b/u,
+  /\bpackages\/qa\/scenarios\b/u,
+  /\bdocs\/qa\/studio-benchmark\b/u,
+  /\bskills\/[\w.-]+\/evals\b/u,
+  /\bskill-evals\b/u,
+  /[\w./-]*scorers?(?:\/|\.(?:m?[jt]s|json|md)\b)/iu,
+]);
+
+/** A line opening `Source: maintainer`, past a list marker or emphasis; a quotation line is not one. */
+const SOURCE_MAINTAINER = /^\s*(?:[-*+]\s+)?[*_`]*Source:[*_`]*\s*`?maintainer\b/iu;
+const GATE_THREE = /Filing gate:[*_`]*\s*`?③/u;
+
+/**
+ * Every kept class the card is in, as `{ cls, detail }` rows in
+ * `KEPT_CLASSES` order, read off what the caller already holds. Pure.
+ *
+ *   card      the live card (body, labels)
+ *   thread    every comment on it
+ *   handSet   `refuseHandSetGrade`'s answer for its grades (a sentence is a keep)
+ *   parent    its sub-issue parent, or null when it has none
+ */
+export function keepReasons({ card = {}, thread = [], handSet = null, parent = null } = {}) {
+  const rows = [];
+  const body = linesOf(card?.body);
+  const source = body.find((l) => SOURCE_MAINTAINER.test(l));
+  const gate = body.find((l) => GATE_THREE.test(l) && quotesWords(l));
+  if (source || gate) rows.push({ cls: 'maintainer-source', detail: `the body line \`${(source ?? gate).trim().slice(0, 120)}\`` });
+  if (typeof handSet === 'string') rows.push({ cls: 'hand-set-grade', detail: handSet.replace(/ — .*$/su, '') });
+  if (labelNamesOf(card?.labels).some((l) => labelKey(l) === SECURITY_LABEL)) rows.push({ cls: 'security', detail: `the \`${SECURITY_LABEL}\` label` });
+  if (parent && parent.state === 'open' && labelNamesOf(parent.labels).some((l) => labelKey(l) === EPIC_LABEL)) {
+    rows.push({ cls: 'epic-child', detail: `its sub-issue parent #${parent.number} is an open \`${EPIC_LABEL}\`` });
+  }
+  const kept = (Array.isArray(thread) ? thread : []).find((c) => linesOf(c?.body).some((l) => l.trim().startsWith(KEPT_OPEN_MARK)));
+  if (kept) rows.push({ cls: 'kept-open', detail: `comment ${kept.id ?? '(no id)'} carries a \`${KEPT_OPEN_MARK}\` record` });
+  const evalHit = EVAL_PATH_PATTERNS.map((re) => re.exec(card?.body ?? '')?.[0]).find(Boolean);
+  if (evalHit) rows.push({ cls: 'eval', detail: `the body names the eval path \`${evalHit}\`` });
+  return rows;
+}
+
+/**
+ * The two reads the kept classes owe beyond the card and its thread: the label
+ * events (only when the card carries a grade), judged by label-write's
+ * `refuseHandSetGrade`, and the sub-issue parent. Answers
+ * `{ ok: true, handSet, parent }`, or `{ ok: false, what, walk }` when a read
+ * did not answer — ⛔ a keep is never decided on an unread signal. A `404` on
+ * the parent read is the platform's "no parent" (card-pick reads it so).
+ */
+export async function readKeepSignals(call, base, { card, thread, ref } = {}) {
+  const grades = [...new Set(labelNamesOf(card?.labels).map(labelKey).filter((l) => l.startsWith(GRADE_LABEL_PREFIX)))].sort();
+  let handSet = null;
+  if (grades.length > 0) {
+    const events = await walkPages(call, (page) => `${base}/events?per_page=100&page=${page}`);
+    if (!events.ok) return { ok: false, what: 'the label events', walk: events };
+    handSet = refuseHandSetGrade({ grades, events: events.events, comments: thread, rulingRef: false, ref });
+  }
+  const res = await call(`${base}/parent`, {});
+  if (res.status === 404) return { ok: true, handSet, parent: null };
+  const verdict = classifyHttp({ status: res.status, op: 'card-read', rateRemaining: res.rateRemaining });
+  if (verdict !== 'ok') return { ok: false, what: 'the sub-issue parent', walk: { ok: false, reason: 'transport', verdict, res } };
+  return { ok: true, handSet, parent: res.json ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -855,8 +1024,8 @@ export function priorClosingComment(comments, text) {
  *                    the live read, so a label already gone is no call);
  *   issue_patch    — always: a closed card is skipped before it gets here.
  */
-export function residualOps({ commentOnBoard = false, removeCalls = [] } = {}) {
-  return PACK_ORDER.filter((op) => (op === 'comment' ? !commentOnBoard : op === 'labels_remove' ? removeCalls.length > 0 : true));
+export function residualOps({ commentOnBoard = false, removeCalls = [], addCalls = [] } = {}) {
+  return PACK_ORDER.filter((op) => (op === 'comment' ? !commentOnBoard : op === 'labels_add' ? addCalls.length > 0 : op === 'labels_remove' ? removeCalls.length > 0 : true));
 }
 
 // ---------------------------------------------------------------------------
@@ -991,9 +1160,12 @@ export function packCard({ repo, session, issue, body, labels, reason, commentOn
     { op: 'issue_patch', issue, state: 'closed', state_reason: reason },
   ];
   const ops = actions.map((a) => a.op);
-  const owed = residualOps({ commentOnBoard, removeCalls: labels?.removeCalls ?? [] });
+  const owed = residualOps({ commentOnBoard, removeCalls: labels?.removeCalls ?? [], addCalls: labels?.addCalls ?? [] });
   const refuse = (why) => ({ ok: false, payload: null, actions, errors: [`card #${issue} packs ${render(ops)}; ONE card's dispatch is exactly the steps it still owes, ${render(owed)}, in the order ${render(PACK_ORDER)} — ${why}`] });
-  if (ops.join(',') !== owed.join(',')) return refuse(labels?.addCalls?.length ? 'the label plan ADDS labels, which a close never does' : 'the actions are not the residue of that order');
+  const foreignAdds = (labels?.addCalls ?? []).filter((l) => l !== LEAN_CLOSE_LABEL);
+  if (foreignAdds.length > 0) return refuse(`the label plan ADDS ${render(foreignAdds)}, and a close adds \`${LEAN_CLOSE_LABEL}\` and nothing else`);
+  if (!(labels?.target ?? []).includes(LEAN_CLOSE_LABEL)) return refuse(`the label target lacks \`${LEAN_CLOSE_LABEL}\`, which every close carries`);
+  if (ops.join(',') !== owed.join(',')) return refuse('the actions are not the residue of that order');
   if (expectState && !(labels?.removeCalls ?? []).includes(expectState)) {
     return refuse(`the label plan does not strip \`${expectState}\`, so the pm-state this run acts on is not on the card`);
   }
@@ -1028,7 +1200,8 @@ export function landedFromBoard({ card, comments, body, dispatchedAt, labels, re
   const backLabels = labelNamesOf(card?.labels);
   const labelVerdict = labelReadBackVerdict({ target: labels?.target ?? [], removeCalls: labels?.removeCalls ?? [], readBack: backLabels });
   const closed = card?.state === 'closed' && card?.state_reason === reason;
-  const landed = STEPS.filter((s) => (s === 'comment' ? hit !== null : s === 'label' ? labelVerdict.survivedRemoval.length === 0 : closed));
+  const added = (labels?.target ?? []).filter((l) => l === LEAN_CLOSE_LABEL).every((l) => backLabels.includes(l));
+  const landed = STEPS.filter((s) => (s === 'comment' ? hit !== null : s === 'label' ? labelVerdict.survivedRemoval.length === 0 && added : closed));
   return { hit, backLabels, labelVerdict, closed, landed, matches: landed.length === STEPS.length && verdictIsClean(labelVerdict) };
 }
 
@@ -1077,8 +1250,8 @@ export async function runCloseCards(options, deps = {}) {
 
   const labelWrite =
     deps.labelWrite ??
-    (async ({ issue, remove }) => {
-      const parsed = parseLabelWriteOptions(['--repo', repo, '--issue', String(issue), '--remove', remove.join(',')]);
+    (async ({ issue, remove, add = [] }) => {
+      const parsed = parseLabelWriteOptions(['--repo', repo, '--issue', String(issue), ...(add.length ? ['--add', add.join(',')] : []), ...(remove.length ? ['--remove', remove.join(',')] : [])]);
       if (!parsed.ok) return { exit: EXIT_USAGE, detail: parsed.error };
       // `closes: true` — this strip's own act closes the card (the `PATCH` below), the stateless rule's third exit.
       // Without it label-write's step ② judges a lone strip and refuses the last pm-state off an open card. In-process
@@ -1087,7 +1260,7 @@ export async function runCloseCards(options, deps = {}) {
       return { exit: res.exit, detail: '' };
     });
 
-  const counts = { read: 0, skipped: 0, actionable: 0, resumed: 0, closed: 0, dispatched: 0 };
+  const counts = { read: 0, skipped: 0, kept: 0, actionable: 0, resumed: 0, closed: 0, dispatched: 0 };
   const skips = [];
   const closed = [];
   const payloads = [];
@@ -1126,7 +1299,7 @@ export async function runCloseCards(options, deps = {}) {
         session: route.session,
         issue: row.issue,
         body: pre.rendered.body,
-        labels: computeLabelTarget({ current: stripOf(expectState), remove: stripOf(expectState) }),
+        labels: computeLabelTarget({ current: stripOf(expectState), add: [LEAN_CLOSE_LABEL], remove: stripOf(expectState) }),
         reason: row.reason,
         expectState,
         now,
@@ -1225,22 +1398,56 @@ export async function runCloseCards(options, deps = {}) {
       );
       return result(thread.verdict === 'refusal' ? EXIT_PLATFORM_REFUSAL : EXIT_PREREQUISITE, { stoppedAt: issue, landed: [] });
     }
+    // The kept classes (header: the lean close) — a `not_planned` close only.
+    // Judged on the thread just read and two reads more, before anything is
+    // sent; a row whose comment quotes the maintainer on a `Ruling-ref:` line
+    // is his ruling, and closes.
+    if (reason === 'not_planned') {
+      const ruling = rulingRefQuote(row.text);
+      if (ruling) {
+        record(`#${issue} kept classes not read — the comment's \`${RULING_REF_KEY}\` line quotes the maintainer: \`${ruling.slice(0, 120)}\``);
+      } else {
+        const signals = await readKeepSignals(call, base, { card, thread: thread.events, ref: `${repo}#${issue}` });
+        if (!signals.ok) {
+          const w = signals.walk;
+          record(
+            w.reason === 'not-exhausted'
+              ? `#${issue} ${signals.what.toUpperCase()} NOT EXHAUSTED — still full pages at the ${w.pages}-page cap.`
+              : `#${issue} COULD NOT READ ${signals.what.toUpperCase()} — ${w.res?.call ?? 'the call'} -> HTTP ${w.res?.status}${w.res?.detail ? ` (${w.res.detail})` : ''}`,
+          );
+          record(`⛔ STOPPING. Whether #${issue} is in a kept class cannot be told from a read that did not answer. ⛔ ZERO writes on #${issue}. ${stopNote()}`);
+          return result(w.verdict === 'refusal' ? EXIT_PLATFORM_REFUSAL : EXIT_PREREQUISITE, { stoppedAt: issue, landed: [] });
+        }
+        const kept = keepReasons({ card, thread: thread.events, handSet: signals.handSet, parent: signals.parent });
+        if (kept.length > 0) {
+          const why = `kept class ${kept.map((k) => `${k.cls} (${k.detail})`).join('; ')} — not closed \`not_planned\` on the fleet's word; a comment with a \`${RULING_REF_KEY}\` line quoting the maintainer closes it`;
+          counts.actionable -= 1;
+          counts.skipped += 1;
+          counts.kept += 1;
+          skips.push({ issue, why, kept: kept.map((k) => k.cls) });
+          record(`#${issue} SKIP ${why}`);
+          continue;
+        }
+      }
+    }
+
     const prior = priorClosingComment(thread.events, row.text);
 
-    // ② label-write's own arithmetic: target = current − (pm-state + residue).
+    // ② label-write's own arithmetic: target = (current + `lean-close`) − (pm-state + residue).
     const current = labelNamesOf(card.labels);
-    const labels = computeLabelTarget({ current, remove: stripLabels(card, expectState) });
+    const labels = computeLabelTarget({ current, add: [LEAN_CLOSE_LABEL], remove: stripLabels(card, expectState) });
     // The steps the BOARD already shows: this row's comment an earlier act
-    // left, and a strip with nothing left to take. What remains is owed.
-    const already = STEPS.filter((st) => (st === 'comment' ? prior !== null : st === 'label' ? labels.removeCalls.length === 0 : false));
-    const owed = residualOps({ commentOnBoard: prior !== null, removeCalls: labels.removeCalls });
-    record(`#${issue} ① 取现集 ${render(current)} → ② target ${render(labels.target)} · strip ${render(labels.removeCalls)}`);
+    // left, and a label change with nothing left to do. What remains is owed.
+    const labelsDone = labels.removeCalls.length === 0 && labels.addCalls.length === 0;
+    const already = STEPS.filter((st) => (st === 'comment' ? prior !== null : st === 'label' ? labelsDone : false));
+    const owed = residualOps({ commentOnBoard: prior !== null, removeCalls: labels.removeCalls, addCalls: labels.addCalls });
+    record(`#${issue} ① 取现集 ${render(current)} → ② target ${render(labels.target)} · add ${render(labels.addCalls)} · strip ${render(labels.removeCalls)}`);
     if (prior) {
       counts.resumed += 1;
       record(
         `#${issue} RESUME — this row's closing comment is already on the board: comment ${prior.comment.id} ` +
           `(posted ${prior.comment.created_at}, stamped ${prior.rendered.stamp} by its own act)` +
-          `${labels.removeCalls.length === 0 ? ', and nothing is left to strip' : ''}. ` +
+          `${labelsDone ? ', and no label is left to change' : ''}. ` +
           `Still owed: ${owed.join(' → ')}. ⛔ No second closing comment.`,
       );
     }
@@ -1371,7 +1578,7 @@ export async function runCloseCards(options, deps = {}) {
 
     // ── DIRECT: the steps still owed, each by the tool that owns it ──────
     if (dryRun) {
-      const steps = [...(prior ? [] : ['comment']), ...(labels.removeCalls.length ? [`strip ${render(labels.removeCalls)}`] : []), 'close'];
+      const steps = [...(prior ? [] : ['comment']), ...(labels.addCalls.length ? [`add ${render(labels.addCalls)}`] : []), ...(labels.removeCalls.length ? [`strip ${render(labels.removeCalls)}`] : []), 'close'];
       record(`#${issue} → WOULD CLOSE \`${reason}\`${resumeTag} — direct: ${steps.join(' · ')} — ⛔ nothing written`);
       continue;
     }
@@ -1393,9 +1600,9 @@ export async function runCloseCards(options, deps = {}) {
     }
 
     // ③ label — the four-step write, read back by the tool that owns it;
-    // unless nothing is left to strip, when there is no write to make.
-    if (labels.removeCalls.length > 0) {
-      const wrote = await labelWrite({ repo, issue, remove: labels.removeCalls });
+    // unless no label is left to change, when there is no write to make.
+    if (!labelsDone) {
+      const wrote = await labelWrite({ repo, issue, remove: labels.removeCalls, add: labels.addCalls });
       if (wrote.exit !== 0) {
         record(halfWriteText({ issue, repo, landed: ['comment'], already, failedStep: 'label', detail: `label-write exit ${wrote.exit}${wrote.detail ? ` — ${wrote.detail}` : ''}` }));
         return result(EXIT_HALF_WRITE, { stoppedAt: issue, landed: ['comment'] });
@@ -1432,7 +1639,7 @@ export async function runCloseCards(options, deps = {}) {
   const byReason = closed.reduce((acc, c) => ({ ...acc, [c.reason]: (acc[c.reason] ?? 0) + 1 }), {});
   record(
     `close-cards: ${dryRun ? 'DRY RUN — nothing was written. ' : ''}${counts.read} read · ` +
-      `${counts.actionable} actionable${counts.resumed ? ` (${counts.resumed} RESUMED — closing comment already on the board)` : ''} · ${counts.skipped} skipped` +
+      `${counts.actionable} actionable${counts.resumed ? ` (${counts.resumed} RESUMED — closing comment already on the board)` : ''} · ${counts.skipped} skipped${counts.kept ? ` (${counts.kept} in a kept class)` : ''}` +
       `${dryRun ? '' : ` · ${counts.closed} closed${counts.closed ? ` (${Object.entries(byReason).map(([r, n]) => `${r} ${n}`).join(', ')})` : ''}`}` +
       `${route.transport === 'dispatch' ? ` · ${dryRun ? `${payloads.length} payload(s) packed, 0 sent` : `${counts.dispatched} dispatch(es) sent — ${counts.dispatched} write(s) on the throttle`}` : ''}`,
   );
@@ -1498,6 +1705,7 @@ const SELF_TEST_SESSION = 'session_01ABCDEFGHJKMNPQRSTVWXYZ';
 const cardJson = (card) => ({
   number: card.number,
   state: card.state ?? 'open',
+  body: card.body ?? '',
   state_reason: card.state_reason ?? null,
   labels: (card.labels ?? []).map((name) => ({ name })),
   assignees: (card.assignees ?? []).map((login) => ({ login })),
@@ -1524,12 +1732,12 @@ export function fakeApi(initial = {}) {
 
   const call = async (path, init = {}) => {
     const method = init.method ?? 'GET';
-    const match = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/timeline|\/comments|\/labels(?:\/([^/?]+))?)?/.exec(path);
+    const match = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/timeline|\/comments|\/events|\/parent|\/labels(?:\/([^/?]+))?)?/.exec(path);
     const number = Number(match?.[1]);
     // The label verbs label-write's own step ③ sends (POST `/labels`, DELETE `/labels/{name}`), served so a case can
     // drive the REAL label write in-process rather than the stub, and read back what it did.
     const onLabels = match?.[2]?.startsWith('/labels');
-    const kind = match?.[2] === '/timeline' ? 'timeline' : match?.[2] === '/comments' ? 'comments' : onLabels ? (method === 'DELETE' ? 'label-delete' : 'label-add') : method === 'PATCH' ? 'patch' : 'read';
+    const kind = match?.[2] === '/timeline' ? 'timeline' : match?.[2] === '/comments' ? 'comments' : match?.[2] === '/events' ? 'events' : match?.[2] === '/parent' ? 'parent' : onLabels ? (method === 'DELETE' ? 'label-delete' : 'label-add') : method === 'PATCH' ? 'patch' : 'read';
     calls.push({ kind, number, method, path, body: init.body ?? null });
 
     // A `null` in a hook queue is a PASS-THROUGH: that call is served by the
@@ -1543,14 +1751,16 @@ export function fakeApi(initial = {}) {
 
     const card = cards.get(number);
     if (!card) return wrap(404, { message: 'Not Found' });
-    if (kind === 'timeline' || kind === 'comments') {
+    // The sub-issue parent: a card fixture's `parent`, or the platform's 404 for none.
+    if (kind === 'parent') return card.parent ? wrap(200, card.parent) : wrap(404, { message: 'Not Found' });
+    if (kind === 'timeline' || kind === 'comments' || kind === 'events') {
       // Paged for real: a fake that answered the whole list to every request
       // would pass the walk's assertions while the truncation the walk exists
       // for went untested.
       const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
       const size = Number(query.get('per_page') ?? 100);
       const page = Number(query.get('page') ?? 1);
-      let all = kind === 'timeline' ? (card.timeline ?? []) : card.comments;
+      let all = kind === 'timeline' ? (card.timeline ?? []) : kind === 'events' ? (card.events ?? []) : card.comments;
       if (kind === 'comments' && query.get('since')) {
         const since = Date.parse(query.get('since'));
         all = all.filter((c) => Date.parse(c.updated_at ?? c.created_at) >= since);
@@ -1601,6 +1811,7 @@ function fakeRelay(api, outcome, sent, clock) {
       const stored = outcome === 'mutate' ? `X${a.body.slice(1)}` : `${a.body}${PLATFORM_COMMENT_FOOTER}`;
       card.comments.push({ id: ++commentId, body: stored, created_at: at, updated_at: at });
     }
+    if (a.op === 'labels_add') card.labels = [...new Set([...card.labels, ...a.labels])];
     if (a.op === 'labels_remove') card.labels = card.labels.filter((l) => !a.labels.includes(l));
     if (a.op === 'issue_patch') {
       if ('state' in a) card.state = a.state;
@@ -1625,7 +1836,8 @@ function fakeRelay(api, outcome, sent, clock) {
 }
 
 /** The comment a self-test row carries unless the case names its own — distinct words per card, stamped. */
-const ROW_TEXT = (issue) => `Closed #${issue} ${STAMP_TOKEN} — ruling for this card.`;
+const CLOSED_AS = 'Closed-as: no-effect · Reopen-when: the symptom is reproduced on main';
+const ROW_TEXT = (issue) => `${CLOSED_AS}\nClosed #${issue} ${STAMP_TOKEN} — ruling for this card.`;
 const ROW = (issue, extra = {}) => ({ issue, reason: 'not_planned', commentFile: `/tmp/plan/${issue}.md`, text: ROW_TEXT(issue), ...extra });
 
 async function driveOffline(options, initial = {}, stubs = {}) {
@@ -1663,9 +1875,9 @@ async function driveOffline(options, initial = {}, stubs = {}) {
       ...(stubs.realLabelWrite
         ? {}
         : {
-            labelWrite: async ({ issue, remove }) => {
+            labelWrite: async ({ issue, remove, add = [] }) => {
               const exit = labelExits.length ? labelExits.shift() : 0;
-              labelled.push({ issue, remove, exit });
+              labelled.push({ issue, remove, add, exit });
               return { exit, detail: exit === 0 ? '' : 'stubbed label refusal' };
             },
           }),
