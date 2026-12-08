@@ -143,9 +143,12 @@ describe('who may do what: a member works with the records, a holder of the staf
     expect(edited.status).toBe(200);
 
     // The member set grants no delete: the refusal shows the grants are what
-    // answered above, not an open door.
+    // answered above, not an open door. Its code names the permission check,
+    // so a 403 from anywhere else does not pass for it.
     const removed = await stack.apiAs(member, 'DELETE', `/data/${Contact.name}/${id}`);
     expect(removed.status).toBe(403);
+    const refusal = await removed.json();
+    expect(refusal?.code ?? refusal?.error?.code).toBe('PERMISSION_DENIED');
   });
 
   it('nobody exports until the staff set is granted; its holder then does', async () => {
