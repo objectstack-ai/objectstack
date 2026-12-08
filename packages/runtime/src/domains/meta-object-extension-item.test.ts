@@ -1102,3 +1102,107 @@ describe('[ADR-0146 D10] a validation rule in the pair\'s extension runs on reco
         expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
     }, 60_000);
 });
+
+describe('[#39698] two packages extend one object: history serves both holders\' versions, a rollback is refused naming both', () => {
+    // A second writer of the account's extension: a partner package whose
+    // closure reaches the base, beside the customer's pair. The type is not
+    // stored per (package, name) for history (`PACKAGE_SLOTTED_METADATA_TYPES`),
+    // so one name's versions are numbered across both packages' rows.
+    const PARTNER = 'com.acme.partner';
+    const partnerBody = () => ({ extend: TARGET, fields: { partner_tier: { type: 'text', label: 'Partner tier' } } });
+    const fieldNames = (metadata: unknown) => Object.keys(
+        (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as any)?.fields ?? {},
+    ).sort();
+
+    async function twoWriters() {
+        const rig = await boot();
+        await rig.protocol.installPackage({
+            manifest: { id: PARTNER, name: 'partner', version: '0.1.0', type: 'app', namespace: 'partner', dependencies: { [BASE]: '^3' } },
+        });
+        await rig.saveAndPublish(PAIR, regionBody());
+        await rig.saveAndPublish(PAIR, regionBody({ fields: { region__c: { type: 'text', label: 'Region' }, tier__c: { type: 'text', label: 'Tier' } } }));
+        return rig;
+    }
+    /** The name's stored versions, each with the fields its body carries. */
+    const versions = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        ((await rig.engine.find('sys_metadata_history', { where: { type: TYPE, name: TARGET }, context: { isSystem: true } })) as any[])
+            .map((row) => ({ version: Number(row.version), fields: fieldNames(row.metadata) }))
+            .sort((a, b) => a.version - b.version);
+    /** Every stored row of the name: whose it is, and the fields its body carries. */
+    const stored = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        ((await rig.engine.find('sys_metadata', { where: { type: TYPE, name: TARGET }, context: { isSystem: true } })) as any[])
+            .map((row) => ({ package_id: row.package_id ?? null, state: row.state, fields: fieldNames(row.metadata) }))
+            .sort((a, b) => String(a.package_id).localeCompare(String(b.package_id)));
+    const refusalOf = async (run: () => Promise<unknown>) => {
+        try {
+            await run();
+        } catch (e) {
+            return e as any;
+        }
+        return undefined;
+    };
+    /** The earliest version of the pair's that carried `region__c` alone. */
+    const regionOnly = async (rig: Awaited<ReturnType<typeof boot>>) => {
+        const v = (await versions(rig)).find((row) => row.fields.join() === 'region__c')?.version;
+        expect(v, JSON.stringify(await versions(rig))).toBeDefined();
+        return v!;
+    };
+
+    it('history naming no package answers the name\'s whole log, both packages\' versions numbered as one sequence; `package` is refused', async () => {
+        const rig = await twoWriters();
+        await rig.saveAndPublish(PARTNER, partnerBody());
+
+        const { events } = await rig.protocol.historyMetaItem({ type: TYPE, name: TARGET });
+        const served = events.map((e: any) => e.version).filter((v: unknown) => typeof v === 'number').sort((a: number, b: number) => a - b);
+        const log = await versions(rig);
+        // Every stored version is served, the pair's and the partner's alike,
+        // and no version number is shared between them.
+        expect(served).toEqual(log.map((row) => row.version));
+        expect(new Set(served).size).toBe(served.length);
+        expect(log.some((row) => row.fields.includes('region__c')), JSON.stringify(log)).toBe(true);
+        expect(log.some((row) => row.fields.includes('partner_tier')), JSON.stringify(log)).toBe(true);
+
+        const caught = await refusalOf(() => rig.protocol.historyMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }));
+        expect(caught, 'the package selector was accepted').toBeDefined();
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+    }, 60_000);
+
+    it('a rollback is refused 409 naming both packages, and neither row moves', async () => {
+        const rig = await twoWriters();
+        await rig.saveAndPublish(PARTNER, partnerBody());
+        const toVersion = await regionOnly(rig);
+        const rowsBefore = await stored(rig);
+        const logBefore = await versions(rig);
+        const fieldsBefore = await rig.fieldsOn();
+        expect(rowsBefore).toEqual([
+            { package_id: PAIR, state: 'active', fields: ['region__c', 'tier__c'] },
+            { package_id: PARTNER, state: 'active', fields: ['partner_tier'] },
+        ]);
+
+        const caught = await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }));
+        expect(caught, 'the rollback was admitted').toBeDefined();
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(caught.message).toContain(`'${PAIR}'`);
+        expect(caught.message).toContain(`'${PARTNER}'`);
+        expect(await stored(rig)).toEqual(rowsBefore);
+        expect(await versions(rig)).toEqual(logBefore);
+        expect(await rig.fieldsOn()).toEqual(fieldsBefore);
+        expect(fieldsBefore.registry).toEqual(expect.arrayContaining(['partner_tier', 'region__c', 'tier__c']));
+    }, 60_000);
+
+    it('with one holder left, the same rollback restores the pair\'s earlier version', async () => {
+        const rig = await twoWriters();
+        await rig.saveAndPublish(PARTNER, partnerBody());
+        const toVersion = await regionOnly(rig);
+        expect(await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }))).toBeDefined();
+
+        await rig.protocol.deleteMetaItem({ type: TYPE, name: TARGET, packageId: PARTNER });
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
+
+        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'] }]);
+        const registry = (await rig.fieldsOn()).registry;
+        expect(registry).toContain('region__c');
+        expect(registry).not.toContain('tier__c');
+        expect(registry).not.toContain('partner_tier');
+    }, 60_000);
+});
