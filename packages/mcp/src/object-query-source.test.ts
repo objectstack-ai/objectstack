@@ -315,3 +315,217 @@ describe('query_records / aggregate_records — the source block on both doors (
     expect(payload.source.records).toBe(3);
   });
 });
+
+/**
+ * The words an answer names a stored value by: `aggregate_records` groups and
+ * `query_records` rows carry each option value's label beside it in
+ * `<key>__label`, and the `source` line names the object and its fields, all
+ * in the caller's language — read off the object as the caller is served it
+ * in their locale (`McpDataBridge.localizedObjectDefinitionOf`), the `/meta`
+ * object translation the console reads. The stored value stays where it was,
+ * for a filter to match. An English caller's line is unchanged.
+ */
+describe('query_records / aggregate_records — option labels and the source line in the caller\'s language', () => {
+  const CO = 'smoke_company';
+  const CO_DEF = {
+    name: CO,
+    label: 'Company',
+    pluralLabel: 'Companies',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      type: {
+        type: 'select',
+        label: 'Type',
+        options: [
+          { value: 'prospect', label: 'Prospect' },
+          { value: 'customer', label: 'Customer' },
+          { value: 'partner', label: 'Partner' },
+        ],
+      },
+      tags: { type: 'multiselect', label: 'Tags', options: [{ value: 'vip', label: 'VIP' }, { value: 'new', label: 'New' }] },
+      founded: { type: 'date', label: 'Founded' },
+    },
+  };
+  /** The zh-CN translation bundle of the object, as the i18n service holds it. */
+  const ZH_BUNDLE = {
+    objects: {
+      [CO]: {
+        label: '公司',
+        pluralLabel: '公司',
+        fields: {
+          name: { label: '名称' },
+          type: { label: '类型', options: { prospect: '潜在客户', customer: '客户', partner: '合作伙伴' } },
+          tags: { label: '标签', options: { vip: '重要客户', new: '新客户' } },
+        },
+      },
+    },
+  };
+  /** The object as the HTTP door serves it to a zh-CN caller: the bundle laid over it. */
+  const CO_DEF_ZH = {
+    ...CO_DEF,
+    label: '公司',
+    pluralLabel: '公司',
+    fields: {
+      ...CO_DEF.fields,
+      name: { ...CO_DEF.fields.name, label: '名称' },
+      type: {
+        ...CO_DEF.fields.type,
+        label: '类型',
+        options: [
+          { value: 'prospect', label: '潜在客户' },
+          { value: 'customer', label: '客户' },
+          { value: 'partner', label: '合作伙伴' },
+        ],
+      },
+      tags: { ...CO_DEF.fields.tags, label: '标签', options: [{ value: 'vip', label: '重要客户' }, { value: 'new', label: '新客户' }] },
+    },
+  };
+  const CO_ROWS = [
+    { id: 'c1', name: 'Acme', type: 'customer', tags: ['vip'], founded: '2020-01-01' },
+    { id: 'c2', name: 'Globex', type: 'prospect', tags: ['vip', 'new'], founded: '2021-01-01' },
+    { id: 'c3', name: 'Initech', type: 'retired_code', tags: [], founded: '2022-01-01' },
+  ];
+  const CO_GROUPS = [{ type: 'customer', n: 1 }, { type: 'prospect', n: 1 }, { type: 'retired_code', n: 1 }];
+
+  /** The HTTP door's bridge over the company: the served definition, and the same in the caller's locale. */
+  function httpCompanyDoor(locales: readonly string[], served: Record<string, unknown> = CO_DEF, groups: unknown[] = CO_GROUPS) {
+    const zh = locales.some((l) => l.startsWith('zh'));
+    return {
+      async listObjects() { return [{ name: CO, label: 'Company' }]; },
+      async describeObject(name: string) { return name === CO ? { name, fields: Object.keys(CO_DEF.fields).map((n) => ({ name: n })) } : null; },
+      async servedObjectDefinitionOf(name: string) { return name === CO ? served : null; },
+      async localizedObjectDefinitionOf(name: string) { return name === CO ? (zh ? CO_DEF_ZH : served) : null; },
+      async userTextLocales() { return locales; },
+      async query(object: string, opts: { limit?: number }) {
+        return { object, records: CO_ROWS.slice(0, opts.limit).map((r) => ({ ...r })), total: CO_ROWS.length };
+      },
+      async aggregate() { return groups.map((g) => ({ ...(g as object) })); },
+      async get() { return null; },
+      async create() { return {}; },
+      async update() { return {}; },
+      async remove() { return {}; },
+    } as unknown as McpDataBridge;
+  }
+
+  /** The stdio door over a stand-in engine, localized by an i18n service whose default is `locale`. */
+  function stdioCompanyDoor(locale: string): McpDataBridge {
+    const principal = { userId: 'u1', isSystem: false, locale } as unknown as ExecutionContext;
+    const engine = {
+      find: vi.fn(async (_object: string, query: { limit?: number }) => CO_ROWS.slice(0, query.limit).map((r) => ({ ...r }))),
+      count: vi.fn(async () => CO_ROWS.length),
+      aggregate: vi.fn(async () => CO_GROUPS.map((g) => ({ ...g }))),
+    };
+    const bundles: Record<string, unknown> = { 'zh-CN': ZH_BUNDLE, en: {} };
+    return createStdioDataBridge({
+      engine: engine as unknown as IDataEngine,
+      metadataService: { getObject: vi.fn(async (name: string) => (name === CO ? CO_DEF : undefined)) } as unknown as IMetadataService,
+      resolvePrincipal: async () => principal,
+      i18n: () => ({
+        getLocales: () => Object.keys(bundles),
+        getTranslations: (l: string) => bundles[l],
+        getDefaultLocale: () => locale,
+      }),
+    });
+  }
+
+  const COMPANY_DOORS = [
+    ['HTTP', (locale: string) => httpCompanyDoor([locale])],
+    ['stdio', stdioCompanyDoor],
+  ] as const;
+
+  for (const [door, make] of COMPANY_DOORS) {
+    it(`${door} door, a zh-CN caller: each option group carries its Chinese label beside the stored value, and the line names the object and the key in Chinese`, async () => {
+      const { isError, payload } = await callTool(make('zh-CN'), 'aggregate_records', {
+        objectName: CO,
+        groupBy: ['type'],
+        aggregations: [{ function: 'count', alias: 'n' }],
+      });
+      expect(isError).toBe(false);
+      const byValue = new Map(payload.rows.map((r: Record<string, unknown>) => [r.type, r]));
+      expect(byValue.get('customer')).toEqual({ type: 'customer', type__label: '客户', n: 1 });
+      expect(byValue.get('prospect')).toEqual({ type: 'prospect', type__label: '潜在客户', n: 1 });
+      // A value no option declares names nothing.
+      expect(byValue.get('retired_code')).toEqual({ type: 'retired_code', n: 1 });
+      const line: string = payload.source.line;
+      expect(line.startsWith('来源：公司（smoke_company）')).toBe(true);
+      expect(line).toContain('按类型分组');
+      for (const english of ['Companies', 'Type']) expect(line).not.toContain(english);
+    });
+
+    it(`${door} door, a zh-CN caller: query_records rows carry each option value's Chinese label beside it`, async () => {
+      const { isError, payload } = await callTool(make('zh-CN'), 'query_records', { objectName: CO });
+      expect(isError).toBe(false);
+      const acme = payload.records.find((r: Record<string, unknown>) => r.id === 'c1');
+      expect(acme).toMatchObject({ type: 'customer', type__label: '客户', tags: ['vip'], tags__label: ['重要客户'] });
+      // Each label sits right after its value.
+      expect(Object.keys(acme)).toEqual(['id', 'name', 'type', 'type__label', 'tags', 'tags__label', 'founded']);
+      expect(payload.records.find((r: Record<string, unknown>) => r.id === 'c2')).toMatchObject({ tags__label: ['重要客户', '新客户'] });
+      const initech = payload.records.find((r: Record<string, unknown>) => r.id === 'c3');
+      expect(initech).not.toHaveProperty('type__label');
+      expect(initech).not.toHaveProperty('tags__label');
+      expect(payload.source.line.startsWith('来源：公司（smoke_company）')).toBe(true);
+    });
+
+    it(`${door} door, an English caller: the line reads as before, and the labels are the declared ones`, async () => {
+      const { payload } = await callTool(make('en'), 'aggregate_records', {
+        objectName: CO,
+        groupBy: ['type'],
+        aggregations: [{ function: 'count', alias: 'n' }],
+      });
+      expect(payload.source.line.startsWith('Source: Companies (smoke_company)')).toBe(true);
+      expect(payload.source.line).toContain('grouped by Type');
+      expect(payload.rows.find((r: Record<string, unknown>) => r.type === 'customer')).toMatchObject({ type__label: 'Customer' });
+    });
+  }
+
+  it('an aliased key is labelled under its alias; a date-bucketed key, and a member the row already carries, are left alone', async () => {
+    const aliased = await callTool(httpCompanyDoor(['zh-CN'], CO_DEF, [{ kind: 'customer', n: 2 }]), 'aggregate_records', {
+      objectName: CO,
+      groupBy: [{ field: 'type', alias: 'kind' }],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    });
+    expect(aliased.payload.rows).toEqual([{ kind: 'customer', kind__label: '客户', n: 2 }]);
+    const bucketed = await callTool(httpCompanyDoor(['zh-CN'], CO_DEF, [{ founded: '2020', n: 1 }]), 'aggregate_records', {
+      objectName: CO,
+      groupBy: [{ field: 'founded', dateGranularity: 'year' }],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    });
+    expect(bucketed.payload.rows).toEqual([{ founded: '2020', n: 1 }]);
+    const own = await callTool(httpCompanyDoor(['zh-CN'], CO_DEF, [{ type: 'customer', type__label: 'theirs', n: 1 }]), 'aggregate_records', {
+      objectName: CO,
+      groupBy: ['type'],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    });
+    expect(own.payload.rows).toEqual([{ type: 'customer', type__label: 'theirs', n: 1 }]);
+  });
+
+  it('an object that declares a field named <key>__label gets no label there, so no label is read as that field', async () => {
+    const declared = { ...CO_DEF, fields: { ...CO_DEF.fields, type__label: { type: 'text', label: 'Type note' } } };
+    const { payload } = await callTool(httpCompanyDoor(['en'], declared), 'aggregate_records', {
+      objectName: CO,
+      groupBy: ['type'],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    });
+    expect(payload.rows.find((r: Record<string, unknown>) => r.type === 'customer')).toEqual({ type: 'customer', n: 1 });
+  });
+
+  it('a bridge with no localized member labels from the served definition, as the tools named things before', async () => {
+    const bridge = httpCompanyDoor(['zh-CN']);
+    delete (bridge as Partial<McpDataBridge>).localizedObjectDefinitionOf;
+    const { payload } = await callTool(bridge, 'aggregate_records', {
+      objectName: CO,
+      groupBy: ['type'],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    });
+    expect(payload.rows.find((r: Record<string, unknown>) => r.type === 'customer')).toMatchObject({ type__label: 'Customer' });
+    expect(payload.source.line.startsWith('来源：Companies（smoke_company）')).toBe(true);
+  });
+
+  it('a localized read that throws never fails the answer: the served labels stand', async () => {
+    const bridge = httpCompanyDoor(['zh-CN']);
+    (bridge as { localizedObjectDefinitionOf: () => Promise<never> }).localizedObjectDefinitionOf = async () => { throw new Error('i18n down'); };
+    const { isError, payload } = await callTool(bridge, 'query_records', { objectName: CO });
+    expect(isError).toBe(false);
+    expect(payload.records.find((r: Record<string, unknown>) => r.id === 'c1')).toMatchObject({ type__label: 'Customer' });
+  });
+});
