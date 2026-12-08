@@ -606,7 +606,8 @@ async function admitResolvedAction(
 
     // The handler the dispatch reaches may be one a DIFFERENT declared action
     // owns: that owner's gates apply too. The candidates are the ones the
-    // script arm hands `executeRegisteredAction`.
+    // script arm hands `executeRegisteredAction`; the invoked declaration is
+    // the item at the owner key the resolution picked.
     const ownerRefusal = await actionExec.actionHandlerOwnerRefusal(deps, requestContext, {
         ql,
         action: actionDef,
@@ -616,6 +617,7 @@ async function admitResolvedAction(
         envId: wiring.envId,
         obj: actionSchema,
         ...(dispatchPackageId !== undefined ? { packageId: dispatchPackageId } : {}),
+        ...(typeof declaration?.ownerKey === 'string' ? { ownerKey: declaration.ownerKey } : {}),
     });
     if (ownerRefusal) {
         return refuse({ message: ownerRefusal.message, status: ownerRefusal.status, details: { code: ownerRefusal.code } });

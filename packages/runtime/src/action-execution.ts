@@ -6551,9 +6551,17 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
          * package-keyed listing. Omitted: the unqualified slot, as before.
          */
         packageId?: string;
+        /**
+         * The owner key of the declaration the door resolved
+         * ({@link RouteActionDeclaration.ownerKey}): the invoked declaration
+         * IS the item at that key, so a door that knows it is judged as that
+         * item, never as one the routed object declares under the same name.
+         * Omitted: read from the declaration and the routed object, as before.
+         */
+        ownerKey?: string;
     },
 ): Promise<ActionHandlerOwnerRefusal | undefined> {
-    const { ql, action, objectName, candidates, ec, envId, obj, packageId } = args;
+    const { ql, action, objectName, candidates, ec, envId, obj, packageId, ownerKey } = args;
     if (!dispatchesThroughHandlerRegistry(action)) return undefined;
     if (!ql || typeof ql.listRegisteredActions !== 'function') return undefined;
 
@@ -6570,13 +6578,20 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const entry = reachedHandlerEntry(registered, objectName, candidates);
     if (!entry) return undefined;
 
-    // The invoked declaration's identity: the routed object key when the routed
-    // object embeds that name (both doors resolve object-embedded first, so
-    // the invoked declaration IS that entry), else its own standalone owner
-    // key — an object-less item is routable at any object.
+    // The invoked declaration's identity: the owner key the door's resolution
+    // picked, when the door names one — an addressed call may resolve an item
+    // other than the one the routed object declares under that name, and is
+    // judged as the item it resolved. A door that names none: the routed
+    // object key when the routed object embeds that name (the bare route
+    // resolves object-embedded first, so the invoked declaration IS that
+    // entry), else its own standalone owner key — an object-less item is
+    // routable at any object.
     const embeddedInRouted = Array.isArray(obj?.actions)
         && obj.actions.some((a: any) => a === action || (a && a.name === action?.name));
-    const invokedIdentity = `${embeddedInRouted ? objectName : standaloneActionOwnerKey(action)}:${action?.name}`;
+    const invokedOwnerKey = typeof ownerKey === 'string'
+        ? (isObjectLessActionKey(ownerKey) ? GLOBAL_ACTION_OBJECT_KEY : ownerKey)
+        : (embeddedInRouted ? objectName : standaloneActionOwnerKey(action));
+    const invokedIdentity = `${invokedOwnerKey}:${action?.name}`;
 
     const { rows: population, planeError } = await collectHandlerOwnerCandidates(deps, requestContext, {
         ql, entryObjectKey: entry.slice(0, entry.indexOf(':')), routedObjectName: objectName, routedObject: obj, envId,
