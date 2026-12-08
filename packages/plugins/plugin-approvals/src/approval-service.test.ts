@@ -5711,8 +5711,12 @@ describe('ApprovalService — authorizeSchemaRead delegate (ADR-0106, decision 6
     expect(probes).toHaveBeenCalledTimes(2);
     expect(probes.mock.calls[1][1]).toBe('t1');
     // The override holder's unrestricted view (the door's `null`) needs no probe.
-    const override = vi.spyOn(svc as any, 'isOverrideActor').mockReturnValueOnce(true);
+    // The gate lives on the service's one `ApprovalActors`; u5 is party to
+    // nothing, so the `true` below is the spy's answer and proves the door asks
+    // that instance (the positive control for this seam).
+    const override = vi.spyOn((svc as any).actors, 'isOverrideActor').mockReturnValueOnce(true);
     expect(await svc.authorizeSchemaRead('sys_approval_request', as('u5'))).toBe(true);
+    expect(override).toHaveBeenCalledTimes(1);
     expect(override).toHaveBeenCalledWith(expect.anything(), 't1');
     expect(probes).toHaveBeenCalledTimes(2);
   });
@@ -6081,7 +6085,7 @@ describe('ApprovalService — "My Pending" position addresses (#21350)', () => {
     let admittedCount = 0;
     for (const positions of POSITION_SETS) {
       for (const named of NAMED.concat(['position:7', 'role:7'])) {
-        const admitted = await (svc as any).resolveActor(named, holding('u_caller', positions)).then(
+        const admitted = await (svc as any).actors.resolveActor(named, holding('u_caller', positions)).then(
           (actor: string) => { expect(actor).toBe(named); return true; },
           (err: Error) => { expect(err.message).toMatch(/^FORBIDDEN: cannot act as /); return false; },
         );
@@ -6151,7 +6155,7 @@ describe('ApprovalService — every slot reader takes the acting addresses (#213
   /** `can_act` as `attachViewers` serves it to `ctx` — for a caller the participant gate hides it from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actingCaller(ctx));
+    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx));
     return copy.viewer.can_act as boolean;
   };
 
@@ -6403,7 +6407,7 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
   /** `can_act` as `attachViewers` serves it — for a caller the participant gate hides the request from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actingCaller(ctx));
+    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx));
     return copy.viewer.can_act as boolean;
   };
 
