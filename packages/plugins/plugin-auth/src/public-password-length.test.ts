@@ -11,6 +11,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// Pays the first load of the egress module at collection, not inside a clocked test.
+import '@objectstack/core/egress';
 import { AuthManager } from './auth-manager.js';
 import {
   LIBRARY_MAX_PASSWORD_LENGTH,
