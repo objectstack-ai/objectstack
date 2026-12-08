@@ -3172,6 +3172,8 @@ const fr = {
         presets: 'Préréglages',
         presetOtherSource: 'Cette vue lit une autre source de données.',
         presetFilterUnsupported: 'Le filtre de cette vue ne peut pas être appliqué ici : {{message}}',
+        showInternalTrail: 'Afficher la trace interne',
+        showInternalTrailHint: 'Afficher aussi les lignes que la plateforme écrit à côté de chaque action : valeurs de paramètres stockées, historique des paramètres, stockage et versions des métadonnées.',
         action: 'Action',
         allActions: 'Toutes les actions',
         object: 'Objet',
@@ -4168,8 +4170,6 @@ const fr = {
     },
     appSwitcher: {
       switchApplication: "Changer d'application",
-      currentApp: "Application actuelle",
-      otherApps: "Autres applications",
       yourApps: "Vos applications",
       searchApps: "Rechercher une application…",
       noAppsMatch: "Aucune application ne correspond",

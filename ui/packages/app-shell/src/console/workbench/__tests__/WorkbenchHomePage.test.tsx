@@ -130,7 +130,7 @@ import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
 import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
 import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
-import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
+import { DOCK_GRID_MAX_APPS, DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
@@ -225,8 +225,8 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
-      'workbench-ask-slot',
       'workbench-app-dock',
+      'workbench-ask-slot',
       'workbench-today',
       'home-recent',
       'workbench-start-wizard',
@@ -306,8 +306,8 @@ describe('WorkbenchHomePage', () => {
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
     expect(sectionOrder()).toEqual([
       'home-work-summary',
-      'workbench-ask-slot',
       'workbench-app-dock',
+      'workbench-ask-slot',
       'workbench-today',
       'workbench-start-wizard',
     ]);
@@ -477,6 +477,76 @@ describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack
     expect(dockAppCapacity(400)).toBe(2);
     // A row not laid out yet keeps the design's full row.
     expect(dockAppCapacity(0)).toBe(DOCK_MAX_APPS);
+  });
+});
+
+describe('WorkbenchAppDock on a phone: a four-by-two grid under the greeting (objectstack#39886)', () => {
+  /** The grid's cells, by test id, in document order. */
+  function gridCells(): string[] {
+    const dock = screen.getByTestId('workbench-app-dock');
+    return Array.from(dock.querySelectorAll(':scope > ul > li > [data-testid]')).map((n) => n.getAttribute('data-testid')!);
+  }
+
+  beforeEach(() => setViewportWidth(390));
+
+  it('sits between the greeting and the ask-AI slot, one Dock on the page, as a four-column grid', () => {
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder().slice(0, 3)).toEqual(['home-work-summary', 'workbench-app-dock', 'workbench-ask-slot']);
+    expect(screen.getAllByTestId('workbench-app-dock')).toHaveLength(1);
+    const dock = screen.getByTestId('workbench-app-dock');
+    expect(dock).toHaveAttribute('data-dock-layout', 'grid');
+    expect(dock.querySelector(':scope > ul')!.className).toContain('grid-cols-4');
+    expect(dock).toHaveAccessibleName('«workbench.dock.label»');
+  });
+
+  it('the desktop Dock\'s apps in its order, product apps only, 「All apps」 the last cell, no divider', () => {
+    appsFixture = [SETUP, HR, WORKBENCH, STUDIO, ACCOUNT, CRM];
+    render(<WorkbenchHomePage />);
+    expect(gridCells()).toEqual(['workbench-dock-app-hr', 'workbench-dock-app-crm', 'workbench-dock-all-apps']);
+    expect(screen.queryByTestId('workbench-dock-divider')).not.toBeInTheDocument();
+  });
+
+  it(`at most ${DOCK_GRID_MAX_APPS} apps, so 「All apps」 fills the eighth cell`, () => {
+    appsFixture = [WORKBENCH, ...productApps(11)];
+    render(<WorkbenchHomePage />);
+    const cells = gridCells();
+    expect(cells).toHaveLength(8);
+    expect(cells.slice(0, 7)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'].map((n) => `workbench-dock-app-${n}`));
+    expect(cells[7]).toBe('workbench-dock-all-apps');
+  });
+
+  it('「All apps」 stays the eighth cell whether or not a command palette is mounted', () => {
+    paletteMounted = false;
+    appsFixture = [WORKBENCH, ...productApps(11)];
+    render(<WorkbenchHomePage />);
+    const cells = gridCells();
+    expect(cells).toHaveLength(8);
+    expect(cells[7]).toBe('workbench-dock-all-apps');
+  });
+
+  it('a tile opens its app at its one address; 「All apps」 opens the 「All apps」 panel as a sheet (objectstack#39942)', async () => {
+    appsFixture = [WORKBENCH, HR];
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-dock-app-hr')).toHaveAttribute('href', '/apps/com.acme.hr');
+    fireEvent.click(screen.getByTestId('workbench-dock-all-apps'));
+    expect(await screen.findByTestId('workbench-all-apps-sheet')).toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-all-apps-popover')).not.toBeInTheDocument();
+    expect(openCommandPalette).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('a member with no product app is told in the grid, before 「All apps」', () => {
+    viewer.isAdmin = false;
+    appsFixture = [WORKBENCH, SETUP];
+    render(<WorkbenchHomePage />);
+    expect(gridCells()).toEqual(['workbench-dock-empty', 'workbench-dock-all-apps']);
+  });
+
+  it('CONTROL — from 768 px up the Dock is the one row under the ask-AI slot', () => {
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-app-dock')).not.toHaveAttribute('data-dock-layout');
+    expect(sectionOrder().slice(0, 3)).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock']);
   });
 });
 

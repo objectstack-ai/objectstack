@@ -3176,6 +3176,8 @@ const es = {
         presets: 'Ajustes predefinidos',
         presetOtherSource: 'Esta vista lee otra fuente de datos.',
         presetFilterUnsupported: 'El filtro de esta vista no se puede aplicar aquí: {{message}}',
+        showInternalTrail: 'Mostrar rastro interno',
+        showInternalTrailHint: 'Mostrar también las filas que la plataforma escribe junto a cada acción: valores de configuración guardados, historial de configuración, almacenamiento y versiones de metadatos.',
         action: 'Acción',
         allActions: 'Todas las acciones',
         object: 'Objeto',
@@ -4172,8 +4174,6 @@ const es = {
     },
     appSwitcher: {
       switchApplication: "Cambiar de aplicación",
-      currentApp: "Aplicación actual",
-      otherApps: "Otras aplicaciones",
       yourApps: "Tus aplicaciones",
       searchApps: "Buscar aplicaciones…",
       noAppsMatch: "Ninguna aplicación coincide",

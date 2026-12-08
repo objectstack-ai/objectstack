@@ -1,5 +1,93 @@
 # @objectstack/plugin-webhooks
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 37c9ccb: fix(webhooks): redelivering a parked webhook delivery no longer blames a signing secret the row was not parked for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator who tries to redeliver a parked (`dead`, 0 attempts) webhook delivery.
+  
+  - `POST /api/v1/webhooks/redeliver` on a parked row still answers `409 DELIVERY_NEVER_SENT`. Its message used to say the row was parked "because the signing secret it needed could not be resolved", which is false for a row parked because its stored webhook uses the retired method GET. It now quotes the reason recorded on the row and tells the operator to fix the cause that reason names. The code and status are unchanged.
+  - The error the webhook enqueuer logs when it cannot record a parked event now quotes the subscription's recorded park reason instead of always naming an unresolvable credential.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [83526c0]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [6cdd1f4]
+- Updated dependencies [d99b3da]
+- Updated dependencies [9a31dbc]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [5a65139]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [0dafdd8]
+- Updated dependencies [1e3d7bd]
+- Updated dependencies [8a0afa8]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/service-messaging@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

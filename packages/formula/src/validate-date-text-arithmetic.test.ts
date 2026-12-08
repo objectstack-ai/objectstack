@@ -1093,6 +1093,57 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
   });
 });
 
+// [#39107] A flow value envelope at the WRITE door (`flowValueEnvelopeWriteDoor`:
+// `objectstack validate`, the publish gate) asks the stand-down question with a
+// macro variable typed as its element, so a macro over a date read no longer
+// switches the date-text check off. At the load (`registerFlow`, the key unset)
+// the answer is the one it gave before: a stored flow keeps loading (ruling
+// 7340768551, option B). Each value faults on every row where the macro
+// answers true.
+describe('a flow value envelope at the write door: a macro over a date read no longer hides a date-text fault (#39107)', () => {
+  const fieldTypes = { title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime' };
+  const ROW = { title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z' };
+  const LOAD: ExprSchemaHint = { fieldTypes, flowValueEnvelope: true };
+  const WRITE: ExprSchemaHint = { ...LOAD, flowValueEnvelopeWriteDoor: true };
+  const codes = (source: string, hint: ExprSchemaHint) =>
+    validateExpression('value', { dialect: 'cel', source }, hint).errors.map((e) => e.code);
+  const MEASURED = [
+    ["[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'", 'date-text-call-value-run-may-fail'],
+    ["[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')", 'date-text-arithmetic-value-run-may-fail'],
+  ] as const;
+
+  it.each(MEASURED)('refuses %s at the write door as %s, and the run faults on it', (source, code) => {
+    expect(codes(source, WRITE)).toEqual([code]);
+    // The macro answers true on the row, and the value it guards faults there.
+    expect(celEngine.evaluate({ dialect: 'cel', source }, { record: ROW }).ok, source).toBe(false);
+  });
+
+  it.each(MEASURED)('keeps the load verdict on %s: a stored flow with it loads', (source) => {
+    expect(codes(source, LOAD)).toEqual([]);
+  });
+
+  it('CONTROL: the macro alone and the taught date() parse stay clean at the write door', () => {
+    for (const source of [
+      "[record.due_date].exists(d, d > '2026-01-01') ? 'late' : 'x'",
+      "[record.due_date].exists(d, d > '2026-01-01') ? isoDate(date(record.picked_up_at)) : 'x'",
+    ]) {
+      expect(codes(source, WRITE), source).toEqual([]);
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { record: ROW }).ok, source).toBe(true);
+    }
+  });
+
+  it('CONTROL: the write door refuses everything the load refuses, and a real mismatch still stands both down', () => {
+    for (const source of ['isoDate(record.picked_up_at)', "record.due_date - record.borrow_date > duration('1h')"]) {
+      expect(codes(source, WRITE), source).toEqual(codes(source, LOAD));
+      expect(codes(source, LOAD), source).toHaveLength(1);
+    }
+    // A text field ordered against a number is the type-mismatch family's, which the envelope does not serve.
+    const mismatched = "[record.title].exists(t, t > 5) ? isoDate(record.picked_up_at) : 'x'";
+    expect(codes(mismatched, WRITE)).toEqual([]);
+    expect(codes(mismatched, LOAD)).toEqual([]);
+  });
+});
+
 /**
  * [#38959 item 4, ruling option A] A date field ordered against a text
  * counterpart no declared text names keeps its verdict (#32595) at the grade

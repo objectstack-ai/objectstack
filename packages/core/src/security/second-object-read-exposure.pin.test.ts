@@ -344,6 +344,11 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#39792] A `parent.F` option-label comparand judged against the master_detail header's declared options.
+  'packages/lint/src/validate-validation-rule-option-labels.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#35146] The post-publish build probes' two landed-data checks.
   'packages/metadata-protocol/src/build-probes.ts': {
     kind: 'not-a-served-read',

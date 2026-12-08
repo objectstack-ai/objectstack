@@ -1,5 +1,489 @@
 # @objectstack/spec
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 80ff391: fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions
+  
+  Clause-②: yes (narrowing) — widened: the public `AutomationEngine.childFlowStartRefusal(flowName, context)` method
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is who a subflow or map step may start a gated child flow for, and the fix (grant the capability, or restructure the flows) is an author's choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an app whose flow starts a child flow that declares `requiredPermissions` from a `subflow` step or a `map` step, for a user who does not hold every capability the child names. No switch restores the old behaviour.
+  
+  - **The rule.** A flow's `requiredPermissions` says who may start it, and a wrapper is no way around it: a child flow started from a parent's `subflow` step, or from a `map` step for one of its items, admits the acting user against the child's `requiredPermissions` with the same capability check every door that starts a flow by name asks of it. The user the run acts for (the trigger's user, or after a human decision the decider) must hold every capability the child names, whatever the parent's `runAs`: a parent that runs as the system lifts its data operations past that user's grants, not the child's admission.
+  - **The answer.** The step fails and the child never starts, so it has no run. The run's `innerRefusal` carries the door's own refusal, `PERMISSION_DENIED` with the message that names the declared and the missing capabilities, so a door that answers the parent's failure (`400 FLOW_FAILED`) names it in `details.innerRefusal`. The failure is a runtime one: a `fault` edge routes it like any other failed step. A `map` asks once per entry, before the entry starts its first item.
+  - **A run that names no user.** It starts a gated child as the system principal only when it carries the server-set system mark, as stated in the note "a flow run counts as a system start at a sub-flow step only with the system mark" of this release (a schedule, a time-relative sweep, a door the system principal itself calls; never a record-change run). Every other run that names no user, one that carries the positions or permission sets a door forwarded for its caller included, holds no capability here: a child that names any capability fails the step with the same refusal.
+  - **Unchanged.** A child that declares no `requiredPermissions` (or an empty list) starts for every user as before, with nothing read. A run's capabilities are read through the grants resolver run setup already uses; grants that cannot be read admit no declared capability.
+  - **Who moves, and the fix.** For each flow that a `subflow` or `map` step starts and that declares `requiredPermissions`: grant every capability it names, through a permission set's `systemPermissions`, to each user who runs the parent; or restructure, by declaring the same `requiredPermissions` on the parent so the start door refuses the user before the parent runs, or by moving the gated work out of the child the parent calls.
+  - **A run with no user and no system mark.** Granting a capability does not move this run: it names no user whose grants the step could read, so a gated child refuses it whatever its caller holds. The fix is to move the gate to the entry: the parent declares the `requiredPermissions` list, so the start door judges the caller before the parent runs, and the child declares none.
+- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
+  
+  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
+  
+  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
+  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
+  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
+  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
+  
+  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
+- 726956e: fix(metadata-protocol): a stored object extension row that a field rule narrowed after it was stored now registers at boot, and the boot names the upgrade entry to follow
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  Skills-docs: none — no skill teaches what the boot does with a stored extension row; the two upgrade entries carry the new sentence
+  
+  A stored `object_extension` row whose body the current `ObjectExtensionSchema` refuses (written in Studio before a `FieldSchema` narrowing such as `field-precision-zero-refused` or `field-option-value-repeated-refused`) was skipped at boot, so every field the extension adds disappeared from the object with only a `warn` that the row failed to hydrate. Such a row now registers, as a stored `object` row does: the refused field is kept as stored, every other field and the extension's own defaults (`priority`) as the schema parses them. The boot logs one `error`-level `[metadata_spec_invalid]` line naming the row and its package, each refused path with the upgrade entry that narrowed it, the consequence and the fix (Studio, or `PUT /api/v1/meta/object_extension/NAME`). Writes stay gated: the next save or publish of the row is refused with 422 until it is corrected. The two upgrade entries' text now says so. A row with no object to extend (no `extend`) is still refused.
+- 54e71e9: fix(security): an authored `update` policy only adds rows: record access, and on a `public_read_write` object the model's own edit grant, still admit beside it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  Who sees it: an app whose object declares an RLS policy for `update` (or `all`), for users who could edit a record without that policy.
+  
+  - **Before:** once an `update` policy applied, a row it did not match was refused to everyone outside the platform's creator floor. The record's owner, a manager or an org-wide editor above the owner, a user holding an `edit` share, and a member of the record's queue got `403` on a row they could edit on the same object without the policy, and "can I edit this record" answered no for them. On an object whose sharing model is `public_read_write`, the policy was the whole scope: every member, the record's owner and creator included, was refused a row it did not match.
+  - **Now:** an authored `update` policy is one more way in, beside what record access already gives. The owner, write depth over the owner, an `edit` share and the record's queue admit the row, and on a `public_read_write` object every internal member is admitted, as the sharing model says. A user holding Modify All who owns the row is admitted too: holding Modify All takes nothing away from owning it. A single-record update and an update by filter admit the same rows and hold each saved row to the same check, and "can I edit this record" gives the same answer.
+  - **Unchanged:** `delete`; the tenant wall; a user the sharing model does not let edit the row (a read-only share, a stranger on a private object, the creator of a row someone else now owns) is still bounded by the policy alone; Modify All itself still does not lift the policy, so its holder gains no row they do not own and are not given by an `edit` share or the record's queue; an external (portal) user on a `public_read_write` object is still bounded by the policy; a `controlled_by_parent` detail is still judged by its master gate; a row the caller cannot read is still refused.
+  - **A declared `check` still bounds.** Without one, the policy's `using` no longer judges the saved values of a row record access admitted, so the owner may move such a row out of the policy's predicate, by id or by filter alike. For a Modify All holder it still does on a row they own or created, or one only the policy admits; a row an `edit` share or the record's queue gives them is treated as for any member, except an owner or queue change made under the transfer Modify All implies on a row the policy also admits.
+  - **`@objectstack/spec`:** the `RowLevelSecurityPolicy` documentation states this rule (its "Default Deny, among the policies that apply" note); no schema changes.
+  - **Who moves, and the fix:** an app that used an `update` policy to stop owners, sharers or `public_read_write` members from editing rows. Choose a tighter sharing model for the object (`public_read` or `private`), or declare a `check` on the policy to bound what an edit may save.
+- b88d069: feat(spec,ui): a field group declares one or two columns for the record page
+  
+  Clause-②: yes (widening: a new optional key on `ObjectFieldGroupSchema`)
+  Metadata-protocol: added
+  
+  `fieldGroups[].columns` is a new optional key: `1` (one field a row) or `2`. There is no default, so a group that leaves it out renders exactly as before. A declared value is a ceiling: a drawer or a phone still shows one column, and a wide field (long text, rich text, a repeater, a multi-file field) takes the whole row of a two-column group. A `record:details` section that references the group with its own `columns` still wins on that page. The key is refused on a group that places a related list, which draws a table. The create and edit forms do not read it.
+  
+  The record page's details lay a declaring group out in that many columns, beside other tabs as on a page of its own. `DetailViewSection` (`@object-ui/types`) gains `fieldGroupColumns`, the group's declared count carried beside `columns`.
+  
+  The field-layout designer (Studio and design mode) sets it from each group's header (Auto, 1 column, 2 columns) and from Studio's group inspector. Its canvas now draws each group in the columns the record page draws: the declared count, else one column. Before, the canvas used the create form's density, so a group the page showed in one column could appear in two or more on the canvas.
+  
+  Studio's object metadata form offers the key as a Columns row in each field group, with its label and help text translated in every shipped locale.
+- ef4e8c5: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(lint)!: a field rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`) that compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered field-rule-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`urgent`), never its label (`Urgent`), and a field's rules are evaluated against the stored record. So a field rule comparing the field with a label never applied: a `requiredWhen` of `record.priority == 'Urgent'` never required the field, a `readonlyWhen` never locked it, a `visibleWhen` never showed it (nor, on a required field, required it), and an option's `visibleWhen` never offered the option, so a write picking it was refused. Written with `!=` or a negated `in`, each held on every record. All published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `field-rule-option-label` as an error, and the metadata publish door refuses an `object` or `object_extension` publish carrying it with `422 INVALID_METADATA`. The finding names the field, the label written and the value to write. Judged in a field's `requiredWhen`, `readonlyWhen` and `visibleWhen` and in each option's `visibleWhen`, on the object's own fields and on the fields an object extension adds, for a field read as `record.FIELD` or `previous.FIELD`. The spellings reached: `FIELD == 'L'`, `FIELD != 'L'`, `'L' == FIELD`, `'L' != FIELD`, and each member of `FIELD in [...]` (negated or not). New export: `FIELD_RULE_OPTION_LABEL` from `@objectstack/lint`.
+  - **Not refused:** a `parent.FIELD` read (the master record's field), the membership spelling `'L' in FIELD` on a `multiselect` or `checkboxes` field, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL.
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its rule evaluates as before. Its next publish is refused until the predicate compares the option value or is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `requiredWhen: "record.priority == 'Urgent'"` | `requiredWhen: "record.priority == 'urgent'"` |
+  | `readonlyWhen: "record.priority != 'Urgent'"` | `readonlyWhen: "record.priority != 'urgent'"` |
+  | `options: [{ value: 'phone', label: 'Phone', visibleWhen: "record.priority == 'Low'" }]` | `options: [{ value: 'phone', label: 'Phone', visibleWhen: "record.priority == 'low'" }]` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+- 8b98deb: fix(lint)!: a display rule (`uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen`, a line-grid column's `readonlyWhen` / `requiredWhen`) or a field rule's `parent.FIELD` that compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered display-rule-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`confirmed`), never its label (`Confirmed`), and the console evaluates these rules against the stored record. So a rule comparing the field with a label never applied: an object's or a field's `uiReadonlyWhen` never locked anything by hand, a `settledWhen` never settled the deadline (its overdue colour never cleared), a field group's `visibleWhen` never showed the group, and a `master_detail` field's `inlineColumns[]` `readonlyWhen` / `requiredWhen` never made the cell read-only or required. Written with `!=` or a negated `in`, each held on every record (with an object's `uiReadonlyWhen`, every field that has no `uiReadonly` or `uiReadonlyWhen` of its own locked on every record). A field's `requiredWhen`, `readonlyWhen` or `visibleWhen` reading the master-detail header as `parent.FIELD` had the same flaw, on the server too. All published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `display-rule-option-label` as an error, and the metadata publish door refuses an `object` or `object_extension` publish carrying it with `422 INVALID_METADATA`. Judged in an object's and a field's `uiReadonlyWhen` (read as `record.FIELD` or `previous.FIELD`), a field's `settledWhen`, each `fieldGroups[].visibleWhen` on an object or an object extension, and each `inlineColumns[]` `readonlyWhen` / `requiredWhen` of a `master_detail` field: `record.FIELD` against the object's own options, and in a column `parent.FIELD` against the options of the header object the field references. A field rule's `parent.FIELD` (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's `visibleWhen`), on an object with exactly one `master_detail` field, is now refused as `field-rule-option-label` against the header's options. The finding names the field, the label written and the value to write. New export: `DISPLAY_RULE_OPTION_LABEL` from `@objectstack/lint`.
+  - **Not refused:** a list view's `conditionalFormatting`, a field's own `conditionalFormatting`, a `parent.FIELD` on an object with no or two `master_detail` fields, the membership spelling `'L' in FIELD`, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL.
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its rule evaluates as before. Its next publish is refused, even for an unrelated edit, until the predicate compares the option value or is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `uiReadonlyWhen: "record.status == 'Confirmed'"` | `uiReadonlyWhen: "record.status == 'confirmed'"` |
+  | `settledWhen: "record.status in ['Done']"` | `settledWhen: "record.status in ['done']"` |
+  | `fieldGroups: [{ key: 'shipping', visibleWhen: "record.kind != 'Pickup'" }]` | `fieldGroups: [{ key: 'shipping', visibleWhen: "record.kind != 'pickup'" }]` |
+  | `inlineColumns: [{ name: 'qty', readonlyWhen: "parent.status == 'Paid'" }]` | `inlineColumns: [{ name: 'qty', readonlyWhen: "parent.status == 'paid'" }]` |
+  | `readonlyWhen: "parent.status == 'Paid'"` (a field on a detail object) | `readonlyWhen: "parent.status == 'paid'"` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+- 40bc109: fix(plugin-detail)!: a record page's body table totals a currency column only when the parent rolls it up with sum
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered body-table-currency-total-needs-sum-roll-up -->
+  
+  **BREAKING** visible default. The totals row under a related list drawn as a record's body table used to add up every `currency` column, whatever it held, so a rate column was summed: a quote's two lines at 50,000 and 75,000 a unit showed a total of 125,000 under the unit price. A `currency` column now follows the rule a `number` / `integer` / `decimal` column already followed: it is totalled only when the record's own object declares a `summary` field with `summaryOperations.function: 'sum'` over that column of the child. A body table whose parent rolls none of its columns up draws no totals row.
+  
+  - **Totals lost on upgrade:** a rate column (a unit price, a list price, a unit cost), which is the intended reading; a money column the parent never rolled up; and every `record`-mode amount whose rows carry their own currency code in a sibling field. That last one used to be totalled when every row came back in one currency. The engine refuses a `sum` roll-up over it at registration (ADR-0144 D6), so no declaration brings that total back.
+  - **Unchanged for a column that totals:** the figure is still the server's (the parent's stored roll-up when it sums the same rows, otherwise an aggregate over the list's condition), in its one currency: a `fixed` code, the tenant default for `dynamic`, or the parent's code for a `record` amount that follows its parent.
+  - **Unchanged elsewhere:** the editable line-item grid's Subtotal, Tax and Total stack, and list views' column summaries.
+  
+  Upgrade note: an app that relied on a body table totalling a money column it never rolled up loses that total on upgrade. To keep it for a `fixed`, `dynamic` or parent-following amount, declare the roll-up on the parent: a `summary` field whose `summaryOperations` names the child object, the child's stored `currency` column and `function: 'sum'`. A formula column cannot be rolled up; store the amount as a `currency` field carrying the same `expression`. A `record`-mode amount with a sibling code field cannot be rolled up at all; its consolidated figure, as ADR-0144 D6 gives it, is a `sum` roll-up over the stored home-currency amount, shown as its own column. Until HotCRM declares roll-ups on its quote and opportunity lines, their body tables show no total, which is the intended reading: their unit price is a rate and their line total is an on-read formula.
+  
+  The upgrade guide carries the change as the semantic entry `body-table-currency-total-needs-sum-roll-up`.
+- ac67006: feat(workbench): the built-in Workbench app (工作台), served by `os dev` and `os serve`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: every signed-in person, in every environment the stock boot serves, and the administrator who tailors it.
+  
+  - **A new built-in app, Workbench (工作台).** The new package `@objectstack/workbench` (`com.objectstack.workbench`) registers it beside Setup and Account in both stock boot loops, so `os dev`, `os serve` and the examples carry it. Its menu, in order: Home (首页, the `workbench:home` console component), Approvals (审批, the approvals inbox, shown where the approvals service runs), Tasks (任务, `sys_task` opening on Assigned to Me) and Notes (备忘, `sys_note` opening on My Notes). Labelled in every platform locale.
+  - **Visible to everyone, hideable.** It declares no `requiredPermissions`, so every signed-in person is offered it. A permission set's `tabPermissions: { workbench: 'hidden' }` hides it like any app, for some people or for everyone; a customer who does not want it hides it for everyone.
+  - **An ordinary platform app, not a kernel package.** Its package is project-scoped and the app carries no protection lock, so an administrator customizes it through its `.custom` pair (`POST /packages/com.objectstack.workbench/ensure-customization`), and every person is served the customized app.
+  - **It claims the namespace `workbench` and the app name `workbench`.** A customer package whose namespace is `workbench`, or a customer app named `workbench`, now collides with the built-in one: the package is refused at install or boot as a namespace conflict, a bare `workbench` read becomes ambiguous, and `/me/apps` merges the two apps by name. To fix it, rename your package's namespace or your app (for example `acme_workbench`) and update the references to it (navigation, permission-set `tabPermissions`, translation keys `apps.workbench.*`).
+  - **`PLATFORM_PROVIDED_APP_NAMES`** (`@objectstack/spec/system`) now lists `workbench`: a stack's translation bundle may carry `apps.workbench.*` keys, and `os validate` resolves them against the served platform app instead of refusing them as orphans.
+- 478d982: feat(plugin-auth): Account → Security lists your authorized AI assistants, and withdrawing one works with MCP switched off
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: every signed-in person, on any deployment, including one whose administrator switched the MCP server off (`OS_MCP_SERVER_ENABLED=false`).
+  
+  - **Before:** the only place a person could see and withdraw the AI assistants they authorized was the Connect an AI Assistant page, which ships with MCP and leaves with it. With MCP off the grants stayed in place (and came back to life when MCP was switched on again), and `POST /api/v1/auth/authorized-clients/withdraw` (and its admin twin) answered `500`, because the withdraw read the grant through the OAuth provider's adapter models, which only exist while the provider is mounted.
+  - **Now:** the withdraw doors read and delete the grant rows through the data engine in the provider's own model and column names, so they answer whether or not the provider is mounted; with MCP on they behave exactly as before (the consent and its refresh family go, and the assistant's token is refused on its next call). `@objectstack/plugin-auth` contributes a new **Account → Security → Authorized AI Assistants** page, served whatever the MCP switch says, listing the same grants as the Connect page, each with a Revoke.
+  - New page component type `auth:authorized-assistants` (the console widget that draws the person's own list). It takes no props: `ComponentPropsMap` declares it with an empty key set, so any authored key is refused, naming the component. It is placed by plugin-auth's own page; nothing else needs to author it. `@object-ui/types` carries its arm, `AuthAuthorizedAssistantsSchema`, with its TypeScript twin, so `objectui validate` and `safeValidateSchema` accept `{ type: 'auth:authorized-assistants' }` and refuse any key in `properties`, `body` and `children`.
+  - New translation keys in every `@objectstack/platform-objects` locale: `apps.account.navigation.nav_authorized_assistants` and `pages.authorized_assistants` (label and subtitle).
+- c385d91: feat(metadata): a save can say it is a create (`createOnly`), and the door refuses it over an item of that name in the package, published or draft
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating an item in App Studio, and any client of `PUT /api/v1/meta/:type/:name` that creates.
+  
+  - **Before:** a create sent the first-write pin (`If-None-Match: *`), which the door refuses only when a row of the SAME lifecycle is there. A create saves a draft, so a published item of the same name with no pending draft passed it, and the publish that followed replaced the live item. A permission set's holders lost their grants at once, with no notice.
+  - **Now:** `SaveMetaItemRequestSchema` has an optional `createOnly` key. With `createOnly: true` the save is refused `409 METADATA_CONFLICT` (the existing conflict envelope, with the held row's `currentVersion`), and nothing is written, when the name already has a row in the target package in either lifecycle: the published item or a pending draft. A same-named item in ANOTHER package is not judged by this check (ADR-0150 D2/D9); other gates may still refuse that create. The write is pinned as a first write, so a row of the same lifecycle stored between the check and the write is refused by the store's own lock. The check also runs again inside the write's transaction, which refuses a row of the other lifecycle stored in between when the database isolates that transaction serializably; under a weaker isolation level (PostgreSQL's default READ COMMITTED) a row of the other lifecycle committed between that re-read and the insert is not seen. Beside a string `parentVersion` a create is refused `409` either way: by this check when the name has a row, otherwise by the ordinary version conflict.
+  - **On the wire:** `?createOnly=true` on `PUT /api/v1/meta/:type/:name`, on `RestServer` and on the runtime dispatcher alike. It takes `true` or `false`, exactly; any other value is refused `400 VALIDATION_ERROR`, never read as either. `@objectstack/client`'s `meta.saveItem` options and `@object-ui/data-objectstack`'s `MetadataClientSaveOptions` carry it as `createOnly`. The Studio create page and the object and flow create dialogs send it.
+  - **Unchanged:** without `createOnly` (or with `false`) a save behaves exactly as before. `If-None-Match: *` still means "no row of this lifecycle", so an edit's first draft over a published item still saves.
+- 784e769: feat(spec,console): the chat protocol carries an explicit stop for a turn, and the console's Stop sends it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Stop in the AI chat used to close the stream only. The server was never told, so the turn kept running its remaining rounds, stored them and drew on the AI allowance. Ruled on objectstack-ai/objectstack#39750 (ruling A, 「A 真停(推荐)」): Stop really stops.
+  
+  - **Spec (`@objectstack/spec/api`)**: new `POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, declared in `ai-turn-stop.zod.ts`. Success `data` is `StopAiTurnResponseSchema` (`conversationId`, `turnId`, `outcome`), with `outcome` one of `stopped`, `already_stopped`, `already_ended`. Idempotent, and safe to race the turn: a stop that arrives before the turn starts holds it stopped (kept at least 10 minutes). A stopped turn is never run again: a retry by its `turnId` or a resume by `resume.turnId` runs nothing and answers a stream carrying only the stopped turn end. A stop of a turn that ended resumable answers `stopped` and takes the resume away; `already_ended` answers only a turn that ended for good. Refusals use standard codes only (`AiTurnStopErrorCodeSchema`): 403 for a conversation that is not the caller's, 404 for one that does not exist, plus the AI door's 401, 501 and 503. The route is served by the cloud AI service; until it ships, the console's stop gets no `stopped` answer and nothing changes on screen.
+  - **Spec (`@objectstack/spec/ai`)**: `TurnEndSchema` gains optional `stopped`. The server stores the stopped turn's end with `stopped: true` and `resumable: false` on the turn's last stored message, whatever its role (`AiConversationMessageSchema.turnEnd`): with no answer stored after the stop, that can be the person's own message or a `tool` row. A reloaded conversation still shows the turn as stopped. Absent reads as `false`. An older console that still reads `TurnEndSchema` closed treats a turn end carrying the key as no turn end: on that turn it draws no Continue.
+  - **Console**: with `turnStopApiBase` (the AI page and dock pass the AI service base), Stop first sends the stop for the turn in flight, through the host's authenticated `apiFetch` with cookies, then closes the stream. Until cloud#5516 serves the route, the turn still runs on the server as before. The turn's last message shows "Stopped · Changes already made are not undone." only when the server answers `stopped` or `already_stopped`, or the stored turn end says `stopped: true`. The history reload reads a stored turn end from the person's message or a `tool` row too, so the label survives a reload when no answer was stored. New keys `chatbot.turnStopped.label` and `chatbot.turnStopped.note`, in every shipped locale.
+- 1602a49: feat(account-menu): a host that serves its own organization entries says so with `features.hostOrganizationMenu`, and the built-in organization rows and switcher yield
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: a signed-in person on a deployment whose host sets the new option, such as the cloud control plane. Every other deployment is unchanged.
+  
+  - **Before:** the account menu's built-in My Organizations and Create Organization rows, and its organization switcher, yielded only on a cloud-managed environment (`features.cloudManaged`). A host that is multi-organization but not cloud-managed, such as the cloud control plane, could contribute its own My Organizations into `grp_account_menu_organization`, but the menu then showed two, because a contribution cannot remove the platform's rows.
+  - **Now:** the host option `AuthManagerOptions.hostOrganizationMenu` (plugin-auth) is served as `features.hostOrganizationMenu` on `/auth/config`. It is always a boolean, `false` unless the host sets it. While it is `true`, the Account app's built-in organization rows are not drawn: their `visible` gains `&& features.hostOrganizationMenu != true`. The menu's built-in organization switcher is not drawn either. The rows the host contributes into `grp_account_menu_organization` are the section.
+  - **Package metadata cannot set it.** A package that contributes a row into `grp_account_menu_organization` still only adds it beside the built-in rows, as #39901 states.
+  - **Added:** `hostOrganizationMenu` joins the public feature-flag registry (surface `shell`, hide-when-on). So `requiresFeature` on an action, a param or a field group now accepts `hostOrganizationMenu`, and `AuthFeaturesConfigSchema` declares the key.
+  - **Release together:** the built-in organization rows fail closed when `/auth/config` does not carry the key, because a predicate naming an absent `features` key withholds the row. Ship `@objectstack/plugin-auth` and `@objectstack/platform-objects` in the same release, as the fixed version group already does.
+- cf323ff: feat(app-shell): a `row-table` row can carry declared actions in a trailing "⋮" menu, offered per row by a condition on that row
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches the console's product-page blocks (`row-table`, `tile-grid` and the rest); the new keys are taught in the app-shell README and the pages and data-source docs
+  
+  Who sees it: anyone on a page that lists rows from an API answer with the generic `row-table` block (the cloud console's apps tab is the first), once the page declares `rowActions`.
+  
+  - **Before:** `row-table` drew header and cells only, so a page whose rows come from an API answer (not from an object) had nowhere to put an action on a row.
+  - **After:** a `row-table` may declare `rowActions: [{ name, label, visible?, type, target, values?, confirmText? }]` and `rowActionsFallback`. Each row draws a trailing "⋮" menu, the list view row menu's trigger and dropdown, holding the actions whose `visible` CEL predicate (over the row as `record`) admits that row; a row that admits none draws the fallback text, or nothing. An action is the page button's `url` or `api` action run through the page's action runner: `target` may carry `${ctx.record.FIELD}` tokens from the row, an `api` action sends `values` (`{ key: dotted row path }`) as its body after its `confirmText`, the page's bound lists read again on success, and a refusal shows the server's sentence. A key an action does not read, or a value it cannot use, draws the block's error panel naming the key; the `@object-ui/types` arm refuses the same at validate time.
+  - **`@object-ui/types` judges an action's `target` by its `type`:** a `url` target by `@objectstack/spec`'s `navigationTargetRefusal`, the grammar a page button's url target is judged by (`javascript:`, `data:`, `//host` and a bare relative target are refused), and an `api` target must start with `/` or `http(s)://`. A blank `label`, `confirmText`, `visible`, `target` or `rowActionsFallback`, and a `values` key opening with `_` or named `recordId` (the runner's own), are refused; the block's reader refuses the same.
+  - **`@objectstack/spec` publishes `navigationTargetRefusal`** from its `ui` entry, so a door outside the package judges a navigation target by the one grammar instead of restating it.
+  - **No change** for a `row-table` that declares no `rowActions`: it draws no actions column.
+- af29db1: feat(console): a page button that creates something can land on it, the console follows an organization the server made active, and a refusal's next step is on screen
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: anyone using a page button that creates a record or an organization (cloud's 「创建组织」 on 我的组织 is the first), and anyone whose create is refused with a next step.
+  
+  - **A create lands where it says** (`@objectstack/spec`, `@object-ui/components`). An inline page action (`element:button`'s `action`, `InlineActionSchema`) may declare the same `onSuccess` block a registered action has: `{ navigate, openIn }`, where `navigate` reads `${result.*}` from the call's answer, so `onSuccess: { navigate: '/apps/APP/page/get_started?org=${result.id}' }` lands the person on what they created. The button now hands it to the action runner, which performs the hop after the call succeeds, as for a registered action; a refused call performs none. The rules are the registered action's, with the same words: only beside `api`, `script` and `flow`, the same scheme guard on `navigate`, and not beside `opensInNewTab: true` on a `script` action.
+  - **The console follows an organization the server made active** (`@object-ui/auth`). better-auth's `organization/create` makes the new organization active (unless `keepCurrentActiveOrganization` is set), and `organization/set-active` and `organization/accept-invitation` make theirs active, without a token rotation the console could see. When a metadata action runs one of these three and it succeeds, the console reads the session and the organization list once and adopts the organization the server names: the switcher lists the new organization, the active organization, its `X-Tenant-ID` stamp and the member row follow, without a reload. Any other organization call (rename, members, invitations sent) changes nothing, and a create that kept the current organization only adds the row.
+  - **A refusal's next step is on screen** (`@object-ui/app-shell`). A refusal whose text the server marked as written for the person (`userMessage`) is shown whole in the action dialog, line breaks kept, with no 更多 / More: its second sentence is the next step (upgrade a plan, the address to write to). An unmarked diagnostic still leads with its first sentence and keeps the rest one click away.
+- 40b59f0: fix(security): beside an authored `update` policy, an `edit` share or the record's queue admits a Modify All holder as it admits any member
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  Who sees it: an app whose object (`private` or `public_read`, with an owner) declares an RLS policy for `update` (or `all`), for a user holding Modify All on that object.
+  
+  - **Before:** beside the policy, a Modify All holder could update the rows they own and the rows the policy admits. A row shared with them for edit, or sitting in a queue they belong to, was refused (`403` on a single-record update, left out of an update by filter, and "can I edit this record" answered no), while a member without Modify All holding the same share or queue membership was admitted.
+  - **Now:** the holder is admitted on that row exactly as the member is, by id, by filter and in "can I edit this record". The saved row is not held to the policy's `using` (a declared `check` still bounds it), as for the member.
+  - **Owner and queue:** on a row only the share or the queue gives them, the holder changes the owner or the queue as the member does, with an explicit transfer grant (`allowTransfer`). Without one, a single-record update is refused (`403`) for both, and an update by filter leaves the row as it was for both (the member is refused `403`, the holder's update answers as one that matched no row). On a row the policy admits anyway, an owner or queue change made under the transfer Modify All implies is judged as before, the policy's `using` included.
+  - **Details:** the `controlled_by_parent` details of a master the holder may edit through an `edit` share or its queue are written as for a member with that share: insert, update and delete, by id and by filter, and "can I edit this record".
+  - **Unchanged:** Modify All itself still does not lift the policy, so its holder gains no other row: not a row no `edit` share or queue gives them (a row with no owner included), not one reached through write depth. A delegated write made for a holder gains nothing from the share or the queue. A row the holder owns keeps the rule it had, including the check on its saved values. `delete` (a share or a queue never admits a delete on the shared record itself, for anyone); `public_read_write` objects; the tenant wall.
+  - **`@objectstack/spec`:** the `RowLevelSecurityPolicy` documentation no longer names this case as an exception; no schema changes.
+  - **Who moves:** an app that relied on the policy to keep Modify All holders off rows shared with them for edit or queued to them. Take the share or the queue membership away, or declare a `check` on the policy.
+- b82e007: feat(spec,console): a round's text can stream live and be taken back as narration
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `AiAgentChatRequestSchema` gains an optional `streamRounds`. `true` says the client can take text back, so the server may send the text of a round that can call tools as the model writes it. Absent or `false`, the stream is unchanged, and a server that does not know the field ignores it.
+  - `@objectstack/spec/ai` exports `ROUND_NARRATION_PROVIDER_METADATA`, the mark on a text part whose round went on to call tools, and its reader `isRoundNarrationPart`.
+  - The console's chat sends `streamRounds: true`. Marked text leaves the answer, is drawn with the turn's steps when they are expanded, and is not sent back to the agent. "How this was computed" is drawn once the answer has ended.
+  - After a dropped stream the console keeps looking for the turn's stored answer, as it does after Stop, and shows it in place of the error.
+- a071255: Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: none — no skill teaches the switch body, and every docs page that shows it already sends `{ "enabled": true | false }`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the one key this adds, `enabled` on the new `ActivationRequest` schema, is a member of a REST request body, and no stored or authored metadata carries that body, so there is nothing for a conversion to rewrite: the one-line fix for a caller is below -->
+  
+  **BREAKING** for a caller of the packaged-metadata switch doors, `POST /api/v1/actions/_activation/:object/:action` and `POST /api/v1/security/_activation/:type/:name` (positions, permission sets, declared sharing rules, webhooks, queues and assignment rules, and the addressed `webhook/:ns/:name` form), that sends an empty body, no body or `null`. That request used to switch the item ON and record it as the administrator's choice; it now answers `400 VALIDATION_FAILED` with one field row `{ field: 'enabled', code: 'required' }`, and nothing is switched. **Fix:** add `"enabled": true` to the body to switch the item on (`"enabled": false` to switch it off). The flow toggle, `POST /api/v1/automation/:name/toggle`, already follows this rule, so every switch door now refuses a request that does not say which way.
+  
+  - **`@objectstack/spec`**: new `ActivationRequestSchema` (`@objectstack/spec/api`), the body both doors read: `{ enabled: boolean }`, closed, `enabled` required. Types `ActivationRequest` and `ActivationRequestParsed`.
+  - **`@objectstack/runtime`**: the shared activation body reader takes its member set from that schema and refuses a missing `enabled`, after both authority gates and before any lookup or write, as it already refused an unknown key or a non-boolean `enabled`.
+  - **Unchanged.** A body carrying `enabled: true` or `enabled: false`, and the Console, which always sends the key.
+- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
+  
+  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
+  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
+  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
+  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
+- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
+  
+  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
+  
+  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
+  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
+  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
+  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
+  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
+  - **Who moves, and the fix.**
+    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
+    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
+    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
+    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
+    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
+
+### Patch Changes
+
+- 37c9ccb: refactor(automation): the flow engine reads the spec's default-branch word, and `flowDecisionEdgeBranch` documents what a run does with an edge no branch claims
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: no one at run time; a developer reading `@objectstack/spec/automation`'s `flowDecisionEdgeBranch` docs.
+  
+  - The engine's `DEFAULT_BRANCH_LABEL` is now the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`, imported, instead of a second spelling of `'default'`.
+  - `flowDecisionEdgeBranch` answers `undefined` for an edge a drawing leaves out; its docs now say that a run still evaluates such an edge when no out-edge claims the branch the decision computed (the engine logs a warning and evaluates every out-edge), and that the engine drops `type: 'fault'` out-edges before branch selection. No behaviour changes.
+- 43ae80e: docs(spec): the permission liveness ledger cites the file that mounts the permission editor in Studio today
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `liveness/permission.json`: two producer notes named the Studio Access pillar in
+    `studio-design/StudioDesignSurface.tsx`. The editor is mounted by a package's permission set page,
+    `studio-design/StudioPermissionSetPage.tsx`. No verdict, key or schema changed.
+- d769237: docs(spec,mcp): the `uiReadonly` / `uiReadonlyWhen` hand lock binds the in-app assistant too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The in-app assistant acting for a person now judges the hand lock on its record writes, so the descriptions no longer say it "does not honour it yet". The lock binds people and the in-app assistant acting for a person alike.
+  
+  - **`uiReadonly` describe and reference docs**: the field reference now lists the in-app assistant among the surfaces the lock binds.
+  - **Field and object metadata-form help texts** (`uiReadonly`, field and object `uiReadonlyWhen`): the closing sentence says the assistant honours the lock too, in every locale bundle.
+  - **MCP `describe_object`**: the uiReadonly clause says neither a person at the console nor the in-app assistant acting for a person may edit the field; a write through MCP may still set it, judged by the validations, as before.
+  
+  Text only: no schema, key or behaviour changes.
+- 9e0ca91: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(knowledge): a Chinese question is cut into whole words once, with the platform segmenter and the administrator's search words, before every keyword search
+  
+  Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
+  Metadata-protocol: none
+  
+  Who sees it: anyone asking the knowledge base a question in Chinese, in an environment whose knowledge search runs in keyword or hybrid mode.
+  
+  - **Whole words, not sliding windows.** The knowledge service now cuts each question once per source face with the segmenter (the Chinese dictionary plus the search words and stop words kept under Setup → Search Terms) and hands those words to the store. 「我在集团干了 12 年了，一年有几天年假？」 is matched as `集团`, `一年`, `年假`, `12` instead of sixteen overlapping fragments such as `我在集`, so 年假, 脱密, 应急采购 and 超预算 are matched whole. English questions are cut as before.
+  - **Adapter contract.** `AdapterSearchOptions` gains one optional member, `keywordTerms?: readonly string[]` (ADR-0161, the dated note of 2026-12-05 under K8). The Turso and pgvector stores match the words they are handed; when the member is absent (no segmenter is running, or it failed) they cut the question themselves with `keywordTerms` from `@objectstack/core`, as before. Their private copies of that function are gone. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains the member's case: a store with a keyword leg cuts as `@objectstack/core` does when the member is absent, matches the handed words without cutting when it is present, and matches nothing when it is empty; a store without one answers the same either way.
+  - **A change to a search word reaches the next question.** The service caches the words per environment for 30 seconds at most; adding, editing or deleting a word clears the cache at once, and on a multi-replica deployment the change is broadcast to the other replicas on the `search-term.changed` cluster lane.
+  - **The segmenter is mounted with knowledge.** An environment that requires `knowledge` now also mounts `@objectstack/service-segmenter`; `@objectstack/cli` and `@objectstack/verify` depend on it.
+- 147f389: feat(knowledge): Setup → Search Terms previews how a question is cut, and how many passages each term matches
+  
+  Clause-②: yes (the contracts `ISegmenterService` and `IKnowledgeAdapter` each gain one optional member)
+  Metadata-protocol: none
+  
+  Who sees it: a platform administrator in Setup → Search Terms, checking which words a question is matched by before or after adding a search word.
+  
+  - **Preview Terms.** The Search Terms list has a Preview Terms action, for an administrator with Manage Platform Settings. It takes a question and, optionally, a knowledge source, and answers the terms a knowledge search would match, the words it drops as stop words, and, for a named source, how many passages of the source each term matches beside the source's passage total. The action is labelled in every platform locale (预览切词 in Simplified Chinese).
+  - **One cut for search and preview.** `ISegmenterService` gains an optional `cut(query, options?)` answering `{ terms, stopWords }`; the platform segmenter's `keywordTerms` now answers `cut(...).terms`, so the preview shows exactly the terms a search is handed. `SegmenterCut` is exported from `@objectstack/spec/contracts`.
+  - **Adapter contract.** `IKnowledgeAdapter` gains one optional member, `countKeywordMatches(ctx, terms)` answering `{ passages, matches }` (ADR-0161, the second dated note of 2026-12-05 under K8): the passages of the source's active generation, and per term the passages a keyword search of that term matches, with the same operator. The Turso and pgvector stores implement it; a store without it answers the preview's terms uncounted. The counts are not filtered by record permissions, so `KnowledgeService.previewTerms` answers only a system context or a caller holding `manage_platform_settings` (`options.executionContext`), and refuses any other with `403 PERMISSION_DENIED`. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains `implements.keywordCounts` and its case.
+- 1a3eb7f: fix(console): clean up the Studio view editor's form-view leftovers, the retired package-less scope's references, and the sidebar's icon and colour resolvers
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The Studio view editor and the runtime view-config panel edit list views only, as a `view` holds since protocol 19 (ADR-0159 D7). The view inspector's form branch (the form-layout type picker, the form-variant schema and the required-field-in-a-gated-section Save gate, which only a form held in a view could reach) is removed, with `toInlineFormType` and the unused studio string `engine.viewPreview.formFailed` and the `engine.inspector.view.gatedRequired.*` strings. A form is edited as a `form` item.
+  - A record create or edit's chrome (`resolveRecordFormChrome`) no longer goes through the named-form-view reader that nothing called with a form; it gives the host's own buttons, labels and layout as before.
+  - The metadata list drops the `emptyListHint` host member that nothing set since the package-less Studio scope retired; two changes-panel comments that described that scope now say who narrows the list today.
+  - The sidebar's icon and colour resolvers (`useNavTargetIcon`, `useNavTargetColor`) answer as of the render that made them, as the label resolver does: an object's tile drawn before its read lands takes the object's colour once it lands, instead of staying gray. `NavTargetLabelResolver`, `NavTargetIconResolver` and `NavTargetColorResolver` (`@object-ui/layout`) now state that a resolver's answers are fixed for its identity and that it may keep them for its own lifetime only.
+  - `@objectstack/spec`: the protocol-19 semantic entry `internal-record-forms-not-loaded` no longer names the lint rule retired in that protocol in its acceptance text, and the `form` liveness note for `buttons` names the console form page's `readFormButton` as the reader, no longer the removed named-form chrome reader.
+- d6508b1: Clause-②: no
+  
+  The action result dialog now draws a `datetime` answer field (#39428): an ISO 8601 instant shows as a date and time in the workspace time zone (else the viewer's own) and the display language, through the same face a `datetime` list cell uses, and its copy button copies the ISO string as answered. A value that is not an ISO 8601 instant with `T` and a zone designator, or that names no real instant (February 30th, hour 25), still draws as `json`. The `resultDialog` docblock in `@objectstack/spec` drops its interim note that the console drew every `datetime` value as `json`.
+- c9a2c40: fix(spec,metadata-protocol,service-datasource): a datasource save that changes the driver no longer stores the old driver's credential
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin who edits a datasource that still holds an inline credential from before the write door refused one (a legacy `config.password`, or a password inside a URL), and re-points it at another driver, in Setup or through `PUT /api/v1/meta/datasource/...`.
+  
+  - **Before:** a read withholds that credential, and the save puts back whatever the read withheld. With a new driver the save stored the old driver's credential on the new driver's `config`, while the Setup door built the live pool without it. The row and the pool disagreed, and the next restart connected the new driver with a credential meant for the old one.
+  - **Now:** when the driver changes (a legacy spelling of the same driver, such as `postgresql` for `postgres`, is no change), the save drops every withheld `config` position of the stored row and names each drop on its answer (`withheld-key-dropped`), a URL sent back exactly as the read served it included. A URL sent back as served is stored as served, without the old password; a withheld slot such as `config.password` is stored without the key. The Setup door relays the drop as `droppedWithheldKeys`, and its live registry entry holds the same `config` as the stored row. An edit that keeps the driver keeps the stored credential, as before.
+  - `MetadataCarryForwardRetirement` (from `@objectstack/spec/kernel`) takes an optional second argument, the stored body the save replaces. Existing retirements that take one argument keep working.
+- aa37e2d: fix(i18n): Studio names a report's stored type "Report format" (报表格式), apart from the report builder's "Report type"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's report inspector called the stored layout (tabular / summary / matrix / joined) "Report type" / 报表类型, the same field name the report builder uses for its analysis kind (Current state / 现状分析). An admin read 汇总 on one screen and 现状分析 on the other under one field name. Studio's field now reads "Report format" / 报表格式; the builder keeps "Report type" / 报表类型. The zh metadata form's report `type` row reads 报表格式, and its help line names the four formats as the inspector does: 表格、汇总、矩阵或联合. The Studio report list's served `type` column heading follows: the spec's report list layout and the report form's `type` field label read "Report format" (help line "Report format: tabular, summary, matrix or joined."), and the platform zh-CN metadata-forms pack reads 报表格式 (help 报表格式：表格、汇总、矩阵或联合). No stored value or key changes.
+- 2f640d9: fix(spec): `sys_sharing_rule_backfill` is listed as a platform object of `@objectstack/plugin-sharing`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `PLATFORM_OBJECTS_BY_PACKAGE['plugin-sharing']` and `PLATFORM_PROVIDED_OBJECT_NAMES` now include `sys_sharing_rule_backfill`, the object where plugin-sharing records which version of each declared sharing rule it has backfilled. A stack that names this object in a reference now resolves it as a platform object instead of reporting an unknown name. Nothing an author writes changes.
+- b9be251: fix(i18n): a `zh-CN` reader gets a package's `zh-Hans` translations — one bundle per language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every Chinese (or Japanese, Spanish …) workspace running a package whose translations are written under the platform locale table's tag (`zh-Hans`, `ja`, `es`), which is what the rule asks for: `zh-Hans` is the write tag, `zh-CN` a read alias. The Starter is one.
+  
+  - **Before:** the i18n providers held each code as its own bundle. The platform plugins push `zh-CN`, a package ships `zh-Hans`, and the console asks `GET /api/v1/i18n/translations/zh-CN`, so it got the platform's strings and none of the package's: the Starter showed Companies / Company Name in a 简体中文 workspace. A package copy installed unmanaged (its translations stored as `translation` rows) was hit the same way. `GET /api/v1/i18n/locales` listed one language under two codes (`zh-CN` beside `zh-Hans`, `ja-JP` beside `ja`).
+  - **Now:** `FileI18nAdapter` and the kernel's in-memory provider hold a bundle under the table tag of its code (`platformLocaleTagOf`), static and authored layers alike, and read every request the same way. `zh-CN`, `zh`, `zh-Hans` and `zh-Hans-CN` read one merged bundle; `t()` answers the same. The fold is the table's, so it also joins `en-US` to `en` and `pt` to `pt-BR`. When two spellings carry the same key, the later load wins in the static layer, and in the authored layer the spelling listed later wins; authored text still beats static text. A code the table does not know (`fr-CA`, `th`) keeps its own bundle.
+  - `GET /api/v1/i18n/locales` (`toLocaleDescriptors`) lists one entry per language, by its table tag; `isDefault` marks the default's language. The descriptor shape is unchanged; a code a client sends is still accepted in any spelling the table reads.
+  - `II18nService.getLocales()` on the in-repo providers reports loaded locales by table tag (`zh-Hans`, `ja`, `es`); a declared `i18n.supportedLocales` is still reported as written.
+  - The authored-language rule (#15711: a request for the language the inline labels are written in walks no fallback chain) compares languages, not spellings. A stack declaring `defaultLocale: 'zh-CN'` (or `sourceLocale`) now negotiates a `zh-CN` request to the held `zh-Hans`, and that request still answers the authored label rather than the declared `fallbackLocale`'s row. Likewise an `en-US` request on a stack whose `sourceLocale` is `en` reads the inline English even when no `en` pack is held; a tag the table does not map (`en-GB`) still walks the chain. The console's flow-label chain (`loadLanguage`) applies the same comparison against `sourceLocale`, which `GET /api/v1/i18n/locales` still reports as declared.
+  - The `objectstack-i18n` skill teaches the table tag as the write tag.
+- ec852d7: feat(plugin-auth): the email-verification mail carries a 6-digit code beside the link
+  
+  Clause-②: yes
+  Metadata-protocol: semantic
+  
+  Who sees it: anyone who signs up, or asks for a new verification mail, on a deployment that requires email verification. The link keeps working as before; the code lets a person verify on a device other than the one that holds the mail.
+  
+  - **The mail.** `auth.verify_email` now shows a 6-digit code below the button, with the same expiry as the link (one hour by default), in all four built-in locales. The template takes a new required variable, `verificationCode`, and an optional `expiresInMinutes`. A deployment that overrides `auth.verify_email` keeps its own copy, which shows no code until it adds `{{verificationCode}}`. A caller that sends the built-in `auth.verify_email` itself, without passing `verificationCode`, is now refused with `MISSING_VARIABLES`; pass the code, or send the link with a template of its own.
+  - **The verify page.** The Console's "check your inbox" page has a code field. It reads digits only (pasting `305 417` or `305-417` works) and sends the code on the sixth digit. A correct code verifies the address and signs the person in, landing where the link would have. A wrong, expired or exhausted code is said in the UI language and the field clears. The resend button waits 60 seconds after every send and shows the countdown.
+  - **The server.** `GET /api/v1/auth/verify-email?email=…&code=…` redeems a code. The code is a short alias of the link: a correct one is answered by the same verification door as the link, with every check the link gets (lockouts, two-factor, sign-in after verification). Only a keyed hash of the code is stored, compared in constant time. An address may check at most five codes in any hour; the fifth wrong one ends the code for that hour, and a spent allowance stays spent for up to two hours (with the default one-hour link expiry the code has expired by then; a longer expiry lets it be checked again, still at most five an hour). The count is kept per address in rows of its own, apart from the code: a resend never resets it, also when a check is in flight, and a link that expires sooner than an hour does not end it. A code past its expiry, a malformed code, or an address that holds no code takes no attempt. A correct code works once, also when two checks carrying it arrive together.
+  - **Rate limit.** Where better-auth's rate limiter is on (production by default), code requests to `/verify-email` are limited to 10 a minute per client address, counted before a code is read and apart from link clicks. Link clicks keep the limit they had, so many people behind one address can still use their links, and they never use up the codes' count. A deployment's own `rateLimit.customRules['/verify-email']` still wins, for codes and links alike, each counted on its own.
+  - **New error codes** (`@objectstack/plugin-auth` in the error-code ledger): `VERIFICATION_CODE_INVALID` (400; also for an address that holds no code, and for a malformed code), `VERIFICATION_CODE_EXPIRED` (400), `VERIFICATION_CODE_ATTEMPTS_EXHAUSTED` (429).
+  - **Email-change confirmations carry no code.** The mail that confirms a new address now uses its own template, `auth.confirm_email_change` (link only, four locales). Until now it used `auth.verify_email`, so a deployment that customised `auth.verify_email` for that mail as well should copy its customisation to `auth.confirm_email_change`.
+- e5d395d: fix(cloud-connection): an unmanaged copy stays "installed as a copy" after a redeploy and on every replica — the install-local door keeps its copy record in the environment's database (`sys_unmanaged_copy`)
+  
+  Clause-②: yes (widening: sys_unmanaged_copy in PLATFORM_OBJECTS_BY_PACKAGE)
+  Metadata-protocol: none
+  
+  - The install-local door's record of the unmanaged copies it made used to be one JSON file per base under its ledger
+    directory. On a hosted environment that directory is the container's temporary directory, so after a redeploy, or on
+    a replica that did not make the copy, the marketplace listing offered Install for a package the environment holds as
+    a copy, and that install was refused with 409. The record is now one row per copy base in a new system object,
+    `sys_unmanaged_copy`, which the door registers on the environment's data engine at `init` and writes under a system
+    context in the same act as the copy. The listing's installed-as-copy answer, the purge, the reseed and the sample-data
+    count read the same row on every replica and after every redeploy.
+  - Unchanged: the record is tied to the base's package-store row (`version` + `created_at`), so a later base under the
+    same id is not the copy; a copy whose stored row the import did not state writes no record (fails closed); the
+    uninstall cleanup removes the row; a passing package-store error still reads as "no row" (404, nothing deleted). A
+    read of the record table that fails answers 503 and deletes nothing, as an unreadable record file did.
+  - Records already on disk are kept: a read that finds no row reads the file, moves its record into the table, then
+    removes the file (on the first read that names the base, and on the listing's scan). A file that does not read as a
+    record, or whose move fails, stays and answers as before.
+  - Limit: a copy made on a hosted environment before this release has no record, because its file was lost with the
+    container that made it. For such a copy the listing still offers Install, and that install still answers 409; its
+    sample data is not reachable by the purge. A copy made from this release on is recorded.
+  - A runtime whose kernel has no `manifest` service keeps the record under the ledger directory, as before; a data engine
+    that refuses to register the object is logged at `error` with the consequence.
+  - `@objectstack/spec`: `PLATFORM_OBJECTS_BY_PACKAGE['cloud-connection']` (and so `PLATFORM_PROVIDED_OBJECT_NAMES`) lists
+    `sys_unmanaged_copy`.
+  - `@objectstack/cli`: `os migrate plan` / `apply` compose the install-local door that `os serve` mounts (under
+    `serve`'s own wiring rule, `OS_CLOUD_URL=off` included) for its declarations, so `sys_unmanaged_copy` is a table the
+    plan examines and creates, as the serving boot does.
+- 01503f8: feat(spec): `@objectstack/spec/browser-safe` also serves the field-value type classes, date macros and context tokens a browser first load reads
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **More names on `@objectstack/spec/browser-safe`.** It now also re-exports `isFileIdToken`, `isMultiValueField`, `NUMERIC_VALUE_TYPES`, `STRUCTURED_JSON_TYPES`, `referenceTargetOf`, `expandEmptyOperator` (and its result type `EmptyOperatorExpansion`), `DATE_MACRO_ALIAS_TOKENS`, `DATE_MACRO_WRAPPED_RE`, `isDateMacroToken`, `CONTEXT_TOKENS`, `CONTEXT_TOKEN_SUGGESTIONS`, `isContextToken` and `isRecordContextToken`. Its built graph still links no `zod`.
+  - **Nothing moves away.** The plain declarations of `data/field-value.zod.ts`, `data/date-macros.zod.ts` and `data/context-tokens.zod.ts` moved, unchanged, into zod-free sibling modules that those files re-export. The zod schemas (`DateMacroTokenSchema`, `DateMacroPlaceholderSchema`, `ContextTokenSchema`, `ContextTokenPlaceholderSchema` and the value schemas) stay where they were. `@objectstack/spec/data` and the root entry serve every name as before, and each is the same object through both paths.
+  - No schema, parse, accepted value or default changes.
+- 95469b0: feat(spec): a zod-free entry, `@objectstack/spec/browser-safe`, for the helpers and constants a browser app's first load imports
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who it is for: a browser app (the console first) that imports plain helpers from `@objectstack/spec`. A bundler places a module in a chunk by static reachability, so importing one helper from a protocol subpath (`/ui`, `/data`, `/system`, …) puts that subpath's schema graph on the first load, even the parts only lazy pages use.
+  
+  - **New subpath `@objectstack/spec/browser-safe`.** It re-exports 57 names that need no schema: `resolveI18nLabel`, the view filter-operator vocabulary (`VIEW_FILTER_OPERATORS`, `VIEW_FILTER_LIST_VALUE_OPERATORS`, `VIEW_FILTER_PAIR_VALUE_OPERATORS`, `VIEW_FILTER_OPERATOR_ALIASES`, `normalizeFilterOperator`, type `ViewFilterOperator`), the platform locale tags (`PLATFORM_LOCALES`, `PLATFORM_LOCALE_TAGS`, `PLATFORM_LOCALE_READ_ALIASES`, `platformLocaleTagOf`), the related-list, field-group and inline-grid helpers, the unit, scale and currency helpers, the date-range presets, the default-value tokens and others. Its built graph links no `zod` and no other package; `check:browser-reachable-entries` fails if one ever does.
+  - **Nothing moves away.** Every name is still exported from where it was, and is the same object through both paths. The view filter-operator vocabulary's declaration moved from `ui/view.zod.ts` to a new zod-free module that `ui/view.zod.ts` re-exports, so `@objectstack/spec/ui` serves it unchanged.
+  - No schema, parse, accepted value or default changes.
+- eb7cce2: feat(spec): `@objectstack/spec/browser-safe` also serves the filter AST helpers a browser first load reads
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **More names on `@objectstack/spec/browser-safe`.** It now also re-exports `parseFilterAST`, `isFilterAST` and `canonicalAstOperator`. Its built graph still links no `zod`.
+  - **Nothing moves away.** The filter AST array vocabulary, its folds, the detector and the lowering (`VALID_AST_OPERATORS`, `canonicalAstOperator`, `dollarFilterOperatorOf`, `isFilterAST`, `parseFilterAST`) moved, unchanged, out of `data/filter.zod.ts` into the zod-free sibling module `data/filter-ast.ts`, which `data/filter.zod.ts` re-exports. The zod schemas (`FilterConditionSchema`, `FilterArraySchema` and the rest) stay where they were. `@objectstack/spec/data` and the root entry serve every name as before, and each is the same object through both paths.
+  - No schema, parse, accepted value or default changes.
+- 5d570e0: feat(spec): `@objectstack/spec/browser-safe` also serves the view helpers a browser first load reads
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **More names on `@objectstack/spec/browser-safe`.** It now also re-exports `expandServedViewContainer`, `isViewFilterOrGroup`, `thankYouRecordFieldNames`, `VIEW_CONSOLE_ROUND_TRIP_KEYS`, `compileListViewGroupQuery`, the membership-role constants (`BUILTIN_MEMBERSHIP_ROLES`, `MEMBERSHIP_ROLE_OWNER`, `MEMBERSHIP_ROLE_ADMIN`, `MEMBERSHIP_ROLE_MEMBER`, `MEMBERSHIP_ROLE_DELEGATED_ADMIN`, `MEMBERSHIP_ROLE_EXTERNAL`), and the types `ExpandedViewItem`, `ServedViewItem` and `FilterCondition` (the last because `compileListViewGroupQuery` returns a query that carries one). Its built graph still links no `zod`.
+  - **Nothing moves away.** The four view helpers' declarations moved, unchanged, from `ui/view.zod.ts` into zod-free modules that `ui/view.zod.ts` re-exports, together with the rest of the `defineView` container expansion (`expandViewContainer`, `expandViewContainerWithDiagnostics`, `isAggregatedViewContainer`, `isServedViewItem`). `@objectstack/spec/ui` and the root entry serve every one of these names as before, and each is the same object through both paths.
+  - No schema, parse, accepted value or default changes.
+- 03e32b3: feat(spec, runtime): the AI doors read the deployment feature gate an action already declares; MCP `list_actions` marks, and the AI call doors refuse, the actions a cloud-managed environment withholds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every member of a cloud-managed environment using an MCP client.
+  
+  - **Before:** `list_actions` offered the nine invitation and membership actions (the four invite entries, resend and accept invitation, remove member, leave organization, create organization) as runnable, though every call is refused on a cloud-managed environment and the console already hides them.
+  - **Now:** they are still listed, marked `unavailable` with `RESOURCE_CONFLICT` and a sentence saying the hosting organisation manages them and where the change is made instead. A call to one of them from an AI door (MCP `run_action`, or a host's `dispatchAction` under the `ai` posture) is refused `409 RESOURCE_CONFLICT` with the same sentence before any confirmation is asked or handed off, so nobody is asked to approve a call the server always refuses. A self-hosted deployment lists and runs exactly what it did before.
+  - `@objectstack/spec/kernel` exports `resolveActionAvailability({ object, action }, features)` (an object answer: read its `available`) and `actionFeatureGates`, with their types: one pure reading answering whether a deployment's `features` (the `/auth/config` flags, or any subset) withhold an action, read from the `PUBLIC_AUTH_FEATURES` registry the actions' `visible` predicates are held to. A flag the given `features` do not carry decides nothing. No metadata key is added.
+- 4a1e898: fix(approvals)!: a continuation a delegated agent asks for runs as that delegation, or is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the approvals doors answer an OAuth-delegated agent's flow-moving request on that delegation's bounds -->
+  
+  **BREAKING** for an approval request an OAuth-delegated agent recalls, resubmits or sends back: a recall or a resubmit the agent asks for runs the rest of the request's own run on the agent's consented scope intersected with the person's own grants (a parent flow or batch that run wakes is carried by the parent-wake rule), and a send-back the agent asks for is refused `403 PERMISSION_DENIED` before anything is recorded. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person recall, resubmit or send back in person.
+  
+  - **The rule.** A continuation a delegated agent asks for runs as that delegation, or is refused (ADR-0090 D10), as a decision it makes does. `recall` and `resubmit` carry the requester and the delegation on the resume the approvals service owns, so the segment runs as the agent principal on its ceiling, intersected with the person's grants; a stranded recall's replay is bounded the same way. `revise` (send back) cannot be bound to the approver the agent acts for, so it is refused. A decision, recall, resubmit or send-back whose delegation link names no person, or a decision that names no acting user beside its delegation, is refused the same way, never read as made in person.
+  - **The contract.** `ResumeSignal.resumedBy` (`@objectstack/spec/contracts`) now also names the requester of a recall or a resubmit an OAuth-delegated agent asked for, beside the delegation members; its shape is unchanged.
+  - **Unchanged.** A recall, resubmit or send-back the person asks for in person, an AI service account's, a system context's that carries no delegation, and the SLA sweep's; a token action link decides as the slot's person.
+- 57357ab: fix(i18n): weekly sweep: table-tag examples, a state-machine card named by labels, Studio rows for a package's own name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`os i18n check` / `os i18n extract` help and the `II18nService` docs** show the platform locale table's tags (`zh-Hans`, `ja`, `es`) as the codes to write. A legacy spelling such as `zh-CN` is still accepted on read.
+  - **Docs metadata embed, state-machine card:** the subtitle names the object and the field by their labels in the reader's language (商机 · 阶段), not by API name (`crm_opportunity` · `stage`). An object or field with no label still shows its API name.
+  - **Studio › translation editor:** the table lists the package's own name and description (`packages.MANIFEST_ID.name` / `.description`) under the 软件包 group, so an admin can translate what Setup's package list and Studio's package switcher show without editing code. A typed value is saved into that group of the translation item. If the package list cannot be read, the rest of the table still draws.
+
 ## 19.0.0-next.5
 
 ### Minor Changes

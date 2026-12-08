@@ -2,7 +2,7 @@
 //
 // [ADR-0126 §3 regime C, as ADR-0131 D6 amends it] The security catalog's
 // activation door on a REAL booted showcase:
-// `POST /api/v1/security/_activation/:type/:name`, body `{ enabled?: boolean }`.
+// `POST /api/v1/security/_activation/:type/:name`, body `{ enabled: boolean }` (`enabled` required).
 //
 // What only a boot can measure, and so what this file is for:
 //

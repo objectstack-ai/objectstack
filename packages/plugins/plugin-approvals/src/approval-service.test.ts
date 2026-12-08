@@ -2861,7 +2861,10 @@ describe('ApprovalService (node era)', () => {
         };
       },
     });
-    const req = await svc.openNodeRequest(openInput(['u9']), CTX);
+    // Opened as the approval node opens it, with its node's authored label: a
+    // request of this run stores the label of the body it ran (#38837), and a
+    // run not known to have run the armed body is named by what it stored.
+    const req = await svc.openNodeRequest(openInput(['u9'], { nodeLabel: 'Manager Approval' }), CTX);
     const fresh = await svc.getRequest(req.id, SYS);
     expect(fresh?.flow_steps).toEqual([
       { id: 'approve_step', label: 'Manager Approval', state: 'current' },

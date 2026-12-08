@@ -3098,6 +3098,8 @@ const ja = {
         presets: 'プリセット',
         presetOtherSource: 'このビューは別のデータソースを読み取ります。',
         presetFilterUnsupported: 'このビューのフィルターはここでは適用できません: {{message}}',
+        showInternalTrail: '内部記録を表示',
+        showInternalTrailHint: '各操作に付随してプラットフォームが書き込む行（設定値の保存、設定履歴、メタデータの保存とバージョン）も表示します。',
         action: '操作',
         allActions: 'すべての操作',
         object: 'オブジェクト',
@@ -4085,8 +4087,6 @@ const ja = {
     },
     appSwitcher: {
       switchApplication: "アプリケーションを切り替え",
-      currentApp: "現在のアプリ",
-      otherApps: "その他のアプリ",
       yourApps: "あなたのアプリ",
       searchApps: "アプリを検索…",
       noAppsMatch: "一致するアプリはありません",

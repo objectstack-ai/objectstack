@@ -53,13 +53,18 @@ import { childFlowStartRefusal } from './child-flow-start-admission.js';
 import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './engine-signals.js';
 import { type SuspendedRun, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
+import type { DispatchModule } from './engine-dispatch.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link RunFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
- * assigns.
+ * of them, and no other. Each is typed AS the member it reads (an indexed
+ * access on its class), so a change to a member's signature is a change here
+ * too: an engine member is typed off `AutomationEngine`, and a member a module
+ * owns is typed off that module (`noteRunStarted` off `DispatchModule`, #38905
+ * item 2; `executeNode` and `warnIfNodeTypeVocabularyNeverSealed` off
+ * `ExtensionsModule`, item 3). `readonly` members are the getters; the others
+ * are fields a body assigns.
  */
 export interface RunHost {
     readonly activeRecordFlows: AutomationEngine['activeRecordFlows'];
@@ -70,7 +75,7 @@ export interface RunHost {
     readonly entryFlowChecksums: AutomationEngine['entryFlowChecksums'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly executeKey: AutomationEngine['executeKey'];
-    readonly executeNode: AutomationEngine['executeNode'];
+    readonly executeNode: ExtensionsModule['executeNode'];
     readonly executeWithoutRetry: AutomationEngine['executeWithoutRetry'];
     readonly executionLogs: AutomationEngine['executionLogs'];
     readonly failRunBeforeFirstNode: AutomationEngine['failRunBeforeFirstNode'];
@@ -84,7 +89,7 @@ export interface RunHost {
     readonly logger: AutomationEngine['logger'];
     readonly maxLogSize: AutomationEngine['maxLogSize'];
     readonly nextRunId: AutomationEngine['nextRunId'];
-    readonly noteRunStarted: AutomationEngine['noteRunStarted'];
+    readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly watchLateBranches: AutomationEngine['watchLateBranches'];
     readonly recordLog: AutomationEngine['recordLog'];
@@ -97,7 +102,7 @@ export interface RunHost {
     readonly seedRunVariables: AutomationEngine['seedRunVariables'];
     readonly store: AutomationEngine['store'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
-    readonly warnIfNodeTypeVocabularyNeverSealed: AutomationEngine['warnIfNodeTypeVocabularyNeverSealed'];
+    readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'];
     readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
 }
 

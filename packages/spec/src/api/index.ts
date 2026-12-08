@@ -109,6 +109,9 @@ export * from './plugin-rest-api.zod';
 export * from './query-adapter.zod';
 export * from './export.zod';
 export * from './automation-api.zod';
+// The packaged-metadata activation switch body, shared by both `_activation`
+// doors (actions and security): `{ enabled: boolean }`, closed, `enabled` required.
+export * from './activation-api.zod';
 export * from './package-api.zod';
 // ⛔ `./package-api-assembled.zod` is deliberately NOT re-exported here. Its
 // declarations (`AssembledInstalledPackageSchema`,

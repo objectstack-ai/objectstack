@@ -295,3 +295,77 @@ describe('RequireOrganization — the host page is reachable with no organizatio
     expect((await screen.findByTestId('location')).textContent).toBe('/organizations');
   });
 });
+
+/**
+ * objectstack#40314 — the host's row names its app by name
+ * (`/apps/cloud_control/…`) while the console rewrites the URL to the app's
+ * package id (`canonicalAppPathname`, #26183). A literal comparison never
+ * matched, so a new user with no organization looped between the host page
+ * and `/organizations` after the sign-up verify link.
+ */
+const CONTROL_PLANE_PACKAGE = 'com.objectstack.cloud.control';
+const CONTROL_PLANE_APP = { name: 'cloud_control', _packageId: CONTROL_PLANE_PACKAGE };
+const CANONICAL_PAGE = `/apps/${CONTROL_PLANE_PACKAGE}/page/organization_switch`;
+
+describe('isAtHostOrganizations — name alias and package id are one address (#40314)', () => {
+  const apps = [accountApp([]), CONTROL_PLANE_APP];
+
+  it('a target naming the app by name matches the package-id URL, and the reverse', () => {
+    expect(isAtHostOrganizations({ href: CONTROL_PLANE_PAGE, leaves: false }, CANONICAL_PAGE, apps)).toBe(true);
+    expect(isAtHostOrganizations({ href: `${CONTROL_PLANE_PAGE}?x=1`, leaves: false }, `${CANONICAL_PAGE}/`, apps)).toBe(true);
+    expect(isAtHostOrganizations({ href: CANONICAL_PAGE, leaves: false }, CONTROL_PLANE_PAGE, apps)).toBe(true);
+    expect(isAtHostOrganizations({ href: CONTROL_PLANE_PAGE, leaves: false }, CANONICAL_PAGE.toUpperCase(), apps)).toBe(true);
+  });
+
+  it('unrelated paths still do not match', () => {
+    const target = { href: CONTROL_PLANE_PAGE, leaves: false };
+    expect(isAtHostOrganizations(target, `/apps/${CONTROL_PLANE_PACKAGE}`, apps)).toBe(false);
+    expect(isAtHostOrganizations(target, `/apps/${CONTROL_PLANE_PACKAGE}/page/other`, apps)).toBe(false);
+    expect(isAtHostOrganizations(target, '/apps/com.other.pkg/page/organization_switch', apps)).toBe(false);
+    expect(isAtHostOrganizations(target, '/home', apps)).toBe(false);
+    // Without the served list the package id is unknown: no guess.
+    expect(isAtHostOrganizations(target, CANONICAL_PAGE)).toBe(false);
+  });
+
+  it('two apps sharing a name keep their own addresses', () => {
+    const twins = [
+      { name: 'cloud_control', _packageId: 'com.a' },
+      { name: 'cloud_control', _packageId: 'com.b' },
+    ];
+    expect(isAtHostOrganizations({ href: '/apps/com.a/page/x', leaves: false }, '/apps/com.b/page/x', twins)).toBe(false);
+  });
+});
+
+describe('RequireOrganization — host row by name, URL rewritten to the package id (#40314)', () => {
+  beforeEach(() => {
+    metadata = {
+      apps: [accountApp([hostRow(CONTROL_PLANE_PAGE, 'nav_cloud_my_organizations')]), CONTROL_PLANE_APP],
+      loading: false,
+      getTypeStatus: () => 'ready',
+    };
+  });
+
+  it.each([
+    ['no organization at all', { organizations: [], activeOrganization: null }],
+    ['organizations but none active', { organizations: [{ id: 'org_1' }], activeOrganization: null }],
+  ])('%s: the host page draws at its package-id address, no redirect', async (_label, orgs) => {
+    auth = { ...withFeatures({ hostOrganizationMenu: true, multiOrgEnabled: true }), isOrganizationsLoading: false, ...orgs };
+    render(
+      <MemoryRouter initialEntries={[CANONICAL_PAGE]}>
+        <Routes>
+          <Route path="/organizations" element={<LocationProbe />} />
+          <Route
+            path="*"
+            element={
+              <RequireOrganization>
+                <div data-testid="page">PAGE</div>
+              </RequireOrganization>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('page')).toBeTruthy();
+    expect(screen.queryByTestId('location')).toBeNull();
+  });
+});

@@ -4,7 +4,7 @@
 // its `api` oracle names: `POST /api/v1/actions/_activation/:object/:action`
 // on a booted showcase, and on a scratch app that declares one action name on
 // two objects. The 18.2.0 Tier 1 sweep (#26468) scored the item PARTIAL: the
-// authority-first ordering, the field-level 400 codes, the empty-body 200 body,
+// authority-first ordering, the field-level 400 codes, the empty-body answer,
 // the zero-row ledger read after refusals, the exactly-one-row count and the
 // ambiguity arm were asserted only at unit level (action-activation-posture-gate.test.ts,
 // a dispatcher over fakes) or not at all.
@@ -22,7 +22,8 @@
 //     `fields[0]`, and the one-letter-off probe does not answer 200;
 //   - acceptance[4] / negative[2]: an undeclared action is 404 "nothing to
 //     switch off", and no refused probe of any arm leaves a ledger row;
-//   - acceptance[3]: an empty body answers 200 with `enabled: true`;
+//   - acceptance[3]: an empty body is refused 400 on `enabled` (`required`)
+//     and writes no row (`ActivationRequestSchema` requires the key);
 //   - acceptance[5]: the flip answers `{name, objectName, enabled}`, writes
 //     exactly one row with no tenant column, and flipping back updates that row;
 //   - acceptance[6] (scratch app): a name declared on two objects answers 409
@@ -139,10 +140,13 @@ describe('[#26572] the action activation door\'s ordered arms, on a booted showc
     expect(await ledgerRows(stack)).toEqual([]);
   });
 
-  it('acceptance[3]: an empty body ENABLES — 200 with enabled true', async () => {
+  it('acceptance[3]: an empty body is refused on `enabled` (`required`), and switches nothing', async () => {
     const res = await call(admin, 'POST', DOOR, {});
-    expect(res.status, res.text).toBe(200);
-    expect(res.json.data).toEqual({ name: 'showcase_mark_done', objectName: 'showcase_task', enabled: true });
+    expect(res.status, res.text).toBe(400);
+    expect(res.json.error.code).toBe('VALIDATION_FAILED');
+    expect(res.json.error.details.fields[0]).toMatchObject({ field: 'enabled', code: 'required' });
+
+    expect((await ledgerRows(stack)).filter((r) => r.name === 'showcase_mark_done')).toEqual([]);
   });
 
   it('acceptance[5]: the flip answers its body and keeps exactly ONE deployment-level row, updated in place', async () => {

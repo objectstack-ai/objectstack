@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { AutomationEngine } from '../engine.js';
 import { registerLogicNodes } from './logic-nodes.js';
+import { flowDecisionEdgeBranch } from '@objectstack/spec/automation';
 
 /**
  * #4414 — a decision node declared three ways to route a branch and two of them
@@ -217,6 +218,24 @@ describe('decision branch routing (#4414)', () => {
         // Behaviour is unchanged (a run mid-flight must not die on it) — but it
         // is no longer invisible.
         expect(visited).toEqual(['abort', 'proceed']);
+    });
+
+    it('[#36584] an edge the drawing leaves out (`flowDecisionEdgeBranch` undefined) still runs when no out-edge claims the computed branch', async () => {
+        const conditions = [
+            { label: 'Yes — already converted', expression: "lead.status == 'converted'" },
+            { label: 'No — proceed', expression: 'true' },
+        ];
+        const flow = guardFlow({ conditions });
+        // The drawing's reading: neither labelled out-edge is a declared branch.
+        for (const edge of flow.edges.filter((e) => e.source === 'check')) {
+            expect(flowDecisionEdgeBranch(edge, conditions)).toBeUndefined();
+        }
+        engine.registerFlow('guard', flow);
+        await run({ status: 'converted' });
+        // The run's reading, as the jsdoc now states: the computed branch is
+        // unclaimed, so every out-edge is evaluated, the undrawn ones included.
+        expect(visited).toEqual(['abort', 'proceed']);
+        expect(warnings.some((w) => w.msg.includes('no out-edge carries that label'))).toBe(true);
     });
 
     it('reports no branch at all from a decision that declares no conditions', async () => {
