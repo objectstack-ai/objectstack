@@ -216,6 +216,38 @@
  * word and neither is a ruling; the report lists them, uncounted, so a drift in
  * the seats' spelling shows up as a near-miss rather than as an empty thread.
  *
+ * **The seats' record shapes — a second census, and four shapes added.** Once the
+ * director seat stopped writing records, the seats wrote them in their own
+ * spellings, and the three shapes above read almost none of them. Measured over
+ * every issue comment created 2026-11-24T00:00Z → 2026-12-08T18:53Z (23,406
+ * comments, REST list endpoint, reads only), first content line after the
+ * signature, opening with `Ruled`, `Ruling` or `Maintainer ruling`:
+ *
+ *     first content line                    shape               all   fleet bot   read before
+ *     `## Ruled: X · recorded UTC` · `Ruled · UTC · …`
+ *                                           ruled-record        123      119      0
+ *     `Maintainer ruling: UTC (recorded) · …` · `**Maintainer ruling** · recorded UTC`
+ *                                           maintainer-ruling    88       86      0
+ *     `Ruling · UTC · the maintainer answered …`
+ *                                           ruling-dot           38       38      0
+ *     `Ruling record · posted UTC` · `## Ruling record of witness · …`
+ *                                           ruling-record        13        5      0
+ *     `Ruling: …`                           ruling-line          43       41     43
+ *     `## Ruling recorded — …`              ruling-recorded      35       35     35
+ *     `Ruling-ref: …` (`isRulingRefComment`, its own reader)   26   —   —
+ *     one-offs, left as near-misses                            13   —   —
+ *
+ * 379 family lines: 78 read before the four shapes, 340 after, and no line that
+ * read before changed shape. The 13 one-offs stay near-misses on purpose, each
+ * seen once: `Ruling carried`, `Ruling confirmed`, `Ruling corroboration`,
+ * `Ruling follow-on`, `Ruling correction`, `Ruling reversed by …`, `Ruling text of
+ * record`, `Ruling + verdict`, `Ruling B → closed completed`, `Ruling A execution
+ * cards: …`, `Ruled → pm:queue`, `Ruled (record N): …` (an exit citing a record) and
+ * `**Ruled.**`. Every newly read line was read by hand and is a record. Each new
+ * shape is anchored on a delimiter or a whole word, never on the bare word, so
+ * `Ruled out …`, `Maintainer rulings read: none` and `Ruling records …` stay out,
+ * and a near-miss now opens with `Ruled` as well as `Ruling`.
+ *
  * **The cost is a fixed cost on every read, and it is measured, not assumed.**
  * One paged `GET …/issues/{n}/comments?per_page=100&page=P`, page numbers
  * walked to a short page (`references/rest-channel.md`: never `Link: rel=next`),
@@ -359,13 +391,14 @@ export const THREAD_NEAR_MISS_CAP = 5;
 export { RULING_COMMENT_SHAPES, firstContentLine, classifyRulingComment };
 
 /**
- * A comment that opens with the word `Ruling` and matches no shape — listed so
- * a drift in the seats' spelling is visible as a near-miss instead of as a
- * thread that reads empty. Measured instances: `**Ruling C landing step** — …`
- * and `## Ruling A's `patch` is falsified …`; neither is a ruling.
+ * A comment that opens with the word `Ruling` or `Ruled` and matches no shape —
+ * listed so a drift in the seats' spelling is visible as a near-miss instead of
+ * as a thread that reads empty. Measured instances: `**Ruling C landing step** — …`,
+ * `## Ruling A's `patch` is falsified …` and `**Ruled → `pm:queue`** · …`; none is
+ * a ruling.
  */
 export function isRulingNearMiss(body) {
-  return /^Ruling\b/.test(firstContentLine(body)) && classifyRulingComment(body) === null;
+  return /^(?:Ruling|Ruled)\b/.test(firstContentLine(body)) && classifyRulingComment(body) === null;
 }
 
 /**
@@ -1961,7 +1994,7 @@ export async function selfTest() {
   t('PM_SWEEP_REPO overrides it', resolveSweepRepo({ PM_SWEEP_REPO: 'objectstack-ai/objectui' }).repo, 'objectstack-ai/objectui');
   t('a malformed board is refused', resolveSweepRepo({ PM_SWEEP_REPO: 'not-a-repo' }).valid, false);
 
-  // ---- the card's own thread: the three measured shapes -------------------
+  // ---- the card's own thread: the director-era shapes ---------------------
   // First lines VERBATIM from the board (the header's census), not paraphrased:
   // a fixture cut to the words that make it pass is a fixture that proves the cut.
   const CHARTER = 'Ruling: batch #149 item 1 · letter B (artifact-stage JSON-only variants of `FlowFunctionEntrySchema` / `HookSchema`) · maintainer 「同意」 2026-09-17T14:41Z\n\nDirector seat, summon #24.';
@@ -1983,7 +2016,43 @@ export async function selfTest() {
   t('a lowercase `ruling:` heading a paragraph of prose is not the seat\'s record', classifyRulingComment('ruling: I think we should do B'), null);
   t('a triage comment is nothing', classifyRulingComment('**Triage 定级(深读档)** · 2026-09-18T11:02Z') === null && isRulingNearMiss('**Triage 定级(深读档)**') === false, true);
   t('an empty body is nothing', classifyRulingComment('') === null && isRulingNearMiss(undefined) === false, true);
-  t('every shape is named, so the report can print it beside each hit', RULING_COMMENT_SHAPES.map((s) => s.shape).join(','), 'ruling-line,ruling-addendum,ruling-recorded');
+  // ---- the seats' record shapes (census 2026-11-24 → 2026-12-08, header) ----
+  // First lines VERBATIM from the board, behind the seat signature line that carries them; each id is the comment
+  // the line was read from. One positive per shape, every one null on the reader before the widening.
+  const SIG = 'repo:objectstack@os-example · os-example · session_01RulingShapeFixture9Qx';
+  const SEAT_RECORDS = [
+    ['7520317234', '## Ruled: build only the rescue row action (Asked 2); Asked 3 is not built · recorded 2026-12-08T14:35Z', 'ruled-record'],
+    ['7511834794', '## Ruled: A1+ (re-ground pin 3c, slice runtime with the CLI at 4, widen Test Core 12 → 14) · recorded 2026-12-08T09:06Z', 'ruled-record'],
+    ['7131539862', '## Ruled · 2026-11-24T12:30Z · member baseline for `sys_task` / `sys_note` — option A', 'ruled-record'],
+    ['7337578463', '**Ruled: option A** — one PR for the seven advisory fixes plus the patch-level refresh', 'ruled-record'],
+    ['7512999414', 'Maintainer ruling: 2026-12-08T09:46Z (recorded) · item 1 of ruling 7460122054 · on at-tier analysis 7453294551', 'maintainer-ruling'],
+    ['7513044480', 'Maintainer ruling: 2026-12-08T09:48Z (recorded) · item 1 of ruling 7460122054 · amends record 7512999414', 'maintainer-ruling'],
+    ['7512754261', '**Maintainer ruling** · recorded 2026-12-08T09:37Z · on this card.', 'maintainer-ruling'],
+    ['7473717085', '## Maintainer ruling A (item 5)', 'maintainer-ruling'],
+    ['7517891785', '## Ruling record of witness · recorded 2026-12-08T13:06Z', 'ruling-record'],
+    ['7510010766', 'Ruling record · posted 2026-12-08T07:47Z · for this card\'s body and its addition 7506899750.', 'ruling-record'],
+    ['7299774840', 'Ruling · 2026-12-01T03:29Z · the maintainer answered the done-when question on a decision card in this seat\'s thread', 'ruling-dot'],
+    ['7302969263', 'Ruling (part 1 of 2) · 2026-12-01T06:30Z · the maintainer answered on a decision card in this account\'s fleet project', 'ruling-dot'],
+    ['7192063608', '## Ruling — #37304 Step 0 forks · 2026-11-26T12:28Z', 'ruling-dot'],
+  ];
+  for (const [id, first, shape] of SEAT_RECORDS) {
+    t(`seat record ${id} reads as a ruling, shape ${shape}`, classifyRulingComment(`${SIG}\n\n${first}\n\nThe record's body.`)?.shape, shape);
+  }
+  t('every new shape has a verbatim positive above', [...new Set(SEAT_RECORDS.map((r) => r[2]))].join(','), 'ruled-record,maintainer-ruling,ruling-record,ruling-dot');
+  // Negative controls: prose that opens with the word family, a ruling QUOTED mid-body, and the review/report shapes
+  // that quote a ruling on a later line — none is the seat's record.
+  t('⛔ `Ruled out …` is prose, not a record', classifyRulingComment(`${SIG}\nRuled out by the measurement — the reader stays as it is.`), null);
+  t('⛔ a label-move note `Ruled → pm:queue` is an exit, not a record', classifyRulingComment('**Ruled → `pm:queue`** · 2026-12-05T14:17Z'), null);
+  t('…and is listed as a near-miss, so the drift shows', isRulingNearMiss('**Ruled → `pm:queue`** · 2026-12-05T14:17Z'), true);
+  t('⛔ an exit note `Ruled (record N): …` cites the record, it is not one', classifyRulingComment(`${SIG}\nRuled (record 7514472108): \`needs-user-decision\` → \`pm:queue\`.`), null);
+  t('⛔ `Maintainer rulings read: none` is a claim line, not a record', classifyRulingComment('Maintainer rulings read: none on this surface.'), null);
+  t('⛔ a lowercase `maintainer ruling` / `ruled:` in prose is not the seat\'s record', [classifyRulingComment('maintainer ruling: I think B'), classifyRulingComment('ruled: we go with A')].every((x) => x === null), true);
+  t('⛔ `Ruling records …` (plural) and `Ruling A execution cards: …` are not records', [classifyRulingComment('Ruling records are read from the thread.'), classifyRulingComment('Ruling A execution cards: #40046 (step 1)')].every((x) => x === null), true);
+  t('⛔ a `ruling:` word inside prose on the first line is not a record', classifyRulingComment(`${SIG}\nThe zone read the ruling: Maintainer ruling 7512999414 holds.`), null);
+  t('⛔ a report QUOTING a seat record mid-body is not a ruling', classifyRulingComment(`${SIG}\nos-dev-report\n\nThe record reads 「## Ruled: A · recorded 2026-12-08T09:06Z」 and the dev built it.\nMaintainer ruling: 2026-12-08T09:46Z (recorded)`), null);
+  t('⛔ an L1 review quoting a ruling on a later line is not a ruling', classifyRulingComment(`${SIG}\n## L1 review — PR #40425 · ACCEPT\n\nRuling record · posted 2026-12-08T07:47Z is the authority read.`), null);
+  t('⛔ a contract review quoting a ruling on a later line is not a ruling', classifyRulingComment(`${SIG}\n## Contract review · PR #40425 · PASS\n\n> Ruling · 2026-12-01T03:29Z · the maintainer answered`), null);
+  t('every shape is named, so the report can print it beside each hit', RULING_COMMENT_SHAPES.map((s) => s.shape).join(','), 'ruling-line,ruling-addendum,ruling-recorded,ruled-record,maintainer-ruling,ruling-record,ruling-dot');
 
   // ---- the thread fixture: one ruling and one non-ruling per shape --------
   const threadRows = [
@@ -2186,7 +2255,7 @@ export async function selfTest() {
       'found-but-unnamed; the NEGATIVE case reading `none` and the unresolved read reading differently; ' +
       'the all-stopword refusal; the pinned paste line with its counted truncation; the exit register; ' +
       'the imported board resolver and proxy plan with this file\'s own re-exec guard; the card\'s own ' +
-      'thread — the three measured ruling shapes with the two measured near-misses pinned OUT, first-' +
+      'thread — the seven measured ruling shapes (three director-era, four seat record shapes with a verbatim positive each) with the measured near-misses and the quoting-report negative controls pinned OUT, first-' +
       'content-line anchoring, the fixture thread with its two rulings oldest-first, `none` against ' +
       '`not read` against the whole-line `unresolved`, and the offline board read (paged to a short ' +
       'page with bytes and ms measured, a refusal, no token, the page bound, a network failure, a ' +
