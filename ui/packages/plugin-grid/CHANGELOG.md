@@ -1,5 +1,155 @@
 # @object-ui/plugin-grid
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 6eb313c: fix(fields): a number, currency or percent editor stays where its value was, a toggle reads as a switch, a tag reads as it is stored, a date/time writes its day as a date does, and a time reads as a clock — on the record page and in the list grid
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits a `number`, `currency` or `percent` field in place, or reads a `toggle`, `tags`, `datetime` or `time` field, on a record page or in a list.
+  
+  - **Number, currency, percent — before:** on the record page the value read on the left (`420`, `US$1,299.95`, `75%`) and its in-place editor typed it on the right, so the value jumped across the row when the editor opened. **Now:** the editor keeps the side of the value it replaces: the left on the record page, the right in a list column that lines its figures up on the right (a figure column authored `align: 'left'` edits on the left). `@object-ui/fields` declares the side as a new optional widget prop, `inCellAlign: 'start' | 'end'` on `FieldWidgetComponentProps`, which `FieldEditWidget` forwards; a host that passes nothing gets `start`.
+  
+  - **Toggle — before:** a `toggle` field read as the same disabled checkbox a `boolean` field reads as, while its form control is a switch. **Now:** it reads as a disabled switch, the control its form draws. A `boolean` keeps the checkbox, an explicit boolean `widget` decides both faces the same way, and a read-only record row still shows the Yes / No word for either type.
+  - **Tags — before:** a tag with no declared option was humanized on its read face (`alpha` read `Alpha`, `in_progress` read `In Progress`) while its editor listed the stored text. **Now:** it reads as stored, the text its editor lists. A tag that names a declared option still reads as that option's label; `select` / `multiselect` codes keep their humanized words.
+  - **Date/time — before:** the compact date/time face wrote its day numerically (`2026/6/17 下午10:30`, `6/17/2026 10:30 pm`) while a date field beside it read `2026年6月17日` / `Jun 17, 2026`. **Now:** the date/time face writes its day the way the date face does, always with the year: `2026年6月17日 下午10:30`, `Jun 17, 2026 10:30 pm`. Every caller of the compact face moves with it (list cells, group headings and aggregates, the line-items sub-grid, the approval timeline, `formatDateTime(value, { style: 'compact' })` and `formatDateTimeCompactParts`). The time half and the audit log's timestamp face are unchanged.
+  - **Time — before:** a `time` field read as its stored text (`14:30:00`). **Now:** it reads as a clock in the display locale, by the date/time face's time-half rule (`下午2:30`, `2:30 pm`), with seconds only when the stored value has some (`2:30:15 pm`). `@object-ui/core` exports the rule as `formatTimeOfDay(value, options?)`; a value that is not a stored time of day keeps its text.
+- cfcbd0b: feat(plugin-grid): a related list's enlarged table has no Actions column, and an overflowing list shows its row actions at the row's right edge instead of beside the name column
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A related list's enlarged table (on the record page's related tab, in its right rail and in the drawer) no longer draws an "Actions" column; the related list's plain data-table and compact faces keep their row actions as before. In the enlarged table, a row's actions show in a small cluster at the row's right edge while the pointer is over the row, while the row holds the keyboard focus and while its "⋮" menu is open. On a touch device with no hover, the "⋮" is always shown. Before, in the record page's narrow right rail, the related list's table almost always overflowed, and the Actions column was drawn second, between the name and the next data column, taking a column's width where there was least to spare.
+  
+  A list grid whose table overflows its box now uses the same row-edge cluster. It no longer moves the Actions column into the frozen zone right after the name column (the placement objectstack#35446 chose). Nothing covers a data column at rest, which is what #35446 asked for. A list whose table fits keeps the right-edge Actions column with its inline buttons, and returns to it when it is widened again.
+  
+  - The cluster holds the row's "⋮" menu and, when the row has a primary action with an icon, that action as an icon button named by its label (shown in a tooltip). A primary action without an icon is the first item in the menu. Every action a row offered before is still reachable.
+  - The Actions header has no visible text and no width. Its "Actions" label is kept for screen readers.
+  - An author's own right-pinned columns are unchanged. The cluster sits over the last visible column's right edge only while it is shown.
+  - `ObjectGrid` takes a new optional host prop, `rowActionsPlacement: 'column' | 'overlay'` (default `'column'`). It is passed by the host component, never authored in metadata. `RelatedList` passes `'overlay'` for its enlarged face.
+- dcf643a: fix(plugin-grid, plugin-detail): a phone card's subtitle wraps so no number is cut, and a related tab's card is not titled by the record it hangs under
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a list of records as cards on a phone (below 768 px) — every list page and every enlarged related tab, since they share one card renderer.
+  
+  - **Every phone card's subtitle (`@object-ui/plugin-grid`).** Before, the parts under the title (for example deal · quantity · total) shared one line that ended in an ellipsis. A number could be cut to `Quanti…` with its value hidden, and a cut value had no tooltip. Now the parts wrap onto further lines. A number, currency or percent part, its label included, is never cut. Only a text or lookup part that alone is wider than the card is truncated, and it carries its full text as a tooltip (`title`) and as `aria-label`. The table at desktop widths is unchanged.
+  - **A related tab's card title (`@object-ui/plugin-detail`, `@object-ui/plugin-grid`).** Before, a child whose name field repeats the parent titled every card with the parent's name: HotCRM's opportunity line items, whose name field mirrors the product, showed the product name on every card of a product's page. Now the child's declared name field still titles the card unless it repeats the parent: it is the key back to the parent, a formula that reads that key, or every loaded row carries the parent's title in it. Then the card is titled by the list's first column that is not the key back to the parent (the deal, in HotCRM's case), and the subtitle no longer repeats that column. The grid takes this as a new host prop, `cardTitleField`, which is not authored metadata. No metadata changes, and no app needs to change anything.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ee43199]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [789893a]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [9979315]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [8e8b136]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [5b66451]
+- Updated dependencies [6eb313c]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [4e8b349]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [7b7b4c0]
+- Updated dependencies [cfcbd0b]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [3dbe4fe]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [dcf643a]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [3fd287b]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [0defe10]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/fields@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+  - @object-ui/plugin-detail@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/mobile@19.0.0-next.6
+  - @object-ui/permissions@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

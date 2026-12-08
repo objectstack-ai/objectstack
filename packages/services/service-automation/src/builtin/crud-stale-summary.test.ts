@@ -107,7 +107,7 @@ describe('[#28861] a record node\'s landed write under a failing roll-up is the 
 
     it('create_record answers the output it answers on a clean write: the record, droppedFields, acted 1', async () => {
         const { engine } = makeStack();
-        const executor: any = (engine as any).nodeExecutors.get('create_record');
+        const executor: any = (engine as any).extensions.readNodeExecutors().get('create_record');
         const variables = new Map<string, unknown>();
         const out = await executor.execute(
             node('mk', 'create_record', { objectName: CHILD, outputVariable: 'line', fields: { id: 'l2', title: 'x' } }),

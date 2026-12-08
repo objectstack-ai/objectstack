@@ -1,5 +1,267 @@
 # @objectstack/platform-objects
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 80ff391: fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions
+  
+  Clause-②: yes (narrowing) — widened: the public `AutomationEngine.childFlowStartRefusal(flowName, context)` method
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is who a subflow or map step may start a gated child flow for, and the fix (grant the capability, or restructure the flows) is an author's choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an app whose flow starts a child flow that declares `requiredPermissions` from a `subflow` step or a `map` step, for a user who does not hold every capability the child names. No switch restores the old behaviour.
+  
+  - **The rule.** A flow's `requiredPermissions` says who may start it, and a wrapper is no way around it: a child flow started from a parent's `subflow` step, or from a `map` step for one of its items, admits the acting user against the child's `requiredPermissions` with the same capability check every door that starts a flow by name asks of it. The user the run acts for (the trigger's user, or after a human decision the decider) must hold every capability the child names, whatever the parent's `runAs`: a parent that runs as the system lifts its data operations past that user's grants, not the child's admission.
+  - **The answer.** The step fails and the child never starts, so it has no run. The run's `innerRefusal` carries the door's own refusal, `PERMISSION_DENIED` with the message that names the declared and the missing capabilities, so a door that answers the parent's failure (`400 FLOW_FAILED`) names it in `details.innerRefusal`. The failure is a runtime one: a `fault` edge routes it like any other failed step. A `map` asks once per entry, before the entry starts its first item.
+  - **A run that names no user.** It starts a gated child as the system principal only when it carries the server-set system mark, as stated in the note "a flow run counts as a system start at a sub-flow step only with the system mark" of this release (a schedule, a time-relative sweep, a door the system principal itself calls; never a record-change run). Every other run that names no user, one that carries the positions or permission sets a door forwarded for its caller included, holds no capability here: a child that names any capability fails the step with the same refusal.
+  - **Unchanged.** A child that declares no `requiredPermissions` (or an empty list) starts for every user as before, with nothing read. A run's capabilities are read through the grants resolver run setup already uses; grants that cannot be read admit no declared capability.
+  - **Who moves, and the fix.** For each flow that a `subflow` or `map` step starts and that declares `requiredPermissions`: grant every capability it names, through a permission set's `systemPermissions`, to each user who runs the parent; or restructure, by declaring the same `requiredPermissions` on the parent so the start door refuses the user before the parent runs, or by moving the gated work out of the child the parent calls.
+  - **A run with no user and no system mark.** Granting a capability does not move this run: it names no user whose grants the step could read, so a gated child refuses it whatever its caller holds. The fix is to move the gate to the entry: the parent declares the `requiredPermissions` list, so the start door judges the caller before the parent runs, and the child declares none.
+- ac67006: feat(workbench): the built-in Workbench app (工作台), served by `os dev` and `os serve`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: every signed-in person, in every environment the stock boot serves, and the administrator who tailors it.
+  
+  - **A new built-in app, Workbench (工作台).** The new package `@objectstack/workbench` (`com.objectstack.workbench`) registers it beside Setup and Account in both stock boot loops, so `os dev`, `os serve` and the examples carry it. Its menu, in order: Home (首页, the `workbench:home` console component), Approvals (审批, the approvals inbox, shown where the approvals service runs), Tasks (任务, `sys_task` opening on Assigned to Me) and Notes (备忘, `sys_note` opening on My Notes). Labelled in every platform locale.
+  - **Visible to everyone, hideable.** It declares no `requiredPermissions`, so every signed-in person is offered it. A permission set's `tabPermissions: { workbench: 'hidden' }` hides it like any app, for some people or for everyone; a customer who does not want it hides it for everyone.
+  - **An ordinary platform app, not a kernel package.** Its package is project-scoped and the app carries no protection lock, so an administrator customizes it through its `.custom` pair (`POST /packages/com.objectstack.workbench/ensure-customization`), and every person is served the customized app.
+  - **It claims the namespace `workbench` and the app name `workbench`.** A customer package whose namespace is `workbench`, or a customer app named `workbench`, now collides with the built-in one: the package is refused at install or boot as a namespace conflict, a bare `workbench` read becomes ambiguous, and `/me/apps` merges the two apps by name. To fix it, rename your package's namespace or your app (for example `acme_workbench`) and update the references to it (navigation, permission-set `tabPermissions`, translation keys `apps.workbench.*`).
+  - **`PLATFORM_PROVIDED_APP_NAMES`** (`@objectstack/spec/system`) now lists `workbench`: a stack's translation bundle may carry `apps.workbench.*` keys, and `os validate` resolves them against the served platform app instead of refusing them as orphans.
+- 478d982: feat(plugin-auth): Account → Security lists your authorized AI assistants, and withdrawing one works with MCP switched off
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: every signed-in person, on any deployment, including one whose administrator switched the MCP server off (`OS_MCP_SERVER_ENABLED=false`).
+  
+  - **Before:** the only place a person could see and withdraw the AI assistants they authorized was the Connect an AI Assistant page, which ships with MCP and leaves with it. With MCP off the grants stayed in place (and came back to life when MCP was switched on again), and `POST /api/v1/auth/authorized-clients/withdraw` (and its admin twin) answered `500`, because the withdraw read the grant through the OAuth provider's adapter models, which only exist while the provider is mounted.
+  - **Now:** the withdraw doors read and delete the grant rows through the data engine in the provider's own model and column names, so they answer whether or not the provider is mounted; with MCP on they behave exactly as before (the consent and its refresh family go, and the assistant's token is refused on its next call). `@objectstack/plugin-auth` contributes a new **Account → Security → Authorized AI Assistants** page, served whatever the MCP switch says, listing the same grants as the Connect page, each with a Revoke.
+  - New page component type `auth:authorized-assistants` (the console widget that draws the person's own list). It takes no props: `ComponentPropsMap` declares it with an empty key set, so any authored key is refused, naming the component. It is placed by plugin-auth's own page; nothing else needs to author it. `@object-ui/types` carries its arm, `AuthAuthorizedAssistantsSchema`, with its TypeScript twin, so `objectui validate` and `safeValidateSchema` accept `{ type: 'auth:authorized-assistants' }` and refuse any key in `properties`, `body` and `children`.
+  - New translation keys in every `@objectstack/platform-objects` locale: `apps.account.navigation.nav_authorized_assistants` and `pages.authorized_assistants` (label and subtitle).
+- 1602a49: feat(account-menu): a host that serves its own organization entries says so with `features.hostOrganizationMenu`, and the built-in organization rows and switcher yield
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: a signed-in person on a deployment whose host sets the new option, such as the cloud control plane. Every other deployment is unchanged.
+  
+  - **Before:** the account menu's built-in My Organizations and Create Organization rows, and its organization switcher, yielded only on a cloud-managed environment (`features.cloudManaged`). A host that is multi-organization but not cloud-managed, such as the cloud control plane, could contribute its own My Organizations into `grp_account_menu_organization`, but the menu then showed two, because a contribution cannot remove the platform's rows.
+  - **Now:** the host option `AuthManagerOptions.hostOrganizationMenu` (plugin-auth) is served as `features.hostOrganizationMenu` on `/auth/config`. It is always a boolean, `false` unless the host sets it. While it is `true`, the Account app's built-in organization rows are not drawn: their `visible` gains `&& features.hostOrganizationMenu != true`. The menu's built-in organization switcher is not drawn either. The rows the host contributes into `grp_account_menu_organization` are the section.
+  - **Package metadata cannot set it.** A package that contributes a row into `grp_account_menu_organization` still only adds it beside the built-in rows, as #39901 states.
+  - **Added:** `hostOrganizationMenu` joins the public feature-flag registry (surface `shell`, hide-when-on). So `requiresFeature` on an action, a param or a field group now accepts `hostOrganizationMenu`, and `AuthFeaturesConfigSchema` declares the key.
+  - **Release together:** the built-in organization rows fail closed when `/auth/config` does not carry the key, because a predicate naming an absent `features` key withholds the row. Ship `@objectstack/plugin-auth` and `@objectstack/platform-objects` in the same release, as the fixed version group already does.
+- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
+  
+  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
+  
+  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
+  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
+  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
+  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
+  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
+  - **Who moves, and the fix.**
+    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
+    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
+    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
+    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
+    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
+
+### Patch Changes
+
+- d769237: docs(spec,mcp): the `uiReadonly` / `uiReadonlyWhen` hand lock binds the in-app assistant too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The in-app assistant acting for a person now judges the hand lock on its record writes, so the descriptions no longer say it "does not honour it yet". The lock binds people and the in-app assistant acting for a person alike.
+  
+  - **`uiReadonly` describe and reference docs**: the field reference now lists the in-app assistant among the surfaces the lock binds.
+  - **Field and object metadata-form help texts** (`uiReadonly`, field and object `uiReadonlyWhen`): the closing sentence says the assistant honours the lock too, in every locale bundle.
+  - **MCP `describe_object`**: the uiReadonly clause says neither a person at the console nor the in-app assistant acting for a person may edit the field; a write through MCP may still set it, judged by the validations, as before.
+  
+  Text only: no schema, key or behaviour changes.
+- 147f389: feat(knowledge): Setup → Search Terms previews how a question is cut, and how many passages each term matches
+  
+  Clause-②: yes (the contracts `ISegmenterService` and `IKnowledgeAdapter` each gain one optional member)
+  Metadata-protocol: none
+  
+  Who sees it: a platform administrator in Setup → Search Terms, checking which words a question is matched by before or after adding a search word.
+  
+  - **Preview Terms.** The Search Terms list has a Preview Terms action, for an administrator with Manage Platform Settings. It takes a question and, optionally, a knowledge source, and answers the terms a knowledge search would match, the words it drops as stop words, and, for a named source, how many passages of the source each term matches beside the source's passage total. The action is labelled in every platform locale (预览切词 in Simplified Chinese).
+  - **One cut for search and preview.** `ISegmenterService` gains an optional `cut(query, options?)` answering `{ terms, stopWords }`; the platform segmenter's `keywordTerms` now answers `cut(...).terms`, so the preview shows exactly the terms a search is handed. `SegmenterCut` is exported from `@objectstack/spec/contracts`.
+  - **Adapter contract.** `IKnowledgeAdapter` gains one optional member, `countKeywordMatches(ctx, terms)` answering `{ passages, matches }` (ADR-0161, the second dated note of 2026-12-05 under K8): the passages of the source's active generation, and per term the passages a keyword search of that term matches, with the same operator. The Turso and pgvector stores implement it; a store without it answers the preview's terms uncounted. The counts are not filtered by record permissions, so `KnowledgeService.previewTerms` answers only a system context or a caller holding `manage_platform_settings` (`options.executionContext`), and refuses any other with `403 PERMISSION_DENIED`. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains `implements.keywordCounts` and its case.
+- eecae94: feat(knowledge): Preview Terms offers the terms most passages hold as stop words, and Add as Stop Word adds one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a platform administrator in Setup → Search Terms, trying a question against one knowledge source.
+  
+  - **Offered stop words.** When Preview Terms counts a named source's passages, a term held by more than half of them (strictly: exactly half is not) is listed under Offered as Stop Words. Nothing is offered, and the note says why, when the passages are not counted, no source is named, no segmenter cuts questions, or the source is searched by vectors alone. There is no setting for the bar, and no list of a whole source's terms: the hint covers only the questions the administrator tries. `KnowledgeTermPreview` gains `stopWordCandidates`.
+  - **Add as Stop Word.** A new list action, for an administrator with Manage Platform Settings, takes the question, the source and one offered term, and writes one enabled stop word scoped to that source, under the administrator's own permissions. It previews the question again and adds the term only when that preview offers it; a term the source already has an entry for (the same term key, either kind, enabled or not) is answered as existing and nothing is written; any other caller is refused with `403 PERMISSION_DENIED`. The answer shows the question cut again. The action is labelled in every platform locale (加为停用词 in Simplified Chinese).
+- 9e0ca91: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(segmenter): Setup → Search Terms, with one entry per word and knowledge source
+  
+  Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
+  Metadata-protocol: none
+  
+  Who sees it: a platform administrator in Setup, and every knowledge search that reads the words they keep.
+  
+  - **Setup → Search Terms** lists the search words and stop words (`sys_search_term`) for an administrator with Manage Platform Settings, with the console's Import entry for loading a list from one file. The entry is labelled in every platform locale (检索词条 in Simplified Chinese).
+  - **One entry per word and source.** A new read-only field, `term_key`, holds the word normalised (NFKC, trimmed, lower case), and a unique index on `term_key` with `knowledge_source` refuses a second entry for the same word and source: `ＯＡ审批` and `oa审批` are one word. An entry with no knowledge source applies to every source.
+  - **A source that does not exist is refused.** Saving a word for a knowledge source the environment does not have answers `VALIDATION_ERROR` (400) on `knowledge_source`; a word whose source was later removed is skipped with one warning in the log.
+  - `keyOf` (the normalisation) is exported from `@objectstack/service-segmenter`.
+- 27d92b1: Clause-②: no
+  Metadata-protocol: none
+  
+  The three "created" dialogs that reveal a new credential now show its expiry as a local date and time (#39428): API key created (`sys_api_key`, also used from My Keys), the AI service account's API key created (`sys_user`), and SCIM credential minted (`sys_scim_connection_credential`).
+  
+  - **Before:** the expiry row was declared `format: 'text'`, so the dialog showed the raw UTC string the server answered (`2027-03-03T23:11:20.598Z`), which could fall on a different day from the date the list showed for the same key.
+  - **Now:** the row is declared `format: 'datetime'`. The console draws it the way a `datetime` list cell does, in the workspace time zone (else the deployment default, UTC) and the display language. The copy button still copies the ISO string as answered. A SCIM credential minted with no expiry answers `null`, which draws as it did before.
+  - The servers' answers are unchanged.
+  - Studio's action preview: a type-only change (its result-dialog mock now uses the console's spec-derived result-dialog type); what the preview shows is unchanged.
+- b88d069: feat(spec,ui): a field group declares one or two columns for the record page
+  
+  Clause-②: yes (widening: a new optional key on `ObjectFieldGroupSchema`)
+  Metadata-protocol: added
+  
+  `fieldGroups[].columns` is a new optional key: `1` (one field a row) or `2`. There is no default, so a group that leaves it out renders exactly as before. A declared value is a ceiling: a drawer or a phone still shows one column, and a wide field (long text, rich text, a repeater, a multi-file field) takes the whole row of a two-column group. A `record:details` section that references the group with its own `columns` still wins on that page. The key is refused on a group that places a related list, which draws a table. The create and edit forms do not read it.
+  
+  The record page's details lay a declaring group out in that many columns, beside other tabs as on a page of its own. `DetailViewSection` (`@object-ui/types`) gains `fieldGroupColumns`, the group's declared count carried beside `columns`.
+  
+  The field-layout designer (Studio and design mode) sets it from each group's header (Auto, 1 column, 2 columns) and from Studio's group inspector. Its canvas now draws each group in the columns the record page draws: the declared count, else one column. Before, the canvas used the create form's density, so a group the page showed in one column could appear in two or more on the canvas.
+  
+  Studio's object metadata form offers the key as a Columns row in each field group, with its label and help text translated in every shipped locale.
+- c24c527: fix: small UX sweep — Setup paths in two help texts, the object colour in `os explain object`, and one language for the 501 fault log
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@objectstack/platform-objects`**: the exchange-rate direction (the `rate` field's help and the Exchange Rates list description) named "Localization → Default currency", a page Setup no longer has. It now names `Setup → Company Settings → Language & Region → Default currency`, in every shipped language.
+  - **`@objectstack/service-sms`**: the boot refusal for an SMS provider that cannot deliver named "Settings → SMS Delivery → Provider". It now names `Setup → Notifications → SMS Channel → Provider`.
+  - **`@objectstack/cli`**: `os explain object` lists the object's `color` row: the nine palette names, and gray when the object sets none.
+  - **`@objectstack/runtime`**: every localized `501` (the own-door bridges and every catalog `501`, not only the capability-absence one) hands the server fault log its English sentence. Before, the one line such a `501` writes per route per process was in the language of whichever request reached the route first. The response body still follows the request's language and never carries the log sentence.
+- aa37e2d: fix(i18n): Studio names a report's stored type "Report format" (报表格式), apart from the report builder's "Report type"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's report inspector called the stored layout (tabular / summary / matrix / joined) "Report type" / 报表类型, the same field name the report builder uses for its analysis kind (Current state / 现状分析). An admin read 汇总 on one screen and 现状分析 on the other under one field name. Studio's field now reads "Report format" / 报表格式; the builder keeps "Report type" / 报表类型. The zh metadata form's report `type` row reads 报表格式, and its help line names the four formats as the inspector does: 表格、汇总、矩阵或联合. The Studio report list's served `type` column heading follows: the spec's report list layout and the report form's `type` field label read "Report format" (help line "Report format: tabular, summary, matrix or joined."), and the platform zh-CN metadata-forms pack reads 报表格式 (help 报表格式：表格、汇总、矩阵或联合). No stored value or key changes.
+- 5df2570: feat(account-menu): the account menu draws the Account app's declared group, so a package adds a row through `navigationContributions` and the built-in organization rows yield on a cloud-managed environment
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person, in the account menu (the avatar at the foot of the sidebar, and the phone's top bar).
+  
+  - **Before:** the menu's rows were written into the shell. A package had no way to add one, so a cloud-managed environment's My Organizations still opened the platform's own organizations page.
+  - **Now:** the Account app declares the group `grp_account_menu`, and the menu draws it through the same member gates the sidebar uses. It has three sections, named by id: `grp_account_menu_organization` (My Organizations and Create Organization, shown on a multi-organization deployment that the cloud does not manage), the group's own rows (Account Settings, then any row a package contributes into `grp_account_menu`), and `grp_account_menu_admin` (Setup, for a member who holds `setup.access`). Connect an AI Assistant stays in `grp_account_ai_assistant` and follows the account rows. The rows follow the agreed order: organizations, Account Settings, Connect an AI Assistant, preferences, Setup, Log out.
+  - **Adding a row:** contribute it to the `account` app through `navigationContributions`, into `grp_account_menu` (account section) or `grp_account_menu_organization` (organization section). The app's lock blocks edits, not contributions: a package can add rows but cannot remove the platform's rows. Identity, the organization switcher, the hidden apps, preferences and Log out stay in the shell, so no metadata can remove Log out.
+  - **Cloud-managed:** with `features.cloudManaged` on, neither the built-in organization rows nor the built-in switcher are drawn; the cloud's own row, contributed into `grp_account_menu_organization`, comes first.
+  - **Profile is renamed Account Settings** in the menu (账户设置 in Simplified Chinese). It still opens the profile card. A row that leaves the console, such as an absolute address, shows an arrow and asks before leaving unsaved edits, as every row does.
+  - The Account app's own sidebar does not repeat `grp_account_menu`. The menu evaluates its rows' predicates in its own scope of the served `features` and the person, so it shows the same rows on every route, Home included.
+- a817739: feat(console): the account menu's language becomes one row opening a language dialog, and browser preferences move to an Account Preferences page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in person, in the account menu (the avatar at the foot of the sidebar, and the phone's top bar).
+  
+  - **Before:** the account menu ended in a Preferences block: a theme toggle, a language globe with its own dropdown, and the in-app alert and desktop notification switches; on the desktop it also showed the product name with its Preview / Beta chip. The profile page carried a separate language card.
+  - **Now:** the menu has one 「Language」 row (icon and label, no current value) right after Connect an AI Assistant. Choosing it opens a language dialog: three columns from 768 px and one below, each language named in its own script with its English name underneath, the current language checked (a `zh-CN` session checks 简体中文). The order is fixed whatever the interface language: 简体中文, 繁體中文, English, 日本語, 한국어, then the rest by English name, Arabic last. With unsaved edits on the page, any pick asks first; Cancel keeps the language, the edits and the dialog. A pick closes the dialog and switches the interface.
+  - The Account app has a new **Preferences** page (`nav_account_preferences`, `account:preferences_card`) right after Profile. **This account**: the language, including "Use the deployment default", read-only with a reason where the administrator manages it. **This browser**: theme, in-app alerts and desktop notifications.
+  - The profile page no longer has a language card.
+  - The product name with its Preview / Beta chip moved to the help menu, still driven by the platform stage.
+  - The sign-in page's globe is unchanged, apart from listing languages in the same order.
+  - Every locale pack carries the new strings, and every Account app pack the Preferences label.
+- db16a83: Account app: withdraw the Mobile App entry (`nav_account_mobile_app`) and its labels until the ObjectOS mobile app is published (#39903). The Console still registers `account:mobile_app`, so re-adding the entry is one nav item after Profile; the removal site says how.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 111b057: feat(console): Connect an AI Assistant is now pick your assistant, three steps, and a Connected panel where each assistant and API key is revoked in place
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens Account → Connect an AI Assistant.
+  
+  - **Before:** one long page: what an assistant can do, the address, a tab per assistant, a collapsed "Advanced: scripts and CI" section for API keys, then the list of what can act as you at the very bottom. "Acts as you" was said three times.
+  - **Now:** "Which AI assistant do you use?" offers six tiles (remembered on this browser). Three steps follow for the chosen one: copy the address, add it in the assistant, try a request. For Claude a switch picks claude.ai / Desktop or Claude Code; when this system is not at a public HTTPS address, Claude opens on Claude Code, the web way is struck through and the reason is shown in step 2. The Connected panel beside the steps counts and lists the AI assistants and the API keys that still work; Revoke asks in the row itself and takes effect at once. New API key sits at the bottom of the panel: the key must be named, is shown once with a copy button, and the request-header spellings wait behind one button. On a phone the panel moves under the steps and a bar on top says how many are connected. When connecting assistants is turned off, the panel still shows, so earlier access can still be revoked.
+  - The page's subtitle is now one line on what connecting does; that each assistant acts as you is said once, under the Connected title, in all eleven languages.
+  - An administrator's view of a person's AI assistants (the user record page) revokes in the row the same way.
+- 6bf6e7f: feat(platform-objects): the built-in Task object draws its icon in blue and Note in amber
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone whose menu lists the platform's Task or Note object, such as the workbench, and anyone opening one of their records.
+  
+  - **Before:** `sys_task` and `sys_note` declared no `color`, so both icons showed the gray fallback.
+  - **Now:** `sys_task` declares `color: 'blue'` and `sys_note` declares `color: 'amber'`. An organization that wants another color still sets the object's `color` itself.
+- c0847eb: feat(identity): business units carry a location, and `get_current_user` tells the AI where the asker's unit is
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator editing a business unit in Setup, and any AI client that calls MCP `get_current_user` (#40165).
+  
+  - `sys_business_unit.location` (Setup label **Location**, zh-CN 「所在地」): optional free text for the province and city where the unit is, such as 浙江省绍兴市, in the Identity group. No format validation and no default: empty takes the parent unit's. Capped at 80 characters, the cut the per-conversation asker block applies to every value it prints, so the stored value is never longer than what the model is told. The help says the value is read once per conversation, so a change applies from the next one.
+  - `get_current_user` answers a new `location` member, `{ value, source, businessUnit? }`, resolved on the same parent walk it already reads (`resolveCallerIdentity`, `@objectstack/core`): the asker's own primary unit (`own_unit`), then the nearest unit above it with a value (`parent_unit`, named), then Company Settings' state and city (`company_settings`), then nothing. Per the maintainer's ruling, a unit of kind `company` with no location stops the walk and nothing is answered: one group-level address could name the wrong province for a subsidiary. A location field-level security hides from the caller, or a chain that ends before the top, answers nothing too. A unit row served without a `location` key (a driver may omit null keys; every unit saved before the column existed) reads as no value, so the walk goes on.
+  - The Company Settings stand-in reads only `state` and `city`, through the settings service's trusted in-process read (one grouped `getMany` where offered) scoped to the caller's organization, so it applies for an ordinary member without `setup.access`.
+  - `@objectstack/mcp` exports `McpCallerLocation`; `@objectstack/core` exports `CallerLocation`, `CallerCompanyAddressReader` and `CALLER_LOCATION_MAX_LENGTH`, and `resolveCallerIdentity` takes an optional third `options` argument. Existing callers are unchanged.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

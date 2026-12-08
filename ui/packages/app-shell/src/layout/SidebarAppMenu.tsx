@@ -6,9 +6,10 @@
  * switches apps. The viewer's apps, the current one checked and the
  * workbench first when the viewer is offered it, with a search
  * field above them once there are more than {@link APP_MENU_SEARCH_FROM}; the
- * Setup app sits among them for the viewers the server serves it to; and, for
- * the viewers who may build, 「Add app」 at the foot (build with AI or in
- * Studio, install from the marketplace).
+ * Setup app last among them (`appSwitcherOrder`, objectstack#39886) for the
+ * viewers the server serves it to; and, for the viewers who may build,
+ * 「Add app」 at the foot (build with AI or in Studio, install from the
+ * marketplace).
  *
  * objectstack#36485 — and the door into the design mode (`designMode.tsx`,
  * objectstack#36362), under the list, in one group with 「Add app」, for the
@@ -52,7 +53,7 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, appStudioDesignPath } from '../utils/appRoute.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { workbenchFirst } from '../console/workbenchApp.js';
+import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
@@ -182,9 +183,10 @@ function AppMenuList({
   const { appLabel } = useServedAppLabel();
   const searchable = launcherApps.length > APP_MENU_SEARCH_FROM;
   const needle = query.trim().toLocaleLowerCase();
-  // The workbench, when the viewer is offered it, is the first row: the way
-  // back to it from any app (`workbenchFirst`). The rest keep their order.
-  const ordered = workbenchFirst(launcherApps);
+  // The switchers' one order (`appSwitcherOrder`), the phone list's too: the
+  // workbench first, the way back to it from any app; Setup last; the rest
+  // in their order (objectstack#39886).
+  const ordered = appSwitcherOrder(launcherApps);
   const listed = searchable && needle
     ? ordered.filter((app: any) => appLabel(app).toLocaleLowerCase().includes(needle))
     : ordered;

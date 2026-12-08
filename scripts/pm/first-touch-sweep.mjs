@@ -54,6 +54,8 @@
  *
  * Report-only: ⛔ this file writes nothing. Each hit is a card triage owes a first touch this fire; the order of the
  * touches (newest first when the sweep clears, oldest first when it does not) is triage's, not this file's.
+ * A ①–⑤ row card that has an assignee prints it (`assigned …`; the area-list row and the two backstops print none):
+ * an assigned or claimed card is touched into `pm:dispatched`, ⛔ never `pm:queue`, and the line is where the touch sees that.
  *
  * ## The area and type backstop — two more rows, daily, and NOT part of the verdict
  *
@@ -383,6 +385,15 @@ export async function sweep({ repo, nowMs, sinceMs = NaN, get, readNorthStar = r
   return { repo, nowMs, sinceMs, pages, enumerated: issues.length, totalCount, complete: why.length === 0, why, found, fifthRun, hits, unjudged, noArea, noType, offListRun, areas, offList };
 }
 
+/**
+ * A ①–⑤ row card's assignees, printed so the touch sees them: an assigned or claimed card is touched into
+ * `pm:dispatched`, ⛔ never `pm:queue` (triage-duties.md; label-write refuses a parked state beside an assignee). Pure.
+ */
+export const assignedNote = (issue) => {
+  const logins = (Array.isArray(issue?.assignees) ? issue.assignees : []).map((a) => (typeof a === 'string' ? a : a?.login)).filter(Boolean);
+  return logins.length ? ` · assigned ${logins.join(', ')}` : '';
+};
+
 export function renderText(r) {
   const at = (ms) => new Date(ms).toISOString().slice(0, 16) + 'Z';
   const lines = [`first-touch-sweep — ${r.repo} · now ${at(r.nowMs)} · window ${r.fifthRun ? `since ${at(r.sinceMs)}` : 'none (⑤ not run)'}`];
@@ -399,7 +410,7 @@ export function renderText(r) {
     }
     const cards = [...r.found[d]].sort((a, b) => a.number - b.number);
     lines.push(`${marks[d]} ${DISJUNCTIONS[d]}: ${cards.length}`);
-    for (const c of cards) lines.push(`    #${c.number} · updated ${String(c.updated_at ?? '').slice(0, 16)}Z · ${String(c.title ?? '').slice(0, 100)}`);
+    for (const c of cards) lines.push(`    #${c.number} · updated ${String(c.updated_at ?? '').slice(0, 16)}Z${assignedNote(c)} · ${String(c.title ?? '').slice(0, 100)}`);
   }
   if (!r.offListRun) lines.push(`area list — ${AREA_LIST_ROW}: not asked — ${r.repo}'s areas are not ${NORTH_STAR_PATH}'s`);
   else {
@@ -540,7 +551,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 20 → 22: ③ counts `pm:epic` as a state (H13's reading of the same phrase), with its stateless control.
   'the classifier: ①–④ exactly as written — ① is not "no labels", ③ is asked, exclusions first, ②③④ settle': 22,
   'the fifth: created in the window, pm:queue or priority:* applied in the creation minute, whoever applied it — the touch it is owed adds area and type and keeps a grade a person set': 8,
-  'the walk: every page, pull requests dropped, the count checked — INCOMPLETE on any gap, never clean': 10,
+  // 10 → 12: a row card's assignees are printed, and an unassigned card's line carries none.
+  'the walk: every page, pull requests dropped, the count checked — INCOMPLETE on any gap, never clean': 12,
   'the CLI: what a typo must never mean, and the exits a patrol reads': 9,
   'the area and type backstop: an open card with no area:* or no issue type is listed daily, and never moves the first-touch verdict': 17,
   'the North Star area list: the labels are read from its table, and a retired or a second area:* is owed a first touch in the verdict': 16,
@@ -651,6 +663,10 @@ export async function selfTest() {
     const fifth = board([[born]], 1, { [`/repos/${REPO}/issues/77/events?per_page=100&page=1`]: { status: 500, json: null } });
     const unread = await sweep({ repo: REPO, nowMs: NOW, sinceMs: SINCE, get: fifth.get });
     t('⭐ a ⑤ card whose events cannot be read is UNJUDGED and the run INCOMPLETE', [unread.complete, unread.unjudged], [false, [77]]);
+    const held = await sweep({ repo: REPO, nowMs: NOW, get: board([[card(500, ['area:fleet'], { assignees: [{ login: 'os-justin' }, { login: 'os-elon' }] }), card(501, ['area:fleet'], { assignees: [] })]], 2).get });
+    const rowLines = renderText(held).split('\n').filter((l) => l.startsWith('    #50'));
+    t('⭐ a row card\'s assignees are printed on its line — the touch puts it in pm:dispatched, never pm:queue', rowLines[0], '    #500 · updated 2026-11-14T18:00Z · assigned os-justin, os-elon · card 500');
+    t('…and an unassigned card\'s line carries no assignee words', rowLines[1], '    #501 · updated 2026-11-14T18:00Z · card 501');
   }
 
   battery('the area and type backstop: an open card with no area:* or no issue type is listed daily, and never moves the first-touch verdict');

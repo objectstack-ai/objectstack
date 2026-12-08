@@ -226,6 +226,40 @@ export const OrganizationEditionChoiceSchema = lazySchema(() => z.object({
 }));
 
 /**
+ * Sign-Up Offer (Public)
+ *
+ * What an account made on this deployment gets, as the host words it: served
+ * in `features.signUpOffer` so the register page can say it under its title
+ * (objectui ADR-0060: the renderer is product-neutral, so no product copy
+ * lives in this repository or in objectui; the host owns its plan, limits and
+ * duration).
+ *
+ * Follows {@link OrganizationEditionChoiceSchema}: display text the server
+ * has already resolved in the request language, drawn as given, and nothing
+ * secret.
+ *
+ * Sized for ONE line of small text under the register card's description
+ * (maintainer ruling on objectstack#40020, option A): a title and at most
+ * three short items, each at most {@link SIGN_UP_OFFER_TEXT_MAX_LENGTH}
+ * characters, so the offer never pushes the form below the fold on a phone.
+ * What happens after sign-up (an environment made for the account, where it
+ * opens) is not an offer and belongs to the post-sign-up step.
+ */
+const SIGN_UP_OFFER_TEXT_MAX_LENGTH = 40;
+const SIGN_UP_OFFER_MAX_ITEMS = 3;
+
+export const SignUpOfferTextSchema = lazySchema(() => z.object({
+  title: z.string().max(SIGN_UP_OFFER_TEXT_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'title must not be blank' }).describe(
+    'A few words naming what a new account gets (at most 40 characters), already resolved by the host in the request language; the register page shows it as given, first on its line',
+  ),
+  lines: z.array(
+    z.string().max(SIGN_UP_OFFER_TEXT_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'each line must not be blank' }),
+  ).min(1).max(SIGN_UP_OFFER_MAX_ITEMS).describe(
+    'One to three short items (each at most 40 characters), each one thing the account gets, already resolved by the host in the request language; the register page shows them as given, in this order, on the same line as the title',
+  ),
+}));
+
+/**
  * Email/Password Configuration (Public)
  */
 export const EmailPasswordConfigPublicSchema = lazySchema(() => z.object({
@@ -346,6 +380,13 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
       + 'The create-organization form draws each as a choice that starts unchecked (the renderer\'s rule: no choice is ever picked for the user) and, when one is picked, sends its edition value to the create door. '
       + 'Served only when the host declares choices; absent means the door takes no edition and the form offers none',
     ),
+  // Served by plugin-auth from the host option
+  // `AuthManagerOptions.signUpOffer`, only when the host sets it.
+  signUpOffer: SignUpOfferTextSchema.optional().describe(
+    'What an account created here gets, as a title and one to three short items the host already resolved in the request language. '
+    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
+    + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
+  ),
   turnstileSiteKey: z.string().optional().describe(
     'Public Cloudflare Turnstile site key, present only while the opt-in sign-up challenge is on: the sign-up form renders the widget and sends its token in the x-captcha-response header; absent means no challenge',
   ),
@@ -430,6 +471,9 @@ export type AuthProviderInfoParsed = z.infer<typeof AuthProviderInfoSchema>;
 export type OrganizationEditionChoice = z.input<typeof OrganizationEditionChoiceSchema>;
 /** Post-parse shape of {@link OrganizationEditionChoice} — defaults applied, transforms run (ADR-0122). */
 export type OrganizationEditionChoiceParsed = z.infer<typeof OrganizationEditionChoiceSchema>;
+export type SignUpOfferText = z.input<typeof SignUpOfferTextSchema>;
+/** Post-parse shape of {@link SignUpOfferText} — defaults applied, transforms run (ADR-0122). */
+export type SignUpOfferTextParsed = z.infer<typeof SignUpOfferTextSchema>;
 export type EmailPasswordConfigPublic = z.input<typeof EmailPasswordConfigPublicSchema>;
 export type AuthFeaturesConfig = z.input<typeof AuthFeaturesConfigSchema>;
 /** Post-parse shape of {@link AuthFeaturesConfig} — defaults applied, transforms run (ADR-0122). */
