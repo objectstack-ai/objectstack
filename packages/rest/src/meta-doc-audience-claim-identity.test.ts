@@ -345,3 +345,40 @@ describe('the app nav\'s `book` entry counts a page by the doc its book resolved
         expect(navBooks((await getAlphaApp(rig(['alpha_ops']))).body?.item)).toEqual([ALPHA]);
     });
 });
+
+// ── A book whose groups carry different package scopes ──────────────────────
+
+/**
+ * A public book of the alpha package whose first group is scoped to a package
+ * that ships no doc of the shared name. The book's packages are judged as one
+ * set, so the name is the book's own doc whatever order the groups come in,
+ * and the environment's doc keeps its own audience on the tree and the list.
+ */
+const multiScopeManual = (order: 'non-holder group first' | 'own group first') => {
+    const other = { key: 'beta', label: 'Beta', package: BETA, include: '*' };
+    const own = { key: 'own', label: 'Own', include: '*' };
+    return {
+        name: 'alpha_manual', label: 'Alpha manual', audience: 'public', _packageId: ALPHA,
+        groups: order === 'non-holder group first' ? [other, own] : [own, other],
+    };
+};
+const groupLabels = (body: any): Record<string, string[]> =>
+    Object.fromEntries((body?.groups ?? []).map((g: any) => [g.key, (g.entries ?? []).map((e: any) => e.label)]));
+const GROUP_ORDERS = ['non-holder group first', 'own group first'] as const;
+
+describe.each(ORDERS)('a book whose groups carry different package scopes reads the name as its own doc ($order)', ({ docs }) => {
+    it.each(GROUP_ORDERS)('%s: the tree places the package\'s doc in its own group, for a member', async (order) => {
+        const rest = setup({ books: [multiScopeManual(order)], docs });
+        const res = await bookTree(rest, 'alpha_manual');
+        expect([res.statusCode, groupLabels(res.body)]).toEqual([200, { beta: [], own: ['alpha doc'] }]);
+    });
+
+    it.each(GROUP_ORDERS)('%s: an anonymous caller\'s tree and list hold the package\'s doc and not the environment\'s', async (order) => {
+        const rest = setup({ books: [multiScopeManual(order)], docs, anonymous: true });
+        const tree = await bookTree(rest, 'alpha_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, ['alpha doc']]);
+        const list = await listDocs(rest);
+        expect([list.statusCode, listedLabels(list.body)]).toEqual([200, ['alpha doc']]);
+        expect(JSON.stringify(list.body ?? null)).not.toContain(ENV_BODY);
+    });
+});

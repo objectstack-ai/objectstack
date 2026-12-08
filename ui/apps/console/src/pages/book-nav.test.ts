@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { resolveBookTree as specResolveBookTree, type Book as SpecBook } from '@objectstack/spec/system';
 import {
   resolveBookTree,
   deriveImplicitPackageBook,
@@ -326,9 +327,77 @@ describe('resolveBookTree — a package scope prefers its own doc over the envir
     expect(labels(resolveBookTree({ ...pinBook(['shared_doc']), packageId: 'com.qa.gamma' }, [alpha, beta]).groups)).toEqual({ start: ['beta doc'] });
   });
 
-  it('a book with no package scope resolves exactly as before (last-listed pin)', () => {
+  it('a book with no package scope has no own doc to yield to: one doc per name, the package-less one, in either order', () => {
     const unscoped: Book = { name: 'manual', groups: [{ key: 'pins', label: 'Pins', pages: ['shared_doc'] }] };
     expect(labels(resolveBookTree(unscoped, [alpha, entry]).groups)).toEqual({ pins: ['environment doc'] });
-    expect(labels(resolveBookTree(unscoped, [entry, alpha]).groups)).toEqual({ pins: ['alpha doc'] });
+    expect(labels(resolveBookTree(unscoped, [entry, alpha]).groups)).toEqual({ pins: ['environment doc'] });
+    const derived: Book = { name: 'manual', groups: [{ key: 'all', label: 'All', include: '*' }] };
+    expect(labels(resolveBookTree(derived, [alpha, entry]).groups)).toEqual({ all: ['environment doc'] });
+    expect(labels(resolveBookTree(derived, [entry, alpha]).groups)).toEqual({ all: ['environment doc'] });
+  });
+
+  // The pin lookup's second step: a book of a package that ships no doc of
+  // the name reads the package-less doc before any other package's.
+  it('a third package\'s book pinning the name reads the package-less doc, not another package\'s', () => {
+    for (const corpus of [[alpha, entry], [entry, alpha], [alpha, beta, entry], [entry, beta, alpha]]) {
+      const book: Book = { ...pinBook(['shared_doc']), packageId: 'com.qa.gamma' };
+      expect(labels(resolveBookTree(book, corpus).groups)).toEqual({ start: ['environment doc'] });
+      const docPin: Book = { ...pinBook([{ doc: 'shared_doc' }]), packageId: 'com.qa.gamma' };
+      expect(resolveBookTree(docPin, corpus).groups[0].entries[0].label).toBe('environment doc');
+    }
+  });
+});
+
+// The book's packages are judged as ONE set, in the port as in the framework
+// resolver: a group scoped to a package that ships no doc of the name does not
+// take the environment's entry in place of the book's own doc, whatever order
+// the groups come in. The entry's name prefix names the non-holder group's
+// package, so the port's prefix reading puts it in that group's scope too.
+describe('resolveBookTree — a book whose groups carry different package scopes', () => {
+  const own: ResolverDoc = { name: 'crm_intro', label: 'alpha doc', packageId: 'com.qa.alpha' };
+  const entry: ResolverDoc = { name: 'crm_intro', label: 'environment doc' };
+  const labels = (groups: { key: string; entries: { label?: string; doc?: string }[] }[]) =>
+    Object.fromEntries(groups.map((g) => [g.key, g.entries.map((e) => e.label ?? e.doc)]));
+  const groupsIn = (order: 'non-holder first' | 'own first', extra: Partial<NonNullable<Book['groups']>[number]>) => {
+    const other = { key: 'crm', label: 'CRM', package: 'crm', include: '*', ...extra };
+    const mine = { key: 'own', label: 'Own', include: '*', ...extra };
+    return order === 'non-holder first' ? [other, mine] : [mine, other];
+  };
+  const bothResolvers = (book: Book, corpus: ResolverDoc[]) => ({
+    port: labels(resolveBookTree(book, corpus).groups),
+    spec: labels(specResolveBookTree(book as SpecBook, corpus, book.packageId).groups),
+  });
+
+  for (const order of ['non-holder first', 'own first'] as const) {
+    for (const [listed, corpus] of [
+      ['entry listed last', [own, entry]],
+      ['entry listed first', [entry, own]],
+    ] as const) {
+      it(`derived membership: the name is the book's own doc, as the framework answers (${order}, ${listed})`, () => {
+        const book: Book = { name: 'alpha_manual', packageId: 'com.qa.alpha', groups: groupsIn(order, {}) };
+        const expected = { crm: [], own: ['alpha doc'] };
+        expect(bothResolvers(book, [...corpus])).toEqual({ port: expected, spec: expected });
+      });
+
+      it(`the '...' rest: the name is the book's own doc, as the framework answers (${order}, ${listed})`, () => {
+        const book: Book = { name: 'alpha_manual', packageId: 'com.qa.alpha', groups: groupsIn(order, { pages: ['...'] }) };
+        const expected = { crm: [], own: ['alpha doc'] };
+        expect(bothResolvers(book, [...corpus])).toEqual({ port: expected, spec: expected });
+      });
+
+      it(`explicit placement: the entry's own \`group\` does not place it in the non-holder group (${order}, ${listed})`, () => {
+        const placed: ResolverDoc = { ...entry, group: 'crm' };
+        const list = corpus[0] === entry ? [placed, own] : [own, placed];
+        const book: Book = { name: 'alpha_manual', packageId: 'com.qa.alpha', groups: groupsIn(order, { include: 'none_*' }) };
+        const expected = { crm: [], own: [], uncategorized: ['alpha doc'] };
+        expect(bothResolvers(book, list)).toEqual({ port: expected, spec: expected });
+      });
+    }
+  }
+
+  it('CONTROL: where none of the book\'s packages ships the name, the entry is the book\'s doc of it', () => {
+    const book: Book = { name: 'gamma_manual', packageId: 'com.qa.gamma', groups: groupsIn('non-holder first', {}) };
+    const expected = { crm: ['environment doc'], own: [] };
+    expect(bothResolvers(book, [own, entry])).toEqual({ port: expected, spec: expected });
   });
 });
