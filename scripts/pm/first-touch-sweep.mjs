@@ -109,9 +109,10 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+// The field every owed row prints (header): its key lives with its vocabulary, in the filing door's module.
+import { IF_NEVER_DONE_KEY } from './issue-create.filing-gate.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DECISION_INBOX_LABEL, EXIT_PREREQUISITE_NOT_MET, PM_EXCLUSIVE_STATE_LABELS, PROXY_FLAG, proxyRearmPlan, resolveSweepRepo, RUN_RECORD_LABELS } from './check-half-states.mjs';
-import { IF_NEVER_DONE_KEY } from './issue-create.filing-gate.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = new URL('../../', import.meta.url);

@@ -154,6 +154,16 @@
  * `--remove`, `--assign`, `--unassign`, `--clear-assignees` and
  * `--allow-two-states` are refused beside it.
  *
+ * ## The first-touch existence test — a p3 nobody would miss is not queued
+ *
+ * A write whose TARGET leaves the card at `priority:p3` beside `pm:queue` or `pm:blocked`, folding a comment
+ * with a line-initial `Triage:` (a first-touch audit), is REFUSED at step ② (exit 2, zero writes, dry run
+ * included) unless that audit carries `If-never-done:` opening with a value of the closed vocabulary other than
+ * `nothing`; the refusal names the two legal routes (close it, or fold it as a sweep-card row). The predicate and
+ * its reasons live in `label-write.first-touch.mjs`, which imports the key, the values and the reader from
+ * `issue-create.filing-gate.mjs` — one vocabulary for the filing door and this one. A write folding no comment,
+ * or a comment that is not a `Triage:` audit, is not asked.
+ *
  * ## `--comment-file` — a claim, a release or a verdict as ONE relay stroke, RELAY-ONLY
  *
  * A seat's paired writes went out as two relay strokes because each tool sent its own: the `Claim:` or
@@ -433,16 +443,6 @@
  * passed with a step ② line saying the new grade will read as the fleet's own. That costs one
  * comments read (from the oldest fleet grade event minus the window), only when a carried grade reads as the fleet's;
  * a read that does not answer is refused, never passed — the same rule as an unread events list.
- *
- * ## The first-touch existence test — a p3 nobody would miss is not queued
- *
- * A write whose TARGET leaves the card at `priority:p3` beside `pm:queue` or `pm:blocked`, folding a comment
- * with a line-initial `Triage:` (a first-touch audit), is REFUSED at step ② (exit 2, zero writes, dry run
- * included) unless that audit carries `If-never-done:` opening with a value of the closed vocabulary other than
- * `nothing`; the refusal names the two legal routes (close it, or fold it as a sweep-card row). The predicate and
- * its reasons live in `label-write.first-touch.mjs`, which imports the key, the values and the reader from
- * `issue-create.filing-gate.mjs` — one vocabulary for the filing door and this one. A write folding no comment,
- * or a comment that is not a `Triage:` audit, is not asked.
  */
 
 import process from 'node:process';
@@ -499,6 +499,8 @@ import * as checkHandoverModule from './check-handover.mjs';
 // The first-touch existence test (header): its own module, the vocabulary imported there from the filing door's.
 import { FIRST_TOUCH_RULE_PATH, firstTouchExistenceRefusal } from './label-write.first-touch.mjs';
 import { IF_NEVER_DONE_KEY, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES } from './issue-create.filing-gate.mjs';
+// The first-touch existence test (header; `label-write.first-touch.mjs`), declared beside its import.
+const FIRST_TOUCH_BATTERY = "the first-touch existence test: a `Triage:` audit that leaves a card at priority:p3 beside pm:queue or pm:blocked answers If-never-done with a real value of the imported vocabulary, or the write is refused naming the two legal routes — the five replayed audits among them — before the transport, zero writes";
 // The comment half of a release, borrowed exactly as close-cards borrows it:
 // the one `comment` op, the stamp render, and the board-side read-back of the
 // stored bytes. ⛔ None of these is touched at module scope — post-stamped
@@ -1531,6 +1533,22 @@ export async function runLabelWrite(options, deps = {}) {
     );
   }
 
+  // The first-touch existence test (header) — asked only of a fold, on the target, before the transport.
+  if (options.commentFile) {
+    let audit = '';
+    try {
+      audit = (deps.readText ?? ((p) => readFileSync(p, 'utf8')))(options.commentFile);
+    } catch {
+      audit = ''; // an unreadable comment file is no audit here; the fold below reports the file itself
+    }
+    const existence = firstTouchExistenceRefusal({ target: labels.target, comment: audit, ref: `${repo}#${issue}` });
+    if (existence) {
+      record(`[${stamp()}] ② REFUSED — ${existence}`);
+      record(`[${stamp()}] ⛔ NOTHING WAS WRITTEN.`);
+      return result(EXIT_USAGE, { stoppedAt: 2, refusal: existence });
+    }
+  }
+
   // The hand-set grade (header) — asked only of a write that changes a grade the card carries: one events read, then.
   const grades = gradesChanged({ current: currentLabels, target: labels.target });
   if (grades.length) {
@@ -1557,22 +1575,6 @@ export async function runLabelWrite(options, deps = {}) {
     }
     if (named) record(`[${stamp()}] ② grade — ${render(grades)} changes under the comment's \`${RULING_REF_KEY}\` line, which names ${render(written) || 'no new grade'}: from here it reads as the maintainer's (${HAND_SET_RULE_PATH}).`);
     else record(`[${stamp()}] ② grade — ${render(grades)} was set by the fleet (its newest \`labeled\` event carries an app or a bot actor)${rulingRef ? `; the comment's \`${RULING_REF_KEY}\` line names no grade this write sets, so ${render(written)} will read as the fleet's own — a grade on the maintainer's word opens it ${written.map((g) => `\`${RULING_REF_KEY} ${g}\``).join(' / ')}` : ''}.`);
-  }
-
-  // The first-touch existence test (header) — asked only of a fold, on the target, before the transport.
-  if (options.commentFile) {
-    let audit = '';
-    try {
-      audit = (deps.readText ?? ((p) => readFileSync(p, 'utf8')))(options.commentFile);
-    } catch {
-      audit = ''; // an unreadable comment file is no audit here; the fold below reports the file itself
-    }
-    const existence = firstTouchExistenceRefusal({ target: labels.target, comment: audit, ref: `${repo}#${issue}` });
-    if (existence) {
-      record(`[${stamp()}] ② REFUSED — ${existence}`);
-      record(`[${stamp()}] ⛔ NOTHING WAS WRITTEN.`);
-      return result(EXIT_USAGE, { stoppedAt: 2, refusal: existence });
-    }
   }
 
   // ── `--comment-file`: the comment (and `--land`) folded into this ONE stroke, RELAY-ONLY (header) ──
@@ -3075,8 +3077,6 @@ const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrow
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
-// The first-touch existence test (header; `label-write.first-touch.mjs`), declared beside the roster it joins.
-const FIRST_TOUCH_BATTERY = "the first-touch existence test: a `Triage:` audit that leaves a card at priority:p3 beside pm:queue or pm:blocked answers If-never-done with a real value of the imported vocabulary, or the write is refused naming the two legal routes — the five replayed audits among them — before the transport, zero writes";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the re-exec guard: the name this tool sets, and the patrol name that must not silence it': 11,
   'the arithmetic: union, difference, and the two idempotent no-ops': 12,
