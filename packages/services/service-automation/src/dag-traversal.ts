@@ -42,6 +42,7 @@ import {
     type StepLogEntry,
 } from './engine.js';
 import type { DispatchModule } from './engine-dispatch.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -177,9 +178,12 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
 }
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error: an engine member off
+ * `AutomationEngine`, `noteRunStarted` off `DispatchModule` (#38905 item 2),
+ * and `executeNode` and the executor registry it reads off `ExtensionsModule`
+ * (#38905 item 3), which calls {@link executeNode} with its own state. Each
+ * function takes the `Pick` of the members its own body reads, and its caller
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. Fields go by value: each
  * is assigned once, at construction, and never reassigned, so the value passed
@@ -188,10 +192,10 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
 export interface DagTraversalHost {
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
-    readonly nodeExecutors: AutomationEngine['nodeExecutors'];
+    readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
     readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
-    readonly executeNode: AutomationEngine['executeNode'];
+    readonly executeNode: ExtensionsModule['executeNode'];
     readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'];
     readonly traverseNext: AutomationEngine['traverseNext'];
     readonly logger: AutomationEngine['logger'];
@@ -243,7 +247,7 @@ async function followFaultEdge(
     return true;
 }
 
-/** The body of {@link AutomationEngine.executeNode}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.executeNode}, moved unedited; that method's docblock is its contract. */
 export async function executeNode(
     this: Pick<DagTraversalHost, 'renderRefusalMessage' | 'nodeExecutors' | 'executeWithTimeout' | 'setNodeError' | 'executeNode' | 'refuseUndeclaredSuspension' | 'traverseNext'>,
     node: FlowNodeParsed,

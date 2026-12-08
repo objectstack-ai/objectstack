@@ -46,6 +46,7 @@ import type { ExprValidationCode } from '@objectstack/formula';
 // refuses to register is refused at publish, in the same words.
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 import { RESERVED_VARIABLE_KEY_REFUSAL, hasReservedVariableKeySegment } from './scope-key-segments.js';
 
 /**
@@ -194,21 +195,24 @@ function storedGraphMemberPath(graph: FlowGraph, list: 'nodes' | 'edges', index:
 }
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those: fields by value (each is read inside one synchronous
- * call), methods as late-bound closures, so a spy or test double set on the
- * instance is still the one called.
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error. A member of the engine is
+ * typed off `AutomationEngine`; `validateNodeConfigKeys` and the descriptor
+ * map it reads are the node-type registry's (#38905 item 3) and are typed off
+ * `ExtensionsModule`, which calls that body with its own state. Each function
+ * takes the `Pick` of the members its own body reads, and its caller passes
+ * exactly those: fields by value (each is read inside one synchronous call),
+ * methods as late-bound closures, so a spy or test double set on the instance
+ * is still the one called.
  */
 export interface RegistrationCheckHost {
-    readonly validateNodeConfigKeys: AutomationEngine['validateNodeConfigKeys'];
+    readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
     readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
     readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
     readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
     readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
     readonly registrationChecks: AutomationEngine['registrationChecks'];
-    readonly actionDescriptors: AutomationEngine['actionDescriptors'];
+    readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
     readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
     readonly deriveTriggerBinding: AutomationEngine['deriveTriggerBinding'];
     readonly logger: AutomationEngine['logger'];
@@ -572,7 +576,7 @@ export function validateAfterSaveInlineRetry(flowName: string, flow: FlowParsed)
     };
 }
 
-/** The body of {@link AutomationEngine.validateNodeConfigKeys}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.validateNodeConfigKeys}, moved unedited; that method's docblock is its contract. */
 export function validateNodeConfigKeys(this: Pick<RegistrationCheckHost, 'actionDescriptors' | 'collectUndeclaredConfigKeys'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
     const violations: string[] = [];
     const sites: RegistrationCheckSite[] = [];

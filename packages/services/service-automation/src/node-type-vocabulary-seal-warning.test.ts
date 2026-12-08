@@ -96,8 +96,7 @@ function fakeObjectqlPlugin(flows: unknown[]): Plugin {
     };
 }
 
-const sealedState = (engine: AutomationEngine) =>
-    (engine as unknown as { nodeTypeVocabularySealed: boolean }).nodeTypeVocabularySealed;
+const sealedState = (engine: AutomationEngine) => engine.getSealedNodeTypeVocabulary() !== undefined;
 
 describe('#4792 — a never-sealed node-type vocabulary announces itself at the first execution', () => {
     it('warns on the first execute() of an embedded host that never sealed', async () => {
