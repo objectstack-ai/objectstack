@@ -113,6 +113,33 @@
  *      every knocked card unclosable. The label is read off the timeline
  *      event's `source.issue.labels`; labels ABSENT from the event count as a
  *      hit (fail closed). The SKIP line names the mailbox PRs it ignored.
+ *   6. a `not_planned` close of a card in a KEPT CLASS (header: the lean
+ *      close), unless the row's comment quotes the maintainer on a
+ *      `Ruling-ref:` line. Judged after the thread read, before any write.
+ *
+ * ## The lean close — a class, a reopen line, one label, and the kept classes
+ *
+ * Every closing comment opens, after the seat's signature, with
+ * `Closed-as: CLASS · Reopen-when: OBSERVABLE CONDITION`; CLASS is one of the
+ * fixed `LEAN_CLOSE_CLASSES`, exported for the weekly backlog review. A
+ * comment without it is refused by the pre-flight, before any write. The list
+ * follows the maintainer's ruling (R1 and R3 of the triage analysis, all
+ * answered 「同意」, ruling record 7509993518): triage closes every class on
+ * its own authority but `cost-benefit`, which stays his — refused without a
+ * `Ruling-ref:` line quoting him. Every close writes the `lean-close` label
+ * in the same stroke, so `label:lean-close` lists the closes this tool made
+ * and the weekly count reads closures by class and reopens off it.
+ *
+ * The KEPT CLASSES (row 6): a body line opening `Source: maintainer`, or a
+ * `Filing gate: ③` line that quotes his words (one with no quoted word is
+ * not a keep); a grade label-write's own `refuseHandSetGrade` reads as a
+ * person's; the `security` label; a sub-issue parent that is an open
+ * `pm:epic`; a `Kept open ·` record on the thread; an eval path in the body
+ * (scenario cards, scorers, `skill-evals`). The grade costs one events walk,
+ * only on a graded card, and the parent one read (`404` = no parent); a read
+ * that does not answer STOPS the run, as the timeline does. A `Ruling-ref:`
+ * line with a non-empty quotation is the maintainer's ruling: the card closes
+ * and the classes are not read. A bare comment id after the key quotes nobody.
  *
  * ### `--stateless` — the card that never carried a state
  *
@@ -121,7 +148,7 @@
  * run. `--stateless` is the one mode that acts on it: row 4 inverts to "carries
  * no pm-state", every other row stands, and the strip is owed only when a
  * `PM_RESIDUE_LABELS` label is still on the card — usually nothing, so the
- * card packs comment → issue_patch. ⛔ It is a FLAG, never an `--expect-state`
+ * card packs comment → labels_add → issue_patch. ⛔ It is a FLAG, never an `--expect-state`
  * value: that option's accepted set stays exactly the imported state list, so
  * a typo can never come to mean "no state". The two are refused together (exit
  * 2) — a run is one mode or the other, and the default `pm:queue` is CLEARED
@@ -160,10 +187,11 @@
  * Per actionable card, in this order:
  *
  *   ① comment  — the card's own comment file, stamped on the act's clock;
- *   ② label    — remove the card's pm-state (`--expect-state`) and any other
- *                label `PM_RESIDUE_LABELS` names that it carries — the claims
- *                of work in flight a closed card must not keep. Identity
- *                stickers (`pm:seat`, `pm:epic`) are not residue and stay;
+ *   ② label    — add `lean-close`, and remove the card's pm-state
+ *                (`--expect-state`) and any other label `PM_RESIDUE_LABELS`
+ *                names that it carries — the claims of work in flight a closed
+ *                card must not keep. Identity stickers (`pm:seat`, `pm:epic`)
+ *                are not residue and stay;
  *   ③ close    — `state: closed` with the row's `state_reason`, then READ IT
  *                BACK: an answer that does not say `closed` is not a close.
  *
@@ -184,12 +212,13 @@
  *              comment spells, stored as sent (`priorClosingComment`). The
  *              earlier act substituted ITS clock, so a render on this act's
  *              clock could never match it. ⛔ Never a second closing comment;
- *   label    — owed while any label ② strips is still on the card;
+ *   label    — owed while any label ② strips is still on the card, or
+ *              `lean-close` is not;
  *   close    — always owed: a closed card was skipped at row 1.
  *
  * `residualOps` is that list in `PACK_ORDER`. An ordinary run's card still
  * carries its state (row 4), so there the residue is only ever the comment:
- * labels_remove → issue_patch. Under `--stateless` both can be gone — the
+ * labels_add → labels_remove → issue_patch (no add once `lean-close` is on). Under `--stateless` both can be gone — the
  * measured half-write (comment posted, `pm:queue` stripped, the close refused
  * by the throttle) resumes as issue_patch alone. The record says RESUME and
  * names the comment already there. A thread that cannot be read STOPS the run
@@ -211,7 +240,7 @@
  *
  * DISPATCH — ONE card, ONE write. The steps the card owes are packed into ONE
  * `repository_dispatch` carrying exactly `residualOps` — `[comment,
- * labels_remove, issue_patch]` for a fresh card, fewer on a stateless card or
+ * labels_add, labels_remove, issue_patch]` for a fresh card, fewer on a stateless card or
  * a resume — in that order, and `write-pace.mjs` counts that dispatch as the
  * card's one write (the throttle's hourly cap is unchanged; a card costs a
  * third of what it did, and a residual pack costs the same one write). The
@@ -355,6 +384,41 @@ const DEFAULT_EXPECT_STATE = 'pm:queue';
  * reading" must stop being reported as "I read it all and found nothing".
  */
 export const TIMELINE_PAGE_CAP = 30;
+
+/** The label written in the same stroke as every close this tool makes: `label:lean-close` lists them all. */
+export const LEAN_CLOSE_LABEL = 'lean-close';
+
+/**
+ * The fixed close classes (header: the lean close), shared with the weekly
+ * backlog review. ⛔ Never a free string: the weekly count reads closures by
+ * class, and a misspelt class is one nobody counts.
+ */
+export const LEAN_CLOSE_CLASSES = Object.freeze([
+  'no-effect', // an internal change with no behaviour change
+  'delivered', // the fix landed; the comment names the evidence
+  'premise-gone', // the premise no longer holds on main; the comment names the evidence
+  'fleet-wording', // fleet process wording
+  'adr-backfill', // ADR backfill wording, folded into the ADR revisions card
+  'sweep-row', // small real work, folded as a sweep row
+  'rare-edge', // only coincidence or bad input, a retry cures it, no wrong data, no security effect
+  'paused-line', // a fleet leaf card on a paused line
+  'duplicate', // the same mechanism as a named card
+  'cost-benefit', // cost weighed against benefit: the maintainer's alone
+]);
+
+/** The classes only the maintainer closes (ruling R1): refused without a `Ruling-ref:` line quoting him. */
+export const MAINTAINER_ONLY_CLASSES = Object.freeze(['cost-benefit']);
+
+export const CLOSED_AS_KEY = 'Closed-as:';
+export const REOPEN_WHEN_KEY = 'Reopen-when:';
+export const KEPT_OPEN_MARK = 'Kept open ·';
+export const SECURITY_LABEL = 'security';
+export const EPIC_LABEL = 'pm:epic';
+/** The kept classes, in the order `keepReasons` reports them (header: the lean close). */
+export const KEPT_CLASSES = Object.freeze(['maintainer-source', 'hand-set-grade', 'security', 'epic-child', 'kept-open', 'eval']);
+
+/** The line the contract asks for, spelled once for every refusal. */
+export const CLOSED_AS_SHAPE = `${CLOSED_AS_KEY} CLASS · ${REOPEN_WHEN_KEY} OBSERVABLE CONDITION`;
 
 const render = (values) => (values.length ? values.map((v) => `\`${v}\``).join(', ') : 'none');
 
@@ -616,7 +680,9 @@ const USAGE = [
   '',
   '  --plan FILE      one row per card: `N|REASON|COMMENT-FILE` (`#N` or `N`; a relative COMMENT-FILE',
   `                   resolves against the plan's directory). REASON is ${CLOSE_REASONS.join(' | ')}.`,
-  `                   Each comment file must carry \`${STAMP_TOKEN}\` — the clock each posting act reads.`,
+  `                   Each comment file must carry \`${STAMP_TOKEN}\` — the clock each posting act reads — and`,
+  `                   open, after its signature, with \`${CLOSED_AS_SHAPE}\`; CLASS is one of`,
+  `                   ${LEAN_CLOSE_CLASSES.join(' | ')}.`,
   '                   ⛔ Never the same comment text on many cards: a shared file, or two files whose text',
   '                   is identical once whitespace is collapsed and numbers masked, refuses the whole plan.',
   '  --expect-state L the pm-state label a card must carry, EXACTLY and alone (default `pm:queue`).',
@@ -624,14 +690,16 @@ const USAGE = [
   '                   no value, and ⛔ is refused beside --expect-state: a run is one mode or the other.',
   '  --no-skip-pr-referenced  act on a card an open PR references (the skip is ON by default).',
   '  --dry-run        re-read every card and its thread and print what would be sent — under the relay,',
-  '                   each card\'s ONE payload: the steps still owed, in the order comment → labels_remove →',
-  '                   issue_patch. Writes NOTHING, on any card.',
+  '                   each card\'s ONE payload: the steps still owed, in the order comment → labels_add →',
+  '                   labels_remove → issue_patch. Writes NOTHING, on any card.',
   '',
   '  Per card, re-read live first, then SKIP + log on: not open · has an assignee · carries',
   `  \`${RETRIAGE_LABEL}\` · pm-state is not exactly the expected label (under --stateless: carries any) ·`,
-  '  an open PR references it. Otherwise read the card\'s thread and send only what the BOARD still owes:',
+  '  an open PR references it · a `not_planned` close of a card in a kept class (maintainer source, hand-set',
+  '  grade, `security`, open `pm:epic` parent, `Kept open ·` record, eval path) whose comment carries no',
+  '  `Ruling-ref:` line quoting the maintainer. Otherwise read the card\'s thread and send only what the BOARD still owes:',
   '  the comment unless this row\'s closing comment is already there (a RESUME — ⛔ never a second one),',
-  '  the strip of the pm-state and its residue labels unless nothing is left to strip, and the close with',
+  `  the add of \`${LEAN_CLOSE_LABEL}\` and the strip of the pm-state and its residue labels unless nothing is left, and the close with`,
   '  the row\'s reason — then read all three back. Under the relay: ONE dispatch per card, never two cards.',
   '',
   `  Exits: ${EXIT_OK} every non-skipped card landed and read back · ${EXIT_USAGE} usage, or refused before any write ·`,
@@ -682,40 +750,6 @@ export function preflightComment(text, nowMs = Date.now()) {
 // backlog review, so the two speak one vocabulary.
 // ---------------------------------------------------------------------------
 
-/** The label written in the same stroke as every close this tool makes: `label:lean-close` lists them all. */
-export const LEAN_CLOSE_LABEL = 'lean-close';
-
-/**
- * The fixed close classes (header: the lean close), shared with the weekly
- * backlog review. ⛔ Never a free string: the weekly count reads closures by
- * class, and a misspelt class is one nobody counts.
- */
-export const LEAN_CLOSE_CLASSES = Object.freeze([
-  'no-effect', // an internal change with no behaviour change
-  'delivered', // the fix landed; the comment names the evidence
-  'premise-gone', // the premise no longer holds on main; the comment names the evidence
-  'fleet-wording', // fleet process wording
-  'adr-backfill', // ADR backfill wording, folded into the ADR revisions card
-  'sweep-row', // small real work, folded as a sweep row
-  'rare-edge', // only coincidence or bad input, a retry cures it, no wrong data, no security effect
-  'paused-line', // a fleet leaf card on a paused line
-  'duplicate', // the same mechanism as a named card
-  'cost-benefit', // cost weighed against benefit: the maintainer's alone
-]);
-
-/** The classes only the maintainer closes (ruling R1): refused without a `Ruling-ref:` line quoting him. */
-export const MAINTAINER_ONLY_CLASSES = Object.freeze(['cost-benefit']);
-
-export const CLOSED_AS_KEY = 'Closed-as:';
-export const REOPEN_WHEN_KEY = 'Reopen-when:';
-export const KEPT_OPEN_MARK = 'Kept open ·';
-export const SECURITY_LABEL = 'security';
-export const EPIC_LABEL = 'pm:epic';
-/** The kept classes, in the order `keepReasons` reports them (header: the lean close). */
-export const KEPT_CLASSES = Object.freeze(['maintainer-source', 'hand-set-grade', 'security', 'epic-child', 'kept-open', 'eval']);
-
-/** The line the contract asks for, spelled once for every refusal. */
-export const CLOSED_AS_SHAPE = `${CLOSED_AS_KEY} CLASS · ${REOPEN_WHEN_KEY} OBSERVABLE CONDITION`;
 
 /** Reopen conditions that name nothing a reader could observe. */
 const EMPTY_CONDITIONS = new Set(['', '-', 'none', 'n/a', 'na', 'never', 'tbd', 'todo']);
@@ -1285,7 +1319,7 @@ export async function runCloseCards(options, deps = {}) {
   // refused here with ZERO writes on every card, never discovered on card 40.
   if (route.transport === 'dispatch') {
     record(
-      'close-cards: ONE dispatch per card — the steps it still owes, in the order comment → labels_remove → issue_patch — so each card is ONE write on the throttle.',
+      'close-cards: ONE dispatch per card — the steps it still owes, in the order comment → labels_add → labels_remove → issue_patch — so each card is ONE write on the throttle.',
     );
     const refused = [];
     for (const row of rows) {
