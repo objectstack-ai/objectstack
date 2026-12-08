@@ -1,5 +1,123 @@
 # @object-ui/plugin-designer
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- e090bdd: fix: the remaining first-party create paths say they are creates (createOnly), so a name the package already holds is refused instead of saved over
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator copying a permission set or a flow, adding a datasource in Setup, or an author creating a view, a shared view, a report, a dashboard from the design mode's Add menu item, a hook, an action, or an app from the bare Create app page.
+  
+  - **Before:** these creates sent only the first-write pin (`If-None-Match: *` / `parentVersion: null`), which checks one lifecycle only. The two clone doors and the new datasource checked for a published row of the name, so a pending draft of that name in the landing package let the copy or datasource be published beside it, where the draft's later publish replaced it. The console creates checked for a pending draft, so over an item the package held published they wrote the new body as its draft, and the creates that publish at once (shared view, report, design-mode dashboard) then replaced the live item.
+  - **Now:** each of them also sends `createOnly: true`. The server refuses the save `409 METADATA_CONFLICT` and writes nothing when the package holds the name published or as a pending draft. The clone doors answer their own name-taken refusal, the datasource door its "Datasource 'X' already exists." refusal, and the console creates the Studio taken-name sentence, which names the identifier once and the holder's label when it has one. The bare Create app page says "An application with the identifier “X” already exists." Edits through the same helpers (share at once, public forms, in-place saves, a listed hook or action) still save over their item as before.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ee43199]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [789893a]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [9979315]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [8e8b136]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [cfcbd0b]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [dcf643a]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [3fd287b]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [0defe10]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/layout@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/plugin-grid@19.0.0-next.6
+  - @object-ui/data-objectstack@19.0.0-next.6
+  - @object-ui/plugin-form@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes
