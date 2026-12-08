@@ -448,7 +448,8 @@ export interface DocsAudience {
      * doc is asked by its identity ({@link docIdentityOf}: its owning package
      * and its name), so a package book's claim never reaches the
      * environment's own doc of the same name; a tree entry or a book's page
-     * by name; a nav `doc` target as the bare address it opens. Build it once
+     * by the doc the book resolved it to ({@link readablePlacedDoc}); a nav
+     * `doc` target as the bare address it opens. Build it once
      * per corpus and ask it per doc — building it resolves every book against
      * the whole corpus.
      */
@@ -467,9 +468,10 @@ export interface DocsAudience {
         canRead?: DocAudienceReader,
     ): ResolvedBook;
     /**
-     * The book's PAGES this caller may read: the docs `book` claims over
-     * `docs` (`resolveBookClaimedDocs` — the names the spec's one claim pass
-     * claims) that pass the per-doc reader by name. The tree's synthetic
+     * The book's PAGES this caller may read: the names `book` claims over
+     * `docs` (`resolveBookClaimedDocs`, read off the same placement) whose
+     * doc, as the book resolved it, passes the per-doc reader by its identity
+     * ({@link readablePlacedDoc}). The tree's synthetic
      * *Uncategorized* group is not among them: the spec defines those orphans
      * as a rendering convenience, "not an authored membership claim".
      */
@@ -642,6 +644,17 @@ function docIdentityOf(doc: any): { name: string; packageId?: string } {
     return { name: doc?.name, ...(packageId ? { packageId } : {}) };
 }
 
+/**
+ * [ADR-0046 §6.7] Whether a caller may read what a book placed under `name`:
+ * the doc the book resolved it to, by that doc's identity — the verdict the
+ * doc's own read gives it, never a namesake's; a page the corpus does not
+ * hold (`doc` undefined), by its name.
+ */
+function readablePlacedDoc(read: DocAudienceReader, name: string, doc: ResolverDoc | undefined): boolean {
+    if (!doc) return read.name(name);
+    return read.doc({ name: doc.name, ...(doc.packageId ? { packageId: doc.packageId } : {}) });
+}
+
 /** The reader of the fast path: every doc's effective audience admits the caller. */
 const READS_EVERY_DOC: DocAudienceReader = { name: () => true, doc: () => true, address: () => true };
 
@@ -780,7 +793,7 @@ export async function resolveAudienceCaller(
  * list, `/meta/doc/:name`, `/meta/book/:name/tree` and the app-nav `doc`
  * arm, on both transports — so "may this caller read it" has one
  * implementation, spelled in the spec's own helpers (`audienceAllows`,
- * `resolveDocAudienceReader`, `resolveBookTree`, `resolveBookClaimedDocs`,
+ * `resolveDocAudienceReader`, `resolveBookPlacement`,
  * `deriveImplicitPackageBook`).
  *
  * Holdings are resolved only when a `{ permissionSet }` or
@@ -795,8 +808,7 @@ export async function resolveDocsAudience(
     books: readonly any[],
 ): Promise<DocsAudience> {
     const {
-        audienceAllows, resolveDocAudienceReader, resolveBookTree, resolveBookClaimedDocs,
-        deriveImplicitPackageBook,
+        audienceAllows, resolveDocAudienceReader, resolveBookPlacement, deriveImplicitPackageBook,
     } = await import('@objectstack/spec/system');
     const setGated = anyPermissionSetAudience(books);
     const capabilityGated = anySystemPermissionAudience(books);
@@ -830,27 +842,35 @@ export async function resolveDocsAudience(
             // [#27091] Every book this audience was built over judges the
             // *Uncategorized* catch-all, so a doc a sibling book places is not
             // this book's orphan (ADR-0046 §6.4).
-            const tree = resolveBookTree(book, docs, book._packageId, books);
+            const placement = resolveBookPlacement(book, docs, book._packageId, books);
+            const tree = placement.tree;
             // The fast path serves the tree whole — no entry can fail an
             // audience every doc passes, and the empty-group drop below is
             // part of the narrowing, not of the tree.
             if (allReadable) return tree;
             const read = canRead ?? docReader(docs);
-            // An entry is the doc THIS book resolved its name to, and the
-            // name's union admits exactly what that doc's own audience does
-            // for a page this book claims (the caller passed the book's own
-            // audience) and for an *Uncategorized* orphan (claimed by no book).
+            // An entry is asked as the doc THIS book resolved it to, by that
+            // doc's identity — the verdict its read gives it — whether the
+            // book claims it, places it without claiming (a group keyed
+            // `uncategorized`, the implicit per-package book) or catches it as
+            // an orphan; so an entry never refuses on fetch.
             tree.groups = tree.groups
                 .map((g) => ({
                     ...g,
-                    entries: g.entries.filter((e) => !e.doc || read.name(e.doc)),
+                    entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
                 }))
                 .filter((g) => g.entries.some((e) => e.doc || e.href));
             return tree;
         },
         readablePages: (book, docs, canRead) => {
             const read = canRead ?? docReader(docs);
-            return [...resolveBookClaimedDocs(book, docs, book._packageId)].filter((name) => read.name(name));
+            const { pages } = resolveBookPlacement(book, docs, book._packageId);
+            return [...pages]
+                .filter(([name, placed]) =>
+                    placed.length === 0
+                        ? readablePlacedDoc(read, name, undefined)
+                        : placed.some((d) => readablePlacedDoc(read, name, d)))
+                .map(([name]) => name);
         },
     };
 }
@@ -1520,7 +1540,8 @@ export async function resolveNavServability(
  *    admit the caller by its own audience (the tree read's 401/403), and at
  *    least one of its PAGES must be readable: a doc the book claims
  *    (`resolveBookClaimedDocs`, the names the spec's one claim pass claims)
- *    whose effective audience admits the caller. Not "any entry of the
+ *    whose doc, as the book resolved it, admits the caller by its identity
+ *    ({@link readablePlacedDoc}). Not "any entry of the
  *    tree": `resolveBookTree` appends every doc the book does NOT claim as
  *    a synthetic *Uncategorized* group, so over an env-wide corpus nearly
  *    every book's tree holds some readable doc, and the rule would never
@@ -1577,9 +1598,8 @@ export async function resolveNavServability(
  *    `resolveBookTree` per book over the whole corpus) shared by every entry.
  *
  * Per entry: a `doc` is a lookup per doc of its name; a `book` alone is one
- * `resolveBookClaimedDocs` of that book over the corpus (one
- * `resolveBookTree`: every doc visited once per group rule) plus one
- * lookup per claimed page. ⛔ No cache — nothing outlives the request.
+ * `resolveBookPlacement` of that book over the corpus (every doc visited
+ * once per group rule) plus one lookup per doc of each claimed page. ⛔ No cache — nothing outlives the request.
  */
 export async function resolveNavDocAudience(
     sources: MetaReadGateAudienceSources & MetaReadGateListSource,
