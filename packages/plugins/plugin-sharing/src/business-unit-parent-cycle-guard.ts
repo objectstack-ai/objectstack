@@ -182,10 +182,11 @@ function refusal(verdict: Exclude<Verdict, 'clear'>, unitId: string, proposedPar
   return validationFailure(message, [{ field: PARENT_FIELD, code: 'invalid_value', message }]);
 }
 
-function notAnIdRefusal(unitId: string, value: unknown): Error {
+function notAnIdRefusal(unitId: string | null, value: unknown): Error {
   const kind = Array.isArray(value) ? 'an array' : typeof value === 'number' ? 'a non-finite number' : `a ${typeof value}`;
+  const unit = unitId === null ? 'the new business unit' : `business unit '${unitId}'`;
   const message =
-    `The parent chosen for business unit '${unitId}' is ${kind}, not the id of a business unit, so this change ` +
+    `The parent chosen for ${unit} is ${kind}, not the id of a business unit, so this change ` +
     'cannot be checked for a loop and is not saved. Choose a unit by its id, or leave Parent Business Unit empty ' +
     'to make it a top-level unit.';
   return validationFailure(message, [{ field: PARENT_FIELD, code: 'invalid_value', message }]);
@@ -201,10 +202,10 @@ export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine): void {
     if (!isRecord(data) || !Object.prototype.hasOwnProperty.call(data, PARENT_FIELD)) return;
     const previous = isRecord(ctx?.previous) ? ctx.previous : {};
     const unitId = insert ? idOf(data.id) : (idOf(ctx?.input?.id) ?? idOf(previous.id));
-    // A new unit with no id yet is no unit's parent, so it cannot close a loop.
-    if (unitId === null) return;
     const proposedParent = proposedParentOf(data[PARENT_FIELD]);
     if (proposedParent === undefined) throw notAnIdRefusal(unitId, data[PARENT_FIELD]);
+    // A new unit with no id yet is no unit's parent, so it cannot close a loop.
+    if (unitId === null) return;
     const batch = batchParents(ctx);
     // Re-sending the stored parent is not a parent change.
     const unchanged = !insert && proposedParent === idOf(previous[PARENT_FIELD]);

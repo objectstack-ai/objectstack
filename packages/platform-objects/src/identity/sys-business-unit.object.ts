@@ -175,10 +175,13 @@ export const SysBusinessUnit = ObjectSchema.create({
     // unit stopped reaching the former subtree. A delete that removes the
     // children first (leaf to root) still completes.
     //
-    // The write-side twin: a parent that is the unit itself or a unit below it
-    // is refused (`400 VALIDATION_FAILED` naming this field) by plugin-sharing's
-    // `business-unit-parent-cycle-guard.ts`, the package that registers this
-    // object, so a loop no root reaches is never stored. The help names it.
+    // The write-side twin: a write whose parent is the unit itself or a unit
+    // below it is refused (`400 VALIDATION_FAILED` naming this field) by
+    // plugin-sharing's `business-unit-parent-cycle-guard.ts`, the package that
+    // registers this object. The help names it. It judges each write against
+    // the tree that write reads, so it does not stop two concurrent writes in
+    // separate transactions that together close a loop, and its walk stops at
+    // a unit in another organization; loops stored before it are not repaired.
     parent_business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Parent Business Unit',
       required: false,

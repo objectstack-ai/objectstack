@@ -231,6 +231,9 @@ describe('a business unit cannot become its own ancestor (real engine, shipped o
     for (const value of [{ id: 'bu_c' }, true, ['bu_c'], Number.NaN]) {
       expectLoopRefusal(await setParent(engine, 'bu_a', value as never).catch((e) => e));
     }
+    // An insert that names no id meets the same refusal.
+    const noId = { name: 'bu_new', kind: 'department', organization_id: ORG, parent_business_unit_id: { id: 'bu_a' } };
+    expectLoopRefusal(await engine.insert(BU, noId, { context: SYS }).catch((e) => e));
     expect(await tree(engine)).toEqual(SEEDED);
   });
 });
