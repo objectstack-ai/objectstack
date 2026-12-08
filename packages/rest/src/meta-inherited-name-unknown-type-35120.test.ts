@@ -32,6 +32,9 @@
  * read, written or deleted. They are pinned as measured, so the change that
  * closes them flips these two rows to the `fieldz` answer on purpose.
  *
+ * Before the spelling fix (measured by reverting it): both list and save rows
+ * answered 503 SERVICE_UNAVAILABLE, and both residue rows 500 INTERNAL_ERROR.
+ *
  * Driven on the real stack: a better-sqlite3 `:memory:` engine, the real
  * `sys_metadata*` objects, a real `ObjectStackProtocolImplementation` and the
  * real routes. The stub is the auth boundary (`resolveExecCtx`).
