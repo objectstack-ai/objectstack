@@ -525,6 +525,20 @@ describe('a refusal the approvals service marks for the end user carries its use
         }).success).toBe(true);
     });
 
+    // The remind door's throttle refusal is a producer too: the submitter's
+    // language, naming the wait, at 429 beside the unchanged English.
+    it('the remind throttle refusal answers 429 THROTTLED with the marked text as `userMessage`', async () => {
+        const waited = '此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。';
+        const remind = vi.fn().mockRejectedValue(Object.assign(
+            new Error('THROTTLED: a reminder was already sent recently'), { userMessage: waited }));
+        const answer = await drive(boot({ remind }), 'POST', `${REQ}/remind`);
+        expect(answer.status).toBe(429);
+        expect(answer.body).toEqual({ code: 'THROTTLED', error: 'a reminder was already sent recently', userMessage: waited });
+        expect(ApiErrorSchema.safeParse({
+            code: answer.body?.code, message: answer.body?.error, userMessage: answer.body?.userMessage,
+        }).success).toBe(true);
+    });
+
     it('CONTROL: an unmarked refusal and a blank marking carry no userMessage member', async () => {
         for (const thrown of [new Error(`FORBIDDEN: ${ENGLISH}`), Object.assign(new Error(`FORBIDDEN: ${ENGLISH}`), { userMessage: '  ' })]) {
             const answer = await drive(boot({ decide: vi.fn().mockRejectedValue(thrown) }), 'POST', `${REQ}/approve`);

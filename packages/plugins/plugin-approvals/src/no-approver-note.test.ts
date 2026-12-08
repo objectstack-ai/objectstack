@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { noApproverNoteText, noApproverNotice, noApproverWho, submitterRefusalUserMessage } from './no-approver-note.js';
+import { noApproverNoteText, noApproverNotice, noApproverWho, remindThrottledUserMessage, submitterRefusalUserMessage } from './no-approver-note.js';
 import { interpolate, type ApprovalScalarParam, type ApprovalTextParam } from './approval-notification-text.js';
 import type { ApprovalSentenceRender } from './admin-rescue-note.js';
 import { approvalMessages, enMessages, NO_APPROVER_NOTICE_MAX_SLOTS } from './translations/messages.js';
@@ -262,6 +262,41 @@ describe('[#36463] the decision door\'s refusal of a submitter\'s own approval, 
     for (const dropped of ['approvalDecideRefusedOverrideOwnRequest', 'approvalDecideRefusedOverrideWithdraw', 'approvalNoApproverHolding']) {
       expect(submitterRefusalUserMessage('override', ['position:legal'], renderIn('zh-CN', [dropped]), (n) => (n === 'legal' ? 'Legal Counsel' : undefined)), dropped)
         .toBe(english);
+    }
+  });
+});
+
+// The remind door's throttle refusal, as the submitter reads it: the wait in
+// whole minutes rounded up, worded by the pack that words the sentence.
+describe('remindThrottledUserMessage', () => {
+  const MIN = 60_000;
+
+  it('names the wait in hours and minutes, whole hours, or minutes alone, never too short', () => {
+    const en = (ms: number) => remindThrottledUserMessage(ms);
+    const lead = 'A reminder for this request was already sent recently. You can send the next one in ';
+    expect(en(3 * 60 * MIN + 4 * MIN + 1)).toBe(`${lead}3 h 5 min.`);
+    expect(en(2 * 60 * MIN)).toBe(`${lead}2 h.`);
+    expect(en(59 * MIN + 1)).toBe(`${lead}1 h.`);
+    expect(en(1)).toBe(`${lead}1 min.`);
+    expect(en(0)).toBe(`${lead}1 min.`);
+  });
+
+  it('every shipped pack words it whole, with no hole left and no English in a translated pack', () => {
+    expect(remindThrottledUserMessage(185 * MIN, renderIn('zh-CN'))).toBe('此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。');
+    for (const locale of Object.keys(approvalMessages) as Locale[]) {
+      for (const ms of [185 * MIN, 120 * MIN, 5 * MIN]) {
+        const text = remindThrottledUserMessage(ms, renderIn(locale));
+        expect(text, `${locale} ${ms}`).not.toMatch(/\{\{/);
+        expect(text, `${locale} ${ms}`).toMatch(/\d/);
+        if (locale !== 'en') expect(text, `${locale} ${ms}`).not.toContain('A reminder');
+      }
+    }
+  });
+
+  it('a pack that lacks the sentence or the wait answers the whole text in English', () => {
+    const english = remindThrottledUserMessage(185 * MIN);
+    for (const dropped of ['approvalRemindThrottled', 'approvalRemindWaitHoursMinutes']) {
+      expect(remindThrottledUserMessage(185 * MIN, renderIn('zh-CN', [dropped])), dropped).toBe(english);
     }
   });
 });
