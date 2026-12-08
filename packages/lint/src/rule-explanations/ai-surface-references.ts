@@ -32,7 +32,8 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
   rule: 'ai-skill-tool-unresolved',
   covers: 'how a skill tool name resolves, and why it only warns',
   paragraphs: [
-    // The four sources and the wildcard are held to the rule by its test, each one silencing it.
+    // The four sources are held to the rule by its test, each one silencing it; the wildcard
+    // refusal is held to `ai-skill-tool-wildcard` by the same test.
     'A `skill.tools` entry resolves, in order, against the stack\'s own `stack.tools` names; ' +
       '`PLATFORM_PROVIDED_TOOL_NAMES` (`@objectstack/spec/system`), the tools the cloud AI runtime ' +
       'registers at boot; `MCP_DOOR_TOOL_NAMES` (same module), every tool the MCP door registers ' +
@@ -44,8 +45,10 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
       'path declares no tool record at all), named `action_<object>__<action>` for an action bound to an ' +
       'object (shortened past 64 characters, as `actionToolName` in `@objectstack/spec/ai` spells it) and ' +
       '`action_<name>` for a top-level one; the old `action_<name>` spelling of an object-bound action ' +
-      'still resolves. A trailing-wildcard entry ' +
-      '(`action_*`, `crm_*`) resolves when any member of that universe starts with its prefix.',
+      'still resolves. A trailing-wildcard entry (`action_*`, `crm_*`) resolves to nothing in an app ' +
+      'skill: it is refused at error as `ai-skill-tool-wildcard`, whose fix lists the names it matches ' +
+      'today, because an app (package) skill names each tool it grants one by one. Only the ' +
+      'platform\'s own skills, registered in code by the cloud AI runtime, keep the wildcard.',
     // The headless paths are held to the rule by its test, each one materialising.
     'An action materialises as a tool only when it opts in, `ai.exposed: true` with an ' +
       '`ai.description` (ADR-0011) of at least 40 characters, which the model reads, and has a headless ' +
@@ -60,7 +63,8 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
     'Family prefixes materialised by the runtime: action_. A materialised tool needs no tool record ' +
       '(the ADR-0109 default path), so backing a name means declaring the action, or referencing a ' +
       'platform tool by its registered name; otherwise remove the name and the instructions that mention ' +
-      'it. To run an app action, bind `action_<name>` (or `action_*`) rather than `run_action`: the MCP ' +
+      'it. To run an app action, name each action\'s tool with its qualified spelling, ' +
+      '`action_<object>__<action>` (`action_<name>` for a top-level action), rather than `run_action`: the MCP ' +
       'door serves that entry through `run_action`, and the in-product agents call the action tool itself. ' +
       'Ignore the warning only if a runtime plugin outside the platform registry provides the name.',
     // Held to the rule by its test: the verdict fires for the ask product's tools the door lacks, on a projected skill only.

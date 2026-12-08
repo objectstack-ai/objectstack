@@ -115,6 +115,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
+  '19:package-skill-tool-wildcard-refused': ['skills'],
   '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],
   '19:publish-refuses-flows-that-save-and-do-not-run': ['flows'],
   '19:publish-refuses-list-view-grouping-by-a-dotted-path': ['views', 'viewItems', 'objects'],

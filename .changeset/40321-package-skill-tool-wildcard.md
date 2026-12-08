@@ -5,8 +5,9 @@
 
 feat(lint): an app skill's `tools` may no longer hold a trailing wildcard; `os validate`, `os lint` and `os build` refuse it and list the tools it stands for
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
+Skills-docs: follow-up #40364
 
 <!-- adr-0087: registered package-skill-tool-wildcard-refused -->
 
