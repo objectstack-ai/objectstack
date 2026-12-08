@@ -15,11 +15,13 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysBusinessUnit, SysOrganization } from '@objectstack/platform-objects/identity';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
+import { SharingServicePlugin } from './index.js';
 
 const SYS = { isSystem: true, userId: 'usr_admin' } as any;
 const ORG = 'org_qa';
@@ -210,5 +212,41 @@ describe('a business unit cannot become its own ancestor (real engine, shipped o
 
     await engine.insert(BU, [unit('bu_p', 'bu_x'), unit('bu_q', 'bu_p')], { context: SYS });
     expect(await tree(engine)).toEqual({ ...SEEDED, bu_p: 'bu_x', bu_q: 'bu_p' });
+  });
+});
+
+describe('the sharing plugin binds the guard on the table it registers (composed boot)', () => {
+  let kernel: ObjectKernel | undefined;
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* already stopped */ }
+    kernel = undefined;
+  });
+
+  function sqliteDriverPlugin(): Plugin {
+    return {
+      name: 'test.driver.sqlite',
+      type: 'standard',
+      version: '1.0.0',
+      async init(ctx: PluginContext) {
+        ctx.registerService(
+          'driver.default',
+          new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
+        );
+      },
+    };
+  }
+
+  it('a self-parent write through the booted engine is refused; a legal parent lands', async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+    await kernel.use(sqliteDriverPlugin());
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    const engine = kernel.getService<ObjectQL>('objectql');
+
+    await engine.insert(BU, { id: 'bu_root', name: 'Root', kind: 'company', organization_id: ORG }, { context: SYS });
+    await engine.insert(BU, { id: 'bu_leaf', name: 'Leaf', kind: 'department', parent_business_unit_id: 'bu_root', organization_id: ORG }, { context: SYS });
+    expectLoopRefusal(await setParent(engine, 'bu_root', 'bu_leaf').catch((e) => e));
+    expect(await tree(engine)).toEqual({ bu_root: null, bu_leaf: 'bu_root' });
   });
 });
