@@ -626,7 +626,11 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   stand-in is inert there, as on the same object without the policy, so the owner may move such a row
 >   out of the policy's predicate. A declared `check` still bounds every row written.
 > - **On a `private` or `public_read` object, a `modifyAllRecords` holder's stand-in carries the owner
->   term.** That holder is kept out of the `allow` term and is admitted by the platform floor, an
+>   term.** ⚠️ **Amended by the Note (2026-12-08) below
+>   ([#40216](https://github.com/objectstack-ai/objectstack/issues/40216)).** A row an `edit` share or
+>   the record's queue gives that holder gets no stand-in. This bullet is kept in place, not rewritten,
+>   as the dated record; the note below says where it still holds.
+>   That holder is kept out of the `allow` term and is admitted by the platform floor, an
 >   authored `using` or the owner term (`owner_id == current_user.id`). With no declared `check`, the
 >   holder's post-image is checked against the same three, floor OR authored `using` OR owner term: the
 >   stored image must match a policy's `using` or remain a row the holder owns or created. A declared
@@ -642,6 +646,39 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > Code: `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
 > `packages/plugins/plugin-security/src/modify-all-owner-delete-term.ts#modifyAllOwnerWriteTerm`. Insert
 > is unchanged, and so is the fail-closed answer for a `check` that cannot be evaluated.
+>
+> **Note (2026-12-08, [#40216](https://github.com/objectstack-ai/objectstack/issues/40216); built by
+> [#40230](https://github.com/objectstack-ai/objectstack/pull/40230)) — a row an `edit` share or the
+> record's queue gives a `modifyAllRecords` holder gets no stand-in, as for a member.** D4 is left as
+> written, and so is the 2026-12-07 note above: its second bullet is amended here by addition and carries
+> a pointer to this note. The sentence amended is "That holder is kept out of the `allow` term and is
+> admitted by the platform floor, an authored `using` or the owner term", which the bullet said of every
+> update by that holder. On an `update` of a `private` or `public_read` object, an `edit` share or the
+> queue the record sits in now admits that holder as it admits any member; the superuser bypass is still
+> no part of what admits them (the 2026-12-08 note under
+> [ADR-0066](./0066-unified-authorization-model.md), precedence step 3). The check on the stored image
+> follows the admission:
+>
+> - **A row an `edit` share or the record's queue gives the holder gets no stand-in.** Its stored image
+>   is not held to a policy's `using`, as for a member holding that share or sitting in that queue, and
+>   as the first bullet above says of a row record access admitted. A declared `check` still bounds every
+>   row written.
+> - **The holder's other rows keep the stand-in that carries the owner term.** Any other update by that
+>   holder (a row they own, or one only the policy admits) is checked as the second bullet above says:
+>   with no declared `check`, the stored image must match a policy's `using` or remain a row the holder
+>   owns or created. A row the holder owns keeps the rule it had, so the boundary that bullet names for a
+>   transfer of such a row, and the open question on it
+>   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)), stay as written.
+> - **An owner or queue change.** On a row only the share or the queue gives the holder, changing its
+>   owner or its queue takes an explicit transfer grant (`allowTransfer`), as for the member. On a row
+>   the policy admits anyway, an owner or queue change made under the transfer `modifyAllRecords` implies
+>   is judged as before, the stand-in included.
+>
+> By id and by filter alike, as the third bullet above says. Code:
+> `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
+> `packages/plugins/plugin-security/src/record-access-beside-authored-update.ts#writeAllowAdmitsRow`.
+> Unchanged: insert, a `public_read_write` object, and a delegated write made for a holder, which gains
+> nothing from the share or the queue.
 
 ### D5 — One fail-policy matrix for the whole expression surface
 
