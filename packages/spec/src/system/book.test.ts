@@ -652,8 +652,10 @@ describe('a book\'s claim is the docs its tree places, for every book BookSchema
       .flatMap((g) => g.entries.flatMap((e) => (e.doc ? [e.doc] : [])));
 
   it.each(SHAPES)('%s: the claimed names, the claimed docs and the audiences are the tree\'s', (_, groups) => {
-    const book = { name: 'manual', audience: 'public' as const, packageId: PKG, groups };
-    expect(BookSchema.safeParse(book).success).toBe(true);
+    const authored = { name: 'manual', audience: 'public' as const, groups };
+    // The authored book is schema-valid; the resolver reads it with its stamped package.
+    expect(BookSchema.safeParse(authored).success).toBe(true);
+    const book = { ...authored, packageId: PKG };
     const placed = treeClaims(book);
     expect([...resolveBookClaimedDocs(book, corpus, PKG)].sort()).toEqual([...new Set(placed)].sort());
     // The claimed docs are the docs the tree's claimed entries stand for.

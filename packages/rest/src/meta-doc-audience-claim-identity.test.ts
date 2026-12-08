@@ -73,10 +73,14 @@ interface SetupOpts {
     docs: any[];
     /** No resolved session at all. */
     anonymous?: boolean;
+    /** The permission sets the signed-in caller holds (default: a member outside every gate). */
+    permissionSets?: string[];
+    /** The apps the store lists (default: the one probe app). */
+    apps?: any[];
 }
 
 function setup(opts: SetupOpts) {
-    const byType: Record<string, any[]> = { app: [APP], book: opts.books, doc: opts.docs };
+    const byType: Record<string, any[]> = { app: opts.apps ?? [APP], book: opts.books, doc: opts.docs };
     const protocol: any = {
         getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
         getMetaTypes: vi.fn().mockResolvedValue([]),
@@ -96,8 +100,9 @@ function setup(opts: SetupOpts) {
     const rest: any = new RestServer(createMockServer() as any, protocol, {} as any);
     if (!opts.anonymous) {
         rest.resolveExecCtx = async () => ({ userId: 'u_member', systemPermissions: [] });
-        // A member outside every gate.
-        rest.securityServiceProvider = async () => ({ resolvePermissionSetNames: async () => ['member_default'] });
+        // A member outside every gate, unless the case names the sets held.
+        const held = opts.permissionSets ?? ['member_default'];
+        rest.securityServiceProvider = async () => ({ resolvePermissionSetNames: async () => held });
     }
     rest.registerRoutes();
     return rest;
@@ -265,5 +270,78 @@ describe.each(DIRECTIONS)('two packages hold one name ($direction): the list ser
             expect(servedByName).toEqual(holds.includes(ALPHA) ? ['alpha doc'] : []);
             expect(JSON.stringify(res.body ?? null)).not.toContain(BETA_BODY);
         });
+    });
+});
+
+// ── A book's entries and pages read as the doc the book resolved ────────────
+
+/** A package's book gated on `set`, pinning the shared name. */
+const gatedManual = (pkg: string, name: string, set: string) => ({
+    name, label: name, audience: { permissionSet: set }, _packageId: pkg,
+    groups: [{ key: 'start', label: 'Start', pages: [NAME] }],
+});
+/** An `org` book of the alpha package that places the shared name in a group keyed `uncategorized`. */
+const alphaShelf = (form: 'pinned page' | 'include rule') => ({
+    name: 'alpha_shelf', label: 'Alpha shelf', audience: 'org', _packageId: ALPHA,
+    groups: [form === 'pinned page'
+        ? { key: 'uncategorized', label: 'Shelf', pages: [NAME] }
+        : { key: 'uncategorized', label: 'Shelf', include: NAME }],
+});
+const ALPHA_BOOK_APP = {
+    name: 'alpha_app', label: 'Alpha',
+    navigation: [{ id: 'nav_alpha_book', type: 'doc', label: 'Alpha docs', book: ALPHA }],
+};
+const PLACEMENTS = [
+    { placement: 'the implicit per-package book', book: ALPHA, shelf: undefined },
+    { placement: 'a group keyed `uncategorized` (pinned page)', book: 'alpha_shelf', shelf: 'pinned page' as const },
+    { placement: 'a group keyed `uncategorized` (include rule)', book: 'alpha_shelf', shelf: 'include rule' as const },
+];
+
+describe.each(PLACEMENTS)('two packages\' gated books claim one name: $placement places the alpha doc without claiming it', ({ book, shelf }) => {
+    // Each package's doc carries its own package's gate; the name's union holds both gates.
+    const rig = (permissionSets: string[]) => setup({
+        books: [
+            gatedManual(ALPHA, 'alpha_gate', 'alpha_ops'),
+            gatedManual(BETA, 'beta_gate', 'beta_ops'),
+            ...(shelf ? [alphaShelf(shelf)] : []),
+        ],
+        docs: [ALPHA_DOC, BETA_DOC],
+        permissionSets,
+        apps: [ALPHA_BOOK_APP],
+    });
+
+    it('the tree does not list the alpha doc to a holder of the other gate, and its read refuses them', async () => {
+        const rest = rig(['beta_ops']);
+        const tree = await bookTree(rest, book);
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, []]);
+        expect(envelope(await readDoc(rest, { package: ALPHA }))).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+    });
+
+    it('CONTROL: a holder of the alpha gate sees the entry in the tree and reads it', async () => {
+        const rest = rig(['alpha_ops']);
+        const tree = await bookTree(rest, book);
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, ['alpha doc']]);
+        const read = await readDoc(rest, { package: ALPHA });
+        expect([read.statusCode, read.body?.item?.label]).toEqual([200, 'alpha doc']);
+    });
+});
+
+describe('the app nav\'s `book` entry counts a page by the doc its book resolved', () => {
+    const rig = (permissionSets: string[]) => setup({
+        books: [gatedManual(ALPHA, 'alpha_gate', 'alpha_ops'), gatedManual(BETA, 'beta_gate', 'beta_ops')],
+        docs: [ALPHA_DOC, BETA_DOC],
+        permissionSets,
+        apps: [ALPHA_BOOK_APP],
+    });
+    const navBooks = (app: any): string[] =>
+        (app?.navigation ?? []).filter((e: any) => e?.type === 'doc').map((e: any) => e.book);
+    const getAlphaApp = (rest: any) => call(rest, '/:type/:name', { type: 'app', name: ALPHA_BOOK_APP.name });
+
+    it('the implicit per-package book whose only page refuses the caller is left out', async () => {
+        expect(navBooks((await getAlphaApp(rig(['beta_ops']))).body?.item)).toEqual([]);
+    });
+
+    it('CONTROL: served to a holder of the gate on its page', async () => {
+        expect(navBooks((await getAlphaApp(rig(['alpha_ops']))).body?.item)).toEqual([ALPHA]);
     });
 });
