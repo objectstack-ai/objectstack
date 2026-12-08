@@ -64,6 +64,24 @@ async function createFirstTimeAdmin(admin: APIRequestContext, tag: string): Prom
   return email;
 }
 
+/**
+ * Clean-up, which never decides the verdict: the backend is throwaway, so a
+ * package left behind costs nothing, while a clean-up error thrown from
+ * `finally` would replace the journey's own result. A reused keep-alive socket
+ * the server has already closed answers ECONNRESET, so one retry on a fresh
+ * request.
+ */
+async function removePackage(admin: APIRequestContext, packageId: string) {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      await admin.delete(`${API}/api/v1/packages/${packageId}`);
+      return;
+    } catch (error) {
+      if (attempt === 2) console.warn(`[workbench-journey] could not remove ${packageId}: ${String(error)}`);
+    }
+  }
+}
+
 async function signIn(page: Page, email: string) {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login(?:\?.*)?$/);
@@ -143,7 +161,7 @@ for (const journey of JOURNEYS) {
         ).toBeVisible();
       } finally {
         await context.close();
-        if (packageId) await request.delete(`${API}/api/v1/packages/${packageId}`);
+        if (packageId) await removePackage(request, packageId);
       }
     });
   });
