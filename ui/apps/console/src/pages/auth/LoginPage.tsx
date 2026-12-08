@@ -550,6 +550,7 @@ export function LoginPage() {
                 registerUrl={offerSignUp && !invitationRedirect && !firstOwner ? registerUrl : undefined}
                 redirect={redirect}
                 emailDelivery={emailDelivery}
+                publicBaseUrl={publicBaseUrl}
               />
               <InvitationLinkHint offer={signUpOffer} />
               {/* The row signs in with email and password: with that sign-in
@@ -559,7 +560,7 @@ export function LoginPage() {
               {devSeedAdmin
                 && authConfig?.emailPassword?.enabled !== false
                 && authConfig?.features?.localSignIn !== 'off' ? (
-                <DevAdminRow seed={devSeedAdmin} emailDelivery={emailDelivery} />
+                <DevAdminRow seed={devSeedAdmin} emailDelivery={emailDelivery} publicBaseUrl={publicBaseUrl} />
               ) : null}
             </>
           )}
@@ -672,7 +673,15 @@ const WrenchIcon = () => (
  * a hidden element. Only the email is shown, as the chip's tooltip. A seed
  * reported without a password gets the row with the email and no chip.
  */
-function DevAdminRow({ seed, emailDelivery }: { seed: DevSeedAdmin; emailDelivery?: boolean }) {
+function DevAdminRow({
+  seed,
+  emailDelivery,
+  publicBaseUrl,
+}: {
+  seed: DevSeedAdmin;
+  emailDelivery?: boolean;
+  publicBaseUrl?: string;
+}) {
   const { t } = useObjectTranslation();
   const { signIn } = useAuth();
   const [pending, setPending] = useState(false);
@@ -797,10 +806,12 @@ function LoginFormCard({
   registerUrl,
   redirect,
   emailDelivery,
+  publicBaseUrl,
 }: {
   registerUrl?: string;
   redirect: string | null;
   emailDelivery?: boolean;
+  publicBaseUrl?: string;
 }) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
