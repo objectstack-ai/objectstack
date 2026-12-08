@@ -76,7 +76,8 @@ describe('the Setup assignment pages are titled with their navigation labels', (
 
   it.each(Object.keys(MENU_LABELS) as Array<keyof typeof MENU_LABELS>)('%s: the page titles read as the menu', (pack) => {
     const expected: Record<string, string> = MENU_LABELS[pack];
-    const titles = packs[pack].setupAssignments as Record<string, string>;
+    // `holders` (row 4) is a nested block, so the pack no longer narrows to a flat string map.
+    const titles: Record<string, unknown> = packs[pack].setupAssignments;
     const actual = Object.fromEntries(Object.keys(expected).map((key) => [key, titles[key]]));
     expect({ pack, ...actual }).toEqual({ pack, ...expected });
   });
