@@ -4317,6 +4317,11 @@ const de = {
       accountDescription: 'Die Sprache der Oberfläche und der Benachrichtigungen und Nachrichten an Sie, wo immer Sie sich anmelden.',
       browserTitle: 'Dieser Browser',
       browserDescription: 'Nur in diesem Browser gespeichert. Andere Browser oder Geräte behalten ihre eigenen Einstellungen.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'Nach der Anmeldung',
+      landingDescription: 'Wo Sie nach der Anmeldung bei dieser Organisation beginnen. Eine von Ihrem Administrator festgelegte Start-App hat Vorrang.',
+      landingWorkbench: 'Arbeitsbereich',
+      landingLastApp: 'Zuletzt verwendete App',
     },
   },
   report: {

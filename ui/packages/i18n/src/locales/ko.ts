@@ -4316,6 +4316,11 @@ const ko = {
       accountDescription: '화면 표시 언어이자 회원님에게 발송되는 알림과 메시지에 사용되는 언어입니다. 어디서 로그인하든 적용됩니다.',
       browserTitle: '이 브라우저',
       browserDescription: '이 브라우저에만 저장됩니다. 다른 브라우저나 기기는 각자의 설정을 사용합니다.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: '로그인 후 시작 화면',
+      landingDescription: '이 조직에 로그인한 뒤 처음 열리는 곳입니다. 관리자가 지정한 기본 앱이 우선합니다.',
+      landingWorkbench: '워크벤치',
+      landingLastApp: '마지막으로 사용한 앱',
     },
   },
   report: {

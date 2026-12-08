@@ -12,6 +12,11 @@
  *    is read-only and says the administrator manages it. A failed read of the
  *    row hides the section: a control that cannot state the current value is
  *    worse than no control.
+ *  - **When you sign in** — where a sign-in starts: the workbench or the app
+ *    used last (objectstack#39887), the person's `ui.landing` preference row,
+ *    which both landing resolvers read after the product's `isDefault` and a
+ *    permission set's `default_on`. Shown only where the person is served the
+ *    workbench: elsewhere the choice could not change where they land.
  *  - **This browser** — the theme and the two inbox announcement switches,
  *    kept in this browser's storage.
  *
@@ -24,7 +29,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { History, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, cn } from '@object-ui/components';
 import {
@@ -32,9 +37,13 @@ import {
   LanguageOptions,
   NotificationPreferencesMenu,
   confirmUnsavedLeave,
+  useLandingPreference,
   useLanguageOptions,
+  useLauncherApps,
+  useMetadata,
   useTheme,
 } from '@object-ui/app-shell';
+import type { LandingPreference } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
 import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter, extractWriteErrorMessage } from '@object-ui/react';
@@ -55,6 +64,7 @@ export function PreferencesPage() {
       {/* The same column as the profile page beside it (`ProfilePage`), so the two read as one app. */}
       <div className="flex flex-col gap-4 sm:gap-6 p-4 sm:p-6 max-w-2xl" data-testid="preferences-body">
         <AccountLanguageCard />
+        <LandingPreferenceCard />
         <BrowserPreferencesCard />
       </div>
     </div>
@@ -173,6 +183,62 @@ function AccountLanguageCard() {
             })}
           </p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The workbench's package id, its address (ADR-0048), as the landing resolvers match it. */
+const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
+
+const LANDINGS = [
+  { value: 'workbench', icon: LayoutGrid, key: 'user.preferencesPage.landingWorkbench', fallback: 'The workbench' },
+  { value: 'last_app', icon: History, key: 'user.preferencesPage.landingLastApp', fallback: 'The app I used last' },
+] as const satisfies ReadonlyArray<{ value: LandingPreference; icon: unknown; key: string; fallback: string }>;
+
+/**
+ * objectstack#39887 — 「登录后进入：工作台 / 上次使用的应用」. No stored
+ * choice reads as "the app I used last": that is where such a person lands
+ * (the last app, then the workbench), so the page shows what is true.
+ */
+function LandingPreferenceCard() {
+  const { t } = useObjectTranslation();
+  const { apps } = useMetadata();
+  const { apps: offered } = useLauncherApps(apps as Array<{ name?: string; _packageId?: string }> | undefined);
+  const { landing, setLanding } = useLandingPreference();
+  if (!offered.some((app) => app?._packageId === WORKBENCH_PACKAGE_ID)) return null;
+  const current: LandingPreference = landing ?? 'last_app';
+  return (
+    <Card data-testid="preferences-landing">
+      <CardHeader>
+        <CardTitle className="text-base sm:text-lg" id="preferences-landing-label">
+          {t('user.preferencesPage.landingTitle', { defaultValue: 'When you sign in' })}
+        </CardTitle>
+        <CardDescription>
+          {t('user.preferencesPage.landingDescription', {
+            defaultValue:
+              'Where you start after signing in to this organization. A landing app your administrator sets comes first.',
+          })}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-2 px-2" role="radiogroup" aria-labelledby="preferences-landing-label">
+          {LANDINGS.map(({ value, icon: Icon, key, fallback }) => (
+            <Button
+              key={value}
+              type="button"
+              variant="outline"
+              role="radio"
+              aria-checked={current === value}
+              className={cn('min-h-11 gap-2 md:min-h-9', current === value && 'border-primary/40 bg-primary/10')}
+              onClick={() => setLanding(value)}
+              data-testid={`preferences-landing-${value}`}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+              {t(key, { defaultValue: fallback })}
+            </Button>
+          ))}
+        </div>
       </CardContent>
     </Card>
   );

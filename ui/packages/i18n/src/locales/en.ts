@@ -5311,6 +5311,11 @@ const en = {
       accountDescription: 'The language of the interface and of the notifications and messages sent to you, wherever you sign in.',
       browserTitle: 'This browser',
       browserDescription: 'Kept in this browser only. Another browser or device keeps its own.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'When you sign in',
+      landingDescription: 'Where you start after signing in to this organization. A landing app your administrator sets comes first.',
+      landingWorkbench: 'The workbench',
+      landingLastApp: 'The app I used last',
     },
   },
   organizations: {

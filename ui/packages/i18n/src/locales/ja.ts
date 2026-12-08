@@ -4319,6 +4319,11 @@ const ja = {
       accountDescription: '画面の表示言語と、あなた宛ての通知やメッセージに使用される言語です。どこでサインインしても適用されます。',
       browserTitle: 'このブラウザー',
       browserDescription: 'このブラウザーにのみ保存されます。ほかのブラウザーや端末ではそれぞれの設定が使われます。',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'サインイン後に開く画面',
+      landingDescription: 'この組織にサインインした後に最初に開く画面です。管理者が指定した既定のアプリが優先されます。',
+      landingWorkbench: 'ワークベンチ',
+      landingLastApp: '前回使ったアプリ',
     },
   },
   report: {

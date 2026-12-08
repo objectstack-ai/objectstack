@@ -4407,6 +4407,11 @@ const pt = {
       accountDescription: 'O idioma da interface e das notificações e mensagens enviadas a você, onde quer que você entre.',
       browserTitle: 'Este navegador',
       browserDescription: 'Guardado somente neste navegador. Outro navegador ou dispositivo guarda as próprias configurações.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'Ao entrar',
+      landingDescription: 'Onde você começa depois de entrar nesta organização. Um app inicial definido pelo seu administrador tem prioridade.',
+      landingWorkbench: 'A área de trabalho',
+      landingLastApp: 'O último app que usei',
     },
   },
   report: {
