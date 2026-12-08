@@ -167,6 +167,9 @@ const RECIPES: Record<string, Recipe> = {
   // [#32872] The object definition `describeObject` reads, handed to the
   // publish gate's passes and rendered to nobody: no engine read, no record.
   servedObjectDefinitionOf: { invoke: (b) => b.servedObjectDefinitionOf('vault'), writesRecords: false },
+  // The same object definition in the caller's locale, read for its labels:
+  // no engine read, no record.
+  localizedObjectDefinitionOf: { invoke: (b) => b.localizedObjectDefinitionOf('vault'), writesRecords: false },
   // [#35137] Field NAMES off the served object definition and the security
   // service's readable answer: no engine read, no record.
   fieldVisibilityOf: { invoke: (b) => b.fieldVisibilityOf('vault'), writesRecords: false },
