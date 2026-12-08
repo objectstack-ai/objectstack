@@ -31,7 +31,7 @@ import { UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS } from './signing-key-read-cache.js
 const BASE = 'http://localhost:3000';
 const SYS = { context: { isSystem: true } } as const;
 
-const ENV_KEYS = ['OS_MCP_SERVER_ENABLED', 'OS_OIDC_PROVIDER_ENABLED', 'OS_SIGNING_KEY_CACHE_TTL_MS'] as const;
+const ENV_KEYS = ['OS_MCP_SERVER_ENABLED', 'OS_OIDC_PROVIDER_ENABLED', 'OS_AUTH_SIGNING_KEY_CACHE_TTL_MS'] as const;
 const savedEnv: Record<string, string | undefined> = {};
 const engines: ObjectQL[] = [];
 

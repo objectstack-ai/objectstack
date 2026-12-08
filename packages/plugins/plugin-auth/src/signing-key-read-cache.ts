@@ -31,7 +31,7 @@
  *    counters read what they read when the entry's read OPENED and no write is
  *    in flight — so a write retires the entry the moment it starts, and a read
  *    that overlapped a write is never stored.
- *  - **(b) The bound.** The deployment knob `OS_SIGNING_KEY_CACHE_TTL_MS`
+ *  - **(b) The bound.** The deployment knob `OS_AUTH_SIGNING_KEY_CACHE_TTL_MS`
  *    ({@link resolveSigningKeyCacheTtlMs}), default
  *    {@link SIGNING_KEY_CACHE_TTL_MS} (one hour): a write this process cannot
  *    see — another node minting its own key, a key row edited or deleted at the
@@ -96,7 +96,7 @@ import type { StoredJwk } from './jwt-key-algorithm.js';
 export const SIGNING_KEY_CACHE_TTL_MS = 3_600_000;
 
 /** The deployment knob for the (b) bound, in milliseconds. Deployment config, never a settings row. */
-export const SIGNING_KEY_CACHE_TTL_ENV = 'OS_SIGNING_KEY_CACHE_TTL_MS';
+export const SIGNING_KEY_CACHE_TTL_ENV = 'OS_AUTH_SIGNING_KEY_CACHE_TTL_MS';
 
 /** Malformed values already warned about, so a rebuilt plugin list does not repeat the line. */
 const warnedMalformedTtl = new Set<string>();

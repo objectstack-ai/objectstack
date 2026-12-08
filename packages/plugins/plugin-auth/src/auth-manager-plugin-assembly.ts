@@ -8,11 +8,11 @@
  * hook, and the once-only report of a JWT signing failure that hook catches —
  * moved out of `auth-manager.ts` whole.
  *
- * A MOVE, not a redesign. Each function below is the body of the
- * `AuthManager` method of the same name as it stood, re-indented one level
- * and otherwise unedited: the same plugins pushed or skipped, the same
- * degraded-feature records, the same algorithm probe and keyring read, the
- * same log lines at the same levels.
+ * It began as a move, not a redesign: each function below was the body of
+ * the `AuthManager` method of the same name, re-indented one level and
+ * otherwise unedited. Since then `buildJwtPlugin` reads the keyring through
+ * `createSigningKeyReader` (#24061) and its `/get-session` guard also retires
+ * the held keyring on a signing failure; the rest is as it was moved.
  *
  * ## How the moved bodies reach the class
  *
@@ -116,8 +116,9 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     // [#24061] The keyring read goes through `createSigningKeyReader` on
     // every host: it holds the rows across requests only while no
     // `sys_jwks` write has passed this engine's middleware since they were
-    // read, and never past the `OS_SIGNING_KEY_CACHE_TTL_MS` bound (one hour
-    // by default; `0` is off) — both halves of the cross-request caching rule (see `signing-key-read-cache.ts`). A miss
+    // read, and never past the `OS_AUTH_SIGNING_KEY_CACHE_TTL_MS` bound
+    // (one hour by default; `0` is off) — both halves of the cross-request
+    // caching rule (see `signing-key-read-cache.ts`). A miss
     // reads exactly what it read before: better-auth's stock read, or, on a
     // host without Ed25519, the host-usable keyring that hides keys this
     // host cannot import (#3585).

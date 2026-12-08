@@ -172,35 +172,35 @@ describe('[#24061] createSigningKeyReader', () => {
   });
 });
 
-describe('the (b) bound is the OS_SIGNING_KEY_CACHE_TTL_MS knob, one hour by default', () => {
+describe('the (b) bound is the OS_AUTH_SIGNING_KEY_CACHE_TTL_MS knob, one hour by default', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
   it('defaults to one hour when the knob is unset or blank', () => {
-    expect(SIGNING_KEY_CACHE_TTL_ENV).toBe('OS_SIGNING_KEY_CACHE_TTL_MS');
+    expect(SIGNING_KEY_CACHE_TTL_ENV).toBe('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS');
     expect(SIGNING_KEY_CACHE_TTL_MS).toBe(3_600_000);
     expect(resolveSigningKeyCacheTtlMs({})).toBe(3_600_000);
-    expect(resolveSigningKeyCacheTtlMs({ OS_SIGNING_KEY_CACHE_TTL_MS: '  ' })).toBe(3_600_000);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '  ' })).toBe(3_600_000);
   });
 
   it('reads a configured number of milliseconds, and 0 as off', () => {
-    expect(resolveSigningKeyCacheTtlMs({ OS_SIGNING_KEY_CACHE_TTL_MS: '600000' })).toBe(600_000);
-    expect(resolveSigningKeyCacheTtlMs({ OS_SIGNING_KEY_CACHE_TTL_MS: '0' })).toBe(0);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '600000' })).toBe(600_000);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '0' })).toBe(0);
   });
 
   it('a malformed value reads as 0 (off) and warns once, naming the knob', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(resolveSigningKeyCacheTtlMs({ OS_SIGNING_KEY_CACHE_TTL_MS: '36OOOOO' })).toBe(0);
-    expect(resolveSigningKeyCacheTtlMs({ OS_SIGNING_KEY_CACHE_TTL_MS: '36OOOOO' })).toBe(0);
-    expect(resolveSigningKeyCacheTtlMs({ OS_SIGNING_KEY_CACHE_TTL_MS: '-1' })).toBe(0);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '36OOOOO' })).toBe(0);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '36OOOOO' })).toBe(0);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '-1' })).toBe(0);
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(String(warn.mock.calls[0]![0])).toContain('OS_SIGNING_KEY_CACHE_TTL_MS');
+    expect(String(warn.mock.calls[0]![0])).toContain('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS');
   });
 
   it('a reader built with no explicit bound holds a keyring for the env-configured bound', async () => {
-    vi.stubEnv('OS_SIGNING_KEY_CACHE_TTL_MS', '1000');
+    vi.stubEnv('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS', '1000');
     const engine = engineWithSeam();
     const { state, ctx } = keyring([{ id: 'k1' }]);
     let now = 1_000_000;
@@ -215,7 +215,7 @@ describe('the (b) bound is the OS_SIGNING_KEY_CACHE_TTL_MS knob, one hour by def
   });
 
   it('with no knob set, a keyring is still held 30 s after it was read, and not past one hour', async () => {
-    vi.stubEnv('OS_SIGNING_KEY_CACHE_TTL_MS', '');
+    vi.stubEnv('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS', '');
     const engine = engineWithSeam();
     const { state, ctx } = keyring([{ id: 'k1' }]);
     let now = 1_000_000;
