@@ -342,8 +342,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  * 346 code-position matches over the tracked JS/TS corpus (recounted on
  * 60d2e0fdf3, objectstack#40122), 22 of them under `ui/` since the objectui
  * import (objectstack#25803). 309 are the bare
- * `selfTest`; the remaining 37 carry compound names over 30 distinct spellings,
- * and they are the rows below. 26 are genuine self-test batteries — the
+ * `selfTest`; the remaining 38 carry compound names over 31 distinct spellings,
+ * and they are the rows below. 27 are genuine self-test batteries — the
  * anchor firing on them is the anchor working. ELEVEN are production code:
  *
  *   scripts/check-self-test-wired.mjs             carriesSelfTest
@@ -399,8 +399,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  *     wider — and it would make the tool's self-scan differ from every other
  *     scan, which is a hazard of its own.
  *
- * ⇒ What ships is neither. The anchor keeps firing on all 37, the mask keeps
- * blanking all 37, and the cost of the eleven accidental ones is MEASURED on
+ * ⇒ What ships is neither. The anchor keeps firing on all 38, the mask keeps
+ * blanking all 38, and the cost of the eleven accidental ones is MEASURED on
  * every run instead of asserted in prose. Silence was the defect; the remedy is
  * noise on the day it starts costing something.
  *
@@ -449,6 +449,8 @@ export const COMPOUND_ANCHOR_LEDGER = [
   ['scripts/check-regen-pending.mjs', 'decisionTableSelfTest', false],
   ['scripts/check-turbo-task-graph.mjs', 'runSelfTest', false],
   ['scripts/check-workspace-manifest-cycles.mjs', 'runSelfTest', false],
+  // #40369: the blocker-grade module's battery, reached only from label-write's `--self-test`. Genuine: its fixture paths are masked.
+  ['scripts/pm/label-write.blocker-grade.mjs', 'blockerGradeSelfTest', false],
   ['ui/scripts/__tests__/helpers/child-verdict.ts', 'selfTestCases', false],
   ['ui/scripts/check-comment-mask-corpus.mjs', 'runSelfTestCases', false],
   ['ui/scripts/check-pre-install-import-graph.mjs', 'runSelfTest', false],
