@@ -3007,6 +3007,19 @@ const en = {
       invalidFormat: '{{setting}} is not in a valid format.',
       invalidFormatHelp: '{{setting}} is not in a valid format. {{help}}',
       invalidFormatPick: 'Choose a value for {{setting}} from the list.',
+      // The Branding logo row's Upload image control (objectstack#39547). The
+      // three `logoRefused*` refuse a pick before upload: not a PNG, JPG, WebP or
+      // SVG by name, over 1 MB, or content that is not the type the name says.
+      // `{{error}}` in `logoUploadFailed` is the upload transport's own message.
+      logoUpload: 'Upload image',
+      logoUploading: 'Uploading…',
+      logoUploadHint: 'PNG, JPG, WebP or SVG, up to 1 MB.',
+      logoUploaded: 'Uploaded. Save to use it as the logo.',
+      logoRefusedType: 'Choose a PNG, JPG, WebP or SVG image.',
+      logoRefusedSize: 'The logo must be at most 1 MB.',
+      logoRefusedContent: 'This file\'s content is not the image type its name says. Choose a PNG, JPG, WebP or SVG image.',
+      logoUploadFailed: 'The image could not be uploaded: {{error}}',
+      logoUploadIncomplete: 'The upload did not finish, so the logo was not changed. Try again.',
     },
     // The first-run checklist at the top of Home (objectstack#30206): what an
     // administrator sets up first, each row's line read from the real setting.
