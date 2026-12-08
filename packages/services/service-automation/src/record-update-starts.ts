@@ -38,7 +38,11 @@ import type { RecordUpdateStart } from '@objectstack/spec/api';
 import { startConditionHolds } from './dag-traversal.js';
 import type { AutomationEngine, FlowTriggerBinding } from './engine.js';
 
-/** The `AutomationEngine` members the preview reads, each typed as the member itself. */
+/**
+ * What the preview reads. `ExtensionsModule` (#38905 item 3) builds it: the
+ * flow-to-trigger bindings and trigger binding are its own, and the rest are
+ * the engine's, read through the module's thunks and forwarding arrows.
+ */
 export interface RecordUpdateStartsHost {
     readonly flows: ReadonlyMap<string, FlowParsed>;
     readonly boundFlowTriggers: ReadonlyMap<string, string>;

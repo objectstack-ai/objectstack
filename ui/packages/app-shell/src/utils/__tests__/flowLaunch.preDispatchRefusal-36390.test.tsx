@@ -157,6 +157,17 @@ describe('a flat approvals refusal shows its top-level userMessage (objectstack#
         expect(shown).toEqual([MARKED]);
     });
 
+    // objectstack#40392 — the 催办 action's throttle refusal is the same dialect:
+    // a 429 whose top-level userMessage names the wait in the submitter's language.
+    it('the remind throttle refusal shows its marked wait, not the English error', async () => {
+        const remind = { name: 'approval_remind', type: 'api', target: '/api/v1/approvals/requests/{id}/remind' } as ActionDef;
+        const waited = '此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。';
+        const body = { code: 'THROTTLED', error: 'a reminder was already sent recently', userMessage: waited };
+        const shown = await toastedBy(remind, async () => apiActionRefusalResult({ status: 429 }, body, 'HTTP 429', 'zh-CN'));
+        expect(shown).toEqual([waited]);
+        expect(apiActionRefusalResult({ status: 429 }, body, 'HTTP 429', 'zh-CN')).toMatchObject({ error: waited, userMessage: waited });
+    });
+
     it('CONTROL: unmarked, or marked blank, the toast reads the error as before', async () => {
         for (const body of [{ code: 'FORBIDDEN', error: ENGLISH }, { code: 'FORBIDDEN', error: ENGLISH, userMessage: ' ' }]) {
             const shown = await toastedBy(ACTION, async () => apiActionRefusalResult({ status: 403 }, body, 'HTTP 403', 'zh-CN'));

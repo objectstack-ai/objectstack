@@ -285,5 +285,6 @@ export const ar: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'المستخدم' },
     sys_organization_detail: { label: 'المؤسسة' },
+    workbench_home: { label: 'الرئيسية' },
   },
 };

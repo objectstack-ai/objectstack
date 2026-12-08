@@ -127,6 +127,7 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { t } from './i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 
 afterEach(() => {
@@ -532,9 +533,10 @@ describe('PermissionMatrixEditPage — every locked control says why (objectstac
   });
 });
 
-describe('PermissionMatrixEditPage — a customizable read-only package keeps the read-only reason (objectstack#39472)', () => {
+describe('PermissionMatrixEditPage — a customizable read-only package gives the copy reason (objectstack#39472)', () => {
   const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en-US');
   const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en-US');
+  const COPY = t('perm.readOnly.customizableHint', 'en-US');
 
   /**
    * Studio's permission-set page inside the All metadata area, whose host
@@ -546,9 +548,9 @@ describe('PermissionMatrixEditPage — a customizable read-only package keeps th
    * Unlike a flow, a base permission set has no in-place customize: only Clone
    * and New similar, which make an editable copy. So the flow designer's
    * customization reason ("your changes are saved as this environment's
-   * customization") would be untrue here, and the matrix keeps the read-only
-   * reason even on a customizable package. Wording of its own is a remainder
-   * of objectstack#39472.
+   * customization") would be untrue here, and "switch to or create a writable
+   * package" is not the advice either: the matrix gives a reason of its own,
+   * that the set stays as installed and "Save as new" makes the editable copy.
    */
   async function renderInArea(host: MetadataAreaHost) {
     clientImpl = makeClient();
@@ -574,16 +576,25 @@ describe('PermissionMatrixEditPage — a customizable read-only package keeps th
   });
   const lockGroup = () => screen.getByTestId('perm-lock-reason');
 
-  it('a customizable read-only package: every locked control keeps the read-only reason, never the customization one', async () => {
+  it('a customizable read-only package: every locked control gives the copy reason, never the customization one', async () => {
     expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
     expect(READ_ONLY).not.toBe('engine.studio.pkg.readonlyHint');
+    expect(COPY).not.toBe('perm.readOnly.customizableHint');
     await renderInArea(area({ pairCreate: true }));
-    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
+    expect(lockGroup()).toHaveAccessibleDescription(COPY);
     const box = screen.getByLabelText('a_account Read');
     expect(box).toBeDisabled();
-    expect(box).toHaveAccessibleDescription(READ_ONLY);
-    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(READ_ONLY);
+    expect(box).toHaveAccessibleDescription(COPY);
+    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(COPY);
     expect(screen.queryByText(CUSTOMIZABLE)).toBeNull();
+  });
+
+  it('the copy reason names the matrix\'s own Save as new action, in both tables', async () => {
+    await loadStudioCatalogue('zh-CN');
+    expect(COPY).toContain(t('perm.clone.action', 'en-US'));
+    const zh = t('perm.readOnly.customizableHint', 'zh-CN');
+    expect(zh).not.toBe(COPY);
+    expect(zh).toContain(t('perm.clone.action', 'zh-CN'));
   });
 
   it('CONTROL: a kernel package, or a walled door, takes no customization: the read-only reason stays', async () => {
@@ -602,5 +613,6 @@ describe('PermissionMatrixEditPage — a customizable read-only package keeps th
     await renderInArea(area({ readOnly: false, pairCreate: true }));
     expect(screen.getByLabelText('a_account Read')).toBeEnabled();
     expect(lockGroup()).not.toHaveAccessibleDescription(CUSTOMIZABLE);
+    expect(lockGroup()).not.toHaveAccessibleDescription(COPY);
   });
 });

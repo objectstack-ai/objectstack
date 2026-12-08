@@ -37,10 +37,17 @@ import {
     type FlowContender,
     type FlowFunctionRegistration,
 } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
+ * member itself, so a renamed or respelled member is a compile error. A member
+ * the extension registries own (#38905 item 3) is typed off `ExtensionsModule`
+ * instead: the provider factories, trigger binding, arming and disarming, and
+ * the triggers and bindings as what its two read accessors answer; that module
+ * calls {@link getFlowRuntimeStates} and the two provider bodies with its own
+ * state, and hands the first the engine's flow map as the read-only view it
+ * holds. Each
  * function takes the `Pick` of the members its own body reads, and the class
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
@@ -53,7 +60,7 @@ import {
  */
 export interface FlowDefinitionsHost {
     readonly functionResolver: AutomationEngine['functionResolver'];
-    readonly connectorProviders: AutomationEngine['connectorProviders'];
+    readonly connectorProviders: ExtensionsModule['connectorProviders'];
     readonly logger: AutomationEngine['logger'];
     readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];
     readonly registrationCheckRefusals: AutomationEngine['registrationCheckRefusals'];
@@ -64,20 +71,20 @@ export interface FlowDefinitionsHost {
     readonly refuseUnderReachingCallers: AutomationEngine['refuseUnderReachingCallers'];
     readonly withdrawFlow: AutomationEngine['withdrawFlow'];
     readonly flowRefusals: AutomationEngine['flowRefusals'];
-    readonly resolveTriggerBinding: AutomationEngine['resolveTriggerBinding'];
+    readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'];
     readonly flowShadowing: AutomationEngine['flowShadowing'];
     readonly describeUnboundReason: AutomationEngine['describeUnboundReason'];
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
-    readonly boundFlowTriggers: AutomationEngine['boundFlowTriggers'];
+    readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
     readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
     readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
     readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
     readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
-    readonly triggers: AutomationEngine['triggers'];
+    readonly triggers: ReturnType<ExtensionsModule['readTriggers']>;
     readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
-    readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
     readonly flowActivationStore: AutomationEngine['flowActivationStore'];
     readonly flowLedgerDisabled: AutomationEngine['flowLedgerDisabled'];
@@ -86,7 +93,7 @@ export interface FlowDefinitionsHost {
     readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
     readonly refuseEnableOntoDisabledSubflow: AutomationEngine['refuseEnableOntoDisabledSubflow'];
     readonly parkedRunsOf: AutomationEngine['parkedRunsOf'];
-    readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
+    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly flowSlotName: AutomationEngine['flowSlotName'];
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly flowSlotKeysOf: AutomationEngine['flowSlotKeysOf'];
@@ -313,7 +320,7 @@ function packageOf(packageId: string | undefined): { packageId?: string } {
 }
 
 /** The body of {@link AutomationEngine.getFlowRuntimeStates}; that method's docblock is its contract. */
-export function getFlowRuntimeStates(this: Pick<FlowDefinitionsHost, 'flows' | 'resolveTriggerBinding' | 'flowShadowing' | 'describeUnboundReason' | 'isFlowEnabled' | 'boundFlowTriggers' | 'flowSlotName' | 'flowSlotPackage'>): FlowRuntimeStateRow[] {
+export function getFlowRuntimeStates(this: Pick<FlowDefinitionsHost, 'resolveTriggerBinding' | 'flowShadowing' | 'describeUnboundReason' | 'isFlowEnabled' | 'boundFlowTriggers' | 'flowSlotName' | 'flowSlotPackage'> & { readonly flows: ReadonlyMap<string, FlowParsed> }): FlowRuntimeStateRow[] {
     return [...this.flows.keys()].map((name) => {
         const resolved = this.resolveTriggerBinding(name);
         // [#11997] Attach the shadowing receipt to the row an admin already

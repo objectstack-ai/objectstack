@@ -78,7 +78,7 @@ import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { Args, Command, Flags } from '@oclif/core';
 import { INSTALL_MODES, customizationBasePackageId, type InstallMode } from '@objectstack/spec/kernel';
-import { printHeader, printKV, printSuccess, printWarning, printError, printStep, isExitSignal } from '../../utils/format.js';
+import { printHeader, printKV, printSuccess, printWarning, printError, printInfo, printStep, isExitSignal } from '../../utils/format.js';
 import { DEFAULT_RUNTIME_INSTALL_URL, runtimeInstallTarget } from '../../utils/runtime-target.js';
 import {
   readSchemaUpgradeRefusal,
@@ -164,6 +164,33 @@ function printPendingSuggestions(pendingSuggestions: unknown): void {
   for (const entry of pending) {
     const from = typeof entry.packageId === 'string' ? ` (suggested by ${entry.packageId})` : '';
     console.log(`    ${String(entry.permissionSet)}${from}`);
+    if (typeof entry.hint === 'string' && entry.hint.trim()) console.log(`      ${entry.hint.trim()}`);
+  }
+}
+
+/**
+ * The managed install answer's `advisories`: each stored computed field whose
+ * existing rows the install or upgrade filled (`stored-expression-filled`,
+ * `info`) or did not finish filling (`stored-expression-fill-incomplete`,
+ * `warning`) — the metadata doors' advisory shape. One line per element, its
+ * rule and `message` verbatim (the field, the rows written and the rows left),
+ * then its `hint`, so an operator who upgrades from the command line reads what
+ * the rows hold without opening the raw answer.
+ *
+ * Printed from the answer only: an answer without the list (no field changed
+ * over rows, or a runtime that predates the key) prints nothing, and nothing is
+ * guessed from the artifact the command sent. A `warning` element prints as a
+ * warning and anything else as information; the install still succeeded.
+ */
+function printInstallAdvisories(advisories: unknown): void {
+  const list: Array<{ rule?: unknown; severity?: unknown; message?: unknown; hint?: unknown }> =
+    Array.isArray(advisories) ? advisories : [];
+  const printable = list.filter((entry) => entry && typeof entry.message === 'string' && entry.message.trim());
+  if (printable.length === 0) return;
+  console.log('');
+  for (const entry of printable) {
+    const rule = typeof entry.rule === 'string' && entry.rule ? `${entry.rule}: ` : '';
+    (entry.severity === 'warning' ? printWarning : printInfo)(`${rule}${String(entry.message).trim()}`);
     if (typeof entry.hint === 'string' && entry.hint.trim()) console.log(`      ${entry.hint.trim()}`);
   }
 }
@@ -663,6 +690,7 @@ export default class PackageInstall extends Command {
       if (data.installedAt) printKV('  Installed', String(data.installedAt));
       if (notHotLoaded && hotLoadError) printKV('  Hot-load error', hotLoadError);
       printWithheldMaps(data.withheldMaps);
+      printInstallAdvisories(data.advisories);
       printPendingSuggestions(data.pendingSuggestions);
       console.log('');
       // #6721: the cache directory is quoted from the RESPONSE, never from a

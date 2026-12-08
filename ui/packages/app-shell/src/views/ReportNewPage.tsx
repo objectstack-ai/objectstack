@@ -31,7 +31,9 @@
  *
  * The first save also adds the report to the menu of its package's one app
  * (objectstack#39530, the rules of a new object's: `addNewReportToAppMenu`),
- * so the app reaches it; a failed add keeps the report and says so.
+ * so the app reaches it; a failed add keeps the report and says so. A report
+ * saved in the app's customization package (a code-defined or installed app)
+ * joins the menu of this page's app (objectstack#40373).
  *
  * @module
  */
@@ -234,9 +236,11 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
       }
       // objectstack#39530 — the saved report joins the menu of its package's
       // one app; a failure keeps the report and says the menu was left as it was.
+      // objectstack#40373 — saved in the customization package of a
+      // code-defined app, it joins the menu of the app this page is in.
       const join = await addNewReportToAppMenu(
         metadataClient as unknown as Parameters<typeof addNewReportToAppMenu>[0],
-        { packageId, reportName: name },
+        { packageId, reportName: name, openedIn: appName ?? null },
         {
           notListed: tStudio('engine.studio.data.appMenu.unreadable', metadataLocale),
           pendingDraft: tStudio('engine.studio.data.appMenu.pendingDraft', metadataLocale),

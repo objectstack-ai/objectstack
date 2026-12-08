@@ -111,4 +111,14 @@ export const ja: TranslationData = {
       description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。',
     },
   },
+  permissions: {
+    blank_member: {
+      label: 'スターターのメンバー',
+      description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。',
+    },
+    blank_staff: {
+      label: 'スターターのスタッフ',
+      description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。',
+    },
+  },
 };

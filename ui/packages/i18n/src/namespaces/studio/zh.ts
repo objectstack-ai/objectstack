@@ -195,6 +195,9 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.readOnly': '只读（该元数据类型没有运行时写入通道）',
   'perm.readOnly.hint':
     '元数据类型注册表对该类型声明 allowEnvironmentOverlay 与 allowRuntimeCreate 均为 false，平台不接受它的任何运行时写入。请修改源工件后重新部署，或由运维启用有文档记载的 OS_METADATA_WRITABLE 逃生阀；它只会开放不由任何包提供的权限集，永远不会开放由包提供的权限集。',
+  // objectstack#39472 — 见 EN 表同键注释。
+  'perm.readOnly.customizableHint':
+    '已安装的权限集 — 保持安装时的样子，不能原地编辑。用「另存为新权限集」可在本环境的定制中建一份可编辑的副本。',
   // objectui#4518 —见 EN 表同键注释：这是服务端的第二道闸门（artifact 层），
   // 与上面的「类型没有写入通道」是两回事：该类型有运行时写入通道，被锁的是「这一个」
   // 由代码包提供的权限集。

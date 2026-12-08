@@ -107,3 +107,72 @@ describe('os package install — prints the pending Everyone suggestions the ins
     });
   });
 });
+
+/**
+ * The managed install answer's `advisories` (the stored-expression fill an
+ * install or upgrade ran over existing rows), printed beside the pending
+ * suggestions: one line per element, its rule and message verbatim, then its
+ * hint. Same harness, same managed answers; an answer without the list prints
+ * none of those lines, and the install still succeeds.
+ */
+const FILL_HINT = 'Each such row is computed when it is next written. To fill them all at once, run '
+  + '`os migrate stored-expressions --object helpdesk_ticket --field age_days --changed --apply` against the database.';
+
+const ADVISORIES = [
+  {
+    rule: 'stored-expression-filled',
+    severity: 'info',
+    where: 'object "helpdesk_ticket" · field "score"',
+    path: 'objects.helpdesk_ticket.fields.score',
+    message: "'helpdesk_ticket.score' computes a new value in the version this install made live, so the platform "
+      + "filled the object's existing rows: 3 rows of 5 written with the value its expression computes; the others already held it.",
+    hint: 'Nothing to do: every row holds what a write of it would store.',
+  },
+  {
+    rule: 'stored-expression-fill-incomplete',
+    severity: 'warning',
+    where: 'object "helpdesk_ticket" · field "age_days"',
+    path: 'objects.helpdesk_ticket.fields.age_days',
+    message: "'helpdesk_ticket.age_days' computes a new value in the version this install made live, and the fill "
+      + "of the object's existing rows did not finish: 1 row written, 2 rows not (2 rows refused the write).",
+    hint: FILL_HINT,
+  },
+];
+
+describe('os package install — prints the stored-expression fill advisories the install answered', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe.each([
+    ['managed, hot-loaded', MANAGED],
+    ['managed, not hot-loaded', MANAGED_NOT_HOT],
+  ] as const)('%s', (_label, data) => {
+    it('prints each advisory: a filled field as information, an unfinished one as a warning, each with its hint', async () => {
+      stubRuntime({ ...data, advisories: ADVISORIES });
+
+      const { out, exit } = await runInstall(['com.example.helpdesk']);
+
+      expect(exit).toBeUndefined();
+      const lines = out.split('\n').map((line) => line.trim());
+      expect(lines).toContainEqual(expect.stringMatching(/^ℹ stored-expression-filled: 'helpdesk_ticket\.score' .*3 rows of 5 written/));
+      expect(lines).toContainEqual(expect.stringMatching(/^⚠ stored-expression-fill-incomplete: 'helpdesk_ticket\.age_days' .*1 row written, 2 rows not/));
+      expect(lines).toContain('Nothing to do: every row holds what a write of it would store.');
+      expect(lines).toContain(FILL_HINT);
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['empty', []],
+    ])('prints no advisory line when the answer\'s list is %s', async (_which, list) => {
+      stubRuntime({ ...data, ...(list === undefined ? {} : { advisories: list }) });
+
+      const { out, exit } = await runInstall(['com.example.helpdesk']);
+
+      expect(exit).toBeUndefined();
+      expect(out).not.toContain('stored-expression-fill');
+      expect(out).not.toContain('os migrate stored-expressions');
+    });
+  });
+});
