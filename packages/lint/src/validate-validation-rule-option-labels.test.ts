@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 import {
+  DISPLAY_RULE_OPTION_LABEL,
   FIELD_RULE_OPTION_LABEL,
   VALIDATION_CONDITION_OPTION_LABEL,
   validateValidationRuleOptionLabels,
@@ -412,7 +413,7 @@ describe('#39722 — a field rule comparing a choice field with an option label'
       }
     });
 
-    it('a `parent.F` read is not judged: it is another object\'s field', () => {
+    it('[#39792] a `parent.F` read on an object with no master_detail field is not judged: nothing binds `parent`', () => {
       const body = fxTicket(note({ readonlyWhen: "parent.priority == 'Urgent'", requiredWhen: "parent.priority != 'Low'" }));
       expect(fieldLabelFindings(atFieldObjectDoor(body).errors)).toEqual([]);
     });
@@ -473,6 +474,299 @@ describe('#39722 — a field rule comparing a choice field with an option label'
     it('another stored object\'s label field rule is never charged to this write', () => {
       const sibling = { ...fxTicket(note({ requiredWhen: "record.priority == 'Urgent'" })), name: 'fx_other' };
       expect(fieldLabelFindings(atFieldObjectDoor(fxTicket({}), [sibling]).errors)).toEqual([]);
+    });
+  });
+});
+
+/**
+ * [#39792] Ruling 7500722162, option A. A display rule (object and field
+ * `uiReadonlyWhen`, `settledWhen`, `fieldGroups[].visibleWhen`, a
+ * `master_detail` field's `inlineColumns[].readonlyWhen` / `.requiredWhen`)
+ * comparing a choice field with an option label is refused as
+ * `display-rule-option-label`; a field rule's `parent.F` is judged against the
+ * header's options under `field-rule-option-label`.
+ *
+ * Measured first, with the real evaluators (reading round, comment
+ * 7498220432): `fieldReadOnlyByHand`, `isDeadlineSettled`, the form section
+ * gate and `resolveFieldRuleState` with the grid's `parent` scope each gave
+ * `false` for the label and `true` for the value; the publish door accepted
+ * every one of them (re-probed at `389b4f9c18` before this change: 0 findings).
+ *
+ * The header (`fx_order`) and the line (`fx_line`) both carry a `status`
+ * field, with DIFFERENT options, so a test proves which object's options each
+ * root reads.
+ */
+describe('#39792 — a display rule, or a field rule\'s parent root, comparing a choice field with an option label', () => {
+  const ORDER = {
+    name: 'fx_order',
+    label: 'Order',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
+    },
+  };
+
+  /** A line of `fx_order`, its own `status` options differing from the header's. */
+  const line = (extra: Record<string, unknown> = {}, fields: Record<string, unknown> = {}, order: Record<string, unknown> = {}) => ({
+    name: 'fx_line',
+    label: 'Line',
+    sharingModel: 'controlled_by_parent',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Closed', value: 'closed' }] },
+      due: { type: 'date', label: 'Due', dueLike: true },
+      note: { type: 'text', label: 'Note', group: 'more' },
+      order: { type: 'master_detail', label: 'Order', reference: 'fx_order', ...order },
+      ...fields,
+    },
+    fieldGroups: [{ key: 'more', label: 'More' }],
+    ...extra,
+  });
+
+  const displayFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
+    fs.filter((f) => f.rule === DISPLAY_RULE_OPTION_LABEL);
+  const fieldFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
+    fs.filter((f) => f.rule === FIELD_RULE_OPTION_LABEL);
+
+  const atDoor = (item: unknown, objects: unknown[] = [ORDER]) =>
+    runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
+
+  /** Every ruled display position, each holding `pred(record root)` or, on the column's requiredWhen, `parentPred`. */
+  const everyPosition = (pred: string, parentPred: string) =>
+    line(
+      { uiReadonlyWhen: pred, fieldGroups: [{ key: 'more', label: 'More', visibleWhen: pred }] },
+      {
+        due: { type: 'date', label: 'Due', dueLike: true, settledWhen: pred },
+        note: { type: 'text', label: 'Note', group: 'more', uiReadonlyWhen: pred },
+      },
+      { inlineColumns: [{ name: 'note', readonlyWhen: pred, requiredWhen: parentPred }] },
+    );
+
+  describe('#39792 — the doors that save objects run the label check on display rules', () => {
+    it('rides the #39441 entry: on the object and object_extension publish doors, and on all three CLI commands', () => {
+      for (const type of ['object', 'object_extension']) {
+        expect(runtimeAuthoringRulesFor(type).map((r) => r.name)).toContain('validateValidationRuleOptionLabels');
+      }
+      for (const command of ['build', 'validate', 'lint'] as const) {
+        const stack = { objects: [ORDER, line({ uiReadonlyWhen: "record.status == 'Closed'" })] };
+        expect(displayFindings(runAuthoringRules(command, { normalized: stack, parsed: stack })), command).toHaveLength(1);
+      }
+    });
+
+    it('⭐ each ruled position comparing a choice field with an option label is REFUSED at the object door, naming the value', () => {
+      const result = atDoor(everyPosition("record.status == 'Closed'", "parent.status == 'Draft'"));
+
+      const errs = displayFindings(result.errors);
+      expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+        ["object 'fx_line' uiReadonlyWhen", 'objects.fx_line.uiReadonlyWhen'],
+        ["object 'fx_line' · field group 'more' visibleWhen", 'objects.fx_line.fieldGroups[0].visibleWhen'],
+        ["object 'fx_line' · field 'due' settledWhen", 'objects.fx_line.fields.due.settledWhen'],
+        ["object 'fx_line' · field 'note' uiReadonlyWhen", 'objects.fx_line.fields.note.uiReadonlyWhen'],
+        ["object 'fx_line' · field 'order' · column 'note' readonlyWhen", 'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen'],
+        ["object 'fx_line' · field 'order' · column 'note' requiredWhen", 'objects.fx_line.fields.order.inlineColumns[0].requiredWhen'],
+      ]);
+      for (const f of errs) expect(f.severity).toBe('error');
+      // The record root reads the line's own options; the parent root the header's.
+      for (const f of errs.slice(0, 5)) {
+        expect(f.message).toContain("compares 'fx_line.status' with 'Closed'");
+        expect(f.hint).toBe("Compare with the option's value: write 'closed' in place of 'Closed'");
+      }
+      expect(errs[5]!.message).toContain("compares 'fx_order.status' (the header record, read as `parent`) with 'Draft'");
+      expect(errs[5]!.hint).toBe("Compare with the option's value: write 'draft' in place of 'Draft'");
+      // Each slot names what the label does to it.
+      expect(errs[0]!.message).toContain('no field is ever locked by hand');
+      expect(errs[1]!.message).toContain('the group is never shown');
+      expect(errs[2]!.message).toContain('the deadline never settles');
+      expect(errs[3]!.message).toContain('the field is never locked by hand');
+      expect(errs[4]!.message).toContain('the cell is never read-only');
+      expect(errs[5]!.message).toContain('the cell is never flagged required');
+    });
+
+    it('the VALUE comparand saves, in every ruled position', () => {
+      const result = atDoor(everyPosition("record.status == 'closed'", "parent.status == 'draft'"));
+      expect(displayFindings(result.errors), dump(result)).toEqual([]);
+      expect(fieldFindings(result.errors)).toEqual([]);
+    });
+
+    it('⭐ the negated comparands are refused with the opposite consequence named', () => {
+      const errs = displayFindings(atDoor(everyPosition("!(record.status in ['Closed'])", "parent.status != 'Draft'")).errors);
+      expect(errs.map((f) => f.message.split('and with `!=` or a negated `in` ')[1])).toEqual([
+        'every field of every record is locked by hand',
+        'it is shown on every record',
+        'it is settled on every record, so none ever shows overdue',
+        'it is locked by hand on every record',
+        'it is read-only on every row',
+        'it is flagged required on every row',
+      ]);
+    });
+
+    it('the build refuses the same display rule with the door\'s finding (rule, location, message, hint)', () => {
+      const body = line({ uiReadonlyWhen: "record.status == 'Open'" });
+      const door = displayFindings(atDoor(body).errors);
+      expect(door).toHaveLength(1);
+      const stack = { objects: [ORDER, body] };
+      expect(displayFindings(runAuthoringRules('build', { normalized: stack, parsed: stack }))).toEqual(door);
+    });
+
+    it('a display finding never carries the field-rule id, and a field-rule finding never this one', () => {
+      const body = line({ uiReadonlyWhen: "record.status == 'Open'" }, { note: { type: 'text', label: 'Note', readonlyWhen: "record.status == 'Open'" } });
+      const ids = validateValidationRuleOptionLabels({ objects: [ORDER, body] }).map((f) => `${f.rule} ${f.path}`);
+      expect(ids).toEqual([
+        `${FIELD_RULE_OPTION_LABEL} objects.fx_line.fields.note.readonlyWhen`,
+        `${DISPLAY_RULE_OPTION_LABEL} objects.fx_line.uiReadonlyWhen`,
+      ]);
+    });
+  });
+
+  describe('#39792 — which object\'s options each root reads', () => {
+    it('⭐ a line-grid column\'s `parent.F` reads the HEADER\'s options, its `record.F` the line\'s own', () => {
+      const columns = [
+        { name: 'a', readonlyWhen: "parent.status == 'Confirmed'" }, // header label: refused
+        { name: 'b', readonlyWhen: "parent.status == 'Open'" }, // the LINE's label, not the header's: neither label nor value there
+        { name: 'c', readonlyWhen: "record.status == 'Confirmed'" }, // the HEADER's label, not the line's
+        { name: 'd', requiredWhen: "record.status in ['Open', 'closed']" }, // the line's label beside a value
+      ];
+      const errs = displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, line({}, {}, { inlineColumns: columns })] }));
+      expect(errs.map((f) => [f.path, f.hint])).toEqual([
+        ['objects.fx_line.fields.order.inlineColumns[0].readonlyWhen', "Compare with the option's value: write 'confirmed' in place of 'Confirmed'"],
+        ['objects.fx_line.fields.order.inlineColumns[3].requiredWhen', "Compare with the option's value: write 'open' in place of 'Open'"],
+      ]);
+    });
+
+    it('⭐ a field rule\'s `parent.F` on a line is refused against the header\'s options, under the field-rule id', () => {
+      const body = line({}, {
+        note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'", requiredWhen: "parent.status != 'Draft'" },
+        memo: { type: 'text', label: 'Memo', visibleWhen: "parent.status == 'Open'", readonlyWhen: "record.status == 'Draft'" },
+      });
+      const result = atDoor(body);
+      const errs = fieldFindings(result.errors);
+      expect(errs.map((f) => [f.path, f.hint]), dump(result)).toEqual([
+        ['objects.fx_line.fields.note.requiredWhen', "Compare with the option's value: write 'draft' in place of 'Draft'"],
+        ['objects.fx_line.fields.note.readonlyWhen', "Compare with the option's value: write 'confirmed' in place of 'Confirmed'"],
+      ]);
+      expect(errs[0]!.message).toContain("compares 'fx_order.status' (the header record, read as `parent`) with 'Draft'");
+      expect(errs[0]!.message).toContain('it is required on every write');
+      expect(errs[1]!.message).toContain('the field is never locked');
+      // The value saves.
+      const fixed = line({}, { note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'confirmed'" } });
+      expect(fieldFindings(atDoor(fixed).errors)).toEqual([]);
+    });
+
+    it('a field rule\'s `parent.F` on an object with TWO master_detail fields is not judged: no single header', () => {
+      const body = line({}, {
+        other: { type: 'master_detail', label: 'Other', reference: 'fx_order' },
+        note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" },
+      });
+      expect(fieldFindings(validateValidationRuleOptionLabels({ objects: [ORDER, body] }))).toEqual([]);
+    });
+
+    it('a `parent.F` whose header is not in hand (a lookup, or a header the stack does not carry) is not judged', () => {
+      const lookup = line({}, {
+        order: { type: 'lookup', label: 'Order', reference: 'fx_order', inlineColumns: [{ name: 'note', readonlyWhen: "parent.status == 'Confirmed'" }] },
+        note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" },
+      });
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, lookup] })).toEqual([]);
+      const orphan = line({}, { note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" } }, {
+        inlineColumns: [{ name: 'note', readonlyWhen: "parent.status == 'Confirmed'" }],
+      });
+      expect(validateValidationRuleOptionLabels({ objects: [orphan] })).toEqual([]);
+    });
+  });
+
+  describe('#39792 — object extensions', () => {
+    it('⭐ an object_extension publish whose field group compares the target\'s choice field with a label is REFUSED at the entry', () => {
+      const entry = { extend: 'fx_line', fieldGroups: [{ key: 'extra', label: 'Extra', visibleWhen: "record.status != 'Open'" }] };
+      const result = runRuntimeAuthoringRules({ type: 'object_extension', item: entry, context: { objects: [ORDER, line()] } });
+      const errs = displayFindings(result.errors);
+      expect(errs, dump(result)).toHaveLength(1);
+      expect(errs[0]).toMatchObject({
+        severity: 'error',
+        rule: DISPLAY_RULE_OPTION_LABEL,
+        where: "object 'fx_line' · objectExtensions[0] · field group 'extra' visibleWhen",
+        path: 'objectExtensions[0].fieldGroups[0].visibleWhen',
+      });
+      expect(errs[0]!.message).toContain('it is shown on every record');
+      expect(errs[0]!.hint).toContain("write 'open' in place of 'Open'");
+
+      const fixed = { extend: 'fx_line', fieldGroups: [{ key: 'extra', label: 'Extra', visibleWhen: "record.status != 'open'" }] };
+      expect(displayFindings(runRuntimeAuthoringRules({ type: 'object_extension', item: fixed, context: { objects: [ORDER, line()] } }).errors)).toEqual([]);
+    });
+
+    it('a field an extension adds is judged in its uiReadonlyWhen and settledWhen at the entry', () => {
+      const entry = {
+        extend: 'fx_line',
+        fields: {
+          remind: { type: 'date', label: 'Remind', dueLike: true, settledWhen: "record.status == 'Closed'", uiReadonlyWhen: "previous.status == 'Closed'" },
+        },
+      };
+      const result = runRuntimeAuthoringRules({ type: 'object_extension', item: entry, context: { objects: [ORDER, line()] } });
+      expect(displayFindings(result.errors).map((f) => f.path), dump(result)).toEqual([
+        'objectExtensions[0].fields.remind.uiReadonlyWhen',
+        'objectExtensions[0].fields.remind.settledWhen',
+      ]);
+    });
+
+    it('an extension write is not charged with a label the target\'s own stored display rule carries', () => {
+      const entry = { extend: 'fx_line', fieldGroups: [{ key: 'extra', label: 'Extra', visibleWhen: "record.status == 'open'" }] };
+      const stored = line({ uiReadonlyWhen: "record.status == 'Closed'" });
+      const result = runRuntimeAuthoringRules({ type: 'object_extension', item: entry, context: { objects: [ORDER, stored] } });
+      expect(displayFindings(result.errors), dump(result)).toEqual([]);
+    });
+  });
+
+  describe('#39792 — what is not judged', () => {
+    it('a readonly choice field, a picklist-bound one, a label that is also a value and a non-CEL dialect are not judged', () => {
+      const body = line(
+        {
+          uiReadonlyWhen: "record.stage == 'Done'",
+          fieldGroups: [{ key: 'more', label: 'More', visibleWhen: "record.region == 'North'" }],
+        },
+        {
+          stage: { type: 'select', label: 'Stage', readonly: true, options: [{ label: 'Done', value: 'done' }] },
+          region: { type: 'select', label: 'Region', picklist: 'regions', options: [{ label: 'North', value: 'north' }] },
+          tier: { type: 'radio', label: 'Tier', options: [{ label: 'gold', value: 'silver' }, { label: 'Silver', value: 'gold' }] },
+          due: { type: 'date', label: 'Due', dueLike: true, settledWhen: "record.tier == 'gold'" },
+          note: { type: 'text', label: 'Note', group: 'more', uiReadonlyWhen: { dialect: 'js', source: "record.status == 'Closed'" } },
+        },
+      );
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, body] }))).toEqual([]);
+    });
+
+    it('a field two object extensions both declare (a tie) is not judged in a display rule', () => {
+      const tier = { type: 'select', label: 'Tier', options: [{ label: 'Gold', value: 'gold' }] };
+      const ext = { extend: 'fx_line', fields: { tier } };
+      const stack = {
+        objects: [ORDER, line({ uiReadonlyWhen: "record.tier == 'Gold'" })],
+        packages: [{ manifest: { objectExtensions: [ext] } }, { manifest: { objectExtensions: [ext] } }],
+      };
+      expect(displayFindings(validateValidationRuleOptionLabels(stack))).toEqual([]);
+      // Control: one extension declaring it, so the field is in hand and the label is refused.
+      const once = { ...stack, packages: [{ manifest: { objectExtensions: [ext] } }] };
+      expect(displayFindings(validateValidationRuleOptionLabels(once)).map((f) => f.path)).toEqual(['objects.fx_line.uiReadonlyWhen']);
+    });
+
+    it('a list view\'s conditionalFormatting and a field\'s own conditionalFormatting are not judged (not ruled; no reader)', () => {
+      const body = line(
+        { listViews: { all: { label: 'All', conditionalFormatting: [{ condition: "record.status == 'Closed'", style: { color: 'red' } }] } } },
+        { note: { type: 'text', label: 'Note', group: 'more', conditionalFormatting: [{ condition: "record.status == 'Closed'", style: { color: 'red' } }] } },
+      );
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
+    });
+  });
+
+  describe('#39792 — a stored object the publish door already holds', () => {
+    it('a re-publish that leaves the label display rule unchanged is judged; writing the value republishes clean', () => {
+      const stored = line({ uiReadonlyWhen: "record.status == 'Closed'" });
+      const relabelled = { ...line({ uiReadonlyWhen: "record.status == 'Closed'" }), label: 'Order Line' };
+      expect(displayFindings(atDoor(relabelled, [ORDER, stored]).errors)).toHaveLength(1);
+      const fixed = { ...line({ uiReadonlyWhen: "record.status == 'closed'" }), label: 'Order Line' };
+      expect(displayFindings(atDoor(fixed, [ORDER, stored]).errors)).toEqual([]);
+    });
+
+    it('another stored object\'s label display rule is never charged to this write', () => {
+      const sibling = { ...line({ uiReadonlyWhen: "record.status == 'Closed'" }), name: 'fx_other' };
+      expect(displayFindings(atDoor(line(), [ORDER, sibling]).errors)).toEqual([]);
     });
   });
 });
