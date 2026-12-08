@@ -30,12 +30,12 @@
 import { isTenantAuthored } from '@objectstack/metadata-core';
 import type { ProtocolHost } from './protocol-host.js';
 
-/** The registry members this module reads and writes. */
+/** The engine's registry, as this module reads and writes it (its registration is the hydrator's own call, untyped there too). */
 export interface LeftoverDocRegistry {
+    readonly [member: string]: any;
     getItem?(type: string, name: string): unknown;
     packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined;
     removeRuntimeShadow?(type: string, name: string): boolean;
-    registerItem?(type: string, item: unknown, keyField: 'name'): void;
     recordRestoreOnRefusal?(key: string, capture: () => () => void): void;
     onPackageInstalled?(listener: (packageId: string) => void): () => void;
     onPackageEnabled?(listener: (packageId: string) => void): () => void;
@@ -114,8 +114,10 @@ function healLeftoverDocRows(registry: LeftoverDocRegistry, records: Map<string,
             continue;
         }
         if (!declinesLeftoverDocRow(record.host, registry, name, record.data)) continue;
+        // Inside a registration run another caller opened (an artifact's
+        // packages), a later member's refusal puts the entry back with the rest.
         registry.recordRestoreOnRefusal?.(`leftoverDocRow\u0000${name}`, () => () => {
-            if (registry.getItem?.('doc', name) !== sitting) registry.registerItem?.('doc', sitting, 'name');
+            if (registry.getItem?.('doc', name) !== sitting) registry.registerItem('doc', sitting, 'name');
         });
         if (registry.removeRuntimeShadow?.('doc', name)) records.delete(name);
     }
