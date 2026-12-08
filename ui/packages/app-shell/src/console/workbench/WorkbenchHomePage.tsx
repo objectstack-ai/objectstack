@@ -10,7 +10,9 @@
  * 1. the greeting and the line summing up what is waiting (`HomeGreeting`);
  * 2. the ask-AI slot (`WorkbenchAskSlot`), the full width of the page;
  * 3. the app Dock (`WorkbenchAppDock`): one untitled row of the person's
- *    product apps, then 「All apps」;
+ *    product apps, then 「All apps」; on a phone (below 768 px) the same apps
+ *    as a four-by-two grid right under the greeting, above the ask-AI slot,
+ *    「All apps」 its last cell (objectstack#39886);
  * 4. then one column, the full width of the page: 「Today」, three columns —
  *    「My tasks」 (`WorkbenchTaskColumn`), 「Awaiting approval」 and
  *    「Notifications」 (the bell's shared read, `useHomeInbox`); on a phone
@@ -127,9 +129,14 @@ export function WorkbenchHomePage() {
             t={t}
           />
 
+          {/* A phone: greeting → the Dock as a grid → the rest
+              (objectstack#39886). From 768 px up the Dock is one row under
+              the ask-AI slot. */}
+          {phone && <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} layout="grid" />}
+
           <WorkbenchAskSlot tasks={tasks} />
 
-          <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} />
+          {!phone && <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} />}
 
           <div className="@container flex min-w-0 flex-col gap-6" data-testid="workbench-main">
             <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
