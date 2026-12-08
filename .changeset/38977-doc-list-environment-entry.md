@@ -1,5 +1,6 @@
 ---
 '@objectstack/metadata-protocol': patch
+'@objectstack/runtime': patch
 ---
 
 fix(metadata-protocol): the doc list lists the environment's own doc beside the packages that ship its name
@@ -13,3 +14,8 @@ Metadata-protocol: none
   `_packageVersion`, and its own `_provenance`, as the by-name read serves it.
 - Each package's doc of the name keeps its own body and envelope in the same list. A list scoped to a package
   (`?package=X`) is unchanged, and every other type keeps leaving such an entry out.
+- The MCP docs tool `read_package_doc`, called with no `package`, now answers the environment's own page of a name
+  that one or more installed apps also ship, as `GET /api/v1/meta/doc/NAME` does; before, it answered the app's page
+  beside one app and refused with a 400 beside two. With no environment page, a name two or more apps ship is still
+  refused until `package` names one, and the refusal names only those apps. A search hit for the environment's page
+  reads back as that page.
