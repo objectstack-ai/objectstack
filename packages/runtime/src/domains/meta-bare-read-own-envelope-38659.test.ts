@@ -48,17 +48,22 @@ const BETA = 'com.qa.beta';
 const NAME = 'shared_doc';
 const labelOf = (id: string) => `${id.split('.').pop()} doc`;
 
-/** One package body; it ships the doc only when `ships` names it. */
-const docBodyOf = (ships: readonly string[]) => (id: string) => ({
+/** One package body; it ships the doc only when `ships` names it, and the books `books` gives it. */
+const docBodyOf = (ships: readonly string[], books: Readonly<Record<string, unknown[]>> = {}) => (id: string) => ({
     manifest: {
         id, name: id.split('.').pop(), namespace: id.split('.').pop(), version: '1.0.0', type: 'app',
         docs: ships.includes(id) ? [{ name: NAME, label: labelOf(id), content: `# ${id.split('.').pop()}` }] : [],
+        ...(books[id] ? { books: books[id] } : {}),
     },
 });
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; root: string }
 
-async function bootArtifactKernel(order: readonly string[], ships: readonly string[]): Promise<Booted> {
+async function bootArtifactKernel(
+    order: readonly string[],
+    ships: readonly string[],
+    books: Readonly<Record<string, unknown[]>> = {},
+): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const root = mkdtempSync(join(tmpdir(), 'os-meta-bare-read-envelope-'));
     const engine = new ObjectQL();
@@ -67,7 +72,7 @@ async function bootArtifactKernel(order: readonly string[], ships: readonly stri
     writeFileSync(artifact, JSON.stringify({
         manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
         objects: [], views: [], apps: [], flows: [], requires: [],
-        packages: order.map(docBodyOf(ships)),
+        packages: order.map(docBodyOf(ships, books)),
     }));
     await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
@@ -544,5 +549,61 @@ describe.each([
             for (const holder of ships) expect(message).toContain(holder);
             expect(message).not.toContain('(none)');
         }
+    });
+});
+
+// [#38977, ruling 7511624561 on ADR-0046 §6.2.1 / ADR-0048 §3.3] The book tree
+// reads the same doc list, so beside the environment's entry a book of a
+// package that ships the name shows that package's own doc: its pinned page
+// keeps the package's label and its implicit book lists the name once. A
+// package that ships no doc of the name still gets the entry in its implicit
+// book, as every package-less doc does.
+//
+// FROM (b0f81eac, this rig, measured): the pinned page read the entry's label
+// and the holder's implicit book listed the name twice.
+describe.each([
+    { cell: 'one holder', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'two holders', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the book tree shows a package\'s own doc beside the environment\'s entry: $cell', ({ order, ships }) => {
+    const MANUAL = 'alpha_manual';
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships, {
+            [ALPHA]: [{ name: MANUAL, label: 'Alpha manual', audience: 'org', groups: [{ key: 'start', label: 'Start', pages: [NAME] }] }],
+        });
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    async function treeOf(name: string) {
+        const path = `/meta/book/${name}/tree`;
+        const dispatcher = new HttpDispatcher(booted!.kernel as any, undefined, { enforceProjectMembership: false });
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+        const out: any = await dispatcher.dispatch('GET', path, {}, {}, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1');
+        const tree = out.response?.body?.data ?? out.response?.body;
+        return [out.response?.status, Object.fromEntries((tree?.groups ?? []).map((g: any) => [g.key, g.entries.map((e: any) => e.label)]))];
+    }
+
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: each holder\'s book shows its own doc; a non-holder\'s implicit book shows the entry', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
+            for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
+            if (!ships.includes(BETA)) expect(await treeOf(BETA)).toEqual([200, { all: [label] }]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): the same trees', async () => {
+        expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
+        for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
     });
 });
