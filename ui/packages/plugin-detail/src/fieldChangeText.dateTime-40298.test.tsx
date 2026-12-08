@@ -118,6 +118,26 @@ describe('a date or datetime change reads as the record page reads the field (ob
     expect(read.old).toBe('next week');
   });
 
+  // The record page's audit history hands sides it already wrote for the
+  // reader (`formatAuditValue`). Re-read through `Date`, `4.3.2020` (4 March
+  // in de-CH) would become 3 April.
+  for (const [locale, from, to] of [
+    ['de-CH', '3.3.2020', '4.3.2020'],
+    ['en-US', '3/3/2020', '3/4/2020'],
+  ] as const) {
+    it(`a side its caller already wrote for the reader stays as written, in ${locale}`, () => {
+      const change = {
+        field: 'due_date',
+        fieldLabel: 'Due date',
+        oldValue: from,
+        newValue: to,
+        oldDisplayValue: from,
+        newDisplayValue: to,
+      };
+      expect(sides(locale, change)).toEqual({ old: from, new: to });
+    });
+  }
+
   it('CONTROL: a text field holding an ISO-looking string keeps it verbatim', () => {
     const read = sides('zh-CN', servedChange('subject', 'draft', '2026-12-08T02:44:57.206Z'));
     expect(read.new).toBe('2026-12-08T02:44:57.206Z');

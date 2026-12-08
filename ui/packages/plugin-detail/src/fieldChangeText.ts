@@ -15,6 +15,15 @@ import type { ActivityFieldChange } from './renderers/recordActivityFeed';
 import { fieldValuePlainText } from './renderers/fieldValuePlainText';
 import { useDetailTranslation } from './useDetailTranslation';
 
+/**
+ * A `date` / `datetime` side as the server stores it: an ISO date, or an ISO
+ * date and time. Only that shape is re-drawn. A side its caller already wrote
+ * for the reader (the record page's audit history hands `4.3.2020` in `de-CH`)
+ * stays as written: `Date`'s parser reads such text month-first, so it would
+ * name another day.
+ */
+const STORED_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})/;
+
 interface ObjectSchemaFields {
   fields?: Record<string, { label?: unknown; type?: unknown; options?: Array<{ value?: unknown; label?: unknown }> }>;
 }
@@ -33,8 +42,9 @@ interface ObjectSchemaFields {
  *   `markdown` / `html` / `richtext` value by its plain text
  *   (`fieldValuePlainText`, objectstack#40112), a `date` / `datetime` value by
  *   the face the record page's own cell draws it with in the display locale
- *   (`formatDate` with the year, `formatDateTime` compact; served text that
- *   does not parse stays as served), anything else by its served text.
+ *   (`formatDate` with the year, `formatDateTime` compact; a side that is not
+ *   a stored ISO value, {@link STORED_DATE_SHAPE}, stays as served), anything
+ *   else by its served text.
  * - A whole line, `Label: old → new` with an empty side as the pack's word for
  *   empty: the record page's stream entry and the workbench home feed draw a
  *   change with this one composition. `fitSide` cuts a non-empty side for a
@@ -70,7 +80,7 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
       const type = fields?.[change.field]?.type;
       if (type === 'date' || type === 'datetime') {
         const served = display !== undefined && display !== '' ? display : value;
-        const readable = (typeof served === 'string' && served !== '') || typeof served === 'number';
+        const readable = (typeof served === 'string' && STORED_DATE_SHAPE.test(served)) || typeof served === 'number';
         if (readable && !isNaN(toDisplayDate(served).getTime())) {
           // The record page section's faces: a date with its year, a datetime compact.
           return type === 'date'
