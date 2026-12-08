@@ -266,12 +266,13 @@ describe('the row constructor keeps what `mapActivityRows` used to do inline', (
   });
 });
 
-describe('a person\'s own profile edits are not organization activity', () => {
-  // The measured lines were the owner's own profile edits on the workbench
+describe('a person\'s own preference edits are not organization activity', () => {
+  // The measured lines were the owner's own preference edits on the workbench
   // feed: 「Profile Image：Empty → /api/v1/storage/files/…」 and
-  // 「Locale：Empty → en」. The bell and Home read org activity; what a person
-  // sets on their own `sys_user` row is theirs. The audit rows stay at rest
-  // (the record page and Setup still read them); only these surfaces decline.
+  // 「Locale：Empty → en」. The bell and Home read org activity; a person's
+  // picture and language are theirs. A self-edit that changes anything else (a
+  // rename) is still organization activity. The audit rows stay at rest (the
+  // record page and Setup still read them); only these surfaces decline.
   const ownEdit = {
     id: 'a1',
     type: 'updated',
@@ -284,11 +285,34 @@ describe('a person\'s own profile edits are not organization activity', () => {
     metadata: JSON.stringify({ old: { image: null }, new: { image: '/api/v1/storage/files/3050b652' } }),
   };
 
-  it('declines an update a person made to their own user record', () => {
+  it('declines an update a person made to their own picture or language', () => {
     expect(activityRowToActivityItem(ownEdit)).toBeNull();
     expect(
       activityRowToActivityItem({ ...ownEdit, id: 'a2', summary: 'Locale: ∅ → en', metadata: JSON.stringify({ old: { locale: null }, new: { locale: 'en' } }) }),
     ).toBeNull();
+    expect(
+      activityRowToActivityItem({
+        ...ownEdit,
+        id: 'a3',
+        metadata: JSON.stringify({ old: { image: null, locale: null }, new: { image: '/api/v1/storage/files/3050b652', locale: 'en' } }),
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps a person renaming themselves, alone or beside a preference', () => {
+    const rename = { ...ownEdit, id: 'a4', summary: 'Name: Jack → Jack Ma', metadata: JSON.stringify({ old: { name: 'Jack' }, new: { name: 'Jack Ma' } }) };
+    expect(activityRowToActivityItem(rename)?.id).toBe('a4');
+    expect(
+      activityRowToActivityItem({
+        ...rename,
+        metadata: JSON.stringify({ old: { name: 'Jack', image: null }, new: { name: 'Jack Ma', image: '/api/v1/storage/files/3050b652' } }),
+      })?.id,
+    ).toBe('a4');
+  });
+
+  it('keeps an own update whose recorded change cannot be read', () => {
+    expect(activityRowToActivityItem({ ...ownEdit, metadata: undefined })?.id).toBe('a1');
+    expect(activityRowToActivityItem({ ...ownEdit, metadata: 'not json' })?.id).toBe('a1');
   });
 
   it('keeps an administrator\'s edit of another person\'s user record', () => {

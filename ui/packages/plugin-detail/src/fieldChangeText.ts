@@ -7,6 +7,8 @@
  */
 
 import * as React from 'react';
+import { formatDate, formatDateTime, toDisplayDate } from '@object-ui/core';
+import { useDisplayLocale } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import type { FieldChangeEntry } from '@object-ui/types';
 import type { ActivityFieldChange } from './renderers/recordActivityFeed';
@@ -29,8 +31,10 @@ interface ObjectSchemaFields {
  *   the reader's language (the served text, the label the writer read, when
  *   the field declares none for it), a yes/no by the pack's word, a
  *   `markdown` / `html` / `richtext` value by its plain text
- *   (`fieldValuePlainText`, objectstack#40112), anything else by its served
- *   text.
+ *   (`fieldValuePlainText`, objectstack#40112), a `date` / `datetime` value by
+ *   the face the record page's own cell draws it with in the display locale
+ *   (`formatDate` with the year, `formatDateTime` compact; served text that
+ *   does not parse stays as served), anything else by its served text.
  * - A whole line, `Label: old → new` with an empty side as the pack's word for
  *   empty: the record page's stream entry and the workbench home feed draw a
  *   change with this one composition. `fitSide` cuts a non-empty side for a
@@ -39,6 +43,7 @@ interface ObjectSchemaFields {
 export function useFieldChangeWording(objectName: string | undefined, objectSchema: unknown) {
   const { t } = useDetailTranslation();
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
+  const locale = useDisplayLocale();
   const fields = (objectSchema as ObjectSchemaFields | undefined)?.fields;
 
   const labelOfField = React.useCallback(
@@ -62,6 +67,17 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
         const authored = typeof declared?.label === 'string' && declared.label ? declared.label : (display ?? option);
         return objectName ? fieldOptionLabel(objectName, change.field, option, authored) : authored;
       }
+      const type = fields?.[change.field]?.type;
+      if (type === 'date' || type === 'datetime') {
+        const served = display !== undefined && display !== '' ? display : value;
+        const readable = (typeof served === 'string' && served !== '') || typeof served === 'number';
+        if (readable && !isNaN(toDisplayDate(served).getTime())) {
+          // The record page section's faces: a date with its year, a datetime compact.
+          return type === 'date'
+            ? formatDate(served, undefined, { locale, alwaysShowYear: true })
+            : formatDateTime(served, { style: 'compact', locale });
+        }
+      }
       if (display !== undefined && display !== '') {
         const text = fieldValuePlainText(display, fields?.[change.field]?.type);
         return text === '' ? null : text;
@@ -73,7 +89,7 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
       const text = fieldValuePlainText(String(value), fields?.[change.field]?.type);
       return text === '' ? null : text;
     },
-    [objectName, fields, fieldOptionLabel, t],
+    [objectName, fields, fieldOptionLabel, locale, t],
   );
 
   const changeLineText = React.useCallback(
