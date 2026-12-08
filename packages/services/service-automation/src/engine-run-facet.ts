@@ -53,6 +53,7 @@ import { childFlowStartRefusal } from './child-flow-start-admission.js';
 import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './engine-signals.js';
 import { type SuspendedRun, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
+import type { DispatchModule } from './engine-dispatch.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link RunFacet} read — every one
@@ -84,7 +85,7 @@ export interface RunHost {
     readonly logger: AutomationEngine['logger'];
     readonly maxLogSize: AutomationEngine['maxLogSize'];
     readonly nextRunId: AutomationEngine['nextRunId'];
-    readonly noteRunStarted: AutomationEngine['noteRunStarted'];
+    readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
     readonly watchLateBranches: AutomationEngine['watchLateBranches'];
     readonly recordLog: AutomationEngine['recordLog'];

@@ -13,9 +13,6 @@ import {
 } from './screen-input-contract.js';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import type { FlowUnboundCause } from '@objectstack/spec/contracts';
-import {
-    type ScheduledWorkPolicy,
-} from '@objectstack/types';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
 // off a definition here. The subflow guards, the arming gate and the
@@ -134,19 +131,13 @@ import {
     takeSubflowParentStrand,
     type GatedResumeContinuation,
 } from './run-resume.js';
-// [#25222] The dispatch and suspension claims' bodies: claiming, settling and
-// reading a dispatch, pruning the expired in-process claims, minting a run id,
-// announcing a degraded advance claim and releasing a suspension. Each
-// `AutomationEngine` method of the same name calls its body.
+// [#25222] The bodies of minting a run id, announcing a degraded advance claim
+// and releasing a suspension. Each `AutomationEngine` method of the same name
+// calls its body.
 import {
-    claim,
-    claimInProcess,
-    settleDispatch,
-    readDispatch,
     nextRunId,
     warnAdvanceClaimDegraded,
     releaseSuspension,
-    pruneInProcessDispatchClaims,
 } from './dispatch-claims.js';
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
 // withdrawing, refusing, toggling and rolling back a flow, hydrating the
@@ -396,7 +387,6 @@ import {
 } from './engine-registration.js';
 
 // [#38667] The facets the stubs below forward to, and the host each stub hands its body.
-import { DispatchFacet } from './engine-dispatch-facet.js';
 import { ExtensionsFacet } from './engine-extensions-facet.js';
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
@@ -405,8 +395,9 @@ import { RunFacet } from './engine-run-facet.js';
 import { ResumeFacet } from './engine-resume-facet.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
+// [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
+import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
 import {
-    dispatchHost,
     extensionsHost,
     flowSlotsHost,
     registrationHost,
@@ -662,6 +653,12 @@ export class AutomationEngine implements IAutomationService {
      * resolver, owned by the module the doors below delegate to.
      */
     private readonly connectorDoors: ConnectorDoorsModule;
+    /**
+     * [#38905 item 2] The dispatch ledger and its in-process fallback, the
+     * run each caller's context last started and the scheduled-work policy,
+     * owned by the module the dispatch members below delegate to.
+     */
+    private readonly dispatch: DispatchModule;
     /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
     private i18nServiceSource?: () => RefusalI18nService | undefined;
     /**
@@ -861,8 +858,6 @@ export class AutomationEngine implements IAutomationService {
     private readonly maxLogSize: number;
     /** Level for the per-run summary line (#4354). See {@link RunSummaryLogLevel}. */
     private readonly runSummaryLog: RunSummaryLogLevel;
-    /** [#19834] Per-kernel policy override; see {@link AutomationEngineOptions.scheduledWorkPolicy}. */
-    private readonly scheduledWorkPolicy: AutomationEngineOptions['scheduledWorkPolicy'];
     private logger: Logger;
     /**
      * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
@@ -944,66 +939,33 @@ export class AutomationEngine implements IAutomationService {
      */
     private restoring = new Set<string>();
     /**
-     * Optional persisted dispatch-claim ledger (#10220). When set, `claim()`
-     * checks-and-records against `sys_flow_dispatch` so trigger dispatch dedup
-     * survives kernel rebuild; when absent, `claim()` degrades to the
-     * in-process map below — honestly, with a one-time warning.
-     */
-    private flowDispatchStore: FlowDispatchStore | null = null;
-    /**
-     * In-process dispatch-claim fallback: key → claim time (epoch ms) and the
-     * outcome it settled to (#14501), `null` while unsettled. Used when no
-     * persisted ledger is attached, and per-key when the ledger errors.
-     * Entries expire after {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS}.
-     */
-    private readonly inProcessDispatchClaims = new Map<
-        string,
-        { at: number; outcome: FlowDispatchOutcome | null }
-    >();
-    /**
-     * Whether this engine has already said its dispatch dedup is in-process
-     * only (#10220). Once per instance: a silent fallback hides a permanently
-     * weakened guarantee, but repeating it every sweep tick is log spam.
-     */
-    private dispatchClaimDegradationWarned = false;
-    /**
      * [#14333] Whether this engine has already said that its cross-replica
      * advance guarantee is missing — the attached {@link SuspendedRunStore}
      * has no {@link SuspendedRunStore.claimSuspension}, or answered
-     * `'unsupported'`. Once per instance, for the reason one field up: a
-     * silent fallback hides a permanently weakened guarantee, and repeating it
-     * per resume is log spam.
+     * `'unsupported'`. Once per instance: a silent fallback hides a
+     * permanently weakened guarantee, and repeating it per resume is log spam.
      */
     private advanceClaimDegradationWarned = false;
-    /**
-     * [#14501] Whether this engine has already said that its attached ledger
-     * records no claim OUTCOMES — same once-per-instance reason as the two
-     * fields above: a silent fallback hides a permanently weakened guarantee,
-     * repeating it per replay is log spam.
-     */
-    private dispatchOutcomeDegradationWarned = false;
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
         this.logger = logger;
         this.store = store && this.slotKeyedRunStore(store);
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
-        this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
         this.connectorDoors = new ConnectorDoorsModule(
             options,
             () => this.flowSlots,
             () => this.flows,
             (name, callerPackageId) => this.sharedFlowNameRefusal(name, callerPackageId),
         );
-    }
-
-    /**
-     * [#19834] The scheduled-work policy for THIS engine, read at each bind:
-     * the per-kernel option when one was given, else the zero-argument
-     * deployment resolver, unchanged.
-     */
-    private readScheduledWorkPolicy(): ScheduledWorkPolicy {
-        return DispatchFacet.readScheduledWorkPolicy.call(dispatchHost.of(this));
+        this.dispatch = new DispatchModule(
+            options,
+            () => this.logger,
+            () => this.flows,
+            () => this.store,
+            () => this.maxLogSize,
+            (...a) => this.recordLog(...a),
+        );
     }
 
     /**
@@ -1022,7 +984,7 @@ export class AutomationEngine implements IAutomationService {
      * package)` in the store — see ./flow-slot-run-store.ts.
      */
     private slotKeyedRunStore(store: SuspendedRunStore): SuspendedRunStore {
-        return DispatchFacet.slotKeyedRunStore.call(dispatchHost.of(this), store);
+        return slotKeyedRunStore(store, () => this.flowSlots);
     }
 
     /**
@@ -1031,7 +993,7 @@ export class AutomationEngine implements IAutomationService {
      * `sys_flow_dispatch` is registered.
      */
     setFlowDispatchStore(store: FlowDispatchStore): void {
-        this.flowDispatchStore = store;
+        return this.dispatch.setFlowDispatchStore(store);
     }
 
     /**
@@ -1053,36 +1015,7 @@ export class AutomationEngine implements IAutomationService {
      *    within one process lifetime either.
      */
     claim(key: string): Promise<boolean> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const readDispatchClaimDegradationWarned = () => this.dispatchClaimDegradationWarned;
-        const writeDispatchClaimDegradationWarned = (v: AutomationEngine['dispatchClaimDegradationWarned']) => { this.dispatchClaimDegradationWarned = v; };
-        const host: ThisParameterType<typeof claim> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            claimInProcess: (...a) => this.claimInProcess(...a),
-            get dispatchClaimDegradationWarned() { return readDispatchClaimDegradationWarned(); },
-            set dispatchClaimDegradationWarned(v) { writeDispatchClaimDegradationWarned(v); },
-        };
-        return claim.call(host, key);
-    }
-
-    /** In-process half of {@link claim}: TTL-pruned check-and-record. */
-    private claimInProcess(key: string): boolean {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof claimInProcess> = {
-            pruneInProcessDispatchClaims: (...a) => this.pruneInProcessDispatchClaims(...a),
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return claimInProcess.call(host, key);
-    }
-
-    private pruneInProcessDispatchClaims(now: number): void {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof pruneInProcessDispatchClaims> = {
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        pruneInProcessDispatchClaims.call(host, now);
+        return this.dispatch.claim(key);
     }
 
     /**
@@ -1106,14 +1039,7 @@ export class AutomationEngine implements IAutomationService {
      * working, not a failure to report.
      */
     settleDispatch(key: string, outcome: FlowDispatchOutcome): Promise<void> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const host: ThisParameterType<typeof settleDispatch> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return settleDispatch.call(host, key, outcome);
+        return this.dispatch.settleDispatch(key, outcome);
     }
 
     /**
@@ -1126,19 +1052,7 @@ export class AutomationEngine implements IAutomationService {
      * it could not make.
      */
     readDispatch(key: string): Promise<FlowDispatchClaim | null> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const readDispatchOutcomeDegradationWarned = () => this.dispatchOutcomeDegradationWarned;
-        const writeDispatchOutcomeDegradationWarned = (v: AutomationEngine['dispatchOutcomeDegradationWarned']) => { this.dispatchOutcomeDegradationWarned = v; };
-        const host: ThisParameterType<typeof readDispatch> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            get dispatchOutcomeDegradationWarned() { return readDispatchOutcomeDegradationWarned(); },
-            set dispatchOutcomeDegradationWarned(v) { writeDispatchOutcomeDegradationWarned(v); },
-            pruneInProcessDispatchClaims: (...a) => this.pruneInProcessDispatchClaims(...a),
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return readDispatch.call(host, key);
+        return this.dispatch.readDispatch(key);
     }
 
     /**
@@ -1158,7 +1072,7 @@ export class AutomationEngine implements IAutomationService {
      * instead — never a number of this method's own.
      */
     missedRunLimit(): number | null {
-        return DispatchFacet.missedRunLimit.call(dispatchHost.of(this));
+        return this.dispatch.missedRunLimit();
     }
 
     /**
@@ -1187,7 +1101,7 @@ export class AutomationEngine implements IAutomationService {
      * is empty.
      */
     recordMissedRun(missed: MissedScheduledRun): Promise<MissedRunOutcome> {
-        return DispatchFacet.recordMissedRun.call(dispatchHost.of(this), missed);
+        return this.dispatch.recordMissedRun(missed);
     }
 
     /**
@@ -1202,21 +1116,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [ADR-0162 Execution item 8] The run each context object handed to
-     * {@link execute} last started, keyed by that object. A run that completes,
-     * fails or refuses inside the call answers no `runId` (the contract sets it
-     * on a paused run only), so a delegating node that must record the child
-     * run it started asks {@link runStartedFor} with the context it passed.
-     * Weakly held: an entry lives as long as the caller keeps its context.
-     */
-    private readonly runsStartedByContext = new WeakMap<object, string>();
-
-    /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
-    private noteRunStarted(context: AutomationContext | undefined, runId: string): void {
-        return DispatchFacet.noteRunStarted.call(dispatchHost.of(this), context, runId);
-    }
-
-    /**
      * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
      * call handed this very `context` object started, whatever it ended in;
      * `undefined` where no run started (the flow was missing, disabled, had no
@@ -1228,7 +1127,7 @@ export class AutomationEngine implements IAutomationService {
      * child a context of its own.
      */
     runStartedFor(context: AutomationContext): string | undefined {
-        return this.runsStartedByContext.get(context);
+        return this.dispatch.runStartedFor(context);
     }
 
     /**
@@ -7487,7 +7386,7 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
             describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
             nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: (...a) => this.noteRunStarted(...a),
+            noteRunStarted: (...a) => this.dispatch.noteRunStarted(...a),
             seedRunVariables: (...a) => this.seedRunVariables(...a),
             resolveRunContext: (...a) => this.resolveRunContext(...a),
             evaluateCondition: (...a) => this.evaluateCondition(...a),
@@ -7506,17 +7405,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     static {
-        dispatchHost.install((engine) => ({
-            get flowDispatchStore() { return engine.flowDispatchStore; },
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            get logger() { return engine.logger; },
-            get maxLogSize() { return engine.maxLogSize; },
-            recordLog: (...a) => engine.recordLog(...a),
-            get runsStartedByContext() { return engine.runsStartedByContext; },
-            get scheduledWorkPolicy() { return engine.scheduledWorkPolicy; },
-            get store() { return engine.store; },
-        }));
         extensionsHost.install((engine) => ({
             get actionDescriptors() { return engine.actionDescriptors; },
             get boundFlowTriggers() { return engine.boundFlowTriggers; },
@@ -7549,7 +7437,7 @@ export class AutomationEngine implements IAutomationService {
             set nodeTypeVocabularySealed(v) { engine.nodeTypeVocabularySealed = v; },
             get organizationLocaleResolver() { return engine.organizationLocaleResolver; },
             get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            readScheduledWorkPolicy: (...a) => engine.readScheduledWorkPolicy(...a),
+            readScheduledWorkPolicy: (...a) => engine.dispatch.readScheduledWorkPolicy(...a),
             resolveTriggerBinding: (...a) => engine.resolveTriggerBinding(...a),
             settleFlowName: (...a) => engine.settleFlowName(...a),
             get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
@@ -7727,7 +7615,7 @@ export class AutomationEngine implements IAutomationService {
             get logger() { return engine.logger; },
             get maxLogSize() { return engine.maxLogSize; },
             nextRunId: (...a) => engine.nextRunId(...a),
-            noteRunStarted: (...a) => engine.noteRunStarted(...a),
+            noteRunStarted: (...a) => engine.dispatch.noteRunStarted(...a),
             persistSuspendedRun: (...a) => engine.persistSuspendedRun(...a),
             watchLateBranches: (...a) => engine.watchLateBranches(...a),
             recordLog: (...a) => engine.recordLog(...a),
