@@ -4344,7 +4344,8 @@ new field's `renamedFrom` and publish again, or re-run the same command with
 `--confirm-upgrade <token>` to accept the findings as listed), and exits `1`.
 The printed command repeats your arguments except `--token`, which it never
 prints: pass the key again the way you did, or through `OS_CLOUD_API_KEY`. It
-always ends `--env <environment> --confirm-upgrade <token>`, naming the
+always ends `--env <environment> --confirm-upgrade <token>` (before a `--`
+and the words after it, if you passed any), naming the
 environment that refused even when it came from `$OS_ENVIRONMENT_ID`, the
 active environment or your organization's only one: the token names no
 environment.

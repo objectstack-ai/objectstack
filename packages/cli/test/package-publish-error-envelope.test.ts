@@ -43,7 +43,7 @@ import { sendError } from '@objectstack/types';
 import { schemaUpgradeVerdict } from '@objectstack/metadata-core';
 import { serverBody } from '../src/utils/__tests__/server-body.js';
 import PackagePublish from '../src/commands/package/publish.js';
-import { PUBLISH_RETRY_FLAGS, retryCommandOf, type RetryFlagSpec } from '../src/utils/publish-confirm-upgrade.js';
+import { PUBLISH_RETRY_FLAGS, retryCommandOf, withFlagsBeforeTail, type RetryFlagSpec } from '../src/utils/publish-confirm-upgrade.js';
 
 /** A failure body written by the server's OWN writer — the declared envelope. */
 const declared = (status: number, code: any, message: string) =>
@@ -436,6 +436,15 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
     const keep = new Set(['wait', 'env']);
     expect(retryCommandOf('os deploy', ['--no-wait', '-t', 'k1', '--', '--token', 'not a flag'], flags, keep))
       .toBe("os deploy --no-wait -- --token 'not a flag'");
+    // The pinned environment and the confirmation go BEFORE the `--` tail, where they still parse as flags.
+    const retry = retryCommandOf('os deploy', ['--no-wait', '--', '-x', 'a -- b'], flags, keep, ['--env', 'e1']);
+    expect(retry).toBe("os deploy --no-wait --env e1 -- -x 'a -- b'");
+    expect(withFlagsBeforeTail(retry, ['--confirm-upgrade', 'tok']))
+      .toBe("os deploy --no-wait --env e1 --confirm-upgrade tok -- -x 'a -- b'");
+    // A quoted word that reads ` -- ` is not the separator; with no separator the flags go last.
+    expect(withFlagsBeforeTail("os deploy 'a -- b'", ['--confirm-upgrade', 'tok'])).toBe("os deploy 'a -- b' --confirm-upgrade tok");
+    expect(withFlagsBeforeTail("os deploy 'it'\\''s -- x' -- y", ['--confirm-upgrade', 'tok']))
+      .toBe("os deploy 'it'\\''s -- x' --confirm-upgrade tok -- y");
     // A boolean off the keep list is dropped in either spelling, and takes no value with it.
     expect(retryCommandOf('os deploy', ['--no-wait', 'pos', '--env', 'e1'], flags, new Set(['env'])))
       .toBe('os deploy pos --env e1');
