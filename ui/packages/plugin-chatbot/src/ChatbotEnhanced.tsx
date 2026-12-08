@@ -1033,6 +1033,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                           streaming={Boolean(message.streaming)}
                           phaseTools={tools}
                           summaryTools={summaryTools}
+                          narration={message.narration}
                           translateToolTitle={tt}
                           labels={L}
                         />
@@ -1134,7 +1135,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                           ) : answer;
                         })()
                       ) : null}
-                      {!isUser ? (
+                      {/* Ends the answer, so it waits for the end: the answer is written above it. */}
+                      {!isUser && !message.streaming ? (
                         <AnswerSourceBlock sources={answerSources} />
                       ) : null}
                       {/* ADR-0160 D9 — the records the answer rests on. */}

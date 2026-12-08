@@ -77,6 +77,7 @@ export {
 // Type only, erased from the JS: `compileListViewGroupQuery` returns a query whose
 // `filter` is one (`check:entry-nameability`).
 export type { FilterCondition } from '../data/filter.zod';
+export { canonicalAstOperator, isFilterAST, parseFilterAST } from '../data/filter-ast';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
 export { expandEmptyOperator, type EmptyOperatorExpansion } from '../data/filter-empty-operator';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';

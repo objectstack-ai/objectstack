@@ -4038,6 +4038,9 @@ const zhHant = {
       allApps: '全部應用',
       empty: '管理員還沒有為你開通應用',
     },
+    allApps: {
+      platform: '平台',
+    },
     ask: {
       placeholder: '問問你的資料，或讓 AI 幫你做事…',
       send: '提問',
@@ -4100,6 +4103,10 @@ const zhHant = {
       title: '從模板開始',
       marketplaceDisabled: '本執行環境未配置應用市場，因此這裡沒有可安裝的模板。',
     },
+    marketplace: {
+      install: '從應用市場安裝',
+      disabled: '本執行環境未配置應用市場，因此這裡沒有可安裝的應用。',
+    },
     open: '開啟',
     loading: '載入中…',
     welcome: '用 AI 搭建你的業務系統',
@@ -4107,7 +4114,7 @@ const zhHant = {
     welcomeAdminDescriptionNoAi: '從左側的「管理」選單建立你的第一個應用。',
     noAppsTitle: '還沒有應用',
     noAppsDescription: '系統正在準備中——管理員共享給你的應用會顯示在這裡。',
-    noAppsAddDescription: '搭建你的第一個應用，或者從模板、應用市場開始。',
+    noAppsAddDescription: '搭建你的第一個應用，或者從應用市場安裝。',
     askAI: '問 AI',
     recoveryReminder: {
       message: '建議設定一個備用密碼，這樣即使單點登入不可用，你仍能直接登入。',

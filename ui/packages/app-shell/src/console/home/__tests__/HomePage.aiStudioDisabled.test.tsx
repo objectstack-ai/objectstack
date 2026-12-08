@@ -320,11 +320,11 @@ describe('Home on a runtime reporting features.aiStudio: false (objectui#5521)',
   it('leaves the sibling template cover standing — this gate is not a cover-wide sweep', () => {
     renderHome();
 
-    // "Start with a template" installs a marketplace package; that is not AI
+    // "Install from Marketplace" installs a marketplace package; that is not AI
     // metadata authoring and it answers to its own flags. A gate that swept the
     // whole builder cover would remove it from every runtime that merely
     // switched AI Studio off, and would still pass the assertion above.
-    const template = screen.getByTestId('home-start-template');
+    const template = screen.getByTestId('home-install-marketplace');
     expect(template).toBeInTheDocument();
     expect(template).toBeEnabled();
   });
@@ -357,9 +357,9 @@ describe('Home on the measured composed hosted-SaaS shape (objectui#5521)', () =
     renderHome();
 
     expect(screen.queryByTestId('home-build-in-studio')).toBeNull();
-    expect(screen.getByTestId('home-start-template')).toBeDisabled();
+    expect(screen.getByTestId('home-install-marketplace')).toBeDisabled();
     expect(screen.getByTestId('home-marketplace-disabled-reason')).toHaveTextContent(
-      '«home.template.marketplaceDisabled»',
+      '«home.marketplace.disabled»',
     );
     expect(screen.queryByTestId('browse-marketplace-btn')).toBeNull();
     expect(screen.getByTestId('app-tile-crm')).toBeInTheDocument();

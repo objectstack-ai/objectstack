@@ -88,10 +88,12 @@ Two things the bits do **not** override, regardless of the OWD:
   over the owner; for an update also an `edit` share and the record's queue,
   and on a `public_read_write` object every row, for an internal member. A
   `modifyAllRecords` holder keeps the rows they own beside the policy, and on
-  an update an `edit` share or a queue gives that holder nothing there. The
-  policy bounds every other row. The master check of a `controlled_by_parent`
-  detail write composes its master row the same way, so a master's creator
-  can write its details beside the master's authored update policy. To hold
+  an update an `edit` share or a queue admits that holder as it admits any
+  member: the bypass itself is not a term. The policy bounds every other row. The master check of a `controlled_by_parent`
+  detail write composes its master row the same way, so whoever may edit the
+  master beside its authored update policy (its owner, an
+  `edit` share, its queue, a `modifyAllRecords` holder with that share or
+  queue as for a member) can write its details. To hold
   the caller's own rows to a limit as well: a `check` on the
   update policy judges the stored image of every row, but not the row as it
   stood before the write;
@@ -463,7 +465,9 @@ recipe below.
 `modifyAllRecords` cannot express this: Modify All Records includes delete, and
 the schema refuses `allowDelete: false` beside `modifyAllRecords: true`. A
 sharing rule can, because an `edit` share opens update and never delete
-(ADR-0111 D3). On a `public_read` object whose rows an administrator owns:
+(ADR-0111 D3) on the shared record itself. On a master, an `edit` share does
+let its holder write the master's `controlled_by_parent` details, delete
+included where the detail grants delete (ADR-0055 §3). On a `public_read` object whose rows an administrator owns:
 
 ```typescript
 // The permission set: edit and read, no Modify All, delete withheld.

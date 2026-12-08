@@ -431,6 +431,15 @@ one row, raw tool names are hidden, and reasoning text is not rendered. This
 keeps the final answer as the primary reading target while still showing that
 the assistant is doing work.
 
+In API mode the chat sends `streamRounds: true` (`AiAgentChatRequestSchema`; any
+other endpoint ignores it), so a server that supports it streams the answer as the model writes it. A remark
+the agent makes before calling a tool ("let me check") streams the same way,
+because the server only knows it was not the answer once the tool is called. The
+server then marks that text (`isRoundNarrationPart` in `@objectstack/spec/ai`),
+and the chat moves it out of the answer into `message.narration`, shown above the
+steps while they are expanded. It is not sent back to the agent, and a reloaded
+conversation does not have it.
+
 Use `processVisibility="debug"` for developer or admin trace surfaces that need
 the full reasoning panel, raw tool names, tool parameters, and tool results:
 

@@ -289,7 +289,7 @@ describe('WorkbenchHomePage', () => {
     const doors = Array.from(block.querySelectorAll('a[data-testid^="workbench-add-apps-"]')).map((a) =>
       a.getAttribute('data-testid'),
     );
-    expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
+    expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
     expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('workbench-today') + 1);
     const dock = screen.getByTestId('workbench-app-dock');
@@ -375,7 +375,7 @@ describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack
     expect(tile).toHaveTextContent('Human Resources');
   });
 
-  it('closes the row with 「All apps」 after a divider, which opens the app list', () => {
+  it('closes the row with 「All apps」 after a divider, which opens the 「All apps」 panel (objectstack#39942)', async () => {
     appsFixture = [WORKBENCH, CRM];
     render(<WorkbenchHomePage />);
     const dock = screen.getByTestId('workbench-app-dock');
@@ -386,17 +386,20 @@ describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack
     const allApps = screen.getByTestId('workbench-dock-all-apps');
     expect(allApps).toHaveTextContent('«workbench.dock.allApps»');
     fireEvent.click(allApps);
-    expect(openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('workbench-all-apps-popover')).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-all-apps-app-crm')).toHaveAttribute('href', '/apps/com.acme.crm');
+    // The panel, not the command palette, and no navigation until a tile is chosen.
+    expect(openCommandPalette).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('draws no 「All apps」 where no palette is mounted to open', () => {
+  it('draws 「All apps」 whether or not a command palette is mounted: it opens its own panel', () => {
     paletteMounted = false;
     appsFixture = [WORKBENCH, CRM];
     render(<WorkbenchHomePage />);
     expect(dockApps()).toEqual(['crm']);
-    expect(screen.queryByTestId('workbench-dock-all-apps')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('workbench-dock-divider')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-dock-all-apps')).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-dock-divider')).toBeInTheDocument();
   });
 
   it(`draws at most ${DOCK_MAX_APPS} apps on a wide row`, () => {

@@ -16,15 +16,25 @@ export interface ReconcileMessageLike {
   parts: Array<{ type: string; text?: unknown }>;
 }
 
+// objectstack#40245 — a stored row that called tools and said nothing carries
+// the store's stand-in text, `(called search_knowledge)`. A turn whose stream
+// dropped after its steps ends on one, and it is no answer: counted as one, the
+// first look would end the looking and draw the thread without its answer.
+function isStepPlaceholder(text: string, parts: ReconcileMessageLike['parts']): boolean {
+  return /^\((?:called [^)]*|tool call)\)$/.test(text) && parts.some((part) => part.type.startsWith('tool-'));
+}
+
 export function isReconcilableCompletedTurn(
   messages: ReconcileMessageLike[] | undefined,
 ): boolean {
   if (!messages || messages.length === 0) return false;
   const last = messages[messages.length - 1];
   if (!last || last.role !== 'assistant') return false;
-  return last.parts.some(
-    (part) => part.type === 'text' && String(part.text ?? '').trim().length > 0,
-  );
+  return last.parts.some((part) => {
+    if (part.type !== 'text') return false;
+    const text = String(part.text ?? '').trim();
+    return text.length > 0 && !isStepPlaceholder(text, last.parts);
+  });
 }
 
 // objectstack#40046 — after the person's Stop. The server may still store the

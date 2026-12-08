@@ -504,6 +504,25 @@ export interface PublishOutcome {
   installedInto: string | undefined;
 }
 
+/**
+ * The retry a hosted schema upgrade stop prints: this run's own arguments,
+ * pinned to the environment that refused. `--env` is not kept as typed but
+ * appended from the resolved target, because the target may have come from
+ * `$OS_ENVIRONMENT_ID`, the active environment or the organization's only
+ * one — none of which the retry line would otherwise name — and the
+ * confirming token names no environment (the same pin `os deploy` makes).
+ */
+function publishRetryCommand(argv: readonly string[], environmentId: string | undefined): string {
+  const keep = environmentId ? new Set([...PUBLISH_RETRY_FLAGS].filter((name) => name !== 'env')) : PUBLISH_RETRY_FLAGS;
+  return retryCommandOf(
+    'os package publish',
+    argv,
+    PackagePublish.flags as Record<string, RetryFlagSpec>,
+    keep,
+    environmentId ? ['--env', environmentId] : [],
+  );
+}
+
 export default class PackagePublish extends Command {
   /** See {@link PublishOutcome}. */
   outcome: PublishOutcome | undefined;
@@ -1037,7 +1056,7 @@ export default class PackagePublish extends Command {
           printPublishSchemaUpgradeStop(
             this.refusal.schemaUpgrade,
             this.retryCommand
-              ?? retryCommandOf('os package publish', this.argv, PackagePublish.flags as Record<string, RetryFlagSpec>, PUBLISH_RETRY_FLAGS),
+              ?? publishRetryCommand(this.argv, installTarget?.environmentId),
           );
           this.exit(1);
           return;

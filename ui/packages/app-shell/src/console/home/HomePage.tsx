@@ -21,8 +21,8 @@
  * From 768 px up the page is retired (objectstack#36732): the host redirects
  * `/home` into an app whenever the viewer has a product app, so a desktop
  * reaches this page only with none, and draws the no-apps empty state
- * ({@link DesktopNoApps}): a new blank app, start from a template, the app
- * marketplace, for the viewers who may add an app. Neither 「Build with AI」
+ * ({@link DesktopNoApps}): a new blank app and 「Install from Marketplace」,
+ * for the viewers who may add an app. Neither 「Build with AI」
  * nor 「Build an app」 is drawn on this page (objectstack#37227).
  *
  * @module
@@ -80,7 +80,7 @@ import {
   TooltipTrigger,
   cn,
 } from '@object-ui/components';
-import { MessageSquareText, Hammer, LayoutGrid } from 'lucide-react';
+import { MessageSquareText, Hammer, Store } from 'lucide-react';
 import { usePendingDrafts } from '../../preview/usePendingDrafts.js';
 import { usePublishAllDrafts } from '../../preview/usePublishAllDrafts.js';
 import { fetchPackages } from '../../views/studio-design/packages-io.js';
@@ -139,8 +139,8 @@ export function useHomeAiAvailability(): {
 }
 
 /**
- * One 32 px builder chip at the greeting's right (objectui#12601): "Start with
- * a template" outlined, "New blank app" on the soft primary tint with its icon
+ * One 32 px builder chip at the greeting's right (objectui#12601): "Install
+ * from Marketplace" outlined, "New blank app" on the soft primary tint with its icon
  * in the primary colour. Admins only — the caller decides that.
  *
  * Disabled (not hidden) when the session cannot use it: a vanished front door
@@ -239,7 +239,7 @@ function DesktopNoApps({
       {mayAddApp ? (
         <EmptyDescription>
           {t('home.noAppsAddDescription', {
-            defaultValue: 'Build your first app, or start from a template or the app marketplace.',
+            defaultValue: 'Build your first app, or install one from the app marketplace.',
           })}
         </EmptyDescription>
       ) : showAuthoringGate ? (
@@ -514,8 +514,8 @@ export function HomePage({ checklist }: HomePageProps = {}) {
     defaultValue:
       "Building apps isn't available in this system — it requires the “Manage Metadata” permission, which your account doesn't have.",
   });
-  const marketplaceGateReason = t('home.template.marketplaceDisabled', {
-    defaultValue: 'This runtime has no app marketplace configured, so there are no templates to install here.',
+  const marketplaceGateReason = t('home.marketplace.disabled', {
+    defaultValue: 'This runtime has no app marketplace configured, so there is nothing to install here.',
   });
 
   const activeApps = filterActiveApps(apps);
@@ -768,14 +768,13 @@ export function HomePage({ checklist }: HomePageProps = {}) {
               />
               {/* The application builder's front door lives HERE, not in a
                 * separate builder app: build from scratch → /studio (pick or
-                * create a writable package), or start from a template via the
-                * marketplace. Two 32 px chips for builders/admins only — end
+                * create a writable package), or install from the marketplace. Two 32 px chips for builders/admins only — end
                 * users get none, and see their apps below (objectui#12601). */}
               {isAdmin && (
                 <>
                   <BuilderChip
-                    icon={LayoutGrid}
-                    label={t('home.template.title', { defaultValue: 'Start with a template' })}
+                    icon={Store}
+                    label={t('home.marketplace.install', { defaultValue: 'Install from Marketplace' })}
                     tone="outline"
                     onClick={() => navigate('/apps/setup/system/marketplace')}
                     disabledReason={
@@ -786,7 +785,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
                           : undefined
                     }
                     reasonId={!canAuthorMetadata ? authoringReasonId : marketplaceReasonId}
-                    testId="home-start-template"
+                    testId="home-install-marketplace"
                   />
                   {/* objectui#5521 — HIDDEN, not dimmed, when the runtime reports
                     * `features.aiStudio: false`. The distinction is the flag's own
@@ -806,7 +805,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
                     * misdirection class objectui#5557 names — reporting the wrong KIND
                     * of answer — applied to a chip instead of a page.
                     *
-                    * Deliberately NOT extended to "Start with a template": installing a
+                    * Deliberately NOT extended to "Install from Marketplace": installing a
                     * marketplace package is not AI metadata authoring, it has its own
                     * flags (`features.marketplace` / `installLocal`), and objectui#5504
                     * already ruled disable-and-explain for it. Its flag means
@@ -818,7 +817,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
                     * which lands in Studio on the new package (objectstack#36908); and
                     * since Studio is then the ONLY way to build, a session that
                     * may not author gets no chip rather than a dimmed one (the
-                    * template chip beside it still carries the reason). With
+                    * marketplace chip beside it still carries the reason). With
                     * the build agent served, the chip's other form, "Build an
                     * app" to bare `/studio`, is gone (objectstack#37227): the
                     * maintainer ruled it off this page, with "Build with AI".
@@ -886,8 +885,8 @@ export function HomePage({ checklist }: HomePageProps = {}) {
             onBrowseMarketplace={() => navigate('/apps/setup/system/marketplace')}
             isAdmin={isAdmin}
             /* objectstack#8270 — the strip's marketplace shortcut and its "Add
-               app" tile target the SAME marketplace route as the gated "Start
-               with a template" chip above, so leaving them live would make that
+               app" tile target the SAME marketplace route as the gated "Install
+               from Marketplace" chip above, so leaving them live would make that
                gate cosmetic: the withheld dead end would still be one click
                away. Gated together, hidden there (secondary entries, with the
                chip's reason already reachable). */

@@ -725,7 +725,8 @@ for an adapter that declares `embedQuery`, that a search handed a function answe
 `embedQuery` answers as without it and makes no embedding call of its own, and that one answering
 a vector of another width is rejected; and, for an adapter that declares `keywordCounts`, that
 `countKeywordMatches` counts per term exactly the passages a keyword search of that one term
-finds in the source, and that the term preview of a real service counts nothing for one that does
+finds in the source, and, for one that also keeps generations, the active generation only, before
+and after the switch; and that the term preview of a real service counts nothing for one that does
 not. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.

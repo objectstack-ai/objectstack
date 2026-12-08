@@ -54,7 +54,7 @@ import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
-import { packagePatchBodyKeyRefusal } from './package-patch-body-keys.js';
+import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
 // refusal. The install branch asks the predicate ahead of its generic catch,
 // and its no-protocol fallback runs the same handshake.
@@ -4389,6 +4389,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             const readOnly = requireWritablePackage(deps, qlService, id, 'edit'); if (readOnly) return readOnly;
             // [#39576] A key the door does not read is refused, never dropped.
             const unreadKeys = packagePatchBodyKeyRefusal(body); if (unreadKeys) return { handled: true, response: deps.error(unreadKeys, 400, { code: 'VALIDATION_ERROR' }) };
+            // [#39700] A read key whose value is not a string is refused, never dropped.
+            const wrongType = packagePatchBodyTypeRefusal(body); if (wrongType) return { handled: true, response: deps.error(wrongType, 400, { code: 'VALIDATION_ERROR' }) };
             const wrapped = Boolean(body?.manifest && typeof body.manifest === 'object');
             const src = (wrapped ? body.manifest : body) ?? {};
             const patch: {
