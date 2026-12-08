@@ -5,7 +5,7 @@
 
 feat(notification templates): the template form names `{{ sender_avatar }}`, the picture of the person who acted, under every topic
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: an administrator writing a notification template in Setup.
