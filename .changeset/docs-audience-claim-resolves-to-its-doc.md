@@ -1,0 +1,20 @@
+---
+'@objectstack/spec': patch
+'@objectstack/rest': patch
+---
+
+fix(docs): a book's audience claim reaches only the doc it resolves to
+
+Clause-②: yes (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes and no export is removed or retyped; what narrows is which doc a book's audience reaches where two docs share a name, and there is nothing for an author to rewrite -->
+
+Who sees it: a reader of package documentation (`/meta/doc`, `/meta/doc/NAME`, `/meta/book/NAME/tree`, and an app's `doc` navigation entries) in an environment where two docs share a name: a package's doc and the environment's own, or two packages' docs.
+
+**BREAKING** for a doc that shares its name with another doc: its effective audience is now its own (ADR-0046 §6.7).
+
+- A doc's effective audience is the union over the books that claim THAT doc, its owning package and its name. A package book's claim reaches that package's doc; the environment's own doc of the same name keeps `org` unless an environment book claims it, and keeps its own book's gate when one does.
+- A book resolves each name it places to one doc: the doc of the group's package scope, else the doc bound to no package, else the last listed. A pinned page, an `include` rule and a `...` rest resolve the same way, so the book's tree lists the doc its audience claims.
+- A package's own doc reads exactly as its books say, at its exact address (`?package=`) and wherever no other doc shares its name.
+- New in `@objectstack/spec/system`: `resolveDocAudienceReader(books, docs, caller)` (with the `DocAudienceReader` and `DocIdentity` types), the one per-doc verdict every docs door asks: `doc(identity)` for a doc a read serves, `address(name)` for a name with no package, `name(name)` for a name a book resolved. `resolveDocAudiences` keeps its name-keyed answer.
